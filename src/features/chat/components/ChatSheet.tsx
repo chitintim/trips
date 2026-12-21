@@ -20,7 +20,7 @@ import { readLive, refreshLive, useChatLive } from '../lib/live'
 import { dedupeLinkCards, detachedActions, resolveLink, storedLinks, withoutLinkCards } from '../lib/linkTargets'
 import { ChatMarkdown } from '../lib/markdown'
 import type { ChatActionEnvelope } from '../lib/payload'
-import { ChatOffError, ChatQuotaError, streamChatMessage } from '../lib/streamChat'
+import { ChatOffError, ChatQuotaError, isAbortError, streamChatMessage } from '../lib/streamChat'
 import { statusLine } from '../lib/turnStatus'
 import { useRevealedText } from '../lib/useRevealedText'
 import { ActionCard, type ActionRuntime } from './ActionCard'
@@ -89,6 +89,12 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   const [actionsEnabled, setActionsEnabled] = useState<boolean | null>(null)
   const [clearedLocally, setClearedLocally] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** Aborts the request in flight when the sheet closes; the server finishes and stores the reply, so asking again replays it. */
+  const abortRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    if (!isOpen) abortRef.current?.abort()
+  }, [isOpen])
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   // Everything below is per trip: opening the sheet for another trip must not show the last one's turn, cards or status.
   const shownTrip = useRef(tripId)
@@ -248,6 +254,8 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
     setStatusLabel(null)
 
     let failed = false
+    const controller = new AbortController()
+    abortRef.current = controller
     try {
       await streamChatMessage(
         tripId,
@@ -275,11 +283,14 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
             setNotice(error)
           },
         },
-        { turnId, page: spaceFor(context) }
+        { turnId, page: spaceFor(context), signal: controller.signal }
       )
     } catch (err) {
       failed = true
-      if (err instanceof ChatOffError) {
+      if (isAbortError(err)) {
+        // The sheet was closed mid-answer: no error to show. The turn id is kept, so "Try again" (or the stored reply arriving) picks it up.
+        setNotice('Your answer is still being written. Open this again in a moment to see it.')
+      } else if (err instanceof ChatOffError) {
         failed = false // retrying cannot help
         setRefusedOff(tripId)
         void queryClient.invalidateQueries({ queryKey: queryKeys.chatAvailability(tripId) })
@@ -417,6 +428,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
               <button type="button" className="min-h-11 text-xs font-medium text-[var(--text-muted)] underline underline-offset-2" onClick={() => setShowLegacy((v) => !v)}>
                 {showLegacy ? 'Hide earlier group chat' : `Earlier group chat (${legacyRows.length})`}
               </button>
+              {showLegacy && <p className="mt-1 text-xs text-[var(--text-muted)]">Earlier group chat, visible to everyone on the trip.</p>}
               {showLegacy && <div className="mt-2 space-y-3 opacity-80">{legacyRows.map((m) => renderMessage(m, true))}</div>}
             </div>
           )}
@@ -463,10 +475,10 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
             <ProposalReview key={proposal.id} proposal={proposal} trip={trip} />
           ))}
 
-          {notice && (
+          {notice && !(retry && turnsWithMessage.has(retry.turnId)) && (
             <div className="rounded-[var(--radius-md)] bg-warn-50 px-3 py-2 text-sm text-warn-800 dark:bg-warn-950 dark:text-warn-200" role="alert">
               <p>{notice}</p>
-              {retry && !sending && (
+              {retry && !sending && !turnsWithMessage.has(retry.turnId) && (
                 <Button size="md" variant="secondary" className="mt-2" onClick={() => void send(retry.text, retry.turnId)}>
                   Try again
                 </Button>
@@ -497,6 +509,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 rows={1}
+                aria-label="Ask the assistant"
                 placeholder="Ask about the trip…"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {

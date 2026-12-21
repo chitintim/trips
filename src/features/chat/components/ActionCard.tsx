@@ -3,7 +3,7 @@ import { moduleFor } from '../actions'
 import { withOrigins } from '../actions/common'
 import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, type ChatRpc } from '../lib/chatApi'
-import { canUndo, cardPhase, confirmAction, dismissAction, outcomeLine, stuckMessage, undoAction, wasUndone, INVALID_MESSAGE } from '../lib/confirmFlow'
+import { canUndo, cardPhase, confirmAction, dismissAction, outcomeLine, resolveStuck, stuckMessage, undoAction, wasUndone, INVALID_MESSAGE } from '../lib/confirmFlow'
 import type { ChatActionEnvelope } from '../lib/payload'
 import { ActionCardView } from './ActionCardView'
 
@@ -138,6 +138,17 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
     else setBlocked(out.message ?? "That didn't work. Please try again.")
   }
 
+  const onStuckAnswer = async (wentThrough: boolean) => {
+    setRunning(true)
+    try {
+      const updated = await resolveStuck(action, wentThrough, runtime.rpc)
+      runtime.onUpdate(updated ?? patch(wentThrough ? 'done' : 'failed', wentThrough ? { finished_at: new Date().toISOString() } : { error: stuckMessage(action.kind) }))
+    } catch {
+      setBlocked("That didn't save. Please try again.")
+    }
+    setRunning(false)
+  }
+
   const onUndo = async () => {
     setUndoing(true)
     const out = await undoAction(action, runtime.makeCtx(), runtime.rpc)
@@ -172,6 +183,8 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
       onConfirm={() => void onConfirm()}
       onDismiss={() => void onDismiss()}
       onUndo={() => void onUndo()}
+      onWentThrough={phase === 'stuck' ? () => void onStuckAnswer(true) : undefined}
+      onDidNot={phase === 'stuck' ? () => void onStuckAnswer(false) : undefined}
       onAskAgain={runtime.askAgain ? () => runtime.askAgain?.(view.line) : undefined}
     />
   )

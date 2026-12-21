@@ -35,6 +35,6 @@ export const searchPlacesTool: ToolModule = readTool({
       ...(p.address ? { address: wrap(p.address) } : {}),
       ...(p.google_maps_link || p.google_place_url ? { map_link: p.google_maps_link || p.google_place_url } : {}),
     }))
-    return { content: { count: places.length, places } }
+    return { content: { count: places.length, ...(places.length >= 10 ? { showing: 'the first 10 matches; use a more exact name to narrow it' } : {}), places } }
   },
 })

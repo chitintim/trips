@@ -47,3 +47,15 @@ describe('ChatMarkdown', () => {
     expect(out).not.toContain('<table')
   })
 })
+
+describe('collapseRepeatedBlocks keeps lists and amounts', () => {
+  it('keeps a repeated list line and a repeated line with an amount', async () => {
+    const { collapseRepeatedBlocks } = await import('./markdown')
+    const list = '- Taxi to the hotel: £40 paid by Sam'
+    expect(collapseRepeatedBlocks(`${list}\n\n${list}`)).toBe(`${list}\n\n${list}`)
+    const amt = 'Taxi to the hotel cost 40 GBP paid by Sam'
+    expect(collapseRepeatedBlocks(`${amt}\n\n${amt}`)).toBe(`${amt}\n\n${amt}`)
+    const prose = 'You are all square with everybody on this trip.'
+    expect(collapseRepeatedBlocks(`${prose}\n\n${prose}`)).toBe(prose)
+  })
+})

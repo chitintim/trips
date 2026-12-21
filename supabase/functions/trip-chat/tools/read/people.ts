@@ -4,6 +4,8 @@ import { getMyExtraTravelLegs, getMyTravelEvents, travelEventAirportCode, travel
 import type { TimelineEvent } from '../../../_shared/todos/deps/timelineEvent.ts'
 import { S, dateWords, failed, loadData, nameOf, readTool, replyWordsFor, timeWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
+import { boundedResult, offsetOf } from './budget.ts'
+import { TOOL_RESULT_BUDGET_CHARS } from '../../toolBudget.ts'
 
 function travelLine(event: TimelineEvent & { event_date?: string; start_time?: string | null }): string {
   const parts = [dateWords(event.event_date ?? null), timeWords(event.start_time ?? null)].filter(Boolean)
@@ -21,18 +23,18 @@ function journeyLine(event: TimelineEvent & { event_date?: string; start_time?: 
 export const getPeopleTool: ToolModule = readTool({
   name: 'get_people',
   description:
-    'Who is on the trip: for each person their role (organiser or not), their reply to "Are you coming?" in the app\'s words (Going, Not sure, Not going, No reply yet, On the waitlist) when reply tracking is switched on for the trip, who they are waiting on if they said "if X comes", and whether they have added their arrival and departure details (with the times), when they set off or get home on another day (other_end), and any other journeys they added before or after the trip (other_journeys). Includes counts per reply.',
+    'Who is on the trip: for each person their role (organiser or not), their reply to "Are you coming?" in the app\'s words (Going, Not sure, Not going, No reply yet, On the waitlist) when reply tracking is switched on for the trip, who they are waiting on if they said "if X comes", and whether they have added their arrival and departure details (with the times), when they set off or get home on another day (other_end), and any other journeys they added before or after the trip (other_journeys). Includes counts per reply. On a big trip the arrival and departure times are left out and only whether they were added is shown, and the people come in pages (if the answer says truncated, ask again with offset).',
   statusLabel: 'Checking who is coming…',
   access: 'trip',
-  inputSchema: S.object({}),
-  schema: z.object({}).passthrough(),
-  run: async (_args, ctx) => {
+  inputSchema: S.object({ offset: { type: ['integer', 'null'], description: 'Skip this many people, to see the next page, or null to start at the top' } }),
+  schema: z.object({ offset: z.number().int().min(0).nullable().optional() }).passthrough(),
+  run: async (args, ctx) => {
     const data = await loadData(ctx)
     if (!data) return failed()
     const tracking = data.trip.confirmation_enabled === true
     const reply = replyWordsFor(data.trip, data.participants, ctx.now)
     const events = data.timeline as unknown as Array<TimelineEvent & { event_date?: string; start_time?: string | null }>
-    const people = data.participants.map((p) => {
+    const fullRows: Array<{ row: Record<string, unknown>; arrival: boolean; departure: boolean }> = data.participants.map((p) => {
       const mine = getMyTravelEvents(events, p.user_id)
       const row: Record<string, unknown> = { person: nameOf(ctx, p.user_id) }
       if (p.role === 'organizer') row.role = 'Organiser'
@@ -54,17 +56,28 @@ export const getPeopleTool: ToolModule = readTool({
           : {}),
         ...(journeys.length > 0 ? { other_journeys: journeys } : {}),
       }
-      return row
+      return { row, arrival: Boolean(mine.arrival), departure: Boolean(mine.departure) }
     })
+    // Big trip: keep each person's reply (the point of the tool) and only say whether travel was added, instead of cutting people off.
+    const compact = JSON.stringify(fullRows.map((r) => r.row)).length > TOOL_RESULT_BUDGET_CHARS * 0.6
+    const people = compact
+      ? fullRows.map(({ row, arrival, departure }) => {
+          const { travel_details: _t, ...rest } = row
+          return { ...rest, arrival: arrival ? 'added' : 'not added yet', departure: departure ? 'added' : 'not added yet' }
+        })
+      : fullRows.map((r) => r.row)
     const counts: Record<string, number> = {}
     if (tracking) for (const p of data.participants) counts[reply.words(p.user_id)] = (counts[reply.words(p.user_id)] ?? 0) + 1
     return {
-      content: {
-        reply_tracking: tracking ? 'on' : 'off: replies to "Are you coming?" are not being tracked for this trip',
-        count: people.length,
-        ...(tracking ? { replies: counts } : {}),
-        people,
-      },
+      content: boundedResult(
+        {
+          reply_tracking: tracking ? 'on' : 'off: replies to "Are you coming?" are not being tracked for this trip',
+          count: people.length,
+          ...(tracking ? { replies: counts } : {}),
+          ...(compact ? { detail_omitted: 'With this many people only whether arrival and departure were added is shown, not the times.' } : {}),
+        },
+        [{ key: 'people', rows: people, offset: offsetOf((args as { offset?: number | null }).offset), noun: 'people', offsetArg: 'offset' }]
+      ),
     }
   },
 })

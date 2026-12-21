@@ -19,6 +19,9 @@ export interface ActionCardViewProps {
   onUndo: () => void
   /** "Ask again" on a stale card: puts the request back in the chat box. */
   onAskAgain?: () => void
+  /** A stuck card asks "Did this go through?": these two answer it (without them the old single Dismiss is shown). */
+  onWentThrough?: () => void
+  onDidNot?: () => void
 }
 
 const TERMINAL_TEXT: Partial<Record<CardPhase, string>> = {
@@ -106,9 +109,20 @@ export function ActionCardView(p: ActionCardViewProps) {
           <p role="alert" className="text-sm text-warn-800 dark:text-warn-200">
             {p.message}
           </p>
-          <Button size="md" variant="secondary" onClick={p.onDismiss}>
-            Dismiss
-          </Button>
+          {p.onWentThrough && p.onDidNot ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="md" variant="secondary" onClick={p.onWentThrough}>
+                It went through
+              </Button>
+              <Button size="md" variant="ghost" onClick={p.onDidNot}>
+                It didn't
+              </Button>
+            </div>
+          ) : (
+            <Button size="md" variant="secondary" onClick={p.onDismiss}>
+              Dismiss
+            </Button>
+          )}
         </div>
       )}
 

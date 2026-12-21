@@ -9,6 +9,7 @@ import type { ToolModule } from '../types.ts'
 import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, personName, readTool, z } from './shared.ts'
 import { wrap } from './questions.ts'
+import { boundedResult } from './budget.ts'
 
 const PHRASES: Record<string, (label: string | null) => string> = {
   rsvp_changed: () => 'updated their reply to Are you coming?',
@@ -109,13 +110,12 @@ export const getChangesTool: ToolModule = readTool({
       }
       return { when: dateWords(r.created_at.slice(0, 10)), line: `${who} ${did}` }
     })
+    // The rows are the newest MAX_ROWS from the log; if they do not all fit the size budget the oldest of them are left out, and it says so.
     return {
-      content: {
-        since: basis,
-        count: changes.length,
-        ...(changes.length >= MAX_ROWS ? { showing: `the newest ${MAX_ROWS}` } : {}),
-        changes,
-      },
+      content: boundedResult(
+        { since: basis, count: changes.length, ...(changes.length >= MAX_ROWS ? { showing: `the newest ${MAX_ROWS}` } : {}) },
+        [{ key: 'changes', rows: changes, noun: 'changes', rest: 'ask about a shorter period (7d)' }]
+      ),
     }
   },
 })

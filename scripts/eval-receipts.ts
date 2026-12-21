@@ -12,6 +12,10 @@
 //   --candidates <list>  "model@effort,..." (default: sonnet-5 low [baseline], sonnet-5-5 low, sonnet-5-5 medium,
 //                        haiku-5-5 low, haiku-5-5 medium)
 //   --csv <path>         also write one numeric row per run (no names, no text)
+//   --synthetic          use the committed text receipts in scripts/fixtures/receipts/cases.json instead of stored receipts: needs no
+//                        Supabase keys, checks every fixture's own arithmetic, grades each scan against the written-down answer
+//                        (non-receipts must be refused in plain words, 80-line receipts must not fail, VND/CLP/JPY, tips, discounts...).
+//                        --dry-run with it runs the self-check and prints the plan (this is what CI can run). --case <id> runs one.
 //
 // What it does: (0) asks the Models API what each candidate can do (vision, PDF) and drops candidates that cannot;
 // selects itemised expenses that have human-corrected expense_line_items AND a stored receipt file; downloads each
@@ -23,10 +27,11 @@
 // compared on `subtotal` (pre-tax) and the total on expenses.amount. A few mismatches can be the golden set's fault.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { billedUsageOf, createMessage, type AnthropicContentBlock, type AnthropicRequestOptions } from '../supabase/functions/_shared/anthropic.ts'
+import { billedUsageOf, createMessageStreamed, type AnthropicContentBlock, type AnthropicRequestOptions } from '../supabase/functions/_shared/anthropic.ts'
 import { AiCallError } from '../supabase/functions/_shared/aiError.ts'
 import { estimateCostUsd, priceEntryFor } from '../supabase/functions/_shared/pricing.ts'
 import { runReceiptPipeline } from '../supabase/functions/parse-receipt/pipeline.ts'
+import { gradeCase, loadFixtureCases, renderCaseText, selfCheckCase, type CaseOutcome } from '../supabase/functions/parse-receipt/syntheticFixtures.ts'
 import { checkReceiptFile, countPdfPages, toBase64 } from '../supabase/functions/parse-receipt/fileType.ts'
 import {
   candidateLabel,
@@ -79,6 +84,9 @@ function parseArgs(argv: string[]) {
     runs: Math.floor(num('--runs', 1)),
     trip: typeof flags.get('--trip') === 'string' ? (flags.get('--trip') as string) : null,
     candidates: parseCandidates(typeof flags.get('--candidates') === 'string' ? (flags.get('--candidates') as string) : DEFAULT_CANDIDATES),
+    synthetic: flags.has('--synthetic'),
+    candidatesGiven: flags.has('--candidates'),
+    onlyCase: typeof flags.get('--case') === 'string' ? (flags.get('--case') as string) : null,
     csv: typeof flags.get('--csv') === 'string' ? (flags.get('--csv') as string) : null,
   }
 }
@@ -215,8 +223,83 @@ interface RunRow {
 
 class StopEval extends Error {}
 
+/** Synthetic mode: committed text receipts graded against their written-down answers. No Supabase, no stored receipts. */
+async function runSynthetic(args: ReturnType<typeof parseArgs>) {
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
+  let cases = await loadFixtureCases()
+  if (args.onlyCase) cases = cases.filter((c) => c.id === args.onlyCase)
+  if (cases.length === 0) throw new Error('no such synthetic case')
+  console.log(`mode: SYNTHETIC ${args.dryRun ? '(dry run: no Anthropic calls)' : 'LIVE'}   max-spend: ${money(args.maxSpend)}   cases: ${cases.length}`)
+
+  let bad = 0
+  for (const c of cases) {
+    const problems = selfCheckCase(c)
+    if (problems.length) {
+      bad++
+      console.log(`  FIXTURE PROBLEM ${c.id}: ${problems.join('; ')}`)
+    }
+  }
+  const runnable = cases.filter((c) => !c.imageOnly)
+  const skipped = cases.filter((c) => c.imageOnly)
+  console.log(`fixtures: ${cases.length} (${runnable.length} runnable as text, ${skipped.length} need a real photo: ${skipped.map((c) => c.id).join(', ') || 'none'})`)
+  for (const c of cases) console.log(`  ${c.imageOnly ? 'photo ' : 'text  '} ${c.id.padEnd(30)} expects ${c.expected.error_code ? `refusal (${c.expected.error_code})` : 'a receipt'}  - ${c.title}`)
+  if (bad > 0) throw new Error(`${bad} fixture(s) are inconsistent`)
+
+  // One candidate by default (the production model and effort); --candidates compares several.
+  const candidates = args.candidatesGiven ? args.candidates : parseCandidates('claude-sonnet-5-5@low')
+  const estimate = candidates.reduce((s, c) => s + assumedRunCost(c.model) * runnable.length * args.runs, 0)
+  console.log(`\nplan: ${candidates.map(candidateLabel).join(', ')}; ${runnable.length * args.runs} runs each; estimated spend ${money(estimate)}   cap ${money(args.maxSpend)}`)
+  if (args.dryRun) {
+    console.log('\ndry run finished: fixtures are consistent, nothing was sent.')
+    return
+  }
+  if (!apiKey) throw new Error('ANTHROPIC_API_KEY is required')
+
+  let spent = 0
+  let stopped = false
+  const failures: string[] = []
+  let passed = 0
+  let total = 0
+  for (const cand of candidates) {
+    const label = candidateLabel(cand)
+    for (const c of runnable) {
+      for (let run = 1; run <= args.runs && !stopped; run++) {
+        const guardedCall = async (o: AnthropicRequestOptions) => {
+          const bound = callCostUpperBound(o, o.model ?? cand.model)
+          if (spent + bound > args.maxSpend) { stopped = true; throw new StopEval() }
+          spent += bound
+          try {
+            const resp = await createMessageStreamed({ ...o, apiKey, maxRetries: 0 })
+            spent += estimateCostUsd(resp.usage, resp.model) - bound
+            return resp
+          } catch (err) {
+            const billed = billedUsageOf(err)
+            if (billed) spent += estimateCostUsd(billed.usage, billed.model) - bound
+            throw err
+          }
+        }
+        const outcome: CaseOutcome = {}
+        try {
+          outcome.result = await runReceiptPipeline({ type: 'text', text: renderCaseText(c) }, { model: cand.model, effort: cand.effort, call: guardedCall as typeof createMessageStreamed })
+        } catch (err) {
+          if (err instanceof StopEval || stopped) break
+          outcome.error = err
+        }
+        total++
+        const fails = gradeCase(c, outcome)
+        if (fails.length === 0) passed++
+        else failures.push(`${label} ${c.id} run ${run}: ${fails.join('; ')}`)
+      }
+    }
+  }
+  console.log(`\nresults: ${passed}/${total} passed, spent ${money(spent)} of ${money(args.maxSpend)}${stopped ? '   STOPPED EARLY by --max-spend' : ''}`)
+  for (const f of failures) console.log(`  FAIL ${f}`)
+  if (failures.length > 0) Deno.exitCode = 1
+}
+
 async function main() {
   const args = parseArgs(Deno.args)
+  if (args.synthetic) return await runSynthetic(args)
   const supaUrl = Deno.env.get('SUPABASE_URL')
   const supaKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
@@ -334,7 +417,7 @@ async function main() {
             spent += bound
             try {
               // maxRetries: 0 -> every attempt is one call that this guard has already counted.
-              const resp = await createMessage({ ...o, apiKey, maxRetries: 0 })
+              const resp = await createMessageStreamed({ ...o, apiKey, maxRetries: 0 })
               const cost = estimateCostUsd(resp.usage, resp.model)
               spent += cost - bound
               runCost += cost
@@ -362,7 +445,7 @@ async function main() {
             repairAttempted: false, repairAdopted: false, latencyMs: 0, inTokens: 0, outTokens: 0, cost: 0,
           }
           try {
-            const res = await runReceiptPipeline(fileBlock, { model: c.model, effort: c.effort, call: guardedCall as typeof createMessage })
+            const res = await runReceiptPipeline(fileBlock, { model: c.model, effort: c.effort, call: guardedCall as typeof createMessageStreamed })
             const m = matchLines(
               g.lines,
               res.parsed.line_items.map((l) => ({ names: [l.name_original, l.name_english ?? ''].filter(Boolean), amount: l.line_total })),

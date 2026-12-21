@@ -39,7 +39,7 @@ export const MAX_TURN_COST_USD = 0.6
 /** Tool calls run per model call; the rest are answered with a "too many" error and not run. */
 export const MAX_TOOLS_PER_ROUND = 6
 /** Total characters of tool results sent back in one round (each result is also capped by the handler). */
-export const MAX_ROUND_RESULT_CHARS = 24_000
+export const MAX_ROUND_RESULT_CHARS = 54_000 // 6 tools x the 9,000-char per-result limit: the round cap never slices a result the handler already bounded
 export const TRUNCATION_NOTE = '\n[...truncated: the result was too long. Tell the person it was cut short and ask for a narrower question.]'
 
 export const FINAL_ITERATION_INSTRUCTION = 'Answer the question now in plain text. Do not call any more tools.'
@@ -49,6 +49,7 @@ export const NOTICE_TOOLS_EXHAUSTED = "I couldn't finish looking that up; try a 
 export const NOTICE_EMPTY = "I couldn't put an answer together. Please try again."
 export const NOTICE_TOO_LONG = 'That conversation is too long. Start a new chat and try again.'
 export const NOTICE_TURN_LIMIT = 'That was a big question, so I stopped here. Ask me a narrower one and I will pick it up.'
+export const NOTICE_DEADLINE = 'That took longer than I can spend on one message, so I stopped here. Ask me a narrower question and I will pick it up.'
 export const NOTICE_GENERIC = 'Something went wrong. Please try again.'
 
 export interface ToolUse {
@@ -203,6 +204,17 @@ const MIN_DEDUPE_CHARS = 24
 const sentenceKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 /**
+ * A list line ("- ...", "* ...", "1. ...") or a line with a figure and a currency ("Taxi to the hotel: £40 paid by Sam") is data, not
+ * a repeated sentence: two expenses can share a title, amount and payer, and the answer must list both.
+ */
+export function isListOrAmountLine(unit: string): boolean {
+  const t = unit.trimStart()
+  if (/^([-*\u2022]|\d+[.)])\s/.test(t)) return true
+  // a LINE (ends at a line break) holding a figure and a currency; a spoken sentence with an amount can still be a repeat
+  return /\n\s*$/.test(unit) && /\d/.test(t) && (/[£$€¥₩₹]/.test(t) || /\b[A-Z]{3}\b/.test(t))
+}
+
+/**
  * Streams model text through, dropping a sentence or line that already went out earlier in the same turn (a model
  * that writes "Let me check." before a tool call and again after it, or says the same thing twice). Text is held
  * back only until its sentence/line ends. Short pieces (under MIN_DEDUPE_CHARS letters) are never dropped.
@@ -214,7 +226,7 @@ export class RepeatFilter {
 
   private take(unit: string): string {
     const key = sentenceKey(unit)
-    if (key.length >= MIN_DEDUPE_CHARS) {
+    if (key.length >= MIN_DEDUPE_CHARS && !isListOrAmountLine(unit)) {
       if (this.seen.has(key)) {
         this.swallowSpace = true
         return ''
@@ -312,6 +324,11 @@ export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
   const emitNotice = (notice: string) => emit(finalText.trim() ? `\n\n${notice}` : notice)
 
   for (let iteration = 0; iteration < deps.maxIterations; iteration++) {
+    // The whole turn has a time budget: past it, no new model call starts and the person gets a plain note (the turn is still stored).
+    if (deps.deadlineAt != null && iteration > 0 && Date.now() >= deps.deadlineAt) {
+      emitNotice(NOTICE_DEADLINE)
+      break
+    }
     const last = iteration === deps.maxIterations - 1
     // Constant tools + system on every call; the last-turn instruction is a trailing system message.
     const messages: AnthropicMessage[] = last && midSystem
@@ -376,6 +393,10 @@ export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
     if (turn.stop_reason === 'tool_use' && turn.toolUses.length > 0) {
       if (last) {
         emitNotice(NOTICE_TOOLS_EXHAUSTED)
+        break
+      }
+      if (deps.deadlineAt != null && Date.now() >= deps.deadlineAt) {
+        emitNotice(NOTICE_DEADLINE)
         break
       }
       // Hard per-turn spend bound: stop before running more tools or paying for another call.

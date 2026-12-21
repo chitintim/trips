@@ -12,6 +12,8 @@ import type { AnthropicContentBlock, AnthropicMessage } from '../_shared/anthrop
 import { isMissingSchemaError } from '../_shared/todos/snapshot.ts'
 import type { ChatTrip, ChatViewer, RosterPerson, ToolCtx } from './tools/types.ts'
 import { tripData } from './tools/types.ts'
+import { addDays } from '../_shared/time/ymd.ts'
+import { formatDateLong, formatDay } from '../_shared/time/format.ts'
 import { computeMyMoneyLine, computeMyTodoDigest, questionsNeedingMyAnswer } from './tools/read/index.ts'
 
 export const HISTORY_TURNS = 12
@@ -24,7 +26,32 @@ export const HISTORY_TURNS = 12
 export const HISTORY_STEP_ROWS = 12
 export const HISTORY_MAX_ROWS = HISTORY_TURNS * 2 + HISTORY_STEP_ROWS
 /** Hard bound on the replayed text (about 15k tokens). Oldest messages are dropped first. */
-export const HISTORY_MAX_CHARS = 60_000
+export const HISTORY_MAX_CHARS = 30_000
+/** One replayed message is cut at this many characters (the start is kept) so a single long answer cannot fill the window. */
+export const HISTORY_ROW_MAX_CHARS = 6_000
+/** A message shorter than this with no question mark ("thanks", "ok") skips the personal digest: it costs about 20 database reads. */
+export const DIGEST_MIN_CHARS = 12
+
+export function needsDigest(message: string | undefined): boolean {
+  const m = (message ?? '').trim()
+  return m.length >= DIGEST_MIN_CHARS || m.includes('?')
+}
+
+/** "Hong Kong" from "Asia/Hong_Kong"; a fixed offset reads "UTC+08:00"; null when nothing usable was sent. */
+export function tzDisplayName(tz: unknown): string | null {
+  if (typeof tz !== 'string' || tz.length === 0 || tz.length > 64) return null
+  const off = /^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(tz.trim())
+  if (off) return `UTC${off[1]}${off[2].padStart(2, '0')}:${off[3] ?? '00'}`
+  if (/^(z|utc|gmt)$/i.test(tz.trim())) return 'UTC'
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }) } catch { return null } // an unknown zone is treated as UTC by localNow too
+  return tz.split('/').pop()!.replace(/_/g, ' ')
+}
+
+/** "Today: Monday 21 December 2026 (Hong Kong)" plus the next seven days with their weekdays, so the model never works a weekday out. */
+export function todayLines(today: string, tzName: string | null | undefined): string[] {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i + 1)).map((d) => `${formatDay(d)} = ${d}`)
+  return [`Today: ${formatDateLong(today)} (${tzName ?? 'UTC'}).`, `Coming days: ${days.join('; ')}.`]
+}
 
 /** First row index of the window for a thread with `total` rows (pure; exported for tests). */
 export function historyWindowStart(total: number): number {
@@ -115,13 +142,22 @@ export async function loadHistory(
   const skipped = Math.max(0, total - fetched.length) // rows older than the fetched ones
   let rows = fetched.slice(Math.max(0, historyWindowStart(total) - skipped))
   let chars = rows.reduce((a, r) => a + r.content.length, 0)
+  rows = rows.map((r) => r.content.length > HISTORY_ROW_MAX_CHARS ? { ...r, content: `${r.content.slice(0, HISTORY_ROW_MAX_CHARS)} [...]` } : r)
+  chars = rows.reduce((a, r) => a + r.content.length, 0)
   while (rows.length > 2 && chars > HISTORY_MAX_CHARS) { chars -= rows[0].content.length; rows = rows.slice(1) }
   const lastTurnId = [...rows].reverse().find((r) => r.turn_id)?.turn_id ?? null
+  const hidden = skipped + (fetched.length - rows.length)
   return {
-    messages: trimLeadingAssistant(rows.map((m) => ({ role: m.role === 'assistant' ? 'assistant' as const : 'user' as const, content: m.content }))),
+    messages: withEarlierNote(trimLeadingAssistant(rows.map((m) => ({ role: m.role === 'assistant' ? 'assistant' as const : 'user' as const, content: m.content }))), hidden),
     private: true,
     lastTurnId,
   }
+}
+
+/** Says in one line that older messages are not shown, as the start of the first replayed message (no extra model call). */
+export function withEarlierNote(m: AnthropicMessage[], hidden: number): AnthropicMessage[] {
+  if (hidden <= 0 || m.length === 0 || typeof m[0].content !== 'string') return m
+  return [{ role: m[0].role, content: `[Earlier in this chat: ${hidden} older message${hidden === 1 ? ' is' : 's are'} not shown.]\n${m[0].content}` }, ...m.slice(1)]
 }
 
 function trimLeadingAssistant(m: AnthropicMessage[]): AnthropicMessage[] {
@@ -194,14 +230,19 @@ export const CONTEXT_FOOTER = '[End of context. The person\'s own message follow
 /** The [Context] text block of the current user turn. Never throws: each part degrades to nothing. */
 export async function buildContextBlock(i: DigestInput): Promise<string> {
   const { ctx } = i
-  const [todos, money, toAnswer] = await Promise.all([
-    computeMyTodoDigest(ctx).catch(() => null),
-    computeMyMoneyLine(ctx).catch(() => null),
-    questionsNeedingMyAnswer(ctx).catch(() => null),
-  ])
+  // A very short message with no question ("thanks") needs none of the personal lookups.
+  const heavy = needsDigest(ctx.userMessage)
+  const [todos, money, toAnswer] = heavy
+    ? await Promise.all([
+      computeMyTodoDigest(ctx).catch(() => null),
+      computeMyMoneyLine(ctx).catch(() => null),
+      questionsNeedingMyAnswer(ctx).catch(() => null),
+    ])
+    : [null, null, null]
   const lines = [
     '[Context]',
-    `Today: ${ctx.today} (${ctx.tzLabel ?? 'UTC'}). Talking to: ${ctx.me.name.replace(/[<>\n]/g, ' ')}.`,
+    ...todayLines(ctx.today, ctx.tzName),
+    `Talking to: ${ctx.me.name.replace(/[<>\n]/g, ' ')}.`,
     i.page ? `They are looking at the ${i.page} page.` : null,
     capabilitiesText(ctx.me, ctx.actionsEnabled, i.frozen),
   ]

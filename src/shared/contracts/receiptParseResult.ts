@@ -66,7 +66,19 @@ export const ReceiptFieldConfidenceSchema = z.object({
   note: z.string().optional(),
 })
 
+/** What the picture is. Anything but 'receipt' is refused as unreadable before any repair call. */
+export const DocumentKindSchema = z.enum(['receipt', 'not_a_receipt', 'unreadable'])
+
+/** The expense categories the editor offers; the model picks one (no guessing from words in code). */
+export const ReceiptCategorySchema = z.enum(['food', 'accommodation', 'transport', 'activities', 'equipment', 'other'])
+
 export const ReceiptParseResultSchema = z.object({
+  /** Absent in older replies and fixtures: those are receipts. */
+  document_kind: DocumentKindSchema.optional(),
+  /** How sure the model is that it read the whole receipt correctly (0-1); null when it did not say. */
+  overall_confidence: ConfidenceSchema.nullable().optional(),
+  /** The model's category for the whole receipt. */
+  expense_category: ReceiptCategorySchema.nullable().optional(),
   vendor_name: z.string().nullable(),
   vendor_name_english: z.string().nullable().optional(),
   vendor_address: z.string().nullable().optional(),
@@ -100,8 +112,11 @@ export const ReceiptParseResultJsonSchema = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['vendor_name', 'receipt_date', 'currency', 'line_items', 'subtotal', 'total'],
+    required: ['document_kind', 'overall_confidence', 'expense_category', 'vendor_name', 'receipt_date', 'currency', 'line_items', 'subtotal', 'total'],
     properties: {
+      document_kind: { type: 'string', enum: ['receipt', 'not_a_receipt', 'unreadable'] },
+      overall_confidence: { type: ['number', 'null'] },
+      expense_category: { type: ['string', 'null'], enum: ['food', 'accommodation', 'transport', 'activities', 'equipment', 'other', null] },
       vendor_name: { type: ['string', 'null'] },
       vendor_name_english: { type: ['string', 'null'] },
       vendor_address: { type: ['string', 'null'] },
@@ -109,11 +124,6 @@ export const ReceiptParseResultJsonSchema = {
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       line_items: {
         type: 'array',
-        // NOTE: do NOT add minItems here — Claude structured outputs reject
-        // array constraints (same 400 family as minimum/exclusiveMinimum).
-        // Non-empty itemization is driven by the system prompt
-        // (supabase/functions/parse-receipt/index.ts) and the client shows an
-        // honest empty-state banner when a receipt yields zero items.
         items: {
           type: 'object',
           additionalProperties: false,

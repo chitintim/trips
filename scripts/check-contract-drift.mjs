@@ -64,6 +64,7 @@ const FILE_PAIRS = [
     '../../../lib/queries/useExpenses': './balanceTypes',
     '../../../lib/queries/useSettlements': './balanceTypes',
   }],
+  ['src/features/chat/lib/chatSettingsShared.ts', 'supabase/functions/_shared/chatSettings.ts', 'chat-settings', {}],
   ['src/lib/tripWindow.ts', 'supabase/functions/_shared/tripWindow.ts', 'tripWindow', {}],
   ['src/lib/ideasBucket.ts', 'supabase/functions/_shared/ideasBucket.ts', 'ideas', {}],
   ['src/lib/todos/types.ts', 'supabase/functions/_shared/todos/types.ts', 'todos', {

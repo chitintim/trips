@@ -296,3 +296,18 @@ describe('travel and plan item actions through the confirm flow', () => {
     expect(out).toEqual({ kind: 'stale', reason: 'Only organisers can add to the group plan.' })
   })
 })
+
+describe('stuck cards: It went through / It didn\'t', () => {
+  it('"It went through" closes the row as done, "It didn\'t" as failed, and neither runs the write again', async () => {
+    const { resolveStuck } = await import('./confirmFlow')
+    const finish = vi.fn(async (_id: string, ok: boolean) => ({ finished: true, reason: null, action: null as never, ok }))
+    const begin = vi.fn()
+    const rpc = { begin, finish, dismiss: vi.fn() } as unknown as Parameters<typeof resolveStuck>[2]
+    const a = { id: 'a1', kind: 'add_expense', params: {}, requires: 'review', status: 'executing' } as never
+    await resolveStuck(a, true, rpc)
+    expect(finish).toHaveBeenLastCalledWith('a1', true, expect.objectContaining({ confirmed_by_person: true }))
+    await resolveStuck(a, false, rpc)
+    expect(finish.mock.calls[1][1]).toBe(false)
+    expect(begin).not.toHaveBeenCalled()
+  })
+})

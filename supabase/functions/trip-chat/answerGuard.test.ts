@@ -139,7 +139,10 @@ Deno.test('RepeatFilter: drops repeated sentences and lines, keeps short repeats
   const g = new RepeatFilter()
   assertEquals(g.push('Yes. ') + g.push('Yes. ') + g.flush(), 'Yes. Yes. ')
   const h = new RepeatFilter()
-  assertEquals(h.push('- Tim paid the airport taxi\n') + h.push('- Tim paid the airport taxi\n') + h.push('- Sam paid lunch') + h.flush(), '- Tim paid the airport taxi\n- Sam paid lunch')
+  // BUG-AI-17: list lines and lines with an amount are data, never dropped as repeats (two expenses can share title, amount and payer)
+  assertEquals(h.push('- Tim paid the airport taxi\n') + h.push('- Tim paid the airport taxi\n') + h.push('- Sam paid lunch') + h.flush(), '- Tim paid the airport taxi\n- Tim paid the airport taxi\n- Sam paid lunch')
+  const m = new RepeatFilter()
+  assertEquals(m.push('Taxi to the hotel: £40 paid by Sam\n') + m.push('Taxi to the hotel: £40 paid by Sam\n') + m.flush(), 'Taxi to the hotel: £40 paid by Sam\nTaxi to the hotel: £40 paid by Sam\n')
   // split across deltas
   const k = new RepeatFilter()
   assertEquals(k.push('Everything is settled u') + k.push('p between you now. ') + k.push('Everything is settled up') + k.push(' between you now.') + k.flush(), 'Everything is settled up between you now. ')

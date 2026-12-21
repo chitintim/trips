@@ -36,135 +36,15 @@ import { consumeRateLimit, RATE_LIMITS } from '../_shared/rateLimit.ts'
 import { type AnthropicContentBlock } from '../_shared/anthropic.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
-import { type ReconciliationResult } from '../_shared/receiptReconciliation.ts'
-import { type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
+import { toLegacyShape } from './legacyShape.ts'
 import { checkReceiptFile, countPdfPages, isOwnReceiptPath, toBase64 } from './fileType.ts'
 import { runReceiptPipeline } from './pipeline.ts'
 import { refundIfUnbilled } from './refund.ts'
 
 /** Whole-parse budget (first pass + retry + repair) so we fail cleanly before the edge worker limit. */
-const PARSE_BUDGET_MS = 100_000
+const PARSE_BUDGET_MS = 120_000
 /** Per model call. */
-const CALL_TIMEOUT_MS = 45_000
-
-interface LegacyLineItem {
-  line_number: number
-  name_original: string
-  name_english?: string
-  quantity: number
-  unit_price: number
-  line_discount_amount?: number
-  line_discount_percent?: number
-  subtotal: number
-  tax_amount: number
-  service_amount: number
-  total_amount: number
-}
-
-interface LegacyReceiptData {
-  vendor_name: string
-  vendor_location?: string
-  receipt_date?: string
-  currency: string
-  expense_category: string
-  vat_inclusive: boolean
-  subtotal: number
-  total: number
-  tax_percent?: number
-  tax_amount?: number
-  service_charge_percent?: number
-  service_charge_amount?: number
-  discount_amount?: number
-  discount_percent?: number
-  line_items: LegacyLineItem[]
-  total_matches: boolean
-  calculation_notes?: string
-  // v2 additions (extend, don't break -- old frontend ignores unknown fields)
-  v2: {
-    receipt: ReceiptParseResult
-    reconciliation: ReconciliationResult
-  }
-}
-
-/** Guesses an expense_category from vendor name / line items -- best-effort heuristic, matches v1 categories. */
-function guessExpenseCategory(receipt: ReceiptParseResult): string {
-  const text = [receipt.vendor_name, ...receipt.line_items.map((l) => l.name_english || l.name_original)]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-  if (/hotel|hostel|airbnb|lodge|apartment|room/.test(text)) return 'accommodation'
-  if (/taxi|train|bus|flight|airline|parking|fuel|car rental|transfer|uber|metro/.test(text)) return 'transport'
-  if (/ski|lift|pass|tour|museum|attraction|lesson|entrance|activity/.test(text)) return 'activities'
-  if (/rental|gear|equipment|helmet|boots/.test(text)) return 'equipment'
-  if (/restaurant|cafe|bar|food|grocery|bakery|pizza|ramen|izakaya|conbini|supermarket/.test(text)) return 'food'
-  return 'food' // default bias: receipts are usually food/dining
-}
-
-/** Maps the v2 ReceiptParseResult + reconciliation result into the legacy flat shape the current frontend expects. */
-function toLegacyShape(receipt: ReceiptParseResult, reconciliation: ReconciliationResult): LegacyReceiptData {
-  const isZeroDecimal = receipt.currency === 'JPY' || receipt.currency === 'KRW'
-  const inclusiveTax = receipt.tax.filter((t) => t.inclusive)
-  const exclusiveTax = receipt.tax.filter((t) => !t.inclusive)
-  const vatInclusive = inclusiveTax.length > 0 && exclusiveTax.length === 0
-
-  const totalExclusiveTax = exclusiveTax.reduce((sum, t) => sum + t.amount, 0)
-  const totalExclusiveTaxRate = exclusiveTax.length > 0 && exclusiveTax[0].rate != null ? exclusiveTax[0].rate : undefined
-
-  const lineItemsTotal = receipt.line_items.length > 0
-    ? receipt.line_items.reduce((sum, l) => sum + l.line_total, 0)
-    : 0
-
-  const legacyLineItems: LegacyLineItem[] = receipt.line_items.map((l) => {
-    const lineDiscountAmount = l.discounts.reduce((s, d) => s + (d.amount ?? 0), 0) || undefined
-    const lineDiscountPercent = l.discounts.find((d) => d.percent != null)?.percent ?? undefined
-    // Proportional share of tax/service, matching v1's distribution convention.
-    const share = lineItemsTotal > 0 ? l.line_total / lineItemsTotal : 0
-    const taxAmount = vatInclusive ? 0 : totalExclusiveTax * share
-    const serviceAmount = receipt.service_charge?.amount
-      ? receipt.service_charge.amount * share
-      : receipt.service_charge?.percent
-        ? (l.line_total * receipt.service_charge.percent) / 100
-        : 0
-    return {
-      line_number: l.line_number,
-      name_original: l.name_original,
-      name_english: l.name_english ?? undefined,
-      quantity: l.quantity,
-      unit_price: l.unit_price,
-      line_discount_amount: lineDiscountAmount,
-      line_discount_percent: lineDiscountPercent,
-      subtotal: l.line_total,
-      tax_amount: isZeroDecimal ? Math.round(taxAmount) : Math.round(taxAmount * 100) / 100,
-      service_amount: isZeroDecimal ? Math.round(serviceAmount) : Math.round(serviceAmount * 100) / 100,
-      total_amount: isZeroDecimal
-        ? Math.round(l.line_total + taxAmount + serviceAmount)
-        : Math.round((l.line_total + taxAmount + serviceAmount) * 100) / 100,
-    }
-  })
-
-  return {
-    vendor_name: receipt.vendor_name ?? 'Unknown vendor',
-    vendor_location: receipt.vendor_address ?? undefined,
-    receipt_date: receipt.receipt_date ?? undefined,
-    currency: receipt.currency,
-    expense_category: guessExpenseCategory(receipt),
-    vat_inclusive: vatInclusive,
-    subtotal: receipt.subtotal ?? lineItemsTotal,
-    total: receipt.total,
-    tax_percent: totalExclusiveTaxRate != null ? totalExclusiveTaxRate * 100 : (vatInclusive ? 0 : undefined),
-    tax_amount: vatInclusive ? 0 : totalExclusiveTax,
-    service_charge_percent: receipt.service_charge?.percent ?? undefined,
-    service_charge_amount: receipt.service_charge?.amount ?? undefined,
-    discount_amount: receipt.discounts.reduce((s, d) => s + (d.amount ?? 0), 0) || undefined,
-    discount_percent: receipt.discounts.find((d) => d.percent != null)?.percent ?? undefined,
-    line_items: legacyLineItems,
-    total_matches: reconciliation.reconciled,
-    calculation_notes: reconciliation.reconciled
-      ? receipt.notes ?? undefined
-      : `${reconciliation.explanation}${receipt.notes ? ` ${receipt.notes}` : ''}`,
-    v2: { receipt, reconciliation },
-  }
-}
+const CALL_TIMEOUT_MS = 70_000
 
 Deno.serve(async (req) => {
   const preflight = handleCorsPreflight(req)

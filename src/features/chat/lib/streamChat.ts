@@ -20,12 +20,19 @@ export interface ChatStreamCallbacks {
   onAction?: (action: ChatActionEnvelope) => void
   /** The AI staged a legacy proposal: refetch ai_proposals. */
   onProposal: (proposalId: string) => void
-  onDone: (fullMessage: string, info?: { messageId: string | null; actionIds: string[]; actionsEnabled: boolean | null }) => void
+  onDone: (fullMessage: string, info?: { messageId: string | null; actionIds: string[]; actionsEnabled: boolean | null; replayed?: boolean }) => void
   onError: (error: string) => void
 }
 
 export const CHAT_FALLBACK_ERROR = 'Something went wrong. Please try again.'
 export const CHAT_CUT_OFF = 'That answer got cut off — try again.'
+export const CHAT_STALLED = 'This is taking longer than usual. Try again.'
+export const CHAT_STILL_WORKING = 'The assistant is still working on that one. Give it a moment, then try again.'
+/** The server pings every 10 s; this long with no bytes at all means the connection has died. */
+export const CHAT_WATCHDOG_MS = 30_000
+/** The server answers 409 `chat_turn_in_progress` while the same turn is still running: wait and ask again. */
+export const CHAT_IN_PROGRESS_WAIT_MS = 3_000
+export const CHAT_IN_PROGRESS_TRIES = 4
 
 /** The server's own words for what went wrong, kept short and plain; anything else becomes a safe sentence. */
 export function serverErrorText(raw: unknown): string {
@@ -73,7 +80,7 @@ export type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'action'; action: ChatActionEnvelope }
   | { type: 'proposal'; proposalId: string }
-  | { type: 'done'; message: string; messageId: string | null; actionIds: string[]; actionsEnabled: boolean | null }
+  | { type: 'done'; message: string; messageId: string | null; actionIds: string[]; actionsEnabled: boolean | null; replayed?: boolean }
   | { type: 'error'; error: string }
 
 /** One `data:` payload to an event, or null for anything unknown / malformed (skipped, never fatal). */
@@ -104,6 +111,7 @@ export function parseStreamEvent(data: string): StreamEvent | null {
         messageId: typeof e.message_id === 'string' ? e.message_id : null,
         actionIds: Array.isArray(e.actions) ? e.actions.filter((x): x is string => typeof x === 'string') : [],
         actionsEnabled: typeof e.actions_enabled === 'boolean' ? e.actions_enabled : null,
+        ...(e.replayed === true ? { replayed: true } : {}),
       }
     case 'error':
       return { type: 'error', error: typeof e.error === 'string' && e.error ? e.error : 'Something went wrong' }
@@ -139,7 +147,20 @@ export interface StreamOptions {
   turnId?: string
   /** The space the person is looking at (today / plan / money / people). */
   page?: string
+  /** Aborted when the sheet closes. The server still finishes and stores the reply, so asking again with the same turnId replays it. */
+  signal?: AbortSignal
+  /** Test seams. */
+  watchdogMs?: number
+  inProgressWaitMs?: number
 }
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+  })
+
+export const isAbortError = (e: unknown): boolean => e instanceof DOMException ? e.name === 'AbortError' : (e as { name?: string } | null)?.name === 'AbortError'
 
 export async function streamChatMessage(tripId: string, message: string, callbacks: ChatStreamCallbacks, options: StreamOptions = {}): Promise<void> {
   const {
@@ -147,14 +168,50 @@ export async function streamChatMessage(tripId: string, message: string, callbac
   } = await supabase.auth.getSession()
   if (!session) throw new Error('Not authenticated')
 
-  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/trip-chat`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ tripId, message, ...(options.turnId ? { turnId: options.turnId } : {}), ...(options.page ? { page: options.page } : {}), ...(browserTimeZone() ? { tz: browserTimeZone() } : {}) }),
-  })
+  // One controller for this request: the caller's signal (sheet closed) and the no-bytes watchdog both abort it.
+  const controller = new AbortController()
+  let stalled = false
+  const onOuterAbort = () => controller.abort()
+  if (options.signal?.aborted) controller.abort()
+  options.signal?.addEventListener('abort', onOuterAbort, { once: true })
+  const watchdogMs = options.watchdogMs ?? CHAT_WATCHDOG_MS
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const arm = () => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { stalled = true; controller.abort() }, watchdogMs)
+  }
+  const disarm = () => { if (timer) clearTimeout(timer); timer = null; options.signal?.removeEventListener('abort', onOuterAbort) }
+
+  try {
+    await run()
+  } catch (err) {
+    // The watchdog is ours: say so plainly. A close of the sheet (outer abort) is passed on for the caller to ignore.
+    if (stalled && isAbortError(err)) { callbacks.onError(CHAT_STALLED); return }
+    throw err
+  } finally {
+    disarm()
+  }
+
+  async function run(): Promise<void> {
+  let response!: Response
+  for (let attempt = 1; ; attempt++) {
+    arm()
+    response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/trip-chat`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${session!.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ tripId, message, ...(options.turnId ? { turnId: options.turnId } : {}), ...(options.page ? { page: options.page } : {}), ...(browserTimeZone() ? { tz: browserTimeZone() } : {}) }),
+    })
+    if (response.status !== 409) break
+    const body = await response.clone().json().catch(() => ({}))
+    if ((body as { code?: unknown }).code !== 'chat_turn_in_progress') break
+    if (attempt >= CHAT_IN_PROGRESS_TRIES) { disarm(); callbacks.onError(CHAT_STILL_WORKING); return }
+    if (timer) clearTimeout(timer)
+    await sleep(options.inProgressWaitMs ?? CHAT_IN_PROGRESS_WAIT_MS, controller.signal)
+  }
 
   if (response.status === 429) {
     const body = await response.json().catch(() => ({}))
@@ -167,6 +224,7 @@ export async function streamChatMessage(tripId: string, message: string, callbac
     throw new Error(typeof detail === 'string' && detail.trim() ? serverErrorText(detail) : `Chat request failed (HTTP ${response.status})`)
   }
 
+  arm()
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   const parser = createSseParser()
@@ -191,7 +249,7 @@ export async function streamChatMessage(tripId: string, message: string, callbac
         break
       case 'done':
         sawDone = true
-        callbacks.onDone(ev.message || full, { messageId: ev.messageId, actionIds: ev.actionIds, actionsEnabled: ev.actionsEnabled })
+        callbacks.onDone(ev.message || full, { messageId: ev.messageId, actionIds: ev.actionIds, actionsEnabled: ev.actionsEnabled, ...(ev.replayed ? { replayed: true } : {}) })
         break
       case 'error':
         sawError = true
@@ -202,10 +260,12 @@ export async function streamChatMessage(tripId: string, message: string, callbac
 
   while (true) {
     const { done, value } = await reader.read()
+    arm() // any bytes, a `: ping` comment included, prove the connection is alive
     if (done) break
     for (const ev of parser.push(decoder.decode(value, { stream: true }))) handle(ev)
   }
   for (const ev of parser.push('\n')) handle(ev)
 
   if (!sawDone && !sawError) callbacks.onError(CHAT_CUT_OFF)
+  }
 }

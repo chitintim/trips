@@ -27,7 +27,7 @@ export const MAX_PDF_PAGES = 100
 export const MAX_PDF_BYTES = 10 * 1024 * 1024
 
 const TOO_LARGE_IMAGE_MESSAGE = `This photo is too big to scan (over ${MAX_IMAGE_MB_LABEL}). Try a smaller photo or a screenshot, or enter it yourself.`
-const TOO_LARGE_PDF_MESSAGE = 'This PDF is too large to scan (over 10 MB or more than 100 pages). Try a smaller or shorter PDF, or enter it yourself.'
+const TOO_LARGE_PDF_MESSAGE = 'This PDF is too big or too long to scan (more than 100 pages, or a very large file). Try a smaller or shorter PDF, or enter it yourself.'
 
 export type ReceiptMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'application/pdf'
 
@@ -70,22 +70,43 @@ export function checkReceiptFile(bytes: Uint8Array, declaredType: string | null 
     throw new AiCallError('too_large', `${bytes.length} bytes > ${cap}`, isPdf ? TOO_LARGE_PDF_MESSAGE : TOO_LARGE_IMAGE_MESSAGE)
   }
   if (isPdf) {
-    const pages = countPdfPages(bytes)
-    if (pages > MAX_PDF_PAGES) throw new AiCallError('too_large', `${pages} pages > ${MAX_PDF_PAGES}`, TOO_LARGE_PDF_MESSAGE)
+    const pages = readPdfPageCount(bytes)
+    if (pages != null && pages > MAX_PDF_PAGES) throw new AiCallError('too_large', `${pages} pages > ${MAX_PDF_PAGES}`, TOO_LARGE_PDF_MESSAGE)
+    if (pages == null && bytes.length > MAX_PDF_BYTES_UNKNOWN_PAGES) {
+      throw new AiCallError('too_large', `${bytes.length} bytes, page count unreadable`, TOO_LARGE_PDF_MESSAGE)
+    }
   }
   return type
 }
 
 /**
- * Cheap page count: occurrences of `/Type /Page` (not `/Pages`) in the raw
- * bytes. Best effort: PDFs that keep page objects inside compressed object
- * streams count as 0 and are left to the API, whose "too many pages" 400 is
- * mapped to the coded too_large. Never overcounts a normal receipt.
+ * When the page count cannot be read from the file (page tree inside compressed object streams) a PDF this big is refused:
+ * 4 MB is far more than any receipt and keeps one scan from costing dollars.
  */
-export function countPdfPages(bytes: Uint8Array): number {
+export const MAX_PDF_BYTES_UNKNOWN_PAGES = 4 * 1024 * 1024
+
+/**
+ * Page count read from the file's own page tree: the `/Count` of the root `/Type /Pages` object (the one with no
+ * `/Parent`), or the number of `/Type /Page` objects, whichever is larger (a file cannot hide pages by lying in one
+ * place). Null when neither is visible, which happens when the page tree sits inside a compressed object stream.
+ */
+export function readPdfPageCount(bytes: Uint8Array): number | null {
   const text = new TextDecoder('latin1').decode(bytes)
-  const m = text.match(/\/Type\s*\/Page(?![A-Za-z])/g)
-  return m ? m.length : 0
+  let best = 0
+  let found = false
+  for (const obj of text.split('endobj')) {
+    if (!/\/Type\s*\/Pages(?![A-Za-z])/.test(obj) || /\/Parent\s+\d+/.test(obj)) continue
+    const m = obj.match(/\/Count\s+(\d+)/)
+    if (m) { best = Math.max(best, Number(m[1])); found = true }
+  }
+  const pageObjects = text.match(/\/Type\s*\/Page(?![A-Za-z])/g)
+  if (pageObjects) { best = Math.max(best, pageObjects.length); found = true }
+  return found ? best : null
+}
+
+/** Page count for the spend estimate: 0 when it cannot be read (see readPdfPageCount). */
+export function countPdfPages(bytes: Uint8Array): number {
+  return readPdfPageCount(bytes) ?? 0
 }
 
 /** Chunked base64 (avoids huge argument lists and quadratic string growth). */

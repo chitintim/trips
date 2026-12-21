@@ -20,6 +20,7 @@
  * plan §10, i.e. 1 pence/cent, or 1 whole yen for zero-decimal currencies).
  */
 import { toMinorUnits, sumMinorUnits, roundHalfAwayFromZero } from './money/minorUnits.ts'
+import { getCurrencyExponent } from './money/currencyExponent.ts'
 import type { ReceiptParseResult, LineItem } from './contracts/receiptParseResult.ts'
 
 export type HypothesisId =
@@ -119,10 +120,13 @@ export function reconcileReceipt(receipt: ReceiptParseResult, toleranceMinorUnit
   // back to including it if that's the sole way to reconcile.
   const serviceIsVoluntary = receipt.service_charge?.auto === false
   const serviceVariants = serviceIsVoluntary ? [0, serviceChargeMinor] : [serviceChargeMinor]
+  // A printed tip is either already in the total (a card slip signed after tipping) or not (the line is only a suggestion): try both.
+  const tipMinor = receipt.tip != null ? toMinorUnits(receipt.tip, currency) : 0
+  const tipVariants = tipMinor !== 0 ? [tipMinor, 0] : [0]
 
-  // --- Hypothesis 1: printed fields as-is (Σlines + tax(non-inclusive) + service - discounts + rounding = total) ---
-  for (const serviceMinor of serviceVariants) {
-    const computedTotal = lineTotalsSumMinor + taxAddOnMinor + serviceMinor - discountsMinor + roundingMinor
+  // --- Hypothesis 1: printed fields as-is (Σlines + tax(non-inclusive) + service + tip - discounts + rounding = total) ---
+  for (const serviceMinor of serviceVariants) for (const tipPart of tipVariants) {
+    const computedTotal = lineTotalsSumMinor + taxAddOnMinor + serviceMinor + tipPart - discountsMinor + roundingMinor
     if (within(computedTotal, printedTotalMinor)) {
       return {
         reconciled: true,
@@ -258,9 +262,8 @@ export function reconcileReceipt(receipt: ReceiptParseResult, toleranceMinorUnit
  */
 export function buildRepairPrompt(receipt: ReceiptParseResult, result: ReconciliationResult): string {
   const currency = receipt.currency
-  const fmt = (minor: number) => (minor / (currency === 'JPY' || currency === 'KRW' ? 1 : 100)).toFixed(
-    currency === 'JPY' || currency === 'KRW' ? 0 : 2
-  )
+  const exponent = getCurrencyExponent(currency)
+  const fmt = (minor: number) => (minor / 10 ** exponent).toFixed(exponent)
   return (
     `Your previous extraction did not reconcile: the sum of line item totals is ${fmt(result.computedSubtotalMinor)} ${currency}, ` +
     `but the printed receipt total is ${fmt(result.printedTotalMinor)} ${currency} ` +
@@ -271,4 +274,21 @@ export function buildRepairPrompt(receipt: ReceiptParseResult, result: Reconcili
     `(3) any discounts or rounding adjustments printed on the receipt. ` +
     `Return a corrected, complete ReceiptParseResult that reconciles exactly to the printed total.`
   )
+}
+
+/**
+ * Plain words for the person when the lines do not add up to the printed total (shown in the expense editor).
+ * Null when everything reconciled. Never adjusts a number: it only says what was read and what is off.
+ */
+export function reconciliationNote(receipt: ReceiptParseResult, result: ReconciliationResult): string | null {
+  if (result.reconciled) return null
+  const exponent = getCurrencyExponent(receipt.currency)
+  const fmt = (minor: number) => `${(minor / 10 ** exponent).toFixed(exponent)} ${receipt.currency}`
+  if (receipt.line_items.length === 0) {
+    return `We could only read the total (${fmt(result.printedTotalMinor)}), not the items. Add the items yourself or save it as one amount.`
+  }
+  const diff = result.printedTotalMinor - result.computedSubtotalMinor
+  const direction = diff > 0 ? 'less than' : 'more than'
+  return `The items we read add up to ${fmt(result.computedSubtotalMinor)}, which is ${fmt(Math.abs(diff))} ${direction} the receipt total of ${fmt(result.printedTotalMinor)}. `
+    + 'We have kept the total from the receipt. Please check the items marked for review against the photo before you save.'
 }

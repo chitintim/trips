@@ -5,7 +5,7 @@
 import {
   BilledAiCallError,
   billedUsageOf,
-  createMessage,
+  createMessageStreamed,
   extractText,
   type AnthropicContentBlock,
   type AnthropicUsage,
@@ -21,8 +21,8 @@ export interface PipelineConfig {
   model?: string
   effort?: ClaudeEffort
   control?: CallControl
-  /** Test / eval seam; defaults to createMessage. */
-  call?: typeof createMessage
+  /** Test / eval seam; defaults to createMessageStreamed (the reply can be long, so it always streams). */
+  call?: typeof createMessageStreamed
 }
 
 export interface PipelineResult {
@@ -33,6 +33,8 @@ export interface PipelineResult {
   /** The repaired result reconciled and replaced the first pass. */
   repairAdopted: boolean
   usage: AnthropicUsage
+  /** The first reply hit the output ceiling and the compact form was asked for instead. */
+  compactRetry: boolean
   /** Model that served the first pass (as reported by the API). */
   model: string
 }
@@ -55,15 +57,55 @@ export function parseReceiptText(text: string): ReceiptParseResult {
   }
 }
 
+const NOT_A_RECEIPT_MESSAGE = "This doesn't look like a receipt. Take a photo of the receipt itself, or enter the expense yourself."
+const MANY_RECEIPTS_MESSAGE = 'This photo seems to show more than one receipt. Scan them one at a time, or enter the expense yourself.'
+const TOO_LONG_MESSAGE = "This receipt is too long for us to read in one go. Try scanning it in two parts, or enter the expense yourself."
+
+function hitOutputCeiling(err: unknown): boolean {
+  return err instanceof AiCallError && (err.detail ?? '').includes('max_tokens')
+}
+
+/** A picture that is not a usable receipt: refused with plain words and no repair call (the first call was charged). */
+function refusalFor(parsed: ReceiptParseResult): AiCallError | null {
+  const kind = parsed.document_kind ?? 'receipt'
+  if (kind === 'receipt') return null
+  const many = /more than one receipt|two receipts|multiple receipts/i.test(parsed.notes ?? '')
+  if (many) return new AiCallError('unreadable', 'more than one receipt', MANY_RECEIPTS_MESSAGE)
+  if (kind === 'not_a_receipt') return new AiCallError('unreadable', 'not_a_receipt', NOT_A_RECEIPT_MESSAGE)
+  return new AiCallError('unreadable', 'unreadable image')
+}
+
 export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: PipelineConfig = {}): Promise<PipelineResult> {
-  const call = cfg.call ?? createMessage
+  const call = cfg.call ?? createMessageStreamed
   const base = { model: cfg.model, effort: cfg.effort, control: cfg.control }
 
-  const first = await call(buildReceiptRequest(fileBlock, base))
-  let usage = { ...first.usage }
+  let first: Awaited<ReturnType<typeof call>>
+  let usage: AnthropicUsage = { input_tokens: 0, output_tokens: 0 }
+  let compactRetry = false
+  try {
+    first = await call(buildReceiptRequest(fileBlock, base))
+    usage = { ...first.usage }
+  } catch (err) {
+    if (!hitOutputCeiling(err)) throw err
+    // A long receipt filled the whole reply: that call was charged, so keep its usage and ask once for the short form.
+    const billed = billedUsageOf(err)
+    if (billed) usage = { ...billed.usage }
+    compactRetry = true
+    try {
+      first = await call(buildReceiptRequest(fileBlock, { ...base, compact: true }))
+      usage = addUsage(usage, first.usage)
+    } catch (err2) {
+      const billed2 = billedUsageOf(err2)
+      if (billed2) usage = addUsage(usage, billed2.usage)
+      const coded = hitOutputCeiling(err2) ? new AiCallError('unreadable', 'max_tokens twice', TOO_LONG_MESSAGE) : err2 instanceof AiCallError ? err2 : new AiCallError('unknown', 'receipt call failed')
+      throw new BilledAiCallError(coded, usage, billed2?.model ?? billed?.model ?? cfg.model ?? 'unknown')
+    }
+  }
   let parsed: ReceiptParseResult
   try {
     parsed = parseReceiptText(extractText(first))
+    const refusal = refusalFor(parsed)
+    if (refusal) throw refusal
   } catch (err) {
     // The first call was charged even though its output was unusable: carry the usage out.
     throw err instanceof AiCallError && !(err instanceof BilledAiCallError) ? new BilledAiCallError(err, usage, first.model) : err
@@ -78,7 +120,7 @@ export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: 
     try {
       const repairPrompt = buildRepairPrompt(parsed, reconciliation)
       const repairResponse = await call(
-        buildReceiptRequest(fileBlock, { ...base, repair: { previousReceipt: parsed, repairPrompt } })
+        buildReceiptRequest(fileBlock, { ...base, compact: compactRetry, repair: { previousReceipt: parsed, repairPrompt } })
       )
       usage = addUsage(usage, repairResponse.usage)
       pendingRepairUsage = false
@@ -86,7 +128,7 @@ export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: 
       const repairedReconciliation = reconcileReceipt(repaired)
       // Adopt the repair only if it reconciles; otherwise keep the first pass
       // (still printed-total-trusted either way).
-      if (repairedReconciliation.reconciled) {
+      if (repairedReconciliation.reconciled && (repaired.document_kind ?? 'receipt') === 'receipt') {
         parsed = repaired
         reconciliation = repairedReconciliation
         repairAdopted = true
@@ -102,5 +144,5 @@ export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: 
     }
   }
 
-  return { parsed, reconciliation, repairAttempted, repairAdopted, usage, model: first.model }
+  return { parsed, reconciliation, repairAttempted, repairAdopted, compactRetry, usage, model: first.model }
 }

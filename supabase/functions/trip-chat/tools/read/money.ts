@@ -26,6 +26,8 @@ import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/bala
 import type { SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
+import { boundedResult } from './budget.ts'
+import { TOOL_RESULT_BUDGET_CHARS } from '../../toolBudget.ts'
 
 export interface MoneyComputation {
   data: SnapshotData
@@ -319,19 +321,24 @@ export const getMyMoneyTool: ToolModule = readTool({
         state: settlementStatusWords(s.status),
         ...(s.status === 'marked_paid' && s.receipt_disputed_at ? { note: 'The receiver says it has not arrived yet.' } : {}),
       }))
+    // Headline and the "how it adds up" lines are never cut; the lists after them are listed row by row within the budget.
     return {
-      content: {
-        headline: h.text,
-        ...(h.note ? { also: h.note } : {}),
-        currency: base,
-        how_it_adds_up: rows,
-        per_person: perPerson,
-        payments: waiting,
-        unclaimed_receipts_you_paid_for: unclaimedNotes(m, ctx.userId),
-        ...(h.excludedForeign > 0 ? { not_counted: `${h.excludedForeign} payment(s) in another currency are not included in these figures.` } : {}),
-        ...(m.result.expensesMissingRate.length > 0 ? { warning: `${m.result.expensesMissingRate.length} expense(s) have no exchange rate yet and are left out of the figures.` } : {}),
-        ...(frozen(data) ? { frozen: FROZEN_NOTE } : {}),
-      },
+      content: boundedResult(
+        {
+          headline: h.text,
+          ...(h.note ? { also: h.note } : {}),
+          currency: base,
+          how_it_adds_up: rows,
+          ...(h.excludedForeign > 0 ? { not_counted: `${h.excludedForeign} payment(s) in another currency are not included in these figures.` } : {}),
+          ...(m.result.expensesMissingRate.length > 0 ? { warning: `${m.result.expensesMissingRate.length} expense(s) have no exchange rate yet and are left out of the figures.` } : {}),
+          ...(frozen(data) ? { frozen: FROZEN_NOTE } : {}),
+        },
+        [
+          { key: 'payments', rows: waiting, truncatedKey: 'payments_truncated', noun: 'payments', share: 0.4 },
+          { key: 'per_person', rows: perPerson, truncatedKey: 'per_person_truncated', noun: 'people', share: 0.7 },
+          { key: 'unclaimed_receipts_you_paid_for', rows: unclaimedNotes(m, ctx.userId), truncatedKey: 'unclaimed_truncated', noun: 'receipts', rest: 'open each receipt with get_receipt' },
+        ]
+      ),
     }
   },
 })
@@ -359,7 +366,7 @@ export const getBalancesTool: ToolModule = readTool({
     const m = computeMoney(data)
     const base = m.base
     const money = (v: number) => moneyExact(v, base)
-    const balances = [...m.result.balances]
+    const fullBalances = [...m.result.balances]
       .sort((a, b) => b.netBalanceMinor - a.netBalanceMinor)
       .map((b) => {
         const net = fromMinorUnits(Math.abs(b.netBalanceMinor), base)
@@ -374,7 +381,14 @@ export const getBalancesTool: ToolModule = readTool({
           balance: b.isBalanced ? 'All square' : b.netBalanceMinor > 0 ? `Is owed ${money(net)}` : `Owes ${money(net)}`,
         }
       })
-    const payments = data.settlements.map((s) => ({
+    // Everyone's balance is the point of this tool: on a big trip the rows are written compactly (name and balance only)
+    // rather than cut; paid / share / payments per person are then left out, and the answer says so.
+    const compact = JSON.stringify(fullBalances).length > TOOL_RESULT_BUDGET_CHARS * 0.5
+    const balances: unknown[] = compact ? fullBalances.map((b) => `${b.person}${b.left_the_trip ? ' (left the trip)' : ''}: ${b.balance}`) : fullBalances
+    const payments = [...data.settlements]
+      // Payments still open first (a suggested or unconfirmed one matters more than a confirmed one when space runs out).
+      .sort((x, y) => Number(x.status === 'confirmed') - Number(y.status === 'confirmed'))
+      .map((s) => ({
       from: personName(ctx, s.from_user_id),
       to: personName(ctx, s.to_user_id),
       amount: moneyExact(s.amount, s.currency || base),
@@ -382,15 +396,20 @@ export const getBalancesTool: ToolModule = readTool({
       ...(s.settled_at && s.status === 'confirmed' ? { on: dateWords(s.settled_at.slice(0, 10)) } : {}),
     }))
     return {
-      content: {
-        currency: base,
-        group_total_spent: money(fromMinorUnits(m.result.groupTotalMinor, base)),
-        balances,
-        payments,
-        unclaimed_receipts: unclaimedNotes(m),
-        ...(m.result.expensesMissingRate.length > 0 ? { warning: `${m.result.expensesMissingRate.length} expense(s) have no exchange rate yet and are left out of these numbers.` } : {}),
-        ...(frozen(data) ? { frozen: FROZEN_NOTE } : {}),
-      },
+      content: boundedResult(
+        {
+          currency: base,
+          group_total_spent: money(fromMinorUnits(m.result.groupTotalMinor, base)),
+          ...(compact ? { detail_omitted: `With ${balances.length} people only each balance is listed (not what each paid, their share or their payments). get_my_money has the breakdown for the signed-in person.` } : {}),
+          ...(m.result.expensesMissingRate.length > 0 ? { warning: `${m.result.expensesMissingRate.length} expense(s) have no exchange rate yet and are left out of these numbers.` } : {}),
+          ...(frozen(data) ? { frozen: FROZEN_NOTE } : {}),
+        },
+        [
+          { key: 'balances', rows: balances, truncatedKey: 'balances_truncated', noun: 'balances', share: 0.8 },
+          { key: 'payments', rows: payments, truncatedKey: 'payments_truncated', noun: 'payments', share: 0.7 },
+          { key: 'unclaimed_receipts', rows: unclaimedNotes(m), truncatedKey: 'unclaimed_truncated', noun: 'receipts', rest: 'open each receipt with get_receipt' },
+        ]
+      ),
     }
   },
 })

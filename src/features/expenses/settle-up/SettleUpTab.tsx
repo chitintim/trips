@@ -59,6 +59,10 @@ import { freezeGate, isOverclaimedReceiptsError, isUnclaimedReceiptsError, parse
 import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE, carryoverSentence, carryoverCandidateLine } from './freezeRefusals'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
+import { RecordPaymentButton } from './RecordPaymentButton'
+import { RemoveRecordedPaymentButton } from './RemoveRecordedPaymentButton'
+import { StatementButton } from './statement/StatementSheet'
+import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
 import { parsePaymentDetails, formatPaymentDetailsForCopy } from './paymentDetails'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
 import type { Settlement } from '../../../lib/queries/useSettlements'
@@ -509,6 +513,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </div>
       </div>
 
+      {/* Record a payment any time (before or without a freeze) and the per-person statement: real 44 px buttons, not text links. */}
+      <div className="flex flex-wrap gap-2">
+        <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />
+        {user && <StatementButton trip={trip} userId={user.id} label="My statement" />}
+      </div>
+
       {leftPeople.length > 0 && (
         <Card variant="sunken" noPadding className="p-3.5">
           <p className="text-sm text-[var(--text-secondary)]">
@@ -782,7 +792,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                 caption && <p className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">{caption}</p>
               )}
 
-              <DisputeActions tripId={trip.id} settlementId={s.id} payerName={fromName} receiverName={toName} view={dView} recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'} />
+              <DisputeActions tripId={trip.id} settlementId={s.id} payerName={fromName} receiverName={toName} view={dView} recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'} recordedByHand={isRecordedByHand(s)} />
+
+              {isRecordedByHand(s) && s.status === 'confirmed' && !isFrozen && (s.created_by === user?.id || canManageTrip) && (
+                <RemoveRecordedPaymentButton tripId={trip.id} settlementId={s.id} receiverName={toName} />
+              )}
 
               {noticeLines.map((line) => (
                 <p key={line} className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">

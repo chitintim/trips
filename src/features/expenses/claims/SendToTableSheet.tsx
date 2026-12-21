@@ -37,8 +37,12 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
     const pick = pickDeadline(choice, new Date(), custom)
     if (!pick.ok) return setError(pick.error)
     setError(null)
-    const result = await send.mutateAsync({ expenseId: expense.id, deadline: pick.send })
-    setOutcome(result)
+    try {
+      const result = await send.mutateAsync({ expenseId: expense.id, deadline: pick.send })
+      setOutcome(result)
+    } catch {
+      setError("Couldn't send it to the table. Check your connection and try again.")
+    }
   }
 
   const reached = outcome?.ok === true
@@ -118,7 +122,7 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
                     role="switch"
                     aria-checked={!emailsOff}
                     disabled={setNotices.isPending}
-                    onClick={() => setNotices.mutate(emailsOff)}
+                    onClick={() => setNotices.mutate(emailsOff, { onError: () => setError("Couldn't change the email setting. Try again.") })}
                     className={`min-h-11 min-w-16 px-3 rounded-[var(--radius-full)] border text-sm font-medium ${
                       !emailsOff ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-raised)] border-[var(--border-default)]'
                     }`}

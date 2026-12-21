@@ -12,7 +12,7 @@
   const EXP = (over = {}) => ({ trip_id: TS, paid_by: U(2), amount: 30, currency: 'GBP', description: 'Dinner', category: 'food', payment_date: '2026-12-20', participant_ids: [U(2), U(3), U(4)], ...over })
   const S3 = [SPLIT(2, 10), SPLIT(3, 10), SPLIT(4, 10)]
   const hint = x => x.e?.hint
-  const hist = async eid => (await qa(`select action, actor::text actor, before, after from expense_history where expense_id=$1 order by at, id`, [eid]))
+  const hist = async eid => (await qa(`select action, actor::text actor, before, after from expense_history where expense_id=$1 order by at, case action when 'create' then 0 when 'update' then 1 else 2 end, id`, [eid]))
   const row = async eid => q1(`select amount::float amount, description, fx_rate::float fx_rate, paid_by::text paid_by, updated_at::text updated_at, currency from expenses where id=$1`, [eid])
   const splitsOf = async eid => (await qa(`select user_id::text u, amount::float a from expense_splits where expense_id=$1 order by user_id`, [eid]))
   const bad = async (label, setup, want, undo) => {

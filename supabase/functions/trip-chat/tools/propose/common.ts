@@ -16,6 +16,7 @@ import { findExistingAction, insertChatAction } from './store.ts'
 // C0/C1 controls except tab/newline/CR, zero-width and bidi override characters, BOM.
 
 const HIDDEN_CHARS = new RegExp(
+  // eslint-disable-next-line no-control-regex -- the control characters are exactly what this pattern strips
   '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u200B-\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF]',
   'g',
 )

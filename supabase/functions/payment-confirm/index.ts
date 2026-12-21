@@ -118,7 +118,9 @@ async function peek(admin: SupabaseClient, hash: string): Promise<{ state: Confi
     // receipt_disputed_at / last_retracted_at may not exist yet (migration not applied): retry without them, then
     // `undefined` = old behaviour.
     let withFlag = true
-    let { data: s, error: sErr } = await admin.from('settlements').select('status, to_user_id, amount, currency, trip_id, receipt_disputed_at, last_retracted_at').eq('id', token.settlement_id).maybeSingle()
+    const firstRead = await admin.from('settlements').select('status, to_user_id, amount, currency, trip_id, receipt_disputed_at, last_retracted_at').eq('id', token.settlement_id).maybeSingle()
+    let s = firstRead.data
+    const sErr = firstRead.error
     if (sErr) {
       withFlag = false
       ;({ data: s } = await admin.from('settlements').select('status, to_user_id, amount, currency, trip_id').eq('id', token.settlement_id).maybeSingle())

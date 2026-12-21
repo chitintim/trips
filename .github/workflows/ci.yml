@@ -1,14 +1,26 @@
 name: CI
 
+# Pull requests, and every push (master included: the E2E smoke below is the one place Playwright runs before/after a release).
+# Nothing here deploys. deploy.yml has its own copy of the fast gates (`checks`) and is the only thing that can ship.
 on:
   pull_request:
   push:
-    branches-ignore:
-      - master
+    branches:
+      - '**'
+
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,19 +30,73 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc -b
-      - name: Lint
+      - name: Lint (whole repo)
         run: npm run lint:ci
       - name: z-index layering check
         run: node scripts/check-zindex.mjs
-      - name: Unit tests
-        run: npm run test -- --run
+      - name: Unit tests (TZ=UTC)
+        run: npm run test
       - name: Contract drift check
         run: node scripts/check-contract-drift.mjs
+      - name: Database suites (pglite)
+        run: npm run test:db
+      - name: Cache Deno downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/deno
+          key: deno-${{ runner.os }}-${{ hashFiles('supabase/functions/**/deno.json') }}
+          restore-keys: deno-${{ runner.os }}-
+      - name: Edge function tests (Deno)
+        run: |
+          rc=0
+          npx -y deno@2 test --no-lock --allow-read --node-modules-dir=none supabase/functions || rc=$?
+          rm -f deno.lock
+          exit $rc
+      - name: Edge function type check (deno check, all 12 index.ts)
+        run: |
+          rc=0
+          npx -y deno@2 check --no-lock --node-modules-dir=none supabase/functions/*/index.ts || rc=$?
+          rm -f deno.lock
+          exit $rc
       - name: Build
         run: npm run build
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
+
+  # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
+  # "today" or prints a date in the local zone and was only ever run in UTC fails here.
+  unit-time-zones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tz: [Pacific/Auckland, America/Los_Angeles]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Unit tests (TZ=${{ matrix.tz }})
+        run: npx vitest run
+        env:
+          TZ: ${{ matrix.tz }}
+
+  # Playwright smoke. Slower and less steady than the rest, so deploy.yml does not wait for it; it is here so a red smoke test is seen
+  # on every push to master as well as on pull requests.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: E2E smoke
@@ -38,3 +104,10 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
+      - name: Keep the Playwright report when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

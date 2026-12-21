@@ -11,7 +11,8 @@ import { ownPendingProposals } from '../lib/ownProposals'
 import { answerParams, envelope, expenseParams, liveFixture, ANA, BEN, ME, SAM, todoParams } from '../lib/chatFixtures'
 import type { LiveData } from './types'
 
-const NOW = new Date('2026-11-17T12:00:00Z')
+// Local noon, not 12:00Z: the code under test reads the viewer's local date, so a UTC instant would be a different day in Auckland or Los Angeles.
+const NOW = new Date(2026, 10, 17, 12, 0, 0)
 const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ')
 const roster = (...p: Array<[string, string]>): LiveData['roster'] => p.map(([user_id, name]) => ({ user_id, name, active: true, confirmation_status: 'confirmed' }))
 

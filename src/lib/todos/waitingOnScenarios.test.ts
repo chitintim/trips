@@ -89,7 +89,7 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
 
   it('adds the paid date when two rows read the same', () => {
     const t = titles(
-      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: '2026-06-12T12:00:00Z' }), paid('p2', { settled_at: '2026-06-20T12:00:00Z' })] })
+      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: new Date(2026, 5, 12, 12).toISOString() }), paid('p2', { settled_at: new Date(2026, 5, 20, 12).toISOString() })] })
     )
     expect(t).toEqual(['Confirm tim paid you £619.18 (12 Jun)', 'Confirm tim paid you £619.18 (20 Jun)'])
   })

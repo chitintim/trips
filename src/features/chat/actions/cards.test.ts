@@ -198,7 +198,8 @@ describe('travel and plan item cards', () => {
   it('still draws a card when the preview is missing', () => {
     const t = render(envelope('set_travel', travelParams()))
     expect(t).toContain('Arriving')
-    expect(t).toContain('Thu 3 Dec 10:00 local')
+    // The fixture date is 2026-12-03; the card adds the year once "now" is in a later year.
+    expect(t).toMatch(/Thu 3 Dec( 2026)? 10:00 local/)
   })
   it('plan item: What, When, For, and the right button', () => {
     const pv = { title: 'Dinner in Tokyo', notes: null, when_label: 'Wed 2 Dec 19:00–21:00 · 3 days before the trip', for_label: 'Just you', date_note: null, date_check: false }

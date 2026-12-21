@@ -62,7 +62,6 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   let completedAt: string | null = null
   let myCompletion: boolean | null = null
   let assignedTo: string | null
-  let done: boolean | null
 
   if (ref.source === 'action') {
     const { data, error } = await ctx.client
@@ -126,7 +125,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
 
   if (op === 'tick' && current === 'done') return refuse('That is already ticked off.')
   if (op === 'untick' && current === 'open') return refuse('That is not ticked off, so there is nothing to untick.')
-  done = op === 'tick' ? true : op === 'untick' ? false : null
+  const done: boolean | null = op === 'tick' ? true : op === 'untick' ? false : null
 
   const params: TickTodoParams = {
     source: ref.source,

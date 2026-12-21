@@ -4,7 +4,16 @@
  * the user's client never writes and the service role writes only chat_actions.
  */
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+
 import type { ChatActionEnvelope, RosterPerson, ToolCtx } from '../types.ts'
+
+// Deterministic, unique ids for rows the fake database creates. A random UUID could contain digits like "500" and trip a
+// test that checks a result carries none of the typed text; a counter ("...-000000000007") cannot, up to 499 rows.
+let fakeIdCounter = 0
+function nextFakeId(): string {
+  fakeIdCounter += 1
+  return `00000000-0000-4000-8000-${String(fakeIdCounter).padStart(12, '0')}`
+}
 
 export type Row = Record<string, unknown>
 
@@ -120,7 +129,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
       if (ie) return { data: null, error: ie }
       const list = Array.isArray(this.payload) ? this.payload : [this.payload as Row]
       const made = list.map((r) => ({
-        id: crypto.randomUUID(),
+        id: nextFakeId(),
         created_at: '2026-11-17T10:00:00.000Z',
         expires_at: '2026-11-18T10:00:00.000Z',
         ...r,

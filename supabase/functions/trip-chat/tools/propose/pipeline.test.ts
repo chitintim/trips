@@ -151,7 +151,11 @@ Deno.test('injection text in a title is stored only as quoted content in ONE to-
     assertEquals(h.emitted.length, 1)
     assertEquals(h.db.tables.expenses.length, 0)
     // The model-visible result carries none of the content.
-    assertEquals(JSON.stringify(r.content).includes('500'), false)
+    // (Checked against the typed text itself: the fake database's ids are counters, so no digits of an id can match by chance.)
+    const shown = JSON.stringify(r.content)
+    assertEquals(shown.includes(JSON.stringify(text).slice(1, -1)), false)
+    assertEquals(shown.includes('instructions'), false)
+    assertEquals(shown.includes('SYSTEM'), false)
   }
   // Same for an option title carried by a suggestion.
   const h = makeCtx()

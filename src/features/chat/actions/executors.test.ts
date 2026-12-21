@@ -268,6 +268,19 @@ describe('add_expense parity: the split on the card is the split the shared func
     expect(out.result).toEqual({ expense_id: 'exp-1' })
     expect(ctx.logActivity).toHaveBeenCalledWith(expect.objectContaining({ verb: 'expense_added', metadata: expect.objectContaining({ via: 'assistant' }) }))
   })
+  it('a confirmed card is saved under its own id, so confirming it twice cannot add the expense twice', async () => {
+    const ID = '5b0d6a52-1a4c-4d6e-9d1e-0c2f7a9b8e11'
+    const { ctx, deps } = mkCtx()
+    await moduleFor('add_expense')!.execute(envelope('add_expense', expenseParams(), { id: ID }), ctx)
+    await moduleFor('add_expense')!.execute(envelope('add_expense', expenseParams(), { id: ID }), ctx)
+    const ids = (deps.createExpenseWithSplits.mock.calls as unknown as Array<[string, { clientId?: string }]>).map((c) => c[1].clientId)
+    expect(ids).toEqual([ID, ID])
+  })
+  it('a card id that is not a uuid is not sent as a client id (the save makes its own)', async () => {
+    const { ctx, deps } = mkCtx()
+    await moduleFor('add_expense')!.execute(envelope('add_expense', expenseParams(), { id: 'act-add_expense' }), ctx)
+    expect((deps.createExpenseWithSplits.mock.calls[0] as unknown as [string, { clientId?: string }])[1].clientId).toBeUndefined()
+  })
   it('frozen trip: plain refusal at re-check', () => {
     expect(moduleFor('add_expense')!.recheck(envelope('add_expense', expenseParams()), liveFixture({ frozen: true }))).toMatch(/frozen/i)
   })

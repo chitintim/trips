@@ -7,6 +7,7 @@ import type { ActionModule, LiveData } from './types'
 import { FROZEN_CARD_MESSAGE, dayWarning, formatDay, isDay, isInt, isNonEmptyStr, isObj, money, personActive, personName } from './common'
 
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as AddExpenseParams
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const CATEGORY_LABEL: Record<AddExpenseParams['category'], string> = {
   accommodation: 'Accommodation',
@@ -140,7 +141,9 @@ export const addExpenseModule: ActionModule = {
   async execute(action, ctx) {
     const params = p(action)
     const { draft, amountMajor } = buildExpenseDraft(params, ctx.userId)
-    const values: CreateExpenseFormValues = { draft, amountMajor, receiptUrl: null, baseCurrency: params.base_currency }
+    // The card's own id (chat_actions.id, a uuid the database made) is the save's client id: confirming the same card twice (a double tap, a retry after a dropped
+    // connection) is answered by save_expense with the expense it already made, instead of adding a second one. Anything that is not a uuid gets a fresh id.
+    const values: CreateExpenseFormValues = { draft, amountMajor, receiptUrl: null, baseCurrency: params.base_currency, clientId: UUID.test(action.id) ? action.id : undefined }
     const created = await ctx.deps.createExpenseWithSplits(ctx.tripId, values)
     ctx.logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description }, metadata: { via: 'assistant', chat_action_id: action.id } })
     return { result: { expense_id: created.id }, doneText: 'Expense added.' }

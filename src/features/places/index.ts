@@ -42,7 +42,6 @@ export type { PlaceMapThumbProps } from './components/PlaceMapThumb'
 // reusing a shared map component wholesale. Re-exporting here is safe re:
 // bundle size because these are plain functions (no react-leaflet JSX
 // import), unlike PlaceMapThumb above.
-export { ensureLeafletDefaultIcon, emojiDivIcon } from './lib/leafletSetup'
 
 // Marker/color helpers, exposed in case other features want visually
 // consistent day-coloring or category emoji (e.g. a timeline day legend).

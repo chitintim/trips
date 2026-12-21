@@ -11,7 +11,7 @@ export interface RateResult {
 
 export interface ApplyOutcome {
   updated: boolean
-  reason?: 'frozen' | 'not_found' | 'base_currency' | null
+  reason?: 'frozen' | 'not_found' | 'base_currency' | 'manual' | 'final' | null
 }
 
 export interface RefreshDeps {
@@ -24,6 +24,8 @@ export interface RefreshDeps {
   /** The apply_fx_rate RPC. Throws on a transport/database error. */
   applyRate(expenseId: string, rate: number, rateDate: string, source: FxSourceLabel): Promise<ApplyOutcome>
   today: string
+  /** Dry run: look up and label every rate exactly as a real run would, but write nothing (no rate is applied, no rate is cached). */
+  dryRun?: boolean
   maxPages?: number
   deadlineMs?: number
   now?: () => number
@@ -35,13 +37,21 @@ export interface RefreshResult {
   skippedFrozen: number
   failed: number
   pages: number
+  /** Rows the rule leaves alone (manual, resolved, or a rate carried since entry). */
+  skippedFinal: number
+  dryRun: boolean
+  /** Dry run only: how many rows a real run would change, and the first few as plain lines for the log. */
+  wouldUpdate: number
+  sample: string[]
 }
+
+const SAMPLE_LIMIT = 50
 
 export async function refreshExpenseRates(deps: RefreshDeps): Promise<RefreshResult> {
   const maxPages = deps.maxPages ?? 20
   const now = deps.now ?? Date.now
   const stopAt = now() + (deps.deadlineMs ?? 100_000)
-  const res: RefreshResult = { expensesUpdated: 0, candidatesScanned: 0, skippedFrozen: 0, failed: 0, pages: 0 }
+  const res: RefreshResult = { expensesUpdated: 0, candidatesScanned: 0, skippedFrozen: 0, failed: 0, pages: 0, skippedFinal: 0, dryRun: deps.dryRun === true, wouldUpdate: 0, sample: [] }
   const cache = new Map<string, RateResult | null>()
   let afterId: string | null = null
 
@@ -50,8 +60,9 @@ export async function refreshExpenseRates(deps: RefreshDeps): Promise<RefreshRes
     res.pages++
     if (page.length === 0) break
     afterId = page[page.length - 1].id
-    const { candidates, skippedFrozen } = selectFxCandidates(page)
+    const { candidates, skippedFrozen, skippedFinal } = selectFxCandidates(page, deps.today)
     res.skippedFrozen += skippedFrozen
+    res.skippedFinal += skippedFinal
     for (const exp of candidates) {
       const base = tripOf(exp)?.base_currency ?? 'GBP'
       const currency = exp.currency ?? ''
@@ -64,7 +75,7 @@ export async function refreshExpenseRates(deps: RefreshDeps): Promise<RefreshRes
           rr = await deps.cachedRate(currency, base, exp.payment_date)
           if (!rr) {
             rr = await deps.fetchRate(exp.payment_date, currency, base)
-            if (rr && rr.source === 'frankfurter') await deps.storeRate(currency, base, rr)
+            if (rr && rr.source === 'frankfurter' && !deps.dryRun) await deps.storeRate(currency, base, rr)
           }
           cache.set(key, rr ?? null)
         }
@@ -72,6 +83,11 @@ export async function refreshExpenseRates(deps: RefreshDeps): Promise<RefreshRes
         const label = labelFor(rr, exp.payment_date, deps.today)
         // A 'latest' rate must not replace a dated one already on the row.
         if (label === 'latest' && exp.fx_rate != null && exp.rate_source === 'latest') continue
+        if (deps.dryRun) {
+          res.wouldUpdate++
+          if (res.sample.length < SAMPLE_LIMIT) res.sample.push(`${exp.id} ${currency}->${base} paid ${exp.payment_date}: ${exp.fx_rate ?? 'no rate'} (${exp.rate_source ?? 'no source'}) -> ${rr.rate} (${label}, rate date ${rr.date})`)
+          continue
+        }
         const out = await deps.applyRate(exp.id, rr.rate, rr.date, label)
         if (out.updated) res.expensesUpdated++
         else if (out.reason === 'frozen') res.skippedFrozen++

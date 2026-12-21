@@ -44,7 +44,7 @@ export const AI_ERROR_MESSAGES: Record<AiFeature, Record<AiErrorCode, string>> =
   ingest: {
     unreadable: "Couldn't read that page",
     too_large: "That's too big to read. Try a shorter piece, or a smaller photo.",
-    unsupported_type: 'We can read text, links, photos (JPG, PNG, WebP, HEIC) and PDFs.',
+    unsupported_type: 'We can read text, links, photos (JPG, PNG, WebP or GIF) and PDFs.',
     rate_limited: "You've reached today's limit for reading links and photos. Try again tomorrow, or add it by hand.",
     busy: "This is busy right now. Please try again in a minute, or add it by hand.",
     refused: "We couldn't read that one. Please add it by hand.",

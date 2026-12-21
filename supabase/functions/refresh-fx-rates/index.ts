@@ -1,10 +1,9 @@
 // Daily FX Rate Refresh Edge Function v2 (plan §11 -- simplified)
 //
-// The "provisional rates" complexity is gone: an expense entered today gets
-// today's latest available rate immediately (client-side), and this nightly
-// job ONLY touches expenses where fx_rate_date < payment_date -- i.e. the
-// rate on record predates the payment date (the payment-date rate wasn't
-// published yet when the expense was entered). It resolves the correct
+// An expense entered today gets today's latest available rate immediately (client-side). This nightly
+// job is CONSERVATIVE (rule in candidates.ts): it fills a MISSING rate, and finishes a rate that was left provisional (its own 'latest', or a
+// recent dated rate that predates the payment date's business day). It never overwrites a rate an expense has carried since entry, nor a
+// manual one. POST {"dry_run": true} reports what it would change and writes nothing. It resolves the correct
 // locked rate for each such expense's payment date and updates the expense
 // + its splits through the service-role RPC apply_fx_rate (which re-checks the trip is not frozen at write time). Rate lock convention (plan §11): expense (payment) date;
 // weekends/holidays resolve to the most recent prior business day
@@ -24,7 +23,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { addDays, CANDIDATE_OR_FILTER, type FxCandidateRow } from './candidates.ts'
+import { addDays, candidateOrFilter, type FxCandidateRow } from './candidates.ts'
 import { refreshExpenseRates, type RateResult } from './refresh.ts'
 
 const corsHeaders = {
@@ -105,10 +104,15 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     )
 
+    // Dry run: {"dry_run": true} in the body (or ?dry_run=1). Looks up and labels every rate as a real run would and reports what it WOULD change,
+    // but writes nothing: no rate applied to an expense and no row added to fx_rates. Use it for the first run after release.
+    const body = await req.json().catch(() => null) as { dry_run?: unknown } | null
+    const dryRun = body?.dry_run === true || new URL(req.url).searchParams.get('dry_run') === '1'
+
     const now = new Date()
     const todayStr = now.toISOString().split('T')[0]
 
-    console.log(`[refresh-fx-rates] Running for date: ${todayStr}`)
+    console.log(`[refresh-fx-rates] Running for date: ${todayStr}${dryRun ? ' (DRY RUN: nothing will be written)' : ''}`)
 
     // ---- 1. Pre-cache today's rates for the common currency set (X -> GBP) ----
     // Kept from v1 so the client's 3-tier cache (memory -> fx_rates -> API)
@@ -117,7 +121,7 @@ Deno.serve(async (req) => {
     {
       const targets = PRECACHE_CURRENCIES.join(',')
       const response = await fetchWithTimeout(`https://api.frankfurter.app/${todayStr}?from=GBP&to=${encodeURIComponent(targets)}`)
-      if (response) {
+      if (response && !dryRun) {
         try {
           const data = await response.json()
           const actualDate = data.date ?? todayStr
@@ -147,11 +151,12 @@ Deno.serve(async (req) => {
     // Keyset-paged by id, 500 at a time, so no 1000-row ceiling and weekend rows stop coming back once resolved.
     const outcome = await refreshExpenseRates({
       today: todayStr,
+      dryRun,
       listCandidates: async (afterId, limit) => {
         let q = supabaseAdmin
           .from('expenses')
           .select('id, trip_id, amount, currency, fx_rate, payment_date, fx_rate_date, rate_source, trips!inner(base_currency, settlement_snapshot)')
-          .or(CANDIDATE_OR_FILTER)
+          .or(candidateOrFilter(todayStr))
           .is('trips.settlement_snapshot', null)
           .lte('payment_date', todayStr) // future-dated expenses wait until their date arrives
           .order('id', { ascending: true })
@@ -187,14 +192,19 @@ Deno.serve(async (req) => {
         const { data, error } = await supabaseAdmin.rpc('apply_fx_rate', { p_expense_id: expenseId, p_rate: rate, p_rate_date: rateDate, p_source: source })
         if (error) throw error
         const r = (data ?? {}) as { updated?: boolean; reason?: string | null }
-        return { updated: r.updated === true, reason: (r.reason ?? null) as 'frozen' | 'not_found' | 'base_currency' | null }
+        return { updated: r.updated === true, reason: (r.reason ?? null) as 'frozen' | 'not_found' | 'base_currency' | 'manual' | 'final' | null }
       },
     })
-    console.log(`[refresh-fx-rates] ${outcome.candidatesScanned} candidates over ${outcome.pages} page(s): ${outcome.expensesUpdated} updated, ${outcome.skippedFrozen} frozen, ${outcome.failed} failed`)
+    console.log(`[refresh-fx-rates] ${outcome.candidatesScanned} candidates over ${outcome.pages} page(s): ${outcome.expensesUpdated} updated, ${outcome.skippedFrozen} frozen, ${outcome.skippedFinal} left alone, ${outcome.failed} failed${dryRun ? `, ${outcome.wouldUpdate} WOULD be updated (dry run)` : ''}`)
+    for (const line of outcome.sample) console.log(`[refresh-fx-rates] would change: ${line}`)
     const expensesUpdated = outcome.expensesUpdated
 
     const result = {
-      success: true,
+      success: outcome.failed === 0 || outcome.expensesUpdated > 0,
+      dryRun,
+      wouldUpdate: outcome.wouldUpdate,
+      sample: outcome.sample,
+      skippedFinal: outcome.skippedFinal,
       date: todayStr,
       ratesCached,
       expensesUpdated,
@@ -205,7 +215,10 @@ Deno.serve(async (req) => {
 
     console.log('[refresh-fx-rates] Done:', result)
 
+    // Every row failing (for example the apply_fx_rate function is not on the database yet) must not look like a good night.
+    const allFailed = !dryRun && outcome.failed > 0 && outcome.expensesUpdated === 0
     return new Response(JSON.stringify(result), {
+      status: allFailed ? 500 : 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {

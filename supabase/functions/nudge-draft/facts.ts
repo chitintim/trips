@@ -2,7 +2,10 @@
 // a payment); this checks, against the database, that the claim is true BEFORE a token or any money is spent, and that the facts that go
 // into the model's prompt come from the database rows, not from the request.
 //
-//   settlement  : on this trip, and the person is the one who owes it (from_user_id = target), and it is not paid yet
+//   settlement  : on this trip, and the person is the party the to-do waits on, by what the organiser console offers (the to-dos engine):
+//                   pay             the payer (from_user_id), status suggested
+//                   confirm_payment the receiver (to_user_id), status marked_paid, not disputed
+//                   respond_payment the payer (from_user_id), status marked_paid, receiver says it has not arrived (receipt_disputed_at set)
 //   receipt     : on this trip, the person is on it (tagged, or it is split between everyone), and it still has unclaimed items
 //   poll        : on this trip, still open, and the person has not voted, passed or picked
 //   rsvp        : the person has not answered yet (not confirmed, not declined)
@@ -14,7 +17,7 @@ import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
   participant(tripId: string, userId: string): Promise<{ active: boolean; confirmation_status: string | null } | null>
-  settlement(id: string): Promise<{ trip_id: string; from_user_id: string; amount: number | string; currency: string | null; status: string } | null>
+  settlement(id: string): Promise<{ trip_id: string; from_user_id: string; to_user_id: string; amount: number | string; currency: string | null; status: string; receipt_disputed_at: string | null } | null>
   expense(id: string): Promise<{ trip_id: string; participant_ids: string[] | null; description: string; amount: number | string; currency: string; status: string | null } | null>
   section(id: string): Promise<{ trip_id: string; title: string; status: string | null; vote_deadline: string | null } | null>
   /** Votes, passes and picks the person already made on this section (0 = none). */
@@ -46,8 +49,12 @@ export async function verifyNudge(
     case 'unpaid_settlement': {
       if (!entityId) return { detail: '' }
       const s = await reader.settlement(entityId)
-      if (!s || s.trip_id !== tripId || s.from_user_id !== targetUserId || s.status !== 'suggested') throw new ValidationError(NOT_WAITING)
-      return { detail: `They have an unpaid settlement of ${s.currency ?? ''} ${s.amount}.`.replace('  ', ' ') }
+      if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
+      const money = `${s.currency ?? ''} ${s.amount}`.trim()
+      if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid settlement of ${money}.` }
+      if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
+      if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They marked a payment of ${money} as paid, and the person it went to says it has not arrived.` }
+      throw new ValidationError(NOT_WAITING)
     }
     case 'unclaimed_items': {
       if (!entityId) return { detail: '' }
@@ -89,7 +96,7 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       return data ?? null
     },
     async settlement(id) {
-      const { data } = await db.from('settlements').select('trip_id, from_user_id, amount, currency, status').eq('id', id).maybeSingle()
+      const { data } = await db.from('settlements').select('trip_id, from_user_id, to_user_id, amount, currency, status, receipt_disputed_at').eq('id', id).maybeSingle()
       return data ?? null
     },
     async expense(id) {

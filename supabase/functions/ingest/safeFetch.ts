@@ -6,7 +6,7 @@
 //    carrier-grade NAT, link-local (including the cloud metadata address 169.254.169.254), unique-local (fc00::/7), multicast,
 //    documentation and reserved ranges are refused, as are IPv6 forms that embed an IPv4 address (::ffff:a.b.c.d, 64:ff9b::/96, 6to4);
 //    names ending .internal, .local or .localhost, and the name localhost, are refused before any lookup;
-//  - redirects are followed by hand (at most 3) and every hop gets the same checks;
+//  - redirects are followed by hand (at most 6, short links often chain 4-5)  and every hop gets the same checks;
 //  - one clock covers the whole thing (lookups, redirects and reading the body): 10 seconds;
 //  - the body is read as a stream and stops at 1 MB, whatever the server says about its length;
 //  - only text-like content types are read.
@@ -20,7 +20,7 @@ import { AiCallError } from '../_shared/aiError.ts'
 
 export const URL_FETCH_TOTAL_MS = 10_000
 export const URL_MAX_BODY_BYTES = 1_000_000
-export const URL_MAX_REDIRECTS = 3
+export const URL_MAX_REDIRECTS = 6
 export const URL_TEXT_CAP_BYTES = 50_000
 export const URL_MAX_LENGTH = 2048
 /** The one thing a person is ever told when a page cannot be read, whatever the reason. */
@@ -116,6 +116,9 @@ export function isPublicIPv6(g: number[]): boolean {
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isPublicIPv4(v4(g[6], g[7]))
   // 6to4 2002::/16 embeds an IPv4 address in groups 1-2
   if (g[0] === 0x2002) return isPublicIPv4(v4(g[1], g[2]))
+  // Teredo 2001::/32 hides an IPv4 address (its server and the client, the latter inverted): refused outright. 64:ff9b:1::/48 is local-use NAT64.
+  if (g[0] === 0x2001 && g[1] === 0) return false
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return false
   if ((g[0] & 0xfe00) === 0xfc00) return false // fc00::/7 unique local (includes fd00::/8)
   if ((g[0] & 0xffc0) === 0xfe80) return false // fe80::/10 link-local
   if ((g[0] & 0xffc0) === 0xfec0) return false // fec0::/10 site-local (deprecated)
@@ -152,11 +155,31 @@ export interface SafeFetchDeps {
   fetch: typeof fetch
   /** Injectable clock for tests. */
   now?: () => number
+  /** Where an unexpected lookup failure is reported (error name and message only, never the address). Defaults to console.error. */
+  log?: (line: string) => void
 }
 
 export const realSafeFetchDeps: SafeFetchDeps = {
   resolveDns: (host, type) => Deno.resolveDns(host, type),
   fetch: (input, init) => fetch(input, init),
+}
+
+/** True for "this name has no record of that type" (NXDOMAIN or an empty answer), false for anything else going wrong. */
+export function isNoRecordError(e: unknown): boolean {
+  const name = (e as { name?: unknown })?.name
+  if (name === 'NotFound') return true
+  if (typeof Deno !== 'undefined' && Deno.errors && e instanceof Deno.errors.NotFound) return true
+  const message = e instanceof Error ? e.message : ''
+  return /no records? found|nxdomain|no such host/i.test(message)
+}
+
+/** Logs the kind of failure and its message with the host name removed, so no pasted address reaches the logs. */
+function reportDnsFault(e: unknown, host: string, deps: SafeFetchDeps): void {
+  const name = e instanceof Error ? e.name : typeof e
+  const raw = e instanceof Error ? e.message : String(e)
+  const message = raw.split(host).join('<host>').slice(0, 200)
+  const line = `ingest: DNS lookup failed unexpectedly (${name}): ${message}`
+  try { (deps.log ?? ((l: string) => console.error(l)))(line) } catch { /* logging must never change the outcome */ }
 }
 
 /**
@@ -179,8 +202,12 @@ export async function assertPublicUrl(url: URL, deps: SafeFetchDeps): Promise<vo
   for (const type of ['A', 'AAAA'] as const) {
     try {
       answers.push(...(await deps.resolveDns(host, type)))
-    } catch {
-      // no record of this type: fine, unless there is no record at all (checked below)
+    } catch (e) {
+      if (isNoRecordError(e)) continue // no record of this type: fine, unless there is no record at all (checked below)
+      // The lookup itself failed (not supported, permission, resolver down). Fail closed, because a private address could hide behind
+      // the failed lookup, and say so in the function logs so a production fault is visible.
+      reportDnsFault(e, host, deps)
+      throw unreadable('lookup failed')
     }
   }
   if (answers.length === 0) throw unreadable('no address')

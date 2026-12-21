@@ -52,7 +52,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { handleCorsPreflight } from '../_shared/cors.ts'
-import { errorResponse, HttpError, jsonResponse } from '../_shared/errors.ts'
+import { errorResponse, HttpError, jsonResponse, ValidationError } from '../_shared/errors.ts'
 import { callerClient, requireUser, serviceClient } from '../_shared/supabaseClients.ts'
 import { AdminInvitationAccountRequestSchema, type AdminInvitationAccountAction } from '../_shared/contracts/adminInvitationAccount.ts'
 import { assertIsAdmin } from './adminGate.ts'
@@ -168,7 +168,12 @@ Deno.serve(async (req) => {
     }
     assertIsAdmin(isAdmin)
 
-    const request = AdminInvitationAccountRequestSchema.parse(await req.json())
+    const parsed = AdminInvitationAccountRequestSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      throw new ValidationError(issue ? `${issue.path.join('.') || 'request'}: ${issue.message}` : 'That request could not be read.')
+    }
+    const request = parsed.data
 
     const admin = serviceClient()
     const result = await runAction(admin, request.action, request.user_id, request.email, request.full_name)

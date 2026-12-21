@@ -3,7 +3,7 @@
 
 import { AiCallError } from '../_shared/aiError.ts'
 import { ValidationError } from '../_shared/errors.ts'
-import { checkReceiptFile, sniffMediaType, type ReceiptMediaType } from '../parse-receipt/fileType.ts'
+import { checkReceiptFile, fromBase64, sniffMediaType, type ReceiptMediaType } from '../parse-receipt/fileType.ts'
 import { URL_MAX_LENGTH } from './safeFetch.ts'
 
 /** Pasted text. */
@@ -19,7 +19,8 @@ export interface IngestInput {
   tripId: string
   text: string | null
   url: string | null
-  file: { base64: string; mediaType: ReceiptMediaType; pages: number | null } | null
+  /** `bytes` is the decoded file, decoded once here and reused for the page count. */
+  file: { base64: string; bytes: Uint8Array; mediaType: ReceiptMediaType; pages: number | null } | null
 }
 
 /** Validates the request body. Throws ValidationError (422), or AiCallError too_large / unsupported_type, with plain wording. */
@@ -45,14 +46,14 @@ export function parseIngestRequest(body: unknown): IngestInput {
     if (!BASE64_RE.test(clean) || clean.length % 4 === 1) throw new AiCallError('unreadable', 'not base64')
     let bytes: Uint8Array
     try {
-      bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0))
+      bytes = fromBase64(clean)
     } catch {
       throw new AiCallError('unreadable', 'bad base64')
     }
     // The bytes must really be an image or a PDF (a label alone is not enough: the model would refuse it and the token would be spent).
     if (!sniffMediaType(bytes)) throw new AiCallError('unsupported_type', 'not an image or pdf')
     const mediaType = checkReceiptFile(bytes, declared || null, 'upload')
-    file = { base64: clean, mediaType, pages: null }
+    file = { base64: clean, bytes, mediaType, pages: null }
   }
   return { tripId, text, url, file }
 }

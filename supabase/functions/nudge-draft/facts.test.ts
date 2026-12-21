@@ -9,10 +9,13 @@ const ME = 'aaaaaaaa-0000-4000-8000-000000000001'
 const ANA = 'aaaaaaaa-0000-4000-8000-000000000002'
 const ENT = 'eeeeeeee-0000-4000-8000-000000000001'
 
+type Settlement = NonNullable<Awaited<ReturnType<NudgeReader['settlement']>>>
+const st = (over: Partial<Settlement>): Settlement => ({ trip_id: TRIP, from_user_id: ANA, to_user_id: ME, amount: 12.5, currency: 'EUR', status: 'suggested', receipt_disputed_at: null, ...over })
+
 function reader(over: Partial<NudgeReader> = {}): NudgeReader {
   return {
     participant: (_t, u) => Promise.resolve(u === ANA ? { active: true, confirmation_status: 'pending' } : u === 'gone' ? { active: false, confirmation_status: null } : null),
-    settlement: () => Promise.resolve({ trip_id: TRIP, from_user_id: ANA, amount: 12.5, currency: 'EUR', status: 'suggested' }),
+    settlement: () => Promise.resolve(st({})),
     expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Dinner', amount: 80, currency: 'EUR', status: 'unallocated' }),
     section: () => Promise.resolve({ trip_id: TRIP, title: 'Where to eat?', status: 'in_progress', vote_deadline: '2026-12-05' }),
     answersBy: () => Promise.resolve(0),
@@ -36,9 +39,9 @@ Deno.test('rsvp: only someone who has not answered', async () => {
 
 Deno.test('settlement: it is on this trip, the target is the one who owes it, and it is unpaid; the detail comes from the row', async () => {
   assertEquals((await ask('unpaid_settlement', reader())).detail, 'They have an unpaid settlement of EUR 12.5.')
-  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve({ trip_id: OTHER, from_user_id: ANA, amount: 1, currency: 'EUR', status: 'suggested' }) })))     // another trip
-  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve({ trip_id: TRIP, from_user_id: ME, amount: 1, currency: 'EUR', status: 'suggested' }) })))        // someone else owes it
-  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve({ trip_id: TRIP, from_user_id: ANA, amount: 1, currency: 'EUR', status: 'confirmed' }) })))      // already paid
+  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ trip_id: OTHER })) })))     // another trip
+  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ from_user_id: ME, to_user_id: ANA })) })))        // someone else owes it
+  await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ status: 'confirmed' })) })))      // already paid
   await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(null) })))
   assertEquals((await ask('unpaid_settlement', reader(), null)).detail, '') // no id: nothing specific is claimed
 })
@@ -66,4 +69,45 @@ Deno.test('booking and won-poll nudges: an id, when given, must belong to this t
   await refuses(ask('expiring_cancellation_window', reader({ booking: () => Promise.resolve({ trip_id: OTHER }) })))
   await refuses(ask('unbooked_won_poll', reader({ section: () => Promise.resolve({ trip_id: OTHER, title: 'x', status: null, vote_deadline: null }) })))
   assertEquals((await ask('unbooked_won_poll', reader(), null)).detail.includes('needs booking'), true)
+})
+
+// One row per way the organiser console can ask for a payment nudge (pay, confirm_payment, respond_payment), plus the ways it must not.
+// ANA is the person being nudged; ME is the other party.
+Deno.test('settlement nudges: the right party and status for each to-do kind, and nothing else', async () => {
+  const cases: Array<{ name: string; row: Settlement; accepted: boolean; says?: string }> = [
+    { name: 'pay: payer, suggested', row: st({ from_user_id: ANA, to_user_id: ME, status: 'suggested' }), accepted: true, says: 'unpaid settlement' },
+    { name: 'pay: the receiver is not the one to chase', row: st({ from_user_id: ME, to_user_id: ANA, status: 'suggested' }), accepted: false },
+    { name: 'confirm_payment: receiver, marked paid', row: st({ from_user_id: ME, to_user_id: ANA, status: 'marked_paid' }), accepted: true, says: 'not yet confirmed' },
+    { name: 'confirm_payment: the payer is not the one to confirm', row: st({ from_user_id: ANA, to_user_id: ME, status: 'marked_paid' }), accepted: false },
+    { name: 'confirm_payment: not once the receiver has said it did not arrive', row: st({ from_user_id: ME, to_user_id: ANA, status: 'marked_paid', receipt_disputed_at: '2026-12-01T10:00:00Z' }), accepted: false },
+    { name: 'respond_payment: payer, marked paid, disputed', row: st({ from_user_id: ANA, to_user_id: ME, status: 'marked_paid', receipt_disputed_at: '2026-12-01T10:00:00Z' }), accepted: true, says: 'has not arrived' },
+    { name: 'respond_payment: the receiver is not the one to respond', row: st({ from_user_id: ME, to_user_id: ANA, status: 'marked_paid', receipt_disputed_at: '2026-12-01T10:00:00Z' }), accepted: false },
+    { name: 'a payer whose payment is marked paid and not disputed has nothing to do', row: st({ from_user_id: ANA, to_user_id: ME, status: 'marked_paid' }), accepted: false },
+    { name: 'confirmed is done', row: st({ from_user_id: ANA, status: 'confirmed' }), accepted: false },
+    { name: 'confirmed is done for the receiver too', row: st({ from_user_id: ME, to_user_id: ANA, status: 'confirmed' }), accepted: false },
+    { name: 'another trip', row: st({ trip_id: OTHER }), accepted: false },
+  ]
+  for (const c of cases) {
+    const p = ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(c.row) }))
+    if (c.accepted) assertEquals((await p).detail.includes(c.says ?? ''), true, c.name)
+    else await assertRejects(() => p, ValidationError, undefined, c.name)
+  }
+})
+
+// Every blocker type the console can send, with one row that is accepted and one that is refused, so a new type cannot ship without a rule.
+Deno.test('every blocker type has a rule: accepted when the thing is waiting on the person, refused when it is not', async () => {
+  const BLOCKER_TYPES = ['pending_rsvp', 'unvoted_poll', 'unclaimed_items', 'unpaid_settlement', 'unbooked_won_poll', 'expiring_cancellation_window'] as const
+  const table: Record<(typeof BLOCKER_TYPES)[number], { ok: NudgeReader; no: NudgeReader }> = {
+    pending_rsvp: { ok: reader(), no: reader({ participant: () => Promise.resolve({ active: true, confirmation_status: 'confirmed' }) }) },
+    unvoted_poll: { ok: reader(), no: reader({ answersBy: () => Promise.resolve(2) }) },
+    unclaimed_items: { ok: reader(), no: reader({ expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: [ME], description: 'D', amount: 1, currency: 'EUR', status: 'unallocated' }) }) },
+    unpaid_settlement: { ok: reader(), no: reader({ settlement: () => Promise.resolve(st({ status: 'confirmed' })) }) },
+    unbooked_won_poll: { ok: reader(), no: reader({ section: () => Promise.resolve({ trip_id: OTHER, title: 'x', status: null, vote_deadline: null }) }) },
+    expiring_cancellation_window: { ok: reader(), no: reader({ booking: () => Promise.resolve({ trip_id: OTHER }) }) },
+  }
+  for (const t of BLOCKER_TYPES) {
+    assertEquals((await ask(t, table[t].ok)).detail.length > 0, true, `${t} accepted`)
+    await refuses(ask(t, table[t].no))
+    assertEquals((await ask(t, table[t].ok, null)).detail.length >= 0, true, `${t} without an id`)
+  }
 })

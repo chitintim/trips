@@ -143,7 +143,7 @@ Deno.serve(async (req) => {
     let pdfPages = 0
     if (file) {
       if (file.mediaType === 'application/pdf') {
-        pdfPages = countPdfPages(Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0)))
+        pdfPages = countPdfPages(file.bytes)
         content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.base64 } })
       } else {
         content.push({ type: 'image', source: { type: 'base64', media_type: file.mediaType, data: file.base64 } })

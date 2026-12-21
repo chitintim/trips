@@ -1,12 +1,22 @@
 // Which expenses the nightly job may re-rate, and how a fetched rate is labelled. Pure, so it is unit tested.
 //
-// rate_source values this job relies on:
-//   'manual'      a user-typed rate: never touched
-//   'resolved'    the rate for the payment date's business day is on record: never touched again
-//   'latest'      today's rate from open.er-api (a non-ECB currency, no history): replaced as soon as a dated rate exists
-//   'frankfurter' / 'open_er_api' / anything else (older rows): a candidate until it is rewritten as 'resolved'
-// A row with no fx_rate at all is a candidate too (MON-4: it was never retried before).
+// THE RULE (conservative on purpose): the job fills what is MISSING and finishes what it, or the app on the day, left PROVISIONAL.
+// It never overwrites a rate an expense has carried since it was entered, and never a rate a person set by hand.
 //
+//   fx_rate is null                       a rate was never found (MON-4): fill it, whatever the age of the expense
+//   rate_source = 'latest'                this job's own provisional label (a rate with no date of its own: today's, awaiting a dated one)
+//   rate_source = 'frankfurter' or        a dated ECB rate stored when the expense was entered: re-rated ONLY while it is still recent
+//     'historical', and its rate date       (payment date within the last PROVISIONAL_WINDOW_DAYS) and the rate on record predates the
+//     is before the payment date's          payment date's business day, i.e. the payment-date rate was not published yet at entry.
+//     business day                          This is exactly what the job did before this release.
+//   'manual'                              typed in by a person: never touched
+//   'resolved'                            final: never touched again
+//   'open_er_api', anything else, NULL    the rate the expense has carried since it was entered (the app stores today's rate for currencies
+//   with a rate present                     the ECB does not publish): left alone, so old balances do not move overnight
+//
+// A trip is FROZEN while people settle up (trips.settlement_snapshot is not null). Its balances must never move, so the query
+// skips those trips and the apply_fx_rate RPC re-checks it at write time.
+
 // A trip is FROZEN while people settle up (trips.settlement_snapshot is not null). Its balances must never move, so the query
 // skips those trips and the apply_fx_rate RPC re-checks it at write time.
 
@@ -68,19 +78,44 @@ export function labelFor(result: { date: string; source: 'frankfurter' | 'latest
   return 'frankfurter'
 }
 
-/** PostgREST `or` filter for "needs a rate or a better rate": no rate, or not yet resolved, and never a manual one. */
-export const CANDIDATE_OR_FILTER = 'fx_rate.is.null,rate_source.is.null,rate_source.not.in.(resolved,manual)'
+/** How long after the payment date a dated rate on record may still be "provisional". Older ones are final as entered. */
+export const PROVISIONAL_WINDOW_DAYS = 7
 
-export function selectFxCandidates<T extends FxCandidateRow>(rows: T[]): { candidates: T[]; skippedFrozen: number } {
+/** Dated rate sources the app/this job store for an ECB rate. */
+const DATED_SOURCES = ['frankfurter', 'historical']
+
+/**
+ * PostgREST `or` filter for the rows the rule above allows: no rate, this job's own 'latest', or a recent dated rate.
+ * (The date comparison "rate date before the business day" cannot be written in PostgREST: selectFxCandidates finishes the job in code.)
+ */
+export function candidateOrFilter(today: string): string {
+  const since = addDays(today, -PROVISIONAL_WINDOW_DAYS)
+  return `fx_rate.is.null,rate_source.eq.latest,and(rate_source.in.(${DATED_SOURCES.join(',')}),fx_rate_date.not.is.null,payment_date.gte.${since})`
+}
+
+/** The rule above for one row. `today` is YYYY-MM-DD. */
+export function mayReRate(row: Pick<FxCandidateRow, 'fx_rate' | 'rate_source' | 'fx_rate_date' | 'payment_date'>, today: string): boolean {
+  if (row.rate_source === 'manual' || row.rate_source === 'resolved') return false
+  if (row.fx_rate == null) return true
+  if (row.rate_source === 'latest') return true
+  if (row.rate_source && DATED_SOURCES.includes(row.rate_source) && row.fx_rate_date) {
+    if (row.payment_date < addDays(today, -PROVISIONAL_WINDOW_DAYS)) return false
+    return row.fx_rate_date < resolvedBusinessDay(row.payment_date)
+  }
+  return false
+}
+
+export function selectFxCandidates<T extends FxCandidateRow>(rows: T[], today: string): { candidates: T[]; skippedFrozen: number; skippedFinal: number } {
   let skippedFrozen = 0
+  let skippedFinal = 0
   const candidates: T[] = []
   for (const e of rows) {
-    if (e.rate_source === 'manual' || e.rate_source === 'resolved') continue // a user-overridden rate (plan §11) or one already final
+    if (!mayReRate(e, today)) { skippedFinal++; continue } // manual, resolved, or a rate the expense carries from entry
     if (isFrozenRow(e)) {
       skippedFrozen++
       continue
     }
     candidates.push(e)
   }
-  return { candidates, skippedFrozen }
+  return { candidates, skippedFrozen, skippedFinal }
 }

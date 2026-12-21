@@ -88,6 +88,6 @@ Deno.test('a refused budget is worded for the screen it happened on', async () =
   assertEquals((await body(user, 'nudge')).error, "You've reached today's limit for drafting messages.")
   assertEquals((await body(user, 'reorganize')).error, "You've reached today's limit for tidying the plan. Try again tomorrow.")
   const s = await body(site, 'ingest')
-  assertEquals([s.status, s.code, s.error], [503, 'busy', 'This is busy right now. Please try again in a minute, or add it by hand.'])
+  assertEquals([s.status, s.code, s.error], [503, 'busy', 'The assistant has reached the shared limit for now. Please try again tomorrow.'])
   assert(!JSON.stringify(s).includes('scan'), 'no receipt wording on the link screen')
 })

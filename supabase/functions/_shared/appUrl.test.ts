@@ -22,7 +22,7 @@ Deno.test('deep links use ?open= with the target the app routes, per blocker typ
   assertEquals(nudgeDeepLink(b, TRIP, 'unclaimed_items', ID), `${b}/${TRIP}?open=claim:${ID.toLowerCase()}`)
   assertEquals(nudgeDeepLink(b, TRIP, 'unpaid_settlement', ID), `${b}/${TRIP}?open=payment:${ID.toLowerCase()}`)
   assertEquals(nudgeDeepLink(b, TRIP, 'unpaid_settlement'), `${b}/${TRIP}?open=settle`)
-  assertEquals(nudgeDeepLink(b, TRIP, 'unbooked_won_poll', ID), `${b}/${TRIP}?open=book:${ID.toLowerCase()}`)
+  assertEquals(nudgeDeepLink(b, TRIP, 'unbooked_won_poll', ID), `${b}/${TRIP}?open=todos`)
   assertEquals(nudgeDeepLink(b, TRIP, 'expiring_cancellation_window', ID), `${b}/${TRIP}?open=todos`)
   assertEquals(openParamForBlocker('unvoted_poll', 'not-a-uuid'), 'todos') // a non-id never becomes part of a link
   assertEquals(nudgeDeepLink(`${b}/`, TRIP, 'pending_rsvp'), `${b}/${TRIP}?open=rsvp`)

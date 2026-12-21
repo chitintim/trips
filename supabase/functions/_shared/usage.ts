@@ -80,16 +80,20 @@ export const AI_ESTIMATE_USD = {
 /** The feature names the database knows (ai_budget_config 'feature:<name>' caps, rate_limit_config). */
 export type BudgetFeature = 'trip_chat' | 'parse_receipt' | 'ingest' | 'nudge_draft' | 'reorganize'
 
+/** Said when the whole site's allowance for the assistant is used up (not the person's own). Still a 503. */
+export const SITE_LIMIT_MESSAGE = "The assistant has reached the shared limit for now. Please try again tomorrow."
+
 export type BudgetRefusal = 'user' | 'feature' | 'site'
 
 /**
  * A reservation was refused. `reason` says which cap: the person's (or the feature's) own allowance is a 429 `rate_limited`;
- * the whole site's allowance is a 503 `busy` (nothing the person did). Extends AiCallError so codedErrorResponse words it per screen.
+ * the whole site's allowance is a 503 `busy` worded "try again tomorrow" (nothing the person did). Extends AiCallError so codedErrorResponse words it per screen.
  */
 export class BudgetRefusedError extends AiCallError {
   readonly reason: BudgetRefusal
   constructor(reason: BudgetRefusal) {
-    super(reason === 'site' ? 'busy' : 'rate_limited', `budget_${reason}`)
+    // The site's allowance lasts until midnight UTC (or the next month), so the person is not told "try again in a minute".
+    super(reason === 'site' ? 'busy' : 'rate_limited', `budget_${reason}`, reason === 'site' ? SITE_LIMIT_MESSAGE : undefined)
     this.reason = reason
   }
 }

@@ -10,7 +10,7 @@ Deno.test('addresses: public ones pass, every private / loopback / link-local / 
     '0.0.0.0', '10.0.0.1', '10.255.255.255', '127.0.0.1', '127.1.2.3', '169.254.169.254', '169.254.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.1', '192.0.0.1', '192.0.2.1',
     '100.64.0.1', '100.127.255.255', '198.18.0.1', '198.51.100.1', '203.0.113.9', '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.255',
     '::', '::1', 'fd00::1', 'fc00::1', 'fe80::1', 'fec0::1', 'ff02::1', '2001:db8::1', '100::1',
-    '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.1.2.3', '::ffff:169.254.169.254', '::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b::169.254.169.254', '2002:7f00:1::1', '2002:a9fe:a9fe::1',
+    '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.1.2.3', '::ffff:169.254.169.254', '::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b::169.254.169.254', '2002:7f00:1::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '64:ff9b:1::1', '2002:a9fe:a9fe::1',
     'not an address', '999.1.1.1', '1.2.3', '',
   ]) assert(!isPublicIp(ip), `${ip} must be refused`)
   assertEquals(parseIPv6('::ffff:1.2.3.4'), [0, 0, 0, 0, 0, 0xffff, 0x0102, 0x0304])
@@ -27,7 +27,7 @@ Deno.test('host names that can only mean "inside" are refused', () => {
 const deps = (answers: Record<string, { A?: string[]; AAAA?: string[] }>, fetcher: (u: string) => Response | Promise<Response>): SafeFetchDeps => ({
   resolveDns: (host, type) => {
     const a = answers[host]?.[type]
-    return a ? Promise.resolve(a) : Promise.reject(new Error('no record'))
+    return a ? Promise.resolve(a) : Promise.reject(new Deno.errors.NotFound('no record found'))
   },
   fetch: ((input: RequestInfo | URL) => Promise.resolve(fetcher(String(input)))) as typeof fetch,
 })
@@ -71,7 +71,7 @@ Deno.test('fetchPublicText: a redirect to a private address is refused at the ho
   assert(!requested.some((u) => u.includes('evil.example') || u.includes('169.254')), 'never connected to the private address')
 })
 
-Deno.test('fetchPublicText: at most 3 redirects, a missing Location, and manual redirect mode', async () => {
+Deno.test('fetchPublicText: at most 6 redirects, a missing Location, and manual redirect mode', async () => {
   let hops = 0
   const modes: Array<RequestRedirect | undefined> = []
   const d: SafeFetchDeps = {
@@ -79,7 +79,7 @@ Deno.test('fetchPublicText: at most 3 redirects, a missing Location, and manual 
     fetch: ((_u: RequestInfo | URL, init?: RequestInit) => { modes.push(init?.redirect); hops++; return Promise.resolve(new Response(null, { status: 302, headers: { location: `https://a.example/${hops}` } })) }) as typeof fetch,
   }
   await refused(fetchPublicText('https://a.example/0', d))
-  assertEquals(hops, 4) // the first request plus 3 redirects, then it gives up
+  assertEquals(hops, 7) // the first request plus 6 redirects, then it gives up
   assert(modes.every((m) => m === 'manual'))
   await refused(fetchPublicText('https://a.example/0', { ...d, fetch: (() => Promise.resolve(new Response(null, { status: 302 }))) as typeof fetch }))
 })
@@ -112,4 +112,31 @@ Deno.test('fetchPublicText: one clock covers a stalled lookup, a stalled respons
 Deno.test('htmlToText: tags, scripts and entities go; the text is capped', () => {
   assertEquals(htmlToText('<p>a &lt;b&gt; &amp; c</p><noscript>n</noscript>'), 'a <b> & c')
   assertEquals(htmlToText('x '.repeat(100_000)).length <= 50_000, true)
+})
+
+Deno.test('fetchPublicText: a chain of five short-link hops still reads, and every hop is checked again', async () => {
+  const seen: string[] = []
+  const d: SafeFetchDeps = {
+    resolveDns: (host) => { seen.push(host); return Promise.resolve(['93.184.216.34']) },
+    fetch: ((input: RequestInfo | URL) => {
+      const n = Number(new URL(String(input)).pathname.slice(1))
+      return Promise.resolve(n < 5 ? new Response(null, { status: 301, headers: { location: `https://a.example/${n + 1}` } }) : html('arrived'))
+    }) as typeof fetch,
+  }
+  assertEquals(await fetchPublicText('https://a.example/0', d), 'arrived')
+  assertEquals(seen.length, 12) // six pages, an A and an AAAA lookup for each
+})
+
+Deno.test('assertPublicUrl: no such host is a plain refusal, any other lookup failure is logged (name only) and still refused', async () => {
+  const logs: string[] = []
+  const failing = (err: unknown): SafeFetchDeps => ({ resolveDns: () => Promise.reject(err), fetch: (() => Promise.resolve(html('x'))) as typeof fetch, log: (l) => logs.push(l) })
+  await refused(assertPublicUrl(new URL('https://gone.example/'), failing(new Deno.errors.NotFound('no record found'))))
+  assertEquals(logs.length, 0) // an ordinary missing name is not a fault
+  await refused(assertPublicUrl(new URL('https://secret-host.example/'), failing(new Error('permission denied for secret-host.example'))))
+  assertEquals(logs.length, 1)
+  assert(logs[0].includes('Error') && logs[0].includes('permission denied') && !logs[0].includes('secret-host'), logs[0])
+  // a failed AAAA lookup must not let an unchecked answer through, even when the A lookup found a public address
+  const half: SafeFetchDeps = { resolveDns: (_h, t) => t === 'A' ? Promise.resolve(['93.184.216.34']) : Promise.reject(new TypeError('boom')), fetch: (() => Promise.resolve(html('x'))) as typeof fetch, log: (l) => logs.push(l) }
+  await refused(assertPublicUrl(new URL('https://half.example/'), half))
+  assertEquals(logs.length, 2)
 })

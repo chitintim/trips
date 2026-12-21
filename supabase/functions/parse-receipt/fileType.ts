@@ -98,6 +98,18 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''))
 }
 
+/** The reverse of toBase64, decoded a slice at a time so a 10 MB file never builds a 10-million-entry array. Throws on invalid base64. */
+export function fromBase64(base64: string): Uint8Array {
+  const slice = 0x10000 // characters per step; a multiple of 4 so each slice decodes on its own
+  const out = new Uint8Array(Math.floor((base64.length * 3) / 4) - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0))
+  let at = 0
+  for (let i = 0; i < base64.length; i += slice) {
+    const binary = atob(base64.slice(i, i + slice))
+    for (let j = 0; j < binary.length; j++) out[at++] = binary.charCodeAt(j)
+  }
+  return at === out.length ? out : out.subarray(0, at)
+}
+
 /** Uploads live under the uploader's own folder (`<userId>/<file>`, src/lib/receiptUpload.ts). True only for such a path of that person: no other folder, no `..`, no leading slash. */
 export function isOwnReceiptPath(path: string, userId: string): boolean {
   if (!userId || !path.startsWith(`${userId}/`) || path.length === userId.length + 1) return false

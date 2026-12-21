@@ -43,7 +43,8 @@ export function openParamForBlocker(type: NudgeBlockerType, entityId?: string | 
     case 'unvoted_poll': return id ? `question:${id}` : 'todos'
     case 'unclaimed_items': return id ? `claim:${id}` : 'todos'
     case 'unpaid_settlement': return id ? `payment:${id}` : 'settle'
-    case 'unbooked_won_poll': return id ? `book:${id}` : 'todos'
+    // The entity here is the question's id, but the app's `book:` link wants an OPTION id, so it would open nothing: the to-dos list is the honest target.
+    case 'unbooked_won_poll': return 'todos'
     case 'expiring_cancellation_window': return 'todos'
   }
 }

@@ -184,7 +184,8 @@ describe('decided, booked, paid', () => {
       amount: 1989.6,
       paid_by: 'a',
       option_id: 'a',
-      splits: PEOPLE.map((u) => ({ user_id: u, amount: 221.07 })).map((s, i) => (i === 0 ? { ...s, amount: 221.07 } : s)),
+      // 6 x 221.07 + 3 x 221.06 = 1,989.60: splits that add up to the amount, as the editor writes them.
+      splits: PEOPLE.map((u, i) => ({ user_id: u, amount: i < 6 ? 221.07 : 221.06 })),
     })
     // The booking says the real total (£1,989.60), so the expense covers it: paid.
     const m = run({ sections: [stay()], bookings: [{ option_id: 'a', amount: 1989.6, status: 'paid' }], expenses: [e] })

@@ -31,11 +31,14 @@
  * claimer owes is never changed. Fully claimed receipts without dust compute
  * exactly as before.
  *
- * All arithmetic here is done in the expense's own currency exponent via
- * src/lib/money (integer minor units), converted to base-currency minor
- * units using the resolved rate, then summed as integers -- no float drift.
+ * All arithmetic here follows the ONE ledger rule in src/lib/money/ledger.ts
+ * (integer minor units from decimal text, exact rate, largest-remainder
+ * shares), the same rule the database applies in trip_ledger_minor(). A plain
+ * expense's shares add up to its base total exactly, so the ledger of every
+ * trip sums to zero whatever the exchange rates. Only base-currency payments
+ * count (see the settlement loop).
  */
-import { toMinorUnits, fromMinorUnits } from './minorUnits.ts'
+import { fromMinorUnits, toMinorExact, convertToBaseMinor, amountToBaseMinor, planShares } from './minorUnits.ts'
 import type { ExpenseWithDetails } from './balanceTypes.ts'
 import type { Settlement, SettlementCarryover } from './balanceTypes.ts'
 
@@ -206,18 +209,18 @@ export function analyseReceiptClaims(expense: ExpenseWithDetails, baseCurrency: 
   const rate = resolveExpenseRate(expense, baseCurrency)
   if (rate == null) return null
   const own = expense.currency
-  const totalMinor = toMinorUnits(expense.amount * rate, baseCurrency)
+  const totalMinor = amountToBaseMinor(expense.amount, own, baseCurrency, rate)
 
   let claimedMinor = 0
   let leftoverClaimedMinor = 0
   const qtyByLine = new Map<string, number>()
   const ownMinorByLine = new Map<string, number>()
   for (const c of expense.claims) {
-    const base = toMinorUnits(c.amount_owed * rate, baseCurrency)
+    const base = amountToBaseMinor(c.amount_owed, own, baseCurrency, rate)
     claimedMinor += base
-    leftoverClaimedMinor += toMinorUnits(claimLeftoverAmount(c) * rate, baseCurrency)
+    leftoverClaimedMinor += amountToBaseMinor(claimLeftoverAmount(c), own, baseCurrency, rate)
     qtyByLine.set(c.line_item_id, (qtyByLine.get(c.line_item_id) ?? 0) + c.quantity_claimed)
-    ownMinorByLine.set(c.line_item_id, (ownMinorByLine.get(c.line_item_id) ?? 0) + toMinorUnits(c.amount_owed, own))
+    ownMinorByLine.set(c.line_item_id, (ownMinorByLine.get(c.line_item_id) ?? 0) + toMinorExact(c.amount_owed, own))
   }
 
   let unclaimedOwnMinor = 0
@@ -225,7 +228,7 @@ export function analyseReceiptClaims(expense: ExpenseWithDetails, baseCurrency: 
   const rowsByLine = new Map<string, number>()
   for (const c of expense.claims) rowsByLine.set(c.line_item_id, (rowsByLine.get(c.line_item_id) ?? 0) + 1)
   for (const line of expense.line_items) {
-    const lineMinor = toMinorUnits(line.total_amount, own)
+    const lineMinor = toMinorExact(line.total_amount, own)
     const leftMinor = Math.max(0, lineMinor - (ownMinorByLine.get(line.id) ?? 0))
     shortfallOwnMinor += leftMinor
     if (isLineReallyUnclaimed(line.quantity, qtyByLine.get(line.id) ?? 0, leftMinor, rowsByLine.get(line.id) ?? 0, lineMinor)) unclaimedOwnMinor += leftMinor
@@ -236,11 +239,11 @@ export function analyseReceiptClaims(expense: ExpenseWithDetails, baseCurrency: 
   // Mirrors _trip_unclaimed_receipts (claimed_own). Only the DECISION uses it: the reported value stays the lines' own-currency value.
   let ownClaimedTotal = 0
   for (const v of ownMinorByLine.values()) ownClaimedTotal += v
-  const ownNetMinor = Math.max(0, toMinorUnits(expense.amount, own) - ownClaimedTotal)
+  const ownNetMinor = Math.max(0, toMinorExact(expense.amount, own) - ownClaimedTotal)
 
   const pendingMinor = totalMinor - claimedMinor
-  const unclaimedOwnBaseMinor = own === baseCurrency ? unclaimedOwnMinor : toMinorUnits(fromMinorUnits(unclaimedOwnMinor, own) * rate, baseCurrency)
-  const ownNetBaseMinor = own === baseCurrency ? ownNetMinor : toMinorUnits(fromMinorUnits(ownNetMinor, own) * rate, baseCurrency)
+  const unclaimedOwnBaseMinor = own === baseCurrency ? unclaimedOwnMinor : convertToBaseMinor(unclaimedOwnMinor, own, baseCurrency, rate)
+  const ownNetBaseMinor = own === baseCurrency ? ownNetMinor : convertToBaseMinor(ownNetMinor, own, baseCurrency, rate)
   const unclaimedMinor = Math.max(0, Math.min(unclaimedOwnBaseMinor, pendingMinor, ownNetBaseMinor))
   return {
     expenseId: expense.id,
@@ -296,22 +299,48 @@ export function findUnclaimedReceipts(expenses: ExpenseWithDetails[], baseCurren
     .sort((a, b) => b.unclaimedMinor - a.unclaimedMinor || a.expenseId.localeCompare(b.expenseId))
 }
 
+/** One expense on the ledger, in base minor units. */
+export interface ExpenseLedgerLines {
+  /** What the payer paid (base). */
+  totalBaseMinor: number
+  /**
+   * What each person owes of it (base). Sums to `totalBaseMinor` exactly: a plain expense by largest remainder over its splits, an
+   * itemised receipt by each claim plus the payer's pending bucket (`pendingMinor`, signed, already included in the payer's entry).
+   */
+  owed: Map<string, number>
+  /** Itemised receipts only: total minus what was claimed (0 for plain expenses). */
+  pendingMinor: number
+  itemized: boolean
+}
+
 /**
- * Converts a MAJOR-unit amount in an expense's own currency to base-currency
- * minor units using its resolved rate. Returns null if no rate is
- * available (caller must treat as "missing", not zero).
- *
- * Deliberately takes a major-unit (decimal) amount, not minor units: source
- * and target currencies can have different minor-unit exponents (e.g. JPY
- * has 0 decimal places, GBP has 2), so "convert then round to minor units"
- * only produces a correct result when done in major units first -- scaling
- * an already-minor-unit JPY amount by a JPY->GBP rate and treating the
- * result as GBP minor units silently divides the answer by 100.
+ * THE per-expense ledger rule (see lib/money/ledger.ts), shared by the balances, the pairwise breakdown, the analytics and the
+ * assistant's money tool: null when the expense has no usable rate. The database does the same in trip_ledger_minor().
  */
-function toBaseMinor(amountOwnCurrencyMajor: number, expense: ExpenseWithDetails, baseCurrency: string): number | null {
+export function expenseLedgerLines(expense: ExpenseWithDetails, baseCurrency: string): ExpenseLedgerLines | null {
   const rate = resolveExpenseRate(expense, baseCurrency)
   if (rate == null) return null
-  return toMinorUnits(amountOwnCurrencyMajor * rate, baseCurrency)
+  const own = expense.currency
+  const totalBaseMinor = amountToBaseMinor(expense.amount, own, baseCurrency, rate)
+  const owed = new Map<string, number>()
+  if (isItemizedExpense(expense)) {
+    let claimed = 0
+    for (const claim of expense.claims) {
+      const v = amountToBaseMinor(claim.amount_owed, own, baseCurrency, rate)
+      claimed += v
+      owed.set(claim.user_id, (owed.get(claim.user_id) ?? 0) + v)
+    }
+    const pendingMinor = totalBaseMinor - claimed
+    if (pendingMinor !== 0) owed.set(expense.paid_by, (owed.get(expense.paid_by) ?? 0) + pendingMinor)
+    return { totalBaseMinor, owed, pendingMinor, itemized: true }
+  }
+  const shares = planShares(
+    totalBaseMinor,
+    expense.splits.map((sp) => ({ userId: sp.user_id, amountSrcMinor: toMinorExact(sp.amount, own) })),
+    expense.paid_by
+  )
+  for (const [userId, v] of shares) owed.set(userId, v)
+  return { totalBaseMinor, owed, pendingMinor: 0, itemized: false }
 }
 
 /**
@@ -483,17 +512,16 @@ export function computeBalances(
       continue // excluded from totals -- flagged, never silently zeroed into the numbers
     }
 
-    const amountBaseMinor = toBaseMinor(expense.amount, expense, baseCurrency) ?? 0
-    groupTotalMinor += amountBaseMinor
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue // defensive: the rate check above already passed
+    groupTotalMinor += lines.totalBaseMinor
 
     // --- totalPaid: whoever paid gets credited the full base-currency amount ---
     if (paidMinor.has(expense.paid_by)) {
-      paidMinor.set(expense.paid_by, (paidMinor.get(expense.paid_by) ?? 0) + amountBaseMinor)
+      paidMinor.set(expense.paid_by, (paidMinor.get(expense.paid_by) ?? 0) + lines.totalBaseMinor)
     }
 
-    const isItemized = isItemizedExpense(expense)
-
-    if (isItemized) {
+    if (lines.itemized) {
       // --- unclaimed value: nobody owes it yet, so until it is shared it is the PAYER's own share.
       // pendingMinor = paid - claimed (signed), which makes the ledger sum to exactly zero. ---
       const status = analyseReceiptClaims(expense, baseCurrency)
@@ -501,28 +529,12 @@ export function computeBalances(
         receipts.push(status)
         pendingTotalMinor += status.pendingMinor
         unclaimedTotalMinor += status.unclaimedMinor
-        if (owedMinor.has(expense.paid_by)) {
-          owedMinor.set(expense.paid_by, (owedMinor.get(expense.paid_by) ?? 0) + status.pendingMinor)
-          pendingMinor.set(expense.paid_by, (pendingMinor.get(expense.paid_by) ?? 0) + status.pendingMinor)
-        }
+        if (owedMinor.has(expense.paid_by)) pendingMinor.set(expense.paid_by, (pendingMinor.get(expense.paid_by) ?? 0) + status.pendingMinor)
       }
-      // --- totalOwed (itemized): each claimant owes their claimed amount, converted at this expense's rate ---
-      for (const claim of expense.claims) {
-        const claimBaseMinor = toBaseMinor(claim.amount_owed, expense, baseCurrency)
-        if (claimBaseMinor == null) continue // same expense, same rate check already passed above, defensive only
-        if (owedMinor.has(claim.user_id)) {
-          owedMinor.set(claim.user_id, (owedMinor.get(claim.user_id) ?? 0) + claimBaseMinor)
-        }
-      }
-    } else {
-      // --- totalOwed (non-itemized): each split's own-currency amount converted at this expense's rate ---
-      for (const split of expense.splits) {
-        const splitBaseMinor = toBaseMinor(split.amount, expense, baseCurrency)
-        if (splitBaseMinor == null) continue
-        if (owedMinor.has(split.user_id)) {
-          owedMinor.set(split.user_id, (owedMinor.get(split.user_id) ?? 0) + splitBaseMinor)
-        }
-      }
+    }
+    // --- totalOwed: every person's share of this expense (claims + the payer's pending bucket, or the largest-remainder split) ---
+    for (const [userId, share] of lines.owed) {
+      if (owedMinor.has(userId)) owedMinor.set(userId, (owedMinor.get(userId) ?? 0) + share)
     }
   }
 
@@ -535,12 +547,11 @@ export function computeBalances(
     // (which had no status concept -- every recorded settlement WAS a
     // completed payment) keep contributing to balances unchanged.
     if (settlement.status === 'suggested' || settlement.status === 'marked_paid') continue
+    // Only payments in the trip's BASE currency count. A row in another currency has no exchange rate to convert it with, and
+    // reading it 1:1 (JPY 5,000 as 50.00 GBP) silently mis-states money; the database refuses such rows (guard_settlement_insert).
     const settlementCurrency = settlement.currency || baseCurrency
-    const settlementMinor = toMinorUnits(settlement.amount, settlementCurrency)
-    // Settlements are recorded directly in trip base currency (plan §12); if
-    // a legacy row somehow used another currency, treat 1:1 rather than drop
-    // it silently (rare path, no historical fx_rate concept on settlements).
-    const baseMinor = settlementCurrency === baseCurrency ? settlementMinor : settlementMinor
+    if (settlementCurrency !== baseCurrency) continue
+    const baseMinor = toMinorExact(settlement.amount, baseCurrency)
 
     if (settlementsPaidMinor.has(settlement.from_user_id)) {
       settlementsPaidMinor.set(settlement.from_user_id, (settlementsPaidMinor.get(settlement.from_user_id) ?? 0) + baseMinor)

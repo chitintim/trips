@@ -4,10 +4,13 @@
 //   2. 20261126090000_receipt_deadline_tokens.sql + rehearsal_phase2.template.sql  -> 20261126090000_receipt_deadline_rehearsal.sql (phase 2; applies ONLY the phase-2 file)
 //   5. 20261130090000_chat_settings.sql + rehearsal_chat_settings.template.sql -> 20261130090000_chat_settings_rehearsal.sql (trip chat switches; applies ONLY that file)
 //   6. 20261201090000_own_travel_and_plans.sql + rehearsal_own_travel.template.sql -> 20261201090000_own_travel_rehearsal.sql (own travel and plans RPCs; applies ONLY that file)
+//   7-10. wave 1 (apply order B, C, H, E, D): api surface (its own builder, called from here because the grant lists are read out of the migration), ai budget, time zones, save expense, ledger v2.
+// ONE command rebuilds every rehearsal. To prove none is stale: run it, then `git diff --exit-code supabase/rehearsal` (the db workflow does exactly that).
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const rel = p => path.join(root, p)
@@ -23,7 +26,7 @@ function body(mig, name) {
 
 function guardMigration(mig) {
   if (mig.includes('$rh$') || mig.includes('$f$')) throw new Error('the migration uses a dollar-quote tag the rehearsal needs ($rh$ / $f$)')
-  if (/^\s*(COMMIT|ROLLBACK|BEGIN)\b/im.test(mig.replace(/\$\$[\s\S]*?\$\$/g, ''))) throw new Error('the migration contains transaction control; the rehearsal must own the transaction')
+  if (/^\s*(COMMIT|ROLLBACK|BEGIN)\b/im.test(mig.replace(/\$\$[\s\S]*?\$\$/g, '').replace(/\$(\w+)\$[\s\S]*?\$\1\$/g, ''))) throw new Error('the migration contains transaction control; the rehearsal must own the transaction')
 }
 
 function build({ migration, template, out, tags }) {
@@ -108,3 +111,22 @@ const phase2src = fs.readFileSync(rel('supabase/migrations/20261126090000_receip
   fs.writeFileSync(rel('supabase/rehearsal/20261201090000_own_travel_rehearsal.sql'), text)
   console.log(JSON.stringify({ out: 'supabase/rehearsal/20261201090000_own_travel_rehearsal.sql', bytes: text.length }))
 }
+
+// 7-10. wave 1: each is one migration embedded verbatim in its template. (Apply order on live: api surface, ai budget, time zones, save expense, ledger.)
+const WAVE1 = [
+  ['20261221100000_ai_budget.sql', 'rehearsal_ai_budget.template.sql', '20261221100000_ai_budget_rehearsal.sql'],
+  ['20261221110000_time_zones.sql', 'rehearsal_time_zones.template.sql', '20261221110000_time_zones_rehearsal.sql'],
+  ['20261221120000_save_expense.sql', 'rehearsal_save_expense.template.sql', '20261221120000_save_expense_rehearsal.sql'],
+  ['20261221130000_ledger_v2.sql', 'rehearsal_ledger.template.sql', '20261221130000_ledger_v2_rehearsal.sql'],
+]
+for (const [migName, tplName, outName] of WAVE1) {
+  const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')
+  guardMigration(m)
+  const tpl = fs.readFileSync(rel('supabase/rehearsal/' + tplName), 'utf8')
+  if (!tpl.includes('@@MIGRATION@@')) throw new Error(`${tplName} lacks @@MIGRATION@@`)
+  const text = tpl.replace('@@MIGRATION@@', () => m.trimEnd())
+  fs.writeFileSync(rel('supabase/rehearsal/' + outName), text)
+  console.log(JSON.stringify({ out: 'supabase/rehearsal/' + outName, bytes: text.length }))
+}
+// api surface: the builder reads the grant lists out of the migration, so it stays its own file and is run from here
+execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })

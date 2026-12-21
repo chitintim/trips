@@ -13,6 +13,8 @@ await bootstrapBase(db)
 for (const f of ['20261124090000_receipt_claims_v2.sql', '20261126090000_receipt_deadline_tokens.sql', '20261128090000_freeze_enforcement.sql', '20261128100000_own_claims_rpc.sql']) await db.exec(fs.readFileSync(M + f, 'utf8'))
 await db.exec(`ALTER TABLE expense_splits ADD CONSTRAINT expense_splits_expense_id_user_id_key UNIQUE (expense_id, user_id);
   ALTER TABLE expenses ALTER COLUMN amount TYPE numeric, ALTER COLUMN base_currency_amount TYPE numeric, ALTER COLUMN fx_rate TYPE numeric`)
+// REH_PRE: wave-1 migrations applied before this rehearsal (on live the earlier ones are applied first: order B, C, H, E, D)
+for (const f of (process.env.REH_PRE ?? '').split(',').filter(Boolean)) await db.exec(fs.readFileSync(M + f, 'utf8'))
 const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
 await db.query(`insert into trips(id,name,created_by,base_currency) values ($1,'TEST payment email - delete me',$2,'GBP')`, [TT, U(1)])
 await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true)`, [TT, U(10), U(2)])

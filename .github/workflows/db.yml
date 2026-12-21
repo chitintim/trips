@@ -32,6 +32,14 @@ jobs:
       - run: npm ci
       - name: Database suites (pglite)
         run: npm run test:db
+      - name: The RPC list the grants test uses is current
+        # a new .rpc( / callRpc( call must be matched by a grant in a migration; run `node scripts/list-client-rpcs.mjs --write` and read the diff
+        run: node scripts/list-client-rpcs.mjs --check
+      - name: No rehearsal file is stale
+        # every rehearsal is its template plus the migration verbatim; rebuilding must change nothing
+        run: |
+          node scripts/build-rehearsal.mjs
+          git diff --exit-code -- supabase/rehearsal
 
   concurrency:
     runs-on: ubuntu-latest

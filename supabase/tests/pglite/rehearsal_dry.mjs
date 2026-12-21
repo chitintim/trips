@@ -71,6 +71,14 @@ await db.exec(fs.readFileSync(MIG1, 'utf8'))
 if (process.env.REH_FILE && !process.env.REH_FILE.startsWith('20261124') && !process.env.REH_FILE.startsWith('20261126')) await db.exec(fs.readFileSync(MIG2, 'utf8'))
 if (process.env.REH_FILE && (process.env.REH_FILE.startsWith('20261129') || process.env.REH_FILE.startsWith('20261130'))) { await db.exec(fs.readFileSync(M + '20261128090000_freeze_enforcement.sql', 'utf8')); await db.exec(fs.readFileSync(M + '20261128100000_own_claims_rpc.sql', 'utf8')) }   // chat rehearsal starts from the LIVE phase-4 state   // phase-4 rehearsals start from the LIVE phase-2 state     // LIVE since 2026-11-17
 if (process.env.REH_FILE && process.env.REH_FILE.startsWith('20261130')) for (const f of ['20261129090000_chat_actions.sql', '20261129100000_chat_private_threads.sql', '20261129110000_admin_ai_usage.sql']) await db.exec(fs.readFileSync(M + f, 'utf8'))   // chat-settings rehearsal starts from the LIVE trip-chat state (applied 2026-11-18)
+// REH_PRE = comma-separated migration file names applied (for real) BEFORE the rehearsal runs: on live the rehearsal of each wave-1 migration is run after the earlier ones are applied and
+// recorded (order B, C, H, E, D), so the chain suite proves each rehearsal still passes on top of its predecessors. (B, the API surface migration, needs the live-shape stub of its own part, so it is not in this chain.)
+if (process.env.REH_PRE) {
+  const pre = process.env.REH_PRE.split(',').filter(Boolean)
+  if (pre.some(f => f.startsWith('20261221120000'))) for (const f of ['20261128090000_freeze_enforcement.sql', '20261128100000_own_claims_rpc.sql']) await db.exec(fs.readFileSync(M + f, 'utf8'))   // the freeze and own-claims migrations are live before wave 1
+  if (pre.some(f => f.startsWith('20261221120000'))) await db.exec(`ALTER TABLE expense_splits ADD CONSTRAINT expense_splits_expense_id_user_id_key UNIQUE (expense_id, user_id); ALTER TABLE expenses ALTER COLUMN amount TYPE numeric, ALTER COLUMN base_currency_amount TYPE numeric, ALTER COLUMN fx_rate TYPE numeric`)
+  for (const f of pre) await db.exec(fs.readFileSync(M + f, 'utf8'))
+}
 const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
 await db.query(`insert into trips(id,name,created_by,base_currency) values ($1,'TEST payment email - delete me',$2,'GBP')`, [TT, U(1)])
 // the chat-settings rehearsal mirrors the LIVE shape that once broke it: the test trip's only organiser is the site admin (U(10)) plus one plain participant

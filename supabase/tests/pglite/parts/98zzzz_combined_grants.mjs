@@ -16,6 +16,17 @@
   const fns = await ow(`select p.proname n, p.prokind k, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s,
     exists (select 1 from pg_proc p2, aclexplode(coalesce(p2.proacl, acldefault('f', p2.proowner))) x where p2.oid = p.oid and x.grantee = 0 and x.privilege_type = 'EXECUTE') pub, p.prorettype = 'trigger'::regtype trig
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`)
+  // every RPC the app and the edge functions call exists now and is granted to the role that calls it (the two checks 98zz_api_surface.mjs could only do for names that existed when it ran)
+  { const rpcs = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/tests/lib/client-rpcs.json'), 'utf8'))
+    const roleOk = async (name, role) => (await ow(`select count(*)::int n, coalesce(bool_and(has_function_privilege($2, p.oid, 'EXECUTE')), false) x from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
+    const lacking = []
+    for (const r of rpcs.src) { if ([...anonL, ...authL].includes(r)) continue   // on B's lists: checked by 98zz (several are live-only and absent from this stub)
+      const f = await roleOk(r, 'authenticated'); if (!f.n || !f.x) lacking.push(r) }
+    eq('combined: every RPC the web app calls exists and is granted to signed-in people', lacking, [])
+    const lackingEdge = []
+    for (const r of rpcs.functions) { if ([...anonL, ...authL, ...svcL].includes(r)) continue
+      const f = await roleOk(r, 'service_role'); if (!f.n || !f.x) lackingEdge.push(r) }
+    eq('combined: every RPC an edge function calls exists and is granted to the service role', lackingEdge, []) }
   const scratch = n => /^(scratch|tst_|_t_|test_|h_)/.test(n)
   const real = fns.filter(f => !scratch(f.n))
   eq('combined: no function is open to PUBLIC', real.filter(f => f.pub).map(f => f.n).sort(), [])

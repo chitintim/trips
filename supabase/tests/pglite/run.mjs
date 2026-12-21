@@ -2,6 +2,9 @@
 //   phase2   : parts/*.mjs concatenated into ONE module (the checks share variables), executed in a child node process (so a crash in one suite is reported, not hidden)
 //   phase1   : phase1.mjs (receipts v2, the migration 20261124090000)
 //   rehearsal / rehearsal4: rehearsal_dry.mjs (dry-runs the generated phase-2 / phase-4 rehearsal files; REH_FILE=<name> picks one)
+//   rehearsalaibudget / rehearsaltimezones / rehearsalsaveexpense / rehearsalledger: the four wave-1 rehearsals, each run on top of the wave-1 migrations that go in before it on live
+//     (apply order B api surface, C ai budget, H time zones, E save expense, D ledger: REH_PRE names the ones applied first). The api surface (B) rehearsal needs the live-shape stub, so
+//     its dry run is inside the phase2 suite (parts/98zz_api_surface.mjs), together with the rollback file.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -26,6 +29,10 @@ const suites = {
   rehearsalchat: () => { process.env.REH_FILE = '20261129090000_trip_chat_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsalsettings: () => { process.env.REH_FILE = '20261130090000_chat_settings_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsalowntravel: () => { process.env.REH_FILE = '20261201090000_own_travel_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
+  rehearsalaibudget: () => { process.env.REH_FILE = '20261221100000_ai_budget_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
+  rehearsaltimezones: () => { process.env.REH_FILE = '20261221110000_time_zones_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql'; return path.join(here, 'rehearsal_dry.mjs') },
+  rehearsalsaveexpense: () => { process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql'; return path.join(here, 'rehearsal_dry_save_expense.mjs') },
+  rehearsalledger: () => { process.env.REH_FILE = '20261221130000_ledger_v2_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql,20261221120000_save_expense.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsal4: () => { process.env.REH_FILE = '20261128090000_freeze_and_claims_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
 }
 const want = process.argv[2] ?? 'all'
@@ -34,6 +41,7 @@ let bad = 0
 for (const n of names) {
   if (!suites[n]) { console.error('unknown suite', n); process.exit(2) }
   console.log(`\n=== ${n} ===`)
+  delete process.env.REH_FILE; delete process.env.REH_PRE   // each suite sets its own; none inherits the previous one's
   const r = spawnSync(process.execPath, [suites[n]()], { stdio: 'inherit', env: process.env })
   if (r.status !== 0) { bad++; console.log(`=== ${n}: FAILED (exit ${r.status}) ===`) }
 }

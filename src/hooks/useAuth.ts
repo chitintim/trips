@@ -1,49 +1,22 @@
-import { useEffect, useState } from 'react'
-import { supabase, AuthState, SignUpCredentials, SignInCredentials } from '../lib/supabase'
-import { queryClient } from '../lib/queries/queryClient'
+import { useEffect, useSyncExternalStore } from 'react'
+import { supabase, SignUpCredentials, SignInCredentials } from '../lib/supabase'
 import { APP_BASE, appPath } from '../lib/appPath'
+import { authStore, resetQueryCacheOnAuthChange } from '../lib/auth/authStore'
+import { clearSessionEnded } from '../lib/auth/sessionEnded'
 
-// The person whose data the query cache holds. When the session ends, or a different person signs in on the same
-// tab, the cache is emptied so nobody sees the previous person's trips, balances or messages. (Shared by every
-// useAuth() caller so it works whichever component is mounted.)
-let cacheOwnerId: string | null = null
-export function resetQueryCacheOnAuthChange(event: string, userId: string | null): void {
-  const switched = cacheOwnerId !== null && userId !== null && userId !== cacheOwnerId
-  if (event === 'SIGNED_OUT' || switched) queryClient.clear()
-  cacheOwnerId = userId
-}
+// Kept as an export from here: signOut.test.ts and older imports use this path.
+export { resetQueryCacheOnAuthChange }
 
+/**
+ * The signed-in person and the sign-in/out calls. All callers share ONE auth subscription (src/lib/auth/authStore.ts, started by
+ * AuthProvider in main.tsx, or by the first caller when there is no provider, e.g. in a test), so `user` and `session` are the same
+ * objects everywhere and only change when the person or the token really does.
+ */
 export function useAuth() {
-  const [authState, setAuthState] = useState<AuthState>({
-    user: null,
-    session: null,
-    loading: true,
-  })
+  const authState = useSyncExternalStore(authStore.subscribe, authStore.getSnapshot, authStore.getSnapshot)
 
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (cacheOwnerId === null) cacheOwnerId = session?.user.id ?? null
-      setAuthState({
-        user: session?.user ?? null,
-        session: session,
-        loading: false,
-      })
-    })
-
-    // Listen for auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      resetQueryCacheOnAuthChange(event, session?.user.id ?? null)
-      setAuthState({
-        user: session?.user ?? null,
-        session: session,
-        loading: false,
-      })
-    })
-
-    return () => subscription.unsubscribe()
+    authStore.start()
   }, [])
 
   const signUp = async (credentials: SignUpCredentials) => {
@@ -67,6 +40,8 @@ export function useAuth() {
   }
 
   const signOut = async () => {
+    // A deliberate sign-out is never mistaken for the sign-in running out.
+    clearSessionEnded()
     const { error } = await supabase.auth.signOut()
     // Ignore "Auth session missing" error - user is already signed out
     if (error && error.message?.includes('Auth session missing')) {

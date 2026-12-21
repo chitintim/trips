@@ -2,9 +2,11 @@ import { execSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
-import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { rewriteBase } from './src/lib/rewriteBase'
+import { buildCsp, inlineScriptBodies } from './src/lib/csp'
 
 // Base path is configurable via VITE_BASE. The app is served from the root of
 // trips.fontem.ai, so the default is "/". (It used to be "/trips/" when the
@@ -57,9 +59,32 @@ function emitVersionJson() {
   }
 }
 
+// Adds the Content-Security-Policy <meta> to the BUILT index.html (never the dev server, which needs inline/eval scripts for hot reload).
+// The inline <script> blocks of index.html are allowed by their sha256, computed here from the final text. The policy itself lives in
+// src/lib/csp.ts (one constant, one-line revert: remove this plugin from `plugins`).
+function contentSecurityPolicy(): Plugin {
+  let supabaseOrigin = ''
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    configResolved(config) {
+      const env = loadEnv(config.mode, process.cwd(), 'VITE_')
+      try { supabaseOrigin = new URL(env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').origin } catch { supabaseOrigin = '' }
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const scriptHashes = inlineScriptBodies(html).map((body) => createHash('sha256').update(body, 'utf8').digest('base64'))
+        const csp = buildCsp({ supabaseOrigin, scriptHashes })
+        return html.replace(/<meta charset="UTF-8"\s*\/?>/i, (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`)
+      },
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), rewriteBaseInStaticFiles(), emitVersionJson()],
+  plugins: [react(), rewriteBaseInStaticFiles(), emitVersionJson(), contentSecurityPolicy()],
   base,
   define: {
     __APP_BUILD__: JSON.stringify(buildId),

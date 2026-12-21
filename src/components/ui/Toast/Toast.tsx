@@ -1,4 +1,4 @@
-import { HTMLAttributes, forwardRef, useEffect } from 'react'
+import { HTMLAttributes, forwardRef, useEffect, useRef } from 'react'
 import { TOAST_ANIMATION_CLASSES } from './toastLayout'
 
 // ============================================================================
@@ -64,12 +64,18 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
     },
     ref
   ) => {
+    // The timer belongs to this toast, not to the callback it was given: the host re-renders (and hands over a new onClose) whenever any
+    // toast comes or goes, and a timer keyed on onClose was restarted each time, so an old toast could stay up for as long as new ones kept
+    // arriving. Keep the latest onClose in a ref and start the timer once per toast.
+    const onCloseRef = useRef(onClose)
+    onCloseRef.current = onClose
+    const hasClose = !!onClose
     useEffect(() => {
-      if (duration && onClose) {
-        const timer = setTimeout(onClose, duration)
+      if (duration && hasClose) {
+        const timer = setTimeout(() => onCloseRef.current?.(), duration)
         return () => clearTimeout(timer)
       }
-    }, [duration, onClose])
+    }, [duration, hasClose])
 
     const typeStyles = {
       success: {
@@ -119,7 +125,8 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
     return (
       <div
         ref={ref}
-        role="alert"
+        // Errors and warnings interrupt a screen reader; "saved" and "FYI" wait their turn.
+        role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
         className={`
           flex items-start gap-3 p-4 rounded-[var(--radius-md)] border-l-4 shadow-lg
           ${TOAST_ANIMATION_CLASSES}
@@ -152,7 +159,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
           <button
             type="button"
             onClick={onClose}
-            className="flex-shrink-0 p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
+            className="flex-shrink-0 -m-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
             aria-label="Dismiss notification"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">

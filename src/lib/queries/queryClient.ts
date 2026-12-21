@@ -54,6 +54,9 @@ export const queryClient = new QueryClient({
     },
     mutations: {
       retry: 0,
+      // Run a save even when the browser thinks it is offline, so it fails at once with a clear message (and the screen keeps what was
+      // typed) instead of sitting "paused" with a spinner until the connection returns. Nothing is queued for later.
+      networkMode: 'always',
     },
   },
 })

@@ -1,0 +1,164 @@
+import { assertEquals } from 'jsr:@std/assert@1'
+import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+import { handle } from './handler.ts'
+
+const ORIGIN = 'https://trips.fontem.ai'
+const NOW = new Date('2026-12-22T10:00:00Z')
+
+interface Mock {
+  invitation?: Record<string, unknown> | null
+  rateAllow?: (key: string) => boolean
+  rateError?: boolean
+  locked?: boolean
+  createError?: { code?: string; message?: string; status?: number } | null
+  resendError?: { code?: string } | null
+  existingUserId?: string | null
+  existingConfirmed?: boolean
+}
+
+function setup(m: Mock) {
+  const calls = { rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
+  const admin = {
+    rpc(fn: string, args: Record<string, unknown>) {
+      calls.rpc.push([fn, args])
+      if (fn === 'payment_confirm_rate_hit') {
+        calls.rateKeys.push(args.p_key as string)
+        return Promise.resolve(m.rateError ? { data: null, error: { code: 'x' } } : { data: (m.rateAllow ?? (() => true))(args.p_key as string), error: null })
+      }
+      if (fn === 'invitation_code_locked_out') return Promise.resolve({ data: m.locked ?? false, error: null })
+      return Promise.resolve({ data: null, error: null })
+    },
+    from(table: string) {
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve(
+              table === 'invitations' ? { data: m.invitation ?? null, error: null } : { data: m.existingUserId ? { id: m.existingUserId } : null, error: null },
+            ),
+          }),
+        }),
+      }
+    },
+    auth: {
+      admin: {
+        createUser(a: Record<string, unknown>) { calls.create.push(a); return Promise.resolve({ data: {}, error: m.createError ?? null }) },
+        getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null } }, error: null }) },
+      },
+      resend(a: Record<string, unknown>) { calls.resend.push(a); return Promise.resolve({ error: m.resendError ?? null }) },
+    },
+  } as unknown as SupabaseClient
+  return { calls, run: (body: unknown, init: RequestInit = {}) => handle(new Request('https://x/functions/v1/invite-signup', { method: 'POST', headers: { Origin: ORIGIN, 'content-type': 'application/json', 'x-real-ip': '1.2.3.4' }, body: JSON.stringify(body), ...init }), { admin, origins: [ORIGIN], now: () => NOW }) }
+}
+
+const INV = { id: 'i1', trip_id: 't1', max_uses: null, current_uses: 0, used_by: null, expires_at: '2026-12-30T00:00:00Z', status: 'active' }
+const SIGNUP = { action: 'signup', code: 'abcd1234', email: 'New@Example.com', first_name: 'Ann', last_name: 'Lee', avatar_data: { type: 'icon' } }
+
+Deno.test('wrong or missing origin gets nothing', async () => {
+  const { run, calls } = setup({ invitation: INV })
+  assertEquals((await run(SIGNUP, { headers: { 'content-type': 'application/json' } })).status, 403)
+  assertEquals((await run(SIGNUP, { headers: { Origin: 'https://evil.example' } })).status, 403)
+  assertEquals(calls.create.length, 0)
+})
+
+Deno.test('preflight and non-POST', async () => {
+  const { run } = setup({})
+  assertEquals((await run(null, { method: 'OPTIONS', body: undefined })).status, 204)
+  assertEquals((await run(null, { method: 'GET', body: undefined })).status, 405)
+})
+
+Deno.test('check: valid code returns ids and creates nothing', async () => {
+  const { run, calls } = setup({ invitation: INV })
+  const res = await run({ action: 'check', code: 'abcd1234' })
+  assertEquals(await res.json(), { status: 'valid', invitation_id: 'i1', trip_id: 't1' })
+  assertEquals(calls.create.length, 0)
+})
+
+Deno.test('check: every problem has its own code, only unknown codes are logged as guesses', async () => {
+  const cases: Array<[Mock, string, boolean]> = [
+    [{ invitation: null }, 'invalid_code', true],
+    [{ invitation: { ...INV, used_by: 'u', current_uses: 1 } }, 'used', false],
+    [{ invitation: { ...INV, expires_at: '2026-12-01T00:00:00Z' } }, 'expired', false],
+    [{ invitation: { ...INV, max_uses: 5, revoked_at: '2026-12-20T00:00:00Z' } }, 'revoked', false],
+    [{ invitation: INV, locked: true }, 'invalid_code', false],
+  ]
+  for (const [m, code, logged] of cases) {
+    const { run, calls } = setup(m)
+    const body = await (await run({ action: 'check', code: 'abcd1234' })).json()
+    assertEquals(body, { status: 'error', code })
+    assertEquals(calls.rpc.some(([f]) => f === 'log_invitation_probe'), logged)
+  }
+})
+
+Deno.test('multi-use link with room is valid for a second person', async () => {
+  const { run } = setup({ invitation: { ...INV, max_uses: 10, current_uses: 4, used_by: 'someone' } })
+  assertEquals((await (await run({ action: 'check', code: 'abcd1234' })).json()).status, 'valid')
+})
+
+Deno.test('signup: creates an unconfirmed, passwordless user with metadata, then sends the code', async () => {
+  const { run, calls } = setup({ invitation: INV })
+  const res = await run(SIGNUP)
+  assertEquals(await res.json(), { status: 'verify', email_sent: true, invitation_id: 'i1', trip_id: 't1' })
+  assertEquals(calls.create.length, 1)
+  const c = calls.create[0]
+  assertEquals(c.email, 'new@example.com')
+  assertEquals(c.email_confirm, false)
+  assertEquals('password' in c, false)
+  assertEquals(c.user_metadata, { first_name: 'Ann', last_name: 'Lee', full_name: 'Ann Lee', avatar_data: { type: 'icon' } })
+  assertEquals(calls.resend, [{ type: 'signup', email: 'new@example.com' }])
+})
+
+Deno.test('signup: the email could not be sent -> still verify, email_sent false', async () => {
+  const { run } = setup({ invitation: INV, resendError: { code: 'over_email_send_rate_limit' } })
+  assertEquals((await (await run(SIGNUP)).json()).email_sent, false)
+})
+
+Deno.test('signup: existing CONFIRMED address answers like a new one and sends nothing', async () => {
+  const { run, calls } = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true })
+  assertEquals(await (await run(SIGNUP)).json(), { status: 'verify', email_sent: true, invitation_id: 'i1', trip_id: 't1' })
+  assertEquals(calls.resend.length, 0)
+})
+
+Deno.test('signup: existing UNCONFIRMED address gets a fresh code, same answer', async () => {
+  const { run, calls } = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false })
+  assertEquals((await (await run(SIGNUP)).json()).status, 'verify')
+  assertEquals(calls.resend.length, 1)
+})
+
+Deno.test('signup: bad address, bad names, unknown createUser failure', async () => {
+  assertEquals(await (await setup({ invitation: INV }).run({ ...SIGNUP, email: 'nope' })).json(), { status: 'error', code: 'bad_email' })
+  assertEquals(await (await setup({ invitation: INV }).run({ ...SIGNUP, first_name: '' })).json(), { status: 'error', code: 'bad_details' })
+  assertEquals(await (await setup({ invitation: INV, createError: { code: 'email_address_invalid' } }).run(SIGNUP)).json(), { status: 'error', code: 'bad_email' })
+  const res = await setup({ invitation: INV, createError: { code: 'unexpected_failure' } }).run(SIGNUP)
+  assertEquals(res.status, 503)
+})
+
+Deno.test('signup is refused (and creates nothing) for a bad code', async () => {
+  const { run, calls } = setup({ invitation: { ...INV, used_by: 'u', current_uses: 1 } })
+  assertEquals((await (await run(SIGNUP)).json()).code, 'used')
+  assertEquals(calls.create.length, 0)
+})
+
+Deno.test('rate limits: per ip, per code, per email; hashed keys; fail closed', async () => {
+  const { run, calls } = setup({ invitation: INV })
+  await run(SIGNUP)
+  assertEquals(calls.rateKeys.length, 3)
+  assertEquals(calls.rateKeys.every((k) => /^[0-9a-f]{64}$/.test(k)), true)
+
+  for (const nth of [0, 1, 2]) {
+    let i = 0
+    const m = setup({ invitation: INV, rateAllow: () => i++ !== nth })
+    const res = await m.run(SIGNUP)
+    assertEquals(res.status, 429)
+    assertEquals((await res.json()).code, 'too_many')
+    assertEquals(m.calls.create.length, 0)
+  }
+  const broken = setup({ invitation: INV, rateError: true })
+  assertEquals((await broken.run(SIGNUP)).status, 503)
+  assertEquals(broken.calls.create.length, 0)
+})
+
+Deno.test('check uses only the ip and code counters', async () => {
+  const { run, calls } = setup({ invitation: INV })
+  await run({ action: 'check', code: 'abcd1234' })
+  assertEquals(calls.rateKeys.length, 2)
+})

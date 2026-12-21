@@ -2,7 +2,6 @@ import { useState, FormEvent, useEffect, useMemo } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
-import { callRpc } from '../../lib/callRpc'
 import { useFormDraft } from '../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../lib/forms/useUnsavedChangesGuard'
 import { Button, Input, Card, SegmentedControl, Stepper, Avatar } from '../../components/ui'
@@ -16,6 +15,14 @@ import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
 import { validateEmail, validateEmailConfirmation, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
+import {
+  checkInvitation,
+  requestInviteSignup,
+  resendErrorMessage,
+  signupErrorMessage,
+  RESEND_COOLDOWN_SECONDS,
+} from './lib/inviteSignup'
+import { completeSignupVerification } from './lib/verifySignup'
 import { reportError } from '../../lib/reportError'
 
 type Step = 'invitation' | 'details' | 'otp-verify' | 'welcome'
@@ -26,38 +33,6 @@ type AvatarTab = 'photo' | 'icons' | 'emoji'
 // pickers, since they're the same design).
 const DEFAULT_ICON: { icon: AvatarIconName; bgColor: string } = { icon: 'mountain', bgColor: '#0ea5e9' }
 const DEFAULT_EMOJI_AVATAR: AvatarData = { emoji: '😊', accessory: null, bgColor: '#0ea5e9' }
-
-/**
- * `log_invitation_attempt` is a post-codegen RPC (see
- * supabase/migrations/20260710150000_log_invitation_attempt.sql) — the
- * generated Database types don't know it yet. invitation_attempts is a
- * write-only audit log; a logging failure must never block or throw into
- * the signup flow, which callRpc guarantees (it never throws — see
- * src/lib/callRpc.ts). Post-codegen RPCs go through callRpc; don't
- * hand-roll a bind+cast here.
- */
-async function logInvitationAttempt(code: string, success: boolean): Promise<void> {
-  await callRpc('log_invitation_attempt', {
-    p_code: code,
-    p_success: success,
-    p_user_agent: navigator.userAgent,
-  })
-}
-
-const SIGNUP_DISABLED_PATTERN = /signups?\s*(are\s*)?not\s*allowed/i
-
-/**
- * GoTrue returns its literal "Signups not allowed for otp"/"...for this
- * instance" string when the project's "Allow new users to sign up" Auth
- * setting is off — a Dashboard-only toggle affecting both OTP and password
- * signup identically (no per-method fallback exists), so this maps to the
- * same actionable message regardless of which form submitted it.
- */
-function mapSignupError(message: string): string {
-  return SIGNUP_DISABLED_PATTERN.test(message)
-    ? 'Signups are currently disabled for this app — please ask your organizer to check the Supabase dashboard.'
-    : message
-}
 
 /** Fields draft-persisted across the details step (Form & Flow Standard §5.2)
  * -- an app-switch mid-signup (e.g. tabbing away to fetch an OTP from email)
@@ -99,7 +74,7 @@ const EMPTY_DRAFT: SignupDraftValues = {
  */
 export function Signup() {
   const navigate = useNavigate()
-  const { signUp, requestSignupOtp, verifyEmailOtp } = useAuth()
+  const { verifyEmailOtp } = useAuth()
   const [searchParams] = useSearchParams()
 
   const [step, setStep] = useState<Step>('invitation')
@@ -170,6 +145,17 @@ export function Signup() {
   // OTP verify step
   const [otpCode, setOtpCode] = useState('')
   const [otpError, setOtpError] = useState<string | null>(null)
+  // Set when the account exists but the first email could not be sent, and for the "Send the code again" button.
+  const [otpNotice, setOtpNotice] = useState<string | null>(null)
+  const [resendWait, setResendWait] = useState(0)
+  // The password is saved only after the emailed code is verified (see lib/verifySignup.ts). If that fails the account
+  // stands and the welcome screen is shown in its code-sign-in wording (it says a password can be added from the profile).
+  const [passwordNote, setPasswordNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (resendWait <= 0) return
+    const t = setTimeout(() => setResendWait((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendWait])
 
   // Draft persistence for the details step (P5): keyed per invitation code
   // so different invite links never collide. Restoration only works when
@@ -235,34 +221,17 @@ export function Signup() {
 
     setValidatingCode(true)
     try {
-      // Narrow SECURITY DEFINER RPC: invitations are not directly readable
-      // pre-auth (see 20260707110000_security_hardening.sql).
-      const { data, error } = await supabase.rpc('validate_invitation_code', {
-        p_code: codeToValidate,
-      })
-      const result = Array.isArray(data) ? data[0] : data
-
-      await logInvitationAttempt(codeToValidate, !!result?.is_valid)
-
-      if (error || !result) {
-        setCodeError('Error validating code. Please try again.')
-        return
-      }
-      if (!result.is_valid) {
-        setCodeError(
-          result.reason === 'already_used'
-            ? 'This invitation code has already been used.'
-            : result.reason === 'expired'
-              ? 'This invitation code has expired.'
-              : 'Invalid invitation code. Please check and try again.'
-        )
+      // The server checks the code (exists, not expired, not used up, not cancelled, not locked out).
+      const result = await checkInvitation(codeToValidate)
+      if (!result.ok) {
+        setCodeError(signupErrorMessage(result.code))
         return
       }
 
-      setInvitation({ id: result.invitation_id!, trip_id: result.trip_id })
+      setInvitation({ id: result.invitationId, trip_id: result.tripId })
       setStep('details')
     } catch {
-      setCodeError('An unexpected error occurred')
+      setCodeError(signupErrorMessage('unavailable'))
     } finally {
       setValidatingCode(false)
     }
@@ -391,8 +360,9 @@ export function Signup() {
     return !emailErr && !confirmEmailErr && !firstNameErr && !lastNameErr && !passwordErr
   }
 
-  // Password-mode signup: create the account and profile in one step.
-  const handlePasswordSignup = async (e: FormEvent) => {
+  // Both modes start the same way: the server creates the account (unconfirmed, no password yet) and emails a 6-digit code.
+  // Proving the address with that code is the next step in both modes; in password mode the password is saved right after it.
+  const handleCreateAccount = async (e: FormEvent) => {
     e.preventDefault()
     setSignupError(null)
 
@@ -401,69 +371,53 @@ export function Signup() {
     setLoading(true)
     try {
       if (!invitation) {
-        setSignupError('Invalid invitation')
+        setSignupError(signupErrorMessage('invalid_code'))
         return
       }
-
-      const { user, error: authError } = await signUp({
-        email,
-        password,
-        options: { data: { first_name: firstName, last_name: lastName, avatar_data: avatarMetadataForSignup() } },
+      const result = await requestInviteSignup({
+        code: invitationCode.trim(),
+        email: email.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        avatarData: avatarMetadataForSignup() ?? null,
       })
-
-      if (authError) {
-        setSignupError(mapSignupError(authError.message))
+      if (!result.ok) {
+        setSignupError(signupErrorMessage(result.code))
         return
       }
-      if (!user) {
-        setSignupError('Failed to create account')
-        return
-      }
-
-      await finalizeAccount(user.id)
+      // So that clicking the emailed link instead of typing the code still finishes the job (AuthCallback reconciles it).
+      storePendingSignup({
+        invitationId: result.invitationId,
+        tripId: result.tripId,
+        firstName,
+        lastName,
+        avatarData: (avatarMetadataForSignup() as AnyAvatarData | undefined) ?? null,
+      })
+      setInvitation({ id: result.invitationId, trip_id: result.tripId })
+      setOtpCode('')
+      setOtpError(null)
+      setOtpNotice(result.emailSent ? null : 'We couldn’t send your code just now. Tap “Send the code again”.')
+      setResendWait(RESEND_COOLDOWN_SECONDS)
+      setStep('otp-verify')
     } catch {
-      setSignupError('An unexpected error occurred')
+      setSignupError(signupErrorMessage('unavailable'))
     } finally {
       setLoading(false)
     }
   }
 
-  // OTP-mode signup: send the code first, profile details are collected
-  // before sending so we can finalize immediately after verification.
-  const handleSendOtp = async (e: FormEvent) => {
-    e.preventDefault()
-    setSignupError(null)
-
-    if (!validateDetailsFields()) return
-
+  const handleResendCode = async () => {
+    if (resendWait > 0) return
+    setOtpError(null)
+    setOtpNotice(null)
     setLoading(true)
     try {
-      // Same metadata as the password signUp path: the new-user trigger
-      // populates public.users from raw_user_meta_data, so an OTP-created
-      // account gets its name/avatar even if the client-side finalize step
-      // never runs (e.g. the user clicks the emailed magic link instead of
-      // typing the code -- see finalizeSignup.ts reconciliation).
-      const { error } = await requestSignupOtp(email, {
-        first_name: firstName,
-        last_name: lastName,
-        avatar_data: avatarMetadataForSignup(),
-      })
-      if (error) {
-        setSignupError(mapSignupError(error.message))
-      } else {
-        if (invitation) {
-          storePendingSignup({
-            invitationId: invitation.id,
-            tripId: invitation.trip_id,
-            firstName,
-            lastName,
-            avatarData: (avatarMetadataForSignup() as AnyAvatarData | undefined) ?? null,
-          })
-        }
-        setStep('otp-verify')
-      }
+      const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() })
+      if (error) setOtpError(resendErrorMessage(error.message))
+      else setOtpNotice('We’ve sent you a new code.')
+      setResendWait(RESEND_COOLDOWN_SECONDS)
     } catch {
-      setSignupError('An unexpected error occurred')
+      setOtpError(resendErrorMessage(undefined))
     } finally {
       setLoading(false)
     }
@@ -474,42 +428,35 @@ export function Signup() {
     setOtpError(null)
     setLoading(true)
     try {
-      // Re-validate the invitation before creating the account: minutes may
-      // have passed since the invitation step, and another invitee could
-      // have consumed the same code in the meantime. Failing here (before
-      // verifyOtp) avoids creating an orphan auth user with no invitation.
-      const { data: revalidateData, error: revalidateError } = await supabase.rpc('validate_invitation_code', {
-        p_code: invitationCode.trim(),
-      })
-      const revalidated = Array.isArray(revalidateData) ? revalidateData[0] : revalidateData
-      if (revalidateError || !revalidated) {
-        setOtpError('Error checking your invitation. Please try again.')
-        return
-      }
-      if (!revalidated.is_valid) {
+      // Re-check the invitation first: minutes may have passed, and the link may have been used up or cancelled meanwhile.
+      const still = await checkInvitation(invitationCode.trim())
+      if (!still.ok && still.code !== 'network' && still.code !== 'unavailable' && still.code !== 'too_many') {
         clearPendingSignup()
-        setOtpError(
-          revalidated.reason === 'already_used'
-            ? 'This invitation code has already been used by someone else. Ask your organizer for a new invitation.'
-            : revalidated.reason === 'expired'
-              ? 'This invitation code has expired. Ask your organizer for a new invitation.'
-              : 'This invitation code is no longer valid. Ask your organizer for a new invitation.'
-        )
+        setOtpError(signupErrorMessage(still.code))
         return
       }
 
-      const { user, error } = await verifyEmailOtp(email, otpCode.trim())
-      if (error) {
-        setOtpError(error.message)
+      const outcome = await completeSignupVerification(
+        { email: email.trim(), code: otpCode.trim(), mode: accountMode, password },
+        {
+          verifyOtp: async (addr, code) => {
+            const { user, error } = await verifyEmailOtp(addr, code)
+            return { userId: user?.id ?? null, errorMessage: error?.message }
+          },
+          setPassword: async (pw) => {
+            const { error } = await supabase.auth.updateUser({ password: pw })
+            return { errorMessage: error?.message }
+          },
+        },
+      )
+      if (!outcome.ok) {
+        setOtpError(outcome.message)
         return
       }
-      if (!user) {
-        setOtpError('Failed to verify code')
-        return
-      }
-      await finalizeAccount(user.id)
+      setPasswordNote(outcome.passwordNote)
+      await finalizeAccount(outcome.userId)
     } catch {
-      setOtpError('An unexpected error occurred')
+      setOtpError(signupErrorMessage('unavailable'))
     } finally {
       setLoading(false)
     }
@@ -517,34 +464,33 @@ export function Signup() {
 
   if (step === 'welcome') {
     return (
+      <>
+      {passwordNote && (
+        <p role="status" className="mx-auto max-w-md px-4 pt-4 text-center text-sm text-[var(--text-secondary)]">
+          {passwordNote}
+        </p>
+      )}
       <Welcome
         firstName={firstName}
         avatarUrl={savedAvatarUrl}
         avatarData={savedAvatarData}
         tripId={invitation?.trip_id}
-        mode={accountMode}
+        // Always 'otp': the address was verified with the emailed code in both modes, so Welcome's "confirm your email" notice (password mode only) no longer applies.
+        mode="otp"
         // Invitation tied to a trip → land INSIDE that trip (its Today
         // space shows the RSVP card), not on the dashboard (UX_REDESIGN
         // Part 2 "Invite → join funnel").
         onContinue={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/')}
       />
+      </>
     )
   }
 
-  // Stepper steps (Form & Flow Standard §5.3): "otp-verify" only appears in
-  // the flow when the user picked the OTP account mode, so it's omitted
-  // from the rail entirely in password mode rather than shown as skipped.
-  const stepperSteps =
-    accountMode === 'otp'
-      ? [
-          { key: 'invitation', label: 'Invitation' },
-          { key: 'details', label: 'Details' },
-          { key: 'otp-verify', label: 'Verify' },
-        ]
-      : [
-          { key: 'invitation', label: 'Invitation' },
-          { key: 'details', label: 'Details' },
-        ]
+  const stepperSteps = [
+    { key: 'invitation', label: 'Invitation' },
+    { key: 'details', label: 'Details' },
+    { key: 'otp-verify', label: 'Verify' },
+  ]
 
   const compactAvatarPreview =
     avatarTab === 'icons' ? { type: 'icon' as const, icon: iconChoice.icon, bgColor: iconChoice.bgColor } : avatarData
@@ -599,7 +545,7 @@ export function Signup() {
       {step === 'details' && (
         <Card>
           <Card.Content>
-            <form onSubmit={accountMode === 'otp' ? handleSendOtp : handlePasswordSignup} className="space-y-5" noValidate>
+            <form onSubmit={handleCreateAccount} className="space-y-5" noValidate>
               {signupError && (
                 <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
                   <p>{signupError}</p>
@@ -629,7 +575,7 @@ export function Signup() {
               <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-dashed border-accent-300 bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
                 <span aria-hidden="true" className="text-base leading-none mt-0.5">✉️</span>
                 <p className="text-sm text-[var(--text-secondary)]">
-                  Use an email you can actually check — we'll send a confirmation there, and you'll need it to log back in later.
+                  Use an email you can actually check — we’ll send a 6-digit code there to confirm it’s you, and you’ll need it to sign back in later.
                 </p>
               </div>
 
@@ -848,7 +794,7 @@ export function Signup() {
                   Back
                 </Button>
                 <Button type="submit" variant="primary" fullWidth isLoading={loading}>
-                  {accountMode === 'otp' ? 'Send code' : 'Create account'}
+                  Send my code
                 </Button>
               </div>
             </form>
@@ -870,6 +816,11 @@ export function Signup() {
                   )}
                 </div>
               )}
+              {otpNotice && (
+                <p className="text-sm text-[var(--text-secondary)]" role="status">
+                  {otpNotice}
+                </p>
+              )}
               <Input
                 label="6-digit code"
                 inputMode="numeric"
@@ -883,8 +834,25 @@ export function Signup() {
                 autoFocus
               />
               <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={otpCode.length !== 6}>
-                Verify & create account
+                Verify and create my account
               </Button>
+              <div className="space-y-1 text-center text-sm text-[var(--text-secondary)]">
+                <button
+                  type="button"
+                  onClick={handleResendCode}
+                  disabled={loading || resendWait > 0}
+                  className="font-medium text-accent-700 hover:underline disabled:opacity-60 disabled:no-underline"
+                >
+                  {resendWait > 0 ? `Send the code again (${resendWait}s)` : 'Send the code again'}
+                </button>
+                <p>
+                  No email after a minute? Check your spam folder. If you already have an account,{' '}
+                  <Link to="/login" className="font-medium text-accent-700 hover:underline">
+                    sign in instead
+                  </Link>
+                  .
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setStep('details')}
@@ -900,7 +868,7 @@ export function Signup() {
 
       {step === 'invitation' && (
         <p className="text-center text-xs text-[var(--text-muted)] mt-6">
-          Don't have an invitation code? Contact your organizer.
+          Don’t have an invitation code? Ask the organiser who invited you.
         </p>
       )}
     </AuthLayout>

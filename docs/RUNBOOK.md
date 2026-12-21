@@ -195,7 +195,7 @@ Values live only in Supabase (Edge Function secrets, vault, `app_secrets`) and i
 | `RESEND_API_KEY`, `RESEND_FROM` | `auto-chase`, `payment-notice`, `payment-confirm`, `receipt-notice` | Email, first choice. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | same four | Email fallback if Resend is not set. |
 | `APP_BASE_URL` | `auto-chase`, `nudge-draft`, `payment-notice`, `payment-confirm`, `receipt-notice`, `receipt-claim` | Used to build links in emails and to allow the site's origin. |
-| `PAYMENT_CONFIRM_ALLOWED_ORIGINS`, `RECEIPT_CLAIM_ALLOWED_ORIGINS` | the two public functions | Optional extra browser origins, comma-separated. |
+| `PAYMENT_CONFIRM_ALLOWED_ORIGINS`, `RECEIPT_CLAIM_ALLOWED_ORIGINS`, `INVITE_SIGNUP_ALLOWED_ORIGINS` | the three public functions | Optional extra browser origins, comma-separated. `invite-signup` also reads `APP_BASE_URL`. |
 | `app_secrets` row `auto_chase_cron_secret` | `auto-chase` and the cron job | Sent by the job in the `x-cron-secret` header; the function checks it. |
 | Service-role key inside the two cron commands | `cron.job` | Stored in the job text. Rotating the service key means editing both jobs: `select cron.alter_job(<jobid>, command := $$...$$);`. |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, variable `VITE_BASE` | GitHub Actions build | Public by nature (they ship in the web app), but keep them in Actions settings. |
@@ -230,3 +230,37 @@ Do not paste the connection string into a file or commit it. Strip `ALTER ... OW
 **Create a second, unfinished test trip** ("ZZ Test: planning", you as the only member, dates three weeks out) before checking flows the finished test trip hides.
 
 **Run the paid evaluations.** Only with the key in your shell environment and a spend cap: `scripts/eval-trip-chat.ts` and `scripts/eval-receipts.ts` (see the README "AI models" section).
+
+---
+
+## 9. Close open sign-up (accounts only through invitation codes)
+
+**What and why.** Today anyone with an email address can create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
+
+**How it works, so the settings below make sense.** `invite-signup` (no migration needed) rate limits by address, by code and by email, checks the code (exists, not cancelled, not used up, not expired, not locked out; single-use admin codes and multi-use organiser links both work), then creates the account **unconfirmed and with no password** and has Supabase email a 6-digit code. The person types the code, which proves the address is theirs and signs them in. In "Set a password" mode the password is saved only after that. The invitation is used up after the code is verified, by the same accept step as before (it becomes one call, `redeem_invitation`, when the atomic-writes change lands; nothing here changes when it does).
+
+**Why turning the setting off does not break the function.** Supabase's documentation says only that "only existing users can sign in" when the setting is off ([Auth general configuration](https://supabase.com/docs/guides/auth/general-configuration)). The source of the Auth server (open source, github.com/supabase/auth, `internal/api`) shows exactly where the switch is read: only in `signup.go`, the self-service sign-up route (`signUp`, and `signInWithOtp` when it would create a person). The admin create-user route (`admin.go`), resend (`resend.go`), code verification (`verify.go`), password sign-in and password reset do not read it. So these keep working with the setting off: the function, signing in with a password, "Email me a code" for a **confirmed** person, password reset, and entering the signup code.
+One edge to know: a person whose account exists but was **never confirmed** cannot use "Email me a code" on the sign-in page while the setting is off (Auth treats them as a new person and refuses, `magic_link.go`). The sign-up page's "Send the code again" button (resend) works for them, and so does an organiser's "resend confirmation" in the admin tools.
+
+**Settings that must be right (Supabase dashboard, Authentication)**
+
+| Setting | Value | Why |
+|---|---|---|
+| Sign In / Providers, Email provider | On | Code emails and sign-in. |
+| **Confirm email** | **On** (it is on today) | The account is created unconfirmed; the code proves the address. If it were off, the code step would be bypassed. |
+| Email templates, "Confirm sign up" and "Magic link" | Contain `{{ .Token }}` (already so, tested in `emailTemplates.test.ts`) | The resent code email is the "Confirm sign up" template. |
+| Email OTP length | 6 | The page asks for 6 digits. |
+| Allow anonymous sign-ins | Off | Another way in that bypasses invitations. |
+| Other sign-in providers (Google, etc.) | Off (email only today) | The setting below also stops these creating people, but keep the list empty. |
+| **Allow new users to sign up** | **Off, as the very LAST step** | The switch this section is about. |
+
+**Order (every step is safe on its own)**
+1. Deploy the function: `npx -y supabase@latest functions deploy invite-signup --project-ref vrmhwfrpdaiovulornli --no-verify-jwt` (`config.toml` also says `verify_jwt = false`: the code is the credential). Check `APP_BASE_URL` is set (section 6).
+2. Ship the front end (the normal release). The new page works with sign-up **still on**, because it never calls the browser sign-up. The old page does **not** work with sign-up off ("Signups are currently disabled"), which is why the front end goes first.
+3. Test while the setting is still on. Open a fresh invitation link signed out (an admin code made on the Invitations tab, ideally tied to the unfinished test trip). Fill in your name and a second address you can read. Expect: a 6-digit email, then the welcome screen, and the test trip in your list. Also try an expired code, a used code, and a made-up code: each shows its own plain sentence. Delete the test account afterwards (admin tools).
+4. Turn **Allow new users to sign up** off.
+5. Check again: a new person can still join with a code (repeat step 3). Then, in the browser console on the site, `supabase.auth.signUp` with any address should answer "Signups not allowed", and a sign-in of an existing person, "Email me a code" and "Forgot password" still work.
+
+**Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
+
+**Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.

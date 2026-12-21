@@ -108,6 +108,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { handleCorsPreflight } from '../_shared/cors.ts'
 import { errorResponse, jsonResponse, UnauthorizedError } from '../_shared/errors.ts'
 import { serviceClient } from '../_shared/supabaseClients.ts'
+import { withHeartbeat } from '../_shared/heartbeat.ts'
 import { type EmailSender, getEmailSender } from '../_shared/emailSender.ts'
 import { type DigestActionRow, type DigestTripSection, renderDigestEmail, type StatusChipTone } from '../_shared/emailTemplate.ts'
 import {
@@ -461,7 +462,7 @@ async function autoDecidePass(admin: SupabaseClient, now: Date): Promise<AutoDec
   return total
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withHeartbeat('auto-chase', async (req) => {
   const preflight = handleCorsPreflight(req)
   if (preflight) return preflight
 
@@ -1396,7 +1397,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     return errorResponse(error)
   }
-})
+}))
 
 /**
  * Test entrypoint: compose ONE user's action digest for ONE trip and send it

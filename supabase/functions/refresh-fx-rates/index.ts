@@ -26,6 +26,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { addDays, CANDIDATE_OR_FILTER, type FxCandidateRow } from './candidates.ts'
 import { refreshExpenseRates, type RateResult } from './refresh.ts'
+import { withHeartbeat } from '../_shared/heartbeat.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -79,7 +80,7 @@ async function fetchRate(date: string, fromCurrency: string, toCurrency: string,
   return null
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withHeartbeat('refresh-fx-rates', async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -215,4 +216,4 @@ Deno.serve(async (req) => {
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   }
-})
+}))

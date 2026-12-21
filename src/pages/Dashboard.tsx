@@ -30,6 +30,7 @@ import { ManageInvitationAccountSheet } from '../components/ManageInvitationAcco
 import { MemberDashboard, CreateTripWizard } from '../features/dashboard'
 import { AdminAnnouncementsTab } from '../features/announcements'
 import { AdminAiUsageTab } from '../features/aiUsage'
+import { AdminHealthTab, AdminHealthTabLabel } from '../features/admin'
 import { AdminAssistantTab } from '../features/chat/components/AdminAssistantTab'
 import { useTrips, useCurrentUserRow, type TripWithCount } from '../lib/queries/useTrip'
 import { useCreateInvitation, useDeleteInvitation } from '../lib/queries/useInvitations'
@@ -40,7 +41,7 @@ import { useFormDraft, useUnsavedChangesGuard } from '../lib/forms'
 import { User, Trip } from '../types'
 import { getTripStatusBadgeVariant, getTripStatusLabel, getTripTiming, isConfirmationEnabled } from '../lib/tripStatus'
 
-type AdminTab = 'trips' | 'users' | 'invitations' | 'announcements' | 'aiUsage' | 'assistant'
+type AdminTab = 'health' | 'trips' | 'users' | 'invitations' | 'announcements' | 'aiUsage' | 'assistant'
 
 /**
  * Dashboard page (workstream G rebuild): non-admins get the new
@@ -55,7 +56,7 @@ export function Dashboard() {
   const queryClient = useQueryClient()
   const scrollDirection = useScrollDirection()
   const { showToast } = useToast()
-  const [activeTab, setActiveTab] = useState<AdminTab>('trips')
+  const [activeTab, setActiveTab] = useState<AdminTab>('health')
   const [signingOut, setSigningOut] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
@@ -134,6 +135,7 @@ export function Dashboard() {
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <Tabs value={activeTab} onChange={(v) => setActiveTab(v as AdminTab)}>
                 <Tabs.List>
+                  <Tabs.Tab value="health"><AdminHealthTabLabel /></Tabs.Tab>
                   <Tabs.Tab value="trips">🏔️ Trips</Tabs.Tab>
                   <Tabs.Tab value="users">👥 Users</Tabs.Tab>
                   <Tabs.Tab value="invitations">🎫 Invitations</Tabs.Tab>
@@ -151,6 +153,7 @@ export function Dashboard() {
       <main className={isAdmin ? 'mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8' : 'py-4'}>
         {isAdmin ? (
           <>
+            {activeTab === 'health' && <AdminHealthTab />}
             {activeTab === 'trips' && <AdminTripsTab />}
             {activeTab === 'users' && <AdminUsersTab />}
             {activeTab === 'invitations' && <AdminInvitationsTab />}

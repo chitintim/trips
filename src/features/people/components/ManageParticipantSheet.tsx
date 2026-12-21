@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Modal, Button, Badge, UserAvatar, ConfirmationStatusBadge, useToast } from '../../../components/ui'
-import { useSetParticipantActive } from '../../../lib/queries/useConfirmations'
+import { useSetParticipantActive, useSetParticipantRole } from '../../../lib/queries/useConfirmations'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+import { personName } from '../lib/personName'
 
 interface ManageParticipantSheetProps {
   tripId: string
@@ -41,6 +42,7 @@ export function ManageParticipantSheet({
 }: ManageParticipantSheetProps) {
   const { showToast } = useToast()
   const setActive = useSetParticipantActive(tripId)
+  const setRole = useSetParticipantRole(tripId)
   // Balance data is only needed to populate the inline heads-up note, so it's
   // fetched lazily here rather than in PeopleTab -- this sheet only mounts
   // while an organizer/admin has actually opened it (see PeopleTab.tsx).
@@ -58,7 +60,7 @@ export function ManageParticipantSheet({
     setConfirming(false)
   }, [participant.user_id])
 
-  const name = participant.user?.full_name || participant.user?.email || 'This person'
+  const name = personName(participant.user, { fallback: 'This person' })
   const isSelf = participant.user_id === currentUserId
 
   const organizerCount = participants.filter((p) => p.role === 'organizer').length
@@ -81,6 +83,15 @@ export function ManageParticipantSheet({
   const balanceMinor = guard.netBalanceMinor ?? 0
   const blockRemoval = guard.blocked
 
+  const handleRole = async (role: 'organizer' | 'participant') => {
+    try {
+      await setRole.mutateAsync({ userId: participant.user_id, role })
+      showToast({ type: 'success', message: role === 'organizer' ? `${name} is now an organiser` : `${name} is no longer an organiser` })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't change their role", description: err instanceof Error ? err.message : undefined })
+    }
+  }
+
   const handleRemove = async () => {
     if (blockRemoval) {
       showToast({
@@ -94,7 +105,7 @@ export function ManageParticipantSheet({
     }
     try {
       await setActive.mutateAsync({ userId: participant.user_id, active: false })
-      showToast({ type: 'success', message: `${name} removed from the trip`, description: 'Their past expenses stay in the ledger; add them back any time.' })
+      showToast({ type: 'success', message: `${name} removed from the trip`, description: 'Their past expenses stay in the ledger. If you add them back they start again with no reply.' })
       onClose()
     } catch (err) {
       showToast({ type: 'error', message: 'Could not remove participant', description: err instanceof Error ? err.message : undefined })
@@ -113,7 +124,7 @@ export function ManageParticipantSheet({
             </p>
             <div className="flex items-center gap-2 mt-1">
               <Badge variant={participant.role === 'organizer' ? 'secondary' : 'neutral'} size="sm">
-                {participant.role === 'organizer' ? 'Organizer' : 'Participant'}
+                {participant.role === 'organizer' ? 'Organiser' : 'Participant'}
               </Badge>
               {confirmationEnabled && <ConfirmationStatusBadge status={participant.confirmation_status || 'pending'} size="sm" />}
             </div>
@@ -149,10 +160,24 @@ export function ManageParticipantSheet({
           <>
             {isSoleOrganizer && (
               <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
-                {name} is the only organizer on this trip. Make someone else an organizer before removing them, or the
+                {name} is the only organiser on this trip. Make someone else an organiser before removing them or stepping them down, or the
                 trip will have nobody able to manage it.
               </div>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
+              <p className="text-sm text-[var(--text-secondary)]">
+                {participant.role === 'organizer' ? 'Organisers can manage the trip, invite people and answer for the group.' : 'Make them an organiser so they can help run the trip.'}
+              </p>
+              {participant.role === 'organizer' ? (
+                <Button variant="outline" size="sm" onClick={() => handleRole('participant')} isLoading={setRole.isPending} disabled={isSoleOrganizer}>
+                  Step down as organiser
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
+                  Make organiser
+                </Button>
+              )}
+            </div>
             <div className="flex gap-3 justify-end pt-2 border-t border-[var(--border-subtle)]">
               <Button variant="outline" onClick={onClose}>
                 Close
@@ -165,8 +190,7 @@ export function ManageParticipantSheet({
         ) : (
           <div className="space-y-4">
             <div className="bg-danger-50 border border-danger-200 rounded-[var(--radius-md)] p-3 text-sm text-danger-800">
-              Removes {name} from the trip roster. Their past expenses stay in the ledger, and you can re-add them any
-              time.
+              Removes {name} from the trip. They can no longer see it, and any place or spot on the waitlist they had is freed. Their past expenses stay in the ledger. If you add them back later they start again with no reply.
             </div>
             <div className="flex gap-3 justify-end">
               <Button variant="ghost" onClick={() => setConfirming(false)} disabled={setActive.isPending}>

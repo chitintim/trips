@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { callRpc } from '../../lib/callRpc'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
@@ -8,6 +8,7 @@ import { Button, Card, Skeleton } from '../../components/ui'
 import { JoinCover } from '../../components/ui/illustrations'
 import { getTripAccentStyle } from '../../components/layout/tripAccent'
 import { formatMoney } from '../../lib/money'
+import { NOT_A_LINK_MESSAGE } from '../people/lib/inviteLink'
 
 interface InvitationPreview {
   trip_name: string
@@ -71,6 +72,7 @@ function formatDateRange(startDate: string, endDate: string): string {
  */
 export function JoinTrip() {
   const { code = '' } = useParams<{ code: string }>()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user } = useAuth()
   const { data: profile } = useCurrentUserRow(user?.id)
@@ -86,19 +88,28 @@ export function JoinTrip() {
   })
 
   /**
-   * Same two RPCs Signup's finalizeAccount uses (validate → mark used →
-   * assign to trip), reused here for an already-authenticated user instead
-   * of a brand-new signup. Re-validates right before joining (rather than
-   * trusting the preview fetched on page load) since the code could have
-   * expired or been used by someone else in the meantime. All three calls
-   * go through callRpc per src/lib/callRpc.ts's comment -- never a
-   * hand-rolled supabase.rpc cast.
+   * Join as the signed-in person. Two kinds of code reach this page: an organiser's multi-use invite link (join_trip_via_link) and a personal
+   * single-use code (validate -> mark used -> assign). Both re-check right before joining, since the code could have run out since the page loaded.
+   * Every call goes through callRpc (src/lib/callRpc.ts).
    */
   const handleJoinAsAuthenticated = async () => {
     if (!user) return
     setJoining(true)
     setJoinError(null)
     try {
+      // 1. An organiser's invite link: one database call joins the signed-in person (join_trip_via_link: once per person, refuses switched-off, run-out,
+      //    used-up links and people an organiser removed). Its refusals are already written in plain words.
+      const { data: joined, error: linkError } = await callRpc<{ trip_id: string }>('join_trip_via_link', { p_code: code.toUpperCase() })
+      if (!linkError && joined?.trip_id) {
+        navigate(`/${joined.trip_id}`, { replace: true })
+        return
+      }
+      if (linkError && !linkError.message.includes(NOT_A_LINK_MESSAGE)) {
+        setJoinError(linkError.message)
+        return
+      }
+
+      // 2. A personal (single-use) invitation code: the three-step flow, until it becomes one database call (package W2-E).
       const { data, error } = await callRpc<ValidateInvitationResult[]>('validate_invitation_code', {
         p_code: code.toUpperCase(),
       })
@@ -135,6 +146,16 @@ export function JoinTrip() {
       setJoining(false)
     }
   }
+
+  // `?auto=1` (the sign-up page sends a brand-new person back here once they are signed in): join without another tap.
+  const autoJoin = searchParams.get('auto') === '1'
+  const autoJoinStarted = useRef(false)
+  useEffect(() => {
+    if (!autoJoin || !user || !preview || autoJoinStarted.current) return
+    autoJoinStarted.current = true
+    void handleJoinAsAuthenticated()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoJoin, user, preview])
 
   if (isLoading) {
     return (

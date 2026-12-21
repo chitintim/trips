@@ -169,6 +169,8 @@
     // the removed person no longer takes a place: two places, one organiser going -> a new person can confirm
     await as(303, `update trip_participants set confirmation_status='confirmed' where trip_id=$1 and user_id=$2`, [t, P(3)])
     eq('a removed person does not take a place', (await st(t, P(3))).s, 'confirmed')
+    await own(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values ($1,$2,'participant',false,'confirmed')`, [t, P(9)])   // an old row: removed while "confirmed"
+    eq('get_confirmed_count counts only active people (the removed confirmed person is not in it)', (await own1(`select get_confirmed_count($1) n`, [t])).n, 2)
     // the old client's add-back: an upsert that sets only role and active
     await as(301, `insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true) on conflict (trip_id,user_id) do update set role='participant', active=true`, [t, P(2)])
     const b = await st(t, P(2))

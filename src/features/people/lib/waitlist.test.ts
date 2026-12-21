@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { getWaitlistQueue, getNextWaitlistOffer, computeOfferExpiry, DEFAULT_WAITLIST_OFFER_HOURS } from './waitlist'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import type { WaitlistFields } from './waitlist'
 
-function participant(overrides: Partial<ParticipantWithUser> & { user_id: string }): ParticipantWithUser {
+function participant(overrides: Partial<ParticipantWithUser> & WaitlistFields & { user_id: string }): ParticipantWithUser & WaitlistFields {
   return {
     trip_id: 'trip-1',
     role: 'participant',
@@ -22,15 +23,39 @@ function participant(overrides: Partial<ParticipantWithUser> & { user_id: string
 }
 
 describe('getWaitlistQueue', () => {
-  it('orders by created_at ascending, matching what auto-chase offers first, and ignores updated_at', () => {
+  it('orders by when each person joined the WAITLIST (waitlisted_at), not by when they joined the trip', () => {
     const participants = [
-      participant({ user_id: 'b', created_at: '2026-02-02T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }),
-      participant({ user_id: 'a', created_at: '2026-02-01T00:00:00Z', updated_at: '2026-03-01T00:00:00Z' }),
+      participant({ user_id: 'a', created_at: '2026-01-01T00:00:00Z', waitlisted_at: '2026-03-05T00:00:00Z' }),
+      participant({ user_id: 'b', created_at: '2026-02-02T00:00:00Z', waitlisted_at: '2026-03-01T00:00:00Z' }),
     ]
     const queue = getWaitlistQueue(participants)
-    expect(queue.map((e) => e.participant.user_id)).toEqual(['a', 'b'])
+    expect(queue.map((e) => e.participant.user_id)).toEqual(['b', 'a'])
     expect(queue[0].position).toBe(1)
     expect(queue[1].position).toBe(2)
+  })
+
+  it('people the old rows never stamped fall back to their last update, then to when they were added', () => {
+    const participants = [
+      participant({ user_id: 'a', waitlisted_at: null, updated_at: '2026-03-05T00:00:00Z' }),
+      participant({ user_id: 'b', waitlisted_at: null, updated_at: '2026-03-01T00:00:00Z' }),
+    ]
+    expect(getWaitlistQueue(participants).map((e) => e.participant.user_id)).toEqual(['b', 'a'])
+  })
+
+  it('a tie goes to the lower id, as in the database', () => {
+    const t = '2026-03-01T00:00:00Z'
+    const participants = [participant({ user_id: 'b', waitlisted_at: t }), participant({ user_id: 'a', waitlisted_at: t })]
+    expect(getWaitlistQueue(participants).map((e) => e.participant.user_id)).toEqual(['a', 'b'])
+  })
+
+  it('leaves out removed people', () => {
+    expect(getWaitlistQueue([participant({ user_id: 'a', active: false })])).toHaveLength(0)
+  })
+
+  it('an offer the system already cleared still shows as ran out', () => {
+    const queue = getWaitlistQueue([participant({ user_id: 'a', waitlist_offer_expires_at: null, waitlist_offer_lapsed_at: '2026-03-01T00:00:00Z' })])
+    expect(queue[0].offerExpired).toBe(true)
+    expect(queue[0].hasActiveOffer).toBe(false)
   })
 
   it('excludes non-waitlisted participants', () => {
@@ -57,23 +82,41 @@ describe('getWaitlistQueue', () => {
 
 describe('getNextWaitlistOffer', () => {
   it('returns the first person in queue when nobody has an active offer', () => {
-    const queue = getWaitlistQueue([participant({ user_id: 'a' }), participant({ user_id: 'b', created_at: '2026-02-02T00:00:00Z' })])
+    const queue = getWaitlistQueue([participant({ user_id: 'a', waitlisted_at: '2026-02-01T00:00:00Z' }), participant({ user_id: 'b', waitlisted_at: '2026-02-02T00:00:00Z' })])
     expect(getNextWaitlistOffer(queue)?.participant.user_id).toBe('a')
   })
 
-  it('returns null when someone already has a live offer (one at a time)', () => {
+  it('passes over someone who already holds a live offer (their place is taken)', () => {
+    const future = new Date(Date.now() + 60_000).toISOString()
+    const queue = getWaitlistQueue([
+      participant({ user_id: 'a', waitlisted_at: '2026-02-01T00:00:00Z', waitlist_offer_expires_at: future }),
+      participant({ user_id: 'b', waitlisted_at: '2026-02-02T00:00:00Z' }),
+    ])
+    expect(getNextWaitlistOffer(queue)?.participant.user_id).toBe('b')
+  })
+
+  it('returns null when everyone waiting already holds a live offer', () => {
     const future = new Date(Date.now() + 60_000).toISOString()
     const queue = getWaitlistQueue([participant({ user_id: 'a', waitlist_offer_expires_at: future })])
     expect(getNextWaitlistOffer(queue)).toBeNull()
   })
 
-  it('skips past an expired offer to the next unresolved person', () => {
+  it('skips past an expired offer to the next unresolved person (the database does the same)', () => {
     const past = new Date(Date.now() - 60_000).toISOString()
     const queue = getWaitlistQueue([
-      participant({ user_id: 'a', waitlist_offer_expires_at: past, created_at: '2026-02-01T00:00:00Z' }),
-      participant({ user_id: 'b', created_at: '2026-02-02T00:00:00Z' }),
+      participant({ user_id: 'a', waitlist_offer_expires_at: past, waitlisted_at: '2026-02-01T00:00:00Z' }),
+      participant({ user_id: 'b', waitlisted_at: '2026-02-02T00:00:00Z' }),
     ])
     expect(getNextWaitlistOffer(queue)?.participant.user_id).toBe('b')
+  })
+
+  it('when everyone has had a turn the queue order applies again', () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    const queue = getWaitlistQueue([
+      participant({ user_id: 'a', waitlist_offer_expires_at: past, waitlisted_at: '2026-02-01T00:00:00Z' }),
+      participant({ user_id: 'b', waitlist_offer_expires_at: past, waitlisted_at: '2026-02-02T00:00:00Z' }),
+    ])
+    expect(getNextWaitlistOffer(queue)?.participant.user_id).toBe('a')
   })
 })
 

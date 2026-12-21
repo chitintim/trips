@@ -30,6 +30,8 @@ SET LOCAL lock_timeout = '5s';
 --      (validate_invitation_code, get_invitation_preview, the sign-up page) keeps treating it as a valid code until it expires, is revoked or is used up (both then end its life by setting expires_at).
 --      A trigger stops the OLD single-use calls (mark_invitation_used / assign_user_to_trip) from burning a multi-use link.
 --
+--   8. WHO COUNTS. get_confirmed_count now counts only active people, like the trigger and the screens.
+--
 -- WHAT IT DOES NOT TOUCH: policies, the single-use admin invitation flow (package W2-E makes accepting one atomic), function bodies not named above. Old browser tabs keep working: their status updates and
 --   their direct "add participant" upserts go through the same triggers; they simply cannot jump the queue or take a held place any more.
 --
@@ -70,7 +72,7 @@ BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY[
       'public.is_admin(uuid)', 'public.is_trip_organizer(uuid,uuid)', 'public.is_trip_participant(uuid,uuid)', 'public.assert_can_manage_trip(uuid,uuid)', 'public.generate_invitation_code()',
       'public.invitation_code_locked_out(text)', 'public.log_invitation_probe(text,boolean,text)', 'public.guard_participant_self_update()', 'public.guard_participant_delete()',
-      'public.enforce_capacity_limit()']) AS s WHERE to_regprocedure(s) IS NULL;
+      'public.enforce_capacity_limit()', 'public.get_confirmed_count(uuid)']) AS s WHERE to_regprocedure(s) IS NULL;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'people migration: these functions are missing (is the API-surface migration 20261221090000 applied?): %', v_missing;
   END IF;
@@ -757,6 +759,22 @@ BEGIN
 
   RETURN jsonb_build_object('trip_id', v_inv.trip_id, 'joined', true, 'already_member', false);
 END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 7b. Who counts, in the two counting functions the app and the invitation page can call: only active people (removed people are not "going")
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.get_confirmed_count(p_trip_id uuid)
+ RETURNS integer
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+  SELECT COUNT(*)::INTEGER
+  FROM trip_participants
+  WHERE trip_id = p_trip_id
+    AND confirmation_status = 'confirmed'
+    AND active;
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------

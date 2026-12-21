@@ -50,7 +50,8 @@ export function Login() {
 
     setLoading(true)
     try {
-      const { error } = await signIn({ email, password })
+      // iOS keyboards often add a trailing space to an email: trim it before it reaches the sign-in call
+      const { error } = await signIn({ email: email.trim(), password })
       if (error) {
         setError(error.message)
       } else {
@@ -73,7 +74,7 @@ export function Login() {
 
     setOtpLoading(true)
     try {
-      const { error } = await requestEmailOtp(otpEmail)
+      const { error } = await requestEmailOtp(otpEmail.trim())
       if (error) {
         setOtpError(error.message)
       } else {
@@ -91,7 +92,7 @@ export function Login() {
     setOtpError(null)
     setOtpLoading(true)
     try {
-      const { error } = await verifyEmailOtp(otpEmail, otpCode.trim())
+      const { error } = await verifyEmailOtp(otpEmail.trim(), otpCode.trim())
       if (error) {
         setOtpError(error.message)
       } else {

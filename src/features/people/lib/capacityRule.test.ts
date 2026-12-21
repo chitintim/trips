@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import cases from './capacityRuleCases.json'
-import { decideConfirm, placeIsFreeToOffer, statusAfterImIn, type RulePerson } from './capacityRule'
+import { placeIsFreeToOffer, statusAfterImIn, type RulePerson } from './capacityRule'
 import { joinBlockedByWaitlist, tripPlaces } from './rsvpStanding'
 
 const NOW = Date.parse('2027-03-01T12:00:00Z')

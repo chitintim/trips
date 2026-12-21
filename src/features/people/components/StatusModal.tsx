@@ -13,6 +13,7 @@ import {
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import { useTrip } from '../../../lib/queries/useTrip'
+import { todayLocal } from '../../../lib/localDate'
 import { useRoughConversion, useYourCostHeadline } from '../../../lib/queries/useYourCostModel'
 import type { Trip } from '../../../types'
 import { useUpdateConfirmationStatus, ConfirmationStatus, ConditionalType } from '../../../lib/queries/useConfirmations'
@@ -31,6 +32,8 @@ import {
 import { buildRsvpCostLine } from '../lib/roughCost'
 import { formatReplyByDate } from '../lib/replyBy'
 import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpStanding'
+import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
+import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS } from '../lib/rsvpLabels'
 
 // ============================================================================
@@ -99,7 +102,8 @@ interface StatusModalProps {
   /** All participants, for the conditional-on-users picker + circular-dependency warning. */
   participants: ParticipantWithUser[]
   capacityLimit: number | null
-  confirmedCount: number
+  /** No longer used: the screen works the count out from `participants` with the shared rule. Kept so existing callers still compile. */
+  confirmedCount?: number
   /** Preselects this answer when the modal opens (e.g. "I'd still like to come" -> 'in'). */
   initialAnswer?: RsvpAnswer
   /**
@@ -191,7 +195,6 @@ function StatusModalBody({
   participant,
   participants,
   capacityLimit,
-  confirmedCount,
   initialAnswer,
   yourCostText,
   roughConversion,
@@ -267,7 +270,17 @@ function StatusModalBody({
 
   if (!participant) return null
 
-  const capacityWillWaitlist = answer === 'in' && !!capacityLimit && confirmedCount >= capacityLimit
+  // The same rule the database applies (capacityRule.ts): would "I'm in" be turned into the waitlist?
+  const capacityWillWaitlist =
+    answer === 'in' &&
+    !!trip &&
+    statusAfterImIn({
+      capacity: trip.capacity_limit ?? capacityLimit,
+      trackingOn: trip.confirmation_enabled === true,
+      people: toRulePeople(participants),
+      actorId: participant.user_id,
+      now: Date.now(),
+    }) === 'waitlist'
 
   // Already-confirmed users get a read-only recap EXCEPT for the "I'm out"
   // path -- self-service cancellation now replaces the old dead-end (plan
@@ -386,7 +399,7 @@ function StatusModalBody({
     }
 
     try {
-      await updateStatus.mutateAsync({
+      const outcome = await updateStatus.mutateAsync({
         tripId,
         userId: participant.user_id,
         status,
@@ -396,21 +409,9 @@ function StatusModalBody({
         conditionalUserIds: status === 'conditional' ? (conditionalUserIds.length ? conditionalUserIds : null) : null,
       })
 
-      // Reconciliation: the server may have rewritten 'confirmed' ->
-      // 'waitlist' via the capacity trigger. useUpdateConfirmationStatus
-      // invalidates the participants query on settle, but the optimistic
-      // cache write already showed the requested status — so tell the
-      // user explicitly if we expected a waitlist bump, since the
-      // invalidated refetch will correct the badge a moment later anyway.
-      if (status === 'confirmed' && capacityWillWaitlist) {
-        showToast({
-          type: 'info',
-          message: "You're on the waitlist",
-          description: 'The trip was at capacity, so you were automatically added to the waitlist instead of going.',
-        })
-      } else {
-        showToast({ type: 'success', message: 'Answer saved' })
-      }
+      // Reconciliation: the capacity trigger decides, so the message comes from the reply the database stored (read back after the write),
+      // not from what this screen predicted.
+      showToast(rsvpOutcomeToast(status, outcome?.status, participant.confirmation_status === 'waitlist'))
       clearDraft()
       setShowCancelFlow(false)
       onClose()
@@ -466,7 +467,9 @@ function StatusModalBody({
 
         {capacityWillWaitlist && (
           <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
-            The trip is full, so you'll go on the waitlist. If a place is offered to you, you'll have 48 hours to take it.
+            {participant.confirmation_status === 'waitlist'
+              ? "No place is free for you yet, so you'll stay on the waitlist. If a place is offered to you, you'll have 48 hours to take it."
+              : "The trip is full, so you'll go on the waitlist. If a place is offered to you, you'll have 48 hours to take it."}
           </div>
         )}
 
@@ -535,7 +538,7 @@ function StatusModalBody({
                   type="date"
                   value={conditionalDate}
                   onChange={(e) => setConditionalDate(e.target.value)}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={todayLocal()}
                   className="w-full px-3 py-2 border border-[var(--border-default)] rounded-[var(--radius-md)] bg-[var(--surface-raised)] focus:ring-2 focus:ring-accent-500 focus:border-transparent"
                 />
               </div>

@@ -88,3 +88,26 @@ export function placeIsFreeToOffer(input: Omit<CapacityInput, 'actorId'> & { tar
   const held = people.filter((p) => p.id !== targetId && isWaiting(p) && hasLiveOffer(p, now)).length
   return going + held < cap
 }
+
+/** Participant rows as the screens hold them, turned into the people the rule works on. */
+export function toRulePeople(
+  participants: ReadonlyArray<{
+    user_id: string
+    active?: boolean | null
+    confirmation_status?: string | null
+    waitlisted_at?: string | null
+    updated_at?: string | null
+    created_at?: string | null
+    waitlist_offer_expires_at?: string | null
+  }>
+): RulePerson[] {
+  const t = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : null)
+  return participants.map((p) => ({
+    id: p.user_id,
+    status: p.confirmation_status,
+    active: p.active,
+    joinedAt: t(p.waitlisted_at),
+    fallbackAt: t(p.updated_at) ?? t(p.created_at),
+    offerExpiresAt: t(p.waitlist_offer_expires_at),
+  }))
+}

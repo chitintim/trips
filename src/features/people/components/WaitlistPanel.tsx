@@ -1,29 +1,30 @@
 import { UserAvatar, Badge, Button, Deadline, EmptyState, useToast } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { getWaitlistQueue, getNextWaitlistOffer } from '../lib/waitlist'
+import { getWaitlistQueue, getNextWaitlistOffer, type QueueParticipant } from '../lib/waitlist'
+import { placeIsFreeToOffer, toRulePeople } from '../lib/capacityRule'
+import { personName } from '../lib/personName'
 import { useOfferWaitlistSpot, useClearWaitlistOffer } from '../lib/useWaitlistOffer'
 
 interface WaitlistPanelProps {
   tripId: string
   participants: ParticipantWithUser[]
   isOrganizer: boolean
+  /** The trip's number of places (null = no limit) and whether reply tracking is on. */
+  capacityLimit?: number | null
+  trackingOn?: boolean
 }
 
-function displayName(p: ParticipantWithUser): string {
-  return p.user?.full_name || p.user?.email || 'Unknown'
-}
+const displayName = (p: ParticipantWithUser) => personName(p.user, { fallback: 'Someone' })
 
 /**
- * Organizer view of the waitlist lifecycle: queue order, any pending offer
- * with its expiry, and a one-tap "offer this spot" action for whoever
- * should be next. The actual notification email is sent by the
- * `auto-chase` edge function — this panel only manages the
- * waitlist_offer_expires_at state that function (and this UI) reads.
+ * Waitlist: the queue in the order people joined it, any offer with its expiry, and (organisers) a one-tap "Offer place" for whoever is next.
+ * An offer is only possible while a place is really free (the database refuses otherwise), and the person is emailed within the hour.
  */
-export function WaitlistPanel({ tripId, participants, isOrganizer }: WaitlistPanelProps) {
+export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit = null, trackingOn = true }: WaitlistPanelProps) {
   const { showToast } = useToast()
-  const queue = getWaitlistQueue(participants)
-  const nextToOffer = getNextWaitlistOffer(queue)
+  const queue = getWaitlistQueue(participants as QueueParticipant[])
+  const canOffer = placeIsFreeToOffer({ capacity: capacityLimit, trackingOn, people: toRulePeople(participants as QueueParticipant[]), now: Date.now() })
+  const nextToOffer = canOffer ? getNextWaitlistOffer(queue) : null
   const offerSpot = useOfferWaitlistSpot(tripId)
   const clearOffer = useClearWaitlistOffer(tripId)
 
@@ -33,23 +34,24 @@ export function WaitlistPanel({ tripId, participants, isOrganizer }: WaitlistPan
 
   return (
     <div className="space-y-2.5">
+      {isOrganizer && !canOffer && !queue.some((e) => e.hasActiveOffer) && (
+        <p className="text-sm text-[var(--text-secondary)]">No place is free yet. When someone drops out you can offer it to the first person here.</p>
+      )}
       {queue.map((entry) => (
         <div
           key={entry.participant.user_id}
-          className="flex items-center gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--surface-raised)] border border-[var(--border-subtle)]"
+          className="flex flex-wrap items-center gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--surface-raised)] border border-[var(--border-subtle)]"
         >
           <Badge variant="neutral" size="sm">
             #{entry.position}
           </Badge>
           <UserAvatar avatarData={entry.participant.user} size="sm" />
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-[8rem]">
             <p className="font-medium text-[var(--text-primary)] truncate">{displayName(entry.participant)}</p>
             {entry.hasActiveOffer && entry.participant.waitlist_offer_expires_at && (
               <Deadline date={entry.participant.waitlist_offer_expires_at} kind="offer" size="sm" />
             )}
-            {entry.offerExpired && (
-              <span className="text-xs text-danger-600">Previous offer expired, unclaimed</span>
-            )}
+            {entry.offerExpired && <span className="text-xs text-danger-600">Their last offer ran out unclaimed</span>}
           </div>
           {isOrganizer && (
             <>
@@ -60,11 +62,10 @@ export function WaitlistPanel({ tripId, participants, isOrganizer }: WaitlistPan
                   onClick={() =>
                     clearOffer.mutate(entry.participant.user_id, {
                       onSuccess: () => showToast({ type: 'success', message: `Offer to ${displayName(entry.participant)} withdrawn` }),
-                      onError: (err) =>
-                        showToast({ type: 'error', message: 'Could not withdraw the offer', description: err instanceof Error ? err.message : undefined }),
+                      onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw the offer", description: err instanceof Error ? err.message : undefined }),
                     })
                   }
-                  isLoading={clearOffer.isPending}
+                  isLoading={clearOffer.isPending && clearOffer.variables === entry.participant.user_id}
                 >
                   Withdraw offer
                 </Button>
@@ -76,15 +77,14 @@ export function WaitlistPanel({ tripId, participants, isOrganizer }: WaitlistPan
                     offerSpot.mutate(
                       { userId: entry.participant.user_id },
                       {
-                        onSuccess: () => showToast({ type: 'success', message: `Spot offered to ${displayName(entry.participant)}` }),
-                        onError: (err) =>
-                          showToast({ type: 'error', message: 'Could not offer the spot', description: err instanceof Error ? err.message : undefined }),
+                        onSuccess: () => showToast({ type: 'success', message: "Offer sent. They'll get an email within the hour." }),
+                        onError: (err) => showToast({ type: 'error', message: "Couldn't offer the place", description: err instanceof Error ? err.message : undefined }),
                       }
                     )
                   }
                   isLoading={offerSpot.isPending}
                 >
-                  Offer spot
+                  Offer place
                 </Button>
               ) : null}
             </>

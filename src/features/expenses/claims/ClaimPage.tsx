@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Card, Button, Badge, Spinner, EmptyState, Modal, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { useSaveItemClaims, useSetReceiptClaims, useShareLeftovers } from '../../../lib/queries/useExpenses'
+import { useSetMyReceiptClaims, useSetReceiptClaims, useShareLeftovers } from '../../../lib/queries/useExpenses'
 import { useClaimResponses } from '../../../lib/queries/useClaimResponses'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
@@ -52,7 +52,7 @@ export function ClaimPage() {
   const { canManageTrip } = useTripPermissions(trip)
   const isFrozen = !!trip?.settlement_snapshot
   const responses = useClaimResponses(resolution?.tripId)
-  const saveClaims = useSaveItemClaims()
+  const saveClaims = useSetMyReceiptClaims()
   const setClaims = useSetReceiptClaims()
   const shareLeftovers = useShareLeftovers()
   const { showToast } = useToast()
@@ -227,17 +227,15 @@ export function ClaimPage() {
     const toSave = changedLineIds
       .filter((id) => (localSelections[id] ?? 0) > 0)
       .map((lineItemId) => {
-        const li = lineItems.find((l) => l.id === lineItemId)!
-        const qty = localSelections[lineItemId]
-        return { line_item_id: lineItemId, quantity_claimed: qty, amount_owed: myAmount(li, qty) }
+        // quantities only: the database works out what each unit costs
+        return { line_item_id: lineItemId, quantity_claimed: localSelections[lineItemId] }
       })
     try {
       // Only the lines that changed are replaced, so shared and leftover rows
       // on other lines are never touched.
-      const saved = await saveClaims.mutateAsync({ expenseId: expense.id, userId: user.id, claims: toSave, lineItemIds: changedLineIds })
+      await saveClaims.mutateAsync({ expenseId: expense.id, claims: toSave, lineItemIds: changedLineIds })
       showToast({ type: 'success', message: 'Your claims are saved' })
-      // set_my_receipt_claims already rebuilds the leftovers on the server; only the old direct-write fallback needs the follow-up.
-      if (!saved.viaRpc) void afterOwnChange()
+      // set_my_receipt_claims already rebuilds the leftovers on the server
     } catch (err) {
       showToast({ type: 'error', message: 'Failed to save your claims', description: describeOwnClaimError(err) })
     }

@@ -9,7 +9,7 @@ import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/r
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
 
-export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, fx: ExpenseFxFields): SplitRow[] {
+export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, fx: ExpenseFxFields, baseCurrency?: string): SplitRow[] {
   const splits = computeSplits({
     mode: draft.splitMode,
     amountMajor,
@@ -24,15 +24,19 @@ export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, f
       draft.splitMode === 'shares' ? 'shares' : draft.splitMode === 'percentage' ? 'percentage' : draft.splitMode === 'custom' ? 'custom' : 'equal',
     percentage: s.percentage,
     shares: s.shares,
-    base_currency_amount: splitBaseCurrencyAmount(s.amountMajor, fx),
+    base_currency_amount: splitBaseCurrencyAmount(s.amountMajor, fx, baseCurrency),
   }))
 }
 
+/**
+ * The expense row the editor saves. `fx` = the exchange-rate fields to write, or null to send NONE (an edit that did not change the currency, amount, date
+ * or manual rate: the stored rate must stay exactly as it is).
+ */
 export function buildExpensePayload(
   draft: ExpenseWizardDraft,
   amountMajor: number,
   receiptUrl: string | null,
-  fx: ExpenseFxFields,
+  fx: ExpenseFxFields | null,
   opts: { includeParticipantIds?: boolean } = {}
 ) {
   // An edit that did not change who was there must not write the list: the
@@ -48,10 +52,20 @@ export function buildExpensePayload(
     paid_by: draft.paidBy,
     ...participants,
     receipt_url: receiptUrl,
-    fx_rate: fx.fx_rate,
-    fx_rate_date: fx.fx_rate_date,
-    base_currency_amount: fx.base_currency_amount,
-    rate_source: fx.rate_source,
+    ...(fx ? { fx_rate: fx.fx_rate, fx_rate_date: fx.fx_rate_date, base_currency_amount: fx.base_currency_amount, rate_source: fx.rate_source } : {}),
+  }
+}
+
+/**
+ * Details-only edit (a trip whose balances are frozen): the wording, category, shop and receipt, nothing that moves money. Sent as-is to save_expense,
+ * which refuses anything else while the trip is frozen.
+ */
+export function buildDetailsOnlyPayload(draft: Pick<ExpenseWizardDraft, 'description' | 'category' | 'vendorName'>, receiptUrl: string | null) {
+  return {
+    description: draft.description.trim(),
+    category: draft.category as ExpenseWithDetails['category'],
+    vendor_name: draft.vendorName.trim() || null,
+    receipt_url: receiptUrl,
   }
 }
 
@@ -74,7 +88,7 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
 }
 
 /** Header row saved for an itemised expense (line items + claims carry the split). */
-export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, totalMajor: number, fx: ExpenseFxFields, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
+export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, totalMajor: number, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
   return {
     description: draft.description.trim() || draft.vendorName || 'Itemized receipt',
     amount: totalMajor,
@@ -87,9 +101,7 @@ export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, totalMajo
     receipt_url: receiptUrl,
     ai_parsed: true,
     status: 'unallocated' as const,
-    fx_rate: fx.fx_rate,
-    fx_rate_date: fx.fx_rate_date,
-    base_currency_amount: fx.base_currency_amount,
-    rate_source: fx.rate_source,
+    // null = send no rate fields (an edit whose currency, total, date and manual rate did not change keeps the stored rate)
+    ...(fx ? { fx_rate: fx.fx_rate, fx_rate_date: fx.fx_rate_date, base_currency_amount: fx.base_currency_amount, rate_source: fx.rate_source } : {}),
   }
 }

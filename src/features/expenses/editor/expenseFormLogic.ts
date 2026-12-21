@@ -4,7 +4,8 @@
  */
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
-import { validateSplitSum } from './computeSplits'
+import { parseMoneyInput, moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
+import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
 import { headerTextProblems } from '../itemized/itemizedState'
 
@@ -40,8 +41,14 @@ export interface FormErrors {
   split?: string
 }
 
+/** The amount typed in the form, in major units; 0 when blank or not readable (see parseMoneyInput for the reason). */
+export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency'>): number {
+  return moneyToMajor(draft.amount, draft.currency)
+}
+
 export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolean; amount: boolean }): { errors: FormErrors; canSubmit: boolean } {
-  const amountMajor = parseFloat(draft.amount) || 0
+  const amountParse = parseMoneyInput(draft.amount, draft.currency)
+  const amountMajor = amountParse.ok ? amountParse.value : 0
   const errors: FormErrors = {}
   const hard: boolean[] = []
   const titleBad = draft.description.trim().length === 0
@@ -57,12 +64,19 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
     hard.push(true)
   }
   if (titleBad && touched.title) errors.title = 'Say what it was for'
-  if (amountBad && touched.amount) errors.amount = 'Enter an amount greater than 0'
+  if (amountBad && touched.amount) errors.amount = !amountParse.ok && !amountParse.empty ? amountParse.reason : 'Enter an amount greater than 0'
+  if (!amountParse.ok && !amountParse.empty) {
+    errors.amount = amountParse.reason
+    hard.push(true)
+  }
   if (draft.participantIds.length === 0) {
     errors.people = 'Pick at least one person to split it with'
     hard.push(true)
   }
-  if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage') && amountMajor > 0) {
+  if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage' || draft.splitMode === 'shares') && hasUnreadableEntry(draft.splitMode, draft.splitEntries, draft.participantIds, draft.currency)) {
+    errors.split = draft.splitMode === 'custom' ? "One of the amounts in the split can't be read. Use digits and one decimal point." : "One of the numbers in the split can't be read. Use digits and one decimal point."
+    hard.push(true)
+  } else if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage') && amountMajor > 0) {
     const v = validateSplitSum(draft.splitMode, draft.splitEntries, draft.participantIds, amountMajor, draft.currency)
     if (!v.isValid) {
       errors.split =
@@ -74,7 +88,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   }
   if (draft.splitMode === 'shares' && draft.participantIds.length > 0) {
     // A blank or zero share counts for nothing; with no positive share there is nothing to split by.
-    const anyShare = draft.participantIds.some((id) => (parseFloat(draft.splitEntries.find((e) => e.userId === id)?.value ?? '') || 0) > 0)
+    const anyShare = draft.participantIds.some((id) => decimalOr(draft.splitEntries.find((e) => e.userId === id)?.value ?? '', 0, { maxDecimals: 2 }) > 0)
     if (!anyShare) {
       errors.split = 'Give at least one person a share.'
       hard.push(true)
@@ -85,7 +99,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
 
 /** "Add £60 · £6.67 each" for equal splits, "Add £60" otherwise; edits say "Save changes". */
 export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): string {
-  const amountMajor = parseFloat(draft.amount) || 0
+  const amountMajor = draftAmountMajor(draft)
   if (isEdit) return amountMajor > 0 ? `Save changes · ${formatHeadline(amountMajor, draft.currency)}` : 'Save changes'
   if (amountMajor <= 0) return 'Add expense'
   const total = formatHeadline(amountMajor, draft.currency)
@@ -148,4 +162,12 @@ export function pickEditorScreen(frozen: boolean, showItemized: boolean, claimsC
 /** A form opened from a scan already holds something worth keeping (and a scan that costs a daily allowance), so closing it asks first. */
 export function startsDirty(scan: { parsedData?: unknown; parsedReceipt?: unknown; receiptPath?: string | null }): boolean {
   return !!(scan.parsedData || scan.parsedReceipt || scan.receiptPath)
+}
+
+/**
+ * Who is offered "Delete" on an expense: the person who paid, an organiser of the trip, a site admin. This is who the database lets delete it (the person who
+ * only added it for somebody else cannot, so they are not shown a button that would fail).
+ */
+export function canDeleteExpense(who: { userId: string | undefined; paidBy: string; isTripOrganizer: boolean; isSiteAdmin: boolean }): boolean {
+  return !!who.userId && (who.userId === who.paidBy || who.isTripOrganizer || who.isSiteAdmin)
 }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Button, Skeleton, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Modal, Button, Skeleton, ConfirmDiscardSheet, Input, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
+import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import {
   createExpenseWithSplits,
   invalidateAfterCreateExpense,
@@ -16,7 +17,11 @@ import { reportError } from '../../../lib/reportError'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { uploadReceipt, getReceiptUrl, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
-import { resolveExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
+import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
+import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
+import { toMinorUnits } from '../../../lib/money'
+import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
+import { newExpenseClientId } from './clientId'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
@@ -25,11 +30,11 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
-import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload } from './expenseSavePayload'
+import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type SendOutcome } from '../claims/receiptTable'
-import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty } from './expenseFormLogic'
+import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
@@ -43,6 +48,18 @@ import type { Trip } from '../../../types'
 
 /** A readable message from whatever was thrown (supabase errors are plain objects, not Errors); a frozen-trip refusal gets its plain wording. */
 const errorText = describeWriteError
+
+/** The manual exchange rate typed on the form, read with comma decimals allowed; null when blank or unreadable (the form shows the reason under the field). */
+function manualRateOf(text: string | null): number | null {
+  if (!text) return null
+  const r = parseDecimalInput(text, { maxDecimals: 8 })
+  return r.ok && r.value > 0 ? r.value : null
+}
+
+/** The exchange-rate side of a saved expense, in the shape `fxForExpenseEdit` compares against. */
+function storedFxOf(e: ExpenseWithDetails) {
+  return { currency: e.currency, amountMinor: toMinorUnits(e.amount, e.currency), payment_date: e.payment_date, fx_rate: e.fx_rate, fx_rate_date: e.fx_rate_date, base_currency_amount: e.base_currency_amount, rate_source: e.rate_source }
+}
 
 export interface ExpenseEditorWizardProps {
   isOpen: boolean
@@ -90,6 +107,9 @@ export function ExpenseEditorWizard({
   const convertFromItemizedExpense = useConvertFromItemizedExpense(trip.id)
   const deleteExpense = useDeleteExpense(trip.id)
   const logActivity = useTripActivityLog(trip.id)
+  const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
+  /** True from the first tap on Save until the save has finished, so a double tap (two clicks before the screen re-renders) can never send two saves. */
+  const savingRef = useRef(false)
 
   const isEditMode = !!editingExpense
   const draftKey = `expense-draft:${trip.id}:${editingExpense?.id ?? 'new'}`
@@ -188,7 +208,10 @@ export function ExpenseEditorWizard({
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !isSaving)
   const requestClose = () => confirmClose(handleClosed)
 
-  const amountMajor = parseFloat(draft.amount) || 0
+  const amountMajor = draftAmountMajor(draft)
+  // The id this expense is saved under: made when the form opened (kept in the draft), so a retry or reopen reuses it. A draft stored by an older version has none.
+  const fallbackClientId = useRef(newExpenseClientId())
+  const clientId = isEditMode && editingExpense ? editingExpense.id : draft.clientId || fallbackClientId.current
 
   // Whether the person changed who was there. If not, an edit leaves the
   // stored list (usually NULL = "the default people") alone.
@@ -212,7 +235,8 @@ export function ExpenseEditorWizard({
   )
 
   const handleSubmit = async () => {
-    if (!user) return
+    if (!user || savingRef.current) return
+    savingRef.current = true
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -237,6 +261,7 @@ export function ExpenseEditorWizard({
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
+          expectedUpdatedAt: editingExpense.updated_at,
           skipSplits: true,
         })
         showToast({ type: 'success', message: 'Expense updated' })
@@ -250,7 +275,7 @@ export function ExpenseEditorWizard({
         // screen and the chat write exactly the same rows (FX fields, expense row, split rows, rollback on a split failure).
         let created: Awaited<ReturnType<typeof createExpenseWithSplits>>
         try {
-          created = await createExpenseWithSplits(trip.id, { draft, amountMajor, receiptUrl, baseCurrency: trip.base_currency })
+          created = await createExpenseWithSplits(trip.id, { draft, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
         } catch (err) {
           refreshAfterCreateExpenseError(queryClient, trip.id, err)
           reportError(err, 'createExpense') // no longer a mutation, so the global mutation-cache reporter never sees this failure
@@ -264,16 +289,19 @@ export function ExpenseEditorWizard({
         return
       }
 
-      const fx = await resolveExpenseFxFields({
-        amountMajor,
+      // Exchange-rate fields go in the save ONLY when the currency, amount, date or manual rate changed. When they did and no rate can be found the save stops
+      // here with a plain message (FxLookupError): a failed lookup is never written over the stored rate.
+      const fx = await fxForExpenseEdit({
+        stored: storedFxOf(editingExpense),
         currency: draft.currency,
-        baseCurrency: trip.base_currency,
+        amountMajor,
         paymentDate: draft.paymentDate,
-        manualRate: draft.fxRateOverride ? parseFloat(draft.fxRateOverride) || null : null,
+        baseCurrency: trip.base_currency,
+        manualRate: manualRateOf(draft.fxRateOverride),
       })
 
-      const splitRows = buildSplitRows(draft, amountMajor, fx)
-      const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx, { includeParticipantIds: participantsChanged })
+      const splitRows = buildSplitRows(draft, amountMajor, fx.forSplits, trip.base_currency)
+      const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
 
       if (wasItemized && draft.splitMode !== 'itemized') {
         // The record WAS itemized but the user switched the split mode
@@ -288,12 +316,12 @@ export function ExpenseEditorWizard({
           splits: splitRows,
         })
       } else {
-        const removedUserIds = editingExpense.splits.map((s) => s.user_id).filter((id) => !draft.participantIds.includes(id))
+        // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: expensePayload,
           splits: splitRows,
-          removedUserIds,
+          expectedUpdatedAt: editingExpense.updated_at,
         })
       }
 
@@ -303,6 +331,36 @@ export function ExpenseEditorWizard({
     } catch (err) {
       showToast({ type: 'error', message: 'Failed to save expense', description: errorText(err) })
     } finally {
+      savingRef.current = false
+      setIsSaving(false)
+    }
+  }
+
+  /** A trip whose balances are frozen: only the wording, category, shop and receipt can be corrected (the database allows nothing else). */
+  const handleSaveDetails = async () => {
+    if (!user || !editingExpense || savingRef.current) return
+    if (draft.description.trim().length === 0) {
+      showToast({ type: 'error', message: 'Say what it was for' })
+      return
+    }
+    savingRef.current = true
+    setIsSaving(true)
+    try {
+      let receiptUrl = draft.receiptPath
+      if (receiptFile) receiptUrl = (await uploadReceipt(receiptFile, user.id)).path
+      await updateExpense.mutateAsync({
+        expenseId: editingExpense.id,
+        expense: buildDetailsOnlyPayload(draft, receiptUrl),
+        expectedUpdatedAt: editingExpense.updated_at,
+        skipSplits: true,
+      })
+      showToast({ type: 'success', message: 'Details updated' })
+      clearDraft()
+      handleClosed()
+    } catch (err) {
+      showToast({ type: 'error', message: 'Failed to save details', description: errorText(err) })
+    } finally {
+      savingRef.current = false
       setIsSaving(false)
     }
   }
@@ -324,13 +382,15 @@ export function ExpenseEditorWizard({
     // Same FX persistence as the regular save path -- itemized claims are
     // converted via the expense's fx_rate at balance time, so a missing
     // rate excludes the whole expense there too.
-    const fx = await resolveExpenseFxFields({
-      amountMajor: params.totalMajor,
-      currency: draft.currency,
-      baseCurrency: trip.base_currency,
-      paymentDate: draft.paymentDate,
-      manualRate: draft.fxRateOverride ? parseFloat(draft.fxRateOverride) || null : null,
-    })
+    const manualRate = manualRateOf(draft.fxRateOverride)
+    let fx: Awaited<ReturnType<typeof resolveExpenseFxFields>> | null
+    if (isEditMode && editingExpense) {
+      // an edit sends the rate only when the currency, total, date or manual rate changed; a failed lookup stops the save (FxLookupError)
+      fx = (await fxForExpenseEdit({ stored: storedFxOf(editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
+    } else {
+      fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
+      if (fx.lookupFailed) throw new FxLookupError()
+    }
     // "Who was at this meal?" decides the participants. On an edit that did
     // not change it, the stored value (often NULL = the default people) stays.
     const roster = new Set(participants.map((p) => p.user_id))
@@ -363,6 +423,8 @@ export function ExpenseEditorWizard({
       showToast({ type: 'error', message: 'Failed to save itemized expense', description: FROZEN_EXPENSES_MESSAGE })
       return false
     }
+    if (savingRef.current) return false
+    savingRef.current = true
     setIsSaving(true)
     try {
       const lineItems = params.lineItems.map((li, i) => ({
@@ -437,6 +499,7 @@ export function ExpenseEditorWizard({
       showToast({ type: 'error', message: 'Failed to save itemized expense', description: errorText(err) })
       return false
     } finally {
+      savingRef.current = false
       setIsSaving(false)
     }
   }
@@ -461,6 +524,85 @@ export function ExpenseEditorWizard({
 
   const closedAt = isEditMode ? receiptColumnsOf(editingExpense)?.claimsClosedAt ?? null : null
   const screen = pickEditorScreen(isFrozen(trip), showItemized, !!closedAt)
+
+  const receiptSlot = (
+    <div className="pt-2 border-t border-[var(--border-subtle)]">
+      <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Receipt (optional)</label>
+      {receiptFile ? (
+        <div className="flex items-center gap-3">
+          {receiptPreviewUrl && !isPdfFile(receiptFile) && (
+            <img src={receiptPreviewUrl} alt="New receipt preview" className="w-12 h-12 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]" />
+          )}
+          <span className="text-sm text-[var(--text-secondary)] truncate flex-1">{receiptFile.name}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setReceiptFile(null)}>
+            Remove
+          </Button>
+        </div>
+      ) : draft.receiptPath ? (
+        <ExistingReceiptRow
+          path={draft.receiptPath}
+          onView={() => setShowReceiptLightbox(true)}
+          onReplace={(file) => setReceiptFile(file)}
+          onRemove={() => patchDraft({ receiptPath: null })}
+        />
+      ) : (
+        <input
+          type="file"
+          accept={RECEIPT_ACCEPT}
+          onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+          className="text-sm"
+        />
+      )}
+    </div>
+  )
+
+
+  if (screen === 'frozen' && isEditMode && editingExpense) {
+    // Balances are frozen: money, payer, people and split cannot change, but the wording, category, shop and receipt can still be corrected.
+    return (
+      <Modal isOpen={isOpen} onClose={requestClose} title="Edit details" size="lg">
+        <form
+          className="space-y-5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void handleSaveDetails()
+          }}
+        >
+          <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+            🔒 Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
+          </div>
+          <Input label="What was it for?" value={draft.description} onChange={(e) => patchDraft({ description: e.target.value })} required />
+          <Input label="Shop or place (optional)" value={draft.vendorName} onChange={(e) => patchDraft({ vendorName: e.target.value })} />
+          <div role="group" aria-label="Category" className="flex flex-wrap gap-1.5">
+            {ALL_CATEGORIES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={draft.category === c}
+                onClick={() => patchDraft({ category: c })}
+                className={`px-2.5 py-1.5 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
+                  draft.category === c ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)]'
+                }`}
+              >
+                {categoryIcon(c)} {categoryLabel(c)}
+              </button>
+            ))}
+          </div>
+          {receiptSlot}
+          <div className="flex items-center gap-3">
+            <Button type="button" variant="secondary" onClick={requestClose} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" fullWidth isLoading={isSaving} disabled={draft.description.trim().length === 0}>
+              Save details
+            </Button>
+          </div>
+        </form>
+        <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+        {showReceiptLightbox && draft.receiptPath && <ReceiptLightbox path={draft.receiptPath} title={draft.description || 'Receipt'} onClose={() => setShowReceiptLightbox(false)} />}
+      </Modal>
+    )
+  }
 
   if (screen === 'frozen') {
     return (
@@ -567,37 +709,6 @@ export function ExpenseEditorWizard({
     </div>
   ) : undefined
 
-  const receiptSlot = (
-    <div className="pt-2 border-t border-[var(--border-subtle)]">
-      <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Receipt (optional)</label>
-      {receiptFile ? (
-        <div className="flex items-center gap-3">
-          {receiptPreviewUrl && !isPdfFile(receiptFile) && (
-            <img src={receiptPreviewUrl} alt="New receipt preview" className="w-12 h-12 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]" />
-          )}
-          <span className="text-sm text-[var(--text-secondary)] truncate flex-1">{receiptFile.name}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setReceiptFile(null)}>
-            Remove
-          </Button>
-        </div>
-      ) : draft.receiptPath ? (
-        <ExistingReceiptRow
-          path={draft.receiptPath}
-          onView={() => setShowReceiptLightbox(true)}
-          onReplace={(file) => setReceiptFile(file)}
-          onRemove={() => patchDraft({ receiptPath: null })}
-        />
-      ) : (
-        <input
-          type="file"
-          accept={RECEIPT_ACCEPT}
-          onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
-          className="text-sm"
-        />
-      )}
-    </div>
-  )
-
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
@@ -610,7 +721,7 @@ export function ExpenseEditorWizard({
         isEdit={isEditMode}
         isSaving={isSaving}
         onSubmit={() => void handleSubmit()}
-        onDelete={isEditMode ? () => setConfirmingDelete(true) : undefined}
+        onDelete={isEditMode && editingExpense && canDeleteExpense({ userId: user?.id, paidBy: editingExpense.paid_by, isTripOrganizer, isSiteAdmin }) ? () => setConfirmingDelete(true) : undefined}
         timelineEvents={timelineEvents}
         tripStartDate={trip.start_date}
         tripEndDate={trip.end_date}

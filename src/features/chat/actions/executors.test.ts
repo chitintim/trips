@@ -2,10 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type Insert = { table: string; rows: unknown }
 const inserts: Insert[] = []
+// an expense is saved by ONE save_expense call (the expense row and its splits together); the test reads the arguments of that call
+const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = []
 vi.mock('../../../lib/supabase', () => ({
   supabase: {
     auth: { getSession: vi.fn() },
-    rpc: vi.fn(),
+    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args })
+      return { data: { id: 'exp-1', created: true, replayed: false, updated_at: '2026-11-20T12:00:00+00:00' }, error: null }
+    }),
     from: (table: string) => ({
       insert: (rows: unknown) => {
         inserts.push({ table, rows })
@@ -65,6 +70,7 @@ function mkCtx(over: { live?: ReturnType<typeof liveFixture>; deps?: ReturnType<
 
 beforeEach(() => {
   inserts.length = 0
+  rpcCalls.length = 0
 })
 
 describe('nothing runs while a card is only shown', () => {
@@ -233,8 +239,10 @@ describe('add_expense parity: the split on the card is the split the shared func
       const params = expenseParams(over) as unknown as AddExpenseParams
       const { draft, amountMajor } = buildExpenseDraft(params, ME)
       await createExpenseWithSplits('t1', { draft, amountMajor, receiptUrl: null, baseCurrency: params.base_currency })
-      const exp = inserts.find((i) => i.table === 'expenses')!.rows as Record<string, unknown>
-      const splits = inserts.find((i) => i.table === 'expense_splits')!.rows as Array<{ user_id: string; amount: number; split_type: string }>
+      const save = rpcCalls.filter((c) => c.fn === 'save_expense').at(-1)!.args
+      const exp = save.p_expense as Record<string, unknown>
+      const splits = save.p_splits as Array<{ user_id: string; amount: number; split_type: string }>
+      expect(inserts.filter((i) => i.table === 'expenses' || i.table === 'expense_splits')).toEqual([])  // no direct table writes
       const scale = 10 ** params.exponent
       // what the card shows == what is written
       expect(splits.map((s) => [s.user_id, Math.round(s.amount * scale)])).toEqual(params.splits.map((s) => [s.user_id, s.amount_minor]))

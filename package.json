@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 165",
+    "lint:ci": "eslint . --max-warnings 155",
     "preview": "vite preview",
     "test": "TZ=UTC vitest run",
     "test:db": "node supabase/tests/pglite/run.mjs all"

@@ -4,6 +4,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import { DATE_LINT_RULES } from './src/lib/time/lintRules.mjs'
 
 const dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -63,48 +64,29 @@ export default tseslint.config(
     },
   },
   {
-    // Date lint (OPS-2 / W1-H time model). Both rules are warnings for now: each existing site is fixed by the package that owns the file.
-    //  1. `x.toISOString().slice(...)` gives the UTC date, which is the wrong day for anyone east or west of London in the evening/morning.
-    //  2. `new Date(row.some_date)` parses a YYYY-MM-DD string as UTC midnight, then local formatting can show the day before.
-    // Use the helpers in src/lib/time (W1-H) instead. Tests are exempt: they build fixtures from fixed instants on purpose.
+    // Date lint (OPS-2 / W1-H time model). Warnings for now: each existing site is fixed by the package that owns the file (wave 2 sweep).
+    // The selectors live in src/lib/time/lintRules.mjs so the rules and their test stay in one place. Use the helpers in src/lib/time instead.
+    // Tests are exempt: they build fixtures from fixed instants on purpose.
     files: ['src/**/*.{ts,tsx}', 'supabase/functions/**/*.ts'],
     ignores: ['**/*.test.{ts,tsx}', 'src/test/**', 'supabase/functions/**/testing.ts'],
     rules: {
-      'no-restricted-syntax': [
-        'warn',
-        {
-          selector: "CallExpression[callee.property.name='slice'] > MemberExpression[object.callee.property.name='toISOString']",
-          message: "toISOString().slice(...) is the UTC date, not the person's date. Use the date helpers in src/lib/time (todayLocal, tripToday, toYmd).",
-        },
-        {
-          selector:
-            "NewExpression[callee.name='Date'][arguments.0.type='MemberExpression'][arguments.0.property.name=/_date$|^date$|start_date|end_date|due_date|payment_date/]",
-          message: "new Date('YYYY-MM-DD') reads the day as UTC midnight and can show the wrong day. Use parseYmd / the date helpers in src/lib/time.",
-        },
-      ],
+      'no-restricted-syntax': ['warn', ...DATE_LINT_RULES],
     },
   },
   {
     // The deploy base path is configurable (VITE_BASE). Hard-coded '/trips/' in app code breaks the day the site moves to the root.
-    // Warning until W1-F has removed the current uses; W2 flips it to 'error'.
+    // ESLint keeps only the LAST definition of a rule for a file, so this block restates the date rules and adds the base-path rule.
+    // src/lib/rewriteBase.ts is exempt: it holds the build-time placeholder base on purpose.
+    // The rule shares one severity with the date rules, so it flips to 'error' together with them in the wave 2 sweep; until then the lint:ci ceiling is what stops new uses.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}', 'src/test/**'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/test/**', 'src/lib/rewriteBase.ts'],
     rules: {
       'no-restricted-syntax': [
         'warn',
-        // Re-stated here because a later block replaces an earlier block's rule options; keep these two in step with the block above.
-        {
-          selector: "CallExpression[callee.property.name='slice'] > MemberExpression[object.callee.property.name='toISOString']",
-          message: "toISOString().slice(...) is the UTC date, not the person's date. Use the date helpers in src/lib/time (todayLocal, tripToday, toYmd).",
-        },
-        {
-          selector:
-            "NewExpression[callee.name='Date'][arguments.0.type='MemberExpression'][arguments.0.property.name=/_date$|^date$|start_date|end_date|due_date|payment_date/]",
-          message: "new Date('YYYY-MM-DD') reads the day as UTC midnight and can show the wrong day. Use parseYmd / the date helpers in src/lib/time.",
-        },
+        ...DATE_LINT_RULES,
         {
           selector: "Literal[value='/trips/']",
-          message: "Do not hard-code the '/trips/' base path; the app can move to the site root. Use import.meta.env.BASE_URL or a router link.",
+          message: "Do not hard-code the '/trips/' base path; the app can move to the site root. Use appPath() from src/lib/appPath or a router link.",
         },
       ],
     },

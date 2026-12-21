@@ -288,10 +288,13 @@ BEGIN
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('update public.trips set base_currency = %L where id = %L', CASE WHEN v_base = 'USD' THEN 'EUR' ELSE 'USD' END, v_trip));
     PERFORM pg_temp.rh_rec('base_currency.change_refused_when_frozen', v_r ->> 'hint' = 'frozen' OR v_r ->> 'code' = '42501', v_r::text);
 
-    -- apply_fx_rate: frozen refuses; unfrozen applies; a client cannot call it
+    -- apply_fx_rate: frozen refuses; unfrozen applies; a client cannot call it. The test expense carries the rate it was entered with (source NULL = final), so it is refused first and then made provisional ('latest').
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select public.apply_fx_rate(%L, 0.9, %L::date, %L)', pg_temp.rh_ctx('e1'), current_date, 'latest'));
     PERFORM pg_temp.rh_rec('fx.frozen_refused', (v_r -> 'r' ->> 'reason') = 'frozen', v_r::text);
     UPDATE public.trips SET settlement_snapshot = NULL WHERE id = v_trip;
+    v_r := pg_temp.rh_call(NULL, 'service_role', format('select public.apply_fx_rate(%L, 0.9, %L::date, %L)', pg_temp.rh_ctx('e1'), current_date, 'latest'));
+    PERFORM pg_temp.rh_rec('fx.final_rate_refused', (v_r -> 'r' ->> 'updated') = 'false' AND (v_r -> 'r' ->> 'reason') = 'final', v_r::text);
+    UPDATE public.expenses SET rate_source = 'latest' WHERE id = pg_temp.rh_ctx('e1')::uuid;
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select public.apply_fx_rate(%L, 0.9, %L::date, %L)', pg_temp.rh_ctx('e1'), current_date, 'latest'));
     PERFORM pg_temp.rh_rec('fx.applied_unfrozen', (v_r -> 'r' ->> 'updated') = 'true', v_r::text);
     SELECT count(*) INTO v_cnt FROM public.expenses WHERE id = pg_temp.rh_ctx('e1')::uuid AND fx_rate = 0.9 AND rate_source = 'latest';

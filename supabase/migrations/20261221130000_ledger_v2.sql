@@ -1,4 +1,5 @@
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- Ledger v2 (work package W1-D): ONE ledger rule in the database, and a freeze that can only commit a correct, complete ledger.
 --
@@ -23,16 +24,19 @@ SET LOCAL lock_timeout = '5s';
 --                                    another currency has no rate; refuses a snapshot of 200 kB or more; suggestions must be in the trip currency and
 --                                    are rounded to the currency's own decimals (3 for KWD, 0 for JPY: BUG-MONEY-08); and it RECOMPUTES the ledger and
 --                                    refuses with hint 'stale_ledger' unless the suggested payments (plus payments already marked paid) settle every
---                                    person to within a tolerance T. T is one minor unit per foreign-currency expense the person is in: it lets the client
---                                    that is deployed today through (it still rounds each split separately and drifts by about that much). After the new
---                                    client is out the drift is 0 and the check is exact.
+--                                    person to within a tolerance T. T is ONE minor unit for everybody (a floor: a trip in a single currency can still be a penny out
+--                                    because the deployed client rounds a plain expense's splits one by one) PLUS one more per foreign-currency expense the
+--                                    person is in. It lets the client that is deployed today through; it only decides whether to ACCEPT the client's
+--                                    suggestions: the ledger the server computes is exact and is what every server-side balance reads.
 --   * guard_settlement_currency     NEW trigger on settlements: a payment (insert, or a currency change) must be in the trip's base currency
 --                                    (BUG-MONEY-18). Rows already there are NOT touched; the rehearsal and the pre-flight count them.
 --   * guard_frozen_trip_money       NEW triggers (client roles only, like guard_frozen_expense): no carryover insert or delete, and no change of
 --                                    trips.base_currency, while balances are frozen (SEC-31). Carryover currency / membership is NOT validated here: a
 --                                    carryover in another currency is a deliberate, visible "not included" row in the app.
 --   * apply_fx_rate(...)            NEW, service_role only: the nightly rate job writes a rate through it. One transaction under the same advisory
---                                    lock as freezing, re-checks "not frozen" and uses the CURRENT amount, so a rate can never land on a frozen trip.
+--                                    lock as freezing, re-checks "not frozen" and uses the CURRENT amount, so a rate can never land on a frozen trip. It also
+--                                    refuses to overwrite a rate that is final ('resolved') or that the expense has carried since it was entered (second line
+--                                    of defence behind the job's own candidate rule).
 --
 -- BACKWARD COMPATIBLE: nothing is dropped or renamed. The deployed front end freezes through the same function and signature; its suggestions pass the
 --   tolerance. Old clients can still read everything. Apply order on live: after B, C, H, E (it depends on none of them).
@@ -209,9 +213,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
   -- On a FROZEN trip (balances frozen, everyone has settled) a few pennies of rounding drift between the old per-expense rounding and this ledger are not a balance:
-  -- a person within one minor unit per expense in another currency they are in (the same tolerance freeze_settlements uses) counts as settled, so removing them is not refused
+  -- a person within one minor unit, plus one per expense in another currency they are in (the same tolerance freeze_settlements uses), counts as settled, so removing them is not refused
   -- for "an open balance" of 2p. An unfrozen trip, and a person outside the tolerance, are exact.
-  SELECT (CASE WHEN coalesce(fz.frozen, false) AND abs(x.n) <= tol.t THEN 0 ELSE x.n END)::numeric, x.m::integer
+  SELECT (CASE WHEN coalesce(fz.frozen, false) AND abs(x.n) <= tol.t + 1 THEN 0 ELSE x.n END)::numeric, x.m::integer
   FROM (SELECT coalesce(max(l.net_minor), 0) AS n, coalesce(max(l.missing_rate_count), 0) AS m
           FROM public.trip_ledger_minor(p_trip_id) l WHERE l.user_id = p_user_id) x
        LEFT JOIN LATERAL (SELECT (tr.settlement_snapshot IS NOT NULL) AS frozen, tr.base_currency AS base FROM public.trips tr WHERE tr.id = p_trip_id) fz ON true
@@ -406,10 +410,10 @@ BEGIN
 
   -- >>> ledger v2 (d): recompute the ledger HERE and require the suggestions to settle it. Every person must end within a tolerance of zero:
   --     ledger net + payments already marked paid (the client counted them as sent) + the suggested payments (the payer's net goes UP,
-  --     the receiver's DOWN). The tolerance T is one minor unit per expense in another currency the person is in: it lets the client that is
-  --     deployed today through (it still rounds each split on its own, so its ledger drifts by about one unit per such expense). Once the new
-  --     client is out the drift is 0 and the check is exact. A same-currency trip has T = 0. Identical suggestions are counted once, as
-  --     they are stored once (see the insert loop below).
+  --     the receiver's DOWN). The tolerance T is ONE minor unit for everybody (a floor, DB-02: the deployed client rounds each plain expense's
+  --     splits on its own, so even a single-currency trip can be a penny out for two people) plus one per expense in another currency the person
+  --     is in. It only decides whether the client's suggestions are ACCEPTED; the ledger itself stays exact. Once the new client is out the drift
+  --     is 0 and the check stays at this floor. Identical suggestions are counted once, as they are stored once (see the insert loop below).
   WITH sug AS (
     SELECT DISTINCT (i ->> 'from')::uuid AS f, (i ->> 'to')::uuid AS t, round((i ->> 'amount')::numeric * power(10::numeric, v_exp)) AS amt
     FROM jsonb_array_elements(p_suggestions) i
@@ -434,7 +438,7 @@ BEGIN
     GROUP BY x.uid
   ),
   fin AS (
-    SELECT p.uid, p.net + coalesce((SELECT sum(d.d) FROM delta d WHERE d.uid = p.uid), 0) AS net_after, coalesce(t.t, 0) AS tol
+    SELECT p.uid, p.net + coalesce((SELECT sum(d.d) FROM delta d WHERE d.uid = p.uid), 0) AS net_after, coalesce(t.t, 0) + 1 AS tol
     FROM people p LEFT JOIN tol t ON t.uid = p.uid
   )
   SELECT count(*) FILTER (WHERE abs(fin.net_after) > fin.tol),
@@ -576,8 +580,10 @@ CREATE TRIGGER trigger_guard_frozen_base_currency
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Writes the same columns the job always wrote (the expense's rate, rate date, source and base amount, and every split's base amount), but in one
 -- transaction under the freeze lock, re-checking "not frozen" and using the amount as it is NOW. It never changes a rate someone typed in by hand
--- (rate_source 'manual') and never touches an expense in the trip's own currency. Returns {updated, reason}; reason is null when updated, else
--- 'not_found' | 'base_currency' | 'frozen' | 'manual'. p_source: frankfurter | open_er_api | latest | historical | resolved.
+-- (rate_source 'manual'), a rate that is final ('resolved') or one the expense has carried since it was entered ('open_er_api', or any rate with no source), and never touches an
+-- expense in the trip's own currency. It fills a missing rate and replaces only a provisional one ('latest') or a recent day-rate ('frankfurter', 'historical').
+-- Returns {updated, reason}; reason is null when updated, else 'not_found' | 'base_currency' | 'frozen' | 'manual' | 'final'.
+-- p_source: frankfurter | open_er_api | latest | historical | resolved.
 CREATE OR REPLACE FUNCTION public.apply_fx_rate(p_expense_id uuid, p_rate numeric, p_rate_date date, p_source text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -616,6 +622,7 @@ BEGIN
      AND t.settlement_snapshot IS NULL
      AND e.currency IS DISTINCT FROM coalesce(t.base_currency, 'GBP')
      AND e.rate_source IS DISTINCT FROM 'manual'
+     AND (e.fx_rate IS NULL OR e.rate_source IN ('latest', 'frankfurter', 'historical'))
   RETURNING e.id INTO v_id;
 
   IF v_id IS NULL THEN
@@ -625,7 +632,7 @@ BEGIN
     IF NOT FOUND THEN
       RETURN jsonb_build_object('updated', false, 'reason', 'not_found');
     END IF;
-    RETURN jsonb_build_object('updated', false, 'reason', CASE WHEN v_frozen THEN 'frozen' WHEN v_cur = v_base THEN 'base_currency' ELSE 'manual' END);
+    RETURN jsonb_build_object('updated', false, 'reason', CASE WHEN v_frozen THEN 'frozen' WHEN v_cur = v_base THEN 'base_currency' WHEN v_src = 'manual' THEN 'manual' ELSE 'final' END);
   END IF;
 
   UPDATE public.expense_splits s SET base_currency_amount = s.amount * p_rate WHERE s.expense_id = p_expense_id;

@@ -209,6 +209,25 @@ BEGIN
     -- 9. a delete is recorded with its splits
     v_r := pg_temp.rh_call(v_mem, 'authenticated', format('delete from public.expenses where id = %L', v_old));
     PERFORM pg_temp.rh_rec('9.delete_recorded', (v_r ->> 'ok')::boolean AND (SELECT count(*) FROM public.expense_history WHERE expense_id = v_old AND action = 'delete' AND jsonb_array_length(before -> 'splits') = 1) = 1, coalesce(v_r ->> 'code', 'ok'));
+
+    -- 10. a null description on an edit is a plain refusal with a hint, never a raw not-null error
+    SELECT updated_at::text INTO v_stamp FROM public.expenses WHERE id = v_e1;
+    v_r := pg_temp.rh_save(v_org, jsonb_build_object('description', NULL), NULL, v_e1, v_stamp);
+    PERFORM pg_temp.rh_rec('10.null_description', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'bad_expense', coalesce(v_r ->> 'hint', v_r ->> 'code', ''));
+
+    -- 11. the history never blocks a write (fails open): every history insert is made to fail (inside this rolled-back transaction), the expense still saves, edits and deletes
+    ALTER TABLE public.expense_history ADD CONSTRAINT rh_force_fail CHECK (false) NOT VALID;
+    v_n := (SELECT count(*) FROM public.expense_history);
+    v_r := pg_temp.rh_call(v_mem, 'authenticated', format('insert into public.expenses (id, trip_id, paid_by, amount, currency, description) values (%L, %L, %L, 3, %L, %L)', 'c0ffee00-0000-4000-8000-0000000000f2', v_trip, v_mem, v_base, 'rh logging broken'));
+    PERFORM pg_temp.rh_rec('11a.insert_with_logging_broken', (v_r ->> 'ok')::boolean, coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_org, 'authenticated', format('update public.expenses set description = %L where id = %L', 'rh logging broken 2', 'c0ffee00-0000-4000-8000-0000000000f2'));
+    PERFORM pg_temp.rh_rec('11b.update_with_logging_broken', (v_r ->> 'ok')::boolean AND (SELECT description FROM public.expenses WHERE id = 'c0ffee00-0000-4000-8000-0000000000f2') = 'rh logging broken 2', coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_mem, 'authenticated', format('delete from public.expenses where id = %L', 'c0ffee00-0000-4000-8000-0000000000f2'));
+    PERFORM pg_temp.rh_rec('11c.delete_with_logging_broken', (v_r ->> 'ok')::boolean AND NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = 'c0ffee00-0000-4000-8000-0000000000f2') AND (SELECT count(*) FROM public.expense_history) = v_n, coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    ALTER TABLE public.expense_history DROP CONSTRAINT rh_force_fail;
+
+    -- 12. history order is a strictly increasing number, never the clock (rows of one transaction share the clock)
+    PERFORM pg_temp.rh_rec('12.seq_unique', (SELECT count(*) = count(DISTINCT seq) AND count(*) > 0 FROM public.expense_history), 'seq is unique on every history row');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('flows', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 100));
   END;

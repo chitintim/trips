@@ -207,8 +207,8 @@ SELECT 'fx_rates has no INSERT policy and the sanity check is in place',
        NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'fx_rates' AND cmd IN ('INSERT', 'ALL')) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.fx_rates'::regclass AND conname = 'fx_rates_rate_sane'),
        NULL
 UNION ALL
-SELECT 'activity_feed insert requires actor = the caller',
-       EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'activity_feed' AND cmd = 'INSERT' AND with_check LIKE '%actor = auth.uid()%' AND with_check NOT LIKE '%actor IS NULL%'), NULL
+SELECT 'activity_feed insert: actor is the caller or empty, and the caller is an active member',
+       EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'activity_feed' AND cmd = 'INSERT' AND with_check LIKE '%actor = auth.uid()%' AND with_check LIKE '%is_trip_participant%'), NULL
 UNION ALL
 SELECT 'trip_participants has the self-update and delete guards, ai_proposals the immutable-key guard',
        (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('guard_participant_self_update', 'guard_participant_delete')) = 2

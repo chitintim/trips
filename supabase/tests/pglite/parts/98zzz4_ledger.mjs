@@ -155,13 +155,13 @@
     const w = async u => (await lq1(`select net_minor::text n from trip_participant_balance_minor($1,$2)`, [t, UU(u)])).n
     eq('drift: an unfrozen trip reports the penny exactly', [await w(1), await w(2)], ['1', '-1'])
     await ld.query(`update trips set settlement_snapshot = '{"transactions":[]}'::jsonb where id = $1`, [t])
-    eq('drift: the same trip, frozen, counts a person within one penny per foreign expense as settled', [await w(1), await w(2)], ['0', '0'])
+    eq('drift: the same trip, frozen, counts a person within the tolerance (a penny, plus one per foreign expense) as settled', [await w(1), await w(2)], ['0', '0'])
     // a person outside the tolerance is still reported: 5p of net on a trip frozen with one foreign expense
     await ld.query(`update trips set settlement_snapshot = null where id = $1`, [t])
     const e3 = (await lq1(`insert into expenses(trip_id, paid_by, amount, currency, description, status) values ($1,$2,0.10,'GBP','g','confirmed') returning id`, [t, UU(1)])).id
     for (const u of [1, 2]) await ld.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,0.05)`, [e3, UU(u)])
     await ld.query(`update trips set settlement_snapshot = '{"transactions":[]}'::jsonb where id = $1`, [t])
-    eq('drift: 6p of net is more than the one-penny tolerance, so a frozen trip still reports it', [await w(1), await w(2)], ['6', '-6'])
+    eq('drift: 6p of net is more than the tolerance (one penny floor + one per foreign expense), so a frozen trip still reports it', [await w(1), await w(2)], ['6', '-6'])
     await ld.query(`delete from expense_splits where expense_id in ($1,$2)`, [e, e3]); await ld.query(`update trips set settlement_snapshot = null where id = $1`, [t]); await ld.query(`delete from expenses where trip_id = $1`, [t])
   }
 
@@ -227,11 +227,15 @@
   eq('F1: the wrapper counts the unconvertible expense for the people in it', (await lq1(`select unconvertible_expenses u from trip_participant_balance_minor($1,$2)`, [F1, UU(3)])).u, 1)
   await ld.query(`delete from expenses where id=$1`, [missId])
 
-  // same-currency trip: the tolerance is 0, so one penny off is refused and the exact suggestions pass
+  // same-currency trip: the tolerance is the one-penny FLOOR (DB-02: the deployed client's per-split rounding can leave two people a penny out), two pence off is refused, the exact suggestions pass
   const F2 = await mkTrip(2)
   await addExp(F2, { paid: 2, amount: 100, cur: 'GBP', split: [2, 3, 4], parts: [33.34, 33.33, 33.33] })
   const ex2 = exactPayments(await nets(F2), 2, 'GBP')
-  await lfails('F2: same currency, one penny off is refused (T = 0)', 1, `select freeze_settlements($1,$2::jsonb,$3::jsonb,$4::uuid[])`, [F2, '{"transactions":[]}', JSON.stringify(ex2.map((p, k) => k === 0 ? { ...p, amount: dec(BigInt(Math.round(Number(p.amount) * 100)) + 1n, 2) } : p)), []], { hint: 'stale_ledger' })
+  { const pen = ex2.map((p, k) => k === 0 ? { ...p, amount: dec(BigInt(Math.round(Number(p.amount) * 100)) + 1n, 2) } : p)
+    const x = await FREEZE(1, F2, pen); ok('F2: same currency, one penny off (two people a penny out, the reviewer\'s shape) is accepted within the floor tolerance', !x.e, x.e?.message)
+    eq('F2: ... and what is stored is exactly what was suggested (the server only decides to accept; the ledger itself is unchanged)', (await lq(`select amount::text a from settlements where trip_id=$1 and status='suggested' order by amount`, [F2])).map(r => r.a), pen.map(p => p.amount).sort())
+    await unfreeze(F2) }
+  await lfails('F2: same currency, two pence off is refused', 1, `select freeze_settlements($1,$2::jsonb,$3::jsonb,$4::uuid[])`, [F2, '{"transactions":[]}', JSON.stringify(ex2.map((p, k) => k === 0 ? { ...p, amount: dec(BigInt(Math.round(Number(p.amount) * 100)) + 2n, 2) } : p)), []], { hint: 'stale_ledger' })
   { const x = await FREEZE(1, F2, ex2); ok('F2: the exact suggestions freeze', !x.e, x.e?.message) }
   // a payment already marked paid is counted as sent: the remaining suggestions are what is left
   await unfreeze(F2)
@@ -297,6 +301,7 @@
   const fb = await addExp(F8, { paid: 2, amount: 20, cur: 'GBP', split: [2, 3] })
   const same = (label, a, b) => eq(label, Object.entries(a ?? {}).sort(), Object.entries(b).sort())
   const fx = (u, id, rate = 0.8, d = '2026-08-01', src = 'frankfurter') => lcall(u, `select apply_fx_rate($1,$2,$3::date,$4) j`, [id, rate, d, src])
+  await ld.query(`update expenses set rate_source='latest' where id=$1`, [fe])   // a provisional rate (the freshly added expense carried none, which would be final)
   { const x = await fx('svc', fe); same('apply_fx_rate: updates an unfrozen foreign expense', x.r?.j, { updated: true, reason: null }) }
   eq('apply_fx_rate: expense and split amounts follow the new rate', await lq1(`select fx_rate::text r, fx_rate_date::text d, rate_source s, base_currency_amount::text b, (select string_agg(base_currency_amount::text, ',' order by amount) from expense_splits where expense_id=$1) sp from expenses where id=$1`, [fe]),
     { r: '0.8', d: '2026-08-01', s: 'frankfurter', b: '80.0', sp: '32.0,48.0' })
@@ -313,6 +318,22 @@
   await lfails('apply_fx_rate: a zero rate is refused', 'svc', `select apply_fx_rate($1, 0, '2026-08-01', 'latest')`, [fe], { code: '22023' })
   await lfails('apply_fx_rate: an unknown source is refused', 'svc', `select apply_fx_rate($1, 0.8, '2026-08-01', 'whatever')`, [fe], { code: '22023' })
   { const x = await fx('svc', fe, 0.85, '2026-08-04', 'latest'); same('apply_fx_rate: accepts source latest', x.r?.j, { updated: true, reason: null }) }
+  // a settled rate is never overwritten (second line of defence behind the nightly job's own candidate rule)
+  const rate = async id => (await lq1(`select fx_rate::text r, rate_source s from expenses where id=$1`, [id]))
+  for (const [src, label] of [['resolved', 'a final (resolved) rate'], ['open_er_api', 'a rate the expense carried since entry (open_er_api)'], [null, 'a rate with no source']]) {
+    await ld.query(`update expenses set fx_rate=0.9, rate_source=$2 where id=$1`, [fe, src])
+    const x = await fx('svc', fe, 0.7, '2026-08-05', 'frankfurter'); same(`apply_fx_rate: ${label} is refused with reason final`, x.r?.j, { updated: false, reason: 'final' })
+    eq(`apply_fx_rate: ${label} is untouched`, await rate(fe), { r: '0.9', s: src })
+  }
+  await ld.query(`update expenses set fx_rate=NULL, rate_source=NULL, fx_rate_date=NULL, base_currency_amount=NULL where id=$1`, [fe])
+  { const x = await fx('svc', fe, 0.6, '2026-08-05', 'latest'); same('apply_fx_rate: a NULL rate is filled', x.r?.j, { updated: true, reason: null }); eq('... with the new rate', await rate(fe), { r: '0.6', s: 'latest' }) }
+  for (const src of ['latest', 'frankfurter', 'historical']) {
+    await ld.query(`update expenses set fx_rate=0.9, rate_source=$2 where id=$1`, [fe, src])
+    const x = await fx('svc', fe, 0.65, '2026-08-06', 'historical'); same(`apply_fx_rate: a ${src} rate is replaced`, x.r?.j, { updated: true, reason: null })
+    eq(`... by the new one (${src})`, await rate(fe), { r: '0.65', s: 'historical' })
+  }
+  await ld.query(`update expenses set fx_rate=0.9, rate_source='manual' where id=$1`, [fe])
+  { const x = await fx('svc', fe, 0.7); same('apply_fx_rate: manual still answers manual (not final)', x.r?.j, { updated: false, reason: 'manual' }) }
 
   // ---- every trip in this database sums to zero (the invariant, over all the cases built above)
   const all = await lq(`select t.id::text, (select coalesce(sum(l.net_minor),0)::text from trip_ledger_minor(t.id) l) s from trips t`)

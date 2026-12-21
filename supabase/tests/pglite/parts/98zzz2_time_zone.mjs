@@ -13,14 +13,17 @@
   await db.query(`insert into trips(id, name, created_by, start_date, end_date) values ($1,'Zone trip',$2,'2026-12-10','2026-12-11') on conflict do nothing`, [TZA, UA])
 
   // ---- pre-flight: the worksheet groups A to C run before the apply and say "nothing here yet"
-  const cut = PRE.indexOf('-- D. WORKSHEET')
-  ok('preflight file has groups A-D', cut > 0)
+  // The WHOLE file runs before the apply (group D used to select trips.time_zone, which does not exist yet; the test used to cut the file there and so never ran it).
+  // the shared stub trips table lacks two columns live has (the worksheet reads them)
+  await db.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS location text, ADD COLUMN IF NOT EXISTS status text`)
+  ok('preflight file has groups A-D', PRE.includes('-- D. WORKSHEET'))
   {
-    const results = await db.exec(PRE.slice(0, cut))
+    const results = await db.exec(PRE)
     const sel = (Array.isArray(results) ? results : [results]).filter(r => r?.rows)
     eq('preflight A (pre-apply): no columns, no wrong type, no functions', [sel[0].rows[0].a_time_zone_columns, sel[0].rows[0].b_wrong_type, sel[0].rows[0].c_functions].map(Number), [0, 0, 0])
     ok('preflight B: time zone data is there', Number(sel[1].rows[0].b_zone_names) >= 100 && Number(sel[1].rows[0].b_known_defaults) === 4, sel[1].rows[0])
     eq('preflight C: no trigger of that name yet', sel[2].rows.length, 0)
+    ok('preflight D (worksheet) runs before the apply and lists the trips', sel.length === 4 && sel[3].rows.some(r => r.id === TZA), sel.length)
   }
 
   // ---- the apply refuses a wrong state, loudly, and leaves nothing behind

@@ -12,7 +12,7 @@
   const EXP = (over = {}) => ({ trip_id: TS, paid_by: U(2), amount: 30, currency: 'GBP', description: 'Dinner', category: 'food', payment_date: '2026-12-20', participant_ids: [U(2), U(3), U(4)], ...over })
   const S3 = [SPLIT(2, 10), SPLIT(3, 10), SPLIT(4, 10)]
   const hint = x => x.e?.hint
-  const hist = async eid => (await qa(`select action, actor::text actor, before, after from expense_history where expense_id=$1 order by at, id`, [eid]))
+  const hist = async eid => (await qa(`select action, actor::text actor, before, after from expense_history where expense_id=$1 order by seq`, [eid]))
   const row = async eid => q1(`select amount::float amount, description, fx_rate::float fx_rate, paid_by::text paid_by, updated_at::text updated_at, currency from expenses where id=$1`, [eid])
   const splitsOf = async eid => (await qa(`select user_id::text u, amount::float a from expense_splits where expense_id=$1 order by user_id`, [eid]))
   const bad = async (label, setup, want, undo) => {
@@ -130,7 +130,13 @@
     eq('an inactive person in the split', hint(await SAVE(2, EXP({ amount: 20 }), [SPLIT(2, 10), SPLIT(28, 10)], n(5))), 'not_member')
     eq('a payer who is not on the trip', hint(await SAVE(2, EXP({ paid_by: U(9) }), S3, n(5))), 'not_member')
     eq('amount 0', hint(await SAVE(2, EXP({ amount: 0 }), S3, n(5))), 'bad_amount')
+    eq('amount 100,000,000 (the cap)', hint(await SAVE(2, EXP({ amount: 100000000 }), [SPLIT(2, 100000000)], n(5))), 'bad_amount')
     eq('amount 1e9', hint(await SAVE(2, EXP({ amount: 1000000000 }), [SPLIT(2, 1000000000)], n(5))), 'bad_amount')
+    const big = await SAVE(2, EXP({ amount: 99999999.99 }), [SPLIT(2, 99999999.99)], n(9))
+    ok('99,999,999.99 is the largest amount and is saved without a raw overflow error', !big.e, big.e?.message)
+    eq('a base amount out of range', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 2, base_currency_amount: 1e11 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
+    eq('a rate of a million or more', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 1000000 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
+    eq('a split of 100,000,000 or more', hint(await SAVE(2, EXP({ amount: 99999999 }), [SPLIT(2, 100000000)], n(5))), 'bad_splits')
     eq('negative amount', hint(await SAVE(2, EXP({ amount: -5 }), S3, n(5))), 'bad_amount')
     eq('too many decimals for GBP', hint(await SAVE(2, EXP({ amount: 10.005 }), [SPLIT(2, 10.005)], n(5))), 'bad_amount')
     eq('lower-case currency', hint(await SAVE(2, EXP({ currency: 'gbp' }), S3, n(5))), 'bad_expense')
@@ -163,6 +169,11 @@
     ok('the stamp moved on', u1.r.j.updated_at !== t0 && (await row(e)).updated_at === u1.r.j.updated_at.replace('T', ' ') || u1.r.j.updated_at !== t0)
     eq('a description-only edit leaves the stored exchange rate and the splits alone', [(await row(e)).fx_rate, await splitsOf(e)], [0.85, [{ u: U(2), a: 10 }, { u: U(3), a: 10 }, { u: U(4), a: 10 }]])
     const t1 = (await row(e)).updated_at
+    // null / blank values on an edit are a plain message with a hint, never a raw not-null error
+    for (const [label, patch] of [['a null description', { description: null }], ['a blank description', { description: '   ' }], ['a null currency', { currency: null }], ['a blank currency', { currency: '  ' }], ['a null payer', { paid_by: null }], ['a null date', { payment_date: null }], ['a null category', { category: null }]]) {
+      const r = await SAVE(3, patch, null, e, t1)
+      ok(`edit with ${label}: bad_expense, plain message, no raw constraint error`, r.e?.hint === 'bad_expense' && r.e?.code === '22023' && !/null value|violates/i.test(r.e.message), r.e?.message)
+    }
     // the rate may not be blanked
     eq('nulling the stored rate of a foreign-currency expense is refused', hint(await SAVE(3, { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }, null, e, t1)), 'fx_rate_required')
     eq('... also when the amount changes and the rate is sent as null', hint(await SAVE(3, { amount: 33, fx_rate: null }, [SPLIT(2, 11), SPLIT(3, 11), SPLIT(4, 11)], e, t1)), 'fx_rate_required')
@@ -257,6 +268,108 @@
     await db.query(`delete from trips where id=$1`, [T9])
     eq('deleting a trip works and its expense is gone', (await q1(`select count(*)::int n from expenses where id=$1`, [e9])).n, 0)
     ok('... and writes no "delete" history for the cascade', !(await hist(e9)).some(x => x.action === 'delete'))
+  }
+
+  // ---- a trip delete with expenses (and history) succeeds, and takes the trip's history with it
+  {
+    const T8 = '10000000-0000-0000-0000-0000000093e8'
+    await db.query(`insert into trips(id,created_by,base_currency) values ($1,$2,'GBP')`, [T8, U(11)])
+    await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [T8, U(2)])
+    const a = id(81), b = id(82)
+    await SAVE(2, EXP({ trip_id: T8 }), [SPLIT(2, 30)], a)
+    await SAVE(2, EXP({ trip_id: T8, description: 'Second' }), [SPLIT(2, 30)], b)
+    await call(2, `update expenses set description='edited directly' where id=$1`, [b])
+    eq('the trip has history before it is deleted', (await q1(`select count(*)::int n from expense_history where trip_id=$1`, [T8])).n, 3)
+    const del = await call(null, `delete from trips where id=$1 returning id`, [T8])
+    ok('deleting a whole trip that has expenses with history succeeds (cascade through the delete trigger)', !del.e && del.r?.id === T8, del.e?.message)
+    eq('... its expenses, splits and ALL its history are gone (no orphan copies of its descriptions and amounts)', [(await q1(`select count(*)::int n from expenses where trip_id=$1`, [T8])).n, (await q1(`select count(*)::int n from expense_history where trip_id=$1`, [T8])).n], [0, 0])
+    // a user deleted with the expenses they paid (live: expenses.paid_by is ON DELETE CASCADE): the delete trigger logs and does not trip
+    const fks = await qa(`select conrelid::regclass::text t, conname, pg_get_constraintdef(oid) d from pg_constraint where conrelid in ('expenses'::regclass,'expense_splits'::regclass) and confrelid='users'::regclass and contype='f'`)
+    const cascade = d => d.replace(/ ON DELETE \w+( \w+)?/, '') + ' ON DELETE CASCADE'
+    for (const f of fks) await db.exec(`ALTER TABLE ${f.t} DROP CONSTRAINT ${f.conname}; ALTER TABLE ${f.t} ADD CONSTRAINT ${f.conname} ${cascade(f.d)}`)   // as live
+    const UX = U(9391)
+    await db.query(`insert into users(id, full_name, first_name) values ($1,'Cascade Person','C') on conflict do nothing`, [UX])
+    await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [TS, UX])
+    const c = id(83)
+    await SAVE(2, EXP({ paid_by: UX }), [SPLIT(2, 15), SPLIT(3, 15)], c)
+    const du = await call(null, `delete from users where id=$1 returning id`, [UX])
+    ok('deleting a person who paid an expense (cascade) works', !du.e, du.e?.message)
+    eq('... the expense is gone and a delete row was logged with no actor', [(await q1(`select count(*)::int n from expenses where id=$1`, [c])).n, (await hist(c)).map(x => [x.action, x.actor])], [0, [['create', U(2)], ['delete', null]]])
+    for (const f of fks) await db.exec(`ALTER TABLE ${f.t} DROP CONSTRAINT ${f.conname}; ALTER TABLE ${f.t} ADD CONSTRAINT ${f.conname} ${f.d}`)
+    await db.query(`delete from trip_participants where user_id=$1`, [UX])
+    await db.query(`delete from expense_history where expense_id=$1`, [c])
+  }
+
+  // ---- the history never blocks a write: the LOGGING fails open, the payer guard stays enforcing
+  {
+    const e = id(70)
+    await SAVE(2, EXP(), S3, e)
+    const hBefore = (await q1(`select count(*)::int n from expense_history`)).n
+    await db.exec(`ALTER TABLE expense_history ADD CONSTRAINT zz_force_fail CHECK (false) NOT VALID`)   // every history insert now fails
+    const ins = await call(2, `insert into expenses(id,trip_id,paid_by,amount,currency,description) values ($1,$2,$3,5,'GBP','written while logging is broken') returning id`, [id(71), TS, U(2)])
+    ok('logging broken: a direct insert still saves', !ins.e && ins.r?.id === id(71), ins.e?.message)
+    const upd = await call(3, `update expenses set description='edited while logging is broken' where id=$1 returning id`, [e])
+    ok('logging broken: a direct update still saves', !upd.e && upd.r?.id === e, upd.e?.message)
+    const t = (await row(e)).updated_at
+    const sv = await SAVE(2, { amount: 36 }, [SPLIT(2, 12), SPLIT(3, 12), SPLIT(4, 12)], e, t)
+    ok('logging broken: save_expense (expense row AND splits) still saves', !sv.e, sv.e?.message)
+    const t2 = (await row(e)).updated_at
+    const so = await SAVE(2, {}, [SPLIT(2, 18), SPLIT(3, 18)], e, t2)
+    ok('logging broken: a split-only save_expense still saves', !so.e && (await splitsOf(e)).length === 2, so.e?.message)
+    const cr = await SAVE(2, EXP({ description: 'created while logging is broken' }), S3, id(72))
+    ok('logging broken: a new expense through save_expense still saves', !cr.e && (await row(id(72)))?.description === 'created while logging is broken', cr.e?.message)
+    const pg = await call(4, `update expenses set paid_by=$2 where id=$1 returning id`, [e, U(4)])
+    eq('logging broken: the PAYER GUARD still enforces (a plain member cannot change the payer)', [pg.e?.hint, pg.e?.code], ['payer_locked', '42501'])
+    const dl = await call(2, `delete from expenses where id=$1 returning id`, [id(71)])
+    ok('logging broken: a delete still goes through', !dl.e && dl.r?.id === id(71), dl.e?.message)
+    eq('... and no history was written meanwhile', (await q1(`select count(*)::int n from expense_history`)).n, hBefore)
+    await db.exec(`ALTER TABLE expense_history DROP CONSTRAINT zz_force_fail`)
+    // a second kind of failure: garbage handed over for the splits
+    await db.exec(`select set_config('app.save_expense_splits', 'this is not json', false)`)
+    const g = await call(3, `update expenses set description='garbage hand-over' where id=$1 returning id`, [e])
+    ok('logging broken (unreadable split hand-over): the write still saves', !g.e && g.r?.id === e, g.e?.message)
+    await db.exec(`select set_config('app.save_expense_splits', '', false)`)
+    // working again afterwards
+    const hb = (await q1(`select count(*)::int n from expense_history`)).n
+    await call(3, `update expenses set description='logging is back' where id=$1`, [e])
+    eq('once the fault is gone the history is written again', (await q1(`select count(*)::int n from expense_history`)).n, hb + 1)
+    // the warning names what failed (read from the function text: pglite does not hand us the server log)
+    const src = (await q1(`select prosrc from pg_proc where proname='log_expense_change'`)).prosrc
+    ok('the trigger reports a failed log as a WARNING that names the operation, expense and trip', /RAISE WARNING 'expense_history not written \(% on expenses, expense %, trip %\)/.test(src) && src.includes('EXCEPTION WHEN OTHERS'))
+  }
+
+  // ---- history order is strict (seq), never the clock: rows of ONE transaction share "at"
+  {
+    const e = id(75)
+    await SAVE(2, EXP(), S3, e)
+    await db.exec(`begin; update expenses set description='one' where id='${e}'; update expenses set description='two' where id='${e}'; update expenses set description='three' where id='${e}'; delete from expenses where id='${e}'; commit`)
+    const h = await hist(e)
+    eq('one transaction, four changes: the history comes back in the order they were made', h.map(x => x.action + ':' + (x.after?.description ?? x.before?.description)), ['create:Dinner', 'update:one', 'update:two', 'update:three', 'delete:three'])
+    const tied = (await q1(`select count(*)::int n from (select at from expense_history where expense_id=$1 group by at having count(*) > 1) z`, [e])).n
+    ok('(the rows of that transaction do share one "at": ordering by it would be a coin toss)', tied >= 1)
+    ok('seq is unique over the whole table', (await q1(`select count(*) = count(distinct seq) u from expense_history`)).u)
+    eq('the creator helper reads the first create row by seq', (await call(3, `select _expense_creator($1)::text c`, [id(2)])).r.c, U(2))
+  }
+
+  // ---- the rollback file: triggers and functions gone, the old client still works, the table is kept, and the migration can go back on
+  {
+    const RB = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261221120000_save_expense_rollback.sql'), 'utf8')
+    ok('the rollback starts with lock_timeout and statement_timeout', /BEGIN;\s*SET LOCAL lock_timeout = '5s';\s*SET LOCAL statement_timeout = '60s';/.test(RB))
+    const keep = (await q1(`select count(*)::int n from expense_history`)).n
+    await db.exec(RB)
+    eq('rollback: the four triggers, save_expense and the helpers are gone', [(await qa(`select tgname from pg_trigger where not tgisinternal and tgname in ('trg_log_expense_change','trg_log_expense_delete','trg_guard_expense_payer_change','trg_purge_expense_history')`)).length,
+      (await qa(`select proname from pg_proc where pronamespace='public'::regnamespace and proname in ('save_expense','log_expense_change','guard_expense_payer_change','purge_expense_history_of_deleted_trip','_expense_creator','_expense_may_change_payer')`)).length], [0, 0])
+    eq('rollback: the history table and its rows are kept by default', (await q1(`select count(*)::int n from expense_history`)).n, keep)
+    const old = await call(2, `insert into expenses(id,trip_id,paid_by,amount,currency,description) values ($1,$2,$3,9,'GBP','after rollback') returning id`, [id(76), TS, U(2)])
+    ok('rollback: the old client writes expenses directly and nothing is logged or guarded', !old.e && (await q1(`select count(*)::int n from expense_history`)).n === keep, old.e?.message)
+    const pay = await call(3, `update expenses set paid_by=$2 where id=$1 returning id`, [id(76), U(3)])
+    ok('rollback: the payer rule is off again, as before the migration', !pay.e, pay.e?.message)
+    await db.exec(RB)   // twice is fine
+    await db.query(`delete from expenses where id=$1`, [id(76)])
+    await db.exec(fs.readFileSync(MIGE, 'utf8'))
+    eq('re-applying the migration after a rollback works (triggers back, history table reused)', [(await qa(`select tgname from pg_trigger where not tgisinternal and tgname in ('trg_log_expense_change','trg_log_expense_delete','trg_guard_expense_payer_change','trg_purge_expense_history')`)).length, (await q1(`select count(*)::int n from expense_history`)).n], [4, keep])
+    const wr = await SAVE(2, EXP({ description: 'after re-apply' }), S3, id(77))
+    ok('... and save_expense works again', !wr.e, wr.e?.message)
   }
 
   // ---- put the shared stub columns back as the other parts expect them, and remove this part's stub policies

@@ -1,4 +1,5 @@
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- Time zones, foundation: one nullable `time_zone` column on trips and on users, plus set_my_time_zone(). Part of the time model written up in docs/TIME.md.
 --

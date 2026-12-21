@@ -1,4 +1,6 @@
+BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- ROLLBACK of 20261221090000_api_surface_hardening.sql: puts back the previous function bodies, policies and grants exactly as they were on 2026-12-21 (from the live dump).
 -- Run it only if the migration has to be undone. It is re-runnable. What it does NOT do: it does not restore rows (the migration deleted none), and it leaves the new index on client_errors.
@@ -1076,3 +1078,5 @@ BEGIN
   END LOOP;
 END
 $rb$;
+
+COMMIT;

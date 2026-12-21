@@ -3,6 +3,7 @@
 -- (The front end of the same release must be rolled back too: it no longer matches the old rounding.)
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 DROP TRIGGER IF EXISTS trigger_guard_settlement_currency ON public.settlements;
 DROP TRIGGER IF EXISTS trigger_guard_frozen_carryover ON public.settlement_carryovers;

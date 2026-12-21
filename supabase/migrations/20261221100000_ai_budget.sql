@@ -1,4 +1,5 @@
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- W1-C: edge security and AI spend. Rate limits and spend caps that a signed-in person cannot tamper with, and that parallel requests cannot overshoot.
 --
@@ -11,7 +12,8 @@ SET LOCAL lock_timeout = '5s';
 --
 -- 2. AI SPEND (findings SEC-14, AI-12). New tables ai_budget_config (the caps, in US dollars) and ai_budget_reservations (money held for a call that has started but not finished).
 --    ai_budget_reserve(user, trip, feature, estimate [, organiser]) is ATOMIC: one global advisory lock serialises every reservation; inside it the money already spent today (UTC day) and this month (ai_usage.estimated_cost_usd)
---    plus every open reservation is summed, and the call is refused with a coded error (budget_user, budget_feature, budget_site) when the estimate would cross a cap. Otherwise a reservation row is inserted.
+--    plus every open reservation is summed, and the call is refused with a coded error (budget_user, budget_feature, budget_site). A person's or feature's cap refuses once the day's spend plus open holds has REACHED the cap (so the call in progress may finish; the person can overshoot their own cap by at most one estimate);
+--    the site cap refuses when the estimate would cross it (never exceeded). Otherwise a reservation row is inserted.
 --    ai_budget_settle(reservation, actual cost, tokens) closes it. The real cost still goes into ai_usage exactly as before (written BEFORE settling), so the admin spend page is unchanged. Both RPCs are service_role only.
 --      * A reservation still open after 15 minutes is treated as abandoned (the function died): it is marked expired at the next reserve and by the nightly cleanup, and then stops counting.
 --      * Caps live in ai_budget_config: site 15/day and 150/month; one person 3/day as an organiser, 1.5/day otherwise (all AI features together); per feature and person: parse_receipt 1.00/day, ingest 0.50, nudge_draft 0.20,
@@ -239,10 +241,13 @@ BEGIN
     INTO v_open_site_day, v_open_site_month, v_open_user_day, v_open_feat_day
     FROM public.ai_budget_reservations r WHERE r.status = 'reserved';
 
-  IF v_usr.daily_usd IS NOT NULL AND v_user_day + v_open_user_day + p_estimate_usd > v_usr.daily_usd THEN
+  -- A PERSON's and a FEATURE's cap mean "you may START a call while what you have spent today plus what you have on hold is still below the cap", so a person can really reach the cap
+  -- (a 0.60 chat hold against a 1.50 cap would otherwise stop them at 0.90). The last call may overshoot their own cap by at most one estimate. The SITE cap below stays strict, estimate
+  -- included: it is the hard money limit and is never exceeded.
+  IF v_usr.daily_usd IS NOT NULL AND v_user_day + v_open_user_day >= v_usr.daily_usd THEN
     RAISE EXCEPTION 'budget_user' USING ERRCODE = 'P0001';
   END IF;
-  IF v_feat.daily_usd IS NOT NULL AND v_feat_day + v_open_feat_day + p_estimate_usd > v_feat.daily_usd THEN
+  IF v_feat.daily_usd IS NOT NULL AND v_feat_day + v_open_feat_day >= v_feat.daily_usd THEN
     RAISE EXCEPTION 'budget_feature' USING ERRCODE = 'P0001';
   END IF;
   IF (v_site.daily_usd IS NOT NULL AND v_site_day + v_open_site_day + p_estimate_usd > v_site.daily_usd)

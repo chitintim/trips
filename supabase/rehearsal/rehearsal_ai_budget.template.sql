@@ -176,11 +176,13 @@ BEGIN
     PERFORM pg_temp.rh_rec('budget.client_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'no error'));
     PERFORM pg_temp.rh_rec('budget.bad_request', pg_temp.rh_res(v_mem, 'trip_chat', 0, false) = 'budget_bad_request' AND pg_temp.rh_res(v_mem, 'made_up', 0.1, false) = 'budget_bad_request', 'zero estimate and an unknown feature are refused');
 
-    -- the participant person cap: two 0.60 holds fit under the +1.50, the third does not
+    -- the participant person cap (+1.50): a call may START while spend + holds is below the cap, so three 0.60 holds start (0, 0.60, 1.20) and the fourth (1.80 held) is refused
     v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
     PERFORM pg_temp.rh_rec('budget.user_holds_fit', v_res = 'ok' AND pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false) = 'ok', 'two 0.60 holds under a 1.50 cap');
     v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
-    PERFORM pg_temp.rh_rec('budget.user_refused', v_res = 'budget_user', 'the third: ' || v_res);
+    PERFORM pg_temp.rh_rec('budget.user_may_reach_cap', v_res = 'ok', 'the third 0.60 still starts at 1.20 held (below the cap): ' || v_res);
+    v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
+    PERFORM pg_temp.rh_rec('budget.user_refused', v_res = 'budget_user', 'the fourth: ' || v_res);
     SELECT id INTO v_id FROM public.ai_budget_reservations WHERE user_id = v_mem ORDER BY created_at, id LIMIT 1;
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select to_jsonb(public.ai_budget_settle(%L::uuid, 0.05, 10, 5))', v_id));
     PERFORM pg_temp.rh_rec('budget.settle', (v_r -> 'r') = 'true'::jsonb AND (SELECT status FROM public.ai_budget_reservations WHERE id = v_id) = 'settled', 'settle closes the reservation');
@@ -194,10 +196,10 @@ BEGIN
     PERFORM pg_temp.rh_rec('budget.organiser_cap', v_ok = 5, format('organiser holds that fit under 3.00: %s of 6 (5 expected)', v_ok));
     DELETE FROM public.ai_budget_reservations;
 
-    -- a feature cap: parse_receipt +1.00: six 0.15 fit, the seventh is budget_feature
+    -- a feature cap: parse_receipt +1.00: a call starts while holds are below the cap, so seven 0.15 start (0 .. 0.90), the eighth is budget_feature
     v_ok := 0; v_st := NULL;
-    FOR v_i IN 1..7 LOOP v_res := pg_temp.rh_res(v_mem, 'parse_receipt', 0.15, false); IF v_res = 'ok' THEN v_ok := v_ok + 1; ELSE v_st := v_res; END IF; END LOOP;
-    PERFORM pg_temp.rh_rec('budget.feature_cap', v_ok = 6 AND v_st = 'budget_feature', format('fit %s of 7, refused with %s', v_ok, v_st));
+    FOR v_i IN 1..8 LOOP v_res := pg_temp.rh_res(v_mem, 'parse_receipt', 0.15, false); IF v_res = 'ok' THEN v_ok := v_ok + 1; ELSE v_st := v_res; END IF; END LOOP;
+    PERFORM pg_temp.rh_rec('budget.feature_cap', v_ok = 7 AND v_st = 'budget_feature', format('started %s of 8, refused with %s', v_ok, v_st));
     DELETE FROM public.ai_budget_reservations;
 
     -- a site cap: today's spend + 1.00: one 0.60 fits (from the participant), the next from the organiser would cross
@@ -216,11 +218,11 @@ BEGIN
     DELETE FROM public.ai_budget_reservations;
     UPDATE public.ai_budget_config SET monthly_usd = NULL WHERE scope = 'site';
 
-    -- a burst: the participant cap is +1.50, ten 0.20 holds one after the other in one transaction: exactly 7 get in (one lock, one sum, one insert per call)
+    -- a burst: the participant cap is +1.50, ten 0.20 holds one after the other in one transaction: exactly 8 start (the eighth begins at 1.40, below the cap; one lock, one sum, one insert per call)
     UPDATE public.ai_budget_config SET daily_usd = v_user0 + 1.5 WHERE scope = 'user:participant';
     v_ok := 0; v_no := 0;
     FOR v_i IN 1..10 LOOP IF pg_temp.rh_res(v_mem, 'trip_chat', 0.2, false) = 'ok' THEN v_ok := v_ok + 1; ELSE v_no := v_no + 1; END IF; END LOOP;
-    PERFORM pg_temp.rh_rec('budget.burst_exact', v_ok = 7 AND v_no = 3, format('10 holds of 0.20 against 1.50: %s in, %s refused', v_ok, v_no));
+    PERFORM pg_temp.rh_rec('budget.burst_exact', v_ok = 8 AND v_no = 2, format('10 holds of 0.20 against 1.50: %s in, %s refused', v_ok, v_no));
 
     -- an abandoned hold stops counting after 15 minutes
     UPDATE public.ai_budget_reservations SET created_at = now() - interval '20 minutes' WHERE id = (SELECT id FROM public.ai_budget_reservations WHERE status = 'reserved' ORDER BY id LIMIT 1);

@@ -117,41 +117,50 @@
     (await call(2, `select ai_budget_settle(gen_random_uuid(),0,0,0) r`)).e?.code], ['42501', '42501', '42501'])
   eq('bad requests: no user, zero / huge estimate, unknown feature -> budget_bad_request', [await RES(null, TA, 'trip_chat', 0.1), await RES(2, TA, 'trip_chat', 0), await RES(2, TA, 'trip_chat', 5), await RES(2, TA, 'made_up', 0.1)].map(code), Array(4).fill('budget_bad_request'))
 
-  // user cap (participant 1.5): two 0.6 holds fit, a third does not; settling frees the hold and the real cost counts instead
+  // user cap (participant 1.5): a call may START while spend + holds is below the cap (so a person can reach it): 0.6 holds start at 0, 0.6, 1.2; the fourth (1.8 >= 1.5) is refused
   const r1 = await RES(2, TA, 'trip_chat', 0.6, false), r2 = await RES(2, TA, 'trip_chat', 0.6, false)
   ok('participant: two 0.60 reservations fit under 1.50', !!r1.r?.r && !!r2.r?.r)
-  eq('participant: a third 0.60 is refused with budget_user', code(await RES(2, TA, 'trip_chat', 0.6, false)), 'budget_user')
+  const r3 = await RES(2, TA, 'trip_chat', 0.6, false)
+  ok('participant: a third 0.60 may still START (1.20 is below the 1.50 cap), so the person can reach their cap', !!r3.r?.r, r3.e?.message)
+  eq('participant: a fourth is refused with budget_user (1.80 held has reached the cap)', code(await RES(2, TA, 'trip_chat', 0.6, false)), 'budget_user')
   eq('another person is not affected by that', !!(await RES(3, TA, 'trip_chat', 0.6, false)).r?.r, true)
   await spend(2, 'trip-chat', 0.05)
   eq('settle closes a reservation once (true then false); a stranger id is false', [(await call('svc', `select ai_budget_settle($1,0.05,100,50) r`, [r1.r.r])).r.r, (await call('svc', `select ai_budget_settle($1,0.05,100,50) r`, [r1.r.r])).r.r, (await call('svc', `select ai_budget_settle(gen_random_uuid(),0,0,0) r`)).r.r], [true, false, false])
   eq('settle stores the cost and tokens; status settled', await q1(`select status, settled_usd::float c, input_tokens i, output_tokens o from ai_budget_reservations where id=$1`, [r1.r.r]), { status: 'settled', c: 0.05, i: 100, o: 50 })
-  eq('after settling one hold (0.05 real spend + 0.6 held) a new 0.6 fits again (1.25), a fourth does not', [!!(await RES(2, TA, 'trip_chat', 0.6, false)).r?.r, code(await RES(2, TA, 'trip_chat', 0.6, false))], [true, 'budget_user'])
+  eq('after settling one hold (0.05 real spend + 1.2 held = 1.25, below the cap) a new 0.6 may start, the next may not', [!!(await RES(2, TA, 'trip_chat', 0.6, false)).r?.r, code(await RES(2, TA, 'trip_chat', 0.6, false))], [true, 'budget_user'])
   await cleanup()
   // the same person as an organiser (explicit flag, and looked up on the trip when the flag is NULL)
   eq('organiser cap 3.00: five 0.60 holds fit, the sixth is refused', await (async () => { const out = []; for (let i = 0; i < 6; i++) out.push(code(await RES(1, TA, 'trip_chat', 0.6, true)) ?? 'ok'); return out })(), ['ok', 'ok', 'ok', 'ok', 'ok', 'budget_user'])
   await cleanup()
-  eq('organiser looked up on the trip when the flag is NULL (U1 organiser: 5 fit; U2 participant: 2 fit)', await (async () => {
+  eq('organiser looked up on the trip when the flag is NULL (U1 organiser: 5 start; U2 participant: 3 start)', await (async () => {
     const a = [], b = []
     for (let i = 0; i < 6; i++) a.push(code(await RES(1, TA, 'trip_chat', 0.6)) ?? 'ok')
     for (let i = 0; i < 3; i++) b.push(code(await RES(2, TA, 'trip_chat', 0.6)) ?? 'ok')
     return [a.filter(x => x === 'ok').length, b.filter(x => x === 'ok').length]
-  })(), [5, 2])
+  })(), [5, 3])
   await cleanup()
-  eq('no trip and no flag: treated as a participant (cap 1.50)', await (async () => { const o = []; for (let i = 0; i < 3; i++) o.push(code(await RES(2, null, 'trip_chat', 0.6)) ?? 'ok'); return o })(), ['ok', 'ok', 'budget_user'])
+  eq('no trip and no flag: treated as a participant (cap 1.50)', await (async () => { const o = []; for (let i = 0; i < 4; i++) o.push(code(await RES(2, null, 'trip_chat', 0.6)) ?? 'ok'); return o })(), ['ok', 'ok', 'ok', 'budget_user'])
   await cleanup()
   // yesterday does not count; a reservation of another feature counts toward the person's total
   await spend(2, 'trip-chat', 1.4, '2 days')
   eq("yesterday's spend does not count toward today", !!(await RES(2, TA, 'trip_chat', 1.4, false)).r?.r, true)
   await cleanup()
   await spend(2, 'trip-chat', 1.0)
-  eq("today's spend counts toward the person's total across features: 1.0 spent + 0.4 held on ingest > 1.5 is fine at 0.4, a further 0.2 is refused as budget_user", [!!(await RES(2, TA, 'ingest', 0.4, false)).r?.r, code(await RES(2, TA, 'nudge_draft', 0.2, false))], [true, 'budget_user'])
+  eq("today's spend counts toward the person's total across features: 1.0 spent + a 0.6 chat hold (1.6) may start, and then a 0.2 draft is refused as budget_user; 1.0 spent + 0.4 held (1.4, below the cap) still lets one more start", [!!(await RES(2, TA, 'trip_chat', 0.6, false)).r?.r, code(await RES(2, TA, 'nudge_draft', 0.2, false))], [true, 'budget_user'])
+  await cleanup()
+  await spend(2, 'trip-chat', 1.0)
+  eq('... 1.0 spent + 0.4 held = 1.4 is below 1.5, so a further 0.2 may start and the one after that may not', [!!(await RES(2, TA, 'ingest', 0.4, false)).r?.r, code(await RES(2, TA, 'nudge_draft', 0.2, false)) ?? 'ok', code(await RES(2, TA, 'nudge_draft', 0.2, false))], [true, 'ok', 'budget_user'])
   await cleanup()
   // feature caps
-  eq('parse_receipt cap 1.00 a day per person: six 0.15 fit (0.90), the seventh is budget_feature (while the person total is still fine)', await (async () => { const o = []; for (let i = 0; i < 7; i++) o.push(code(await RES(3, TA, 'parse_receipt', 0.15, true)) ?? 'ok'); return o })(), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'budget_feature'])
+  eq('parse_receipt cap 1.00 a day per person: 0.15 holds start at 0 ... 0.90 (seven of them), the eighth is budget_feature (while the person total is still fine)', await (async () => { const o = []; for (let i = 0; i < 8; i++) o.push(code(await RES(3, TA, 'parse_receipt', 0.15, true)) ?? 'ok'); return o })(), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'budget_feature'])
   eq('the same feature for someone else is unaffected, and trip_chat has no feature cap', [!!(await RES(2, TA, 'parse_receipt', 0.15, false)).r?.r, !!(await RES(3, TA, 'trip_chat', 0.6, true)).r?.r], [true, true])
   await cleanup()
-  eq('ingest 0.50, nudge_draft 0.20, reorganize 1.00 per person per day', [code(await RES(3, TA, 'ingest', 0.51, true)) ?? 'ok', code(await RES(3, TA, 'ingest', 0.5, true)) ?? 'ok', code(await RES(3, TA, 'nudge_draft', 0.21, true)) ?? 'ok', code(await RES(3, TA, 'reorganize', 1.01, true)) ?? 'ok', code(await RES(3, TA, 'reorganize', 0.9, true)) ?? 'ok'],
-    ['budget_feature', 'ok', 'budget_feature', 'budget_feature', 'ok'])
+  eq('ingest 0.50, nudge_draft 0.20, reorganize 1.00 per person per day: a first call starts at 0 spent even when its hold is above the cap (a 1.00 PDF hold at a 1.00 cap), the next one is refused',
+    [code(await RES(3, TA, 'ingest', 0.51, true)) ?? 'ok', code(await RES(3, TA, 'ingest', 0.01, true)) ?? 'ok', code(await RES(3, TA, 'nudge_draft', 0.2, true)) ?? 'ok', code(await RES(3, TA, 'nudge_draft', 0.01, true)) ?? 'ok', code(await RES(3, TA, 'reorganize', 1.0, true)) ?? 'ok', code(await RES(3, TA, 'reorganize', 0.01, true)) ?? 'ok'],
+    ['ok', 'budget_feature', 'ok', 'budget_feature', 'ok', 'budget_feature'])
+  await cleanup()
+  eq('a feature cap of 1.00 lets a first 1.00 hold start at 0 spent (a 20-page PDF), and a cap that is reached with real spend refuses', await (async () => { const a = code(await RES(2, TA, 'parse_receipt', 1.0, false)) ?? 'ok'; await cleanup(); await spend(2, 'parse-receipt', 1.0); return [a, code(await RES(2, TA, 'parse_receipt', 0.1, false))] })(), ['ok', 'budget_feature'])
+  await cleanup()
   await cleanup()
   // site: day and month
   await db.query(`update ai_budget_config set daily_usd = 2 where scope = 'site'`)
@@ -178,8 +187,8 @@
   eq('a missing user row refuses too: budget_config', code(await RES(2, TA, 'trip_chat', 0.1, false)), 'budget_config')
   await db.query(`insert into ai_budget_config(scope,daily_usd) values ('user:participant',1.5)`)
   // abandoned reservations stop counting after 15 minutes
-  const stale = await RES(2, TA, 'trip_chat', 0.6, false); await RES(2, TA, 'trip_chat', 0.6, false)
-  eq('two open holds: a third is refused', code(await RES(2, TA, 'trip_chat', 0.6, false)), 'budget_user')
+  const stale = await RES(2, TA, 'trip_chat', 0.6, false); await RES(2, TA, 'trip_chat', 0.6, false); await RES(2, TA, 'trip_chat', 0.6, false)
+  eq('three open holds (1.80, the cap is reached): a fourth is refused', code(await RES(2, TA, 'trip_chat', 0.6, false)), 'budget_user')
   await db.query(`update ai_budget_reservations set created_at = now() - interval '20 minutes' where id = $1`, [stale.r.r])
   eq('one hold older than 15 minutes is treated as abandoned: a new one fits, and the old one is marked expired', [!!(await RES(2, TA, 'trip_chat', 0.6, false)).r?.r, (await q1(`select status from ai_budget_reservations where id=$1`, [stale.r.r])).status], [true, 'expired'])
   eq('a late settle still closes an expired one', (await call('svc', `select ai_budget_settle($1,0.1,1,1) r`, [stale.r.r])).r.r, true)
@@ -188,7 +197,7 @@
   await cleanup()
   // ten requests at once: the number that gets through is exact (queued on one connection, but each call is one atomic function)
   const burst = await Promise.all(Array.from({ length: 10 }, () => RES(2, TA, 'trip_chat', 0.2, false)))
-  eq('10 simultaneous 0.20 holds against a 1.50 cap: exactly 7 get in, 3 are refused with budget_user', [burst.filter(x => x.r?.r).length, burst.filter(x => code(x) === 'budget_user').length], [7, 3])
+  eq('10 simultaneous 0.20 holds against a 1.50 cap: exactly 8 start (the eighth begins at 1.40, below the cap), 2 are refused with budget_user', [burst.filter(x => x.r?.r).length, burst.filter(x => code(x) === 'budget_user').length], [8, 2])
   const burst2 = await Promise.all(Array.from({ length: 12 }, (_, i) => RES(1 + (i % 3), TA, 'trip_chat', 1.2, true)))
   eq('site cap holds under a burst too (cap 2 for the test): two 1.2 holds from 3 people cannot both fit under 2.0', await (async () => { await cleanup(); await db.query(`update ai_budget_config set daily_usd = 2 where scope='site'`); const b = await Promise.all(Array.from({ length: 6 }, (_, i) => RES(1 + (i % 3), TA, 'trip_chat', 1.2, true))); await db.query(`update ai_budget_config set daily_usd = 15 where scope='site'`); return b.filter(x => x.r?.r).length })(), 1)
   ok('the function takes the site-wide advisory lock before it sums and inserts (single connection here, so asserted on the source)', (await q1(`select prosrc from pg_proc where proname='ai_budget_reserve'`)).prosrc.indexOf("pg_advisory_xact_lock(hashtext('ai_budget_site'))") > 0 && burst2.length === 12)

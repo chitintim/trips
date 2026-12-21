@@ -225,7 +225,7 @@ BEGIN
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$insert into public.activity_feed (trip_id, actor, verb) values (%L, %L, 'rehearsal_self')$q$, v_trip, v_p1));
   PERFORM pg_temp.rh_rec('member.activity_as_self', (v_r ->> 'ok')::boolean, v_r::text);
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$insert into public.activity_feed (trip_id, actor, verb) values (%L, NULL, 'rehearsal_null')$q$, v_trip));
-  PERFORM pg_temp.rh_rec('member.activity_no_actor_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', v_r::text);
+  PERFORM pg_temp.rh_rec('member.activity_no_actor_accepted', (v_r ->> 'ok')::boolean, v_r::text);   -- as before: the deployed app writes no actor while a profile loads
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$insert into public.activity_feed (trip_id, actor, verb) values (%L, %L, 'rehearsal_other')$q$, v_trip, v_org));
   PERFORM pg_temp.rh_rec('member.activity_as_other_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', v_r::text);
   -- fx rates: readable, not writable

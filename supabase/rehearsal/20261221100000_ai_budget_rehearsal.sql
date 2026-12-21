@@ -70,6 +70,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261221100000_ai_budget.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- W1-C: edge security and AI spend. Rate limits and spend caps that a signed-in person cannot tamper with, and that parallel requests cannot overshoot.
 --
@@ -82,7 +83,8 @@ SET LOCAL lock_timeout = '5s';
 --
 -- 2. AI SPEND (findings SEC-14, AI-12). New tables ai_budget_config (the caps, in US dollars) and ai_budget_reservations (money held for a call that has started but not finished).
 --    ai_budget_reserve(user, trip, feature, estimate [, organiser]) is ATOMIC: one global advisory lock serialises every reservation; inside it the money already spent today (UTC day) and this month (ai_usage.estimated_cost_usd)
---    plus every open reservation is summed, and the call is refused with a coded error (budget_user, budget_feature, budget_site) when the estimate would cross a cap. Otherwise a reservation row is inserted.
+--    plus every open reservation is summed, and the call is refused with a coded error (budget_user, budget_feature, budget_site). A person's or feature's cap refuses once the day's spend plus open holds has REACHED the cap (so the call in progress may finish; the person can overshoot their own cap by at most one estimate);
+--    the site cap refuses when the estimate would cross it (never exceeded). Otherwise a reservation row is inserted.
 --    ai_budget_settle(reservation, actual cost, tokens) closes it. The real cost still goes into ai_usage exactly as before (written BEFORE settling), so the admin spend page is unchanged. Both RPCs are service_role only.
 --      * A reservation still open after 15 minutes is treated as abandoned (the function died): it is marked expired at the next reserve and by the nightly cleanup, and then stops counting.
 --      * Caps live in ai_budget_config: site 15/day and 150/month; one person 3/day as an organiser, 1.5/day otherwise (all AI features together); per feature and person: parse_receipt 1.00/day, ingest 0.50, nudge_draft 0.20,
@@ -310,10 +312,13 @@ BEGIN
     INTO v_open_site_day, v_open_site_month, v_open_user_day, v_open_feat_day
     FROM public.ai_budget_reservations r WHERE r.status = 'reserved';
 
-  IF v_usr.daily_usd IS NOT NULL AND v_user_day + v_open_user_day + p_estimate_usd > v_usr.daily_usd THEN
+  -- A PERSON's and a FEATURE's cap mean "you may START a call while what you have spent today plus what you have on hold is still below the cap", so a person can really reach the cap
+  -- (a 0.60 chat hold against a 1.50 cap would otherwise stop them at 0.90). The last call may overshoot their own cap by at most one estimate. The SITE cap below stays strict, estimate
+  -- included: it is the hard money limit and is never exceeded.
+  IF v_usr.daily_usd IS NOT NULL AND v_user_day + v_open_user_day >= v_usr.daily_usd THEN
     RAISE EXCEPTION 'budget_user' USING ERRCODE = 'P0001';
   END IF;
-  IF v_feat.daily_usd IS NOT NULL AND v_feat_day + v_open_feat_day + p_estimate_usd > v_feat.daily_usd THEN
+  IF v_feat.daily_usd IS NOT NULL AND v_feat_day + v_open_feat_day >= v_feat.daily_usd THEN
     RAISE EXCEPTION 'budget_feature' USING ERRCODE = 'P0001';
   END IF;
   IF (v_site.daily_usd IS NOT NULL AND v_site_day + v_open_site_day + p_estimate_usd > v_site.daily_usd)
@@ -551,11 +556,13 @@ BEGIN
     PERFORM pg_temp.rh_rec('budget.client_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'no error'));
     PERFORM pg_temp.rh_rec('budget.bad_request', pg_temp.rh_res(v_mem, 'trip_chat', 0, false) = 'budget_bad_request' AND pg_temp.rh_res(v_mem, 'made_up', 0.1, false) = 'budget_bad_request', 'zero estimate and an unknown feature are refused');
 
-    -- the participant person cap: two 0.60 holds fit under the +1.50, the third does not
+    -- the participant person cap (+1.50): a call may START while spend + holds is below the cap, so three 0.60 holds start (0, 0.60, 1.20) and the fourth (1.80 held) is refused
     v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
     PERFORM pg_temp.rh_rec('budget.user_holds_fit', v_res = 'ok' AND pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false) = 'ok', 'two 0.60 holds under a 1.50 cap');
     v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
-    PERFORM pg_temp.rh_rec('budget.user_refused', v_res = 'budget_user', 'the third: ' || v_res);
+    PERFORM pg_temp.rh_rec('budget.user_may_reach_cap', v_res = 'ok', 'the third 0.60 still starts at 1.20 held (below the cap): ' || v_res);
+    v_res := pg_temp.rh_res(v_mem, 'trip_chat', 0.6, false);
+    PERFORM pg_temp.rh_rec('budget.user_refused', v_res = 'budget_user', 'the fourth: ' || v_res);
     SELECT id INTO v_id FROM public.ai_budget_reservations WHERE user_id = v_mem ORDER BY created_at, id LIMIT 1;
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select to_jsonb(public.ai_budget_settle(%L::uuid, 0.05, 10, 5))', v_id));
     PERFORM pg_temp.rh_rec('budget.settle', (v_r -> 'r') = 'true'::jsonb AND (SELECT status FROM public.ai_budget_reservations WHERE id = v_id) = 'settled', 'settle closes the reservation');
@@ -569,10 +576,10 @@ BEGIN
     PERFORM pg_temp.rh_rec('budget.organiser_cap', v_ok = 5, format('organiser holds that fit under 3.00: %s of 6 (5 expected)', v_ok));
     DELETE FROM public.ai_budget_reservations;
 
-    -- a feature cap: parse_receipt +1.00: six 0.15 fit, the seventh is budget_feature
+    -- a feature cap: parse_receipt +1.00: a call starts while holds are below the cap, so seven 0.15 start (0 .. 0.90), the eighth is budget_feature
     v_ok := 0; v_st := NULL;
-    FOR v_i IN 1..7 LOOP v_res := pg_temp.rh_res(v_mem, 'parse_receipt', 0.15, false); IF v_res = 'ok' THEN v_ok := v_ok + 1; ELSE v_st := v_res; END IF; END LOOP;
-    PERFORM pg_temp.rh_rec('budget.feature_cap', v_ok = 6 AND v_st = 'budget_feature', format('fit %s of 7, refused with %s', v_ok, v_st));
+    FOR v_i IN 1..8 LOOP v_res := pg_temp.rh_res(v_mem, 'parse_receipt', 0.15, false); IF v_res = 'ok' THEN v_ok := v_ok + 1; ELSE v_st := v_res; END IF; END LOOP;
+    PERFORM pg_temp.rh_rec('budget.feature_cap', v_ok = 7 AND v_st = 'budget_feature', format('started %s of 8, refused with %s', v_ok, v_st));
     DELETE FROM public.ai_budget_reservations;
 
     -- a site cap: today's spend + 1.00: one 0.60 fits (from the participant), the next from the organiser would cross
@@ -591,11 +598,11 @@ BEGIN
     DELETE FROM public.ai_budget_reservations;
     UPDATE public.ai_budget_config SET monthly_usd = NULL WHERE scope = 'site';
 
-    -- a burst: the participant cap is +1.50, ten 0.20 holds one after the other in one transaction: exactly 7 get in (one lock, one sum, one insert per call)
+    -- a burst: the participant cap is +1.50, ten 0.20 holds one after the other in one transaction: exactly 8 start (the eighth begins at 1.40, below the cap; one lock, one sum, one insert per call)
     UPDATE public.ai_budget_config SET daily_usd = v_user0 + 1.5 WHERE scope = 'user:participant';
     v_ok := 0; v_no := 0;
     FOR v_i IN 1..10 LOOP IF pg_temp.rh_res(v_mem, 'trip_chat', 0.2, false) = 'ok' THEN v_ok := v_ok + 1; ELSE v_no := v_no + 1; END IF; END LOOP;
-    PERFORM pg_temp.rh_rec('budget.burst_exact', v_ok = 7 AND v_no = 3, format('10 holds of 0.20 against 1.50: %s in, %s refused', v_ok, v_no));
+    PERFORM pg_temp.rh_rec('budget.burst_exact', v_ok = 8 AND v_no = 2, format('10 holds of 0.20 against 1.50: %s in, %s refused', v_ok, v_no));
 
     -- an abandoned hold stops counting after 15 minutes
     UPDATE public.ai_budget_reservations SET created_at = now() - interval '20 minutes' WHERE id = (SELECT id FROM public.ai_budget_reservations WHERE status = 'reserved' ORDER BY id LIMIT 1);

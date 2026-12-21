@@ -16,7 +16,7 @@ select 'must: helper functions exist' as check, (to_regprocedure('public.is_trip
 select 'must: RLS on expenses' as check, relrowsecurity as ok from pg_class where oid = 'public.expenses'::regclass;
 
 -- 2. The new names are free (must)
-select 'must: names free' as check, (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('save_expense','log_expense_change','guard_expense_payer_change','_expense_creator','_expense_may_change_payer')) = 0
+select 'must: names free' as check, (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('save_expense','log_expense_change','guard_expense_payer_change','purge_expense_history_of_deleted_trip','_expense_creator','_expense_may_change_payer')) = 0
   and to_regclass('public.expense_history') is null as ok;
 
 -- 3. info: what exists today that the new rules will meet
@@ -32,3 +32,6 @@ select 'info: split people who are inactive on the trip (an edit may keep them)'
   from public.expense_splits s join public.expenses e on e.id = s.expense_id join public.trip_participants tp on tp.trip_id = e.trip_id and tp.user_id = s.user_id where tp.active is false;
 select 'info: policies on expenses and expense_splits (the migration changes none of them)' as check, tablename, policyname, cmd from pg_policies where schemaname = 'public' and tablename in ('expenses','expense_splits') order by 2, 3;
 select 'info: triggers on expenses today' as check, string_agg(tgname, ', ' order by tgname) as triggers from pg_trigger where tgrelid = 'public.expenses'::regclass and not tgisinternal;
+select 'info: expenses with an amount of 100,000,000 or more (the new save refuses to EDIT such an amount; none expected)' as check, count(*) as n from public.expenses where amount >= 100000000;
+select 'info: column types of the money columns (plain numeric on live: nothing can overflow there)' as check, table_name, column_name, data_type, numeric_precision, numeric_scale
+  from information_schema.columns where table_schema = 'public' and ((table_name = 'expenses' and column_name in ('amount','base_currency_amount','fx_rate')) or (table_name = 'expense_splits' and column_name in ('amount','base_currency_amount'))) order by 2, 3;

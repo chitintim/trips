@@ -1,4 +1,5 @@
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 -- API surface hardening: who may call which database function, plus the small integrity holes found in the 2026-12 review (package W1-B).
 --
@@ -9,7 +10,7 @@ SET LOCAL lock_timeout = '5s';
 --        * signed-in people (authenticated): the functions the app and the edge functions call with the person's own sign-in, and the helpers the row-level-security policies call;
 --        * trigger functions, rate-limit helpers, token helpers, log helpers: nobody through the API (the service role keeps what it uses). Triggers fire without any EXECUTE grant.
 --      Any function that exists on the database but is not on the lists below gets no PUBLIC and no anon access and keeps authenticated only if it had it (reported with a NOTICE).
---   2. "Member" now means an ACTIVE member (SEC-44). is_trip_participant, is_trip_organizer, can_view_trip (participant branch) and shares_trip_with add "AND active". People who declined or
+--   2. "Member" now means an ACTIVE member (SEC-44). is_trip_participant, is_trip_organizer, can_view_trip (participant branch) add "AND active"; shares_trip_with requires the CALLER to be active (the other person may have been removed, so their name still shows in shared money history). People who declined or
 --      cancelled stay active, so they keep their money pages. A removed person (active = false) loses access, and can no longer put themselves back: a new trigger refuses a plain member's
 --      change of their own active (false -> true), waitlist_offer_expires_at (to a value) or role.
 --      The same goes for the money tables: expenses, splits, receipt lines, claims, payments and claim links had their own inline membership test that ignored "active"; those policies (18 of them) now
@@ -19,7 +20,7 @@ SET LOCAL lock_timeout = '5s';
 --      refuses an invitation that had already expired when it was used (SEC-47). Codes come from a secure random source (SEC-46). The invitation preview counts only active people (PPL-12).
 --   5. Helpers answer only to members (SEC-DB-11 / SEC-2): question_pass_trip_id, _trip_frozen_for_write, _expense_frozen_for_write return nothing / false for a stranger and take no lock for them.
 --   6. fx_rates (SEC-7): the client INSERT policy is dropped (only the refresh job, as service role, writes rates) and a rate must be > 0 and < 1,000,000.
---   7. activity_feed (SEC-8): a client may only write rows with actor = themselves. option_votes (SEC-26): a vote cannot be moved to another trip's option. ai_proposals.trip_id becomes immutable.
+--   7. activity_feed (SEC-8): a client may only write rows as themselves (or with no actor, as the deployed app does while a profile loads). option_votes (SEC-26): a vote cannot be moved to another trip's option. ai_proposals.trip_id becomes immutable.
 --   8. Settlements (SEC-27): the creator's 24-hour delete right applies to suggested payments only; an organiser can no longer change the amount or currency of a CONFIRMED payment (site admin excepted).
 --   9. log_client_error (SEC-28): does nothing when more than 300 errors arrived in the last 10 minutes. A daily job "purge-logs" (03:00 UTC) deletes old rows from the log tables.
 --  10. mark_booked (SEC-29): authorises before locking; checks currency (three capital letters), document link (http/https), place (on this trip) and amount (below 100,000,000: the column is numeric(10,2)).
@@ -228,7 +229,8 @@ AS $$
   );
 $$;
 
--- people you share a trip with: both of you active on it (people who declined or cancelled are still active)
+-- people you share a trip with: YOU must be an active member; the OTHER person may have been removed since. A removed person's name and picture still show in the money history
+-- (expenses, payments) of the people who shared a trip with them, as "left the trip"; the removed person themselves, being inactive, sees nobody (people who declined are still active).
 CREATE OR REPLACE FUNCTION public.shares_trip_with(p_other_user uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -243,7 +245,6 @@ AS $$
     WHERE mine.user_id = auth.uid()
       AND mine.active
       AND theirs.user_id = p_other_user
-      AND theirs.active
   );
 $$;
 
@@ -657,9 +658,12 @@ BEGIN
 END;
 $function$;
 
--- activity_feed (SEC-8): a client may only write a row as themselves, and only on a trip they are an active member of. System writers (definer functions, the service role) are not subject to this policy.
+-- activity_feed (SEC-8): a client may not write a row AS SOMEONE ELSE, and only on a trip they are an active member of. A row with no actor stays allowed, as it was: the deployed app writes
+-- actor = NULL while a person's profile is still loading, and a row with no actor cannot be passed off as anybody (the payment-notice reader ignores rows without an actor).
+-- System writers (definer functions run as the table owner, the edge functions use the service role) bypass this policy, so auto-chase / auto-decide / the freeze and payment functions
+-- keep writing rows with or without an actor.
 ALTER POLICY "Participants can write their own activity" ON public.activity_feed
-  WITH CHECK (public.is_trip_participant(trip_id, auth.uid()) AND actor = auth.uid());
+  WITH CHECK (public.is_trip_participant(trip_id, auth.uid()) AND (actor IS NULL OR actor = auth.uid()));
 
 -- option_votes (SEC-26): moving a vote to another option must stay inside a trip the person is on
 ALTER POLICY "Participants can update their own vote" ON public.option_votes

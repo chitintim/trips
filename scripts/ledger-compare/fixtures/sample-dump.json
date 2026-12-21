@@ -1,0 +1,6 @@
+{"trips":[{"id":"t1","name":"Invented trip","base_currency":"GBP","settlement_snapshot":null}],
+"users":[{"id":"u1","full_name":"Ann"},{"id":"u2","full_name":"Ben"},{"id":"u3","full_name":"Cy"}],
+"participants":[{"trip_id":"t1","user_id":"u1","active":true},{"trip_id":"t1","user_id":"u2","active":true},{"trip_id":"t1","user_id":"u3","active":true}],
+"expenses":[{"id":"e1","trip_id":"t1","description":"Dinner","amount":"10.00","currency":"EUR","fx_rate":"0.8333","paid_by":"u1","payment_date":"2026-08-01","ai_parsed":false,"status":null}],
+"splits":[{"expense_id":"e1","user_id":"u1","amount":"3.34"},{"expense_id":"e1","user_id":"u2","amount":"3.33"},{"expense_id":"e1","user_id":"u3","amount":"3.33"}],
+"lines":[],"claims":[],"settlements":[],"carryovers":[],"sqlNet":[]}

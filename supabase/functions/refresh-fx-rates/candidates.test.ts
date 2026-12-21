@@ -26,13 +26,15 @@ Deno.test('embed as a one-element array works; a missing trip fails safe (skippe
   assertEquals(selectFxCandidates([row('x', undefined)]).skippedFrozen, 1)
 })
 
-Deno.test('existing filters are unchanged: manual rates, current rates and missing dates are not candidates (and not counted as frozen skips)', () => {
+// Changed from the old test: candidacy no longer compares fx_rate_date with payment_date (that re-rated every weekend expense each
+// night); 'resolved' rows are final and rows with no rate are now candidates (MON-4).
+Deno.test('manual and resolved rows are never candidates (and not counted as frozen skips); no-rate and unresolved rows are', () => {
   const { candidates, skippedFrozen } = selectFxCandidates([
     row('manual', frozen, { rate_source: 'manual' }),
-    row('current', frozen, { fx_rate_date: '2026-11-10' }),
-    row('nodate', frozen, { fx_rate_date: null }),
+    row('resolved', frozen, { rate_source: 'resolved', fx_rate_date: '2026-11-07' }),
+    row('norate', open, { fx_rate_date: null, rate_source: null }),
     row('ok', open),
   ])
-  assertEquals(candidates.map((c) => c.id), ['ok'])
+  assertEquals(candidates.map((c) => c.id), ['norate', 'ok'])
   assertEquals(skippedFrozen, 0)
 })

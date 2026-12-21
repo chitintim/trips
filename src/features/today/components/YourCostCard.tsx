@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Badge, Card } from '../../../components/ui'
+import { Badge, Card, Skeleton } from '../../../components/ui'
+import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useYourCostModel } from '../../../lib/queries/useYourCostModel'
 import { buildYourCostView, type YourCostRowView } from '../lib/yourCostView'
 import { safeExternalUrl, organizerLinkLabel } from '../lib/organizerLink'
@@ -55,9 +56,12 @@ function Row({ row, onOpen }: { row: YourCostRowView; onOpen: (search: string) =
 export function YourCostCard({ trip }: { trip: Trip }) {
   const navigate = useNavigate()
   const { model, isLoading } = useYourCostModel(trip)
+  // Until the expenses have loaded the card cannot know whether any were logged: never say "no expenses were logged" while loading.
+  const expenses = useExpenses(trip.id)
   const [openOverride, setOpenOverride] = useState<boolean | null>(null)
 
-  if (isLoading || !model) return null
+  if (isLoading || expenses.isLoading || (!expenses.isSuccess && !expenses.isError)) return <Skeleton variant="card" />
+  if (!model || expenses.isError) return null
   const view = buildYourCostView(model)
   const showRows = openOverride ?? view.defaultOpen
   const hasDetail = view.rows.length > 0

@@ -7,6 +7,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import { isItemizedExpense } from '../types'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
+import { expenseLedgerLines } from './balances'
 
 /** One entry per person: a person holds one claim row per line (any leftover share is a part of it); all lines are counted. */
 function sumClaimsByUser(claims: ExpenseWithDetails['claims'], currency: string): Map<string, number> {
@@ -15,8 +16,13 @@ function sumClaimsByUser(claims: ExpenseWithDetails['claims'], currency: string)
   return out
 }
 
+/**
+ * One CSV cell. Text that starts with = + - or @ is read as a FORMULA by Excel and Sheets (a description of "=HYPERLINK(...)" would
+ * run), so it gets a leading apostrophe; numbers are written as they are.
+ */
 function csvEscape(value: string | number | null | undefined): string {
-  const s = value == null ? '' : String(value)
+  let s = value == null ? '' : String(value)
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   if (/[",\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`
   }
@@ -31,8 +37,12 @@ export interface CsvUserLookup {
   (userId: string): string
 }
 
-/** Builds the full expense ledger CSV: one row per expense, splits summarized inline. */
-export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: CsvUserLookup): string {
+/**
+ * Builds the full expense ledger CSV: one row per expense, splits summarized inline. With the trip's base currency the "Base amount"
+ * column is the ledger's own figure (what the balances use, rounded the one way), and "Base currency" names it; an expense with no
+ * exchange rate yet has an empty base amount. Without it the stored (float) base amount is written, as before.
+ */
+export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: CsvUserLookup, baseCurrency?: string): string {
   const header = toRow([
     'Date',
     'Vendor',
@@ -42,7 +52,7 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
     'Amount',
     'Currency',
     'Base amount',
-    'Base currency component',
+    'Base currency',
     'Split type',
     'Itemized',
     'Splits (name:amount)',
@@ -54,6 +64,8 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
       ? [...sumClaimsByUser(e.claims, e.currency)].map(([id, minor]) => `${userName(id)}:${fromMinorUnits(minor, e.currency)}`).join('; ')
       : e.splits.map((s) => `${userName(s.user_id)}:${s.amount}`).join('; ')
     const splitType = itemized ? 'itemized' : e.splits[0]?.split_type ?? 'equal'
+    const lines = baseCurrency ? expenseLedgerLines(e, baseCurrency) : null
+    const baseAmount = baseCurrency ? (lines ? fromMinorUnits(lines.totalBaseMinor, baseCurrency) : '') : (e.base_currency_amount ?? '')
 
     return toRow([
       e.payment_date,
@@ -63,8 +75,8 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
       userName(e.paid_by),
       e.amount,
       e.currency,
-      e.base_currency_amount ?? '',
-      e.base_currency_amount != null ? '' : '',
+      baseAmount,
+      baseCurrency && lines ? baseCurrency : '',
       splitType,
       itemized ? 'yes' : 'no',
       splitsSummary,

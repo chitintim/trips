@@ -754,3 +754,55 @@ describe('freeze blocking agrees with the server guard (shared cases)', () => {
     })
   }
 })
+
+describe('the one ledger rule (W1-D): foreign-currency plain splits sum to zero', () => {
+  const split = (user_id: string, amount: number) => ({ user_id, amount }) as ExpenseWithDetails['splits'][number]
+
+  it('EUR 10.00 at 0.8333 shared three ways (the reviewer\'s example) leaves nobody with a phantom penny', () => {
+    const e = makeExpense({ id: 'e1', amount: 10, currency: 'EUR', fx_rate: 0.8333, paid_by: 'a', splits: [split('a', 3.34), split('b', 3.33), split('c', 3.33)] })
+    const r = computeBalances([e], [], ['a', 'b', 'c'], 'GBP')
+    expect(r.balances.map((b) => b.netBalanceMinor)).toEqual([555, -278, -277])
+    expect(r.balances.reduce((s, b) => s + b.netBalanceMinor, 0)).toBe(0)
+    // the two pay-backs the suggestions ask for clear everyone exactly
+    const paid = [
+      { id: 's1', from_user_id: 'b', to_user_id: 'a', amount: 2.78, currency: 'GBP', status: 'confirmed' },
+      { id: 's2', from_user_id: 'c', to_user_id: 'a', amount: 2.77, currency: 'GBP', status: 'confirmed' },
+    ] as unknown as Settlement[]
+    expect(computeBalances([e], paid, ['a', 'b', 'c'], 'GBP').balances.every((b) => b.netBalanceMinor === 0 && b.isBalanced)).toBe(true)
+  })
+
+  it("everyone's share of the expense adds up to what the payer was credited", () => {
+    const e = makeExpense({ id: 'e1', amount: 546, currency: 'EUR', fx_rate: 0.8925, paid_by: 'a', splits: [split('a', 273), split('b', 273)] })
+    const r = computeBalances([e], [], ['a', 'b'], 'GBP')
+    expect(r.groupTotalMinor).toBe(48731) // 487.305 rounds half away from zero, as the database does
+    expect(r.balances.reduce((s, b) => s + b.totalOwedMinor, 0)).toBe(48731)
+  })
+
+  it('an expense with no splits is carried by its payer, so it nets to nothing', () => {
+    const e = makeExpense({ id: 'e1', amount: 45.5, paid_by: 'a', splits: [] })
+    const r = computeBalances([e], [], ['a', 'b'], 'GBP')
+    expect(r.balances.map((b) => b.netBalanceMinor)).toEqual([0, 0])
+  })
+
+  it('splits that do not add up to the amount are scaled to it (the amount is what was paid)', () => {
+    const e = makeExpense({ id: 'e1', amount: 90, paid_by: 'a', splits: [split('a', 20), split('b', 30), split('c', 20)] })
+    const r = computeBalances([e], [], ['a', 'b', 'c'], 'GBP')
+    expect(r.balances.reduce((s, b) => s + b.netBalanceMinor, 0)).toBe(0)
+    expect(r.balances.reduce((s, b) => s + b.totalOwedMinor, 0)).toBe(9000)
+  })
+
+  it('works for a 0-decimal and a 3-decimal base', () => {
+    const jpy = makeExpense({ id: 'j', amount: 123.45, currency: 'EUR', fx_rate: 163.2101, paid_by: 'a', splits: [split('a', 41.15), split('b', 41.15), split('c', 41.15)] })
+    expect(computeBalances([jpy], [], ['a', 'b', 'c'], 'JPY').balances.reduce((s, b) => s + b.netBalanceMinor, 0)).toBe(0)
+    const kwd = makeExpense({ id: 'k', amount: 37.45, currency: 'USD', fx_rate: 0.30713, paid_by: 'a', splits: [split('a', 12.49), split('b', 12.48), split('c', 12.48)] })
+    expect(computeBalances([kwd], [], ['a', 'b', 'c'], 'KWD').balances.reduce((s, b) => s + b.netBalanceMinor, 0)).toBe(0)
+  })
+
+  it('only base-currency payments count: JPY 5,000 is not read as 50.00 GBP', () => {
+    const e = makeExpense({ id: 'e1', amount: 100, paid_by: 'a', splits: [split('a', 50), split('b', 50)] })
+    const foreign = [{ id: 's1', from_user_id: 'b', to_user_id: 'a', amount: 5000, currency: 'JPY', status: 'confirmed' }] as unknown as Settlement[]
+    const r = computeBalances([e], foreign, ['a', 'b'], 'GBP')
+    expect(r.balances.find((b) => b.userId === 'b')?.netBalanceMinor).toBe(-5000)
+    expect(r.balances.find((b) => b.userId === 'b')?.settlementsPaidMinor).toBe(0)
+  })
+})

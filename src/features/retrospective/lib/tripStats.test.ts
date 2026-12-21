@@ -9,10 +9,15 @@ function expense(overrides: Partial<ExpenseWithDetails>): ExpenseWithDetails {
     description: 'Something',
     amount: 10,
     currency: 'GBP',
-    base_currency_amount: null,
+    fx_rate: null,
     category: 'other',
     paid_by: 'a',
     payment_date: '2026-03-14',
+    splits: [],
+    line_items: [],
+    claims: [],
+    ai_parsed: false,
+    status: null,
     ...overrides,
   } as ExpenseWithDetails
 }
@@ -36,16 +41,16 @@ describe('computeTripStats', () => {
     ])
   })
 
-  it('uses base_currency_amount for foreign expenses and skips unconvertible ones', () => {
+  it('converts foreign expenses at their fx_rate (the ledger rule) and skips ones with no rate', () => {
     const stats = computeTripStats(
       [
-        expense({ amount: 4200, currency: 'JPY', base_currency_amount: 21.5 }),
-        expense({ amount: 99, currency: 'USD', base_currency_amount: null }), // unconvertible — skipped
+        expense({ amount: 4200, currency: 'JPY', fx_rate: 0.005119 }),
+        expense({ amount: 99, currency: 'USD', fx_rate: null }), // no rate — skipped, flagged
         expense({ amount: 10, currency: 'GBP' }),
       ],
       'GBP'
     )
-    expect(stats.totalMinor).toBe(2150 + 1000)
+    expect(stats.totalMinor).toBe(2150 + 1000) // 4200 x 0.005119 = 21.5 (2150p)
     expect(stats.skippedCount).toBe(1)
     expect(stats.expenseCount).toBe(2)
   })

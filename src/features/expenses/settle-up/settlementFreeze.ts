@@ -1,4 +1,4 @@
-import { toMinorUnits } from '../../../lib/money'
+import { toMinorUnits, toMinorExact, fromMinorUnits } from '../../../lib/money'
 import type { Transaction } from '../../../lib/debtMinimization'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import { withinDuplicateWindow } from './settleUpLogic'
@@ -17,11 +17,16 @@ export interface FreezeSuggestionPayload {
   currency: string
 }
 
+/** An amount snapped to the base currency's minor unit, so a payload never carries float noise such as 0.09999999999999998. */
+export function cleanAmount(amount: number, baseCurrency: string): number {
+  return fromMinorUnits(toMinorExact(amount, baseCurrency), baseCurrency)
+}
+
 /** The `p_suggestions` argument: one entry per suggested payment, in the trip's base currency. */
 export function buildFreezeSuggestions(transactions: Transaction[], baseCurrency: string): FreezeSuggestionPayload[] {
   return transactions
     .filter((t) => t.amount > 0 && t.from !== t.to)
-    .map((t) => ({ from: t.from, to: t.to, amount: t.amount, currency: baseCurrency }))
+    .map((t) => ({ from: t.from, to: t.to, amount: cleanAmount(t.amount, baseCurrency), currency: baseCurrency }))
 }
 
 function sameMoney(a: Settlement, b: Settlement, baseCurrency: string): boolean {

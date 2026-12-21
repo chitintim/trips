@@ -564,3 +564,12 @@ describe('Meribel: own-choice questions price what THIS person picked, on the op
     expect(run({ sections: [s], events }).totals.low).toBe(90)
   })
 })
+
+import { ratesFromTripExpenses } from './yourCost'
+describe('ratesFromTripExpenses', () => {
+  it('prefers the newest rated expense of each currency over the passed rate', () => {
+    const e = (id: string, currency: string, fx_rate: number | null, payment_date: string) => ({ id, currency, fx_rate, payment_date }) as never
+    const r = ratesFromTripExpenses([e('1', 'JPY', 0.0048, '2027-01-02'), e('2', 'JPY', 0.0047, '2027-01-05'), e('3', 'EUR', null, '2027-01-05'), e('4', 'GBP', 1, '2027-01-05')], 'GBP', { JPY: 0.0046, EUR: 0.85 })
+    expect(r).toEqual({ JPY: 0.0047, EUR: 0.85 })
+  })
+})

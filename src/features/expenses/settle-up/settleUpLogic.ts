@@ -7,7 +7,7 @@
  * MUST keep reading legacy snapshots for a trip that already has one).
  */
 import { minimizeTransactions, type Person, type Transaction } from '../../../lib/debtMinimization'
-import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
+import { fromMinorUnits, toMinorUnits, toMinorExact } from '../../../lib/money'
 
 /** Matches computeBalances' BALANCE_EPSILON_MINOR=1 threshold, currency-aware (0.01 for GBP/USD/EUR, 1 for JPY, 0.001 for BHD/KWD/JOD/OMR) -- see the doc comment on minimizeTransactions' `epsilon` param for why a hardcoded 0.01 was wrong. */
 export function balanceEpsilonMajor(currency: string): number {
@@ -308,7 +308,7 @@ export function buildSnapshot(transactions: Transaction[], people: SettleUpPerso
       to: t.to,
       fromName: t.fromName,
       toName: t.toName,
-      amount: t.amount,
+      amount: fromMinorUnits(toMinorExact(t.amount, baseCurrency), baseCurrency),
       settled: false,
     })),
     balances: people.map((p) => ({

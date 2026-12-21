@@ -1,6 +1,6 @@
 # Product model
 
-How Trips works for the people using it, as built. Code is the source of truth; the file that decides each rule is named so you can check it. Older plans (`UX_REDESIGN.md`, `UPGRADE_MASTER_PLAN.md`, `CONFIRMATION_SYSTEM_PLAN.md`) are historical.
+How Trips works for the people using it, as built. Code is the source of truth; the file that decides each rule is named so you can check it. Older plans (`docs/archive/UX_REDESIGN.md`, `docs/archive/UPGRADE_MASTER_PLAN.md`, `docs/archive/CONFIRMATION_SYSTEM_PLAN.md`, and the rest of `docs/archive/`) are historical. How to ship, undo and switch things off is in [RUNBOOK.md](RUNBOOK.md); the words the app uses are in [GLOSSARY.md](GLOSSARY.md).
 
 ## 1. Vocabulary
 

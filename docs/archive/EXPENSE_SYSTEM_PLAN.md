@@ -1,3 +1,5 @@
+> **Archived (moved from the repository root on 2026-12-21).** Historical. Kept so comments in the code and migrations that cite this file name still resolve. It may disagree with the code; the source of truth is `docs/PRODUCT_MODEL.md`.
+
 # Expense System - Detailed Implementation Plan
 
 **Status**: ✅ COMPLETE (Phase 7A-7G implemented, 7H-7I optional features skipped)

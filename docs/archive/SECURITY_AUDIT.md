@@ -1,3 +1,5 @@
+> **Archived (moved from the repository root on 2026-12-21).** Dated 2026-07-07. It predates the security migrations from `20260707110000_security_hardening` onwards and the 2026-12 review; read it as history, not as the current state. For what is live now see `supabase/baseline/` and `docs/RUNBOOK.md`.
+
 # Security Audit — Trips v2
 
 **Date:** 2026-07-07

@@ -13,7 +13,7 @@
     "test:db": "node supabase/tests/pglite/run.mjs all"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.78.0",
+    "@supabase/supabase-js": "~2.101.1",
     "@tanstack/react-query": "^5.101.2",
     "browser-image-compression": "^2.0.2",
     "date-fns": "^4.1.0",

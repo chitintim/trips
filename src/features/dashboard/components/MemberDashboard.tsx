@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Button, Card, EmptyState, Skeleton } from '../../../components/ui'
 import { useTrips } from '../../../lib/queries/useTrip'
-import { useTodoCountsByTrip } from '../../../lib/queries/useTodos'
 import { TripCard } from './TripCard'
 import { CreateTripWizard } from './CreateTripWizard'
 import { LandingRedirectPrompt } from './LandingRedirectPrompt'
 import { isMyTrip, orderDashboardTrips } from '../lib/landing'
+import { todayLocal } from '../../../lib/time'
 
 /**
  * Non-admin "my trips" dashboard with the v2.1 landing rules
@@ -22,16 +22,14 @@ export function MemberDashboard() {
   const { data: trips, isLoading } = useTrips()
   const [createOpen, setCreateOpen] = useState(false)
   const [showPast, setShowPast] = useState(false)
-  const { counts: attentionCounts, report: reportAttention } = useTodoCountsByTrip()
 
   const { myTrips, publicTrips } = useMemo(() => {
     if (!trips || !user) return { myTrips: [], publicTrips: [] }
-    const now = new Date()
-    now.setHours(0, 0, 0, 0)
+    const today = todayLocal()
     return {
       myTrips: trips.filter((t) => isMyTrip(t, user.id)),
       publicTrips: trips
-        .filter((t) => !isMyTrip(t, user.id) && new Date(t.start_date) >= now)
+        .filter((t) => !isMyTrip(t, user.id) && t.start_date >= today)
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
     }
   }, [trips, user])
@@ -40,7 +38,8 @@ export function MemberDashboard() {
   // superseded by the countdown prompt below (LandingRedirectPrompt), which
   // handles the once-per-session guard and announcement sequencing itself.
 
-  const ordered = useMemo(() => orderDashboardTrips(myTrips, attentionCounts), [myTrips, attentionCounts])
+  // The database counted what waits for this person in the same call that listed the trips.
+  const ordered = useMemo(() => orderDashboardTrips(myTrips, Object.fromEntries(myTrips.map((t) => [t.id, t.attention_count ?? 0]))), [myTrips])
 
   if (isLoading) {
     return (
@@ -82,7 +81,7 @@ export function MemberDashboard() {
             {ordered.active.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {ordered.active.map((trip) => (
-                  <TripCard key={trip.id} trip={trip} onAttentionCount={reportAttention} />
+                  <TripCard key={trip.id} trip={trip} />
                 ))}
               </div>
             )}

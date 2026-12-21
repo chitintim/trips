@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Tables, TablesInsert, Json } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll } from './fetchAll'
+import { sharedRead } from './sharedRead'
+import { fetchSettlements } from './readSettlements'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { toRpcError } from './useDecide'
 import { invokePaymentNotice, notifyPaymentEventAndRefresh, shouldNotifyPaymentEvent } from './notifyPaymentEvent'
@@ -26,16 +29,13 @@ export interface SettlementSnapshot {
   created_at: string
 }
 
-export async function fetchSettlements(tripId: string): Promise<Settlement[]> {
-  const { data, error } = await supabase.from('settlements').select('*').eq('trip_id', tripId)
-  if (error) throw error
-  return data || []
-}
+export { fetchSettlements }
 
 export function useSettlements(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.settlements(tripId || ''),
-    queryFn: () => fetchSettlements(tripId as string),
+    // Shared with the expenses read, which returns the same rows: one request when both start together (W3-D).
+    queryFn: () => sharedRead(`settlements:${tripId}`, () => fetchSettlements(tripId as string)),
     enabled: !!tripId,
   })
 }
@@ -44,9 +44,7 @@ export function useSettlementCarryovers(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.settlementCarryovers(tripId || ''),
     queryFn: async (): Promise<SettlementCarryover[]> => {
-      const { data, error } = await supabase.from('settlement_carryovers').select('*').eq('trip_id', tripId as string)
-      if (error) throw error
-      return data || []
+      return fetchAll<SettlementCarryover>((from, to) => supabase.from('settlement_carryovers').select('*').eq('trip_id', tripId as string).order('created_at').order('id').range(from, to))
     },
     enabled: !!tripId,
   })

@@ -1,9 +1,12 @@
 import { Route } from 'react-router-dom'
-import { Login } from './Login'
-import { Signup } from './Signup'
-import { ForgotPassword } from './ForgotPassword'
-import { ResetPassword } from './ResetPassword'
-import { JoinTrip } from './JoinTrip'
+import { lazyWithRetry } from '../../lib/lazyWithRetry'
+
+// One chunk per page: someone signed in already never downloads the sign-up screens, and the other way round.
+const Login = lazyWithRetry(() => import('./Login').then((m) => ({ default: m.Login })))
+const Signup = lazyWithRetry(() => import('./Signup').then((m) => ({ default: m.Signup })))
+const ForgotPassword = lazyWithRetry(() => import('./ForgotPassword').then((m) => ({ default: m.ForgotPassword })))
+const ResetPassword = lazyWithRetry(() => import('./ResetPassword').then((m) => ({ default: m.ResetPassword })))
+const JoinTrip = lazyWithRetry(() => import('./JoinTrip').then((m) => ({ default: m.JoinTrip })))
 
 /**
  * Auth routes, owned entirely by workstream C per the coordination rule

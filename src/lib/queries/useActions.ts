@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Tables, TablesInsert, TablesUpdate } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll } from './fetchAll'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { useQuestionPasses, useSections, useVotes } from './usePlanning'
 import { useParticipants } from './useTrip'
@@ -24,13 +25,16 @@ export function useActions(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.actions(tripId || ''),
     queryFn: async (): Promise<ActionWithCompletions[]> => {
-      const { data, error } = await supabase
-        .from('trip_actions')
-        .select('*, trip_action_completions(user_id, completed_at)')
-        .eq('trip_id', tripId as string)
-        .order('created_at', { ascending: true })
-      throwIfError(error)
-      return (data as ActionWithCompletions[]) || []
+      return fetchAll<ActionWithCompletions>(
+        (from, to) =>
+          supabase
+            .from('trip_actions')
+            .select('*, trip_action_completions(user_id, completed_at)')
+            .eq('trip_id', tripId as string)
+            .order('created_at', { ascending: true })
+            .order('id')
+            .range(from, to) as unknown as PromiseLike<{ data: ActionWithCompletions[] | null; error: { message: string } | null }>
+      )
     },
     enabled: !!tripId,
   })

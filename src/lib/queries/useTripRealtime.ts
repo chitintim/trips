@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { queryKeys } from './queryKeys'
 import { questionPassesKey, useQuestionPasses } from './usePlanning'
+import { claimResponsesKey, useClaimResponses } from './useClaimResponses'
 
 /**
  * Tables that affect this trip's cached queries, and the query-key branch
@@ -15,6 +16,7 @@ import { questionPassesKey, useQuestionPasses } from './usePlanning'
  */
 const TABLE_TO_KEY: Record<string, (tripId: string) => readonly unknown[]> = {
   trips: (id) => queryKeys.tripDetail(id),
+  // (the dashboard list, `['trips']`, is refreshed alongside: see TRIPS_LIST_TABLES)
   trip_participants: (id) => queryKeys.participants(id),
   planning_sections: (id) => queryKeys.sections(id),
   options: (id) => queryKeys.sections(id),
@@ -93,42 +95,78 @@ const INDIRECT_TABLES = [
   'users',
 ]
 
-const DEBOUNCE_MS = 200
+/**
+ * A change reaches the screen at once (the first event after a quiet moment flushes straight away), then further events are gathered and flushed at most
+ * once per MAX_WAIT_MS however long the burst lasts. The old rule waited 200 ms after the LAST event, so a steady trickle of changes (or a chatty table) could
+ * postpone the refresh indefinitely.
+ */
+const MAX_WAIT_MS = 1000
+
+/** Events on these tables also refresh the dashboard's trip list (counts and "needs you" come from it). */
+const TRIPS_LIST_TABLES = new Set(['trips', 'trip_participants'])
+
+/** Leading-edge throttle with a trailing flush: `push` collects a name, `flush` receives everything collected since the last flush. */
+export function makeThrottledFlush(flush: (names: string[]) => void, maxWaitMs = MAX_WAIT_MS) {
+  const pending = new Set<string>()
+  let windowTimer: ReturnType<typeof setTimeout> | null = null
+  const run = () => {
+    if (pending.size === 0) return
+    const names = Array.from(pending)
+    pending.clear()
+    flush(names)
+  }
+  const endWindow = () => {
+    windowTimer = null
+    if (pending.size > 0) {
+      run()
+      windowTimer = setTimeout(endWindow, maxWaitMs)
+    }
+  }
+  return {
+    push(name: string) {
+      pending.add(name)
+      if (windowTimer === null) {
+        run()
+        windowTimer = setTimeout(endWindow, maxWaitMs)
+      }
+    },
+    cancel() {
+      if (windowTimer) clearTimeout(windowTimer)
+      windowTimer = null
+      pending.clear()
+    },
+  }
+}
 
 /**
  * Subscribes to postgres_changes for every table that can affect this
  * trip's cached queries and maps events -> invalidateQueries on the
- * matching query-key branch. Bursts of events (e.g. inserting an expense +
- * N splits) are coalesced into a single invalidation pass per affected key
- * every 200ms, rather than hand-patching the cache from realtime payloads
- * (per UPGRADE_MASTER_PLAN §4 — invalidate, never hand-patch).
+ * matching query-key branch. The first event refreshes at once; a burst of
+ * events (e.g. inserting an expense + N splits) is then coalesced into at most
+ * one invalidation pass per second (makeThrottledFlush), rather than
+ * hand-patching the cache from realtime payloads (per UPGRADE_MASTER_PLAN §4 —
+ * invalidate, never hand-patch). When the connection drops and comes back the
+ * whole trip is read again, because missed events are never replayed.
  *
  * Mount once per trip (TripDetail).
  */
 export function useTripRealtime(tripId: string | undefined) {
   const queryClient = useQueryClient()
   useQuestionPassesRealtime(tripId)
-  const pendingKeysRef = useRef<Set<string>>(new Set())
-  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useClaimResponsesRealtime(tripId)
 
   useEffect(() => {
     if (!tripId) return
 
+    const throttle = makeThrottledFlush((tables) => {
+      for (const t of tables) {
+        const fn = TABLE_TO_KEY[t]
+        if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
+        if (TRIPS_LIST_TABLES.has(t)) queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
+      }
+    })
     const scheduleInvalidate = (table: string) => {
-      const keyFn = TABLE_TO_KEY[table]
-      if (!keyFn) return
-      pendingKeysRef.current.add(table)
-
-      if (flushTimerRef.current) clearTimeout(flushTimerRef.current)
-      flushTimerRef.current = setTimeout(() => {
-        const tables = Array.from(pendingKeysRef.current)
-        pendingKeysRef.current.clear()
-        flushTimerRef.current = null
-        for (const t of tables) {
-          const fn = TABLE_TO_KEY[t]
-          if (fn) queryClient.invalidateQueries({ queryKey: fn(tripId) })
-        }
-      }, DEBOUNCE_MS)
+      if (TABLE_TO_KEY[table]) throttle.push(table)
     }
 
     const channel = supabase.channel(`trip_realtime:${tripId}`)
@@ -145,10 +183,22 @@ export function useTripRealtime(tripId: string | undefined) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => scheduleInvalidate(table))
     }
 
-    channel.subscribe()
+    // Changes made while the connection was down are never replayed: when the channel comes back, read the whole trip again.
+    let wasDown = false
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        if (wasDown) {
+          wasDown = false
+          queryClient.invalidateQueries({ queryKey: queryKeys.trip(tripId) })
+          queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
+        }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        wasDown = true
+      }
+    })
 
     return () => {
-      if (flushTimerRef.current) clearTimeout(flushTimerRef.current)
+      throttle.cancel()
       supabase.removeChannel(channel)
     }
   }, [tripId, queryClient])
@@ -164,24 +214,31 @@ export function useTripRealtime(tripId: string | undefined) {
  * on the person's own writes, on focus and on reconnect.
  */
 export function useQuestionPassesRealtime(tripId: string | undefined) {
-  const queryClient = useQueryClient()
   const { available } = useQuestionPasses(tripId)
+  useGuardedTableRealtime(tripId, available, 'question_passes', 'trip_question_passes', (id) => questionPassesKey(id))
+}
+
+/**
+ * The same, for the replies to "send this receipt to the table" (`expense_claim_responses`, which drive to-dos): their own channel, started only once the table has
+ * been read successfully. Before, they relied on a 15-second stale time.
+ */
+export function useClaimResponsesRealtime(tripId: string | undefined) {
+  const { available } = useClaimResponses(tripId)
+  useGuardedTableRealtime(tripId, available, 'expense_claim_responses', 'trip_claim_responses', (id) => claimResponsesKey(id))
+}
+
+function useGuardedTableRealtime(tripId: string | undefined, available: boolean, table: string, channelName: string, keyFor: (tripId: string) => readonly unknown[]) {
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     if (!tripId || !available) return
-    let timer: ReturnType<typeof setTimeout> | null = null
     let channel: ReturnType<typeof supabase.channel> | null = null
+    const throttle = makeThrottledFlush(() => queryClient.invalidateQueries({ queryKey: keyFor(tripId) }))
     try {
-      const ch = supabase.channel(`trip_question_passes:${tripId}`)
+      const ch = supabase.channel(`${channelName}:${tripId}`)
       channel = ch
-      // No trip_id column on this table: subscribe unfiltered; the debounced flush only invalidates this trip's passes.
-      ch.on('postgres_changes', { event: '*', schema: 'public', table: 'question_passes' }, () => {
-        if (timer) clearTimeout(timer)
-        timer = setTimeout(() => {
-          timer = null
-          queryClient.invalidateQueries({ queryKey: questionPassesKey(tripId) })
-        }, DEBOUNCE_MS)
-      })
+      // No trip_id column on these tables: subscribe unfiltered; the flush only invalidates this trip's copy.
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => throttle.push(table))
       ch.subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           // Swallow: drop this channel only.
@@ -193,8 +250,9 @@ export function useQuestionPassesRealtime(tripId: string | undefined) {
       channel = null
     }
     return () => {
-      if (timer) clearTimeout(timer)
+      throttle.cancel()
       if (channel) supabase.removeChannel(channel).catch(() => undefined)
     }
-  }, [tripId, available, queryClient])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyFor is a module-level function; only the trip and availability change what is subscribed
+  }, [tripId, available, queryClient, table, channelName])
 }

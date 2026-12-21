@@ -1,18 +1,31 @@
+import { Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
 import { InstallPrompt } from './components/InstallPrompt'
 import { NewVersionBanner } from './components/NewVersionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { ToastProvider } from './components/ui'
+import { Spinner, ToastProvider } from './components/ui'
 import { authRoutes } from './features/auth/routes'
 import { AnnouncementGate } from './features/announcements'
-import { ClaimPage } from './features/expenses'
-import { ConfirmPaymentPage } from './features/payments'
-import { ReceiptClaimPage } from './features/receipts'
-import { Dashboard } from './pages/Dashboard'
-import { TripDetail } from './pages/TripDetail'
-import { SharePage } from './pages/SharePage'
+import { lazyWithRetry } from './lib/lazyWithRetry'
+
+// Each screen is its own chunk, fetched when its route is first opened. The trip page (plan, money, people, organiser
+// console, assistant) is by far the biggest piece, and the sign-in, claim and payment pages never need it.
+const ClaimPage = lazyWithRetry(() => import('./features/expenses/claims/ClaimPage').then((m) => ({ default: m.ClaimPage })))
+const ConfirmPaymentPage = lazyWithRetry(() => import('./features/payments').then((m) => ({ default: m.ConfirmPaymentPage })))
+const ReceiptClaimPage = lazyWithRetry(() => import('./features/receipts').then((m) => ({ default: m.ReceiptClaimPage })))
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const TripDetail = lazyWithRetry(() => import('./pages/TripDetail').then((m) => ({ default: m.TripDetail })))
+const SharePage = lazyWithRetry(() => import('./pages/SharePage').then((m) => ({ default: m.SharePage })))
+
+function RouteFallback() {
+  return (
+    <div className="flex justify-center p-12" role="status" aria-label="Loading">
+      <Spinner />
+    </div>
+  )
+}
 
 function App() {
   return (
@@ -26,6 +39,7 @@ function App() {
             when signed out or nothing is due). */}
         <AnnouncementGate />
         <ErrorBoundary label="the app">
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* Public Routes (owned by the auth feature, see features/auth/routes.tsx) */}
             {authRoutes}
@@ -80,6 +94,7 @@ function App() {
             {/* Catch all - redirect to home */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </ErrorBoundary>
       </Router>
     </ToastProvider>

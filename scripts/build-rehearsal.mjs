@@ -118,6 +118,7 @@ const WAVE1 = [
   ['20261221110000_time_zones.sql', 'rehearsal_time_zones.template.sql', '20261221110000_time_zones_rehearsal.sql'],
   ['20261221120000_save_expense.sql', 'rehearsal_save_expense.template.sql', '20261221120000_save_expense_rehearsal.sql'],
   ['20261221130000_ledger_v2.sql', 'rehearsal_ledger.template.sql', '20261221130000_ledger_v2_rehearsal.sql'],
+  ['20261222130000_dashboard_rpc.sql', 'rehearsal_dashboard.template.sql', '20261222130000_dashboard_rpc_rehearsal.sql'],   // W3-D: my_dashboard()
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')

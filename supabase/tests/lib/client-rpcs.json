@@ -26,6 +26,7 @@
     "mark_chat_action_undone",
     "mark_chat_seen",
     "mark_invitation_used",
+    "my_dashboard",
     "new_chat",
     "reitemize_expense",
     "remove_duplicate_settlement",

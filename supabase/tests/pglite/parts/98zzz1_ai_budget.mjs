@@ -5,7 +5,7 @@
 // ======================================================================================================================================
 {
   const MIGC = M + '20261221100000_ai_budget.sql'
-  const TA = '10000000-0000-0000-0000-0000000000f1'   // U1 organiser, U2 + U3 participants
+  const TA = '10000000-0000-0000-0000-0000000000ab'   // U1 organiser, U2 + U3 participants
   const insertedUsage = []
   const OLD_CONSUME = `
     CREATE OR REPLACE FUNCTION public.consume_rate_limit(p_feature text, p_capacity integer, p_refill_per_day integer) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
@@ -204,7 +204,7 @@
     eq(`${t}_rate_hit: service role only`, [(await call(2, `select ${t}_rate_hit('x', 2, 60) r`)).e?.code, (await call('anon', `select ${t}_rate_hit('x', 2, 60) r`)).e?.code], ['42501', '42501'])
     await db.query(`delete from ${t}_rate_limits`)
   }
-  eq('no cron on this database: the migration did not fail and made no job', (await q1(`select to_regnamespace('cron') is null n`)).n, true)
+  eq('cron: with no pg_cron the migration made no job; with it, exactly the one nightly expiry job', (await q1(`select case when to_regnamespace('cron') is null then 0 else (select count(*)::int from cron.job where jobname = 'ai-budget-expire') end n`)).n, (await q1(`select (to_regnamespace('cron') is not null)::int n`)).n)
 
   // ---- tidy: leave the shared database as the later parts expect it
   await cleanup()

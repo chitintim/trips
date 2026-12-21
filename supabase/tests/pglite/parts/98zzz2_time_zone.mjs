@@ -50,7 +50,7 @@
   { // an old client: select * on both tables as an authenticated person, and an update that does not name the column
     const r1 = await call(1, `select * from trips where id = $1`, [TZA])
     ok('old client: select * from trips works and now also carries time_zone: null', !r1.e && r1.r && 'time_zone' in r1.r && r1.r.time_zone === null, r1.e?.message)
-    const r2 = await call(1, `select * from users where id = $1`, [UA])
+    const r2 = await call(9401, `select * from users where id = $1`, [UA])   // reads their own row: the live policies on users (installed by the API surface part, which runs first) hide other people's
     ok('old client: select * from users works and carries time_zone: null', !r2.e && r2.r && r2.r.time_zone === null, r2.e?.message)
     const r3 = await call(null, `update trips set name = 'Zone trip renamed' where id = $1 returning name`, [TZA])
     ok('old client: an update that does not name time_zone works', !r3.e && r3.r?.name === 'Zone trip renamed', r3.e?.message)

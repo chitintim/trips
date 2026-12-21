@@ -37,7 +37,7 @@
   // ---------------------------------------------------------------------------------------------------------------------------------
   // 0. the LIVE shape
   // ---------------------------------------------------------------------------------------------------------------------------------
-  const MODELLED = ['expenses', 'expense_splits', 'expense_line_items', 'expense_item_claims', 'expense_allocation_links', 'settlements', 'activity_feed', 'trip_participants', 'users']
+  const MODELLED = ['expense_history', 'expenses', 'expense_splits', 'expense_line_items', 'expense_item_claims', 'expense_allocation_links', 'settlements', 'activity_feed', 'trip_participants', 'users']
   for (const t of MODELLED) for (const p of await owner(`select policyname from pg_policies where schemaname='public' and tablename=$1`, [t])) await exec0(`DROP POLICY "${p.policyname}" ON ${t}`)
   await exec0(`
     CREATE TYPE user_role AS ENUM ('admin','member');

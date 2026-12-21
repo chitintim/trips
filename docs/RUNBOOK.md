@@ -93,6 +93,70 @@ Push (or merge) to `master`. `deploy.yml` runs the gates, builds with the reposi
 ### 1.5 After a release
 Check the live site loads and sign-in works, open the test trip, and read the last few minutes of function logs. If you touched anything the daily job uses, do section 4 the next morning.
 
+
+### 1.6 Wave-1 release: the one list to follow
+
+This is the single source for releasing the five wave-1 migrations (B, C, H, E, D), their edge functions and the front end. Section 1.2 explains each step; this section gives the order and the checks. Files are in `supabase/migrations/` (migration), `supabase/rehearsal/` (pre-flight, rehearsal, rollback).
+
+**Ground rules for the whole release**
+- **One at a time, at a quiet hour** (late night UK). Rehearsals and applies hold write-blocking locks while they run (B on `trip_participants`, E on `expenses`, D on `settlements`, `trips`, `settlement_carryovers`), and the AI budget rehearsal holds the budget lock. Never run a rehearsal and an apply in two tabs at once. Read each result before you start the next step.
+- **Fail fast.** Every migration, rehearsal and rollback file begins with `SET LOCAL lock_timeout = '5s'` and `SET LOCAL statement_timeout` (60 to 120 s), so one that cannot get its locks quickly stops with an error and changes nothing, instead of queueing in front of people saving. `SET LOCAL` only works inside a transaction, so paste a migration like this (the files themselves contain no BEGIN or COMMIT):
+  ```sql
+  BEGIN;
+  SET LOCAL lock_timeout = '5s';
+  SET LOCAL statement_timeout = '120s';
+  -- paste the whole migration file here, unedited
+  COMMIT;
+  ```
+  If it errors, run `ROLLBACK;` on its own, read the error, and do not retry blindly. A lock timeout means someone was writing: wait a minute and retry once.
+- **Before the first step.** `node scripts/check-live-drift.mjs --live` says "No drift" (or you understand each line). Note the current edge function versions (`list_edge_functions`) for rollback. Run the full suite of 1.1 on the commit you are releasing. Re-run each migration's pre-flight **immediately before** that migration: the counts change as people add expenses.
+- **Order of layers.** All five migrations, then the AI functions, then the front end, then the two email functions. Between steps every old client keeps working (each migration is written for the front end and functions that are live today).
+
+**The five migrations.** For each: pre-flight (read-only, paste or `db query --read-only`), rehearsal (paste as one batch, expect `REHEARSAL PASS`, it rolls back), apply (wrapper above), record it (1.2 step 5), then the checks. Rollback file in the last column.
+
+| # | Migration | Pre-flight | Rehearsal | Rollback |
+|---|---|---|---|---|
+| B | `20261221090000_api_surface_hardening.sql` | `20261221090000_api_surface_preflight.sql` | `20261221090000_api_surface_rehearsal.sql` | `20261221090000_api_surface_rollback.sql` |
+| C | `20261221100000_ai_budget.sql` | `20261221100000_ai_budget_preflight.sql` | `20261221100000_ai_budget_rehearsal.sql` | `20261221100000_ai_budget_rollback.sql` |
+| H | `20261221110000_time_zones.sql` | `20261221110000_time_zones_preflight.sql` | `20261221110000_time_zones_rehearsal.sql` | `20261221110000_time_zones_rollback.sql` |
+| E | `20261221120000_save_expense.sql` | `20261221120000_save_expense_preflight.sql` | `20261221120000_save_expense_rehearsal.sql` | `20261221120000_save_expense_rollback.sql` |
+| D | `20261221130000_ledger_v2.sql` | `20261221130000_ledger_v2_preflight.sql` | `20261221130000_ledger_v2_rehearsal.sql` | `20261221130000_ledger_v2_rollback.sql` |
+
+**What must be true before each apply (stop and ask if not)**
+- **B.** Every "must" row ok; no trip without an active organiser (0); the 17 replaced functions have the expected bodies; 12 people are marked removed today and lose all access (their money pages included): read who, and check none is a person who should still be on a trip. Removed people **stay visible by name** in the money history of people who shared a trip with them.
+- **C.** `consume_rate_limit` is still the old body; no feature in use that the config does not know (none); no `purge-logs` job needed first but B should already be live.
+- **H.** Nothing of it exists yet (a = 0, b = 0, c = 0); 1194 zone names. The whole file, group D included, runs before the apply (it reads no time-zone column).
+- **E.** All "must" rows ok; the "names free" row ok; the info rows are numbers to look at: plain expenses whose splits do not add up (re-saving such an old expense with its stored splits would be refused; the editor sends fresh splits), foreign expenses without a rate (0), inactive split people (an edit may keep them). `currency_exponent` is not executable by the read-only CLI role: that one info row (the "splits do NOT add up" row) fails through `db query --read-only` with `permission denied for function currency_exponent`; run it in the SQL editor.
+- **D.** Payments in another currency (0), foreign expenses without a rate (0), carryovers (0), the one frozen trip (it stays as it is), the number of plain expenses whose splits do not add up (the new rule shares the base total in proportion: read the rehearsal's COMPARE list, per trip).
+
+**Checks after each apply** (read-only SQL editor, then smoke-test in the app on the test trip)
+- **B.** `supabase/checks/api_surface.sql`: every row ok. `select jobname, schedule from cron.job where jobname = 'purge-logs';` has one row. Smoke as three people: a normal active member (money page loads, names show), the site admin, and one removed person (an empty app and no error loop). A removed person's name still shows in the money history of the others.
+- **C.** `select scope, daily_usd, monthly_usd from ai_budget_config order by 1;` shows 7 rows (`site` 15 / 150, `user:organizer` 3, `user:participant` 1.5, four `feature:` rows) and `select count(*) from rate_limit_config;` is 8; `select jobname from cron.job where jobname = 'ai-budget-expire';` has a row. Never delete the `site` row (every AI call would then be refused).
+- **H.** `select table_name from information_schema.columns where column_name = 'time_zone' and table_schema = 'public';` shows `trips` and `users`; `set_my_time_zone` exists. No trip has a zone until an organiser sets one.
+- **E.** `select to_regprocedure('public.save_expense(jsonb,jsonb,uuid,timestamptz)');` is not null; `select tgname from pg_trigger where tgrelid = 'public.expenses'::regclass and not tgisinternal;` lists `trg_log_expense_change`, `trg_log_expense_delete`, `trg_guard_expense_payer_change`. In the app (old front end is fine): add and edit an expense on the test trip, then `select action, actor, before, after from expense_history where trip_id = '<test trip>' order by seq;` shows the create and the edit in order. **Rows are ordered by `seq`, never by `at`.** If an expense ever fails to save and the log says `expense_history not written`, the history failed open: the expense was saved, only its log row is missing (look at the database logs for that line).
+- **D.** `select proname from pg_proc where proname in ('trip_ledger_minor','apply_fx_rate');` has both; the frozen trip is still frozen (`select id, settlement_snapshot is not null from trips where settlement_snapshot is not null;`). Freezing an unfrozen trip from the OLD front end works even when two people are a penny out (the check allows one penny for everybody plus one per foreign-currency expense a person is in). Then refresh the baseline (1.2 step 6) and regenerate `database.types.ts`.
+
+**Functions, in this order** (details and smoke tests in 1.3, which this list matches)
+1. After **C**: `ingest` first and alone (canary), then `nudge-draft`, `parse-receipt`, `reorganize-plan`, `trip-chat`.
+2. `receipt-notice`, `receipt-claim` and `payment-confirm` (both `--no-verify-jwt`), `admin-invitation-account`.
+3. After **D**: `refresh-fx-rates`, only after its dry run reads sensibly. It fills a missing rate and replaces a provisional one; `apply_fx_rate` also refuses (reason `final`) to overwrite a rate that is final, one the expense carried since entry, or a manual one.
+4. After the front end is live: `auto-chase`, then `payment-notice` last.
+
+**Front end.** Push to `master` once B, C, H, E and D are recorded (1.4). The new front end saves expenses through `save_expense` (needs E), reads time zones (needs H) and the ledger rule (needs D). Ship it soon after D: until then the old front end still works (it freezes within the penny tolerance), but its balances can differ by pennies from the server's.
+
+**Rolling back.** Reverse order D, E, H, C, B, running the matching rollback file as one batch (each starts with `BEGIN` and the timeouts). Roll the front end back first if it needs the migration (E: it calls `save_expense`; D: the rule), and roll the AI functions back before C. The E rollback keeps the history table; the D and B rollbacks restore the previous function bodies and policies; the H rollback refuses while any time zone is saved. Delete the migration's row from `supabase_migrations.schema_migrations` afterwards.
+
+**Known gaps (accepted for this release; planned for later)**
+- **DB-04.** Older inline money policies B does not touch (`expense_splits` "Expense creators can update/delete splits" and "Users can settle their own splits", `expense_item_claims` update/delete own, `expense_line_items` delete by payer, `expense_allocation_links` delete by creator, `settlements` update by a party). A removed person cannot read the rows, so these are mostly dead, but removal does not cut them off in the policy text. Planned for W3-C. Also still true: any member can change the amount of their own split row on an unfrozen trip (owner decision F-6).
+- **`invitations.code`** has a default that calls `generate_invitation_code()`, which signed-in people can no longer run. Every insert path is `create_invitation` (security definer) or the service role; the app has no direct insert. A hand-written direct `INSERT` by a signed-in admin through the API would fail with a permission error: use `create_invitation`.
+- **Split rounding.** `save_expense` accepts a split whose total is within half a minor unit per person of the amount (13p for 26 people); the ledger scales the shares so balances still add up, but a person's stored split can differ by pennies from the expense.
+- **Replay.** Sending the same create twice returns the first answer without comparing the data (a double tap is harmless; a retry with edited data keeps the first version).
+- **Spurious "changed meanwhile".** Any write to an expense (a claim moving its status, the nightly job) moves `updated_at`, so an open editor can be told to reload. An admin who is not on a trip can edit its expenses but not create one.
+- **AI spend under-count.** If the `ai_usage` write fails, the settled amount is not counted by later reservations; the over-count while both exist is the safe direction. A person can overshoot their own cap by one call (see 3.3).
+- **Guard on carryovers / base currency.** `guard_frozen_trip_money` treats a client's security-definer call as a client too; no function writes those today.
+- **The baseline files drop column precision.** `supabase/baseline/*_baseline_schema.sql` shows `expenses.amount` as plain `numeric`; live is `numeric(10,2)` (amounts) and `numeric(10,6)` (`fx_rate`), checked 2026-12-21. `save_expense` therefore refuses amounts of 100,000,000 or more and rates of 10,000 or more, and a currency with more than 2 decimals (such as KWD) beyond 2 decimals, instead of letting the database round or overflow.
+- pglite is one connection: lock queueing, the stale-reservation race and lock waits on hot tables are not tested; they rest on reading the code and on the quiet-hour rule above.
+
 ---
 
 ## 2. Rollback, layer by layer
@@ -141,7 +205,7 @@ Do **not** use `cron.unschedule`: the job's command holds the project key, which
 ### 3.3 All AI spend
 Order of preference:
 1. Assistant off (3.1) removes the biggest user.
-2. Once the budget migration (W1-C, `ai_budget_config`) is live: `update public.ai_budget_config set daily_usd = 0, monthly_usd = 0 where scope = 'site';` makes every AI function refuse before it calls the model. Put the numbers back from the baseline (seed: 15 a day, 150 a month). Until that migration is live this table does not exist.
+2. Once the budget migration (W1-C, `ai_budget_config`) is live: `update public.ai_budget_config set daily_usd = 0, monthly_usd = 0 where scope = 'site';` makes every AI function refuse before it calls the model. Put the numbers back from the baseline (seed: 15 a day, 150 a month). Until that migration is live this table does not exist. How the caps work: a person (or a feature, per person) may START a call while today's spend plus calls in progress is still below their cap, so one person can spend up to the cap and overshoot it by at most the call they are in (0.60 for a chat turn); the SITE cap is strict and is never exceeded. Never delete the `site` or a `user:` row: with a row missing every AI call is refused (fail closed).
 3. Last resort, everything AI stops with a plain error: `supabase secrets unset ANTHROPIC_API_KEY --project-ref vrmhwfrpdaiovulornli`. Restoring needs the key from the Anthropic console, so make sure you can reach it before you do this.
 
 ### 3.4 All email

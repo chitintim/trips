@@ -220,4 +220,22 @@
   await db.query(`delete from rate_limits where user_id in ($1,$2,$3)`, [U(1), U(2), U(3)])
   await db.query(`delete from trip_participants where trip_id=$1`, [TA])
   await db.query(`delete from trips where id=$1`, [TA])
+
+  // ---- the rollback file: the old bodies are back (the caller's numbers count again, the public counters delete old rows again), the spend functions and the cron job are gone; the migration goes back on
+  {
+    const RB = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261221100000_ai_budget_rollback.sql'), 'utf8')
+    ok('rollback: starts with the transaction and both timeouts', /BEGIN;\s*SET LOCAL lock_timeout = '5s';\s*SET LOCAL statement_timeout = '60s';/.test(RB))
+    const acl = async () => (await db.query(`select proname, proacl::text a from pg_proc where proname in ('consume_rate_limit','payment_confirm_rate_hit','receipt_claim_rate_hit') order by 1`)).rows
+    const aclBefore = await acl()
+    await db.exec(RB)
+    eq('rollback: the spend functions are gone', (await db.query(`select 1 from pg_proc where proname in ('ai_budget_reserve','ai_budget_settle','ai_budget_expire_stale')`)).rows.length, 0)
+    const src = async n => (await db.query(`select prosrc from pg_proc where proname=$1`, [n])).rows[0].prosrc
+    ok('rollback: consume_rate_limit takes the caller\'s numbers again', (await src('consume_rate_limit')).includes('LEAST(p_capacity'))
+    ok('rollback: the public-link counters delete old rows again', /delete\s+from/i.test(await src('payment_confirm_rate_hit')) && /delete\s+from/i.test(await src('receipt_claim_rate_hit')))
+    eq('rollback: grants of those three functions untouched', await acl(), aclBefore)
+    eq('rollback: the tables are kept', (await db.query(`select count(*)::int n from pg_class where relname in ('rate_limit_config','ai_budget_config','ai_budget_reservations')`)).rows[0].n, 3)
+    await db.exec(RB)   // twice is fine
+    await db.exec(fs.readFileSync(MIGC, 'utf8'))
+    ok('the migration goes back on after a rollback', (await src('consume_rate_limit')).includes('rate_limit_config') && (await db.query(`select 1 from pg_proc where proname='ai_budget_reserve'`)).rows.length === 1)
+  }
 }

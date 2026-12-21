@@ -25,8 +25,7 @@
 
   // ---- stubs: the unique key the live table has, and the freeze guards (live has them since 20261128)
   await db.exec(`ALTER TABLE expense_splits ADD CONSTRAINT expense_splits_expense_id_user_id_key UNIQUE (expense_id, user_id)`)
-  // LIVE money columns are plain numeric (the shared base stub has numeric(10,2) / (10,6), which would round 10.005 silently); changed back at the end of this part
-  await db.exec(`ALTER TABLE expenses ALTER COLUMN amount TYPE numeric, ALTER COLUMN base_currency_amount TYPE numeric, ALTER COLUMN fx_rate TYPE numeric`)
+  // the shared base stub has the LIVE money column types (checked on live 2026-12-21: amount / base_currency_amount numeric(10,2), fx_rate numeric(10,6)); this part runs against them as they are
   // LIVE has these two admin policies on expenses ("Admins can update any expense" / "...delete any expense"); the shared stub lacks them
   await db.exec(`CREATE POLICY "stub: Admins can update any expense" ON expenses FOR UPDATE USING (EXISTS (SELECT 1 FROM users WHERE users.id = auth.uid() AND users.role = 'admin'));
     CREATE POLICY "stub: Admins can delete any expense" ON expenses FOR DELETE USING (EXISTS (SELECT 1 FROM users WHERE users.id = auth.uid() AND users.role = 'admin'))`)
@@ -134,8 +133,11 @@
     eq('amount 1e9', hint(await SAVE(2, EXP({ amount: 1000000000 }), [SPLIT(2, 1000000000)], n(5))), 'bad_amount')
     const big = await SAVE(2, EXP({ amount: 99999999.99 }), [SPLIT(2, 99999999.99)], n(9))
     ok('99,999,999.99 is the largest amount and is saved without a raw overflow error', !big.e, big.e?.message)
-    eq('a base amount out of range', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 2, base_currency_amount: 1e11 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
-    eq('a rate of a million or more', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 1000000 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
+    eq('a base amount out of range', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 2, base_currency_amount: 1e8 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
+    eq('a rate of 10,000 or more (the column is numeric(10,6))', hint(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 10000 }), [SPLIT(2, 10)], n(5))), 'bad_fx')
+    ok('a rate of 9,999.5 is fine', !(await SAVE(2, EXP({ currency: 'EUR', amount: 10, fx_rate: 9999.5, base_currency_amount: 99995, rate_source: 'test', fx_rate_date: '2026-12-20' }), [SPLIT(2, 10)], n(10))).e)
+    eq('a 3-decimal currency (KWD) beyond what the column keeps is refused, not rounded', hint(await SAVE(2, EXP({ currency: 'KWD', amount: 1.234, fx_rate: 2.5 }), [SPLIT(2, 1.234)], n(5))), 'bad_amount')
+    ok('... and KWD with 2 decimals is saved', !(await SAVE(2, EXP({ currency: 'KWD', amount: 1.23, fx_rate: 2.5, base_currency_amount: 3.08, rate_source: 'test', fx_rate_date: '2026-12-20' }), [SPLIT(2, 1.23)], n(11))).e)
     eq('a split of 100,000,000 or more', hint(await SAVE(2, EXP({ amount: 99999999 }), [SPLIT(2, 100000000)], n(5))), 'bad_splits')
     eq('negative amount', hint(await SAVE(2, EXP({ amount: -5 }), S3, n(5))), 'bad_amount')
     eq('too many decimals for GBP', hint(await SAVE(2, EXP({ amount: 10.005 }), [SPLIT(2, 10.005)], n(5))), 'bad_amount')
@@ -374,5 +376,4 @@
 
   // ---- put the shared stub columns back as the other parts expect them, and remove this part's stub policies
   await db.exec(`DROP POLICY "stub: Admins can update any expense" ON expenses; DROP POLICY "stub: Admins can delete any expense" ON expenses`)
-  await db.exec(`ALTER TABLE expenses ALTER COLUMN amount TYPE numeric(10,2), ALTER COLUMN base_currency_amount TYPE numeric(10,2), ALTER COLUMN fx_rate TYPE numeric(10,6)`)
 }

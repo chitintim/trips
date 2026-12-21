@@ -44,7 +44,7 @@
   { const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const files = [...['090000_api_surface_hardening', '100000_ai_budget', '110000_time_zones', '120000_save_expense', '130000_ledger_v2'].map(n => `supabase/migrations/20261221${n}.sql`),
       ...['090000_api_surface', '100000_ai_budget', '110000_time_zones', '120000_save_expense', '130000_ledger_v2'].map(n => `supabase/rehearsal/20261221${n}_rehearsal.sql`),
-      ...['090000_api_surface', '120000_save_expense', '130000_ledger_v2'].map(n => `supabase/rehearsal/20261221${n}_rollback.sql`)]
+      ...['090000_api_surface', '100000_ai_budget', '110000_time_zones', '120000_save_expense', '130000_ledger_v2'].map(n => `supabase/rehearsal/20261221${n}_rollback.sql`)]
     const slow = files.filter(f => { const head = R(f).split('\n').slice(0, 14).join('\n'); return !/SET LOCAL lock_timeout = '\d+s';/.test(head) || !/SET LOCAL statement_timeout = '\d+s';/.test(head) })
     eq('DB-09: every wave-1 migration, rehearsal and rollback sets SET LOCAL lock_timeout and statement_timeout at the top', slow, [])
     eq('DB-09: and the files that open a transaction do it BEFORE the timeouts (SET LOCAL needs one)', files.filter(f => /^BEGIN;/m.test(R(f).split('\n').slice(0, 14).join('\n')) && R(f).search(/^BEGIN;/m) > R(f).search(/SET LOCAL lock_timeout/)), []) }

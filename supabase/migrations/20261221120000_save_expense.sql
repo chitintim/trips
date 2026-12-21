@@ -29,8 +29,9 @@ SET LOCAL statement_timeout = '120s';
 --   p_splits      NULL = leave the splits as they are (itemised receipts, details-only edits). Otherwise a non-empty array of { user_id, amount, split_type?, percentage?, shares?, base_currency_amount? }
 --                 that REPLACES the expense's splits (people not listed are removed). Their total must equal the amount to within half a minor unit per person.
 --   Checks: caller is on the trip (participant row); payer and every NEW split person are active people on the trip; 0 < amount < 100,000,000 (each split too) with no more decimals than
---           the currency has (the live money columns are plain numeric, so nothing can overflow there; the cap keeps every amount well inside what the ledger, the app and a numeric(10,2)
---           column can hold); a missing or blank currency or description is a plain "bad_expense" message, never a raw database error;
+--           the currency has AND than the column keeps (LIVE: expenses.amount, expense_splits.amount and both base_currency_amount columns are numeric(10,2), fx_rate is numeric(10,6),
+--           checked on live 2026-12-21: the largest amount is 99,999,999.99 and only 2 decimals survive, so a 3-decimal currency such as KWD is refused beyond 2 decimals instead of being rounded
+--           silently; a rate must be under 10,000; no raw "numeric field overflow" can reach a person); a missing or blank currency or description is a plain "bad_expense" message, never a raw database error;
 --           currency three capital letters; description 1..500 characters; the trip is not frozen (a frozen trip allows only the details-only columns below, no splits);
 --           a CLOSED receipt keeps amount / currency / payer / people / rate as they are; only the payer, the person who added the expense, an organiser or a site admin may change the payer;
 --           a stored fx_rate of a foreign-currency expense is never blanked, and a change of currency to a foreign one must bring its rate.
@@ -323,6 +324,9 @@ DECLARE
   v_have_splits boolean := false;
   v_seen uuid[] := ARRAY[]::uuid[];
   v_changed_money boolean;
+  v_in_amount numeric;    -- the amount / rate / base amount exactly as sent: jsonb_populate_record squeezes them into the columns' numeric(10,2) / (10,6) and would hide an overflow or a lost decimal
+  v_in_fx numeric;
+  v_in_base numeric;
 BEGIN
   -- ---- who / what
   IF v_uid IS NULL THEN
@@ -342,6 +346,24 @@ BEGIN
     RAISE EXCEPTION 'That expense has a field this version cannot save (%). Reload the page and try again.', v_unknown USING ERRCODE = '22023', HINT = 'bad_expense';
   END IF;
   v_is_admin := EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin');
+
+  -- ---- the numbers as sent, checked against what the live columns can hold (numeric(10,2): under 100,000,000; fx_rate numeric(10,6): under 10,000) BEFORE they are squeezed into a row
+  BEGIN
+    IF jsonb_typeof(p_expense -> 'amount') IN ('number', 'string') THEN v_in_amount := (p_expense ->> 'amount')::numeric; END IF;
+    IF jsonb_typeof(p_expense -> 'fx_rate') IN ('number', 'string') THEN v_in_fx := (p_expense ->> 'fx_rate')::numeric; END IF;
+    IF jsonb_typeof(p_expense -> 'base_currency_amount') IN ('number', 'string') THEN v_in_base := (p_expense ->> 'base_currency_amount')::numeric; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'Something in that expense could not be read (a date, a number or a list). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END;
+  IF v_in_amount IS NOT NULL AND (v_in_amount <= 0 OR v_in_amount >= 100000000) THEN
+    RAISE EXCEPTION 'Enter an amount greater than 0 and under 100,000,000.' USING ERRCODE = '22023', HINT = 'bad_amount';
+  END IF;
+  IF v_in_fx IS NOT NULL AND (v_in_fx <= 0 OR v_in_fx >= 10000) THEN
+    RAISE EXCEPTION 'The exchange rate must be greater than 0 and under 10,000.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
+  IF v_in_base IS NOT NULL AND (v_in_base < 0 OR v_in_base >= 100000000) THEN
+    RAISE EXCEPTION 'That amount in the trip''s currency is out of range. Check the amount and the exchange rate.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
 
   -- ---- replay: the expense exists and no edit stamp was sent = the same create sent again (a retry or a double tap)
   SELECT * INTO v_old FROM public.expenses e WHERE e.id = p_client_id;
@@ -419,13 +441,14 @@ BEGIN
   IF v_new.amount IS NULL OR v_new.amount <= 0 OR v_new.amount >= 100000000 THEN
     RAISE EXCEPTION 'Enter an amount greater than 0 and under 100,000,000.' USING ERRCODE = '22023', HINT = 'bad_amount';
   END IF;
-  IF scale(v_new.amount) > v_exp AND v_new.amount <> round(v_new.amount, v_exp) THEN
-    RAISE EXCEPTION '% has % decimal places, so that amount cannot be saved as it is.', v_new.currency, v_exp USING ERRCODE = '22023', HINT = 'bad_amount';
+  -- the decimals that can be kept: the currency's own, but never more than the column holds (numeric(10,2): two)
+  IF scale(coalesce(v_in_amount, v_new.amount)) > least(v_exp, 2) AND coalesce(v_in_amount, v_new.amount) <> round(coalesce(v_in_amount, v_new.amount), least(v_exp, 2)) THEN
+    RAISE EXCEPTION '% amounts can be saved with at most % decimal places, so that amount cannot be saved as it is.', v_new.currency, least(v_exp, 2) USING ERRCODE = '22023', HINT = 'bad_amount';
   END IF;
-  IF v_new.fx_rate IS NOT NULL AND (v_new.fx_rate <= 0 OR v_new.fx_rate >= 1000000) THEN
-    RAISE EXCEPTION 'The exchange rate must be greater than 0 and under 1,000,000.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  IF v_new.fx_rate IS NOT NULL AND (v_new.fx_rate <= 0 OR v_new.fx_rate >= 10000) THEN
+    RAISE EXCEPTION 'The exchange rate must be greater than 0 and under 10,000.' USING ERRCODE = '22023', HINT = 'bad_fx';
   END IF;
-  IF v_new.base_currency_amount IS NOT NULL AND (v_new.base_currency_amount < 0 OR v_new.base_currency_amount >= 10000000000) THEN
+  IF v_new.base_currency_amount IS NOT NULL AND (v_new.base_currency_amount < 0 OR v_new.base_currency_amount >= 100000000) THEN
     RAISE EXCEPTION 'That amount in the trip''s currency is out of range. Check the amount and the exchange rate.' USING ERRCODE = '22023', HINT = 'bad_fx';
   END IF;
 

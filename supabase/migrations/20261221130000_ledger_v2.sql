@@ -548,6 +548,7 @@ DECLARE
 BEGIN
   -- This function is SECURITY DEFINER (it must see the trip row whatever the caller's row policies allow), so current_user is its owner here;
   -- the caller's role is the one SET ROLE chose (PostgREST does that for every request), which current_setting('role') still reports.
+  -- Known limit: because of that, a SECURITY DEFINER function that a signed-in person calls and that writes a carryover or the base currency is treated as a client too; none does today.
   IF coalesce(current_setting('role', true), '') NOT IN ('authenticated', 'anon') THEN
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
   END IF;

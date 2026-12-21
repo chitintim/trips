@@ -119,4 +119,20 @@
   { // other columns' behaviour is untouched: the existing trips triggers (updated_at stand-in on expenses only in base) and the unrelated trip columns round-trip
     const x = await q1h(`select name, start_date::text s, end_date::text e from trips where id=$1`, [TZA]); eq('other trip columns unchanged', [x.s, x.e], ['2026-12-10', '2026-12-11'])
   }
+
+  // ---- the rollback file: refuses while any zone is saved (nothing is lost by accident), then removes everything; the migration goes back on
+  {
+    const RB = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261221110000_time_zones_rollback.sql'), 'utf8')
+    ok('rollback: starts with the transaction and both timeouts', /BEGIN;\s*SET LOCAL lock_timeout = '5s';\s*SET LOCAL statement_timeout = '60s';/.test(RB))
+    await db.query(`update trips set time_zone = 'Asia/Tokyo' where id = $1`, [TZA])
+    let msg = null; try { await db.exec(RB) } catch (e) { msg = e.message }
+    try { await db.exec('ROLLBACK') } catch {}   // the failed batch left its transaction open
+    ok('rollback: refuses while a trip has a time zone saved, and changes nothing', !!msg && msg.includes('have a time zone saved') && (await qah(`select 1 from pg_trigger where tgname='trg_guard_time_zone'`)).length === 2, msg)
+    await db.query(`update trips set time_zone = NULL`); await db.query(`update users set time_zone = NULL`)
+    await db.exec(RB)
+    eq('rollback: functions, triggers and columns are gone', [(await qah(`select 1 from pg_proc where proname in ('set_my_time_zone','_guard_time_zone','_is_valid_time_zone')`)).length, (await qah(`select 1 from pg_trigger where tgname='trg_guard_time_zone'`)).length, (await qah(`select 1 from information_schema.columns where table_schema='public' and column_name='time_zone'`)).length], [0, 0, 0])
+    ok('rollback: an old client reads and writes trips as before', !(await call(null, `update trips set name = 'after rollback' where id = $1`, [TZA])).e)
+    await db.exec(fs.readFileSync(MIGH, 'utf8'))
+    eq('the migration goes back on after a rollback', [(await qah(`select 1 from information_schema.columns where table_schema='public' and column_name='time_zone'`)).length, (await qah(`select 1 from pg_trigger where tgname='trg_guard_time_zone'`)).length], [2, 2])
+  }
 }

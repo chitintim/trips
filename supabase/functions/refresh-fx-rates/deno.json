@@ -1,1 +1,7 @@
-{"nodeModulesDir":"none","imports":{}}
+{
+  "nodeModulesDir": "none",
+  "imports": {
+    "jsr:@supabase/supabase-js@2": "jsr:@supabase/supabase-js@2.119.0",
+    "npm:zod@3": "npm:zod@3.25.76"
+  }
+}

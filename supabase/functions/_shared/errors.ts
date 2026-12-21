@@ -28,6 +28,13 @@ export class ForbiddenError extends HttpError {
   }
 }
 
+/** 404 for something that is not there (or not visible to the caller). */
+export class NotFoundError extends HttpError {
+  constructor(message = 'Not found') {
+    super(message, 404)
+  }
+}
+
 /** 429 for rate-limit exhaustion. */
 export class RateLimitedError extends HttpError {
   constructor(message = 'Rate limit exceeded. Try again later.') {
@@ -42,10 +49,24 @@ export class ValidationError extends HttpError {
   }
 }
 
+/** The one sentence a person sees for anything we did not expect. The detail goes to the log only. */
+export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
+
+/**
+ * Known errors (HttpError and its subclasses) keep their status and their plain message. Anything else (a database
+ * error, a bug, a failed upstream call) is a 500 with a fixed sentence: raw messages can name tables, columns or
+ * providers, and they were being sent to the browser with a 400.
+ */
 export function errorResponse(error: unknown): Response {
-  const status = error instanceof HttpError ? error.status : 400
-  const message = error instanceof Error ? error.message : 'Request failed'
-  console.error('[error]', status, message)
+  let status = 500
+  let message = GENERIC_ERROR_MESSAGE
+  if (error instanceof HttpError) {
+    status = error.status
+    message = error.message
+  } else {
+    console.error('[error] unexpected:', error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+  }
+  console.error('[error]', status, status === 500 ? '(detail above)' : message)
   return new Response(
     JSON.stringify({ success: false, error: message }),
     { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

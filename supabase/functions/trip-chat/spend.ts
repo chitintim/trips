@@ -1,18 +1,19 @@
 /**
- * Per-user DAILY SPEND ceiling for the assistant, on top of the message cap (30/40 a day).
+ * The assistant's DAILY SPEND ceiling, on top of the message cap (30 / 40 a day).
  *
- * The spend is read back from what we recorded ourselves: ai_usage rows (function_name 'trip-chat',
- * estimated_cost_usd from the cache-weighted price table), summed over the last 24 hours across all trips.
- * Checked BEFORE the model is called; a turn that starts under the ceiling may finish over it by at most one
- * turn (bounded by MAX_TURN_COST_USD in loop.ts plus one call), so the daily worst case is ceiling + one turn.
+ * Since migration 20261221100000_ai_budget.sql this is one atomic reservation in the database, not a read-then-act check:
+ * before the model is called, ai_budget_reserve holds MAX_TURN_COST_USD for the turn under a site-wide lock, after summing
+ * today's real spend (ai_usage) and every open reservation, and refuses when the person's, the site's day or the site's month
+ * cap would be crossed. Ten parallel requests can no longer all see "nothing spent yet". The caps live in the ai_budget_config
+ * table (the env settings TRIP_CHAT_DAILY_USD_* are gone). Any failure of the reservation refuses the turn (fail closed); the old
+ * path let the turn through when the spend could not be read.
  *
- * Env (Supabase secrets, optional): TRIP_CHAT_DAILY_USD_PARTICIPANT (default 1.50), TRIP_CHAT_DAILY_USD_ORGANISER (default 3).
+ * The real cost of each model call is still written to ai_usage as the call ends; the reservation is settled when the turn ends.
  */
-import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { RateLimitedError } from '../_shared/errors.ts'
+import { AI_ESTIMATE_USD, BudgetRefusedError, reserveAiBudget, type BudgetRpcClient } from '../_shared/usage.ts'
+import { AiCallError } from '../_shared/aiError.ts'
+import { HttpError, RateLimitedError } from '../_shared/errors.ts'
 
-export const DEFAULT_DAILY_USD_PARTICIPANT = 1.5
-export const DEFAULT_DAILY_USD_ORGANISER = 3
 export const SPEND_LIMIT_MESSAGE = "You've used today's assistant allowance. Try again later."
 export const SPEND_LIMIT_CODE = 'spend_limit'
 export const DAILY_LIMIT_CODE = 'daily_limit'
@@ -22,29 +23,21 @@ export class SpendLimitError extends RateLimitedError {
   constructor() { super(SPEND_LIMIT_MESSAGE) }
 }
 
-export function dailyLimitUsd(env: (n: string) => string | undefined, organiser: boolean): number {
-  const raw = env(organiser ? 'TRIP_CHAT_DAILY_USD_ORGANISER' : 'TRIP_CHAT_DAILY_USD_PARTICIPANT')
-  const n = raw == null || raw.trim() === '' ? NaN : Number(raw)
-  return Number.isFinite(n) && n >= 0 ? n : organiser ? DEFAULT_DAILY_USD_ORGANISER : DEFAULT_DAILY_USD_PARTICIPANT
+/** The budget could not be checked at all (database trouble): the turn does not run. */
+export class ChatBusyError extends HttpError {
+  constructor() { super('The assistant is busy right now. Please try again in a minute.', 503) }
 }
 
-/** Dollars spent by this user on trip-chat in the last 24 hours, or null if it could not be read. */
-export async function spentLast24hUsd(admin: SupabaseClient, userId: string, now: Date): Promise<number | null> {
+/**
+ * Reserves one whole turn (MAX_TURN_COST_USD) for this person. Returns the reservation id. Throws SpendLimitError (429, code spend_limit)
+ * when their allowance or the site's is used up, and ChatBusyError (503) when the budget could not be checked.
+ */
+export async function reserveChatTurn(admin: BudgetRpcClient, userId: string, tripId: string, organiser: boolean): Promise<string> {
   try {
-    const since = new Date(now.getTime() - 86_400_000).toISOString()
-    const { data, error } = await admin.from('ai_usage').select('estimated_cost_usd')
-      .eq('user_id', userId).eq('function_name', 'trip-chat').gte('created_at', since).limit(5000)
-    if (error || !data) return null
-    return (data as Array<{ estimated_cost_usd: number | string | null }>).reduce((a, r) => a + (Number(r.estimated_cost_usd) || 0), 0)
-  } catch {
-    return null
+    return await reserveAiBudget(admin, { userId, tripId, feature: 'trip_chat', estimateUsd: AI_ESTIMATE_USD.chatTurn, organiser })
+  } catch (e) {
+    if (e instanceof BudgetRefusedError) throw new SpendLimitError()
+    if (e instanceof AiCallError) throw new ChatBusyError()
+    throw e
   }
-}
-
-/** Throws SpendLimitError when the user is at or over today's ceiling. A read failure lets the turn through (the message cap still applies). */
-export async function enforceDailySpend(admin: SupabaseClient, userId: string, organiser: boolean, env: (n: string) => string | undefined, now: Date): Promise<void> {
-  const limit = dailyLimitUsd(env, organiser)
-  const spent = await spentLast24hUsd(admin, userId, now)
-  if (spent == null) { console.error('[trip-chat] could not read the daily spend'); return }
-  if (spent >= limit) throw new SpendLimitError()
 }

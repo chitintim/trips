@@ -227,7 +227,6 @@ export function buildMessageBody(opts: AnthropicRequestOptions, model: string, s
 const MIN_ATTEMPT_MS = 3_000
 /** Longest Retry-After we will sleep when the caller gave no deadline (with a deadline, only the deadline limits it). */
 const MAX_RETRY_AFTER_NO_DEADLINE_MS = 30_000
-const TOO_LARGE_API_MESSAGE = 'This file is too large to scan (the photo is too big, or the PDF has too many pages). Try a smaller photo, a screenshot, or a shorter PDF.'
 
 /** Internal: a failure worth one retry. Becomes an AiCallError if retries run out. */
 class RetryableFailure extends Error {
@@ -248,14 +247,14 @@ function isTimeoutError(err: unknown): boolean {
 export function classifyHttpFailure(status: number, errType: string | null, errMessage: string | null, retryAfterSec: number | null): RetryableFailure | AiCallError {
   const detail = `http ${status}${errType ? ` ${errType}` : ''}`
   const retryAfterMs = retryAfterSec != null && retryAfterSec >= 0 ? retryAfterSec * 1000 : null
-  if (status === 429) return new RetryableFailure(new AiCallError('rate_limited', detail, 'The scanner is busy right now. Please try again in a minute.'), retryAfterMs)
-  if (status === 529 || status >= 500) return new RetryableFailure(new AiCallError('busy', detail), retryAfterMs)
-  if (status === 413) return new AiCallError('too_large', detail, TOO_LARGE_API_MESSAGE)
+  // The provider's 429 / 529 means THEY are busy, not that this person used up their allowance: it is `busy` (503), never `rate_limited`.
+  if (status === 429 || status === 529 || status >= 500) return new RetryableFailure(new AiCallError('busy', detail), retryAfterMs)
+  if (status === 413) return new AiCallError('too_large', detail)
   if (status === 400 && errMessage && /image|pdf|document|media type|base64/i.test(errMessage)) {
     // "image exceeds 5 MB maximum", "maximum of 100 PDF pages", "too large": the file is the
     // problem and a clearer photo will not help, so say "too large", not "unreadable".
     if (/exceed|too large|too big|too many|maximum|larger than|more than/i.test(errMessage)) {
-      return new AiCallError('too_large', detail, TOO_LARGE_API_MESSAGE)
+      return new AiCallError('too_large', detail)
     }
     return new AiCallError('unreadable', detail)
   }

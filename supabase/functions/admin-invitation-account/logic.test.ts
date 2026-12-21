@@ -128,9 +128,10 @@ Deno.test('errorResponse: a custom-status HttpError (e.g. the Admin API failure 
   assertEquals(body.error, 'Auth update failed: email_address_invalid')
 })
 
-Deno.test('errorResponse: a plain (non-HttpError) Error defaults to 400', () => {
+Deno.test('errorResponse: a plain (non-HttpError) Error is a 500 with a fixed sentence (the detail is logged, never sent)', async () => {
   const res = errorResponse(new Error('boom'))
-  assertEquals(res.status, 400)
+  assertEquals(res.status, 500)
+  assertEquals((await res.json()).error, 'Something went wrong. Please try again.')
 })
 
 Deno.test('errorResponse: the 500 rollback-failure path preserves its message so the admin sees it needs a manual DB fix', async () => {

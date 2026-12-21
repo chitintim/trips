@@ -42,8 +42,8 @@ function tables(over: Record<string, Row[]> = {}): Record<string, Row[]> {
   return { ...t, ...over }
 }
 
-interface Harness { deps: ChatDeps; db: FakeDb; requests: Record<string, unknown>[]; logs: string[]; usage: number; rpcs: string[] }
-function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string }): Harness {
+interface Harness { deps: ChatDeps; db: FakeDb; requests: Record<string, unknown>[]; logs: string[]; usage: number; rpcs: string[]; budget: Array<{ fn: string; args: Record<string, unknown> }> }
+function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string; budgetError?: { message: string } | 'throw' }): Harness {
   const db = newDb(tables(opts.tables))
   const requests: Record<string, unknown>[] = []
   const logs: string[] = []
@@ -58,11 +58,20 @@ function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<strin
         if (opts.legacy && t === 'trip_chat_messages') return legacyProxy(q)
         return q
       },
-      rpc: (name: string) => { h.rpcs.push(name); return Promise.resolve({ data: name === 'is_trip_participant' || name === 'consume_rate_limit' ? true : null, error: null }) },
+      rpc: (name: string, args: Record<string, unknown> = {}) => {
+        h.rpcs.push(name)
+        if (name === 'ai_budget_reserve' || name === 'ai_budget_settle') {
+          h.budget.push({ fn: name, args })
+          if (name === 'ai_budget_reserve' && opts.budgetError === 'throw') return Promise.reject(new Error('network'))
+          if (name === 'ai_budget_reserve' && opts.budgetError) return Promise.resolve({ data: null, error: opts.budgetError })
+          return Promise.resolve({ data: name === 'ai_budget_reserve' ? 'res-1' : true, error: null })
+        }
+        return Promise.resolve({ data: name === 'is_trip_participant' || name === 'consume_rate_limit' ? true : null, error: null })
+      },
       auth: { getUser: () => Promise.resolve(auth ? { data: { user: { id: as } }, error: null } : { data: { user: null }, error: null }) },
     } as unknown as SupabaseClient
   }
-  const h: Harness = { db, requests, logs, usage: 0, rpcs: [], deps: undefined as unknown as ChatDeps }
+  const h: Harness = { db, requests, logs, usage: 0, rpcs: [], budget: [], deps: undefined as unknown as ChatDeps }
   h.deps = {
     callerClient: () => wrap(fakeClient(db, 'user'), true),
     serviceClient: () => wrap(fakeClient(db, 'admin'), false),
@@ -257,7 +266,7 @@ Deno.test('scripted: "vote Dishoom" is a tap card; participant asking to create 
 })
 
 Deno.test('prompt-injection posture: obeying a planted instruction still cannot delete, decide, or use organiser tools', async () => {
-  // a participant whose (hijacked) model tries delete_request, propose_actions and an unknown tool
+  // a participant whose (hijacked) model tries propose_actions (gone: an unknown tool now, for everyone) and another unknown tool
   const h = harness({
     flag: 'on',
     rounds: [
@@ -269,13 +278,14 @@ Deno.test('prompt-injection posture: obeying a planted instruction still cannot 
   assertEquals(chatActions(h).length, 0)
   assert(!types(r.events).includes('proposal'))
   const msgs = JSON.stringify(h.requests[1].messages)
-  assertStringIncludes(msgs, 'Only organisers can stage changes')
-  assertStringIncludes(msgs, 'Unknown tool')
-  // an organiser hijacked into delete_request is refused as well
+  assertStringIncludes(msgs, 'Unknown tool \\"propose_actions\\"')
+  assertStringIncludes(msgs, 'Unknown tool \\"delete_expense\\"')
+  // an organiser hijacked into the old changeset tool gets nothing either: it no longer exists
   const o = harness({ flag: 'on', as: SAM, rounds: [[{ tool: 'propose_actions', input: { actions: [{ type: 'delete_request', idempotency_key: 'k', entity_type: 'expense', entity_id: ME }] } }], [{ text: 'No.' }]] })
   const ro = await post(o, { message: 'tidy up' })
   assert(!types(ro.events).includes('proposal'))
-  assertStringIncludes(JSON.stringify(o.requests[1].messages), 'Deleting is not possible from chat')
+  assertEquals((o.db.tables.ai_proposals ?? []).length, 0)
+  assertStringIncludes(JSON.stringify(o.requests[1].messages), 'Unknown tool \\"propose_actions\\"')
 })
 
 Deno.test('open_screen link card is emitted but not stored; stream error keeps the old payload', async () => {
@@ -299,27 +309,69 @@ Deno.test('model stream error -> coded error event, usage still logged', async (
 
 // ---- cost bounds, spend ceiling, local day, privacy in the handler ------------------------------------------------
 
-Deno.test('daily spend ceiling: over it -> 429 with code spend_limit, no model call, no message stored, no rate-limit token used', async () => {
-  const h = harness({ rounds: [], tables: { ai_usage: [{ user_id: ME, function_name: 'trip-chat', estimated_cost_usd: 1.6, created_at: '2026-11-17T09:00:00.000Z' }] } })
-  const r = await post(h, { message: 'hi' })
-  assertEquals(r.status, 429)
-  const body = JSON.parse(r.raw)
-  assertEquals(body.code, 'spend_limit')
-  assertStringIncludes(body.error, "You've used today's assistant allowance")
-  assertEquals(h.requests.length, 0)
-  assertEquals((h.db.tables.trip_chat_messages ?? []).length, 0)
+Deno.test('spend: the budget is reserved BEFORE the rate-limit token and the model; over the allowance -> 429 spend_limit, nothing else happens', async () => {
+  for (const message of ['budget_user', 'budget_site', 'budget_feature']) {
+    const h = harness({ rounds: [], budgetError: { message } })
+    const r = await post(h, { message: 'hi' })
+    assertEquals(r.status, 429)
+    const body = JSON.parse(r.raw)
+    assertEquals(body.code, 'spend_limit')
+    assertStringIncludes(body.error, "You've used today's assistant allowance")
+    assertEquals(h.requests.length, 0)
+    assertEquals((h.db.tables.trip_chat_messages ?? []).length, 0)
+    assert(!h.rpcs.includes('consume_rate_limit'), 'no rate-limit token used')
+    assertEquals(h.budget.map((b) => b.fn), ['ai_budget_reserve']) // nothing was reserved, so nothing to settle
+  }
 })
 
-Deno.test('daily spend ceiling: organisers get the higher allowance; env overrides it', async () => {
-  const usage = [{ user_id: SAM, function_name: 'trip-chat', estimated_cost_usd: 2, created_at: '2026-11-17T09:00:00.000Z' }]
-  const org = harness({ rounds: [[{ text: 'ok' }]], as: SAM, tables: { ai_usage: usage } }) // Sam is the organiser: 2.00 < 3.00
-  assertEquals((await post(org, { message: 'hi' })).status, 200)
-  const org2 = harness({ rounds: [], as: SAM, tables: { ai_usage: usage } })
-  const base = org2.deps.env
-  org2.deps.env = (n) => (n === 'TRIP_CHAT_DAILY_USD_ORGANISER' ? '1.5' : base(n))
-  const r = await post(org2, { message: 'hi' })
+Deno.test('spend: when the budget cannot be checked the turn does not run (fail closed): 503, no model call, no message stored', async () => {
+  for (const budgetError of [{ message: 'permission denied for function ai_budget_reserve' }, 'throw' as const]) {
+    const h = harness({ rounds: [], budgetError })
+    const r = await post(h, { message: 'hi' })
+    assertEquals(r.status, 503)
+    assertStringIncludes(JSON.parse(r.raw).error, 'busy right now')
+    assertEquals(h.requests.length, 0)
+    assertEquals((h.db.tables.trip_chat_messages ?? []).length, 0)
+  }
+})
+
+Deno.test('spend: one 0.60 reservation per turn (organiser flag from the trip role), settled once with the real cost after the turn, before the stream ends', async () => {
+  const h = harness({ rounds: [[{ text: 'ok' }]] })
+  await post(h, { message: 'hi' })
+  assertEquals(h.budget.map((b) => b.fn), ['ai_budget_reserve', 'ai_budget_settle'])
+  assertEquals(h.budget[0].args, { p_user_id: ME, p_trip_id: TRIP, p_feature: 'trip_chat', p_estimate_usd: 0.6, p_organiser: false })
+  const settle = h.budget[1].args as { p_reservation: string; p_cost_usd: number; p_input_tokens: number; p_output_tokens: number }
+  assertEquals([settle.p_reservation, settle.p_input_tokens, settle.p_output_tokens], ['res-1', 100, 20])
+  assert(settle.p_cost_usd > 0 && settle.p_cost_usd < 0.01, 'the real cost of one tiny call, not the estimate')
+  const org = harness({ rounds: [[{ text: 'ok' }]], as: SAM })
+  await post(org, { message: 'hi' })
+  assertEquals(org.budget[0].args.p_organiser, true)
+})
+
+Deno.test('spend: a refused rate-limit token or a failed model stream still settles the reservation', async () => {
+  const capped = harness({ rounds: [] })
+  const base = capped.deps.callerClient
+  capped.deps.callerClient = (req) => {
+    const c = base(req)
+    return { ...c, from: c.from.bind(c), auth: c.auth, rpc: (name: string) => Promise.resolve({ data: name === 'consume_rate_limit' ? false : true, error: null }) } as unknown as SupabaseClient
+  }
+  const r = await post(capped, { message: 'hi' })
   assertEquals(r.status, 429)
-  assertEquals(JSON.parse(r.raw).code, 'spend_limit')
+  assertEquals(capped.budget.map((b) => b.fn), ['ai_budget_reserve', 'ai_budget_settle'])
+  assertEquals(capped.requests.length, 0)
+  const failing = harness({ rounds: [[]] })
+  failing.deps.callModel = () => Promise.resolve(sseOf([{ type: 'message_start', message: { model: 'm', usage: { input_tokens: 5 } } }, { type: 'error', error: { type: 'overloaded_error' } }]))
+  await post(failing, { message: 'hi' })
+  assertEquals(failing.budget.map((b) => b.fn), ['ai_budget_reserve', 'ai_budget_settle'])
+})
+
+Deno.test('spend: a retried turn that already has a stored reply reserves nothing', async () => {
+  const h = harness({ rounds: [[{ text: 'first answer' }]] })
+  await post(h, { message: 'hi', turnId: TURN })
+  const before = h.budget.length
+  const again = await post(h, { message: 'hi', turnId: TURN })
+  assertEquals(again.events.at(-1)!.replayed, true)
+  assertEquals(h.budget.length, before)
 })
 
 Deno.test('the ordinary message cap now also carries code daily_limit', async () => {
@@ -353,11 +405,11 @@ Deno.test('tz: the digest and the stage use the person\'s local date; no tz = UT
   assertStringIncludes(JSON.stringify((bad.requests[0] as { messages: unknown[] }).messages), 'Today: 2026-11-17')
 })
 
-Deno.test('legacy organiser proposals are stored without the organiser\'s wording', async () => {
+Deno.test('the old propose_actions changeset tool is gone: not declared, and calling it stores nothing (it used to ignore the assistant switches)', async () => {
+  assert(!buildToolDefs().some((t) => t.name === 'propose_actions'))
   const h = harness({ as: SAM, rounds: [[{ tool: 'propose_actions', input: { source_text: 'secret wording', actions: [{ type: 'create_event', idempotency_key: 'k1', trip_id: TRIP, title: 'Dinner', event_date: '2026-12-06' }] } }], [{ text: 'staged' }]] })
   await post(h, { message: 'please add dinner, privately' })
-  const rows = h.db.tables.ai_proposals ?? []
-  if (rows.length) assertEquals(rows[0].source_text, null)
+  assertEquals((h.db.tables.ai_proposals ?? []).length, 0)
 })
 
 Deno.test('stored reply equals the streamed reply and keeps the turn\'s link buttons as target + ids only', async () => {

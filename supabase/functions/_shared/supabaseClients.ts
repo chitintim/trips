@@ -11,11 +11,12 @@
  *    should be subject to per-user visibility rules.
  */
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+import { ForbiddenError, UnauthorizedError } from './errors.ts'
 
 export function getAuthHeader(req: Request): string {
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) {
-    throw new Error('Missing authorization header')
+    throw new UnauthorizedError('Missing authorization header')
   }
   return authHeader
 }
@@ -40,20 +41,21 @@ export function serviceClient(): SupabaseClient {
 
 /**
  * Verifies the request carries a valid session and returns the authenticated
- * user. Throws on failure -- callers should let this propagate to the
- * top-level error handler (which maps it to a 401).
+ * user. Throws UnauthorizedError (401) on failure -- callers should let this
+ * propagate to the top-level error handler.
  */
 export async function requireUser(client: SupabaseClient) {
   const { data: { user }, error } = await client.auth.getUser()
   if (error || !user) {
-    throw new Error('Unauthorized')
+    throw new UnauthorizedError('Please sign in again.')
   }
   return user
 }
 
 /**
- * Verifies the user is an active participant of the trip. Throws on
- * failure. Uses the existing is_trip_participant(trip_id, user_id) RPC
+ * Verifies the user is an active participant of the trip. Throws ForbiddenError
+ * (403) for a non-member and a plain Error (500, detail logged) when the check
+ * itself fails. Uses the existing is_trip_participant(trip_id, user_id) RPC
  * (SECURITY DEFINER, predates the migrations-in-repo policy -- see plan §2).
  */
 export async function requireTripParticipant(client: SupabaseClient, tripId: string, userId: string) {
@@ -66,7 +68,7 @@ export async function requireTripParticipant(client: SupabaseClient, tripId: str
     throw new Error('Failed to verify trip membership')
   }
   if (!isParticipant) {
-    throw new Error('User is not a participant in this trip')
+    throw new ForbiddenError("You're not part of this trip.")
   }
 }
 

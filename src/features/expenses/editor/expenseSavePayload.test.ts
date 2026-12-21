@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload } from './expenseSavePayload'
+import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { emptyWizardDraft, draftFromExpense, seedParticipantIds, participantSelectionChanged, draftFromParsedReceipt, type ExpenseWizardDraft } from './wizardState'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
@@ -158,5 +158,27 @@ describe('a scan with no vendor', () => {
   it('titles the form "Receipt"', () => {
     const parsed = { vendor_name: null, total: 12, currency: 'GBP', receipt_date: null, expense_category: 'other', line_items: [] } as unknown as ParsedReceiptData
     expect(draftFromParsedReceipt(base({ description: '' }), parsed, 'u1/r.jpg')).toMatchObject({ description: 'Receipt', vendorName: '', amount: '12' })
+  })
+})
+
+describe('an edit that does not touch the exchange rate sends no rate fields', () => {
+  it('buildExpensePayload with fx = null has no fx keys at all (so a lookup that failed cannot null the stored rate)', () => {
+    const payload = buildExpensePayload(base({ currency: 'EUR' }), 60, null, null, { includeParticipantIds: false })
+    for (const key of ['fx_rate', 'fx_rate_date', 'base_currency_amount', 'rate_source', 'participant_ids']) expect(key in payload).toBe(false)
+    expect(payload).toMatchObject({ amount: 60, currency: 'EUR', description: 'Dinner' })
+  })
+  it('the itemised header does the same', () => {
+    const payload = buildItemizedExpensePayload(base({ currency: 'EUR' }), 58.2, null, null)
+    for (const key of ['fx_rate', 'fx_rate_date', 'base_currency_amount', 'rate_source']) expect(key in payload).toBe(false)
+  })
+  it('split base amounts are rounded once to the base currency', () => {
+    const fx: ExpenseFxFields = { fx_rate: 0.8571, fx_rate_date: '2026-11-17', base_currency_amount: 25.71, rate_source: 'ecb' }
+    expect(buildSplitRows(base({ currency: 'EUR' }), 30, fx, 'GBP').map((r) => r.base_currency_amount)).toEqual([8.57, 8.57, 8.57])
+  })
+})
+
+describe('details-only payload (a frozen trip)', () => {
+  it('carries only the wording, category, shop and receipt', () => {
+    expect(buildDetailsOnlyPayload({ description: ' Dinner ', category: 'food', vendorName: ' ' }, 'u1/r.jpg')).toEqual({ description: 'Dinner', category: 'food', vendor_name: null, receipt_url: 'u1/r.jpg' })
   })
 })

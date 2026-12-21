@@ -46,7 +46,7 @@ function groupsByThree(intPart: string, mark: string): boolean {
  * `exponent` is how many decimal digits are allowed; `threeIsThousands` says whether a lone mark followed by exactly 3 digits means thousands.
  */
 function split(raw: string, exponent: number, label: string): { int: string; frac: string } | { error: string } {
-  const text = raw.replace(/[\s  '’]/g, '')
+  const text = raw.replace(/[\s\u00a0\u202f'\u2019]/g, '')
   if (text === '') return { error: '' }
   if (/^[-−–+]/.test(text)) return { error: text.startsWith('+') ? BAD : "Enter the amount without a minus sign." }
   if (!/^[0-9.,]+$/.test(text)) return { error: 'Use numbers only.' }

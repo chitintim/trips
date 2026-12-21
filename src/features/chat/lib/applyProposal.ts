@@ -1,9 +1,12 @@
 import { supabase } from '../../../lib/supabase'
 import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney } from '../../../lib/money'
-import { resolveExpenseFxFields, splitBaseCurrencyAmount } from '../../../lib/fx/resolveExpenseFxFields'
-import { reportError } from '../../../lib/reportError'
+import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
+import { todayLocal } from '../../../lib/localDate'
+import { saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Json } from '../../../types/database.types'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Client-side application of approved AI proposal actions (plan §13.2/3):
@@ -356,19 +359,32 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
     case 'create_expense_draft': {
       const paidBy = action.paid_by ?? ctx.userId
       const participantIds = action.participant_ids?.length ? action.participant_ids : [paidBy]
-      const paymentDate = action.payment_date ?? new Date().toISOString().slice(0, 10)
-      // Foreign-currency proposals: best-effort auto FX rate so the created
-      // expense counts in balances (null fields when the fetch fails --
-      // balances flag the missing rate, same as the manual editor paths).
+      // "Today" is the approving person's own calendar day, not the UTC day (which is yesterday for part of every morning east of Greenwich).
+      const paymentDate = action.payment_date ?? todayLocal()
+      // Foreign-currency proposals need an exchange rate: when none can be found nothing is saved (a foreign expense with no rate would be left out of
+      // the balances), and the person is told why.
       const fx = await resolveExpenseFxFields({
         amountMajor: action.amount,
         currency: action.currency,
         baseCurrency: ctx.baseCurrency,
         paymentDate,
       })
-      const { data: expense, error } = await supabase
-        .from('expenses')
-        .insert({
+      if (fx.lookupFailed) throw new FxLookupError()
+
+      // Equal splits among tagged participants via the money module (exact-sum).
+      const totalMinor = toMinorUnits(action.amount, action.currency)
+      const shares = largestRemainderDistribute(totalMinor, participantIds.map(() => 1))
+      const splitRows: SplitRow[] = participantIds.map((userId, i) => ({
+        user_id: userId,
+        amount: fromMinorUnits(shares[i], action.currency),
+        split_type: 'equal' as const,
+        base_currency_amount: splitBaseCurrencyAmount(fromMinorUnits(shares[i], action.currency), fx, ctx.baseCurrency),
+      }))
+      // ONE all-or-nothing call: the expense and its splits are saved together or not at all (no orphaned expense to roll back). A proposal's own key is its
+      // id when it is a uuid, so approving the same proposal twice can only ever make one expense.
+      const saved = await saveExpense({
+        clientId: UUID_RE.test(action.idempotency_key) ? action.idempotency_key : newExpenseClientId(),
+        expense: {
           trip_id: ctx.tripId,
           description: action.description,
           amount: action.amount,
@@ -381,33 +397,10 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
           fx_rate_date: fx.fx_rate_date,
           base_currency_amount: fx.base_currency_amount,
           rate_source: fx.rate_source,
-        })
-        .select()
-        .single()
-      if (error) throw new Error(error.message)
-
-      // Equal splits among tagged participants via the money module (exact-sum).
-      const totalMinor = toMinorUnits(action.amount, action.currency)
-      const shares = largestRemainderDistribute(totalMinor, participantIds.map(() => 1))
-      const splitRows = participantIds.map((userId, i) => ({
-        expense_id: expense.id,
-        user_id: userId,
-        amount: fromMinorUnits(shares[i], action.currency),
-        split_type: 'equal' as const,
-        base_currency_amount: splitBaseCurrencyAmount(fromMinorUnits(shares[i], action.currency), fx),
-      }))
-      const { error: splitsError } = await supabase.from('expense_splits').insert(splitRows)
-      if (splitsError) {
-        // Roll back the orphaned expense so a partial apply doesn't corrupt balances.
-        const { error: rollbackError } = await supabase.from('expenses').delete().eq('id', expense.id)
-        if (rollbackError) {
-          // Rollback failure means an orphaned expense with no splits is now
-          // corrupting zero-sum -- surface it instead of swallowing it.
-          reportError(rollbackError, 'applyProposal.create_expense_draft.rollback')
-        }
-        throw new Error(splitsError.message)
-      }
-      return { table: 'expenses', id: expense.id }
+        },
+        splits: splitRows,
+      })
+      return { table: 'expenses', id: saved.id }
     }
     case 'update_event': {
       const update: Record<string, unknown> = {}

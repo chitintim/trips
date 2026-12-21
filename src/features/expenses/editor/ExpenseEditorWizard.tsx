@@ -22,6 +22,7 @@ import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
+import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
@@ -108,8 +109,8 @@ export function ExpenseEditorWizard({
   const deleteExpense = useDeleteExpense(trip.id)
   const logActivity = useTripActivityLog(trip.id)
   const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
-  /** True from the first tap on Save until the save has finished, so a double tap (two clicks before the screen re-renders) can never send two saves. */
-  const savingRef = useRef(false)
+  /** One save at a time: a double tap (two clicks before the screen re-renders) can never start two saves. */
+  const saveGuard = useRef(createSubmitGuard()).current
 
   const isEditMode = !!editingExpense
   const draftKey = `expense-draft:${trip.id}:${editingExpense?.id ?? 'new'}`
@@ -235,8 +236,11 @@ export function ExpenseEditorWizard({
   )
 
   const handleSubmit = async () => {
-    if (!user || savingRef.current) return
-    savingRef.current = true
+    await saveGuard.run(submitExpense)
+  }
+
+  const submitExpense = async () => {
+    if (!user) return
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -331,19 +335,21 @@ export function ExpenseEditorWizard({
     } catch (err) {
       showToast({ type: 'error', message: 'Failed to save expense', description: errorText(err) })
     } finally {
-      savingRef.current = false
       setIsSaving(false)
     }
   }
 
   /** A trip whose balances are frozen: only the wording, category, shop and receipt can be corrected (the database allows nothing else). */
   const handleSaveDetails = async () => {
-    if (!user || !editingExpense || savingRef.current) return
+    await saveGuard.run(submitDetails)
+  }
+
+  const submitDetails = async () => {
+    if (!user || !editingExpense) return
     if (draft.description.trim().length === 0) {
       showToast({ type: 'error', message: 'Say what it was for' })
       return
     }
-    savingRef.current = true
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -360,7 +366,6 @@ export function ExpenseEditorWizard({
     } catch (err) {
       showToast({ type: 'error', message: 'Failed to save details', description: errorText(err) })
     } finally {
-      savingRef.current = false
       setIsSaving(false)
     }
   }
@@ -410,6 +415,11 @@ export function ExpenseEditorWizard({
   }
 
   const handleItemizedSave = async (params: ItemizedSaveParams): Promise<boolean> => {
+    const outcome = await saveGuard.run(() => submitItemized(params))
+    return outcome.ran ? outcome.value : false
+  }
+
+  const submitItemized = async (params: ItemizedSaveParams): Promise<boolean> => {
     if (!user) return false
     const writeProblem = itemizedWriteProblem(
       { description: draft.description.trim() || draft.vendorName, vendor_name: draft.vendorName.trim(), amount: params.totalMajor, paid_by: draft.paidBy },
@@ -423,8 +433,6 @@ export function ExpenseEditorWizard({
       showToast({ type: 'error', message: 'Failed to save itemized expense', description: FROZEN_EXPENSES_MESSAGE })
       return false
     }
-    if (savingRef.current) return false
-    savingRef.current = true
     setIsSaving(true)
     try {
       const lineItems = params.lineItems.map((li, i) => ({
@@ -499,7 +507,6 @@ export function ExpenseEditorWizard({
       showToast({ type: 'error', message: 'Failed to save itemized expense', description: errorText(err) })
       return false
     } finally {
-      savingRef.current = false
       setIsSaving(false)
     }
   }

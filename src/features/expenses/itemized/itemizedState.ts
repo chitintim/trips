@@ -18,6 +18,7 @@ import {
 } from '../lib/adjustmentDistribution'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, sumMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../lib/formatMoney'
+import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 
 export interface ItemizedLineItemDraft {
   lineNumber: number
@@ -85,7 +86,18 @@ export function emptyItemizedDraft(currency: string): ItemizedDraft {
 // Totals (the single source of truth for the editor, the panel and save)
 // ---------------------------------------------------------------------------
 
-const major = (value: string, currency: string): number => toMinorUnits(parseFloat(value) || 0, currency)
+/** What was typed as an amount, in minor units (comma decimals work; blank or unreadable text counts as 0 here, and validateDraftLines says why). */
+const major = (value: string, currency: string): number => {
+  const r = parseMoneyInput(value, currency)
+  return r.ok ? r.minor : 0
+}
+/** A money box with a reason attached when it cannot be used: negative, or not readable as an amount. null = fine (or blank). */
+function moneyBoxProblem(text: string, currency: string, negativeMessage: string): string | null {
+  const t = text.trim()
+  if (/^[-−–]/.test(t)) return negativeMessage
+  const r = parseMoneyInput(text, currency)
+  return !r.ok && !r.empty ? r.reason : null
+}
 
 /** Line prices in minor units. A negative price is an input error (see validateDraftLines), so it counts as 0 here and the totals never blow up while the message is showing. */
 export function draftItemSubtotalsMinor(draft: ItemizedDraft): number[] {
@@ -105,9 +117,10 @@ export interface LineProblem {
 /** A blank quantity means 1. Anything typed must be at least 0.01 (the database stores 2 decimals and refuses 0). */
 export function parseLineQuantity(raw: string): { value: number; problem: string | null } {
   if (raw.trim() === '') return { value: 1, problem: null }
-  const q = parseFloat(raw)
-  if (!Number.isFinite(q)) return { value: 1, problem: 'Enter a quantity, like 1 or 2.' }
-  if (q < 0) return { value: 1, problem: "Quantity can't be negative." }
+  if (/^[-−–]/.test(raw.trim())) return { value: 1, problem: "Quantity can't be negative." }
+  const r = parseDecimalInput(raw, { maxDecimals: 2, max: 100000 })
+  if (!r.ok) return { value: 1, problem: 'Enter a quantity, like 1 or 2.' }
+  const q = r.value
   if (Math.round(q * 100) <= 0) return { value: 1, problem: 'Quantity must be at least 0.01.' }
   return { value: q, problem: null }
 }
@@ -120,6 +133,13 @@ export const MAX_DESCRIPTION_LENGTH = 500
 export const MAX_VENDOR_LENGTH = 200
 
 export const ZERO_TOTAL_MESSAGE = 'The items add up to 0 — add a price'
+export const DISCOUNT_TOO_BIG_MESSAGE = "The discount is bigger than the items, so the total would be below zero. Lower the discount or check the prices."
+
+/** The explicit message for a discount that is larger than everything it comes off (not the vaguer "adds up to 0"), or null. */
+export function discountProblem(draft: ItemizedDraft): string | null {
+  const subtotal = sumMinorUnits(draftItemSubtotalsMinor(draft))
+  return subtotal > 0 && itemizedAdjustmentsConfig(draft).discountMinor > 0 && draftTotalMinor(draft) <= 0 ? DISCOUNT_TOO_BIG_MESSAGE : null
+}
 
 /** Short messages for a title or vendor that is too long for the database; empty object when both fit. */
 export function headerTextProblems(description: string, vendorName: string): { description?: string; vendor?: string } {
@@ -164,10 +184,10 @@ export function validateDraftLines(draft: ItemizedDraft): LineProblem[] {
     }
     const q = parseLineQuantity(l.quantity)
     if (q.problem) problems.push({ lineNumber: l.lineNumber, field: 'quantity', message: q.problem })
-    if ((parseFloat(l.unitPrice) || 0) < 0) problems.push({ lineNumber: l.lineNumber, field: 'unitPrice', message: "Price can't be negative." })
-    if ((parseFloat(l.lineTotal) || 0) < 0) {
-      problems.push({ lineNumber: l.lineNumber, field: 'lineTotal', message: "Line total can't be negative. Put a discount on the Tax & service tab." })
-    }
+    const unitProblem = moneyBoxProblem(l.unitPrice, draft.currency, "Price can't be negative.")
+    if (unitProblem) problems.push({ lineNumber: l.lineNumber, field: 'unitPrice', message: unitProblem })
+    const totalProblem = moneyBoxProblem(l.lineTotal, draft.currency, "Line total can't be negative. Put a discount on the Tax & service tab.")
+    if (totalProblem) problems.push({ lineNumber: l.lineNumber, field: 'lineTotal', message: totalProblem })
   }
   return problems
 }
@@ -237,7 +257,7 @@ export function buildSaveLines(draft: ItemizedDraft): { lines: ItemizedSaveLine[
     name_original: l.nameOriginal || `Item ${i + 1}`,
     name_english: l.nameEnglish || null,
     quantity: parseLineQuantity(l.quantity).value,
-    unit_price: Math.max(0, parseFloat(l.unitPrice) || 0),
+    unit_price: fromMinorUnits(major(l.unitPrice, c), c),
     subtotal: fromMinorUnits(amounts[i].subtotalMinor, c),
     tax_amount: fromMinorUnits(amounts[i].taxMinor, c),
     service_amount: fromMinorUnits(amounts[i].serviceMinor, c),

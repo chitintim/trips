@@ -239,7 +239,7 @@ describe('add_expense parity: the split on the card is the split the shared func
       const params = expenseParams(over) as unknown as AddExpenseParams
       const { draft, amountMajor } = buildExpenseDraft(params, ME)
       await createExpenseWithSplits('t1', { draft, amountMajor, receiptUrl: null, baseCurrency: params.base_currency })
-      const save = rpcCalls.filter((c) => c.fn === 'save_expense').at(-1)!.args
+      const save = (() => { const all = rpcCalls.filter((c) => c.fn === 'save_expense'); return all[all.length - 1].args })()
       const exp = save.p_expense as Record<string, unknown>
       const splits = save.p_splits as Array<{ user_id: string; amount: number; split_type: string }>
       expect(inserts.filter((i) => i.table === 'expenses' || i.table === 'expense_splits')).toEqual([])  // no direct table writes

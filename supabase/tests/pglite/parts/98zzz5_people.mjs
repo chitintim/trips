@@ -71,6 +71,11 @@
     ok('rehearsal: nothing left behind', before === (await snap()))
   }
 
+  // ---- the read-only pre-flight file runs on the pre-migration state
+  { let m = null
+    try { await jwt(null); await db.exec(fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261222140000_people_preflight.sql'), 'utf8')) } catch (e) { m = e.message }
+    ok('pre-flight file: every group runs on the pre-migration database', m === null, m?.slice(0, 400)) }
+
   // ---- apply, twice (idempotent)
   for (const k of [1, 2]) { let m = null; try { await jwt(null); await db.exec(fs.readFileSync(MIGP, 'utf8')) } catch (e) { m = e.message }; ok(`apply #${k}: the migration applies`, m === null, m?.slice(0, 500)) }
 

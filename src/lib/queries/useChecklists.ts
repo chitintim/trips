@@ -6,6 +6,8 @@ import { queryKeys } from './queryKeys'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import { callClaimTodo } from './claimTodo'
+import { insertIdempotent, deleteChecked } from './insertIdempotent'
+import { newClientId } from '../submitGuard'
 import type { InvalidatingClient, UndoDescriptor } from './mutationUndo'
 
 export type ChecklistItem = Tables<'trip_checklists'>
@@ -29,8 +31,7 @@ export function useChecklists(tripId: string | undefined) {
 
 /** Create a "bring" to-do (trip_checklists row). Plain function shared by the hook and the trip chat. */
 export async function createChecklistItem(tripId: string, input: Omit<TablesInsert<'trip_checklists'>, 'trip_id'>): Promise<void> {
-  const { error } = await supabase.from('trip_checklists').insert({ trip_id: tripId, ...input })
-  if (error) throw error
+  await insertIdempotent('trip_checklists', { ...input, id: input.id ?? newClientId(), trip_id: tripId })
 }
 
 /** Refresh what a checklist write changes. Same call the hooks make. */
@@ -215,8 +216,7 @@ export function useDeleteChecklistItem(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('trip_checklists').delete().eq('id', id)
-      if (error) throw error
+      await deleteChecked('trip_checklists', id, "You don't have permission to delete this to-do, or it is already gone.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.checklists(tripId) }),
   })

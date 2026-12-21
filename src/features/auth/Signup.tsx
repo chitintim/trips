@@ -313,6 +313,7 @@ export function Signup() {
       userId,
       invitationId: invitation.id,
       tripId: invitation.trip_id,
+      code: invitationCode.trim(),
       profileUpdate: update,
     })
 
@@ -454,6 +455,7 @@ export function Signup() {
         if (invitation) {
           storePendingSignup({
             invitationId: invitation.id,
+            code: invitationCode.trim(),
             tripId: invitation.trip_id,
             firstName,
             lastName,

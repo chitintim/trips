@@ -10,6 +10,8 @@ import { withClosedSections, type SectionVoterIds } from '../../features/actions
 import { buildAnsweredSectionVoters } from '../answers/answers'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import { callClaimTodo } from './claimTodo'
+import { insertIdempotent } from './insertIdempotent'
+import { newClientId } from '../submitGuard'
 import type { InvalidatingClient, UndoDescriptor } from './mutationUndo'
 
 export type ActionCompletion = Pick<Tables<'trip_action_completions'>, 'user_id' | 'completed_at'>
@@ -83,13 +85,10 @@ export async function createTodo(tripId: string, input: Omit<TablesInsert<'trip_
   // Returns the created row so callers that link the action elsewhere
   // (e.g. a closed decision stamping followup_action_id into its
   // section metadata) have its id.
-  const { data, error } = await supabase
-    .from('trip_actions')
-    .insert({ trip_id: tripId, ...input })
-    .select()
-    .single()
-  throwIfError(error)
-  return data
+  // `input.id` is the id the form made when it opened; a repeat of the same id returns the row that is already there.
+  const { row } = await insertIdempotent<Tables<'trip_actions'>>('trip_actions', { ...input, id: input.id ?? newClientId(), trip_id: tripId }, { returning: 'row' })
+  if (!row) throw new Error('That to-do could not be read back. Reload the page.')
+  return row
 }
 
 /** Refresh what a to-do write changes (the to-dos list). Same call the hooks make. */

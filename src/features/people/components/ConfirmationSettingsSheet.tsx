@@ -10,6 +10,8 @@ import { countResettableConfirmations, describeResetCount } from '../lib/resetCo
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { ConfirmDiscardSheet } from '../../../components/ui'
+import { replyByDate, replyByInstant, tripZone } from '../../../lib/time'
+import { useSubmitGuard } from '../../../lib/submitGuard'
 
 const CURRENCY_OPTIONS = ['GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD'].map((c) => ({ value: c, label: c }))
 
@@ -54,6 +56,9 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   const { data: trip } = useTrip(tripId)
   const updateTrip = useUpdateTrip(tripId)
   const { showToast } = useToast()
+  const guard = useSubmitGuard()
+  // database.types.ts does not carry trips.time_zone until the coordinator regenerates it after the live apply
+  const tz = tripZone(trip as unknown as { time_zone?: string | null } | null)
   const { data: participants } = useParticipants(tripId)
   const resetConfirmations = useResetConfirmations(tripId)
   const [resetOpen, setResetOpen] = useState(false)
@@ -81,7 +86,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         currency: trip.accommodation_cost_currency || 'GBP',
         fullCostLink: trip.full_cost_link || '',
         capacityLimit: trip.capacity_limit?.toString() || '',
-        confirmationDeadline: trip.confirmation_deadline ? trip.confirmation_deadline.split('T')[0] : '',
+        confirmationDeadline: replyByDate(trip.confirmation_deadline, tz) ?? '',
         showPreview: false,
       })
     }
@@ -96,7 +101,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         currency: trip.accommodation_cost_currency || 'GBP',
         fullCostLink: trip.full_cost_link || '',
         capacityLimit: trip.capacity_limit?.toString() || '',
-        confirmationDeadline: trip.confirmation_deadline ? trip.confirmation_deadline.split('T')[0] : '',
+        confirmationDeadline: replyByDate(trip.confirmation_deadline, tz) ?? '',
         showPreview: values.showPreview,
       }
     : EMPTY_VALUES
@@ -129,14 +134,23 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       if (isReopening && values.confirmationEnabled && reopenMode === 'fresh') {
         await resetConfirmations.mutateAsync({})
       }
+      // Turning tracking OFF only switches it off: the message, link, capacity and reply-by date stay on the trip, so turning it back on finds them (BUG-PEOPLE-08;
+      // clearing them used to strand anyone on the waitlist with no capacity). They are written only while tracking is on.
+      // The reply-by is a calendar date: stored as the END of that day on the trip's clock (docs/TIME.md rule 5), and only when the person changed it.
       await updateTrip.mutateAsync({
         confirmation_enabled: values.confirmationEnabled,
-        confirmation_message: values.confirmationEnabled ? values.confirmationMessage.trim() : null,
         estimated_accommodation_cost: roughCost > 0 ? roughCost : null,
         accommodation_cost_currency: roughCost > 0 ? values.currency : null,
-        full_cost_link: values.confirmationEnabled && values.fullCostLink.trim() ? values.fullCostLink.trim() : null,
-        capacity_limit: values.confirmationEnabled && values.capacityLimit ? parseInt(values.capacityLimit, 10) : null,
-        confirmation_deadline: values.confirmationEnabled && values.confirmationDeadline ? new Date(values.confirmationDeadline).toISOString() : null,
+        ...(values.confirmationEnabled
+          ? {
+              confirmation_message: values.confirmationMessage.trim(),
+              full_cost_link: values.fullCostLink.trim() ? values.fullCostLink.trim() : null,
+              capacity_limit: values.capacityLimit ? parseInt(values.capacityLimit, 10) : null,
+              ...(values.confirmationDeadline !== seedForDirtyCheck.confirmationDeadline
+                ? { confirmation_deadline: values.confirmationDeadline ? replyByInstant(values.confirmationDeadline, tz) : null }
+                : {}),
+            }
+          : {}),
       })
       showToast({ type: 'success', message: 'Confirmation settings saved' })
       clearDraft()
@@ -280,7 +294,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           <Button variant="outline" onClick={handleClose} disabled={updateTrip.isPending}>
             Cancel
           </Button>
-          <Button onClick={handleSave} isLoading={updateTrip.isPending || resetConfirmations.isPending}>
+          <Button onClick={() => void guard.run(handleSave)} isLoading={updateTrip.isPending || resetConfirmations.isPending}>
             Save settings
           </Button>
         </div>

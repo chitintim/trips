@@ -12,9 +12,12 @@ import { AnyAvatarData } from '../../../types'
  * three writes after the auth user exists:
  *
  *   1. users profile update (name + avatar) -- idempotent, safe to re-run.
- *   2. mark_invitation_used -- may return false if the invitation was
- *      already consumed (including by this same user on a retry).
- *   3. assign_user_to_trip -- only when the invitation targets a trip.
+ *   2+3. redeem_invitation(code) -- ONE server call that marks the invitation
+ *      used AND puts the person on the trip, all or nothing, for the signed-in
+ *      person only (W2-E, BUG-PEOPLE-10). The same person repeating it is fine.
+ *      The old two-call route (mark_invitation_used, then assign_user_to_trip)
+ *      is kept only for a stored sign-up that has no code, or a database that
+ *      does not have redeem_invitation yet.
  *
  * Failures are never swallowed: every one is reported via reportError so
  * telemetry fires, and profile/invitation failures are surfaced to the
@@ -41,15 +44,17 @@ export interface FinalizeClient {
     }
   }
   rpc(
-    fn: 'mark_invitation_used' | 'assign_user_to_trip',
+    fn: 'mark_invitation_used' | 'assign_user_to_trip' | 'redeem_invitation',
     args: Record<string, unknown>
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>
+  ): PromiseLike<{ data: unknown; error: { message: string; code?: string; hint?: string } | null }>
 }
 
 export interface FinalizeSignupInput {
   userId: string
   invitationId: string
   tripId: string | null
+  /** The invitation code the person typed. With it the invitation is redeemed in one call; without it (an older stored sign-up) the old two calls run. */
+  code?: string | null
   /** Column values for the users-row profile update (name + avatar fields). */
   profileUpdate: Record<string, unknown>
 }
@@ -67,7 +72,7 @@ export async function finalizeSignup(
   input: FinalizeSignupInput,
   client: FinalizeClient = supabase as unknown as FinalizeClient
 ): Promise<FinalizeSignupResult> {
-  const { userId, invitationId, tripId, profileUpdate } = input
+  const { userId, invitationId, tripId, profileUpdate, code } = input
   const errors: string[] = []
 
   // 1. Profile update. Idempotent, so a retry just rewrites the same
@@ -83,15 +88,33 @@ export async function finalizeSignup(
     }
   }
 
-  // 2. Consume the invitation. An RPC-level error is fatal (retryable);
+  // 2. With the code: one call that does both the "used" mark and the trip place. Refusals (used by someone else, expired) are plain messages and fatal; a
+  // database without the function yet falls through to the old route below.
+  let redeemed = false
+  if (code && code.trim()) {
+    const { error: redeemError } = await client.rpc('redeem_invitation', { p_code: code.trim() })
+    if (!redeemError) {
+      redeemed = true
+    } else if (redeemError.code === 'PGRST202' || redeemError.code === '42883') {
+      reportError(redeemError, 'signup:redeem-missing')
+    } else {
+      reportError(redeemError, 'signup:redeem-invitation')
+      errors.push(redeemError.message || 'We couldn’t register your invitation.')
+      return { ok: false, errors }
+    }
+  }
+
+  // 2 (old route). Consume the invitation. An RPC-level error is fatal (retryable);
   // `false` means the invitation was already used -- on a retry that's this
   // same user, and we can't distinguish who consumed it from the client, so
   // it's reported as a non-fatal warning rather than blocking the account
   // that already exists.
-  const { data: invitationMarked, error: invitationError } = await client.rpc('mark_invitation_used', {
-    p_invitation_id: invitationId,
-    p_user_id: userId,
-  })
+  const { data: invitationMarked, error: invitationError } = redeemed
+    ? { data: true, error: null }
+    : await client.rpc('mark_invitation_used', {
+        p_invitation_id: invitationId,
+        p_user_id: userId,
+      })
   if (invitationError) {
     reportError(invitationError, 'signup:mark-invitation-used')
     errors.push('We couldn’t register your invitation.')
@@ -102,7 +125,7 @@ export async function finalizeSignup(
   // 3. Trip assignment (best-effort: the account and invitation state are
   // intact either way, and assign_user_to_trip is safe to re-run -- but
   // never silent).
-  if (tripId) {
+  if (tripId && !redeemed) {
     const { error: assignError } = await client.rpc('assign_user_to_trip', {
       p_invitation_id: invitationId,
       p_user_id: userId,
@@ -123,6 +146,8 @@ export async function finalizeSignup(
  */
 export interface PendingSignupPayload {
   invitationId: string
+  /** The invitation code (absent in a payload stored by an older version of the app). */
+  code?: string
   tripId: string | null
   firstName: string
   lastName: string
@@ -149,6 +174,7 @@ export function readPendingSignup(): PendingSignupPayload | null {
     }
     return {
       invitationId: parsed.invitationId,
+      code: typeof parsed.code === 'string' ? parsed.code : undefined,
       tripId: typeof parsed.tripId === 'string' ? parsed.tripId : null,
       firstName: parsed.firstName,
       lastName: parsed.lastName,
@@ -212,6 +238,7 @@ export async function reconcilePendingSignup(
       userId,
       invitationId: pending.invitationId,
       tripId: pending.tripId,
+      code: pending.code,
       profileUpdate: profileUpdateFromPending(pending),
     },
     client

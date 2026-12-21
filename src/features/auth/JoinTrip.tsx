@@ -8,6 +8,9 @@ import { Button, Card, Skeleton } from '../../components/ui'
 import { JoinCover } from '../../components/ui/illustrations'
 import { getTripAccentStyle } from '../../components/layout/tripAccent'
 import { formatMoney } from '../../lib/money'
+import { formatDateRange } from '../../lib/time'
+import { redeemInvitation } from '../../lib/queries/atomicSaves'
+import { useSubmitGuard } from '../../lib/submitGuard'
 
 interface InvitationPreview {
   trip_name: string
@@ -19,13 +22,6 @@ interface InvitationPreview {
   cost_currency: string | null
   confirmed_count: number
   organizer_first_name: string | null
-}
-
-interface ValidateInvitationResult {
-  invitation_id: string
-  is_valid: boolean
-  reason: string
-  trip_id: string | null
 }
 
 /**
@@ -49,13 +45,6 @@ async function fetchInvitationPreview(code: string): Promise<InvitationPreview |
   return rows[0] ?? null
 }
 
-function formatDateRange(startDate: string, endDate: string): string {
-  const start = new Date(startDate + 'T00:00:00')
-  const end = new Date(endDate + 'T00:00:00')
-  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' }
-  return `${start.toLocaleDateString('en-GB', opts)} – ${end.toLocaleDateString('en-GB', { ...opts, year: 'numeric' })}`
-}
-
 /**
  * PUBLIC trip teaser for invitation links (UX_REDESIGN Part 2 "Invite →
  * join funnel"): /join/:code shows what you're being invited to BEFORE
@@ -75,6 +64,7 @@ export function JoinTrip() {
   const { user } = useAuth()
   const { data: profile } = useCurrentUserRow(user?.id)
   const [joining, setJoining] = useState(false)
+  const guard = useSubmitGuard()
   const [joinError, setJoinError] = useState<string | null>(null)
 
   const { data: preview, isLoading } = useQuery({
@@ -86,54 +76,31 @@ export function JoinTrip() {
   })
 
   /**
-   * Same two RPCs Signup's finalizeAccount uses (validate → mark used →
-   * assign to trip), reused here for an already-authenticated user instead
-   * of a brand-new signup. Re-validates right before joining (rather than
-   * trusting the preview fetched on page load) since the code could have
-   * expired or been used by someone else in the meantime. All three calls
-   * go through callRpc per src/lib/callRpc.ts's comment -- never a
-   * hand-rolled supabase.rpc cast.
+   * One server call (`redeem_invitation`, W2-E) uses the code for the signed-in
+   * person and puts them on the trip, all or nothing: a failure part-way can no
+   * longer burn the code, a code someone else used is refused, and tapping twice
+   * (or "Try again" after a dropped connection) gives the same answer. The
+   * server re-checks the code itself, so there is no separate validate step.
    */
   const handleJoinAsAuthenticated = async () => {
     if (!user) return
-    setJoining(true)
-    setJoinError(null)
-    try {
-      const { data, error } = await callRpc<ValidateInvitationResult[]>('validate_invitation_code', {
-        p_code: code.toUpperCase(),
-      })
-      const result = Array.isArray(data) ? data[0] : data
-      if (error || !result?.is_valid || !result.invitation_id) {
-        setJoinError('This invitation is no longer valid. Ask your organizer for a fresh link.')
-        return
+    await guard.run(async () => {
+      setJoining(true)
+      setJoinError(null)
+      try {
+        const result = await redeemInvitation(code.toUpperCase())
+        navigate(result.trip_id ? `/${result.trip_id}` : '/', { replace: true })
+      } catch (err) {
+        const hint = (err as { hint?: string }).hint
+        setJoinError(
+          hint === 'invite_used' || hint === 'invite_expired' || hint === 'invite_not_found' || hint === 'removed' || hint === 'reload'
+            ? (err as Error).message
+            : 'Something went wrong joining this trip. Please try again.'
+        )
+      } finally {
+        setJoining(false)
       }
-
-      const { data: marked, error: markError } = await callRpc<boolean>('mark_invitation_used', {
-        p_invitation_id: result.invitation_id,
-        p_user_id: user.id,
-      })
-      if (markError || !marked) {
-        setJoinError('Something went wrong joining this trip. Please try again.')
-        return
-      }
-
-      if (result.trip_id) {
-        const { error: assignError } = await callRpc('assign_user_to_trip', {
-          p_invitation_id: result.invitation_id,
-          p_user_id: user.id,
-        })
-        if (assignError) {
-          setJoinError('Something went wrong joining this trip. Please try again.')
-          return
-        }
-      }
-
-      navigate(result.trip_id ? `/${result.trip_id}` : '/', { replace: true })
-    } catch {
-      setJoinError('An unexpected error occurred')
-    } finally {
-      setJoining(false)
-    }
+    })
   }
 
   if (isLoading) {

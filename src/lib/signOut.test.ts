@@ -4,7 +4,7 @@ const signOutMock = vi.hoisted(() => vi.fn())
 vi.mock('./supabase', () => ({ supabase: { auth: { signOut: signOutMock } } }))
 
 import { queryClient } from './queries/queryClient'
-import { clearLocalTraces, removeKeysWithPrefix, signOutAndLeave, LOCAL_STORAGE_PREFIXES, SESSION_STORAGE_PREFIXES, SHARE_TARGET_CACHE } from './signOut'
+import { clearLocalTraces, removeKeysWithPrefix, signOutAndLeave, KEEP_ON_SIGN_OUT, LOCAL_STORAGE_PREFIXES, SESSION_STORAGE_PREFIXES, SHARE_TARGET_CACHE } from './signOut'
 import { resetQueryCacheOnAuthChange } from '../hooks/useAuth'
 
 function fakeStore(initial: Record<string, string>) {
@@ -34,6 +34,26 @@ describe('removeKeysWithPrefix', () => {
     expect(removeKeysWithPrefix(null, ['x'])).toBe(0)
     const bad = { length: 1, key: () => { throw new Error('blocked') }, removeItem: () => undefined }
     expect(removeKeysWithPrefix(bad, ['x'])).toBe(0)
+  })
+})
+
+describe('what sign-out keeps and wipes (key by key)', () => {
+  it('keeps the pure device markers and wipes everything that is a person\'s own', async () => {
+    const local = fakeStore({
+      'trips:avatar-refresh-hint-dismissed': '1',
+      'trips:pending-signup': '{"firstName":"A"}',
+      'trips:companion-dismissals:t1': '[]',
+      'trips.today.dismissed.t1.card': '1',
+      'trips-chat-undone': '[]',
+      'proposal-applied:p1': '[]',
+    })
+    const session = fakeStore({ 'trips:install-prompt-dismissed': '1', 'trips.announcements.session-dismissed': '[]', 'trips.landing.redirect-prompted': '1', 'draft:x': '{}' })
+    vi.stubGlobal('window', { localStorage: local, sessionStorage: session, location: { replace: vi.fn() } })
+    vi.stubGlobal('caches', { delete: async () => true })
+    await clearLocalTraces()
+    expect(Object.keys(local.data)).toEqual(['trips:avatar-refresh-hint-dismissed'])
+    expect(Object.keys(session.data)).toEqual(['trips:install-prompt-dismissed'])
+    expect([...KEEP_ON_SIGN_OUT]).toEqual(['trips:install-prompt-dismissed', 'trips:avatar-refresh-hint-dismissed'])
   })
 })
 

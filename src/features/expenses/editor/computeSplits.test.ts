@@ -234,7 +234,7 @@ describe('computeSplits - comma decimals and unreadable text', () => {
     expect(hasUnreadableEntry('custom', entries('1.2.3', ''), ['u1', 'u2'], 'GBP')).toBe(true)
     expect(hasUnreadableEntry('custom', entries('', ''), ['u1', 'u2'], 'GBP')).toBe(false)
     expect(hasUnreadableEntry('custom', entries('2,50', '1'), ['u1', 'u2'], 'GBP')).toBe(false)
-    expect(hasUnreadableEntry('custom', entries('2.505', '1'), ['u1', 'u2'], 'GBP')).toBe(false) // 2,505 = a thousands mark
+    expect(hasUnreadableEntry('custom', entries('2.505', '1'), ['u1', 'u2'], 'GBP')).toBe(true) // 2,505.00 or 2.51: not guessed, the person types which
     expect(hasUnreadableEntry('custom', entries('2.5055', '1'), ['u1', 'u2'], 'GBP')).toBe(true)
     expect(hasUnreadableEntry('percentage', entries('abc'), ['u1'], 'GBP')).toBe(true)
   })

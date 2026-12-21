@@ -354,6 +354,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           onClose={() => setManageParticipant(null)}
           participants={participants || []}
           baseCurrency={trip.base_currency}
+          frozen={trip.settlement_snapshot != null}
           confirmationEnabled={confirmationEnabled}
           currentUserId={user?.id}
         />

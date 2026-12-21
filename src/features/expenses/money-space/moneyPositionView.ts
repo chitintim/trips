@@ -138,3 +138,13 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     square,
   }
 }
+
+/**
+ * The per-person "owes you / you owe" rows the header may list. On a FROZEN trip that reads "All square" those rows are not debts: they are direct
+ * pair netting, while the payments were routed through fewer transfers, so a row can be large with nothing owed. Listing them under "All square"
+ * contradicted the headline, so on a settled frozen trip none are shown. Otherwise rows within `toleranceMinor` (old rounding) are dropped.
+ */
+export function visiblePairRows<T extends { netMinor: number }>(rows: T[], opts: { frozen: boolean; square: boolean; toleranceMinor: number }): T[] {
+  if (opts.frozen && opts.square) return []
+  return rows.filter((r) => Math.abs(r.netMinor) > opts.toleranceMinor)
+}

@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { frozenDriftToleranceMinor, withMoneyParticipants } from '../lib/balances'
+import { withMoneyParticipants } from '../lib/balances'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
-import { buildMoneyPositionView } from './moneyPositionView'
+import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
 import type { PairwiseLedgerEntry } from './moneyPosition'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -110,9 +110,8 @@ export function MoneyPositionHeader({
     )
   }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled])
 
-  // Frozen and square: pair figures of a few pence are old rounding, not debts, so they are not listed (same tolerance as the headline).
-  const pairTolerance = frozen && view?.square && currentUserId ? frozenDriftToleranceMinor(expenses, currentUserId, baseCurrency) : 0
-  const perPerson = position.perPerson.filter((r) => Math.abs(r.netMinor) > pairTolerance)
+  // Frozen and square: the pair figures are routing and old rounding, not debts, so none are listed (see visiblePairRows).
+  const perPerson = visiblePairRows(position.perPerson, { frozen, square: !!view?.square, toleranceMinor: 0 })
 
   // Same merged real-settlements + usable-carryovers list computeMoneyPosition
   // fed computePairwiseBreakdown -- the per-pair ledger must read the same

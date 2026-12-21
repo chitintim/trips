@@ -204,7 +204,7 @@ export async function saveExpense({ clientId, expense, splits = null, expectedUp
     p_expected_updated_at: expectedUpdatedAt,
   })
   if (error) {
-    if (isMissingRpc(error)) throw Object.assign(new Error('Saving expenses is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
+    if (isMissingRpc(error, 'save_expense')) throw Object.assign(new Error('Saving expenses is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
     throw rpcError(error)
   }
   return data as SaveExpenseResult
@@ -460,10 +460,21 @@ export async function callRpc(fn: string, args: Record<string, unknown>): Promis
   return client.rpc(fn, args)
 }
 
-export function isMissingRpc(error: RpcError | null): boolean {
+/**
+ * True only when the database says THIS function is not there (the migration has not been applied yet). Real shapes:
+ *  - PostgREST: code `PGRST202`, message "Could not find the function public.save_expense(p_client_id, ...) in the schema cache".
+ *  - Postgres: code `42883`, message "function public.save_expense(jsonb, jsonb, uuid, timestamp with time zone) does not exist".
+ * A different missing function, a missing table or column (`42P01`, `42703`) or any other refusal that merely contains "does not exist" is a real
+ * error and must reach the person as itself, not as "being updated".
+ */
+export function isMissingRpc(error: RpcError | null, fn: string): boolean {
   if (!error) return false
   const msg = error.message || ''
-  return error.code === 'PGRST202' || error.code === '42883' || error.code === '404' || /could not find the function|does not exist/i.test(msg)
+  const name = fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const named = new RegExp(`(^|[^\\w])(public\\.)?"?${name}"?\\s*\\(`, 'i')
+  if (error.code === 'PGRST202') return new RegExp(`could not find the function\\s+(public\\.)?"?${name}"?(\\(|\\s|$)`, 'i').test(msg)
+  if (error.code === '42883') return /^function\s/i.test(msg) && /does not exist/i.test(msg) && named.test(msg)
+  return false
 }
 
 /** A thrown Error that carries the database's `hint` and `code` (the screens map the hint to a plain message). */

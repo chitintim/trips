@@ -37,6 +37,7 @@ import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type SendOutcome } from '../claims/receiptTable'
 import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
+import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { emptyItemizedDraft, fromReceiptParseResult, fromExpenseLineItems, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader } from '../itemized/itemizedState'
@@ -111,6 +112,14 @@ export function ExpenseEditorWizard({
   const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
   /** One save at a time: a double tap (two clicks before the screen re-renders) can never start two saves. */
   const saveGuard = useRef(createSubmitGuard()).current
+  /** After a `stale` refusal the form re-bases on the freshly loaded expense (keeping what was typed) so Save can work again. */
+  const stale = useStaleEditBase(editingExpense, allExpenses)
+  const saveBase = stale.base ?? editingExpense
+  const staleNoticeEl = stale.notice ? (
+    <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+      {stale.notice}
+    </div>
+  ) : null
 
   const isEditMode = !!editingExpense
   const draftKey = `expense-draft:${trip.id}:${editingExpense?.id ?? 'new'}`
@@ -265,7 +274,7 @@ export function ExpenseEditorWizard({
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
-          expectedUpdatedAt: editingExpense.updated_at,
+          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
           skipSplits: true,
         })
         showToast({ type: 'success', message: 'Expense updated' })
@@ -296,7 +305,7 @@ export function ExpenseEditorWizard({
       // Exchange-rate fields go in the save ONLY when the currency, amount, date or manual rate changed. When they did and no rate can be found the save stops
       // here with a plain message (FxLookupError): a failed lookup is never written over the stored rate.
       const fx = await fxForExpenseEdit({
-        stored: storedFxOf(editingExpense),
+        stored: storedFxOf(saveBase ?? editingExpense),
         currency: draft.currency,
         amountMajor,
         paymentDate: draft.paymentDate,
@@ -325,7 +334,7 @@ export function ExpenseEditorWizard({
           expenseId: editingExpense.id,
           expense: expensePayload,
           splits: splitRows,
-          expectedUpdatedAt: editingExpense.updated_at,
+          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
         })
       }
 
@@ -333,6 +342,7 @@ export function ExpenseEditorWizard({
       clearDraft()
       handleClosed()
     } catch (err) {
+      stale.onSaveError(err)
       showToast({ type: 'error', message: 'Failed to save expense', description: errorText(err) })
     } finally {
       setIsSaving(false)
@@ -357,13 +367,14 @@ export function ExpenseEditorWizard({
       await updateExpense.mutateAsync({
         expenseId: editingExpense.id,
         expense: buildDetailsOnlyPayload(draft, receiptUrl),
-        expectedUpdatedAt: editingExpense.updated_at,
+        expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
         skipSplits: true,
       })
       showToast({ type: 'success', message: 'Details updated' })
       clearDraft()
       handleClosed()
     } catch (err) {
+      stale.onSaveError(err)
       showToast({ type: 'error', message: 'Failed to save details', description: errorText(err) })
     } finally {
       setIsSaving(false)
@@ -391,7 +402,7 @@ export function ExpenseEditorWizard({
     let fx: Awaited<ReturnType<typeof resolveExpenseFxFields>> | null
     if (isEditMode && editingExpense) {
       // an edit sends the rate only when the currency, total, date or manual rate changed; a failed lookup stops the save (FxLookupError)
-      fx = (await fxForExpenseEdit({ stored: storedFxOf(editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
+      fx = (await fxForExpenseEdit({ stored: storedFxOf(saveBase ?? editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
     } else {
       fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
       if (fx.lookupFailed) throw new FxLookupError()
@@ -504,6 +515,7 @@ export function ExpenseEditorWizard({
       if (goToWhoHadWhat) navigate(`/claim/${encodeURIComponent(goToWhoHadWhat)}?assign=1`)
       return true
     } catch (err) {
+      stale.onSaveError(err)
       showToast({ type: 'error', message: 'Failed to save itemized expense', description: errorText(err) })
       return false
     } finally {
@@ -578,6 +590,7 @@ export function ExpenseEditorWizard({
           <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
             🔒 Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
           </div>
+          {staleNoticeEl}
           <Input label="What was it for?" value={draft.description} onChange={(e) => patchDraft({ description: e.target.value })} required />
           <Input label="Shop or place (optional)" value={draft.vendorName} onChange={(e) => patchDraft({ vendorName: e.target.value })} />
           <div role="group" aria-label="Category" className="flex flex-wrap gap-1.5">
@@ -697,7 +710,7 @@ export function ExpenseEditorWizard({
   const choice = itemiseChoice(parsedCount)
   const showChoice = !isEditMode && !!(initialParsedData || parsedReceipt) && choice.show && !itemiseChoiceDismissed
   const reconciliation = initialParsedData?.v2?.reconciliation
-  const topSlot = showChoice ? (
+  const choiceSlot = showChoice ? (
     <div className="rounded-[var(--radius-md)] border border-accent-200 bg-accent-50 dark:bg-accent-950 dark:border-accent-800 p-3 space-y-2" role="group" aria-label="How to split this receipt">
       <p className="text-sm text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
       <div className="flex flex-col sm:flex-row gap-2">
@@ -715,6 +728,13 @@ export function ExpenseEditorWizard({
       )}
     </div>
   ) : undefined
+  const topSlot =
+    staleNoticeEl || choiceSlot ? (
+      <div className="space-y-3">
+        {staleNoticeEl}
+        {choiceSlot}
+      </div>
+    ) : undefined
 
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">

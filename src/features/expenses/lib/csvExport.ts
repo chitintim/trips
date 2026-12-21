@@ -16,14 +16,18 @@ function sumClaimsByUser(claims: ExpenseWithDetails['claims'], currency: string)
   return out
 }
 
+/** A plain number written as text ("-12.50", "+3"): a spreadsheet reads it as a number, not a formula, so it is left alone. */
+const PLAIN_NUMBER = /^[+-]?(\d+([.,]\d+)?|[.,]\d+)$/
+
 /**
- * One CSV cell. Text that starts with = + - or @ is read as a FORMULA by Excel and Sheets (a description of "=HYPERLINK(...)" would
- * run), so it gets a leading apostrophe; numbers are written as they are.
+ * One CSV cell. Text that starts with = + - @ tab or carriage return could be read as a FORMULA by Excel and Sheets (a description of
+ * "=HYPERLINK(...)" would run), so it gets a leading apostrophe (the standard guard). Real numbers (type number) and text that is just a number are
+ * written as they are, so amount columns stay numeric.
  */
-function csvEscape(value: string | number | null | undefined): string {
+export function csvEscape(value: string | number | null | undefined): string {
   let s = value == null ? '' : String(value)
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
-  if (/[",\n]/.test(s)) {
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s) && !PLAIN_NUMBER.test(s)) s = `'${s}`
+  if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`
   }
   return s
@@ -102,7 +106,8 @@ export function buildSettlementSummaryCsv(
 
 /** Triggers a browser download of the given CSV text as a Blob (no dependency, plain DOM APIs). */
 export function downloadCsv(filename: string, csvText: string): void {
-  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' })
+  // A byte-order mark so Excel reads £ and € as UTF-8 instead of garbling them.
+  const blob = new Blob(['\uFEFF', csvText], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

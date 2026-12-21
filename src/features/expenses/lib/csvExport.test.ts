@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildExpenseLedgerCsv, buildSettlementSummaryCsv } from './csvExport'
+import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, csvEscape } from './csvExport'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 
@@ -42,5 +42,28 @@ describe('expense ledger CSV', () => {
     expect(csv).toContain(`"'=HYPERLINK(""http://x"",""y"")"`)
     expect(csv).toContain("'+44 taxi")
     expect(csv).not.toContain(',=HYPERLINK')
+  })
+})
+
+describe('csvEscape formula guard', () => {
+  it('prefixes a single quote on text that could run as a formula', () => {
+    for (const t of ['=SUM(A1)', '+1 night', '-', '-cash', '@home', '\tx', '=HYPERLINK("http://x")']) {
+      expect(csvEscape(t).replace(/^"/, '')).toMatch(/^'/)
+    }
+    expect(csvEscape('=HYPERLINK("http://x","y")')).toBe('"\'=HYPERLINK(""http://x"",""y"")"')
+  })
+  it('leaves numbers, numeric text and ordinary text alone', () => {
+    expect(csvEscape(12.5)).toBe('12.5')
+    expect(csvEscape(-12.5)).toBe('-12.5')
+    expect(csvEscape('-12.50')).toBe('-12.50')
+    expect(csvEscape('+3')).toBe('+3')
+    expect(csvEscape('Dinner')).toBe('Dinner')
+    expect(csvEscape('Dinner - drinks')).toBe('Dinner - drinks')
+    expect(csvEscape(null)).toBe('')
+  })
+  it('a negative amount in the ledger stays a bare number', () => {
+    const csv = buildSettlementSummaryCsv([{ ...st('1', 'a', 'b', '-note'), amount: -5 } as Settlement], (id) => id).split('\n')[1]
+    expect(csv).toContain(',-5,')
+    expect(csv).toContain(",'-note")
   })
 })

@@ -1,4 +1,4 @@
-import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import { balanceEpsilonMajor } from '../../expenses/settle-up/settleUpLogic'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -12,6 +12,8 @@ export interface RemovalGuardInput {
   carryovers: SettlementCarryover[]
   activeUserIds: string[]
   baseCurrency: string
+  /** trips.settlement_snapshot is set: a few pence of old rounding counts as settled (same rule as the ledger and the server). */
+  frozen?: boolean
 }
 
 export interface RemovalGuardResult {
@@ -33,13 +35,16 @@ export interface RemovalGuardResult {
  * shows the reason before the server would refuse.
  */
 export function evaluateRemovalGuard(input: RemovalGuardInput): RemovalGuardResult {
-  const { userId, expenses, settlements, carryovers, activeUserIds, baseCurrency } = input
+  const { userId, expenses, settlements, carryovers, activeUserIds, baseCurrency, frozen = false } = input
   if (!expenses || !settlements) {
     return { loading: true, netBalanceMinor: null, hasBalance: false, hasOpenSettlement: false, hasUnconvertedExpenses: false, blocked: true }
   }
 
   const ids = withMoneyParticipants(activeUserIds, expenses, settlements, baseCurrency, carryovers)
-  const { balances, expensesMissingRate } = computeBalances(expenses, settlements, ids, baseCurrency, carryovers)
+  const computed = computeBalances(expenses, settlements, ids, baseCurrency, carryovers)
+  const { expensesMissingRate } = computed
+  // Frozen trip: the ledger reads a residual within the foreign-currency drift tolerance as settled, so the sheet must too.
+  const balances = frozen ? settleFrozenDrift(computed.balances, expenses, settlements, baseCurrency) : computed.balances
   const net = balances.find((b) => b.userId === userId)?.netBalanceMinor ?? 0
   const hasBalance = Math.abs(fromMinorUnits(net, baseCurrency)) > balanceEpsilonMajor(baseCurrency)
 

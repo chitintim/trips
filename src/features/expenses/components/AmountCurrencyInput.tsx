@@ -80,6 +80,22 @@ export function AmountCurrencyInput({
         }
       />
 
+      {!parsed.ok && parsed.ambiguous && (
+        <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Which amount did you mean?">
+          {parsed.choices.map((c) => (
+            <button
+              key={c.text}
+              type="button"
+              disabled={disabled}
+              onClick={() => onAmountChange(c.text)}
+              className="px-3 py-1.5 rounded-[var(--radius-full)] text-sm font-medium border border-accent-300 text-accent-700 dark:text-accent-300 bg-accent-50 dark:bg-accent-950 press-scale"
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {pickerOpen && (
         <div className="absolute z-dropdown mt-1 w-full max-w-xs bg-[var(--surface-raised)] border border-[var(--border-default)] rounded-[var(--radius-lg)] shadow-lg p-2">
           <input

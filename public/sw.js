@@ -56,6 +56,7 @@ self.addEventListener('fetch', (event) => {
       if (!isOwnShare(event.request)) return Response.redirect(SHARE_PAGE_PATH, 303)
       try {
         const formData = await event.request.formData()
+        if (!formLooksLikeShare(formData)) return Response.redirect(SHARE_PAGE_PATH, 303)
         const title = formData.get('title')
         const text = formData.get('text')
         const sharedUrl = formData.get('url')
@@ -90,17 +91,43 @@ self.addEventListener('fetch', (event) => {
 })
 
 /**
- * True for a request that came from this site or straight from the OS share sheet. Browsers that send
- * Sec-Fetch-Site decide it: "none" is the share sheet (or the address bar), "same-origin" is this site, and
- * "cross-site" / "same-site" is another website posting a form at us. Older browsers without that header are
- * judged by Origin instead. A different Origin is refused whatever Sec-Fetch-Site says.
+ * Whether this share POST may be stored. Fails SAFE in both directions: it never turns away the real share from the installed app, and it
+ * refuses a post that clearly comes from another website.
+ *
+ * What IS checked (each only when the browser gives the worker the value; a missing value never refuses):
+ *  1. Origin: an explicit Origin that is not this site's own is refused. "null" or absent is not a foreign origin (the OS share sheet sends none).
+ *  2. Sec-Fetch-Site: "cross-site" and "same-site" are refused; "none" (share sheet / address bar) and "same-origin" pass. Browsers may not
+ *     expose this header to a service worker at all (it is a forbidden header name), in which case this step is skipped.
+ *  3. Referrer (request.referrer): when it is a real URL on another origin the post is refused. An empty referrer (the share sheet) passes, and
+ *     so does the worker's own "about:client" value.
+ *  4. Shape of the form (in the handler, see formLooksLikeShare): only the fields the manifest declares (title, text, url, images) are accepted.
+ *
+ * What is NOT checked: a foreign page that strips its own Origin and Referrer, and posts only those four fields, cannot be told apart from the
+ * share sheet by anything the worker can see. That is acceptable because storing a share is harmless: nothing is read, uploaded or sent until
+ * the person looks at /share and taps (see src/pages/SharePage.tsx). That tap is the real protection.
  */
 function isOwnShare(request) {
   const origin = request.headers.get('Origin')
   if (origin && origin !== 'null' && origin !== self.location.origin) return false
   const site = request.headers.get('Sec-Fetch-Site')
-  if (site) return site === 'none' || site === 'same-origin'
-  return !origin || origin === 'null' || origin === self.location.origin
+  if (site && site !== 'none' && site !== 'same-origin') return false
+  const referrer = request.referrer
+  if (referrer && referrer !== 'about:client') {
+    try {
+      if (new URL(referrer).origin !== self.location.origin) return false
+    } catch (err) {
+      /* an unreadable referrer proves nothing: not a reason to refuse */
+    }
+  }
+  return true
+}
+
+/** The manifest's share_target declares exactly these fields; a form with others is not the OS share sheet's. */
+function formLooksLikeShare(formData) {
+  for (const key of formData.keys()) {
+    if (key !== 'title' && key !== 'text' && key !== 'url' && key !== 'images') return false
+  }
+  return true
 }
 
 function fileToBase64(file) {

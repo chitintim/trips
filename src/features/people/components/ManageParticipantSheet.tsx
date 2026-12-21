@@ -16,6 +16,8 @@ interface ManageParticipantSheetProps {
   participants: ParticipantWithUser[]
   /** Trip's base currency, for formatting the outstanding-balance note. */
   baseCurrency: string
+  /** The trip is frozen (settled): a few pence of old rounding is not a balance. */
+  frozen?: boolean
   /** Whether this trip tracks RSVP confirmation status -- hides the status badge when it carries no meaning. */
   confirmationEnabled: boolean
   currentUserId?: string
@@ -36,6 +38,7 @@ export function ManageParticipantSheet({
   onClose,
   participants,
   baseCurrency,
+  frozen = false,
   confirmationEnabled,
   currentUserId,
 }: ManageParticipantSheetProps) {
@@ -75,6 +78,7 @@ export function ManageParticipantSheet({
     carryovers,
     activeUserIds: participants.map((p) => p.user_id),
     baseCurrency,
+    frozen,
   })
   const blockingBalance = guard.hasBalance
   const hasOpenSettlement = guard.hasOpenSettlement

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
-import { buildMoneyPositionView } from './moneyPositionView'
+import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
+import { computeMoneyPosition } from './moneyPosition'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 
@@ -185,5 +186,26 @@ describe('buildMoneyPositionView: unclaimed receipt value', () => {
     const v = buildMoneyPositionView(explainMoneyPosition({ expenses: [dinner], settlements: [], participantUserIds: USERS, currentUserId: 'a', baseCurrency: 'GBP', names: NAMES }))
     expect(v.unclaimedNotice).toBeNull()
     expect(v.rows.map((r) => r.key)).not.toContain('share-pending')
+  })
+})
+
+describe('visiblePairRows (frozen, all square)', () => {
+  // a paid 30 for b, b paid 30 for c, c paid 30 for a: everyone nets to 0, but the direct pairs are 30 each way.
+  const mkE = (id: string, paidBy: string, forUser: string) =>
+    ({ id, trip_id: 't', description: id, amount: 30, currency: 'GBP', fx_rate: null, paid_by: paidBy, payment_date: '2026-09-01', ai_parsed: false, status: null, line_items: [], claims: [], splits: [{ user_id: forUser, amount: 30 }] }) as unknown as ExpenseWithDetails
+  const EXPENSES = [mkE('e1', 'a', 'b'), mkE('e2', 'b', 'c'), mkE('e3', 'c', 'a')]
+  const IDS = ['a', 'b', 'c']
+  const position = computeMoneyPosition(EXPENSES, [], IDS, 'a', 'GBP')
+
+  it('the fixture really has big pair rows under a zero balance', () => {
+    expect(position.kind).toBe('settled')
+    expect(position.perPerson.some((r) => Math.abs(r.netMinor) === 3000)).toBe(true)
+  })
+  it('a frozen, square trip lists none of them', () => {
+    expect(visiblePairRows(position.perPerson, { frozen: true, square: true, toleranceMinor: 0 })).toEqual([])
+  })
+  it('an unfrozen trip, or one that is not square, still lists them', () => {
+    expect(visiblePairRows(position.perPerson, { frozen: false, square: true, toleranceMinor: 0 })).toEqual(position.perPerson)
+    expect(visiblePairRows(position.perPerson, { frozen: true, square: false, toleranceMinor: 0 })).toEqual(position.perPerson)
   })
 })

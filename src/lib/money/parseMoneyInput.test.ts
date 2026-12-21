@@ -43,13 +43,39 @@ describe('parseMoneyInput: the decimal point', () => {
 })
 
 describe('parseMoneyInput: thousands', () => {
-  it('a lone mark followed by exactly three digits is thousands when the currency has no 3 decimals', () => {
-    ok('1,234', 'GBP', 123400)
-    ok('1.234', 'GBP', 123400)
-    ok('12,345', 'EUR', 1234500)
-    ok('123,456', 'USD', 12345600)
-    ok('1,234', 'JPY', 1234)
+  it('a lone mark followed by exactly three digits is AMBIGUOUS (thousands or decimals) unless the currency has 0 or 3 decimals', () => {
+    for (const [text, currency] of [['1,234', 'GBP'], ['1.234', 'GBP'], ['12,345', 'EUR'], ['123,456', 'USD'], ['1.000', 'GBP'], ['12.500', 'HKD']] as const) {
+      const r = parseMoneyInput(text, currency)
+      expect(r.ok, `${text} ${currency}`).toBe(false)
+      expect(r.ok === false && r.ambiguous, `${text} ${currency}`).toBe(true)
+    }
+    ok('1,234', 'JPY', 1234) // no decimals at all: can only be thousands
     ok('1.234', 'JPY', 1234)
+  })
+  it('the ambiguous result names both readings, with the text to put in the field for each', () => {
+    const r = parseMoneyInput('12.505', 'GBP')
+    expect(r).toMatchObject({ ok: false, ambiguous: true, empty: false })
+    if (r.ok || !r.ambiguous) throw new Error('expected ambiguous')
+    expect(r.reason).toBe('Did you mean £12,505.00 or £12.51?')
+    expect(r.choices.map((c) => c.text)).toEqual(['12505.00', '12.51'])
+    expect(r.choices.map((c) => c.label)).toEqual(['£12,505.00', '£12.51'])
+    // each choice, put back into the field, reads one way only
+    ok('12505.00', 'GBP', 1250500)
+    ok('12.51', 'GBP', 1251)
+  })
+  it('1.000 and 1,000 offer £1,000.00 or £1.00; rounding carries (9.999 -> 10.00)', () => {
+    const a = parseMoneyInput('1.000', 'GBP')
+    expect(a.ok === false && a.choices?.map((c) => c.text)).toEqual(['1000.00', '1.00'])
+    const b = parseMoneyInput('9,999', 'EUR')
+    expect(b.ok === false && b.choices?.map((c) => c.text)).toEqual(['9999.00', '10.00'])
+    const c = parseMoneyInput('0.999', 'GBP') // leading zero: a decimal, three places, refused in words
+    expect(c.ok === false && c.ambiguous).toBeFalsy()
+  })
+  it('unambiguous forms stay unambiguous', () => {
+    ok('1,234.50', 'GBP', 123450)
+    ok('1.234,50', 'EUR', 123450)
+    ok('1,234,567', 'GBP', 123456700)
+    ok('1.234.567', 'EUR', 123456700)
   })
   it('repeated marks are thousands', () => {
     ok('1,234,567', 'GBP', 123456700)
@@ -85,7 +111,7 @@ describe('parseMoneyInput: more decimals than the currency has', () => {
   it('trailing zeros are not precision', () => {
     ok('12.50', 'GBP', 1250)
     ok('12.5000', 'GBP', 1250)
-    ok('12.505', 'GBP', 1250500) // a lone mark and exactly three digits is a thousands mark; the live preview shows "£12,505.00"
+    bad('12.505', 'GBP', /Did you mean/) // a lone mark and exactly three digits: asked, never guessed
     ok('12,00', 'JPY', 12)
     ok('12.0', 'JPY', 12)
   })
@@ -129,6 +155,10 @@ describe('parseMoneyInput: rejects what is not an amount', () => {
 })
 
 describe('parseDecimalInput (percentages, shares, rates)', () => {
+  it('a lone mark is always a decimal point (a rate of 1.234 is not 1234)', () => {
+    expect(parseDecimalInput('1.234', { maxDecimals: 8 })).toEqual({ ok: true, value: 1.234 })
+    expect(parseDecimalInput('1,234', { maxDecimals: 8 })).toEqual({ ok: true, value: 1.234 })
+  })
   it('reads comma decimals', () => {
     expect(parseDecimalInput('33,33', { maxDecimals: 4 })).toEqual({ ok: true, value: 33.33 })
     expect(parseDecimalInput('0,0053', { maxDecimals: 8 })).toEqual({ ok: true, value: 0.0053 })

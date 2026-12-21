@@ -8,7 +8,9 @@
  *   - both "," and "." present: the LAST one is the decimal point and the other is the thousands mark ("1.234,50", "1,234.50");
  *     the thousands mark must really group by three ("1,23.4" is refused);
  *   - one kind of mark, once, with 1-2 digits after it (or exactly as many as the currency has): a decimal point ("12,50", "12.5", "5,500" in a 3-decimal currency);
- *   - one kind of mark, once, with exactly 3 digits after it and a currency that does not have 3 decimals: thousands ("1,234", "1.234" are 1234);
+ *   - one kind of mark, once, with exactly 3 digits after it (and 1-3 digits before it): in a 3-decimal currency it is a decimal point ("1.234" KWD);
+ *     in a currency with no decimals it is a thousands mark ("1,234" JPY); in any other currency it could be either, so it is AMBIGUOUS: the result is
+ *     { ok: false, ambiguous: true, choices } with the two readings ("12.505" is 12,505.00 or 12.51) and the person taps one;
  *   - one kind of mark repeated ("1,234,567"): thousands, and it must group by three;
  *   - more decimals than the currency has: refused with a plain message ("GBP has 2 decimal places");
  *   - at 1,000,000,000 or more: refused (the database refuses it too).
@@ -18,8 +20,17 @@
  * (the digits are read as text and divided once).
  */
 import { getCurrencyExponent } from './currencyExponent'
+import { formatMoney } from './format'
 
-export type MoneyParse = { ok: true; value: number; minor: number } | { ok: false; reason: string; empty: boolean }
+/** One way to read an ambiguous amount: `label` is how it prints ("£12,505.00"), `text` is what to put in the field so it reads the same way every time ("12505.00"). */
+export interface MoneyChoice {
+  label: string
+  text: string
+}
+export type MoneyParse =
+  | { ok: true; value: number; minor: number }
+  | { ok: false; reason: string; empty: boolean; ambiguous?: false; choices?: undefined }
+  | { ok: false; reason: string; empty: false; ambiguous: true; choices: [MoneyChoice, MoneyChoice] }
 export type DecimalParse = { ok: true; value: number } | { ok: false; reason: string; empty: boolean }
 
 const MAX_MAJOR = 1_000_000_000
@@ -45,7 +56,9 @@ function groupsByThree(intPart: string, mark: string): boolean {
  * Split the cleaned text into integer digits and fraction digits, or explain why it cannot be read.
  * `exponent` is how many decimal digits are allowed; `threeIsThousands` says whether a lone mark followed by exactly 3 digits means thousands.
  */
-function split(raw: string, exponent: number, label: string): { int: string; frac: string } | { error: string } {
+type Split = { int: string; frac: string } | { error: string } | { ambiguous: { thousands: string; before: string; after: string } }
+
+function split(raw: string, exponent: number, label: string, mode: 'money' | 'decimal' = 'money'): Split {
   const text = raw.replace(/[\s\u00a0\u202f'\u2019]/g, '')
   if (text === '') return { error: '' }
   if (/^[-−–+]/.test(text)) return { error: text.startsWith('+') ? BAD : "Enter the amount without a minus sign." }
@@ -80,9 +93,12 @@ function split(raw: string, exponent: number, label: string): { int: string; fra
       const at = text.indexOf(mark)
       const before = text.slice(0, at)
       const after = text.slice(at + 1)
-      const looksLikeThousands = after.length === 3 && exponent !== 3 && before.length >= 1 && before.length <= 3 && !/^0/.test(before)
-      if (looksLikeThousands) {
-        intPart = before + after
+      const looksLikeThousands = mode === 'money' && after.length === 3 && exponent !== 3 && before.length >= 1 && before.length <= 3 && !/^0/.test(before)
+      if (looksLikeThousands && exponent === 0) {
+        intPart = before + after // a currency with no decimals can only mean thousands
+      } else if (looksLikeThousands) {
+        if (!/^[0-9]+$/.test(before) || !/^[0-9]+$/.test(after)) return { error: BAD }
+        return { ambiguous: { thousands: before + after, before, after } }
       } else {
         intPart = before === '' ? '0' : before
         frac = after
@@ -103,8 +119,9 @@ function split(raw: string, exponent: number, label: string): { int: string; fra
 export function parseDecimalInput(text: string, opts: { maxDecimals?: number; max?: number; label?: string } = {}): DecimalParse {
   const maxDecimals = opts.maxDecimals ?? 8
   const label = opts.label ?? (maxDecimals === 0 ? 'Use a whole number.' : `Use at most ${maxDecimals} decimal places.`)
-  const parts = split(text ?? '', maxDecimals, label)
+  const parts = split(text ?? '', maxDecimals, label, 'decimal')
   if ('error' in parts) return parts.error === '' ? fail('Enter a number.', true) : fail(parts.error)
+  if ('ambiguous' in parts) return fail(BAD) // unreachable: a plain decimal field never asks
   const value = Number(parts.frac ? `${parts.int}.${parts.frac}` : parts.int)
   if (!Number.isFinite(value) || value >= (opts.max ?? MAX_MAJOR)) return fail("That number is too large.")
   return { ok: true, value }
@@ -116,6 +133,24 @@ export function parseMoneyInput(text: string, currency: string): MoneyParse {
   const code = (currency || '').toUpperCase()
   const parts = split(text ?? '', exponent, decimalsMessage(code, exponent))
   if ('error' in parts) return parts.error === '' ? fail('Enter an amount.', true) : fail(parts.error)
+  if ('ambiguous' in parts) {
+    const { thousands, before, after } = parts.ambiguous
+    // The decimal reading, rounded half up to the currency's decimals with whole-number arithmetic (never floating point).
+    const keep = before.length + exponent
+    let rounded = BigInt((before + after).slice(0, keep))
+    if ((before + after).charCodeAt(keep) >= 53) rounded += 1n // '5' or more
+    const asText = (digits: string) => {
+      const d = digits.padStart(exponent + 1, '0')
+      return exponent === 0 ? d : `${d.slice(0, d.length - exponent)}.${d.slice(d.length - exponent)}`
+    }
+    const thousandsText = asText(thousands + '0'.repeat(exponent))
+    const decimalText = asText(rounded.toString())
+    const choices: [MoneyChoice, MoneyChoice] = [
+      { label: formatMoney(Number(thousandsText), code, { mode: 'exact' }), text: thousandsText },
+      { label: formatMoney(Number(decimalText), code, { mode: 'exact' }), text: decimalText },
+    ]
+    return { ok: false, reason: `Did you mean ${choices[0].label} or ${choices[1].label}?`, empty: false, ambiguous: true, choices }
+  }
   const fracPadded = parts.frac.padEnd(exponent, '0')
   const minor = Number(parts.int + fracPadded)
   if (!Number.isFinite(minor) || parts.int.length > 9 || Number(parts.int) >= MAX_MAJOR) return fail("That amount is too large.")

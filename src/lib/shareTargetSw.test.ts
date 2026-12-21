@@ -50,13 +50,15 @@ function loadWorker(base = '/') {
   return { handlers, stored }
 }
 
-async function post(handlers: Record<string, Handler>, headers: Record<string, string>, path = '/share-target') {
+async function post(handlers: Record<string, Handler>, headers: Record<string, string>, path = '/share-target', extra: { referrer?: string; fields?: Record<string, string> } = {}) {
   const form = new FormData()
   form.append('title', 'Hotel')
   form.append('text', 'Booking confirmation')
+  for (const [k, v] of Object.entries(extra.fields ?? {})) form.append(k, v)
   const request = {
     url: `https://trips.fontem.ai${path}`,
     method: 'POST',
+    referrer: extra.referrer,
     headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
     formData: async () => form,
   }
@@ -102,6 +104,30 @@ describe('share-target service worker', () => {
     const c = loadWorker('/')
     await post(c.handlers, { origin: 'https://evil.example' })
     expect(c.stored.size).toBe(0)
+  })
+
+  it('fails safe: the installed Android app sends none of the headers (or "null" / about:client) and is still stored', async () => {
+    const a = loadWorker('/')
+    await post(a.handlers, { origin: 'null' }, '/share-target', { referrer: '' })
+    expect(a.stored.size).toBe(1)
+    const b = loadWorker('/')
+    await post(b.handlers, {}, '/share-target', { referrer: 'about:client' })
+    expect(b.stored.size).toBe(1)
+    const c = loadWorker('/')
+    await post(c.handlers, {}, '/share-target', { referrer: 'https://trips.fontem.ai/' })
+    expect(c.stored.size).toBe(1)
+    const d = loadWorker('/')
+    await post(d.handlers, {}, '/share-target', { referrer: 'not a url' })
+    expect(d.stored.size).toBe(1)
+  })
+
+  it('drops a post with no readable headers but a foreign referrer, or with form fields the share sheet never sends', async () => {
+    const a = loadWorker('/')
+    await post(a.handlers, {}, '/share-target', { referrer: 'https://evil.example/page' })
+    expect(a.stored.size).toBe(0)
+    const b = loadWorker('/')
+    await post(b.handlers, {}, '/share-target', { fields: { csrf: 'x' } })
+    expect(b.stored.size).toBe(0)
   })
 
   it('ignores every other request', () => {

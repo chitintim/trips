@@ -18,6 +18,8 @@ import { PlacePicker, PlaceChip } from '../../places'
 import { ReopenDecisionDialog } from '../../decisions/components/ReopenDecisionDialog'
 import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { useTripActivityLog } from '../lib/activity'
+import { deadlineFieldValue, deadlineToSave } from '../lib/bookingDeadline'
+import { deviceZone } from '../../../lib/time/zones'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 
@@ -67,7 +69,7 @@ function fromBooking(booking: Booking | null, baseCurrency: string): BookingForm
     amount: booking.amount != null ? String(booking.amount) : '',
     currency: booking.currency ?? baseCurrency,
     bookingDate: booking.booking_date ?? '',
-    cancellationDeadline: booking.cancellation_deadline ? booking.cancellation_deadline.slice(0, 16) : '',
+    cancellationDeadline: deadlineFieldValue(booking.cancellation_deadline, deviceZone()),
     refundable: booking.refundable ?? false,
     status: booking.status,
     notes: booking.notes ?? '',
@@ -224,7 +226,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       amount: canCreateExpense ? amountNumber : values.amount ? amountNumber : null,
       currency: values.currency || baseCurrency,
       booking_date: values.bookingDate || null,
-      cancellation_deadline: values.cancellationDeadline ? new Date(values.cancellationDeadline).toISOString() : null,
+      cancellation_deadline: deadlineToSave(values.cancellationDeadline, booking?.cancellation_deadline, deviceZone()),
       refundable: values.refundable,
       status: values.status,
       notes: values.notes.trim() || null,

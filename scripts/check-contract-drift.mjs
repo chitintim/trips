@@ -8,6 +8,7 @@
  *   - src/shared/contracts/*        <-> supabase/functions/_shared/contracts/*
  *   - src/lib/money/{currencyExponent,minorUnits}.ts
  *                                   <-> supabase/functions/_shared/money/*
+ *   - src/lib/time/*                <-> supabase/functions/_shared/time/*  (the time model; docs/TIME.md)
  *   - the "Your to-dos" engine (src/lib/answers, src/lib/todos and the pure
  *     modules they import) <-> supabase/functions/_shared/{answers,todos}/*.
  *     Those files import across the src/ feature folders, so FILE_PAIRS
@@ -38,6 +39,8 @@ const MIRROR_PAIRS = [
   ['src/shared/contracts', 'supabase/functions/_shared/contracts', 'contracts'],
   ['src/lib/money', 'supabase/functions/_shared/money', 'money'],
   ['src/lib/actionCompletion', 'supabase/functions/_shared/actionCompletion', 'actionCompletion'],
+  // the time model (docs/TIME.md): every pure file; useNow.ts (React) and index.ts (barrel) are front-end only
+  ['src/lib/time', 'supabase/functions/_shared/time', 'time'],
 ]
 
 /**

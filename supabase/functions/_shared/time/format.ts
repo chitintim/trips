@@ -1,0 +1,166 @@
+// The one set of display formatters (en-GB). Calendar dates are formatted from their numbers (no Date, no time zone, no Intl), and instants from the
+// numeric wall clock of a NAMED zone, so the text is the same on every device and every ICU version ("Sep" never becomes "Sept").
+// A twin of this file lives in supabase/functions/_shared/time/. See docs/TIME.md for what each kind of value is shown in.
+import { dayOfWeek, diffDays, parseYmd } from './ymd.ts'
+import { deviceZone, sameClock, toInstant, todayInZone, wallClock, zoneParts, zoneTimeLabel, wallTimeToInstant, parseTime, type InstantInput } from './zones.ts'
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const DAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** Shown instead of a date or time that is missing or invalid. Callers that want nothing there can test for null first. */
+export const NO_DATE = ''
+
+/** "5 Jan 2026" */
+export function formatDate(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  return p ? `${p.d} ${MONTHS_SHORT[p.m - 1]} ${p.y}` : NO_DATE
+}
+
+/** "5 Jan" (no year) */
+export function formatDateShort(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  return p ? `${p.d} ${MONTHS_SHORT[p.m - 1]}` : NO_DATE
+}
+
+/** "Mon 5 Jan" (add `{ year: true }` for "Mon 5 Jan 2026") */
+export function formatDay(date: string | null | undefined, opts: { year?: boolean } = {}): string {
+  const p = parseYmd(date)
+  const dow = date ? dayOfWeek(date) : null
+  if (!p || dow === null) return NO_DATE
+  return `${DAYS_SHORT[dow]} ${p.d} ${MONTHS_SHORT[p.m - 1]}${opts.year ? ' ' + p.y : ''}`
+}
+
+/** "Monday 5 January 2026" */
+export function formatDateLong(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  const dow = date ? dayOfWeek(date) : null
+  if (!p || dow === null) return NO_DATE
+  return `${DAYS_LONG[dow]} ${p.d} ${MONTHS_LONG[p.m - 1]} ${p.y}`
+}
+
+/** "5 January 2026" */
+export function formatDateFull(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  return p ? `${p.d} ${MONTHS_LONG[p.m - 1]} ${p.y}` : NO_DATE
+}
+
+/** "5 January" */
+export function formatMonthDay(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  return p ? `${p.d} ${MONTHS_LONG[p.m - 1]}` : NO_DATE
+}
+
+/** "January 2026" */
+export function formatMonthYear(date: string | null | undefined): string {
+  const p = parseYmd(date)
+  return p ? `${MONTHS_LONG[p.m - 1]} ${p.y}` : NO_DATE
+}
+
+/**
+ * A trip's dates: "5–7 Jan 2026" (same month), "28 Feb – 2 Mar 2026" (same year), "30 Dec 2025 – 2 Jan 2026" (across a year), "5 Jan 2026" (one day).
+ * One date missing gives the other; both missing gives ''.
+ */
+export function formatDateRange(start: string | null | undefined, end: string | null | undefined): string {
+  const a = parseYmd(start)
+  const b = parseYmd(end)
+  if (!a && !b) return NO_DATE
+  if (!a || !b) return formatDate(start ?? end)
+  if (a.y === b.y && a.m === b.m && a.d === b.d) return formatDate(start)
+  if (a.y === b.y && a.m === b.m) return `${a.d}–${b.d} ${MONTHS_SHORT[a.m - 1]} ${a.y}`
+  if (a.y === b.y) return `${a.d} ${MONTHS_SHORT[a.m - 1]} – ${b.d} ${MONTHS_SHORT[b.m - 1]} ${b.y}`
+  return `${formatDate(start)} – ${formatDate(end)}`
+}
+
+/** A stored `time` ("09:00" or "09:00:00") as "09:00" (24-hour, as written). '' if it is not a time. */
+export function formatTime(time: string | null | undefined): string {
+  const t = parseTime(time)
+  return t ? `${String(t.h).padStart(2, '0')}:${String(t.mi).padStart(2, '0')}` : NO_DATE
+}
+
+/** "09:00–11:30"; one end missing gives the other; both missing gives ''. */
+export function formatTimeRange(start: string | null | undefined, end: string | null | undefined): string {
+  const a = formatTime(start)
+  const b = formatTime(end)
+  return a && b ? `${a}–${b}` : a || b
+}
+
+/**
+ * A plan time (destination wall clock, no zone stored): "09:00", plus " Tokyo time" when the VIEWER's clock differs from the trip's on that date.
+ * `date` is the plan day, needed because the offset difference depends on the date (daylight saving).
+ */
+export function formatPlanTime(time: string | null | undefined, date: string, tripTz: string, viewerTz: string = deviceZone()): string {
+  const t = formatTime(time)
+  if (!t) return NO_DATE
+  const at = wallTimeToInstant(date, t, tripTz)
+  if (!at) return t
+  return sameClock(at, tripTz, viewerTz) ? t : `${t} ${zoneTimeLabel(tripTz)}`
+}
+
+/**
+ * An instant on the trip's clock, with the zone named when the viewer's clock differs: "Fri 12 Dec, 17:00 (HK time)", or "Fri 12 Dec, 17:00" for a viewer
+ * on the same clock. The year is added when it is not the year of `now` ("Fri 12 Dec 2027, 17:00"). `{ always: true }` always names the zone (emails).
+ */
+export function formatDeadline(
+  instant: InstantInput | null | undefined,
+  tripTz: string,
+  opts: { viewerTz?: string; now?: InstantInput; always?: boolean } = {},
+): string {
+  const dt = toInstant(instant)
+  if (!dt) return NO_DATE
+  const w = wallClock(dt, tripTz)
+  const nowAt = toInstant(opts.now ?? new Date()) ?? dt
+  const sameYear = parseYmd(todayInZone(nowAt, tripTz))?.y === parseYmd(w.date)?.y
+  const label = opts.always || !sameClock(dt, tripTz, opts.viewerTz ?? deviceZone()) ? ` (${zoneTimeLabel(tripTz)})` : ''
+  return `${formatDay(w.date, { year: !sameYear })}, ${w.time}${label}`
+}
+
+/** An instant as a date only on the trip's calendar: "Fri 12 Dec" (the day a deadline falls on). */
+export function formatInstantDay(instant: InstantInput | null | undefined, tz: string, opts: { year?: boolean } = {}): string {
+  const dt = toInstant(instant)
+  return dt ? formatDay(wallClock(dt, tz).date, opts) : NO_DATE
+}
+
+/**
+ * How far a calendar date is from `today`, in words: "Today", "Tomorrow", "Yesterday", "In 5 days", "3 days ago". '' for an invalid date.
+ * Pass the trip's `tripToday(...)` for trip dates, or `todayLocal()` for a date the person typed on their own device.
+ */
+export function formatRelativeDay(date: string | null | undefined, today: string): string {
+  const n = date ? diffDays(today, date) : null
+  if (n === null) return NO_DATE
+  if (n === 0) return 'Today'
+  if (n === 1) return 'Tomorrow'
+  if (n === -1) return 'Yesterday'
+  return n > 0 ? `In ${n} days` : `${-n} days ago`
+}
+
+/** How far an instant is from `now`, in words: "Just now", "In 5 minutes", "In 3 hours", "2 days ago". Day-sized steps count whole 24-hour spans. */
+export function formatRelative(instant: InstantInput | null | undefined, now: InstantInput = new Date()): string {
+  const dt = toInstant(instant)
+  const at = toInstant(now)
+  if (!dt || !at) return NO_DATE
+  const secs = Math.round((dt.getTime() - at.getTime()) / 1000)
+  const abs = Math.abs(secs)
+  if (abs < 45) return 'Just now'
+  const unit = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  let text: string
+  if (abs < 90 * 60) text = unit(Math.max(1, Math.round(abs / 60)), 'minute')
+  else if (abs < 36 * 3600) text = unit(Math.round(abs / 3600), 'hour')
+  else text = unit(Math.round(abs / 86400), 'day')
+  return secs > 0 ? `In ${text}` : `${text} ago`
+}
+
+/** "17:00" for an instant on the clock of `tz`. */
+export function formatInstantTime(instant: InstantInput | null | undefined, tz: string): string {
+  const dt = toInstant(instant)
+  return dt ? wallClock(dt, tz).time : NO_DATE
+}
+
+/** "12 Dec 2026, 17:00" for an instant on the clock of `tz` (for lists: created, updated). Add the zone name only if the caller needs it. */
+export function formatDateTime(instant: InstantInput | null | undefined, tz: string): string {
+  const dt = toInstant(instant)
+  if (!dt) return NO_DATE
+  const p = zoneParts(dt, tz)
+  return `${p.d} ${MONTHS_SHORT[p.m - 1]} ${p.y}, ${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`
+}

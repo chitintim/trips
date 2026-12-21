@@ -3,6 +3,8 @@ import {
   groupTravelForDay,
   mergeDayEntries,
   formatTravelNameSummary,
+  outUserIds,
+  withoutOutTravel,
   travelMemberDisplayName,
   travelMemberFirstName,
   type TravelEventLike,
@@ -261,5 +263,36 @@ describe('name display helpers', () => {
     expect(formatTravelNameSummary(['Tim', 'Raine'])).toBe('Tim & Raine')
     expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo'])).toBe('Tim, Raine, Leo')
     expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo', 'Ana', 'Max', 'Zoe'])).toBe('Tim, Raine, Leo +3')
+  })
+})
+
+describe('people who are out keep no travel on the plan', () => {
+  const roster = [
+    { user_id: 'user-a', active: true, confirmation_status: 'confirmed' },
+    { user_id: 'user-b', active: true, confirmation_status: 'declined' },
+    { user_id: 'user-c', active: true, confirmation_status: 'cancelled' },
+    { user_id: 'user-d', active: false, confirmation_status: null },
+    { user_id: 'user-e', active: true, confirmation_status: null },
+    { user_id: 'user-f', active: true, confirmation_status: 'waitlisted' },
+  ]
+
+  it('names declined, cancelled and removed people as out, nobody else', () => {
+    expect([...outUserIds(roster)].sort()).toEqual(['user-b', 'user-c', 'user-d'])
+  })
+
+  it('drops the travel row of someone who is out, keeps everyone else\'s, and never touches an ordinary item', () => {
+    const { items, eventsById } = buildDay([leg({ id: 'a' }), leg({ id: 'b' }), leg({ id: 'c' }), leg({ id: 'e' }), leg({ id: 'f' })])
+    const ordinary: TravelPlanItemLike = { id: 'dinner', idKind: 'event', eventId: 'event-dinner', startTime: '19:00', allDay: false, category: 'dining', title: 'Dinner' }
+    eventsById.set('event-dinner', { title: 'Dinner', participant_ids: ['user-b'], metadata: null })
+    const kept = withoutOutTravel([...items, ordinary], eventsById, outUserIds(roster))
+    expect(kept.map((i) => i.id)).toEqual(['a', 'e', 'f', 'dinner'])
+  })
+
+  it('keeps a travel row that names several people or nobody, and does nothing when nobody is out', () => {
+    const { items, eventsById } = buildDay([leg({ id: 'a' }), leg({ id: 'b' })])
+    eventsById.set('event-a', { ...(eventsById.get('event-a') as TravelEventLike), participant_ids: ['user-a', 'user-b'] })
+    eventsById.set('event-b', { ...(eventsById.get('event-b') as TravelEventLike), participant_ids: null })
+    expect(withoutOutTravel(items, eventsById, outUserIds(roster)).map((i) => i.id)).toEqual(['a', 'b'])
+    expect(withoutOutTravel(items, eventsById, new Set())).toBe(items)
   })
 })

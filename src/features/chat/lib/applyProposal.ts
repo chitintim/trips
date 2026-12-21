@@ -3,6 +3,7 @@ import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney }
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { todayLocal } from '../../../lib/localDate'
 import { saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
+import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Json } from '../../../types/database.types'
 
@@ -269,6 +270,35 @@ function asMergeableObject(value: Json | null | undefined): Record<string, unkno
   return {}
 }
 
+/** What a person is told when the thing a suggestion points at has gone, or is not on this trip. */
+export const ITEM_GONE_MESSAGE = 'That item no longer exists.'
+
+/** "19:00:00" and "19:00" are the same time; the editor and the plan use HH:MM. */
+function clockTime(value: string | null): string | null {
+  return value ? value.slice(0, 5) : null
+}
+
+/** Throws ITEM_GONE_MESSAGE unless the option is on THIS trip (an option has no trip column: it is reached through its question). Returns the option's current metadata. */
+async function readOptionOnTrip(optionId: string, tripId: string): Promise<{ metadata: Json | null }> {
+  const { data, error } = await supabase
+    .from('options')
+    .select('id, metadata, planning_sections!inner(trip_id)')
+    .eq('id', optionId)
+    .eq('planning_sections.trip_id', tripId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error(ITEM_GONE_MESSAGE)
+  return { metadata: (data.metadata as Json | null) ?? null }
+}
+
+/** Throws ITEM_GONE_MESSAGE unless the question is on THIS trip. Returns its current metadata. */
+async function readSectionOnTrip(sectionId: string, tripId: string): Promise<{ metadata: Json | null }> {
+  const { data, error } = await supabase.from('planning_sections').select('id, metadata').eq('id', sectionId).eq('trip_id', tripId).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error(ITEM_GONE_MESSAGE)
+  return { metadata: (data.metadata as Json | null) ?? null }
+}
+
 const DELETE_TABLES: Record<string, string> = {
   event: 'trip_timeline_events',
   option: 'options',
@@ -309,7 +339,8 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
           event_date: action.event_date,
           start_time: action.start_time ?? null,
           end_time: action.end_time ?? null,
-          all_day: action.all_day ?? null,
+          // A time makes it a timed event; no time makes it an all-day one, unless the suggestion says otherwise.
+          all_day: action.all_day ?? !action.start_time,
           category: action.category ?? 'other',
           location: action.location ?? null,
           description: action.description ?? null,
@@ -320,10 +351,12 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       return { table: 'trip_timeline_events', id: data.id }
     }
     case 'create_option': {
+      const sectionId = resolveRef(action.section_id, refs)
+      await readSectionOnTrip(sectionId, ctx.tripId)
       const { data, error } = await supabase
         .from('options')
         .insert({
-          section_id: resolveRef(action.section_id, refs),
+          section_id: sectionId,
           title: action.title,
           description: action.description ?? null,
           price: action.price ?? null,
@@ -336,6 +369,7 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       return { table: 'options', id: data.id }
     }
     case 'create_booking_draft': {
+      if (action.option_id) await readOptionOnTrip(action.option_id, ctx.tripId)
       const { data, error } = await supabase
         .from('bookings')
         .insert({
@@ -406,14 +440,20 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       const update: Record<string, unknown> = {}
       if (action.title !== undefined) update.title = action.title
       if (action.event_date !== undefined) update.event_date = action.event_date
-      if (action.start_time !== undefined) update.start_time = action.start_time
-      if (action.end_time !== undefined) update.end_time = action.end_time
+      if (action.start_time !== undefined) {
+        // A time makes the event a timed one; clearing the time makes it an all-day one (and an all-day event keeps no clock times).
+        update.start_time = clockTime(action.start_time)
+        update.all_day = !action.start_time
+        if (!action.start_time && action.end_time === undefined) update.end_time = null
+      }
+      if (action.end_time !== undefined) update.end_time = clockTime(action.end_time)
       if (action.location !== undefined) update.location = action.location
       if (action.description !== undefined) update.description = action.description
       if (Object.keys(update).length === 0) return null
       update.updated_at = new Date().toISOString()
-      const { error } = await supabase.from('trip_timeline_events').update(update).eq('id', action.event_id)
+      const { data, error } = await supabase.from('trip_timeline_events').update(update).eq('id', action.event_id).eq('trip_id', ctx.tripId).select('id')
       if (error) throw new Error(error.message)
+      assertRowsAffected(data, ITEM_GONE_MESSAGE)
       return null
     }
     case 'update_option': {
@@ -422,11 +462,11 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       // merged object back — a patch that only sets e.g.
       // metadata.pricing.variants must never clobber an existing
       // grid_row/grid_column/price_tiers already on the row.
+      // Read first: the option must be on THIS trip (and still exist), whatever the suggestion says.
+      const current = await readOptionOnTrip(action.option_id, ctx.tripId)
       let metadata: Json | undefined
       if (action.metadata_patch) {
-        const { data: current, error: readError } = await supabase.from('options').select('metadata').eq('id', action.option_id).single()
-        if (readError) throw new Error(readError.message)
-        metadata = { ...asMergeableObject(current?.metadata as Json | null), ...action.metadata_patch } as unknown as Json
+        metadata = { ...asMergeableObject(current.metadata), ...action.metadata_patch } as unknown as Json
       }
       const update: Record<string, unknown> = {}
       if (action.title !== undefined) update.title = action.title
@@ -435,8 +475,9 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       if (action.currency !== undefined) update.currency = action.currency
       if (metadata !== undefined) update.metadata = metadata
       if (Object.keys(update).length === 0) return null
-      const { error } = await supabase.from('options').update(update).eq('id', action.option_id)
+      const { data, error } = await supabase.from('options').update(update).eq('id', action.option_id).select('id')
       if (error) throw new Error(error.message)
+      assertRowsAffected(data, ITEM_GONE_MESSAGE)
       return null
     }
     case 'create_section': {
@@ -460,11 +501,10 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       return { table: 'planning_sections', id: data.id }
     }
     case 'update_section': {
+      const current = await readSectionOnTrip(action.section_id, ctx.tripId)
       let metadata: Json | undefined
       if (action.metadata_patch) {
-        const { data: current, error: readError } = await supabase.from('planning_sections').select('metadata').eq('id', action.section_id).single()
-        if (readError) throw new Error(readError.message)
-        metadata = { ...asMergeableObject(current?.metadata as Json | null), ...action.metadata_patch } as unknown as Json
+        metadata = { ...asMergeableObject(current.metadata), ...action.metadata_patch } as unknown as Json
       }
       const update: Record<string, unknown> = {}
       if (action.title !== undefined) update.title = action.title
@@ -472,27 +512,40 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
       if (action.vote_deadline !== undefined) update.vote_deadline = action.vote_deadline
       if (metadata !== undefined) update.metadata = metadata
       if (Object.keys(update).length === 0) return null
-      const { error } = await supabase.from('planning_sections').update(update).eq('id', action.section_id)
+      const { data, error } = await supabase.from('planning_sections').update(update).eq('id', action.section_id).eq('trip_id', ctx.tripId).select('id')
       if (error) throw new Error(error.message)
+      assertRowsAffected(data, ITEM_GONE_MESSAGE)
       return null
     }
     case 'move_option': {
-      const { error } = await supabase
-        .from('options')
-        .update({ section_id: resolveRef(action.to_section_id, refs) })
-        .eq('id', action.option_id)
+      // Both ends must be on this trip: the option, and the question it moves to.
+      const toSectionId = resolveRef(action.to_section_id, refs)
+      await readOptionOnTrip(action.option_id, ctx.tripId)
+      await readSectionOnTrip(toSectionId, ctx.tripId)
+      const { data, error } = await supabase.from('options').update({ section_id: toSectionId }).eq('id', action.option_id).select('id')
       if (error) throw new Error(error.message)
+      assertRowsAffected(data, ITEM_GONE_MESSAGE)
       return null
     }
     case 'delete_request': {
       // Only ever reached from the per-card individual confirm (never bulk).
       const table = DELETE_TABLES[action.entity_type]
       if (!table) throw new Error(`Unknown entity type: ${action.entity_type}`)
-      const { error } = await supabase
+      if (action.entity_type === 'option') {
+        await readOptionOnTrip(action.entity_id, ctx.tripId)
+        const { data, error } = await supabase.from('options').delete().eq('id', action.entity_id).select('id')
+        if (error) throw new Error(error.message)
+        assertRowsAffected(data, ITEM_GONE_MESSAGE)
+        return null
+      }
+      const { data, error } = await supabase
         .from(table as 'trip_timeline_events')
         .delete()
         .eq('id', action.entity_id)
+        .eq('trip_id', ctx.tripId)
+        .select('id')
       if (error) throw new Error(error.message)
+      assertRowsAffected(data, ITEM_GONE_MESSAGE)
       return null
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUP_HEADINGS, daysBannerText, defaultLens, groupQuestions, questionsEmptyState, selectDaysItems, showAnswerAll } from './questionsModel'
+import { GROUP_HEADINGS, daysBannerText, defaultLens, groupQuestions, questionsEmptyState, selectDaysItems, selectMapItems, showAnswerAll } from './questionsModel'
 import { option, section, vote } from '../../decisions/lib/answerFixtures'
 import type { PlanItem } from './planItems'
 
@@ -75,6 +75,8 @@ describe('questionsEmptyState', () => {
   it('participants see no ask; organisers do', () => {
     expect(questionsEmptyState(false)).toMatchObject({ title: 'No questions yet.', showAsk: false, showStarters: false })
     expect(questionsEmptyState(true)).toMatchObject({ showAsk: true, showStarters: true })
+    // a finished trip offers nothing to ask, whoever is looking
+    expect(questionsEmptyState(true, true)).toMatchObject({ title: 'No questions were asked.', showAsk: false, showStarters: false })
   })
 })
 
@@ -116,5 +118,19 @@ describe('booked options are never grouped under Closed (item 9)', () => {
     const g = gq({ sections: [section], userId: 'u', votes: [], passes: [], participants: [], trip: { status: 'trip_completed', start_date: '2026-01-01', end_date: '2026-01-05' } as never })
     expect(g.closed).toHaveLength(0)
     expect(g.booked.length + g.decided.length).toBe(1)
+  })
+})
+
+describe('selectMapItems', () => {
+  const it0 = (over: Record<string, unknown>) => ({ idKind: 'option', sectionId: 's1', stage: 'proposal', isUnscheduledWinner: false, ...over }) as never
+  const decided = new Set(['s1'])
+
+  it('keeps events, options of open questions, the winner and booked options; drops the options that lost a decided question', () => {
+    const event = it0({ id: 'e', idKind: 'event', sectionId: null })
+    const loser = it0({ id: 'loser' })
+    const winner = it0({ id: 'winner', stage: 'decided', isUnscheduledWinner: true })
+    const booked = it0({ id: 'booked', stage: 'booked' })
+    const open = it0({ id: 'open', sectionId: 's2' })
+    expect(selectMapItems([event, loser, winner, booked, open], decided).map((i) => i.id)).toEqual(['e', 'winner', 'booked', 'open'])
   })
 })

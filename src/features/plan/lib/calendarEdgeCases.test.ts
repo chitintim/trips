@@ -9,8 +9,6 @@ import {
   shouldSkipDayGroupingChrome,
   isLongTrip,
   chunkIntoWeeks,
-  computeUserPresenceWindow,
-  isWithinPresenceWindow,
   localTimeLabel,
 } from './calendarEdgeCases'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -126,38 +124,6 @@ describe('chunkIntoWeeks', () => {
     expect(chunks[2].dates).toHaveLength(1) // 15 % 7 == 1
     expect(chunks[2].start).toBe('d15')
     expect(chunks[2].end).toBe('d15')
-  })
-})
-
-describe('computeUserPresenceWindow / isWithinPresenceWindow', () => {
-  it('returns an unbounded window when the user has no travel-details events', () => {
-    const window = computeUserPresenceWindow([], 'user-1')
-    expect(window).toEqual({ arrivalDate: null, departureDate: null })
-    expect(isWithinPresenceWindow('2020-01-01', window)).toBe(true)
-    expect(isWithinPresenceWindow('2099-01-01', window)).toBe(true)
-  })
-
-  it('derives arrival/departure from flight/transfer events tagged to the user', () => {
-    const events = [
-      { category: 'flight', event_date: '2026-08-03', participant_ids: ['user-1'] },
-      { category: 'flight', event_date: '2026-08-08', participant_ids: ['user-1'] },
-      { category: 'activity', event_date: '2026-08-01', participant_ids: null },
-    ]
-    const window = computeUserPresenceWindow(events, 'user-1')
-    expect(window).toEqual({ arrivalDate: '2026-08-03', departureDate: '2026-08-08' })
-  })
-
-  it('ignores events tagged to other users only', () => {
-    const events = [{ category: 'flight', event_date: '2026-08-03', participant_ids: ['someone-else'] }]
-    const window = computeUserPresenceWindow(events, 'user-1')
-    expect(window).toEqual({ arrivalDate: null, departureDate: null })
-  })
-
-  it('filters NOW/NEXT candidates by the presence window', () => {
-    const window = { arrivalDate: '2026-08-03', departureDate: '2026-08-06' }
-    expect(isWithinPresenceWindow('2026-08-01', window)).toBe(false) // before arrival
-    expect(isWithinPresenceWindow('2026-08-04', window)).toBe(true)
-    expect(isWithinPresenceWindow('2026-08-07', window)).toBe(false) // after departure
   })
 })
 

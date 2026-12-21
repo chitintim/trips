@@ -639,6 +639,19 @@ describe('groupPlanItemsByDate', () => {
     const day = byDate.get('2026-08-01')!
     expect(day.map((i) => i.title)).toEqual(['Breakfast', 'Late lunch'])
   })
+
+  it('puts an all-day item first, and treats 06:00 and 06:00:00 as the same minute (then orders by title)', () => {
+    const { items } = composePlanItems({
+      ...BASE_INPUT,
+      events: [
+        event({ id: 'e1', event_date: '2026-08-01', title: 'B coach', start_time: '06:00:00' }),
+        event({ id: 'e2', event_date: '2026-08-01', title: 'A train', start_time: '06:00' }),
+        event({ id: 'e3', event_date: '2026-08-01', title: 'Hotel', all_day: true, start_time: null }),
+        event({ id: 'e4', event_date: '2026-08-01', title: 'Early walk', start_time: '00:45' }),
+      ],
+    })
+    expect(groupPlanItemsByDate(items).get('2026-08-01')!.map((i) => i.title)).toEqual(['Hotel', 'Early walk', 'A train', 'B coach'])
+  })
 })
 
 describe('getUndatedItems / groupUndatedBySection', () => {

@@ -131,44 +131,6 @@ export function chunkIntoWeeks(allDates: string[], itemsByDate: Map<string, unkn
 }
 
 // ---------------------------------------------------------------------------
-// #7 Late arrival / early departure: per-user NOW/NEXT should be filtered by
-// the user's own presence window when travel-details events exist for
-// them, rather than assuming they're present for the whole trip.
-// ---------------------------------------------------------------------------
-
-export interface PresenceWindow {
-  /** First date this user is present, inclusive. Null = "no travel details, assume present from trip start". */
-  arrivalDate: string | null
-  /** Last date this user is present, inclusive. Null = "no travel details, assume present until trip end". */
-  departureDate: string | null
-}
-
-/**
- * Derives a user's presence window from their travel-details events
- * (arrival/departure category events tagged to them via participant_ids,
- * or untagged = everyone). Falls back to the full trip range when no
- * travel-details events exist for them — the common case, and exactly
- * "normal" per the spec (late arrival/early departure is the exception).
- */
-export function computeUserPresenceWindow(
-  events: Array<{ category: string; event_date: string; participant_ids: string[] | null }>,
-  userId: string
-): PresenceWindow {
-  const mine = events.filter((e) => e.participant_ids === null || e.participant_ids.includes(userId))
-  const arrivals = mine.filter((e) => e.category === 'flight' || e.category === 'transfer').map((e) => e.event_date)
-  if (arrivals.length === 0) return { arrivalDate: null, departureDate: null }
-  const sorted = [...arrivals].sort()
-  return { arrivalDate: sorted[0], departureDate: sorted[sorted.length - 1] }
-}
-
-/** True when `date` falls within the user's presence window (both bounds inclusive; null bound = unbounded on that side). */
-export function isWithinPresenceWindow(date: string, window: PresenceWindow): boolean {
-  if (window.arrivalDate && date < window.arrivalDate) return false
-  if (window.departureDate && date > window.departureDate) return false
-  return true
-}
-
-// ---------------------------------------------------------------------------
 // #8 Times are destination-local naive; always label "local time"; no TZ
 // conversion. Small formatting helper shared by Plan/Today time displays.
 // ---------------------------------------------------------------------------

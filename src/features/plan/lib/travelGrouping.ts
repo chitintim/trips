@@ -27,6 +27,7 @@
 import type { TimelineEvent } from '../../../types'
 import {
   isMainTravelLeg,
+  isTravelDetailsEvent,
   travelEventAirportCode,
   travelEventDirection,
   travelEventFlightRef,
@@ -235,4 +236,40 @@ export function mergeDayEntries<T extends TravelPlanItemLike>(items: T[], groups
     return a.label.localeCompare(b.label)
   })
   return entries.map((e) => e.entry)
+}
+
+// ---------------------------------------------------------------------------
+// People who are out
+// ---------------------------------------------------------------------------
+
+/** The slice of a participant row "who is out" reads. */
+export interface RosterEntry {
+  user_id: string
+  active?: boolean | null
+  confirmation_status?: string | null
+}
+
+/** The ids of people who are not coming any more: declined, cancelled, or taken off the trip (the same rule as `isViewerOut`). */
+export function outUserIds(participants: ReadonlyArray<RosterEntry>): Set<string> {
+  const out = new Set<string>()
+  for (const p of participants) {
+    if (p.active === false || p.confirmation_status === 'declined' || p.confirmation_status === 'cancelled') out.add(p.user_id)
+  }
+  return out
+}
+
+/**
+ * Drops the travel rows of people who are out ("Dana arrives" for someone who declined). A travel row belongs to one traveller (participant_ids = [them]);
+ * a row that names several people, or nobody, is not theirs alone and stays. Ordinary plan items are never touched. The rows themselves stay in the
+ * database: a person who comes back finds their travel again.
+ */
+export function withoutOutTravel<T extends TravelPlanItemLike>(items: T[], eventsById: Map<string, TravelEventLike>, out: Set<string>): T[] {
+  if (out.size === 0) return items
+  return items.filter((item) => {
+    if (item.idKind !== 'event' || !item.eventId) return true
+    const event = eventsById.get(item.eventId)
+    if (!event || !isTravelDetailsEvent(event)) return true
+    const who = event.participant_ids ?? []
+    return !(who.length === 1 && out.has(who[0]))
+  })
 }

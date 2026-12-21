@@ -1,14 +1,16 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, SegmentedControl, Skeleton } from '../../../components/ui'
+import { Button, EmptyState, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { ErrorState } from '../../../components/ui/illustrations'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
+import { isTripFinished } from '../../../lib/answers/answers'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useCreateSection } from '../../../lib/queries/usePlanning'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { usePlanItems } from '../lib/usePlanItems'
 import type { PlanItem } from '../lib/planItems'
+import { itemRef, resolveSelectedItem, type PlanItemRef } from '../lib/selectedItem'
 import { PlanBoard } from './PlanBoard'
 import { QuestionsView } from './QuestionsView'
 import { useQuestionList } from '../lib/useQuestionList'
@@ -74,7 +76,17 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
     if (lensChoice === null && questionsReady) setLensChoice(defaultLens(questionList.groups))
   }, [lensChoice, questionsReady, questionList.groups])
   const setLens = setLensChoice
-  const [selectedItem, setSelectedItem] = useState<PlanItem | null>(null)
+  const { showToast } = useToast()
+  // Only a reference to the open item is kept; the item itself is looked up in the live list every render (it follows edits, and the sheet closes if it is deleted).
+  const [selectedRef, setSelectedRef] = useState<PlanItemRef | null>(null)
+  const selectedItem = useMemo(() => resolveSelectedItem(items, selectedRef), [items, selectedRef])
+  const setSelectedItem = (item: PlanItem | null) => setSelectedRef(item ? itemRef(item) : null)
+  useEffect(() => {
+    if (selectedRef && !isLoading && !selectedItem) {
+      setSelectedRef(null)
+      showToast({ type: 'info', message: 'That item was removed' })
+    }
+  }, [selectedRef, selectedItem, isLoading, showToast])
   const [addSheetOpen, setAddSheetOpen] = useState(false)
   const [addSheetDefaultIsVote, setAddSheetDefaultIsVote] = useState(false)
   const [organizeOpen, setOrganizeOpen] = useState(false)
@@ -90,7 +102,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       return
     }
     const match = items.find((i) => i.id === focus.id || i.optionId === focus.id || i.eventId === focus.id)
-    if (match) setSelectedItem(match)
+    if (match) setSelectedRef(itemRef(match))
   }, [focus, isLoading, items, handledNonce, setLens])
 
   const openAddSheet = (defaultIsVote = false) => {
@@ -99,18 +111,28 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   }
 
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
+  const tripFinished = isTripFinished(trip)
   const headcount = useMemo(() => inScopeHeadcount(participants || [], isConfirmationEnabled(trip)), [participants, trip])
 
   const handleCreateStarterQuestions = async () => {
     setCreatingStarters(true)
     try {
-      for (const [i, q] of STARTER_QUESTIONS.entries()) {
-        await createSection.mutateAsync({
-          title: q.title,
-          section_type: q.section_type,
-          status: 'in_progress',
-          order_index: i,
-        })
+      // Each one is saved on its own: one that fails must not silently stop the others, and the person is told how it went.
+      const results = await Promise.allSettled(
+        STARTER_QUESTIONS.map((q, i) =>
+          createSection.mutateAsync({
+            title: q.title,
+            section_type: q.section_type,
+            status: 'in_progress',
+            order_index: i,
+          })
+        )
+      )
+      const failed = results.filter((r) => r.status === 'rejected').length
+      if (failed === results.length) {
+        showToast({ type: 'error', message: 'Could not set up the questions', description: 'Check your connection and try again.' })
+      } else if (failed > 0) {
+        showToast({ type: 'error', message: `${failed} of ${results.length} questions could not be set up`, description: 'The others are there. Tap "Set up these questions" again for the rest.' })
       }
     } finally {
       setCreatingStarters(false)
@@ -154,7 +176,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   return (
     <div className="relative space-y-4 p-4 max-w-3xl mx-auto">
-      <div className="sticky top-0 z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)]/95 backdrop-blur-sm flex items-center justify-between gap-3">
+      <div className="sticky top-[var(--header-h,0px)] z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)]/95 backdrop-blur-sm flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <SegmentedControl
           value={lens}
           onChange={(v) => setLens(v)}
@@ -165,8 +187,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           ]}
         />
         {isOrganizer && (
-          <Button size="sm" variant="secondary" onClick={() => setOrganizeOpen(true)}>
-            ✨ Organize
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setOrganizeOpen(true)}>
+            ✨ Organise with AI
           </Button>
         )}
       </div>
@@ -177,8 +199,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           list={questionList}
           canManage={isOrganizer}
           highlight={focus?.kind === 'question' ? { id: focus.id, nonce: focus.nonce } : null}
-          onAsk={() => openAddSheet(true)}
-          onCreateStarters={handleCreateStarterQuestions}
+          onAsk={tripFinished ? undefined : () => openAddSheet(true)}
+          onCreateStarters={tripFinished ? undefined : handleCreateStarterQuestions}
           creatingStarters={creatingStarters}
           starterTitles={STARTER_QUESTIONS.map((q) => q.title)}
         />

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button, EmptyState, Skeleton } from '../../../components/ui'
 import { NothingToDecide, ErrorState } from '../../../components/ui/illustrations'
 import { QuestionCard, QuestionManageSheet } from '../../decisions'
+import { isTripFinished } from '../../../lib/answers/answers'
 import type { Trip } from '../../../types'
 import type { UseQuestionListResult } from '../lib/useQuestionList'
 import {
@@ -97,7 +98,7 @@ export function QuestionsView({
   }
 
   if (groups.total === 0) {
-    const empty = questionsEmptyState(canManage)
+    const empty = questionsEmptyState(canManage, isTripFinished(trip))
     return (
       <EmptyState
         icon={<NothingToDecide className="w-32 h-24 text-[var(--text-muted)]" />}

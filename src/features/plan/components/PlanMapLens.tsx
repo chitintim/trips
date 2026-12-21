@@ -1,35 +1,41 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import type { LatLngBoundsExpression, LatLngTuple } from 'leaflet'
 import { Button, EmptyState, Skeleton } from '../../../components/ui'
 import { ErrorState } from '../../../components/ui/illustrations'
 import { usePlaces, type Place } from '../../../lib/queries/usePlaces'
+import { useSections } from '../../../lib/queries/usePlanning'
 import { PlacePicker } from '../../places'
 import { ensureLeafletDefaultIcon, emojiDivIcon } from '../../places/lib/leafletSetup'
 import { colorForDayIndex } from '../../places/lib/mapMarkers'
 import { placesWithoutCoordinates } from '../../places/lib/unpinnedPlaces'
 import { placeDate } from '../../../lib/tripWindow'
+import { diffDays } from '../../../lib/time'
 import { CATEGORY_CONFIG } from '../../timeline/lib/categoryConfig'
 import type { PlanItem } from '../lib/planItems'
+import { selectMapItems } from '../lib/questionsModel'
 import type { Trip } from '../../../types'
 
 ensureLeafletDefaultIcon()
 
-/** Local date-only day-index diff (day index within the trip), ignoring time-of-day/TZ noise — this lens's own copy since it's a one-liner, not worth a shared export. */
+/** Day index within the trip (0 = the first day), from the two calendar dates. */
 function dayIndexFor(dateStr: string, tripStartDateStr: string): number {
-  const date = new Date(`${dateStr}T00:00:00`)
-  const start = new Date(`${tripStartDateStr}T00:00:00`)
-  return Math.round((date.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
+  return diffDays(tripStartDateStr, dateStr) ?? 0
 }
 
 /** Pins for days outside the trip are one muted grey, not a day colour (no clamping to Day 1). */
 const OUTSIDE_PIN_COLOR = '#6b7280'
 
-function FitBounds({ bounds }: { bounds: LatLngBoundsExpression | null }) {
+/**
+ * Fits the view to the pins. It runs in an effect (never during render) and only when the SET of pins changes: `boundsKey` is the pin ids and places,
+ * so opening or closing an item sheet (which re-renders the lens) no longer throws away the person's own pan and zoom.
+ */
+function FitBounds({ bounds, boundsKey }: { bounds: LatLngBoundsExpression | null; boundsKey: string }) {
   const map = useMap()
-  useMemo(() => {
+  useEffect(() => {
     if (bounds) map.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 })
-  }, [bounds, map])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refit only when the pins change, not when the bounds array is rebuilt
+  }, [boundsKey, map])
   return null
 }
 
@@ -105,9 +111,12 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
   const placesQuery = usePlaces(trip.id)
   const { data: places, isLoading: placesLoading, isError: placesError } = placesQuery
   const placesById = useMemo(() => new Map((places || []).map((p) => [p.id, p])), [places])
+  const { data: sections } = useSections(trip.id)
+  // Options that lost a decided question are not pins any more (the Days lens drops them too).
+  const mapItems = useMemo(() => selectMapItems(items, new Set((sections || []).filter((s) => s.status === 'completed').map((s) => s.id))), [items, sections])
 
   const pins = useMemo(() => {
-    return items
+    return mapItems
       .filter((item) => item.placeId)
       .map((item) => ({ item, place: placesById.get(item.placeId!) }))
       .filter((x): x is { item: PlanItem; place: NonNullable<typeof x.place> } => !!x.place && x.place.lat != null && x.place.lng != null)
@@ -119,10 +128,11 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
         const isSolid = item.stage === 'decided' || item.stage === 'booked'
         return { item, place, color, emoji, isSolid, outside }
       })
-  }, [items, placesById, trip.start_date, trip.end_date])
+  }, [mapItems, placesById, trip.start_date, trip.end_date])
 
-  const points: LatLngTuple[] = pins.map((p) => [p.place.lat!, p.place.lng!])
+  const points: LatLngTuple[] = useMemo(() => pins.map((p) => [p.place.lat!, p.place.lng!] as LatLngTuple), [pins])
   const bounds: LatLngBoundsExpression | null = points.length > 0 ? points : null
+  const boundsKey = useMemo(() => pins.map((p) => `${p.item.id}@${p.place.lat},${p.place.lng}`).join('|'), [pins])
 
   // Places on this trip with no lat/lng (name-only PlacePicker entries, or
   // an unresolved link paste) — they can never render as pins. Any
@@ -185,7 +195,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <FitBounds bounds={bounds} />
+          <FitBounds bounds={bounds} boundsKey={boundsKey} />
           {pins.map(({ item, place, color, emoji, isSolid, outside }) => (
             <Marker
               key={item.id}

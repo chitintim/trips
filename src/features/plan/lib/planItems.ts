@@ -395,8 +395,9 @@ export function groupPlanItemsByDate(items: PlanItem[]): Map<string, PlanItem[]>
   }
   for (const list of byDate.values()) {
     list.sort((a, b) => {
-      const aTime = a.allDay ? '' : a.startTime ?? ''
-      const bTime = b.allDay ? '' : b.startTime ?? ''
+      // "06:00" and "06:00:00" are the same minute (the database prints seconds, the editor does not): compare HH:MM only.
+      const aTime = a.allDay ? '' : (a.startTime ?? '').slice(0, 5)
+      const bTime = b.allDay ? '' : (b.startTime ?? '').slice(0, 5)
       if (aTime !== bTime) return aTime < bTime ? -1 : 1
       return a.title.localeCompare(b.title)
     })

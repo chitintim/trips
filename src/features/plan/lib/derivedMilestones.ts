@@ -16,6 +16,7 @@ import type { Booking } from '../../../lib/queries/useBookings'
 import type { TimelineEvent } from '../../../types'
 import type { Json } from '../../../types/database.types'
 import { generateDateRange } from '../../timeline/lib/dayGrouping'
+import { addDays } from '../../../lib/time'
 
 /** The metadata key written onto a materialized event so the derived row that spawned it can dedupe against it forever (survives edits to title/date). */
 export const MATERIALIZE_METADATA_FIELD = 'derived_key'
@@ -61,27 +62,58 @@ export function materializedDerivedKeys(events: Pick<TimelineEvent, 'metadata'>[
   return keys
 }
 
-/**
- * Heuristic: does this booking look like accommodation? Bookings carry no
- * category column (see `bookings` schema) — only a title/vendor. This
- * matches common vendor/title vocabulary; a false negative just means the
- * booking doesn't get a span banner; a false positive is harmless (an
- * over-eager banner the organizer can ignore or materialize away).
- */
-const ACCOMMODATION_WORDS = /\b(hotel|hostel|airbnb|apartment|chalet|resort|lodge|inn|villa|guesthouse|guest house|b&b|bnb|room|stay|accommodation)\b/i
-const FLIGHT_WORDS = /\b(flight|airline|airways|air lines|boarding|departure gate|terminal)\b/i
+/** A booking row as the plan reads it. `end_date` is the check-out / last day (20261222120000_plan_apply.sql); the generated types do not list it until they are regenerated. */
+export type PlanBooking = Booking & { end_date?: string | null }
 
-export function bookingLooksLikeAccommodation(booking: Pick<Booking, 'title' | 'vendor' | 'notes'>): boolean {
-  return ACCOMMODATION_WORDS.test(`${booking.title} ${booking.vendor ?? ''} ${booking.notes ?? ''}`)
+/** A cancelled booking is no longer a stay or a journey: it must not drive a banner, a day marker or a "add a transfer" prompt. */
+export function isLiveBooking(booking: Pick<Booking, 'status'>): boolean {
+  return booking.status !== 'cancelled'
 }
 
-export function bookingLooksLikeFlight(booking: Pick<Booking, 'title' | 'vendor' | 'notes'>): boolean {
-  return FLIGHT_WORDS.test(`${booking.title} ${booking.vendor ?? ''} ${booking.notes ?? ''}`)
+/**
+ * Heuristic: does this booking look like accommodation? Bookings carry no
+ * category column (see `bookings` schema) — only a title/vendor/notes. Words
+ * match on word boundaries. Clear words ("hotel", "airbnb", "villa" ...) count
+ * anywhere; ambiguous ones ("inn", "room", "stay") only in the title or vendor,
+ * never in free-text notes; and a title that is plainly a meal or a table
+ * ("Dinner at The Inn") is never accommodation. A false negative just means the
+ * booking doesn't get a span banner; a false positive is an over-eager banner
+ * the organizer can ignore or materialize away.
+ */
+const ACCOMMODATION_STRONG = /\b(hotel|hostel|airbnb|apartment|chalet|resort|lodge|villa|guesthouse|guest house|b&b|bnb|accommodation)\b/i
+const ACCOMMODATION_WEAK = /\b(inn|room|rooms|stay|stays)\b/i
+const DINING_OR_TICKET = /\b(dinner|lunch|breakfast|brunch|restaurant|cafe|café|bar|pub|table|reservation|tickets?|tour|lesson|class|spa|massage)\b/i
+const FLIGHT_STRONG = /\b(flight|flights|airline|airlines|airways|air lines|boarding|departure gate)\b/i
+const FLIGHT_WEAK = /\b(terminal)\b/i
+
+type BookingText = Pick<Booking, 'title' | 'vendor' | 'notes'>
+
+export function bookingLooksLikeAccommodation(booking: BookingText): boolean {
+  const head = `${booking.title} ${booking.vendor ?? ''}`
+  if (DINING_OR_TICKET.test(booking.title) && !ACCOMMODATION_STRONG.test(booking.title)) return false
+  return ACCOMMODATION_STRONG.test(`${head} ${booking.notes ?? ''}`) || ACCOMMODATION_WEAK.test(head)
+}
+
+export function bookingLooksLikeFlight(booking: BookingText): boolean {
+  const head = `${booking.title} ${booking.vendor ?? ''}`
+  return FLIGHT_STRONG.test(`${head} ${booking.notes ?? ''}`) || FLIGHT_WEAK.test(head)
+}
+
+/**
+ * The last day of a stay: the booking's own check-out date when it has a usable one, otherwise ONE NIGHT after the start date (never the end of the
+ * trip: a 3-night stay in a 10-day trip is not a 10-day banner). Null when the booking has no start date.
+ */
+export function bookingStayEnd(booking: Pick<PlanBooking, 'booking_date' | 'end_date'>): string | null {
+  const start = booking.booking_date
+  if (!start) return null
+  const end = booking.end_date
+  if (end && end >= start) return end
+  return addDays(start, 1)
 }
 
 export interface DeriveMilestonesInput {
   trip: { start_date: string; end_date: string }
-  bookings: Booking[]
+  bookings: PlanBooking[]
   events: Pick<TimelineEvent, 'metadata'>[]
 }
 
@@ -128,19 +160,15 @@ export function deriveMilestones(input: DeriveMilestonesInput): DerivedMilestone
 
   // ---- Accommodation check-in/check-out span banners, from bookings ----
   for (const booking of bookings) {
+    if (!isLiveBooking(booking)) continue
     if (!bookingLooksLikeAccommodation(booking)) continue
     if (!booking.booking_date) continue
     const key = `accommodation_span:${booking.id}`
     if (materialized.has(key)) continue
-    // A single booking_date is the only date column available on `bookings`
-    // (no separate checkout column) — treat it as check-in and span to the
-    // trip's end_date, which is the best available signal for "covers the
-    // rest of the stay" without a dedicated checkout field. This keeps the
-    // banner honest (a span, not a fabricated exact checkout) while still
-    // giving the "once, not per day" span-banner behavior spec item 3 asks
-    // for. If a future column carries an explicit checkout date, prefer it.
+    // The span runs from the booking's date to its check-out date (bookings.end_date); when that is not filled in it is one night, never the rest of
+    // the trip. It is shown once, as a banner, not once per covered day.
     const start = booking.booking_date
-    const end = trip.end_date > start ? trip.end_date : start
+    const end = bookingStayEnd(booking) ?? start
     out.push({
       derivedKey: key,
       kind: 'accommodation_span',
@@ -156,6 +184,7 @@ export function deriveMilestones(input: DeriveMilestonesInput): DerivedMilestone
 
   // ---- Flight/airport-day markers, from bookings ----
   for (const booking of bookings) {
+    if (!isLiveBooking(booking)) continue
     if (!bookingLooksLikeFlight(booking)) continue
     if (!booking.booking_date) continue
     const key = `flight_day:${booking.id}`

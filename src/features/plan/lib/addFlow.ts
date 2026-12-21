@@ -96,7 +96,7 @@ const CATEGORY_WORDS: ReadonlyArray<[RegExp, TimelineEventCategory]> = [
   [/\b(hotel|airbnb|hostel|check[- ]?in|check[- ]?out|chalet|villa|stay)\b/i, 'accommodation'],
   [/\b(transfer|shuttle|pick[- ]?up|drop[- ]?off)\b/i, 'transfer'],
   [/\b(flight|fly|flies|airport|boarding)\b/i, 'flight'],
-  [/\b(train|bus|taxi|uber|ferry|metro|car hire|rental car|drive)\b/i, 'transport'],
+  [/\b(train|trains|shinkansen|bus|coach|tram|subway|tube|taxi|uber|ferry|metro|cable car|car hire|rental car|drive)\b/i, 'transport'],
   [/\b(dinner|lunch|breakfast|brunch|restaurant|cafe|café|drinks|bar|pub|tapas)\b/i, 'dining'],
   [/\b(meet|meeting|meet up|rendezvous)\b/i, 'meeting_point'],
   [/\b(free time|rest|downtime)\b/i, 'free_time'],

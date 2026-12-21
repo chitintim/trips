@@ -592,3 +592,38 @@ export function splitOwedAmounts(netBalanceMinor: number, baseCurrency: string):
   }
   return { youOwe: fromMinorUnits(-netBalanceMinor, baseCurrency), owedToYou: 0 }
 }
+
+
+/**
+ * One minor unit per foreign-currency expense the person paid for or is in: the most a trip frozen BEFORE the one ledger rule
+ * (lib/money/ledger.ts) can drift from the exact rule, because the old client rounded each split on its own. Same tolerance as the
+ * database's freeze check (20261221130000_ledger_v2.sql). A same-currency trip has none.
+ */
+export function frozenDriftToleranceMinor(expenses: ExpenseWithDetails[], userId: string, baseCurrency: string): number {
+  let n = 0
+  for (const e of expenses) {
+    if (e.currency === baseCurrency || e.fx_rate == null) continue
+    if (e.paid_by === userId || e.splits.some((sp) => sp.user_id === userId) || e.claims.some((c) => c.user_id === userId)) n++
+  }
+  return n
+}
+
+/**
+ * FROZEN trips only: a person whose balance is within the drift tolerance (and who has no suggested payment left to make) is settled,
+ * not owed or owing a few pence. Their stored snapshot and payments never change, so a residual of 1-3p is the old rounding, not a debt.
+ * Returns the balances with those people set to 0 / balanced; everyone else is untouched. Call it only when trips.settlement_snapshot is set.
+ */
+export function settleFrozenDrift(
+  balances: ParticipantBalance[],
+  expenses: ExpenseWithDetails[],
+  settlements: Settlement[],
+  baseCurrency: string
+): ParticipantBalance[] {
+  return balances.map((b) => {
+    if (b.netBalanceMinor === 0) return b
+    const tol = frozenDriftToleranceMinor(expenses, b.userId, baseCurrency)
+    if (tol <= 0 || Math.abs(b.netBalanceMinor) > tol) return b
+    if (settlements.some((s) => s.status === 'suggested' && (s.from_user_id === b.userId || s.to_user_id === b.userId))) return b
+    return { ...b, netBalanceMinor: 0, isBalanced: true }
+  })
+}

@@ -36,7 +36,7 @@
  *    With a rate it is converted (marked ≈); without one it is left out of the
  *    arithmetic (as the to-dos engine does) and listed in `excludedForeign`.
  */
-import { computeBalances, partitionCarryovers, splitOwedAmounts } from '../../features/expenses/lib/balances'
+import { computeBalances, frozenDriftToleranceMinor, partitionCarryovers, splitOwedAmounts } from '../../features/expenses/lib/balances'
 import { computeMoneyPosition, type MoneyPositionKind } from '../../features/expenses/money-space/moneyPosition'
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { findDuplicatePayments } from '../../features/expenses/settle-up/settleUpLogic'
@@ -207,15 +207,7 @@ function nameList(names: string[]): string {
   return `${unique[0]}, ${unique[1]} and ${unique.length - 2} other${unique.length - 2 === 1 ? '' : 's'}`
 }
 
-/** One minor unit per foreign-currency expense the person paid for or is in: the most the pre-ledger-rule maths could drift from the exact rule. */
-export function frozenDriftToleranceMinor(expenses: ExpenseWithDetails[], userId: string, baseCurrency: string): number {
-  let n = 0
-  for (const e of expenses) {
-    if (e.currency === baseCurrency || e.fx_rate == null) continue
-    if (e.paid_by === userId || e.splits.some((sp) => sp.user_id === userId) || e.claims.some((c) => c.user_id === userId)) n++
-  }
-  return n
-}
+export { frozenDriftToleranceMinor }
 
 export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const { expenses, settlements, participantUserIds, currentUserId, baseCurrency } = input

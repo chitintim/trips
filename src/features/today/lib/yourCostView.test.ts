@@ -49,6 +49,13 @@ describe('buildYourCostView', () => {
     expect(view.empty?.title).toBe('Nothing is priced yet')
   })
 
+  it('money already logged but nothing else priced: says what is logged, never "Nothing is priced yet"', () => {
+    const model = { ...run({ sections: [] }), alreadySpent: 42.5 }
+    const view = buildYourCostView(model)
+    expect(view.empty).toEqual({ title: '£42.50 logged so far', body: 'Prices appear here as the group decides things.' })
+    expect(JSON.stringify(view)).not.toContain('Nothing is priced yet')
+  })
+
   it('organiser rough estimate alone is labelled as that', () => {
     const view = buildYourCostView(run({ sections: [], trip: { ...TRIP, estimated_accommodation_cost: 800 } }))
     expect(view.headline).toBe("Organizer's rough estimate: ≈£800 each")

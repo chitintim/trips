@@ -46,7 +46,7 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
   const { data: votes } = useVotes(trip.id)
   const { data: events } = useTimeline(trip.id)
   const { data: bookings } = useBookings(trip.id)
-  const { data: money } = useExpenses(trip.id)
+  const { data: money, isLoading: expensesLoading } = useExpenses(trip.id)
 
   const base = trip.base_currency || 'GBP'
   const headcount = useMemo(() => inScopeHeadcount(participants, isConfirmationEnabled(trip)), [participants, trip])
@@ -96,7 +96,7 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
     })
   }, [sections, votes, events, bookings, money, participants, headcount, fxRates, trip, base, user?.id, organizerName])
 
-  return { model, isLoading: sectionsLoading }
+  return { model, isLoading: sectionsLoading || expensesLoading }
 }
 
 /**

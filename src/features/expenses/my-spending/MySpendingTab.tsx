@@ -45,9 +45,9 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   const overview = useMemo(
     () =>
       user
-        ? computePersonalOverview(expenses, settlements, people.map((p) => p.userId), user.id, trip.base_currency, trip.start_date, trip.end_date, carryovers)
+        ? computePersonalOverview(expenses, settlements, people.map((p) => p.userId), user.id, trip.base_currency, trip.start_date, trip.end_date, carryovers, trip.settlement_snapshot != null)
         : null,
-    [expenses, settlements, people, user, trip.base_currency, trip.start_date, trip.end_date, carryovers]
+    [expenses, settlements, people, user, trip.base_currency, trip.start_date, trip.end_date, carryovers, trip.settlement_snapshot]
   )
 
   const categoryBreakdown = useMemo(

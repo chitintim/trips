@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { withMoneyParticipants } from '../lib/balances'
+import { frozenDriftToleranceMinor, withMoneyParticipants } from '../lib/balances'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
@@ -109,6 +109,10 @@ export function MoneyPositionHeader({
       })
     )
   }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled])
+
+  // Frozen and square: pair figures of a few pence are old rounding, not debts, so they are not listed (same tolerance as the headline).
+  const pairTolerance = frozen && view?.square && currentUserId ? frozenDriftToleranceMinor(expenses, currentUserId, baseCurrency) : 0
+  const perPerson = position.perPerson.filter((r) => Math.abs(r.netMinor) > pairTolerance)
 
   // Same merged real-settlements + usable-carryovers list computeMoneyPosition
   // fed computePairwiseBreakdown -- the per-pair ledger must read the same
@@ -218,7 +222,7 @@ export function MoneyPositionHeader({
       )}
 
       <div className="flex items-center gap-3">
-        {position.perPerson.length > 0 && (
+        {perPerson.length > 0 && (
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -237,9 +241,9 @@ export function MoneyPositionHeader({
         </button>
       </div>
 
-      {position.perPerson.length > 0 && expanded && (
+      {perPerson.length > 0 && expanded && (
         <div className="space-y-2 stagger-list">
-          {position.perPerson.map((row) => {
+          {perPerson.map((row) => {
             const person = byUserId.get(row.userId)
             const personName = person?.user?.full_name || person?.user?.email || 'Former member'
             const theyOweMe = row.netMinor > 0

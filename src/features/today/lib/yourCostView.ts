@@ -201,6 +201,21 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
 
   // Nothing priced at all.
   if (model.isEmpty || countable.length === 0) {
+    // Money already logged but nothing else priced: say what is logged, not "nothing is priced".
+    if (model.alreadySpent != null && model.alreadySpent > 0) {
+      return {
+        ...base,
+        mode: 'estimate',
+        headline: null,
+        subline: null,
+        spent,
+        comparison: null,
+        empty: {
+          title: `${formatMoney(model.alreadySpent, cur, { mode: 'exact' })} logged so far`,
+          body: 'Prices appear here as the group decides things.',
+        },
+      }
+    }
     return {
       ...base,
       mode: 'estimate',

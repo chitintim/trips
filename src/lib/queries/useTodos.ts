@@ -9,7 +9,7 @@ import { useClaimResponses, withClaimResponses } from './useClaimResponses'
 import { useSettlements, useSettlementCarryovers } from './useSettlements'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { computeBalances, withMoneyParticipants } from '../../features/expenses/lib/balances'
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
@@ -103,7 +103,9 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
       base,
       carryoverData
     )
-    const { balances: result } = computeBalances(rawExpenseList, settlementList, ids, base, carryoverData)
+    const { balances: raw } = computeBalances(rawExpenseList, settlementList, ids, base, carryoverData)
+    // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
+    const result = tripData.settlement_snapshot != null ? settleFrozenDrift(raw, rawExpenseList, settlementList, base) : raw
     return Object.fromEntries(result.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
   }, [tripData, participantData, rawExpenseList, settlementList, carryoverData])
 

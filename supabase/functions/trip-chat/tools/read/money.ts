@@ -15,6 +15,8 @@ import {
   expenseLedgerLines,
   carryoversToPseudoSettlements,
   partitionCarryovers,
+  frozenDriftToleranceMinor,
+  settleFrozenDrift,
   splitOwedAmounts,
   withMoneyParticipants,
   type BalanceComputationResult,
@@ -41,7 +43,9 @@ export function computeMoney(data: SnapshotData): MoneyComputation {
     base,
     data.carryovers
   )
-  const result = computeBalances(data.expenses, data.settlements, ledgerIds, base, data.carryovers)
+  const raw = computeBalances(data.expenses, data.settlements, ledgerIds, base, data.carryovers)
+  // Frozen trip: a few pence of old rounding is "settled", never "owes £0.02" (see settleFrozenDrift).
+  const result = data.trip.settlement_snapshot != null ? { ...raw, balances: settleFrozenDrift(raw.balances, data.expenses, data.settlements, base) } : raw
   return { data, base, ledgerIds, result }
 }
 
@@ -302,7 +306,9 @@ export const getMyMoneyTool: ToolModule = readTool({
       if (h.sentConfirmed > 0) rows.push(`Payments you sent (confirmed): ${money(h.sentConfirmed)}`)
       if (h.receivedConfirmed > 0) rows.push(`Payments you received (confirmed): ${money(h.receivedConfirmed)}`)
     }
-    const perPerson = pairwiseBreakdown(data.expenses, mergeSettlements(data, m), m.ledgerIds, ctx.userId, base).map((p) =>
+    // Frozen and square (a few pence of old rounding): pair figures within the same tolerance are not listed.
+    const pairTolerance = frozen(data) && h.kind === 'settled' ? frozenDriftToleranceMinor(data.expenses, ctx.userId, base) : 0
+    const perPerson = pairwiseBreakdown(data.expenses, mergeSettlements(data, m), m.ledgerIds, ctx.userId, base).filter((p) => Math.abs(p.netMinor) > pairTolerance).map((p) =>
       p.netMinor > 0 ? `${personName(ctx, p.userId)} owes you ${money(fromMinorUnits(p.netMinor, base))}` : `You owe ${personName(ctx, p.userId)} ${money(fromMinorUnits(-p.netMinor, base))}`
     )
     const waiting = data.settlements

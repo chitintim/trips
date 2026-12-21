@@ -35,7 +35,7 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { computeBalances, withMoneyParticipants } from '../money/balances.ts'
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../money/balances.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -267,7 +267,9 @@ export function snapshotBalances(data: SnapshotData, now: Date): Record<string, 
     base,
     data.carryovers
   )
-  const { balances } = computeBalances(data.expenses, data.settlements, ids, base, data.carryovers)
+  const raw = computeBalances(data.expenses, data.settlements, ids, base, data.carryovers).balances
+  // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
+  const balances = data.trip.settlement_snapshot != null ? settleFrozenDrift(raw, data.expenses, data.settlements, base) : raw
   return Object.fromEntries(balances.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
 }
 

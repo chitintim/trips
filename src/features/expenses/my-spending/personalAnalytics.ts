@@ -6,7 +6,7 @@
  */
 import { shortDayLabel } from '../../../lib/tripWindow'
 import { fromMinorUnits } from '../../../lib/money'
-import { computeBalances, expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
+import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../lib/balances'
 import type { ExpenseCategory } from '../types'
 import { ALL_CATEGORIES } from '../lib/categoryStyle'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -36,15 +36,19 @@ export function computePersonalOverview(
   tripStartDate: string,
   tripEndDate: string,
   /** Folded cross-trip carryovers for this trip -- included so netBalanceMajor agrees with the Money header/Settle Up (a carryover-blind figure overshoots, even sign-flips, once a carryover-inclusive settlement is paid). */
-  carryovers: SettlementCarryover[] = []
+  carryovers: SettlementCarryover[] = [],
+  /** The trip's balances are frozen: a few pence of old rounding in the net balance reads as settled. */
+  frozen = false
 ): PersonalOverviewStats {
-  const { balances, groupTotalMinor, expensesMissingRate } = computeBalances(
+  const computed = computeBalances(
     expenses,
     settlements,
     withMoneyParticipants(allParticipantIds, expenses, settlements, baseCurrency, carryovers),
     baseCurrency,
     carryovers
   )
+  const { groupTotalMinor, expensesMissingRate } = computed
+  const balances = frozen ? settleFrozenDrift(computed.balances, expenses, settlements, baseCurrency) : computed.balances
   const mine = balances.find((b) => b.userId === userId)
 
   const totalPaidMajor = fromMinorUnits(mine?.totalPaidMinor ?? 0, baseCurrency)

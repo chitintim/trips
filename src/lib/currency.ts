@@ -3,12 +3,13 @@
  *
  * Features:
  * - Historical FX rates based on payment date
- * - 3-tier caching: in-memory → Supabase fx_rates table → frankfurter.app API
+ * - 3-tier lookup: in-memory cache → Supabase fx_rates table (read only; the refresh-fx-rates job writes it) → frankfurter.app API
  * - Close-of-market logic: uses previous day's rate before ECB publishes (~16:00 CET)
  * - Support for major currencies: GBP, EUR, USD, CHF, JPY, AUD, CAD
  */
 
 import { supabase } from './supabase'
+import { todayLocal } from './localDate'
 
 export type Currency = 'GBP' | 'EUR' | 'USD' | 'CHF' | 'JPY' | 'AUD' | 'CAD'
 
@@ -76,27 +77,6 @@ async function getDbRate(date: string, from: Currency, to: Currency): Promise<FX
 }
 
 /**
- * Store rate in Supabase fx_rates table (fire-and-forget)
- */
-function storeDbRate(rate: FXRate): void {
-  supabase
-    .from('fx_rates')
-    .upsert({
-      rate_date: rate.date,
-      from_currency: rate.from,
-      to_currency: rate.to,
-      rate: rate.rate,
-      source: rate.source === 'api' ? 'frankfurter' : (rate.source || 'unknown'),
-      fetched_at: new Date().toISOString()
-    }, {
-      onConflict: 'rate_date,from_currency,to_currency'
-    })
-    .then(({ error }) => {
-      if (error) console.error('Failed to store FX rate in DB:', error)
-    })
-}
-
-/**
  * Determine the effective date for FX rate lookup.
  * - Future dates → use today
  * - Today before 16:00 CET → use yesterday (ECB hasn't published yet)
@@ -106,7 +86,8 @@ function getEffectiveDate(date: string): { effectiveDate: string; isProvisional:
   const requestDate = new Date(date + 'T00:00:00')
   const today = new Date(now)
   today.setHours(0, 0, 0, 0)
-  const todayStr = now.toISOString().split('T')[0]
+  // The person's own calendar day (not the UTC one, which is still yesterday in Hong Kong until 08:00).
+  const todayStr = todayLocal(now)
 
   let effectiveDate = date
   let isProvisional = false
@@ -124,7 +105,7 @@ function getEffectiveDate(date: string): { effectiveDate: string; isProvisional:
     if (cetHour < 16) {
       const yesterday = new Date(now)
       yesterday.setDate(yesterday.getDate() - 1)
-      effectiveDate = yesterday.toISOString().split('T')[0]
+      effectiveDate = todayLocal(yesterday)
       isProvisional = true
     }
   }
@@ -156,9 +137,7 @@ async function fetchRateFromAPI(
     rateCache.set(getCacheKey(date, from, to), rate)
   }
 
-  // Store in Supabase (fire-and-forget)
-  storeDbRate(rate)
-
+  // Not written back to fx_rates: only the server job (service role) may write rates, so a wrong rate typed in a browser can never be saved for everyone.
   return rate
 }
 
@@ -257,7 +236,7 @@ async function fetchFromCurrencyApi(
 /**
  * Get FX rate for a specific date
  *
- * 3-tier lookup: memory → Supabase fx_rates → frankfurter.app API
+ * 3-tier lookup: memory → Supabase fx_rates → frankfurter.app API (the API result is kept in memory only)
  *
  * @param date - Date in YYYY-MM-DD format
  * @param from - Source currency
@@ -283,6 +262,6 @@ export async function getFXRate(
   const dbRate = await getDbRate(date, from, to)
   if (dbRate) return dbRate
 
-  // Tier 3: frankfurter.app API (also stores result in DB)
+  // Tier 3: frankfurter.app API (kept in memory for this session only)
   return await fetchRateFromAPI(date, from, to)
 }

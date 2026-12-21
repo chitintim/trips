@@ -1,0 +1,20 @@
+{
+ "is_trip_participant": "1c663cc27d01819e98d15e87801b3ec9",
+ "is_trip_organizer": "6f408fa7ae82ef8e6c2e6b6654402705",
+ "can_view_trip": "df211eb6715235c001f4c60344741a25",
+ "shares_trip_with": "a2f413246e64d952459d01b889c29c9f",
+ "is_admin": "13c1364452c325ea47e4bd41a6e4c062",
+ "question_pass_trip_id": "87b44d638ac970fef41dc92953ebee98",
+ "_trip_frozen_for_write": "e6170f1e187f89dca5f14f01ed5a9d8f",
+ "_expense_frozen_for_write": "a0ad8dabb6fb282262b7579aa2739c9b",
+ "mark_invitation_used": "858ac4783e9338da5e6f09cc1548425a",
+ "assign_user_to_trip": "06b5988af65f751dadf7012d26292780",
+ "generate_invitation_code": "bcc9075ea866550dea4d679415a18aa7",
+ "get_invitation_preview": "b594985ad2552f03e96ef1803810c90c",
+ "guard_participant_removal": "d80cc9877f9c6101a7b3cdd16d08f493",
+ "guard_immutable_keys": "a1b275f7d7949dfc104a0ae3c5f12b3a",
+ "guard_settlement_party_update": "43cfc5bc23709c1573038a8344aadc1a",
+ "log_client_error": "79d2c93a68cbedba7709aa4a53425ada",
+ "mark_booked": "fdd9c0921e4ce5b17bc06fc90d1de521",
+ "receipt_claim_act": "535f0f4a3c607c192a679652a2dfbc7b"
+}

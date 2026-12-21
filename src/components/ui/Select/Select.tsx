@@ -100,7 +100,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
 
     const sizeStyles = {
       sm: 'h-9 px-3 pr-9 text-sm',
-      md: 'h-11 px-3.5 pr-10 text-[0.9375rem]',
+      md: 'h-11 px-3.5 pr-10 text-base',
       lg: 'h-12 px-4 pr-12 text-lg',
     }
 
@@ -131,7 +131,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
-            {required && <span className="text-danger-500 ml-1">*</span>}
           </label>
         )}
 

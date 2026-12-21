@@ -85,7 +85,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
       focus:outline-none focus:ring-2 focus:ring-offset-0
       disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
       resize-y
-      text-[0.9375rem]
+      text-base
     `
 
     const stateStyles = hasError
@@ -108,7 +108,6 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
-            {required && <span className="text-danger-500 ml-1">*</span>}
           </label>
         )}
 

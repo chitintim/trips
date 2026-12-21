@@ -34,14 +34,14 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
 
   const pending = isPendingSettlement(settlement)
   const involvesViewer = currentUserId === settlement.from_user_id || currentUserId === settlement.to_user_id
+  // Payments between other people are quieter, but never faded: opacity on the whole row dropped their text below readable contrast.
+  const nameTone = involvesViewer ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
   // A memo is a note between payer and payee (and whoever runs the trip), not a group announcement.
   const memo = involvesViewer || canManage ? settlement.notes : null
 
   return (
     <div
-      className={`flex items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-3.5 py-2.5 ${
-        involvesViewer ? '' : 'opacity-60'
-      }`}
+      className="flex items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-3.5 py-2.5"
     >
       <span className="mt-0.5 shrink-0 text-sm" aria-hidden="true">
         💸
@@ -49,14 +49,14 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
           <p className="min-w-0 flex-1 text-sm text-[var(--text-secondary)]">
-            <span className="font-medium text-[var(--text-primary)]">{nameOf(settlement.from_user_id)}</span>
+            <span className={`font-medium ${nameTone}`}>{nameOf(settlement.from_user_id)}</span>
             {' paid '}
-            <span className="font-medium text-[var(--text-primary)]">{nameOf(settlement.to_user_id)}</span>
+            <span className={`font-medium ${nameTone}`}>{nameOf(settlement.to_user_id)}</span>
             <Badge variant="neutral" size="sm" className="ml-2 align-middle">
               Payment
             </Badge>
           </p>
-          <p className="shrink-0 text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+          <p className={`shrink-0 text-sm font-semibold tabular-nums ${nameTone}`}>
             {formatMoney(settlement.amount, settlement.currency || baseCurrency)}
           </p>
         </div>

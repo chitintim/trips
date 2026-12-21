@@ -1,4 +1,5 @@
 import { InputHTMLAttributes, forwardRef, useId } from 'react'
+import { inputHints } from './inputHints'
 import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, isDateLikeType } from './inputClasses'
 
 // ============================================================================
@@ -93,7 +94,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
 
     const sizeStyles = {
       sm: 'h-9 px-3 text-sm',
-      md: 'h-11 px-3.5 text-[0.9375rem]',
+      md: 'h-11 px-3.5 text-base',
       lg: 'h-12 px-4 text-lg',
     }
 
@@ -131,7 +132,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
           >
             {label}
-            {required && <span className="text-danger-500 ml-1">*</span>}
           </label>
         )}
 
@@ -155,6 +155,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             aria-describedby={
               hasError ? errorId : helperText ? helperId : undefined
             }
+            {...inputHints(props)}
             {...props}
           />
 

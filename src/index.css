@@ -219,8 +219,16 @@
 
   --text-primary: var(--color-neutral-900);
   --text-secondary: var(--color-neutral-600);
-  --text-muted: var(--color-neutral-500);
+  /* Was neutral-500 (#837a6e, 4.0:1). #6b6257 is 5.4:1 or better on every surface. */
+  --text-muted: #6b6257;
   --text-on-accent: #ffffff;
+
+  /* Status text (money you owe / are owed, errors, warnings). Palette steps
+     stay fixed because buttons and badges use them as backgrounds; these
+     tokens are what text should use, and they swap in dark mode. */
+  --text-danger: var(--color-danger-600);
+  --text-success: var(--color-success-600);
+  --text-warn: var(--color-warn-700);
 
   /* Per-trip accent hue hook. Defaults to the global accent scale;
      TripDetail (or any [data-trip-accent] ancestor) overrides these
@@ -286,7 +294,112 @@
 
   --text-primary: var(--color-neutral-900);
   --text-secondary: var(--color-neutral-600);
-  --text-muted: var(--color-neutral-500);
+  --text-muted: #6b6257;
+}
+
+/* ====================================================================== */
+/* Soft (tinted) surfaces + the text that goes on them                    */
+/* ------------------------------------------------------------------------
+ * Replace light-only `bg-accent-50 / bg-warn-50 / bg-danger-50 /
+ * bg-success-50` pairs. Declared for :root AND [data-trip-accent] so the
+ * accent tint follows a trip's own hue (color-mix is resolved where it is
+ * declared). Contrast of every pair is asserted by scripts/check-contrast.mjs.
+ *   surface: bg-[var(--surface-accent-soft)]
+ *   border:  border-[var(--border-accent-soft)]
+ *   text:    text-[var(--text-on-soft)] (neutral) or text-[var(--text-accent-on-soft)]
+ * ====================================================================== */
+:root,
+[data-trip-accent] {
+  --surface-accent-soft: color-mix(in srgb, var(--color-accent-500) 11%, var(--surface-raised));
+  --surface-warn-soft: color-mix(in srgb, var(--color-warn-500) 13%, var(--surface-raised));
+  --surface-danger-soft: color-mix(in srgb, var(--color-danger-500) 9%, var(--surface-raised));
+  --surface-success-soft: color-mix(in srgb, var(--color-success-500) 10%, var(--surface-raised));
+
+  --border-accent-soft: color-mix(in srgb, var(--color-accent-500) 30%, var(--surface-raised));
+  --border-warn-soft: color-mix(in srgb, var(--color-warn-500) 35%, var(--surface-raised));
+  --border-danger-soft: color-mix(in srgb, var(--color-danger-500) 30%, var(--surface-raised));
+  --border-success-soft: color-mix(in srgb, var(--color-success-500) 30%, var(--surface-raised));
+
+  --text-on-soft: var(--text-primary);
+  --text-accent: var(--color-accent-700);
+  --text-accent-on-soft: var(--color-accent-800);
+  --text-warn-on-soft: var(--color-warn-800);
+  --text-danger-on-soft: var(--color-danger-800);
+  --text-success-on-soft: var(--color-success-800);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light),
+  :root:not(.light) [data-trip-accent] {
+    --text-danger: var(--color-danger-400);
+    --text-success: var(--color-success-400);
+    --text-warn: var(--color-warn-300);
+    --text-accent: var(--color-accent-300);
+    --text-accent-on-soft: var(--color-accent-200);
+    --text-warn-on-soft: var(--color-warn-200);
+    --text-danger-on-soft: var(--color-danger-200);
+    --text-success-on-soft: var(--color-success-200);
+  }
+}
+
+:root.dark,
+:root.dark [data-trip-accent] {
+  --text-danger: var(--color-danger-400);
+  --text-success: var(--color-success-400);
+  --text-warn: var(--color-warn-300);
+  --text-accent: var(--color-accent-300);
+  --text-accent-on-soft: var(--color-accent-200);
+  --text-warn-on-soft: var(--color-warn-200);
+  --text-danger-on-soft: var(--color-danger-200);
+  --text-success-on-soft: var(--color-success-200);
+}
+
+/* Dark-mode safety net for the palette utilities.
+ * The 50/100 tints and 600-900 text steps are light-theme values. In dark
+ * mode a pale card with light text, or dark text on a dark card, is
+ * unreadable. These rules map the same class names onto the swapped
+ * tokens, so every existing `bg-warn-50 text-warn-800 border-warn-200`
+ * stays readable without a `dark:` partner at each call site. They never
+ * touch 400-700 backgrounds, so buttons and badges keep their fills. New
+ * code should use the tokens directly (bg-[var(--surface-warn-soft)]). */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) :is(.bg-accent-50, .bg-accent-100, .bg-primary-50, .bg-primary-100, .bg-info-50, .bg-info-100) { background-color: var(--surface-accent-soft); }
+  :root:not(.light) :is(.border-accent-200, .border-accent-300, .border-primary-200, .border-primary-300, .border-info-200, .border-info-300) { border-color: var(--border-accent-soft); }
+  :root:not(.light) :is(.bg-warn-50, .bg-warn-100, .bg-warning-50, .bg-warning-100) { background-color: var(--surface-warn-soft); }
+  :root:not(.light) :is(.border-warn-200, .border-warn-300, .border-warning-200, .border-warning-300) { border-color: var(--border-warn-soft); }
+  :root:not(.light) :is(.bg-danger-50, .bg-danger-100, .bg-error-50, .bg-error-100) { background-color: var(--surface-danger-soft); }
+  :root:not(.light) :is(.border-danger-200, .border-danger-300, .border-error-200, .border-error-300) { border-color: var(--border-danger-soft); }
+  :root:not(.light) :is(.bg-success-50, .bg-success-100) { background-color: var(--surface-success-soft); }
+  :root:not(.light) :is(.border-success-200, .border-success-300) { border-color: var(--border-success-soft); }
+  :root:not(.light) :is(.text-accent-600, .text-accent-700, .text-accent-800, .text-accent-900, .text-primary-600, .text-primary-700, .text-primary-800, .text-primary-900, .text-info-600, .text-info-700, .text-info-800, .text-info-900) { color: var(--text-accent); }
+  :root:not(.light) :is(.text-warn-600, .text-warn-700, .text-warn-800, .text-warn-900, .text-warning-600, .text-warning-700, .text-warning-800, .text-warning-900) { color: var(--text-warn); }
+  :root:not(.light) :is(.text-danger-600, .text-danger-700, .text-danger-800, .text-danger-900, .text-error-600, .text-error-700, .text-error-800, .text-error-900) { color: var(--text-danger); }
+  :root:not(.light) :is(.text-success-600, .text-success-700, .text-success-800, .text-success-900) { color: var(--text-success); }
+}
+:root.dark :is(.bg-accent-50, .bg-accent-100, .bg-primary-50, .bg-primary-100, .bg-info-50, .bg-info-100) { background-color: var(--surface-accent-soft); }
+:root.dark :is(.border-accent-200, .border-accent-300, .border-primary-200, .border-primary-300, .border-info-200, .border-info-300) { border-color: var(--border-accent-soft); }
+:root.dark :is(.bg-warn-50, .bg-warn-100, .bg-warning-50, .bg-warning-100) { background-color: var(--surface-warn-soft); }
+:root.dark :is(.border-warn-200, .border-warn-300, .border-warning-200, .border-warning-300) { border-color: var(--border-warn-soft); }
+:root.dark :is(.bg-danger-50, .bg-danger-100, .bg-error-50, .bg-error-100) { background-color: var(--surface-danger-soft); }
+:root.dark :is(.border-danger-200, .border-danger-300, .border-error-200, .border-error-300) { border-color: var(--border-danger-soft); }
+:root.dark :is(.bg-success-50, .bg-success-100) { background-color: var(--surface-success-soft); }
+:root.dark :is(.border-success-200, .border-success-300) { border-color: var(--border-success-soft); }
+:root.dark :is(.text-accent-600, .text-accent-700, .text-accent-800, .text-accent-900, .text-primary-600, .text-primary-700, .text-primary-800, .text-primary-900, .text-info-600, .text-info-700, .text-info-800, .text-info-900) { color: var(--text-accent); }
+:root.dark :is(.text-warn-600, .text-warn-700, .text-warn-800, .text-warn-900, .text-warning-600, .text-warning-700, .text-warning-800, .text-warning-900) { color: var(--text-warn); }
+:root.dark :is(.text-danger-600, .text-danger-700, .text-danger-800, .text-danger-900, .text-error-600, .text-error-700, .text-error-800, .text-error-900) { color: var(--text-danger); }
+:root.dark :is(.text-success-600, .text-success-700, .text-success-800, .text-success-900) { color: var(--text-success); }
+
+/* ====================================================================== */
+/* Phones: form controls must be 16px or iOS Safari zooms the page on     */
+/* focus (and stays zoomed). Touch devices only, so desktop keeps its     */
+/* compact sizes.                                                         */
+/* ====================================================================== */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
 }
 
 /* ====================================================================== */

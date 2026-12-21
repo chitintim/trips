@@ -10,8 +10,45 @@ export const DEFAULT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000 // 24h
 /** Debounce window for persisting draft writes to storage. */
 const SAVE_DEBOUNCE_MS = 300
 
-function storageKey(key: string): string {
-  return `draft:${key}`
+/** Who the drafts belong to when nobody is signed in (sign-up, join). */
+export const ANON_DRAFT_OWNER = 'anon'
+
+const KEY_PREFIX = 'draft:'
+
+function storageKey(key: string, owner: string): string {
+  return `${KEY_PREFIX}${owner}:${key}`
+}
+
+// ----------------------------------------------------------------------------
+// Whose drafts are these? Drafts live in localStorage (they survive a closed
+// tab or a phone that reloaded the page while the keyboard was up), so they
+// are filed under the signed-in person's id: someone else signing in on the
+// same browser never sees them.
+// ----------------------------------------------------------------------------
+
+let draftOwner: string = ANON_DRAFT_OWNER
+let trackingStarted = false
+
+export function setDraftOwner(userId: string | null | undefined): void {
+  draftOwner = userId || ANON_DRAFT_OWNER
+}
+
+export function getDraftOwner(): string {
+  return draftOwner
+}
+
+/**
+ * Start following the signed-in person (once per page load) and sweep drafts
+ * that are past their time-to-live. Safe to call from every hook mount.
+ */
+export function ensureDraftOwnerTracking(): void {
+  if (trackingStarted || typeof window === 'undefined') return
+  trackingStarted = true
+  purgeExpiredDrafts()
+  void import('../supabase').then(({ supabase }) => {
+    void supabase.auth.getSession().then(({ data }) => setDraftOwner(data.session?.user.id))
+    supabase.auth.onAuthStateChange((_event, session) => setDraftOwner(session?.user.id))
+  })
 }
 
 // ============================================================================
@@ -24,16 +61,24 @@ export interface DraftEnvelope<T> {
   savedAt: number
 }
 
+function store(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
 /**
- * Persist a draft envelope to sessionStorage under `draft:${key}`.
+ * Persist a draft envelope to localStorage under `draft:${owner}:${key}`.
  * JSON-safe values only. Storage quota / serialization errors are swallowed
  * (no-op fallback) — draft persistence is a nice-to-have, never a hard
  * requirement for the form to keep working.
  */
-export function saveDraft<T>(key: string, values: T, now: number = Date.now()): void {
+export function saveDraft<T>(key: string, values: T, now: number = Date.now(), owner: string = draftOwner): void {
   try {
     const envelope: DraftEnvelope<T> = { values, savedAt: now }
-    window.sessionStorage.setItem(storageKey(key), JSON.stringify(envelope))
+    window.localStorage.setItem(storageKey(key, owner), JSON.stringify(envelope))
   } catch {
     // Quota exceeded, storage disabled, circular value, etc. — silently no-op.
   }
@@ -47,10 +92,11 @@ export function saveDraft<T>(key: string, values: T, now: number = Date.now()): 
 export function loadDraft<T>(
   key: string,
   ttlMs: number = DEFAULT_DRAFT_TTL_MS,
-  now: number = Date.now()
+  now: number = Date.now(),
+  owner: string = draftOwner
 ): T | null {
   try {
-    const raw = window.sessionStorage.getItem(storageKey(key))
+    const raw = window.localStorage.getItem(storageKey(key, owner))
     if (!raw) return null
 
     const parsed = JSON.parse(raw) as Partial<DraftEnvelope<T>>
@@ -60,13 +106,13 @@ export function loadDraft<T>(
       typeof parsed.savedAt !== 'number' ||
       !('values' in parsed)
     ) {
-      clearDraft(key)
+      clearDraft(key, owner)
       return null
     }
 
     const age = now - parsed.savedAt
     if (age < 0 || age > ttlMs) {
-      clearDraft(key)
+      clearDraft(key, owner)
       return null
     }
 
@@ -76,12 +122,38 @@ export function loadDraft<T>(
   }
 }
 
-/** Remove a draft from sessionStorage. Silently no-ops on storage errors. */
-export function clearDraft(key: string): void {
+/** Remove a draft from localStorage. Silently no-ops on storage errors. */
+export function clearDraft(key: string, owner: string = draftOwner): void {
   try {
-    window.sessionStorage.removeItem(storageKey(key))
+    window.localStorage.removeItem(storageKey(key, owner))
   } catch {
     // Storage disabled/unavailable — nothing to clear.
+  }
+}
+
+/**
+ * Remove every draft (any owner) that is older than `ttlMs` or unreadable.
+ * localStorage never expires on its own, so without this a draft would sit
+ * on the phone for ever.
+ */
+export function purgeExpiredDrafts(ttlMs: number = DEFAULT_DRAFT_TTL_MS, now: number = Date.now()): void {
+  const s = store()
+  if (!s) return
+  try {
+    const stale: string[] = []
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i)
+      if (!k || !k.startsWith(KEY_PREFIX)) continue
+      try {
+        const env = JSON.parse(s.getItem(k) ?? 'null') as Partial<DraftEnvelope<unknown>> | null
+        if (!env || typeof env.savedAt !== 'number' || now - env.savedAt > ttlMs || now - env.savedAt < 0) stale.push(k)
+      } catch {
+        stale.push(k)
+      }
+    }
+    stale.forEach((k) => s.removeItem(k))
+  } catch {
+    // Storage went away mid-sweep; nothing more to do.
   }
 }
 
@@ -116,7 +188,7 @@ export interface UseFormDraftResult<T> {
 }
 
 /**
- * Draft-persists a form's values to sessionStorage as the user types
+ * Draft-persists a form's values to localStorage (filed under the signed-in person) as the user types
  * (debounced 300ms), restoring them on mount if a draft was saved less than
  * `ttlMs` (default 24h) ago. Call `clearDraft()` on successful submit (or
  * explicit discard) so the next mount starts fresh.
@@ -130,6 +202,7 @@ export function useFormDraft<T>(
 ): UseFormDraftResult<T> {
   const ttlMs = opts.ttlMs ?? DEFAULT_DRAFT_TTL_MS
   const enabled = opts.enabled ?? true
+  ensureDraftOwnerTracking()
 
   // Lazy-init so restoration only ever runs once, at mount, per key.
   const [{ values, isRestored }, setState] = useState<{ values: T; isRestored: boolean }>(() => {

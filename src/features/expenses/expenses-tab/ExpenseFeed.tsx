@@ -141,22 +141,24 @@ export function ExpenseFeed({
         const paymentPart = daySettlements.length > 0 ? `${daySettlements.length} payment${daySettlements.length === 1 ? '' : 's'}` : null
         return (
           <div key={date}>
-            <button
-              type="button"
-              onClick={() => toggleDay(date)}
-              aria-expanded={expanded}
-              className="w-full flex items-center justify-between gap-2 mb-2 text-left press-scale"
-            >
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] truncate">
-                {dayHeaderLabel(date, tripStartDate, tripEndDate)}
-                {expensePart && <> · {expensePart}</>}
-                {paymentPart && <> · 💸 {paymentPart}</>}
-                {summary.hasMissingRate && <span className="text-danger-600 normal-case font-normal"> · missing FX rate</span>}
-              </h3>
-              <span className="text-[var(--text-muted)] text-[10px] shrink-0" aria-hidden="true">
-                {expanded ? '▲' : '▼'}
-              </span>
-            </button>
+            <h3 className="mb-2">
+              <button
+                type="button"
+                onClick={() => toggleDay(date)}
+                aria-expanded={expanded}
+                className="w-full flex items-center justify-between gap-2 text-left press-scale"
+              >
+                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] truncate">
+                  {dayHeaderLabel(date, tripStartDate, tripEndDate)}
+                  {expensePart && <> · {expensePart}</>}
+                  {paymentPart && <> · 💸 {paymentPart}</>}
+                  {summary.hasMissingRate && <span className="text-danger-600 normal-case font-normal"> · missing FX rate</span>}
+                </span>
+                <span className="text-[var(--text-muted)] text-[11px] shrink-0" aria-hidden="true">
+                  {expanded ? '▲' : '▼'}
+                </span>
+              </button>
+            </h3>
 
             {expanded && (
               <div className="space-y-2 stagger-list">

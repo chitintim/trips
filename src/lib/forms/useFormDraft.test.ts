@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { saveDraft, loadDraft, clearDraft, DEFAULT_DRAFT_TTL_MS } from './useFormDraft'
+import { saveDraft, loadDraft, clearDraft, purgeExpiredDrafts, setDraftOwner, DEFAULT_DRAFT_TTL_MS } from './useFormDraft'
 
 // ============================================================================
-// In-memory sessionStorage mock
-// (vitest.config.ts runs in the 'node' environment — no DOM/sessionStorage
+// In-memory localStorage mock
+// (vitest.config.ts runs in the 'node' environment — no DOM/localStorage
 // available by default — so we install a minimal Storage-like mock on the
 // global object before each test, per the task's fallback-testing plan.)
 // ============================================================================
@@ -37,7 +37,8 @@ class MemoryStorage implements Storage {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('window', { sessionStorage: new MemoryStorage() })
+  vi.stubGlobal('window', { localStorage: new MemoryStorage() })
+  setDraftOwner(null)
 })
 
 describe('saveDraft / loadDraft', () => {
@@ -49,10 +50,10 @@ describe('saveDraft / loadDraft', () => {
     expect(loaded).toEqual({ title: 'Ski trip', dates: ['2026-01-01'] })
   })
 
-  it('namespaces keys under draft:${key}', () => {
+  it('namespaces keys under draft:<owner>:<key>', () => {
     saveDraft('my-form', { a: 1 }, 0)
-    expect(window.sessionStorage.getItem('draft:my-form')).not.toBeNull()
-    expect(window.sessionStorage.getItem('my-form')).toBeNull()
+    expect(window.localStorage.getItem('draft:anon:my-form')).not.toBeNull()
+    expect(window.localStorage.getItem('my-form')).toBeNull()
   })
 
   it('returns null when nothing has been saved', () => {
@@ -76,7 +77,7 @@ describe('saveDraft / loadDraft', () => {
     const now = savedAt + ttlMs + 1
     expect(loadDraft('form', ttlMs, now)).toBeNull()
     // Expired entry should be cleared as a side effect.
-    expect(window.sessionStorage.getItem('draft:form')).toBeNull()
+    expect(window.localStorage.getItem('draft:anon:form')).toBeNull()
   })
 
   it('respects a custom ttlMs option', () => {
@@ -95,14 +96,14 @@ describe('saveDraft / loadDraft', () => {
   })
 
   it('returns null and clears malformed JSON', () => {
-    window.sessionStorage.setItem('draft:broken', '{not json')
+    window.localStorage.setItem('draft:anon:broken', '{not json')
     expect(loadDraft('broken')).toBeNull()
   })
 
   it('returns null for a well-formed but shape-invalid envelope', () => {
-    window.sessionStorage.setItem('draft:invalid-shape', JSON.stringify({ foo: 'bar' }))
+    window.localStorage.setItem('draft:anon:invalid-shape', JSON.stringify({ foo: 'bar' }))
     expect(loadDraft('invalid-shape')).toBeNull()
-    expect(window.sessionStorage.getItem('draft:invalid-shape')).toBeNull()
+    expect(window.localStorage.getItem('draft:anon:invalid-shape')).toBeNull()
   })
 })
 
@@ -122,9 +123,9 @@ describe('clearDraft', () => {
 })
 
 describe('storage failure fallback', () => {
-  it('saveDraft silently no-ops when sessionStorage throws (quota exceeded)', () => {
+  it('saveDraft silently no-ops when localStorage throws (quota exceeded)', () => {
     vi.stubGlobal('window', {
-      sessionStorage: {
+      localStorage: {
         setItem: () => {
           throw new DOMException('QuotaExceededError')
         },
@@ -136,9 +137,9 @@ describe('storage failure fallback', () => {
     expect(() => saveDraft('quota', { big: 'x'.repeat(10) })).not.toThrow()
   })
 
-  it('loadDraft returns null when sessionStorage throws', () => {
+  it('loadDraft returns null when localStorage throws', () => {
     vi.stubGlobal('window', {
-      sessionStorage: {
+      localStorage: {
         getItem: () => {
           throw new Error('storage disabled')
         },
@@ -150,9 +151,9 @@ describe('storage failure fallback', () => {
     expect(loadDraft('disabled')).toBeNull()
   })
 
-  it('clearDraft silently no-ops when sessionStorage throws', () => {
+  it('clearDraft silently no-ops when localStorage throws', () => {
     vi.stubGlobal('window', {
-      sessionStorage: {
+      localStorage: {
         removeItem: () => {
           throw new Error('storage disabled')
         },
@@ -162,5 +163,48 @@ describe('storage failure fallback', () => {
     })
 
     expect(() => clearDraft('disabled')).not.toThrow()
+  })
+})
+
+describe('drafts belong to one person, in localStorage', () => {
+  it('a draft saved by one person is invisible to another on the same browser', () => {
+    setDraftOwner('user-1')
+    saveDraft('expense', { amount: '12' }, 1000)
+    expect(loadDraft('expense', DEFAULT_DRAFT_TTL_MS, 1000)).toEqual({ amount: '12' })
+
+    setDraftOwner('user-2')
+    expect(loadDraft('expense', DEFAULT_DRAFT_TTL_MS, 1000)).toBeNull()
+
+    setDraftOwner('user-1')
+    expect(loadDraft('expense', DEFAULT_DRAFT_TTL_MS, 1000)).toEqual({ amount: '12' })
+  })
+
+  it('survives a new tab: it is in localStorage, not sessionStorage', () => {
+    const local = new MemoryStorage()
+    const session = new MemoryStorage()
+    vi.stubGlobal('window', { localStorage: local, sessionStorage: session })
+    setDraftOwner('user-1')
+    saveDraft('note', { text: 'hi' }, 5)
+    expect(local.length).toBe(1)
+    expect(session.length).toBe(0)
+  })
+
+  it('keeps the 24 hour limit', () => {
+    setDraftOwner('user-1')
+    saveDraft('note', { text: 'hi' }, 0)
+    expect(loadDraft('note', DEFAULT_DRAFT_TTL_MS, DEFAULT_DRAFT_TTL_MS - 1)).toEqual({ text: 'hi' })
+    expect(loadDraft('note', DEFAULT_DRAFT_TTL_MS, DEFAULT_DRAFT_TTL_MS + 1)).toBeNull()
+  })
+
+  it('sweeps expired and unreadable drafts of every owner but keeps fresh ones and other keys', () => {
+    saveDraft('old', { v: 1 }, 0, 'user-1')
+    saveDraft('fresh', { v: 2 }, DEFAULT_DRAFT_TTL_MS, 'user-2')
+    window.localStorage.setItem('draft:user-3:junk', '{nope')
+    window.localStorage.setItem('theme', 'dark')
+    purgeExpiredDrafts(DEFAULT_DRAFT_TTL_MS, DEFAULT_DRAFT_TTL_MS + 10)
+    expect(window.localStorage.getItem('draft:user-1:old')).toBeNull()
+    expect(window.localStorage.getItem('draft:user-3:junk')).toBeNull()
+    expect(window.localStorage.getItem('draft:user-2:fresh')).not.toBeNull()
+    expect(window.localStorage.getItem('theme')).toBe('dark')
   })
 })

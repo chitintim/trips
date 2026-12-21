@@ -124,7 +124,7 @@ export function ManageParticipantSheet({
           <div className="text-xs text-[var(--text-muted)]">Checking {name}&apos;s balance…</div>
         )}
         {blockingBalance && (
-          <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             {balanceMinor > 0
               ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}`
               : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
@@ -132,13 +132,13 @@ export function ManageParticipantSheet({
           </div>
         )}
         {!blockingBalance && guard.hasUnconvertedExpenses && (
-          <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             {name} paid or shares expenses that have no exchange rate yet, so their balance can&apos;t be worked out.
             Add the rate to those expenses before removing them.
           </div>
         )}
         {!blockingBalance && hasOpenSettlement && (
-          <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested) — let it
             finish before removing them. If it is only an out-of-date suggestion, an organizer can unfreeze balances
             on the Settle up tab and freeze again to refresh the suggestions.
@@ -148,7 +148,7 @@ export function ManageParticipantSheet({
         {!confirming ? (
           <>
             {isSoleOrganizer && (
-              <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
+              <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
                 {name} is the only organizer on this trip. Make someone else an organizer before removing them, or the
                 trip will have nobody able to manage it.
               </div>
@@ -164,7 +164,7 @@ export function ManageParticipantSheet({
           </>
         ) : (
           <div className="space-y-4">
-            <div className="bg-danger-50 border border-danger-200 rounded-[var(--radius-md)] p-3 text-sm text-danger-800">
+            <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-danger-on-soft)]">
               Removes {name} from the trip roster. Their past expenses stay in the ledger, and you can re-add them any
               time.
             </div>

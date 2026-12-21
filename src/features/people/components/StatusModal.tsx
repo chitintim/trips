@@ -18,6 +18,7 @@ import type { Trip } from '../../../types'
 import { useUpdateConfirmationStatus, ConfirmationStatus, ConditionalType } from '../../../lib/queries/useConfirmations'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
+import { deviceZone, formatInstantDay, todayLocal } from '../../../lib/time'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import {
   resolveImIn,
@@ -282,7 +283,7 @@ function StatusModalBody({
           <p className="text-sm text-[var(--text-secondary)]">
             You said you're in on{' '}
             {participant.confirmed_at
-              ? new Date(participant.confirmed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+              ? formatInstantDay(participant.confirmed_at, deviceZone(), { year: true })
               : 'an earlier date'}
             .
           </p>
@@ -292,7 +293,7 @@ function StatusModalBody({
               <p className="text-sm text-[var(--text-primary)] italic">"{participant.confirmation_note}"</p>
             </div>
           )}
-          <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-4">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-4">
             <p className="text-sm font-semibold text-warn-900 mb-2">Need to back out?</p>
             <p className="text-sm text-warn-800 mb-3">
               You can cancel your spot yourself below. The organizer is told either way. {BOOKED_COSTS_STAND}
@@ -453,19 +454,19 @@ function StatusModalBody({
         <Stepper steps={stepperSteps} current={step} size="sm" />
 
         {validationError && (
-          <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+          <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
             {validationError}
           </div>
         )}
 
         {wasConfirmed && step !== 'review' && (
-          <div className="bg-warn-50 border-2 border-warn-300 rounded-[var(--radius-md)] p-3 text-sm text-warn-900">
+          <div className="bg-[var(--surface-warn-soft)] border-2 border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             You're currently going — continuing will cancel your spot. {BOOKED_COSTS_STAND}
           </div>
         )}
 
         {capacityWillWaitlist && (
-          <div className="bg-warn-50 border border-warn-200 rounded-[var(--radius-md)] p-3 text-sm text-warn-800">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             The trip is full, so you'll go on the waitlist. If a place is offered to you, you'll have 48 hours to take it.
           </div>
         )}
@@ -483,7 +484,7 @@ function StatusModalBody({
                   disabled={blocked}
                   onClick={() => setAnswer(option.value)}
                   className={`w-full text-left p-4 rounded-[var(--radius-md)] border-2 transition-all press-scale ${
-                    blocked ? 'opacity-60 cursor-not-allowed border-[var(--border-default)] bg-[var(--surface-raised)]' : isSelected ? 'border-accent-500 bg-accent-50' : 'border-[var(--border-default)] hover:border-[var(--border-subtle)] bg-[var(--surface-raised)]'
+                    blocked ? 'opacity-60 cursor-not-allowed border-[var(--border-default)] bg-[var(--surface-raised)]' : isSelected ? 'border-accent-500 bg-[var(--surface-accent-soft)]' : 'border-[var(--border-default)] hover:border-[var(--border-subtle)] bg-[var(--surface-raised)]'
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-1">
@@ -511,7 +512,7 @@ function StatusModalBody({
                   type="button"
                   onClick={() => setWaitingOn(option.value)}
                   className={`w-full text-left p-3 rounded-[var(--radius-md)] border-2 transition-all press-scale ${
-                    isSelected ? 'border-accent-500 bg-accent-50' : 'border-[var(--border-default)] hover:border-[var(--border-subtle)] bg-[var(--surface-raised)]'
+                    isSelected ? 'border-accent-500 bg-[var(--surface-accent-soft)]' : 'border-[var(--border-default)] hover:border-[var(--border-subtle)] bg-[var(--surface-raised)]'
                   }`}
                 >
                   <h4 className="font-medium text-[var(--text-primary)] mb-0.5">{option.label}</h4>
@@ -535,7 +536,7 @@ function StatusModalBody({
                   type="date"
                   value={conditionalDate}
                   onChange={(e) => setConditionalDate(e.target.value)}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={todayLocal()}
                   className="w-full px-3 py-2 border border-[var(--border-default)] rounded-[var(--radius-md)] bg-[var(--surface-raised)] focus:ring-2 focus:ring-accent-500 focus:border-transparent"
                 />
               </div>
@@ -547,7 +548,7 @@ function StatusModalBody({
                   I'll say I'm in once these people are in
                 </label>
                 {confirmedParticipants.length > 0 && (
-                  <div className="mb-3 p-3 bg-success-50 border border-success-200 rounded-[var(--radius-md)]">
+                  <div className="mb-3 p-3 bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] rounded-[var(--radius-md)]">
                     <p className="text-xs font-medium text-success-800 mb-2">Already going:</p>
                     <div className="flex flex-wrap gap-2">
                       {confirmedParticipants.map((p) => (
@@ -570,7 +571,7 @@ function StatusModalBody({
                           onClick={() => !isConfirmed && toggleUser(p.user_id)}
                           disabled={isConfirmed}
                           className={`w-full flex items-center gap-3 p-2 rounded-[var(--radius-md)] transition-colors ${
-                            isConfirmed ? 'opacity-50 cursor-not-allowed' : isSelected ? 'bg-accent-50 border border-accent-200' : 'hover:bg-[var(--surface-sunken)]'
+                            isConfirmed ? 'opacity-50 cursor-not-allowed' : isSelected ? 'bg-[var(--surface-accent-soft)] border border-[var(--border-accent-soft)]' : 'hover:bg-[var(--surface-sunken)]'
                           }`}
                         >
                           <div className="flex-1 text-left">
@@ -605,7 +606,7 @@ function StatusModalBody({
         {step === 'review' && (
           <div className="space-y-5">
             {status === 'confirmed' && (
-              <div className="bg-warn-50 border-2 border-warn-300 rounded-[var(--radius-md)] p-4">
+              <div className="bg-[var(--surface-warn-soft)] border-2 border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-4">
                 <h3 className="text-sm font-semibold text-warn-900 mb-2">What "I'm in" means</h3>
                 {trip?.confirmation_message && (
                   <div className="mb-3 prose prose-sm max-w-none text-warn-900">
@@ -642,7 +643,7 @@ function StatusModalBody({
             )}
 
             {status === 'cancelled' && (
-              <div className="bg-danger-50 border-2 border-danger-200 rounded-[var(--radius-md)] p-4">
+              <div className="bg-[var(--surface-danger-soft)] border-2 border-[var(--border-danger-soft)] rounded-[var(--radius-md)] p-4">
                 <h3 className="text-sm font-semibold text-danger-800 mb-1">You're cancelling your spot</h3>
                 <p className="text-sm text-danger-800">
                   {BOOKED_COSTS_STAND} This cannot be undone from here.

@@ -1,7 +1,7 @@
 // Offline guard for the one thing the mocked tests never saw: the Anthropic API validates tool schemas.
 // Everything asserted here was learned from live 400s (see toolSchema.ts). No network.
 import { assert, assertEquals } from 'jsr:@std/assert@1'
-import { buildToolDefs, ALL_TOOLS, LEGACY_PROPOSE_ACTIONS } from './registry.ts'
+import { buildToolDefs, ALL_TOOLS } from './registry.ts'
 import { normalizeToolInput, toApiSchema } from './toolSchema.ts'
 import { assertStored } from './tools/propose/helpers.ts'
 import { makeCtx } from './tools/propose/testing.ts'
@@ -53,7 +53,7 @@ Deno.test('every declared tool schema obeys what the API enforces', () => {
         const props = Object.keys(n.properties)
         const req = (n.required as string[] | undefined) ?? []
         for (const r of req) assert(props.includes(r), `${path}: required "${r}" is not a property`)
-        if (d.name !== LEGACY_PROPOSE_ACTIONS) assertEquals(n.additionalProperties, false, `${path}: objects must close additionalProperties`)
+        assertEquals(n.additionalProperties, false, `${path}: objects must close additionalProperties`)
       }
       if (n.type === 'array') assert(isObj(n.items), `${path}: arrays need items`)
       if (Array.isArray(n.anyOf) || Array.isArray(n.oneOf)) unions++
@@ -63,9 +63,8 @@ Deno.test('every declared tool schema obeys what the API enforces', () => {
   assert(unions <= 16, `${unions} union-typed nodes; strict mode allows 16`)
 })
 
-Deno.test('the legacy propose_actions tool stays a plain open schema', () => {
-  const d = buildToolDefs().find((t) => t.name === LEGACY_PROPOSE_ACTIONS)!
-  assertEquals(d.input_schema.required, ['actions'])
+Deno.test('the old open-schema propose_actions tool is gone (it ignored the assistant switches)', () => {
+  assertEquals(buildToolDefs().some((t) => t.name === 'propose_actions'), false)
 })
 
 Deno.test('nullable parameters become optional (not in required)', () => {

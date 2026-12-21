@@ -8,7 +8,8 @@ import {
   capRoundResults, CHAT_MAX_TOKENS, MAX_ROUND_RESULT_CHARS, MAX_TOOLS_PER_ROUND, MAX_TURN_COST_USD, MAX_TURN_OUTPUT_TOKENS,
   moveToolBreakpoint, NOTICE_TURN_LIMIT, runChatTurn, TRUNCATION_NOTE,
 } from './loop.ts'
-import { dailyLimitUsd, enforceDailySpend, SpendLimitError } from './spend.ts'
+import { ChatBusyError, reserveChatTurn, SpendLimitError } from './spend.ts'
+import { AI_ESTIMATE_USD } from '../_shared/usage.ts'
 import { localNow, parseOffsetMinutes } from './localTime.ts'
 import { historyWindowStart, loadHistory } from './context.ts'
 import { baseTables, fakeClient, newDb, ME, TRIP } from './tools/propose/testing.ts'
@@ -155,28 +156,32 @@ Deno.test('loadHistory: window start is stable, current turn skipped, size bound
   assertEquals((h.messages[0] as { content: string }).content, 'm36')
 })
 
-Deno.test('daily spend limit: defaults 1.50 / 3.00, env overrides, 24h rolling sum, plain error code', async () => {
-  const env = (m: Record<string, string>) => (n: string) => m[n]
-  assertEquals(dailyLimitUsd(env({}), false), 1.5)
-  assertEquals(dailyLimitUsd(env({}), true), 3)
-  assertEquals(dailyLimitUsd(env({ TRIP_CHAT_DAILY_USD_PARTICIPANT: '0.5', TRIP_CHAT_DAILY_USD_ORGANISER: '9' }), true), 9)
-  assertEquals(dailyLimitUsd(env({ TRIP_CHAT_DAILY_USD_PARTICIPANT: 'abc' }), false), 1.5)
-  const now = new Date('2026-11-17T10:00:00Z')
-  const t = baseTables()
-  t.ai_usage = [
-    { user_id: ME, function_name: 'trip-chat', estimated_cost_usd: '1.00', created_at: '2026-11-17T09:00:00.000Z' },
-    { user_id: ME, function_name: 'trip-chat', estimated_cost_usd: 0.4, created_at: '2026-11-16T11:00:00.000Z' },
-    { user_id: ME, function_name: 'trip-chat', estimated_cost_usd: 5, created_at: '2026-11-16T09:00:00.000Z' }, // older than 24h
-    { user_id: ME, function_name: 'parse-receipt', estimated_cost_usd: 5, created_at: '2026-11-17T09:00:00.000Z' },
-  ]
-  const admin = fakeClient(newDb(t), 'admin')
-  await enforceDailySpend(admin, ME, false, env({}), now) // 1.40 < 1.50
-  let err: unknown
-  try { await enforceDailySpend(admin, ME, false, env({ TRIP_CHAT_DAILY_USD_PARTICIPANT: '1.4' }), now) } catch (e) { err = e }
-  assert(err instanceof SpendLimitError)
-  assertEquals((err as SpendLimitError).status, 429)
-  assertStringIncludes((err as Error).message, "You've used today's assistant allowance")
-  await enforceDailySpend(admin, ME, true, env({}), now) // organiser allowance 3.00
+Deno.test('daily spend: one reservation per turn, sized like the turn cost bound, refusals become the plain spend_limit error, an unreachable budget refuses (fail closed)', async () => {
+  assertEquals(AI_ESTIMATE_USD.chatTurn, MAX_TURN_COST_USD) // the reservation is exactly the most one turn can cost
+  const calls: Array<{ fn: string; args: Record<string, unknown> }> = []
+  const rpc = (answer: { data?: unknown; error?: { message?: string; code?: string } | null }) => ({
+    rpc: (fn: string, args: Record<string, unknown>) => { calls.push({ fn, args }); return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null }) },
+  })
+  assertEquals(await reserveChatTurn(rpc({ data: 'res-1' }), ME, TRIP, false), 'res-1')
+  assertEquals(calls[0], { fn: 'ai_budget_reserve', args: { p_user_id: ME, p_trip_id: TRIP, p_feature: 'trip_chat', p_estimate_usd: 0.6, p_organiser: false } })
+  await reserveChatTurn(rpc({ data: 'res-2' }), ME, TRIP, true)
+  assertEquals(calls[1].args.p_organiser, true)
+  for (const m of ['budget_user', 'budget_site', 'budget_feature']) {
+    let err: unknown
+    try { await reserveChatTurn(rpc({ error: { message: m } }), ME, TRIP, false) } catch (e) { err = e }
+    assert(err instanceof SpendLimitError, m)
+    assertEquals((err as SpendLimitError).status, 429)
+    assertStringIncludes((err as Error).message, "You've used today's assistant allowance")
+  }
+  for (const a of [{ error: { message: 'boom', code: 'XX000' } }, { data: null }, { data: 5 }]) {
+    let err: unknown
+    try { await reserveChatTurn(rpc(a), ME, TRIP, false) } catch (e) { err = e }
+    assert(err instanceof ChatBusyError)
+    assertEquals((err as ChatBusyError).status, 503)
+  }
+  let thrown: unknown
+  try { await reserveChatTurn({ rpc: () => { throw new Error('network') } }, ME, TRIP, false) } catch (e) { thrown = e }
+  assert(thrown instanceof ChatBusyError)
 })
 
 Deno.test('local day: tz moves the calendar day, not the instant', () => {

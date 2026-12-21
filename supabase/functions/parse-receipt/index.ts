@@ -22,7 +22,11 @@
 // Rate limit: 20 parses/day/user (plan §10). The token is given back (refund_rate_limit
 // RPC via the service client, best effort) ONLY when no model call ran; once the API may
 // have charged (success or billed failure) it is kept (see refund.ts). Billed failures are
-// still written to ai_usage so the monthly breaker counts them.
+// still written to ai_usage so the spend caps count them.
+//
+// Spend: after the file is read and checked, the dollars are held (0.15 an image, 0.05 a PDF page;
+// _shared/usage.ts withAiBudget) and settled when the parse ends. A refused hold gives the token back.
+// The file must be the caller's own upload: the path starts with their user id.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { handleCorsPreflight } from '../_shared/cors.ts'
@@ -30,11 +34,11 @@ import { jsonResponse } from '../_shared/errors.ts'
 import { callerClient, serviceClient, requireUser, requireTripParticipant } from '../_shared/supabaseClients.ts'
 import { consumeRateLimit, RATE_LIMITS } from '../_shared/rateLimit.ts'
 import { type AnthropicContentBlock } from '../_shared/anthropic.ts'
-import { logAiUsage, logBilledFailure } from '../_shared/usage.ts'
+import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
 import { type ReconciliationResult } from '../_shared/receiptReconciliation.ts'
 import { type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
-import { checkReceiptFile, toBase64 } from './fileType.ts'
+import { checkReceiptFile, countPdfPages, isOwnReceiptPath, toBase64 } from './fileType.ts'
 import { runReceiptPipeline } from './pipeline.ts'
 import { refundIfUnbilled } from './refund.ts'
 
@@ -169,7 +173,6 @@ Deno.serve(async (req) => {
   let supabaseClient: ReturnType<typeof callerClient> | null = null
   let tokenConsumed = false
   let userId: string | null = null
-  let loggedTripId: string | null = null
   let modelRan = false
 
   try {
@@ -177,13 +180,16 @@ Deno.serve(async (req) => {
     const user = await requireUser(supabaseClient)
     userId = user.id
 
-    const { receiptPath, tripId } = await req.json()
-    if (!receiptPath || !tripId) {
+    const { receiptPath, tripId } = await req.json().catch(() => ({}))
+    if (typeof receiptPath !== 'string' || !receiptPath || typeof tripId !== 'string' || !tripId) {
       throw new AiCallError('unknown', 'missing receiptPath or tripId', 'Missing receiptPath or tripId', 400)
+    }
+    // Uploads live under the uploader's own folder (src/lib/receiptUpload.ts: `${userId}/${fileName}`): only that person's own file is read.
+    if (!isOwnReceiptPath(receiptPath, user.id)) {
+      throw new AiCallError('unknown', 'receiptPath is not the caller\'s', "You can only scan a receipt you uploaded yourself.", 403)
     }
 
     await requireTripParticipant(supabaseClient, tripId, user.id)
-    loggedTripId = typeof tripId === 'string' ? tripId : null
 
     await consumeRateLimit(supabaseClient, RATE_LIMITS.parseReceipt)
     tokenConsumed = true
@@ -207,22 +213,34 @@ Deno.serve(async (req) => {
       ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
       : { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } }
 
-    const result = await runReceiptPipeline(fileBlock, {
-      control: { timeoutMs: CALL_TIMEOUT_MS, deadlineAt: Date.now() + PARSE_BUDGET_MS },
+    // Hold the dollars (an image 0.15, a PDF 0.05 a page, at most 20 pages' worth), parse, write the real cost to ai_usage, settle.
+    const estimateUsd = mediaType === 'application/pdf'
+      ? Math.round(Math.min(20, Math.max(1, countPdfPages(bytes))) * AI_ESTIMATE_USD.receiptPdfPage * 100) / 100
+      : AI_ESTIMATE_USD.receiptImage
+    const result = await withAiBudget(serviceClient(), { userId: user.id, tripId, feature: 'parse_receipt', estimateUsd }, async (tally) => {
+      let r: Awaited<ReturnType<typeof runReceiptPipeline>>
+      try {
+        r = await runReceiptPipeline(fileBlock, {
+          control: { timeoutMs: CALL_TIMEOUT_MS, deadlineAt: Date.now() + PARSE_BUDGET_MS },
+        })
+      } catch (pipelineError) {
+        // A call the API charged for but that failed (max_tokens, refusal, unparseable) still costs money.
+        await logBilledFailure({ userId: user.id, tripId, functionName: 'parse-receipt', error: pipelineError })
+        throw pipelineError
+      }
+      modelRan = true // the model was billed: from here on the scan token is kept whatever happens
+      await logAiUsage({ userId: user.id, tripId, functionName: 'parse-receipt', model: r.model, usage: r.usage })
+      tally.add(r.usage, r.model)
+      return r
     })
-
-    modelRan = true // the model was billed: from here on the scan token is kept whatever happens
-    await logAiUsage({ userId: user.id, tripId, functionName: 'parse-receipt', model: result.model, usage: result.usage })
 
     return jsonResponse({ success: true, data: toLegacyShape(result.parsed, result.reconciliation) })
   } catch (error) {
-    // A call the API charged for but that failed (max_tokens, refusal, unparseable) still costs money.
-    if (userId) await logBilledFailure({ userId, tripId: loggedTripId, functionName: 'parse-receipt', error })
     // Give the daily token back only if the model never ran.
     if (tokenConsumed && userId && !modelRan) {
       await refundIfUnbilled(serviceClient(), userId, RATE_LIMITS.parseReceipt, error)
     }
-    return codedErrorResponse(error)
+    return codedErrorResponse(error, 'receipt')
   }
 })
 

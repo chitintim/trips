@@ -9,8 +9,9 @@
  * Ids, `on` and `off` behave as always.
  *
  * Gates ALL propose_* tools (they stay declared, so the tools array and the
- * prompt cache never change; they just answer "not switched on"). The LEGACY
- * organiser-only `propose_actions` changeset tool is NOT gated by it (as before).
+ * prompt cache never change; they just answer "not switched on"). The old
+ * organiser-only `propose_actions` changeset tool no longer exists (it ignored
+ * these switches); Organise with AI covers that job.
  * The handler calls this once per turn; everything else reads that one decision.
  */
 export const UPCOMING_GRACE_DAYS = 30

@@ -14,6 +14,13 @@ export interface NudgeDraftSheetProps {
   blocker: Blocker
 }
 
+/** The server's own plain sentence when it sent one (a person who has already voted, a daily limit...); otherwise a general one. */
+function draftFailureReason(err: unknown): string {
+  const m = err instanceof Error ? err.message.trim() : ''
+  const ours = m.length > 0 && m.length <= 200 && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
+  return ours ? (/[.!?]$/.test(m) ? m : `${m}.`) : 'We couldn’t draft that one.'
+}
+
 /**
  * One-tap nudge composer (plan §14): calls the nudge-draft edge function
  * for an AI draft, lets the organizer edit it, then copies it (deep link
@@ -72,8 +79,8 @@ export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetN
       .catch((err) => {
         setAiNote(
           err instanceof NudgeQuotaError
-            ? 'Daily AI quota reached — write it yourself, the deep link still works.'
-            : `AI draft unavailable (${(err as Error).message}) — write it yourself.`
+            ? 'Today’s limit for drafted messages is reached. Write it yourself, the link below still works.'
+            : `${draftFailureReason(err)} You can write it yourself, the link below still works.`
         )
         const fallbackMessage = `Hey ${targetName.split(' ')[0]}! ${blocker.detail ?? blocker.label} ${fallbackLink}`
         setMessage(fallbackMessage)

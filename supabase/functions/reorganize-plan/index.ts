@@ -13,16 +13,20 @@
 // is_trip_organizer (not just participant), same posture as the Console.
 //
 // Rate limit: 5/day/user (this is a much heavier call than ingest/chat --
-// a full-trip snapshot plus up to 60 generated actions).
+// a full-trip snapshot plus up to 60 generated actions), and a dollar reservation (0.40 held, 1.00 a day a person).
+// The model's ids are never trusted: an action that points at an id that is not in the snapshot (or at a `ref:` that no
+// earlier create_section defines) is dropped. The snapshot is capped (400 items, 120 KB). The proposal's stored
+// source_text is a fixed label, never the organiser's own words (every trip member can read that column).
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { handleCorsPreflight } from '../_shared/cors.ts'
-import { errorResponse, jsonResponse, ForbiddenError, ValidationError } from '../_shared/errors.ts'
-import { callerClient, requireUser, requireTripParticipant, isTripOrganizer } from '../_shared/supabaseClients.ts'
-import { consumeRateLimit, RATE_LIMITS } from '../_shared/rateLimit.ts'
+import { jsonResponse, ForbiddenError, ValidationError, NotFoundError } from '../_shared/errors.ts'
+import { callerClient, requireUser, requireTripParticipant, isTripOrganizer, serviceClient } from '../_shared/supabaseClients.ts'
+import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/rateLimit.ts'
 import { createMessageStreamed, extractText, MODEL_REORGANIZE_PLAN } from '../_shared/anthropic.ts'
-import { AiCallError } from '../_shared/aiError.ts'
-import { logAiUsage, logBilledFailure } from '../_shared/usage.ts'
+import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
+import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
+import { MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, referencedIdsAreKnown, snapshotIds, snapshotItemCount, type SnapshotIds } from './snapshotIds.ts'
 import { ProposalSchema, ProposedActionSchema, ProposedActionJsonSchema, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
 
 /**
@@ -84,8 +88,9 @@ function chunkActions(actions: ProposedAction[], size: number): ProposedAction[]
  * thrown) rather than failing the whole batch, since a handful of
  * malformed suggestions out of up to 60 shouldn't block the rest.
  */
-function sanitizeAndValidate(rawActions: unknown[], tripId: string): { valid: ProposedAction[]; droppedCount: number } {
+function sanitizeAndValidate(rawActions: unknown[], tripId: string, known: SnapshotIds): { valid: ProposedAction[]; droppedCount: number } {
   const seenKeys = new Set<string>()
+  const sectionKeys = new Set<string>()
   const valid: ProposedAction[] = []
   let droppedCount = 0
 
@@ -115,6 +120,13 @@ function sanitizeAndValidate(rawActions: unknown[], tripId: string): { valid: Pr
       droppedCount++
       continue
     }
+    // The model may only point at things that exist: ids from the snapshot, or `ref:` a create_section it wrote earlier.
+    if (!referencedIdsAreKnown(result.data as unknown as Record<string, unknown>, known, sectionKeys)) {
+      console.error('[reorganize-plan] dropped an action that points at an unknown id:', result.data.type)
+      droppedCount++
+      continue
+    }
+    if (result.data.type === 'create_section') sectionKeys.add(result.data.idempotency_key)
     valid.push(result.data)
   }
 
@@ -147,13 +159,17 @@ Deno.serve(async (req) => {
   const preflight = handleCorsPreflight(req)
   if (preflight) return preflight
 
+  let userId: string | null = null
+  let tokenConsumed = false
+  let modelStarted = false
   try {
     const supabaseClient = callerClient(req)
     const user = await requireUser(supabaseClient)
+    userId = user.id
 
-    const body = (await req.json()) as Partial<RequestBody>
+    const body = ((await req.json().catch(() => null)) ?? {}) as Partial<RequestBody>
     const tripId = body.trip_id
-    if (!tripId) throw new ValidationError('Missing trip_id')
+    if (!tripId || typeof tripId !== 'string') throw new ValidationError('Choose a trip first.')
     const instructions = typeof body.instructions === 'string' ? body.instructions.trim().slice(0, 2000) : ''
     const contextText = typeof body.context_text === 'string' ? body.context_text.trim().slice(0, 20_000) : ''
 
@@ -162,6 +178,7 @@ Deno.serve(async (req) => {
     if (!organizer) throw new ForbiddenError('Only the trip organizer can reorganize the plan')
 
     await consumeRateLimit(supabaseClient, RATE_LIMITS.reorganize)
+    tokenConsumed = true
 
     // Compact structured snapshot, read under the caller's JWT (RLS scopes
     // it to what they can already see -- no service role involved).
@@ -177,7 +194,8 @@ Deno.serve(async (req) => {
         .eq('trip_id', tripId)
         .order('event_date', { ascending: true }),
     ])
-    if (tripRes.error || !tripRes.data) throw new Error('Trip not found')
+    if (tripRes.error || !tripRes.data) throw new NotFoundError('Trip not found')
+    if (sectionsRes.error || eventsRes.error) throw new Error('could not read the plan')
 
     const sections = (sectionsRes.data ?? []).map((s) => ({
       id: s.id,
@@ -203,6 +221,8 @@ Deno.serve(async (req) => {
       }),
     }))
 
+    // The last timeline events are trimmed first to keep the call inside the caps; if the questions and options alone are over, the plan is too big for one pass.
+    const timeline = (eventsRes.data ?? []).map((e) => ({ id: e.id, title: e.title, event_date: e.event_date, start_time: e.start_time, category: e.category }))
     const snapshot = {
       trip: {
         name: tripRes.data.name,
@@ -212,14 +232,12 @@ Deno.serve(async (req) => {
         base_currency: tripRes.data.base_currency,
       },
       sections,
-      timeline_summary: (eventsRes.data ?? []).map((e) => ({
-        id: e.id,
-        title: e.title,
-        event_date: e.event_date,
-        start_time: e.start_time,
-        category: e.category,
-      })),
+      timeline_summary: timeline,
     }
+    const tooBig = () => snapshotItemCount(snapshot) > MAX_SNAPSHOT_ITEMS || new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_SNAPSHOT_BYTES
+    while (tooBig() && snapshot.timeline_summary.length > 0) snapshot.timeline_summary.pop()
+    if (tooBig()) throw new AiCallError('too_large', `snapshot ${snapshotItemCount(snapshot)} items`)
+    const known = snapshotIds(snapshot)
 
     const userPromptParts = [
       `Trip snapshot (read-only -- reference ids from here, never invent new ones):\n<snapshot>\n${JSON.stringify(snapshot)}\n</snapshot>`,
@@ -238,48 +256,54 @@ Deno.serve(async (req) => {
 
     // Streamed under the hood: up to 16k output tokens can outlast a buffered
     // request; a stall or overload mid-stream is retried once from scratch.
-    let response: Awaited<ReturnType<typeof createMessageStreamed>>
-    try {
-    response = await createMessageStreamed({
-      model: MODEL_REORGANIZE_PLAN,
-      max_tokens: 16000,
-      timeoutMs: 120_000,
-      deadlineAt: Date.now() + MODEL_BUDGET_MS,
-      system: [
-        {
-          type: 'text',
-          text: SYSTEM_PROMPT_STATIC,
-          cache_control: { type: 'ephemeral' },
-        },
-      ],
-      messages: [{ role: 'user', content: userPromptParts.join('\n\n') }],
-      output_config: {
-        format: {
-          type: 'json_schema',
-          schema: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['actions'],
-            properties: {
-              actions: { type: 'array', items: ProposedActionJsonSchema },
+    // The dollars are held first (0.40) and settled after; the real cost goes to ai_usage inside.
+    const admin = serviceClient()
+    const response = await withAiBudget(admin, { userId: user.id, tripId, feature: 'reorganize', estimateUsd: AI_ESTIMATE_USD.reorganize, organiser: true }, async (tally) => {
+      modelStarted = true
+      let r: Awaited<ReturnType<typeof createMessageStreamed>>
+      try {
+        r = await createMessageStreamed({
+          model: MODEL_REORGANIZE_PLAN,
+          max_tokens: 16000,
+          timeoutMs: 120_000,
+          deadlineAt: Date.now() + MODEL_BUDGET_MS,
+          system: [
+            {
+              type: 'text',
+              text: SYSTEM_PROMPT_STATIC,
+              cache_control: { type: 'ephemeral' },
             },
+          ],
+          messages: [{ role: 'user', content: userPromptParts.join('\n\n') }],
+          output_config: {
+            format: {
+              type: 'json_schema',
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['actions'],
+                properties: {
+                  actions: { type: 'array', items: ProposedActionJsonSchema },
+                },
+              },
+              name: 'ReorganizePlanActions',
+            },
+            // A real reorganization (matrix -> catalog consolidation, prose
+            // extraction) needs more deliberation than a single-item classify/
+            // extract call like ingest -- effort dial only, `thinking` stays
+            // omitted per the shared anthropic client's house rule.
+            effort: 'medium',
           },
-          name: 'ReorganizePlanActions',
-        },
-        // A real reorganization (matrix -> catalog consolidation, prose
-        // extraction) needs more deliberation than a single-item classify/
-        // extract call like ingest -- effort dial only, `thinking` stays
-        // omitted per the shared anthropic client's house rule.
-        effort: 'medium',
-      },
+        })
+      } catch (callError) {
+        // Charged but unusable (max_tokens, refusal, dead stream): still counts towards spend.
+        await logBilledFailure({ userId: user.id, tripId, functionName: 'reorganize-plan', error: callError })
+        throw callError
+      }
+      await logAiUsage({ userId: user.id, tripId, functionName: 'reorganize-plan', model: r.model, usage: r.usage })
+      tally.add(r.usage, r.model)
+      return r
     })
-    } catch (callError) {
-      // Charged but unusable (max_tokens, refusal, dead stream): still counts towards spend.
-      await logBilledFailure({ userId: user.id, tripId, functionName: 'reorganize-plan', error: callError })
-      throw callError
-    }
-
-    await logAiUsage({ userId: user.id, tripId, functionName: 'reorganize-plan', model: response.model, usage: response.usage })
 
     let parsedOutput: { actions?: unknown[] }
     try {
@@ -290,7 +314,7 @@ Deno.serve(async (req) => {
     }
     const rawActions = Array.isArray(parsedOutput.actions) ? parsedOutput.actions : []
 
-    const { valid, droppedCount } = sanitizeAndValidate(rawActions, tripId)
+    const { valid, droppedCount } = sanitizeAndValidate(rawActions, tripId, known)
     const capped = valid.slice(0, MAX_ACTIONS_TOTAL)
 
     if (capped.length === 0) {
@@ -299,12 +323,11 @@ Deno.serve(async (req) => {
 
     const chunks = chunkActions(capped, MAX_ACTIONS_PER_PROPOSAL)
     const proposalIds: string[] = []
-    const sourceLabel = [instructions, contextText].filter(Boolean).join(' — ').slice(0, 2000) || null
-
     for (const [i, chunk] of chunks.entries()) {
       const proposal = ProposalSchema.parse({
         trip_id: tripId,
-        source_text: sourceLabel ? `Reorganize with AI${chunks.length > 1 ? ` (${i + 1}/${chunks.length})` : ''}: ${sourceLabel}` : `Reorganize with AI${chunks.length > 1 ? ` (${i + 1}/${chunks.length})` : ''}`,
+        // A fixed label, never the organiser's instruction or pasted thread: every trip member can read this column.
+        source_text: `Organise with AI${chunks.length > 1 ? ` (${i + 1}/${chunks.length})` : ''}`,
         actions: chunk,
       })
 
@@ -321,7 +344,8 @@ Deno.serve(async (req) => {
         .single()
 
       if (insertError || !inserted) {
-        throw new Error(`Failed to store proposal: ${insertError?.message ?? 'no data'}`)
+        console.error('[reorganize-plan] could not store a proposal:', insertError?.code ?? '')
+        throw new AiCallError('unknown', 'proposal insert failed')
       }
       proposalIds.push(inserted.id)
     }
@@ -332,6 +356,8 @@ Deno.serve(async (req) => {
       summary: summarize(capped, chunks.length, droppedCount),
     })
   } catch (error) {
-    return errorResponse(error)
+    // Anything that failed before the model was called gives the organiser their token back.
+    if (tokenConsumed && userId && !modelStarted) await refundRateLimitToken(serviceClient(), userId, RATE_LIMITS.reorganize)
+    return codedErrorResponse(error, 'reorganize')
   }
 })

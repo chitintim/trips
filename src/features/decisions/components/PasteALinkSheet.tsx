@@ -4,6 +4,7 @@ import { supabase } from '../../../lib/supabase'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { formatMoney } from '../../../lib/money'
 import type { IngestResult, OptionDraft } from '../../../shared/contracts'
+import { ingestFailureReason } from '../lib/ingestError'
 
 interface PasteALinkSheetProps {
   isOpen: boolean
@@ -81,12 +82,14 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
           `This looks like a ${result.classification}, not something to choose between. You can still type it in yourself.`
         )
       }
-    } catch {
-      setError('Couldn’t read that link. You can still type the details in yourself.')
+    } catch (err) {
+      // The function says why in plain words (a page it could not read, a daily limit, being busy); show that, then the way out.
+      const reason = await ingestFailureReason(err)
+      setError(reason ? `${reason.replace(/[.!?]*$/, '.')} You can still type the details in yourself.` : 'Couldn’t read that link. You can still type the details in yourself.')
       showToast({
         type: 'warning',
         message: 'Couldn’t read that link',
-        description: 'Type the details in yourself instead.',
+        description: reason ?? 'Type the details in yourself instead.',
       })
     } finally {
       setLoading(false)

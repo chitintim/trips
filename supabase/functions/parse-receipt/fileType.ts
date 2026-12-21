@@ -97,3 +97,10 @@ export function toBase64(bytes: Uint8Array): string {
   }
   return btoa(parts.join(''))
 }
+
+/** Uploads live under the uploader's own folder (`<userId>/<file>`, src/lib/receiptUpload.ts). True only for such a path of that person: no other folder, no `..`, no leading slash. */
+export function isOwnReceiptPath(path: string, userId: string): boolean {
+  if (!userId || !path.startsWith(`${userId}/`) || path.length === userId.length + 1) return false
+  const rest = path.slice(userId.length + 1)
+  return !rest.split('/').some((seg) => seg === '..' || seg === '.' || seg === '')
+}

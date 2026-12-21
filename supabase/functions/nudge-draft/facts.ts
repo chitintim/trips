@@ -1,0 +1,122 @@
+// What a nudge may claim. The organiser's request names a person and a thing that person is supposed to be holding up (a poll, a receipt,
+// a payment); this checks, against the database, that the claim is true BEFORE a token or any money is spent, and that the facts that go
+// into the model's prompt come from the database rows, not from the request.
+//
+//   settlement  : on this trip, and the person is the one who owes it (from_user_id = target), and it is not paid yet
+//   receipt     : on this trip, the person is on it (tagged, or it is split between everyone), and it still has unclaimed items
+//   poll        : on this trip, still open, and the person has not voted, passed or picked
+//   rsvp        : the person has not answered yet (not confirmed, not declined)
+//   others      : when an id is given it must belong to this trip
+// Without an id nothing specific is claimed: the message stays general, as before.
+
+import { ValidationError } from '../_shared/errors.ts'
+import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
+
+export interface NudgeReader {
+  participant(tripId: string, userId: string): Promise<{ active: boolean; confirmation_status: string | null } | null>
+  settlement(id: string): Promise<{ trip_id: string; from_user_id: string; amount: number | string; currency: string | null; status: string } | null>
+  expense(id: string): Promise<{ trip_id: string; participant_ids: string[] | null; description: string; amount: number | string; currency: string; status: string | null } | null>
+  section(id: string): Promise<{ trip_id: string; title: string; status: string | null; vote_deadline: string | null } | null>
+  /** Votes, passes and picks the person already made on this section (0 = none). */
+  answersBy(sectionId: string, userId: string): Promise<number>
+  booking(id: string): Promise<{ trip_id: string } | null>
+}
+
+export interface VerifiedNudge {
+  /** One plain sentence built from database rows (empty when nothing specific is claimed). */
+  detail: string
+}
+
+const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to nudge."
+
+export async function verifyNudge(
+  reader: NudgeReader,
+  p: { tripId: string; targetUserId: string; blockerType: BlockerType; entityId?: string | null },
+): Promise<VerifiedNudge> {
+  const { tripId, targetUserId, blockerType, entityId } = p
+  const person = await reader.participant(tripId, targetUserId)
+  if (!person || !person.active) throw new ValidationError("That person isn't on this trip.")
+
+  switch (blockerType) {
+    case 'pending_rsvp': {
+      const s = (person.confirmation_status ?? '').toLowerCase()
+      if (s === 'confirmed' || s === 'declined') throw new ValidationError(NOT_WAITING)
+      return { detail: 'They have not confirmed whether they are joining the trip yet.' }
+    }
+    case 'unpaid_settlement': {
+      if (!entityId) return { detail: '' }
+      const s = await reader.settlement(entityId)
+      if (!s || s.trip_id !== tripId || s.from_user_id !== targetUserId || s.status !== 'suggested') throw new ValidationError(NOT_WAITING)
+      return { detail: `They have an unpaid settlement of ${s.currency ?? ''} ${s.amount}.`.replace('  ', ' ') }
+    }
+    case 'unclaimed_items': {
+      if (!entityId) return { detail: '' }
+      const e = await reader.expense(entityId)
+      const eligible = e && (e.participant_ids == null || e.participant_ids.includes(targetUserId))
+      if (!e || e.trip_id !== tripId || !eligible || !['unallocated', 'pending_allocation'].includes(e.status ?? '')) throw new ValidationError(NOT_WAITING)
+      return { detail: `Receipt "${e.description}" (${e.currency} ${e.amount}) has items awaiting their claim.` }
+    }
+    case 'unvoted_poll': {
+      if (!entityId) return { detail: '' }
+      const s = await reader.section(entityId)
+      if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
+      if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
+      return { detail: `Poll "${s.title}" needs their vote${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
+    }
+    case 'unbooked_won_poll': {
+      if (entityId) {
+        const s = await reader.section(entityId)
+        if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
+      }
+      return { detail: 'A poll they are involved in has a winning option that still needs booking.' }
+    }
+    case 'expiring_cancellation_window': {
+      if (entityId) {
+        const b = await reader.booking(entityId)
+        if (!b || b.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
+      }
+      return { detail: 'A free-cancellation deadline related to them is approaching.' }
+    }
+  }
+}
+
+/** The database side of NudgeReader. Pass the SERVICE client: it reads another person's votes, which row-level security hides from an organiser. Every read is by id and checked against the trip afterwards. */
+// deno-lint-ignore no-explicit-any
+export function supabaseNudgeReader(db: any): NudgeReader {
+  return {
+    async participant(tripId, userId) {
+      const { data } = await db.from('trip_participants').select('active, confirmation_status').eq('trip_id', tripId).eq('user_id', userId).maybeSingle()
+      return data ?? null
+    },
+    async settlement(id) {
+      const { data } = await db.from('settlements').select('trip_id, from_user_id, amount, currency, status').eq('id', id).maybeSingle()
+      return data ?? null
+    },
+    async expense(id) {
+      const { data } = await db.from('expenses').select('trip_id, participant_ids, description, amount, currency, status').eq('id', id).maybeSingle()
+      return data ?? null
+    },
+    async section(id) {
+      const { data } = await db.from('planning_sections').select('trip_id, title, status, vote_deadline').eq('id', id).maybeSingle()
+      return data ?? null
+    },
+    async answersBy(sectionId, userId) {
+      const { data: opts } = await db.from('options').select('id').eq('section_id', sectionId)
+      const ids = ((opts ?? []) as Array<{ id: string }>).map((o) => o.id)
+      let n = 0
+      if (ids.length) {
+        const [votes, picks] = await Promise.all([
+          db.from('option_votes').select('id', { count: 'exact', head: true }).eq('user_id', userId).in('option_id', ids),
+          db.from('selections').select('id', { count: 'exact', head: true }).eq('user_id', userId).in('option_id', ids),
+        ])
+        n += (votes.count ?? 0) + (picks.count ?? 0)
+      }
+      const passes = await db.from('question_passes').select('section_id', { count: 'exact', head: true }).eq('user_id', userId).eq('section_id', sectionId)
+      return n + (passes.count ?? 0)
+    },
+    async booking(id) {
+      const { data } = await db.from('bookings').select('trip_id').eq('id', id).maybeSingle()
+      return data ?? null
+    },
+  }
+}

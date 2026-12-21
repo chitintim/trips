@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1'
 import { AiCallError } from '../_shared/aiError.ts'
-import { checkReceiptFile, countPdfPages, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_PDF_PAGES, sniffMediaType, toBase64 } from './fileType.ts'
+import { checkReceiptFile, countPdfPages, isOwnReceiptPath, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_PDF_PAGES, sniffMediaType, toBase64 } from './fileType.ts'
 
 const bytes = (head: number[], total = head.length) => {
   const b = new Uint8Array(total)
@@ -63,4 +63,13 @@ Deno.test('toBase64 round-trips large buffers', () => {
   const back = Uint8Array.from(atob(toBase64(b)), (c) => c.charCodeAt(0))
   assertEquals(back.length, b.length)
   assertEquals(back[99_999], b[99_999])
+})
+
+Deno.test('isOwnReceiptPath: only a file under the caller\'s own folder', () => {
+  const me = 'aaaaaaaa-1111-4111-8111-111111111111'
+  const other = '22222222-2222-4222-8222-222222222222'
+  assert(isOwnReceiptPath(`${me}/1700000000-receipt.jpg`, me))
+  assert(isOwnReceiptPath(`${me}/sub/receipt.pdf`, me))
+  for (const p of [`${other}/receipt.jpg`, `${me}`, `${me}/`, `${me}/../${other}/receipt.jpg`, `${me}//x.jpg`, `/${me}/x.jpg`, `${me}x/receipt.jpg`, `${me.toUpperCase()}/x.jpg`, '', `${me}/./x.jpg`]) assert(!isOwnReceiptPath(p, me), p)
+  assert(!isOwnReceiptPath(`${me}/x.jpg`, ''))
 })

@@ -278,7 +278,7 @@ Deno.test('Retry-After longer than 5 s is honoured when it fits the deadline, el
   try {
     const { o, slept } = opts({ deadlineAt: Date.now() + 10_000 })
     const err = await codeOf(createMessage(o))
-    assertEquals([err.code, m.calls.length, slept.length], ['rate_limited', 1, 0])
+    assertEquals([err.code, m.calls.length, slept.length], ['busy', 1, 0])
   } finally { m.restore() }
 })
 
@@ -291,11 +291,11 @@ Deno.test('Retry-After is honoured', async () => {
   } finally { m.restore() }
 })
 
-Deno.test('429 twice -> rate_limited (429); 529 twice -> busy (503); 500 then ok succeeds', async () => {
+Deno.test('429 twice -> busy (503: the provider is busy, not the person over a limit); 529 twice -> busy (503); 500 then ok succeeds', async () => {
   let m = mockFetch([apiError(429, 'rate_limit_error'), apiError(429, 'rate_limit_error')])
   try {
     const err = await codeOf(createMessage(opts().o))
-    assertEquals([err.code, err.status, m.calls.length], ['rate_limited', 429, 2])
+    assertEquals([err.code, err.status, m.calls.length], ['busy', 503, 2])
   } finally { m.restore() }
 
   m = mockFetch([apiError(529, 'overloaded_error'), apiError(529, 'overloaded_error')])

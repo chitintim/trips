@@ -420,3 +420,29 @@ entrypoint = "./functions/parse-receipt/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/parse-receipt/*.html" ]
+
+# The four functions below had no block: the platform default is verify_jwt = true, but a deploy that does not read this file could
+# have shipped them open. Each one also checks the user itself (requireUser). Listed so the setting is explicit and reviewable.
+[functions.ingest]
+enabled = true
+verify_jwt = true
+import_map = "./functions/ingest/deno.json"
+entrypoint = "./functions/ingest/index.ts"
+
+[functions.nudge-draft]
+enabled = true
+verify_jwt = true
+import_map = "./functions/nudge-draft/deno.json"
+entrypoint = "./functions/nudge-draft/index.ts"
+
+[functions.reorganize-plan]
+enabled = true
+verify_jwt = true
+import_map = "./functions/reorganize-plan/deno.json"
+entrypoint = "./functions/reorganize-plan/index.ts"
+
+[functions.admin-invitation-account]
+enabled = true
+verify_jwt = true
+import_map = "./functions/admin-invitation-account/deno.json"
+entrypoint = "./functions/admin-invitation-account/index.ts"

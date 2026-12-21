@@ -1,20 +1,24 @@
-import { useState, useEffect, FormEvent, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, FormEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { Button, Input, Card, Spinner } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validatePassword } from './lib/validation'
+import { resetHashKind, resetLinkView, type ResetHashKind } from './lib/resetLinkState'
 
 /**
- * Rebuilt from scratch (not ported) — the legacy ResetPassword had a
- * stale-closure bug in its 3s "link invalid" fallback timer (it captured
- * `session` from the render at schedule-time, so a session established
- * just after scheduling could still be reported as invalid). This version
- * uses a ref for the "have we seen a session" flag so the timeout always
- * reads live state.
+ * "Set a new password". The form shows only for someone who really arrived from a reset email (see
+ * lib/resetLinkState.ts for the rules); a plain signed-in session, an expired link or a used link gets
+ * "This link has expired. Request a new one." instead. Everything is state, so the 3 second wait can never read
+ * a stale value (the legacy page's bug).
  */
+// The address fragment as it was when the app loaded: Supabase removes it from the address bar once it has
+// used it, which can happen before this page mounts.
+const HASH_AT_LOAD = typeof window !== 'undefined' ? window.location.hash : ''
+
 export function ResetPassword() {
   const navigate = useNavigate()
+  const routerHash = useLocation().hash
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordError, setPasswordError] = useState<string | null>(null)
@@ -22,44 +26,35 @@ export function ResetPassword() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [validatingLink, setValidatingLink] = useState(true)
-  const sessionSeenRef = useRef(false)
+  // What the link told us (the router's copy of the address survives Supabase tidying the address bar).
+  const [hashKind] = useState<ResetHashKind>(() => {
+    const fromRouter = resetHashKind(routerHash)
+    return fromRouter !== 'none' ? fromRouter : resetHashKind(HASH_AT_LOAD)
+  })
+  const [recoveryEventSeen, setRecoveryEventSeen] = useState(false)
+  const [signedOutSeen, setSignedOutSeen] = useState(false)
+  const [sessionPresent, setSessionPresent] = useState(false)
+  const [timedOut, setTimedOut] = useState(false)
 
   useEffect(() => {
     let isSubscribed = true
 
-    const markSessionSeen = () => {
-      sessionSeenRef.current = true
-      if (isSubscribed) {
-        setValidatingLink(false)
-        setError(null)
-      }
-    }
-
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) markSessionSeen()
+      if (isSubscribed && session) setSessionPresent(true)
     })
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isSubscribed) return
-      if (event === 'PASSWORD_RECOVERY' && session) {
-        markSessionSeen()
-      } else if (event === 'SIGNED_OUT') {
-        sessionSeenRef.current = false
-        setError('Invalid or expired reset link. Please request a new one.')
-        setValidatingLink(false)
-      }
+      if (session) setSessionPresent(true)
+      if (event === 'PASSWORD_RECOVERY' && session) setRecoveryEventSeen(true)
+      else if (event === 'SIGNED_OUT') setSignedOutSeen(true)
     })
 
-    // Fallback: if no session shows up within 3s, report the link as
-    // invalid — but always read the *current* ref, never a stale closure.
+    // Give Supabase a moment to announce the recovery; then the link is treated as expired.
     const timeout = setTimeout(() => {
-      if (isSubscribed && !sessionSeenRef.current) {
-        setError('Invalid or expired reset link. Please request a new one.')
-        setValidatingLink(false)
-      }
+      if (isSubscribed) setTimedOut(true)
     }, 3000)
 
     return () => {
@@ -68,6 +63,8 @@ export function ResetPassword() {
       subscription.unsubscribe()
     }
   }, [])
+
+  const view = resetLinkView({ hashKind, recoveryEventSeen, signedOutSeen, sessionPresent, timedOut })
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -99,7 +96,22 @@ export function ResetPassword() {
     }
   }
 
-  if (validatingLink) {
+  if (view === 'expired') {
+    return (
+      <AuthLayout title="This link has expired">
+        <Card>
+          <Card.Content className="text-center py-8 space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">This link has expired. Request a new one.</p>
+            <Button fullWidth onClick={() => navigate('/forgot-password')}>
+              Request a new link
+            </Button>
+          </Card.Content>
+        </Card>
+      </AuthLayout>
+    )
+  }
+
+  if (view === 'checking') {
     return (
       <AuthLayout title="Validating link...">
         <Card>

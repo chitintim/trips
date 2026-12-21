@@ -117,8 +117,8 @@ const paid = {
   currency: 'GBP',
   tripName: 'Japow',
   note: null,
-  confirmYesUrl: 'https://trips.fontem.ai/confirm-payment?t=TOK&a=yes',
-  confirmNoUrl: 'https://trips.fontem.ai/confirm-payment?t=TOK&a=no',
+  confirmYesUrl: 'https://trips.fontem.ai/confirm-payment#t=TOK&a=yes',
+  confirmNoUrl: 'https://trips.fontem.ai/confirm-payment#t=TOK&a=no',
   appUrl: 'https://trips.fontem.ai/trip1?open=payment:s1',
 }
 
@@ -128,13 +128,13 @@ Deno.test('paid email: subject, plain wording, both links, footer, no note line'
   assertStringIncludes(m.html, 'Salim says they paid you £105.11 for Japow.')
   assertStringIncludes(m.html, 'Yes, I received it')
   assertStringIncludes(m.html, "I haven't received it")
-  assertStringIncludes(m.html, 'href="https://trips.fontem.ai/confirm-payment?t=TOK&amp;a=yes"')
-  assertStringIncludes(m.html, 'href="https://trips.fontem.ai/confirm-payment?t=TOK&amp;a=no"')
+  assertStringIncludes(m.html, 'href="https://trips.fontem.ai/confirm-payment#t=TOK&amp;a=yes"')
+  assertStringIncludes(m.html, 'href="https://trips.fontem.ai/confirm-payment#t=TOK&amp;a=no"')
   assertStringIncludes(m.html, 'href="https://trips.fontem.ai/trip1?open=payment:s1"')
   assertStringIncludes(m.html, 'Email notifications')
   assertFalse(m.html.includes('note'))
-  assertStringIncludes(m.text, 'Yes, I received it: https://trips.fontem.ai/confirm-payment?t=TOK&a=yes')
-  assertStringIncludes(m.text, "I haven't received it: https://trips.fontem.ai/confirm-payment?t=TOK&a=no")
+  assertStringIncludes(m.text, 'Yes, I received it: https://trips.fontem.ai/confirm-payment#t=TOK&a=yes')
+  assertStringIncludes(m.text, "I haven't received it: https://trips.fontem.ai/confirm-payment#t=TOK&a=no")
   assertEquals(m.subject.includes('\n'), false)
   assertStringIncludes(m.text, 'Email notifications')
   assertFalse(m.text.includes('note'))
@@ -266,9 +266,9 @@ Deno.test('mapTokenState: the link shows the current truth after an in-app confi
 // ---------------------------------------------------------------------------
 
 Deno.test('confirmPageUrl: answer hint is optional and encoded', () => {
-  assertEquals(confirmPageUrl('https://x.y', 'ab-_'), 'https://x.y/confirm-payment?t=ab-_')
-  assertEquals(confirmPageUrl('https://x.y', 'ab-_', 'yes'), 'https://x.y/confirm-payment?t=ab-_&a=yes')
-  assertEquals(confirmPageUrl('https://x.y', 'ab-_', 'no'), 'https://x.y/confirm-payment?t=ab-_&a=no')
+  assertEquals(confirmPageUrl('https://x.y', 'ab-_'), 'https://x.y/confirm-payment#t=ab-_')
+  assertEquals(confirmPageUrl('https://x.y', 'ab-_', 'yes'), 'https://x.y/confirm-payment#t=ab-_&a=yes')
+  assertEquals(confirmPageUrl('https://x.y', 'ab-_', 'no'), 'https://x.y/confirm-payment#t=ab-_&a=no')
 })
 
 Deno.test('keys: first notice keeps the old key, later ones count up', () => {

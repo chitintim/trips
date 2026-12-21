@@ -4,19 +4,19 @@ import { resolve } from 'node:path'
 import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { rewriteBase } from './src/lib/rewriteBase'
 
-// Base path is configurable via VITE_BASE so a future move off GitHub
-// Pages (served under /trips/) to trips.fontem.ai (served from /) is a
-// one-line env flip. Defaults to today's /trips/ so a build with no
-// VITE_BASE set is byte-identical to before this became configurable.
-const base = process.env.VITE_BASE ?? '/trips/'
+// Base path is configurable via VITE_BASE. The app is served from the root of
+// trips.fontem.ai, so the default is "/". (It used to be "/trips/" when the
+// site lived on GitHub Pages under that path.) Code never hard-codes the base:
+// it reads it through src/lib/appPath.ts.
+const base = process.env.VITE_BASE ?? '/'
 
 // public/manifest.webmanifest and public/sw.js are copied by Vite's static
 // public/ passthrough verbatim (unlike index.html, which supports the
-// %BASE_URL% placeholder) — they hardcode /trips/ throughout. This plugin
-// rewrites those two files in dist/ after the build to the resolved base.
-// When base is the default /trips/, the replacement is a no-op (same
-// string in, same string out).
+// %BASE_URL% placeholder) — they are written with the placeholder base /trips/
+// throughout. This plugin rewrites those two files in dist/ after the build to
+// the resolved base (a no-op only when the base is itself /trips/).
 function rewriteBaseInStaticFiles() {
   return {
     name: 'rewrite-base-in-static-files',
@@ -24,7 +24,7 @@ function rewriteBaseInStaticFiles() {
       for (const file of ['manifest.webmanifest', 'sw.js']) {
         const path = resolve(process.cwd(), 'dist', file)
         const contents = readFileSync(path, 'utf-8')
-        const rewritten = contents.split('/trips/').join(base)
+        const rewritten = rewriteBase(contents, base)
         if (rewritten !== contents) writeFileSync(path, rewritten)
       }
     },

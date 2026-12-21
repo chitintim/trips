@@ -1,0 +1,106 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const signOutMock = vi.hoisted(() => vi.fn())
+vi.mock('./supabase', () => ({ supabase: { auth: { signOut: signOutMock } } }))
+
+import { queryClient } from './queries/queryClient'
+import { clearLocalTraces, removeKeysWithPrefix, signOutAndLeave, LOCAL_STORAGE_PREFIXES, SESSION_STORAGE_PREFIXES, SHARE_TARGET_CACHE } from './signOut'
+import { resetQueryCacheOnAuthChange } from '../hooks/useAuth'
+
+function fakeStore(initial: Record<string, string>) {
+  const data = { ...initial }
+  return {
+    data,
+    get length() {
+      return Object.keys(data).length
+    },
+    key: (i: number) => Object.keys(data)[i] ?? null,
+    removeItem: (k: string) => void delete data[k],
+  }
+}
+
+describe('removeKeysWithPrefix', () => {
+  it('removes only matching keys, including the ones that appear while walking the list', () => {
+    const s = fakeStore({ 'trips:pending-signup': '1', 'trips-chat-undone': '[]', 'proposal-applied:p1': '[]', 'sb-auth-token': 'keep', theme: 'dark' })
+    expect(removeKeysWithPrefix(s, LOCAL_STORAGE_PREFIXES)).toBe(3)
+    expect(Object.keys(s.data).sort()).toEqual(['sb-auth-token', 'theme'])
+  })
+  it('clears drafts and tokens from session storage', () => {
+    const s = fakeStore({ 'draft:expense': '{}', 'confirm-payment-token': 't', 'confirm-payment-answer': 'yes', 'receipt-claim-token': 'r', 'retro-recap:t1': 'x', 'app-update-reload-attempt': '1' })
+    removeKeysWithPrefix(s, SESSION_STORAGE_PREFIXES)
+    expect(Object.keys(s.data)).toEqual(['app-update-reload-attempt'])
+  })
+  it('a missing or throwing store is fine', () => {
+    expect(removeKeysWithPrefix(null, ['x'])).toBe(0)
+    const bad = { length: 1, key: () => { throw new Error('blocked') }, removeItem: () => undefined }
+    expect(removeKeysWithPrefix(bad, ['x'])).toBe(0)
+  })
+})
+
+describe('signOutAndLeave', () => {
+  const local = fakeStore({ 'trips:pending-signup': '1', other: 'x' })
+  const session = fakeStore({ 'draft:a': '1' })
+  const deleted: string[] = []
+  const replace = vi.fn()
+
+  beforeEach(() => {
+    local.data['trips:pending-signup'] = '1'
+    session.data['draft:a'] = '1'
+    deleted.length = 0
+    replace.mockReset()
+    vi.stubGlobal('window', { localStorage: local, sessionStorage: session, location: { replace } })
+    vi.stubGlobal('caches', { delete: async (n: string) => (deleted.push(n), true) })
+    queryClient.setQueryData(['trips'], [{ id: 'x' }])
+    signOutMock.mockResolvedValue({ error: null })
+  })
+
+  it('empties the query cache, local traces and the share cache, signs out, then replaces the page with login', async () => {
+    const result = await signOutAndLeave()
+    expect(result.error).toBeNull()
+    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
+    expect(local.data).toEqual({ other: 'x' })
+    expect(session.data).toEqual({})
+    expect(deleted).toEqual([SHARE_TARGET_CACHE])
+    expect(signOutMock).toHaveBeenCalledOnce()
+    expect(replace).toHaveBeenCalledWith('/login')
+  })
+
+  it('an already-ended session still counts as signed out', async () => {
+    signOutMock.mockResolvedValue({ error: { message: 'Auth session missing!' } } as never)
+    expect((await signOutAndLeave()).error).toBeNull()
+    expect(replace).toHaveBeenCalledWith('/login')
+  })
+
+  it('a real failure stays on the page and reports it (local traces are already cleared)', async () => {
+    signOutMock.mockResolvedValue({ error: { message: 'network down' } } as never)
+    const result = await signOutAndLeave()
+    expect(result.error).not.toBeNull()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('clearLocalTraces survives a missing Cache Storage', async () => {
+    vi.stubGlobal('caches', undefined)
+    await expect(clearLocalTraces()).resolves.toBeUndefined()
+  })
+})
+
+describe('query cache follows the signed-in person', () => {
+  beforeEach(() => {
+    resetQueryCacheOnAuthChange('SIGNED_OUT', null)
+    queryClient.setQueryData(['trips'], [1])
+  })
+  it('is emptied on SIGNED_OUT', () => {
+    resetQueryCacheOnAuthChange('SIGNED_IN', 'u1')
+    queryClient.setQueryData(['trips'], [1])
+    resetQueryCacheOnAuthChange('SIGNED_OUT', null)
+    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
+  })
+  it('is emptied when a different person signs in on the same tab, but not on a token refresh', () => {
+    resetQueryCacheOnAuthChange('SIGNED_IN', 'u1')
+    queryClient.setQueryData(['trips'], [1])
+    resetQueryCacheOnAuthChange('TOKEN_REFRESHED', 'u1')
+    expect(queryClient.getQueryData(['trips'])).toEqual([1])
+    resetQueryCacheOnAuthChange('SIGNED_IN', 'u2')
+    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
+  })
+})

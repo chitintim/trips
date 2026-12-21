@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyNoReferrer, captureToken, cleanConfirmPath, ANSWER_STORAGE_KEY, TOKEN_STORAGE_KEY } from './paymentTokenStore'
+import { applyNoReferrer, captureToken, cleanConfirmPath, parseHashToken, ANSWER_STORAGE_KEY, TOKEN_STORAGE_KEY } from './paymentTokenStore'
 
 function memoryStore(initial: Record<string, string> = {}) {
   const data = { ...initial }
@@ -71,5 +71,40 @@ describe('answer hint capture', () => {
   })
   it('a stray a= with no token still asks for the address bar to be cleaned', () => {
     expect(captureToken('?a=yes', memoryStore())).toEqual({ token: null, answer: null, fromUrl: true })
+  })
+})
+
+
+describe('parseHashToken', () => {
+  it('reads t and a from a fragment, with or without the leading #', () => {
+    expect(parseHashToken('#t=abc&a=yes')).toEqual({ token: 'abc', answer: 'yes' })
+    expect(parseHashToken('t=abc&a=no')).toEqual({ token: 'abc', answer: 'no' })
+    expect(parseHashToken('#t=ab-_')).toEqual({ token: 'ab-_', answer: null })
+  })
+  it('no token, junk answer, or an empty fragment', () => {
+    expect(parseHashToken('')).toEqual({ token: null, answer: null })
+    expect(parseHashToken('#a=yes')).toEqual({ token: null, answer: 'yes' })
+    expect(parseHashToken('#t=abc&a=maybe').answer).toBeNull()
+    expect(parseHashToken('#section').token).toBeNull()
+  })
+})
+
+describe('the two link forms (new #t= emails and old ?t= emails still in inboxes)', () => {
+  it('new form: the token and answer come from the fragment and are remembered for a refresh', () => {
+    const store = memoryStore()
+    expect(captureToken('', store, '#t=abc&a=yes')).toEqual({ token: 'abc', answer: 'yes', fromUrl: true })
+    expect(store.data[TOKEN_STORAGE_KEY]).toBe('abc')
+    expect(store.data[ANSWER_STORAGE_KEY]).toBe('yes')
+    expect(captureToken('', store, '')).toEqual({ token: 'abc', answer: 'yes', fromUrl: false })
+  })
+  it('old form still works: ?t=..&a=.. with no fragment', () => {
+    expect(captureToken('?t=old&a=no', memoryStore(), '')).toEqual({ token: 'old', answer: 'no', fromUrl: true })
+  })
+  it('when both are present the fragment wins, and the hint comes from the same place as the token', () => {
+    expect(captureToken('?t=old&a=no', memoryStore(), '#t=new&a=yes')).toEqual({ token: 'new', answer: 'yes', fromUrl: true })
+    expect(captureToken('?t=old&a=no', memoryStore(), '#t=new').answer).toBeNull()
+  })
+  it('an unrelated fragment (for example #top) does not hide an old ?t= token', () => {
+    expect(captureToken('?t=old', memoryStore(), '#top').token).toBe('old')
   })
 })

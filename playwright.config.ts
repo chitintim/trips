@@ -34,7 +34,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev -- --port 5173 --strictPort',
+    // The e2e specs still address the app under /trips/, so the dev server is pinned to that base here.
+    // (Production is served from "/"; flip this and e2e/*.spec.ts together.)
+    command: 'VITE_BASE=/trips/ npm run dev -- --port 5173 --strictPort',
     url: 'http://localhost:5173/trips/',
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

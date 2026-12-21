@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button, Card, Skeleton } from '../../components/ui'
 import { COPY, type PaymentSummary } from './confirmPaymentState'
 import { useConfirmPayment } from './useConfirmPayment'
+import { APP_BASE } from '../../lib/appPath'
 import { applyNoReferrer, captureToken, cleanConfirmPath, safeSessionStorage } from './paymentTokenStore'
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -29,7 +30,7 @@ function OpenTrip({ payment }: { payment: PaymentSummary | null }) {
 
 /**
  * PUBLIC page behind the "Yes, I received it" button in the payment email
- * (/confirm-payment?t=<token>). The token is the credential, so no sign-in is
+ * (/confirm-payment#t=<token>; older emails used ?t=). The token is the credential, so no sign-in is
  * needed. Opening the page changes nothing: only the two buttons do.
  *
  * The token is taken out of the address bar on load: kept in memory (and in
@@ -39,9 +40,9 @@ function OpenTrip({ payment }: { payment: PaymentSummary | null }) {
  * POST, so nothing here is cached.)
  */
 export function ConfirmPaymentPage() {
-  const [{ token, answer: hint, fromUrl }] = useState(() => captureToken(window.location.search, safeSessionStorage()))
+  const [{ token, answer: hint, fromUrl }] = useState(() => captureToken(window.location.search, safeSessionStorage(), window.location.hash))
   useEffect(() => {
-    if (fromUrl) window.history.replaceState(window.history.state, '', cleanConfirmPath(import.meta.env.BASE_URL))
+    if (fromUrl) window.history.replaceState(window.history.state, '', cleanConfirmPath(APP_BASE))
   }, [fromUrl])
   useEffect(() => applyNoReferrer(document), [])
   const { state, reload, confirm, notReceived, change } = useConfirmPayment(token, hint)

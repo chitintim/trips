@@ -28,6 +28,7 @@
 const SHARE_CACHE = 'trips-share-target-v1'
 const SHARE_TARGET_PATH = '/trips/share-target'
 const SHARE_PAYLOAD_URL = '/trips/__share-payload__'
+const SHARE_PAGE_PATH = '/trips/share'
 
 self.addEventListener('install', (event) => {
   // Activate immediately -- this SW has no versioned asset cache to worry
@@ -50,6 +51,9 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
+      // Only a share the person started on this device (the OS share sheet) may leave something behind. A form
+      // posted by another website is dropped: nothing is stored, and the page just says nothing was shared.
+      if (!isOwnShare(event.request)) return Response.redirect(SHARE_PAGE_PATH, 303)
       try {
         const formData = await event.request.formData()
         const title = formData.get('title')
@@ -80,10 +84,24 @@ self.addEventListener('fetch', (event) => {
         console.error('[sw] share_target handling failed', err)
       }
 
-      return Response.redirect('/trips/share', 303)
+      return Response.redirect(SHARE_PAGE_PATH, 303)
     })()
   )
 })
+
+/**
+ * True for a request that came from this site or straight from the OS share sheet. Browsers that send
+ * Sec-Fetch-Site decide it: "none" is the share sheet (or the address bar), "same-origin" is this site, and
+ * "cross-site" / "same-site" is another website posting a form at us. Older browsers without that header are
+ * judged by Origin instead. A different Origin is refused whatever Sec-Fetch-Site says.
+ */
+function isOwnShare(request) {
+  const origin = request.headers.get('Origin')
+  if (origin && origin !== 'null' && origin !== self.location.origin) return false
+  const site = request.headers.get('Sec-Fetch-Site')
+  if (site) return site === 'none' || site === 'same-origin'
+  return !origin || origin === 'null' || origin === self.location.origin
+}
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {

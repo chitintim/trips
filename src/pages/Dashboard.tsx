@@ -6,6 +6,9 @@ import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { supabase } from '../lib/supabase'
+import { signOutAndLeave } from '../lib/signOut'
+import { appPath } from '../lib/appPath'
+import { bucketAndSortTrips, invitationDisplayStatus, type InvitationDisplayStatus } from '../features/dashboard/lib/adminConsole'
 import {
   Badge,
   Button,
@@ -48,7 +51,7 @@ type AdminTab = 'trips' | 'users' | 'invitations' | 'announcements' | 'aiUsage' 
  */
 export function Dashboard() {
   useDocumentTitle()
-  const { user, signOut } = useAuth()
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const scrollDirection = useScrollDirection()
   const { showToast } = useToast()
@@ -64,14 +67,12 @@ export function Dashboard() {
     setSignOutConfirmOpen(false)
     try {
       setSigningOut(true)
-      const { error } = await signOut()
+      // Clears this device's saved traces of the person, signs out, and replaces the page with the login page.
+      const { error } = await signOutAndLeave()
       if (error) {
-        showToast({ type: 'error', message: 'Sign out failed', description: error.message })
+        showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
         setSigningOut(false)
-        return
       }
-      // Full reload clears state; window.location works best on mobile Safari.
-      window.location.href = window.location.origin + '/trips/login'
     } catch (err) {
       showToast({ type: 'error', message: 'Unexpected error', description: (err as Error)?.message || 'Please try again' })
       setSigningOut(false)
@@ -192,21 +193,6 @@ export function Dashboard() {
 // Shared: date-bucketed trip ordering (ongoing → upcoming → past), matching
 // the legacy Dashboard's sort exactly.
 // ---------------------------------------------------------------------------
-
-function bucketAndSortTrips<T extends Trip>(trips: T[]): { ongoing: T[]; upcoming: T[]; past: T[]; ordered: T[] } {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const ongoing = trips
-    .filter((t) => new Date(t.start_date) <= today && new Date(t.end_date) >= today)
-    .sort((a, b) => new Date(a.end_date).getTime() - new Date(b.end_date).getTime())
-  const upcoming = trips
-    .filter((t) => new Date(t.start_date) > today)
-    .sort((a, b) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime())
-  const past = trips
-    .filter((t) => new Date(t.end_date) < today)
-    .sort((a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime())
-  return { ongoing, upcoming, past, ordered: [...ongoing, ...upcoming, ...past] }
-}
 
 function formatDate(date: string): string {
   return new Date(date).toLocaleDateString('en-GB')
@@ -468,11 +454,8 @@ function AdminUsersTab() {
 // Invitations tab (admin)
 // ---------------------------------------------------------------------------
 
-function invitationStatus(inv: InvitationAdminDetail): 'active' | 'pending_verification' | 'completed' | 'expired' {
-  if (inv.status) return inv.status
-  if (inv.account_user_id) return 'completed'
-  if (inv.expires_at && new Date(inv.expires_at) < new Date()) return 'expired'
-  return 'active'
+function invitationStatus(inv: InvitationAdminDetail): InvitationDisplayStatus {
+  return invitationDisplayStatus(inv)
 }
 
 const INVITATION_BADGE: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
@@ -485,7 +468,7 @@ const INVITATION_BADGE: Record<string, { label: string; variant: 'success' | 'wa
 function invitationLink(code: string): string {
   // Invitation links open the PUBLIC trip teaser first (UX_REDESIGN Part 2
   // "Invite → join funnel"); the teaser hands off to /signup?code=….
-  return `${window.location.origin}${import.meta.env.BASE_URL}join/${code}`
+  return `${window.location.origin}${appPath(`join/${code}`)}`
 }
 
 function AdminInvitationsTab() {

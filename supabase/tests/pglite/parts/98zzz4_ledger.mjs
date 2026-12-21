@@ -145,6 +145,26 @@
     eq('hand: 2p over three equal splits goes to the two smaller ids', Object.fromEntries((await lq(`select user_id::text u, net_minor::int n from trip_ledger_minor($1)`, [t])).map(r => [r.u.slice(-2), r.n])), { '01': 555 - 1, '02': -278 - 1, '03': -277 + 2 })
   }
 
+  // ---- frozen trip, penny drift: a settled frozen trip must not refuse removing someone for "an open balance" of a penny (the wrapper feeds guard_participant_removal)
+  {
+    const t = '10000000-0000-0000-0002-000000000002'
+    await ld.query(`insert into trips(id, name, created_by, base_currency) values ($1,'drift', $2, 'GBP')`, [t, UU(1)])
+    // EUR 0.04 at 0.5 = 2p, paid by 1, split 0.02 / 0.02: nets +1 / -1, each person is in ONE foreign expense (tolerance 1)
+    const e = (await lq1(`insert into expenses(trip_id, paid_by, amount, currency, fx_rate, description, status) values ($1,$2,0.04,'EUR',0.5,'z','confirmed') returning id`, [t, UU(1)])).id
+    for (const u of [1, 2]) await ld.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,0.02)`, [e, UU(u)])
+    const w = async u => (await lq1(`select net_minor::text n from trip_participant_balance_minor($1,$2)`, [t, UU(u)])).n
+    eq('drift: an unfrozen trip reports the penny exactly', [await w(1), await w(2)], ['1', '-1'])
+    await ld.query(`update trips set settlement_snapshot = '{"transactions":[]}'::jsonb where id = $1`, [t])
+    eq('drift: the same trip, frozen, counts a person within one penny per foreign expense as settled', [await w(1), await w(2)], ['0', '0'])
+    // a person outside the tolerance is still reported: 5p of net on a trip frozen with one foreign expense
+    await ld.query(`update trips set settlement_snapshot = null where id = $1`, [t])
+    const e3 = (await lq1(`insert into expenses(trip_id, paid_by, amount, currency, description, status) values ($1,$2,0.10,'GBP','g','confirmed') returning id`, [t, UU(1)])).id
+    for (const u of [1, 2]) await ld.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,0.05)`, [e3, UU(u)])
+    await ld.query(`update trips set settlement_snapshot = '{"transactions":[]}'::jsonb where id = $1`, [t])
+    eq('drift: 6p of net is more than the one-penny tolerance, so a frozen trip still reports it', [await w(1), await w(2)], ['6', '-6'])
+    await ld.query(`delete from expense_splits where expense_id in ($1,$2)`, [e, e3]); await ld.query(`update trips set settlement_snapshot = null where id = $1`, [t]); await ld.query(`delete from expenses where trip_id = $1`, [t])
+  }
+
   // ---- freeze v3
   const base = (n) => `10000000-0000-0000-0003-${String(n).padStart(12, '0')}`
   const mkTrip = async (n, cur = 'GBP', people = [1, 2, 3, 4]) => {

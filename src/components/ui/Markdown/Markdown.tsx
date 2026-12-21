@@ -28,6 +28,9 @@ export function Markdown({ children, className = '' }: MarkdownProps) {
     <div className={`min-w-0 max-w-full break-words space-y-2 ${className}`.trim()}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
+        // No pictures: a markdown image is a request to another site made by whoever opens the page.
+        disallowedElements={['img']}
+        unwrapDisallowed
         components={{
           h1: ({ children }) => <h1 className="text-lg font-semibold text-[var(--text-primary)]">{children}</h1>,
           h2: ({ children }) => <h2 className="text-base font-semibold text-[var(--text-primary)]">{children}</h2>,

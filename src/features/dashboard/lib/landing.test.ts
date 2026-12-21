@@ -29,6 +29,18 @@ describe('isMyTrip', () => {
     expect(isMyTrip(trip({ is_public: true, created_by: ME }), ME)).toBe(true)
     expect(isMyTrip(trip({ is_public: true, created_by: OTHER }), ME)).toBe(false)
   })
+
+  it('counts a public trip made by someone else as mine when I am on its roster', () => {
+    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: true }, ME)).toBe(true)
+    expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: false }, ME)).toBe(false)
+  })
+
+  it('a member of a public trip gets it in the landing offer and the main list, not the "other public trips" list', () => {
+    const joined = { ...trip({ id: 'joined', is_public: true, created_by: OTHER, start_date: '2026-07-08', end_date: '2026-07-12' }), is_member: true }
+    const browsing = { ...trip({ id: 'browsing', is_public: true, created_by: OTHER, start_date: '2026-07-08', end_date: '2026-07-12' }), is_member: false }
+    expect(selectLandingTrip([browsing, joined], ME, TODAY)?.id).toBe('joined')
+    expect(selectLandingTrip([browsing], ME, TODAY)).toBeNull()
+  })
 })
 
 describe('selectLandingTrip', () => {

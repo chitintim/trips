@@ -269,7 +269,9 @@ export function trimNote(note: string | null | undefined): string | null {
 
 /** `a` is only a hint for which answer the page pre-selects; the server never trusts it. */
 export function confirmPageUrl(appBaseUrl: string, token: string, answer?: 'yes' | 'no'): string {
-  return `${appBaseUrl}/confirm-payment?t=${encodeURIComponent(token)}${answer ? `&a=${answer}` : ''}`
+  // The token goes in the fragment (#), which a browser never sends to a web server or a log. (Emails sent before
+  // 2026-12 used `?t=`; the page still reads that form for the life of those tokens.)
+  return `${appBaseUrl}/confirm-payment#t=${encodeURIComponent(token)}${answer ? `&a=${answer}` : ''}`
 }
 
 /** Same shape as DEEP_LINKS.payment: `/<tripId>?open=payment:<id>`. */
@@ -307,9 +309,9 @@ export interface PaidNoticeInput {
   tripName: string
   /** settlements.notes; shown only if present. */
   note: string | null
-  /** `/confirm-payment?t=<token>&a=yes` (primary button). */
+  /** `/confirm-payment#t=<token>&a=yes` (primary button). */
   confirmYesUrl: string
-  /** `/confirm-payment?t=<token>&a=no` (secondary button). */
+  /** `/confirm-payment#t=<token>&a=no` (secondary button). */
   confirmNoUrl: string
   appUrl: string
 }

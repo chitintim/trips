@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react'
 import { supabase, AuthState, SignUpCredentials, SignInCredentials } from '../lib/supabase'
+import { queryClient } from '../lib/queries/queryClient'
+import { APP_BASE, appPath } from '../lib/appPath'
+
+// The person whose data the query cache holds. When the session ends, or a different person signs in on the same
+// tab, the cache is emptied so nobody sees the previous person's trips, balances or messages. (Shared by every
+// useAuth() caller so it works whichever component is mounted.)
+let cacheOwnerId: string | null = null
+export function resetQueryCacheOnAuthChange(event: string, userId: string | null): void {
+  const switched = cacheOwnerId !== null && userId !== null && userId !== cacheOwnerId
+  if (event === 'SIGNED_OUT' || switched) queryClient.clear()
+  cacheOwnerId = userId
+}
 
 export function useAuth() {
   const [authState, setAuthState] = useState<AuthState>({
@@ -11,6 +23,7 @@ export function useAuth() {
   useEffect(() => {
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (cacheOwnerId === null) cacheOwnerId = session?.user.id ?? null
       setAuthState({
         user: session?.user ?? null,
         session: session,
@@ -21,7 +34,8 @@ export function useAuth() {
     // Listen for auth changes
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      resetQueryCacheOnAuthChange(event, session?.user.id ?? null)
       setAuthState({
         user: session?.user ?? null,
         session: session,
@@ -38,7 +52,7 @@ export function useAuth() {
       password: credentials.password,
       options: {
         ...credentials.options,
-        emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`,
+        emailRedirectTo: `${window.location.origin}${APP_BASE}`,
       },
     })
     return { user: data.user, session: data.session, error }
@@ -63,7 +77,7 @@ export function useAuth() {
 
   const resetPassword = async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}reset-password`,
+      redirectTo: `${window.location.origin}${appPath('reset-password')}`,
     })
     return { error }
   }

@@ -11,6 +11,11 @@
 import { supabase } from './supabase'
 import { RECEIPT_MAX_PDF_BYTES, RECEIPT_MAX_PDF_MB } from './receiptParsing'
 
+/** Progress and file details are for the developer's console only: a production console shows nothing about a receipt. */
+const devLog = (...args: unknown[]) => {
+  if (import.meta.env.DEV) devLog(...args)
+}
+
 // Final size after compression. Must stay below the server's raw image cap
 // (MAX_IMAGE_BYTES = 3_600_000 in supabase/functions/parse-receipt/fileType.ts, chosen so the
 // base64 request stays under the API's 5 MB per-image limit). 3 MiB = 3_145_728 < 3_600_000.
@@ -45,7 +50,7 @@ async function convertHeicToJpeg(file: File): Promise<File> {
   }
 
   try {
-    console.log('Converting HEIC to JPEG...', {
+    devLog('Converting HEIC to JPEG...', {
       fileName: file.name,
       fileType: file.type,
       fileSize: (file.size / 1024 / 1024).toFixed(2) + 'MB'
@@ -58,20 +63,14 @@ async function convertHeicToJpeg(file: File): Promise<File> {
     const fileName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
     const convertedFile = new File([blob], fileName, { type: 'image/jpeg' })
 
-    console.log('HEIC conversion successful:', {
+    devLog('HEIC conversion successful:', {
       originalSize: (file.size / 1024 / 1024).toFixed(2) + 'MB',
       convertedSize: (convertedFile.size / 1024 / 1024).toFixed(2) + 'MB'
     })
 
     return convertedFile
   } catch (error: any) {
-    console.error('HEIC conversion failed:', error)
-    console.error('Error details:', {
-      message: error.message,
-      stack: error.stack,
-      fileName: file.name,
-      fileType: file.type
-    })
+    if (import.meta.env.DEV) console.error('HEIC conversion failed:', error)
 
     // HEIC conversion is required - cannot proceed without it
     throw new ReceiptUploadError("We couldn't open this photo. Try taking a screenshot of it and choosing that instead.", false)
@@ -98,7 +97,7 @@ async function compressImage(file: File): Promise<File> {
   }
 
   try {
-    console.log('Compressing image...', {
+    devLog('Compressing image...', {
       originalSize: (file.size / 1024 / 1024).toFixed(2) + 'MB'
     })
 
@@ -114,11 +113,11 @@ async function compressImage(file: File): Promise<File> {
     const compressed = await imageCompression(file, options)
     const compressionRatio = ((1 - compressed.size / file.size) * 100).toFixed(0)
 
-    console.log(`Compression successful: ${(file.size / 1024 / 1024).toFixed(2)}MB → ${(compressed.size / 1024 / 1024).toFixed(2)}MB (${compressionRatio}% reduction)`)
+    devLog(`Compression successful: ${(file.size / 1024 / 1024).toFixed(2)}MB → ${(compressed.size / 1024 / 1024).toFixed(2)}MB (${compressionRatio}% reduction)`)
 
     return compressed
   } catch (error) {
-    console.error('Compression failed:', error)
+    if (import.meta.env.DEV) console.error('Compression failed:', error)
     // Compression is required - we cannot upload uncompressed files
     throw new ReceiptUploadError("We couldn't shrink this photo. Try a different photo or a screenshot.", false)
   }
@@ -127,6 +126,28 @@ async function compressImage(file: File): Promise<File> {
 export type ReceiptFileCheck = { ok: true } | { ok: false; message: string }
 
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif', 'pdf']
+
+const EXTENSION_BY_TYPE: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/heic': 'jpg',
+  'image/heif': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'application/pdf': 'pdf',
+}
+
+/**
+ * The file extension used in the storage path: one of the allowed ones, from the name, else from the type,
+ * else "jpg". A name like "x.php" or "a.b/../c" never reaches the path.
+ */
+export function safeReceiptExtension(file: { name: string; type: string }): string {
+  const name = file.name.toLowerCase()
+  const ext = name.includes('.') ? (name.split('.').pop() ?? '') : ''
+  if (ALLOWED_EXTENSIONS.includes(ext)) return ext === 'jpeg' ? 'jpg' : ext
+  return EXTENSION_BY_TYPE[(file.type || '').toLowerCase()] ?? 'jpg'
+}
 
 /**
  * Error thrown by uploadReceipt. `message` is always plain, user-facing copy;
@@ -205,7 +226,7 @@ export async function uploadReceipt(
     // Step 4: Generate unique filename
     const timestamp = Date.now()
     const randomStr = Math.random().toString(36).substring(7)
-    const extension = processedFile.name.split('.').pop() || 'jpg'
+    const extension = safeReceiptExtension(processedFile)
     const fileName = expenseId
       ? `${expenseId}_${timestamp}_${randomStr}.${extension}`
       : `receipt_${timestamp}_${randomStr}.${extension}`
@@ -214,7 +235,7 @@ export async function uploadReceipt(
     // Path: userId/fileName (for RLS policies)
     const filePath = `${userId}/${fileName}`
 
-    console.log('Uploading to Supabase Storage:', filePath)
+    devLog('Uploading to Supabase Storage:', filePath)
 
     const { data, error } = await supabase.storage
       .from('receipts')
@@ -224,7 +245,7 @@ export async function uploadReceipt(
       })
 
     if (error) {
-      console.error('Upload error:', error)
+      if (import.meta.env.DEV) console.error('Upload error:', error)
       throw new ReceiptUploadError("We couldn't upload the photo. Check your connection and try again.", true)
     }
 
@@ -235,7 +256,7 @@ export async function uploadReceipt(
       size: processedFile.size
     }
   } catch (error: any) {
-    console.error('Receipt upload failed:', error)
+    if (import.meta.env.DEV) console.error('Receipt upload failed:', error)
     if (error instanceof ReceiptUploadError) throw error
     // Anything else (a dropped connection mid-upload, a library error) must not leak raw text.
     throw new ReceiptUploadError("We couldn't upload the photo. Check your connection and try again.", true)
@@ -251,7 +272,7 @@ export async function deleteReceipt(path: string): Promise<void> {
     .remove([path])
 
   if (error) {
-    console.error('Delete error:', error)
+    if (import.meta.env.DEV) console.error('Delete error:', error)
     throw new Error(`Failed to delete receipt: ${error.message}`)
   }
 }
@@ -280,7 +301,7 @@ export async function getReceiptUrl(path: string): Promise<string> {
     .createSignedUrl(path, SIGNED_URL_TTL_SECONDS)
 
   if (error) {
-    console.error('Error creating signed URL:', error)
+    if (import.meta.env.DEV) console.error('Error creating signed URL:', error)
     throw new Error('Failed to get receipt URL')
   }
 

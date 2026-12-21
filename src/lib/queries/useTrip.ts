@@ -13,6 +13,14 @@ export interface TripWithCount extends Trip {
   confirmed_count: number
   /** Active roster size — what "confirmed" means when confirmation tracking is off. */
   participant_count: number
+  /**
+   * True when the signed-in person is an ACTIVE participant of this trip. RLS lets everyone see public trips,
+   * so visibility says nothing about being on one: "Your trips" and the share picker go by this flag.
+   * Optional so a hand-built trip (a test, a preview) without it is simply "not known to be a member".
+   */
+  is_member?: boolean
+  /** The signed-in person's role on this trip when they are an active participant, else null. */
+  my_role?: 'organizer' | 'participant' | null
 }
 
 /**
@@ -33,6 +41,20 @@ export function useTrips() {
       throwIfError(error)
       if (!tripsData) return []
 
+      // Which of these trips the signed-in person is really on (their own roster rows; RLS shows them their own).
+      const { data: sessionData } = await supabase.auth.getSession()
+      const myId = sessionData.session?.user.id
+      const roleByTrip = new Map<string, 'organizer' | 'participant'>()
+      if (myId) {
+        const { data: mine, error: mineError } = await supabase
+          .from('trip_participants')
+          .select('trip_id, role')
+          .eq('user_id', myId)
+          .eq('active', true)
+        throwIfError(mineError)
+        for (const row of mine ?? []) roleByTrip.set(row.trip_id, row.role)
+      }
+
       const tripsWithCounts = await Promise.all(
         tripsData.map(async (trip) => {
           const [{ count: confirmedCount }, { count: participantCount }] = await Promise.all([
@@ -49,7 +71,14 @@ export function useTrips() {
               .eq('active', true),
           ])
 
-          return { ...trip, confirmed_count: confirmedCount || 0, participant_count: participantCount || 0 }
+          const myRole = roleByTrip.get(trip.id) ?? null
+          return {
+            ...trip,
+            confirmed_count: confirmedCount || 0,
+            participant_count: participantCount || 0,
+            is_member: myRole !== null,
+            my_role: myRole,
+          }
         })
       )
 

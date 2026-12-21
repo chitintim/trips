@@ -58,7 +58,7 @@ export function ViewUserTripsModal({
   }
 
   const handleViewTrip = (tripId: string) => {
-    navigate(`/trips/${tripId}`)
+    navigate(`/${tripId}`)
     onClose()
   }
 

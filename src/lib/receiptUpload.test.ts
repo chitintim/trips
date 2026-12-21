@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('./supabase', () => ({ supabase: {} }))
 
-import { checkReceiptFile, isPdfFile, RECEIPT_ACCEPT } from './receiptUpload'
+import { checkReceiptFile, isPdfFile, safeReceiptExtension, RECEIPT_ACCEPT } from './receiptUpload'
 
 const MB = 1024 * 1024
 const f = (name: string, type: string, size: number) => ({ name, type, size })
@@ -53,5 +53,20 @@ describe('one PDF test and one accept list', () => {
       expect(accepted).toContain(type)
       expect(checkReceiptFile(f('x', type, 1000)).ok).toBe(true)
     }
+  })
+})
+
+
+describe('safeReceiptExtension', () => {
+  it('keeps an allowed extension (jpeg becomes jpg)', () => {
+    expect(safeReceiptExtension(f('Receipt.PNG', 'image/png', 1))).toBe('png')
+    expect(safeReceiptExtension(f('a.jpeg', 'image/jpeg', 1))).toBe('jpg')
+    expect(safeReceiptExtension(f('a.pdf', 'application/pdf', 1))).toBe('pdf')
+  })
+  it('never lets an odd name into the storage path', () => {
+    expect(safeReceiptExtension(f('x.php', '', 1))).toBe('jpg')
+    expect(safeReceiptExtension(f('a.b/../c', 'image/webp', 1))).toBe('webp')
+    expect(safeReceiptExtension(f('noextension', 'image/png', 1))).toBe('png')
+    expect(safeReceiptExtension(f('.', '', 1))).toBe('jpg')
   })
 })

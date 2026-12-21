@@ -11,65 +11,27 @@ import type { ToastOptions } from '../components/ui'
 import type { Json } from '../types/database.types'
 import type { IngestResult } from '../shared/contracts'
 import type { Trip } from '../types'
-
-const SHARE_CACHE = 'trips-share-target-v1'
-const SHARE_PAYLOAD_URL = '/trips/__share-payload__'
-
-interface SharedImage {
-  base64: string
-  media_type: string
-  name: string
-}
-
-interface SharePayload {
-  title: string | null
-  text: string | null
-  url: string | null
-  images: SharedImage[]
-  received_at: string
-}
-
-/**
- * Reads (and clears) the payload the share-target service worker stashed
- * in Cache Storage (see public/sw.js) for the Android/Chrome installed-PWA
- * POST share_target flow. Falls back to the page's own query string for
- * the GET share_target variant some platforms may use instead (?title=
- * &text=&url= — no files; iOS Safari has no share_target support at all
- * regardless of method, so this whole page is reached there only via the
- * app's own "paste a link" entry points, never an OS share sheet).
- */
-async function readSharedPayload(): Promise<SharePayload | null> {
-  if ('caches' in window) {
-    try {
-      const cache = await caches.open(SHARE_CACHE)
-      const match = await cache.match(SHARE_PAYLOAD_URL)
-      if (match) {
-        const payload = (await match.json()) as SharePayload
-        await cache.delete(SHARE_PAYLOAD_URL)
-        return payload
-      }
-    } catch {
-      // Cache Storage unavailable (private browsing, unsupported) — fall through to query-string.
-    }
-  }
-
-  const params = new URLSearchParams(window.location.search)
-  const title = params.get('title')
-  const text = params.get('text')
-  const url = params.get('url')
-  if (!title && !text && !url) return null
-  return { title, text, url, images: [], received_at: new Date().toISOString() }
-}
-
-type ShareStage = 'loading' | 'empty' | 'pick_trip' | 'ingesting' | 'done' | 'error'
+import {
+  buildIngestBody,
+  eligibleShareTrips,
+  readSharedPayload,
+  shareOutcomeCopy,
+  sharedLink,
+  startingStage,
+  type ShareOutcome,
+  type SharePayload,
+  type ShareStage,
+} from './shareFlow'
 
 /**
  * /share route (UX_REDESIGN.md Part 3 "Ambient AI" #1, "Share target"):
  * lands here after the OS share sheet (Android: share directly from
  * Gmail/Booking/Airbnb/Photos into the installed PWA) hands off through
  * the service worker, or via the GET fallback / this page linked directly.
- * Picks a trip (if the user has more than one active one), calls the
- * existing `ingest` edge function with whatever was shared, and lets the
+ * Shows what was shared and the trips the person is on, and ONLY when they
+ * tap a trip calls the existing `ingest` edge function (it never runs by
+ * itself, whatever the address or the share sheet carried, so a hostile link
+ * cannot make the app read or fetch anything on its own). That lets the
  * resulting ai_proposals row surface as review cards on that trip's chat
  * (ChatSheet already renders any pending proposal for the trip as an
  * "orphan proposal" — see ChatSheet.tsx — so this page doesn't need its
@@ -100,88 +62,46 @@ export function SharePage() {
   const [stage, setStage] = useState<ShareStage>('loading')
   const [error, setError] = useState<string | null>(null)
   const [resultTripId, setResultTripId] = useState<string | null>(null)
-  const [autoApplied, setAutoApplied] = useState(false)
+  const [outcome, setOutcome] = useState<ShareOutcome>('staged_organiser')
 
   useEffect(() => {
     let cancelled = false
-    readSharedPayload().then((p) => {
+    readSharedPayload().then((read) => {
       if (cancelled) return
-      if (!p) {
-        setStage('empty')
-        return
-      }
-      setPayload(p)
-      setStage('pick_trip')
+      setPayload(read?.payload ?? null)
+      // Whatever was shared, nothing is sent until the person taps a trip (or "Use this" for a link).
+      setStage(startingStage(read))
     })
     return () => {
       cancelled = true
     }
   }, [])
 
-  const activeTrips = useMemo(() => {
-    if (!trips) return []
-    const today = new Date().toISOString().slice(0, 10)
-    return trips.filter((t) => t.end_date >= today)
-  }, [trips])
+  const eligibleTrips = useMemo(() => eligibleShareTrips(trips), [trips])
 
-  // Exactly one active trip -> skip the picker entirely (spec: "trip
-  // picker if >1 active trip").
-  useEffect(() => {
-    if (stage === 'pick_trip' && activeTrips.length === 1 && payload) {
-      void runIngest(activeTrips[0].id)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, activeTrips.length, payload])
-
+  // Only ever called from a tap.
   const runIngest = async (tripId: string) => {
     if (!payload || !user) return
     setStage('ingesting')
     setError(null)
-    setAutoApplied(false)
     try {
-      const firstImage = payload.images[0]
-      const body: Record<string, unknown> = { trip_id: tripId }
-      if (firstImage) {
-        body.image_base64 = firstImage.base64
-        body.image_media_type = firstImage.media_type
-      } else if (payload.url) {
-        body.url = payload.url
-      } else {
-        // Share sheets commonly put the link in `text` (e.g. Chrome's
-        // "Share..." on a page shares url in both `url` AND `text`; some
-        // apps only populate `text`). Prefer whichever actually looks
-        // like a URL so plain-text shares still work as free text.
-        const combined = [payload.title, payload.text].filter(Boolean).join('\n')
-        const urlMatch = combined.match(/https?:\/\/\S+/)
-        if (urlMatch) body.url = urlMatch[0]
-        else body.text = combined || payload.text || payload.title
-      }
-
-      const { data, error: invokeError } = await supabase.functions.invoke('ingest', { body })
+      const { data, error: invokeError } = await supabase.functions.invoke('ingest', { body: buildIngestBody(payload, tripId) })
       if (invokeError) throw invokeError
       if (!data?.success) throw new Error(data?.error || 'Could not process what you shared')
 
       const result = data.result as IngestResult
       if (result.classification === 'option') {
-        // Options need a section_id the ingest call can't supply — same
-        // limitation PasteALinkSheet documents. Send the organizer into
-        // the trip's Plan tab to finish adding it manually; still far
-        // faster than re-typing everything from the shared link.
-        showToast({
-          type: 'info',
-          message: 'Looks like an option to compare',
-          description: 'Open the trip and use "Paste a link" in Plan to finish adding it.',
-        })
+        // An option needs a section the ingest call can't choose, so it is not staged: the person adds it from
+        // the trip's Plan with "Paste a link" (the link is shown below to copy).
+        setOutcome('option')
         setResultTripId(tripId)
         setStage('done')
         return
       }
 
-      // AI autonomy dial (UX_REDESIGN.md Part 3 "Ambient AI" #2): this
-      // share IS the current user's own upload by construction (they're
-      // the one sharing it right now), so if the trip has opted into
-      // auto_own_uploads and the parse is clean/high-confidence, apply
-      // immediately instead of waiting on the chat's review card.
+      // AI autonomy dial (UX_REDESIGN.md Part 3 "Ambient AI" #2): this share IS the current user's own upload by
+      // construction (they just tapped it), so if the trip has opted into auto_own_uploads and the parse is
+      // clean/high-confidence, apply immediately instead of waiting on the chat's review card.
       const trip = (trips ?? []).find((t) => t.id === tripId)
       const aiAutonomy = trip ? parseAiAutonomy(trip.chase_settings) : 'suggest'
       const proposalId: string | null = data.proposal_id ?? null
@@ -202,15 +122,16 @@ export function SharePage() {
 
       if (eligible && trip) {
         await autoApplyProposal(proposalId, rawActions, trip, user.id, showToast)
-        setAutoApplied(true)
+        setOutcome('auto_applied')
       } else {
-        showToast({ type: 'success', message: 'Added to the trip for review', description: 'Check the trip chat to approve it.' })
+        setOutcome(trip?.my_role === 'organizer' ? 'staged_organiser' : 'staged_participant')
       }
 
       setResultTripId(tripId)
       setStage('done')
     } catch (err) {
-      setError((err as Error).message)
+      console.error('[share] ingest failed', err)
+      setError("We couldn't read what you shared. Check your connection and try again.")
       setStage('error')
     }
   }
@@ -226,11 +147,13 @@ export function SharePage() {
     )
   }
 
+  const link = payload ? sharedLink(payload) : null
+
   return (
     <div className="max-w-md mx-auto p-4 space-y-4">
       <h1 className="text-xl font-semibold text-[var(--text-primary)]">Add to a trip</h1>
 
-      {(stage === 'loading' || tripsLoading) && <Skeleton variant="card" height={160} />}
+      {(stage === 'loading' || (tripsLoading && stage !== 'empty')) && <Skeleton variant="card" height={160} />}
 
       {stage === 'empty' && (
         <EmptyState
@@ -245,17 +168,34 @@ export function SharePage() {
         />
       )}
 
-      {stage === 'pick_trip' && payload && (
+      {stage === 'confirm_link' && payload && (
         <Card>
           <Card.Content className="space-y-3">
             <SharePreview payload={payload} />
-            {activeTrips.length === 0 ? (
-              <p className="text-sm text-[var(--text-secondary)]">You don't have any active trips to add this to.</p>
+            <p className="text-sm text-[var(--text-secondary)]">
+              This came from a link you opened, not from your phone's share menu. Only use it if you trust where the link came from.
+            </p>
+            <div className="flex gap-2">
+              <Button onClick={() => setStage('pick_trip')}>Use this</Button>
+              <Button variant="secondary" onClick={() => navigate('/')}>
+                Not now
+              </Button>
+            </div>
+          </Card.Content>
+        </Card>
+      )}
+
+      {stage === 'pick_trip' && payload && !tripsLoading && (
+        <Card>
+          <Card.Content className="space-y-3">
+            <SharePreview payload={payload} />
+            {eligibleTrips.length === 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">You aren't on any current trips to add this to.</p>
             ) : (
               <>
-                <p className="text-sm text-[var(--text-secondary)]">Which trip is this for?</p>
+                <p className="text-sm text-[var(--text-secondary)]">Which trip is this for? Nothing is sent until you tap one.</p>
                 <div className="space-y-2">
-                  {activeTrips.map((trip) => (
+                  {eligibleTrips.map((trip) => (
                     <button
                       key={trip.id}
                       type="button"
@@ -286,13 +226,20 @@ export function SharePage() {
         <Card>
           <Card.Content className="space-y-3 text-center py-6">
             <p className="text-3xl" aria-hidden="true">
-              {autoApplied ? '⚡' : '✅'}
+              {shareOutcomeCopy(outcome).icon}
             </p>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {autoApplied
-                ? 'Added to the plan automatically (auto) — logged in the activity feed. You can always delete it from the trip if that was a mistake.'
-                : 'Staged for review — nothing is added until you approve it.'}
-            </p>
+            <p className="text-sm text-[var(--text-secondary)]">{shareOutcomeCopy(outcome).text}</p>
+            {outcome === 'option' && link && <p className="text-xs text-accent-700 break-all">{link}</p>}
+            {outcome === 'option' && link && typeof navigator !== 'undefined' && navigator.clipboard && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard.writeText(link).then(() => showToast({ type: 'success', message: 'Link copied' }))
+                }}
+              >
+                Copy the link
+              </Button>
+            )}
             <Button onClick={() => navigate(`/${resultTripId}`)}>Open the trip</Button>
           </Card.Content>
         </Card>
@@ -302,9 +249,14 @@ export function SharePage() {
         <Card>
           <Card.Content className="space-y-3">
             <p className="text-sm text-danger-600">{error}</p>
-            <Button variant="secondary" onClick={() => navigate('/')}>
-              Back to your trips
-            </Button>
+            <div className="flex gap-2">
+              {payload && (
+                <Button onClick={() => setStage('pick_trip')}>Try again</Button>
+              )}
+              <Button variant="secondary" onClick={() => navigate('/')}>
+                Back to your trips
+              </Button>
+            </div>
           </Card.Content>
         </Card>
       )}

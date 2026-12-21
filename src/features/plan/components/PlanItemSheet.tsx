@@ -1,5 +1,5 @@
 import { isIdeasBucket } from '../../../lib/ideasBucket'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Modal, Badge, Button, PriceTag, SelectionAvatars, useToast } from '../../../components/ui'
@@ -7,7 +7,7 @@ import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections, useVotes, useDeleteOption } from '../../../lib/queries/usePlanning'
 import { useTimeline, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
 import { PlaceChip } from '../../places/components/PlaceChip'
-import { PlaceMapThumb } from '../../places/components/PlaceMapThumb'
+import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { EventEditorSheet } from '../../timeline/components/EventEditorSheet'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
 import { useBookings } from '../../../lib/queries/useBookings'
@@ -33,6 +33,9 @@ import { planItemEditTarget } from '../lib/planItems'
 import type { PlanItem } from '../lib/planItems'
 import { planItemStatus, bookingSummaryText, liveBookedOptionIds, itemMenuActions, sheetBody, type ItemMenuAction } from '../lib/itemSheet'
 import type { Trip } from '../../../types'
+
+// The map pulls in leaflet (~2.7 MB). It loads only when a place with coordinates is actually opened.
+const PlaceMapThumb = lazyWithRetry(() => import('../../places/components/PlaceMapThumb').then((m) => ({ default: m.PlaceMapThumb })))
 
 const MENU_LABEL: Record<ItemMenuAction, string> = {
   edit_event: 'Edit',
@@ -307,7 +310,11 @@ export function PlanItemSheet({
           {place && (
             <div className="space-y-2">
               <PlaceChip place={place} />
-              {place.lat != null && place.lng != null && <PlaceMapThumb lat={place.lat} lng={place.lng} height={140} />}
+              {place.lat != null && place.lng != null && (
+                <Suspense fallback={<div style={{ height: 140 }} aria-hidden="true" />}>
+                  <PlaceMapThumb lat={place.lat} lng={place.lng} height={140} />
+                </Suspense>
+              )}
             </div>
           )}
 

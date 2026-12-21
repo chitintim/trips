@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
+import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode, hasUnreadableEntry } from './computeSplits'
 import { toMinorUnits } from '../../../lib/money'
 import type { SplitEntry } from './wizardState'
 
@@ -211,5 +211,31 @@ describe('computeNightsWeightSplitEntries', () => {
     const total = splits.reduce((sum, s) => sum + toMinorUnits(s.amountMajor, 'GBP'), 0)
     expect(total).toBe(110000)
     expect(splits.find((s) => s.userId === 'bob')!.amountMajor).toBeLessThan(splits.find((s) => s.userId === 'alice')!.amountMajor)
+  })
+})
+
+describe('computeSplits - comma decimals and unreadable text', () => {
+  const entries = (...v: string[]): SplitEntry[] => v.map((value, i) => ({ userId: `u${i + 1}`, value }))
+  it('custom amounts typed with commas are read as money', () => {
+    const r = computeSplits({ mode: 'custom', amountMajor: 10, currency: 'GBP', participantIds: ['u1', 'u2'], entries: entries('6,50', '3,5') })
+    expect(r.map((s) => s.amountMajor)).toEqual([6.5, 3.5])
+  })
+  it('validateSplitSum compares exact minor units (no float drift: 0.1 + 0.2)', () => {
+    expect(validateSplitSum('custom', entries('0,10', '0,20'), ['u1', 'u2'], 0.3, 'GBP').isValid).toBe(true)
+    const off = validateSplitSum('custom', entries('0,10', '0,19'), ['u1', 'u2'], 0.3, 'GBP')
+    expect(off).toMatchObject({ isValid: false, deltaMajor: -0.01 })
+  })
+  it('percentages and shares read commas', () => {
+    expect(computeSplits({ mode: 'percentage', amountMajor: 10, currency: 'GBP', participantIds: ['u1', 'u2'], entries: entries('33,33', '66,67') }).map((s) => s.percentage)).toEqual([33.33, 66.67])
+    expect(computeSplits({ mode: 'shares', amountMajor: 9, currency: 'GBP', participantIds: ['u1', 'u2'], entries: entries('1,5', '1,5') }).map((s) => s.shares)).toEqual([1.5, 1.5])
+    expect(validateSplitSum('percentage', entries('50,5', '49,5'), ['u1', 'u2'], 10, 'GBP').isValid).toBe(true)
+  })
+  it('hasUnreadableEntry flags text that is not a number, and ignores blanks', () => {
+    expect(hasUnreadableEntry('custom', entries('1.2.3', ''), ['u1', 'u2'], 'GBP')).toBe(true)
+    expect(hasUnreadableEntry('custom', entries('', ''), ['u1', 'u2'], 'GBP')).toBe(false)
+    expect(hasUnreadableEntry('custom', entries('2,50', '1'), ['u1', 'u2'], 'GBP')).toBe(false)
+    expect(hasUnreadableEntry('custom', entries('2.505', '1'), ['u1', 'u2'], 'GBP')).toBe(false) // 2,505 = a thousands mark
+    expect(hasUnreadableEntry('custom', entries('2.5055', '1'), ['u1', 'u2'], 'GBP')).toBe(true)
+    expect(hasUnreadableEntry('percentage', entries('abc'), ['u1'], 'GBP')).toBe(true)
   })
 })

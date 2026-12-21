@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SegmentedControl, Input } from '../../../components/ui'
-import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
+import { fromMinorUnits } from '../../../lib/money'
+import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { computeDraftReconciliation, type ItemizedDraft } from './itemizedState'
@@ -121,6 +122,11 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 }
 
 function PercentQuickSelects({ value, onChange }: { value: number; onChange: (percent: number) => void }) {
+  // The box keeps what was typed ("12," on the way to "12,5"); it is rewritten from outside only when the committed percent changes (a quick-select tap).
+  const [text, setText] = useState(() => (value === 0 ? '' : String(value)))
+  useEffect(() => {
+    setText((current) => (decimalOr(current, 0, { maxDecimals: 2 }) === value ? current : value === 0 ? '' : String(value)))
+  }, [value])
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
       {SERVICE_TAX_PERCENT_QUICK_SELECTS.map((pct) => (
@@ -140,8 +146,11 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
       <input
         type="text"
         inputMode="decimal"
-        value={value === 0 ? '' : String(value)}
-        onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          onChange(decimalOr(e.target.value, 0, { maxDecimals: 2 }))
+        }}
         placeholder="Custom %"
         className="w-20 h-7 px-2 rounded-[var(--radius-full)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-xs focus:outline-none focus:ring-2 focus:ring-accent-500"
       />
@@ -171,9 +180,9 @@ function FlatMinorInput({
 }) {
   const format = (m: number) => (m === 0 ? '' : String(fromMinorUnits(m, currency)))
   const parse = (t: string) => {
-    const n = parseFloat(t)
-    if (!Number.isFinite(n)) return 0
-    return toMinorUnits(allowNegative ? n : Math.abs(n), currency)
+    const negative = allowNegative && /^\s*[-−–]/.test(t)
+    const r = parseMoneyInput(t.replace(/^\s*[-−–+]/, ''), currency)
+    return r.ok ? (negative ? -r.minor : r.minor) : 0
   }
   const [text, setText] = useState(() => format(minor))
   useEffect(() => {

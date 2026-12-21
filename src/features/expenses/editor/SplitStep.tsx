@@ -1,6 +1,7 @@
 import { SegmentedControl, Input, Button, Badge, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
+import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
@@ -46,7 +47,7 @@ export function SplitStep({
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
-  const amountMajor = parseFloat(draft.amount) || 0
+  const amountMajor = moneyToMajor(draft.amount, draft.currency)
 
   const updateEntry = (userId: string, value: string) => {
     const next = draft.splitEntries.some((e) => e.userId === userId)
@@ -183,7 +184,7 @@ export function SplitStep({
                   <button
                     type="button"
                     onClick={() => {
-                      const current = parseFloat(entryValue(p.user_id)) || 1
+                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
                       updateEntry(p.user_id, String(Math.max(0, current - 1)))
                     }}
                     className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"
@@ -194,7 +195,7 @@ export function SplitStep({
                   <button
                     type="button"
                     onClick={() => {
-                      const current = parseFloat(entryValue(p.user_id)) || 1
+                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
                       updateEntry(p.user_id, String(current + 1))
                     }}
                     className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"

@@ -225,28 +225,56 @@ describe('expenses', () => {
     paidBy: 'u1',
     splitMode: 'equal' as const,
   }
-  it('createExpenseWithSplits inserts the expense then the splits with FX fields, like the wizard', async () => {
-    const out = await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP' })
-    expect(out).toEqual(single)
-    const insert = calls.find((c) => c.path === 'from(expenses).insert')!.args[0] as Record<string, unknown>
-    expect(insert).toMatchObject({ trip_id: 'trip-1', description: 'Dinner', amount: 40, currency: 'EUR', paid_by: 'u1', participant_ids: ['u1', 'u2'], fx_rate: 0.8, base_currency_amount: 32, rate_source: 'test' })
-    const splits = calls.find((c) => c.path === 'from(expense_splits).insert')!.args[0] as Array<Record<string, unknown>>
-    expect(splits.map((s) => [s.expense_id, s.user_id, s.amount, s.split_type, s.base_currency_amount])).toEqual([
-      ['row-1', 'u1', 20, 'equal', 16],
-      ['row-1', 'u2', 20, 'equal', 16],
+  const saved = { id: 'exp-1', created: true, replayed: false, updated_at: '2026-11-17T12:00:00+00:00' }
+  it('createExpenseWithSplits saves the expense and its splits in ONE save_expense call, with FX fields, like the wizard', async () => {
+    rpcData = saved
+    const out = await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP', clientId: 'cid-1' })
+    expect(out).toMatchObject({ id: 'exp-1', description: 'Dinner', replayed: false })
+    const rpcCalls = calls.filter((c) => c.path.startsWith('rpc('))
+    expect(rpcCalls.map((c) => c.path)).toEqual(['rpc(save_expense)'])
+    expect(calls.some((c) => c.path.startsWith('from('))).toBe(false) // no direct table write any more
+    const args = rpcCalls[0].args[0] as { p_expense: Record<string, unknown>; p_splits: Array<Record<string, unknown>>; p_client_id: string; p_expected_updated_at: unknown }
+    expect(args.p_client_id).toBe('cid-1')
+    expect(args.p_expected_updated_at).toBeNull()
+    expect(args.p_expense).toMatchObject({ trip_id: 'trip-1', description: 'Dinner', amount: 40, currency: 'EUR', paid_by: 'u1', participant_ids: ['u1', 'u2'], fx_rate: 0.8, base_currency_amount: 32, rate_source: 'test' })
+    expect(args.p_splits.map((s) => [s.user_id, s.amount, s.split_type, s.base_currency_amount])).toEqual([
+      ['u1', 20, 'equal', 16],
+      ['u2', 20, 'equal', 16],
     ])
   })
+  it('the same clientId sent twice is two identical requests (the database answers the second with replayed)', async () => {
+    rpcData = saved
+    await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP', clientId: 'cid-1' })
+    await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP', clientId: 'cid-1' })
+    const ids = calls.filter((c) => c.path === 'rpc(save_expense)').map((c) => (c.args[0] as { p_client_id: string }).p_client_id)
+    expect(ids).toEqual(['cid-1', 'cid-1'])
+  })
+  it('without a clientId each save gets its own fresh one', async () => {
+    rpcData = saved
+    await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP' })
+    await createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP' })
+    const ids = calls.filter((c) => c.path === 'rpc(save_expense)').map((c) => (c.args[0] as { p_client_id: string }).p_client_id)
+    expect(new Set(ids).size).toBe(2)
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/)
+  })
   it('the hook writes the same requests as insertExpenseWithSplits', async () => {
-    const payload = { expense: { description: 'x', amount: 5, currency: 'GBP', paid_by: 'u1' }, splits: [{ user_id: 'u1', amount: 5, split_type: 'equal' as const }] }
+    rpcData = saved
+    const payload = { expense: { description: 'x', amount: 5, currency: 'GBP', paid_by: 'u1' }, splits: [{ user_id: 'u1', amount: 5, split_type: 'equal' as const }], clientId: 'cid-2' }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await sameRequests(() => hookFn(useCreateExpense)(payload), () => insertExpenseWithSplits('trip-1', payload as any))
   })
-  it('rolls the expense back and throws the splits error', async () => {
-    failAt = 'expense_splits.insert'
+  it('a refusal from the database is thrown with its hint and nothing is written directly', async () => {
+    rpcError = { message: 'The split adds up to 9 but the expense is 10.', code: '22023', hint: 'splits_dont_add_up' }
     const payload = { expense: { description: 'x', amount: 5, currency: 'GBP', paid_by: 'u1' }, splits: [{ user_id: 'u1', amount: 5, split_type: 'equal' as const }] }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await expect(insertExpenseWithSplits('trip-1', payload as any)).rejects.toMatchObject({ message: 'boom' })
-    expect(calls.some((c) => c.path === 'from(expenses).delete')).toBe(true)
+    await expect(insertExpenseWithSplits('trip-1', payload as any)).rejects.toMatchObject({ message: 'The split adds up to 9 but the expense is 10.', hint: 'splits_dont_add_up' })
+    expect(calls.some((c) => c.path.startsWith('from('))).toBe(false)
+  })
+  it('a foreign-currency expense whose rate cannot be found is not saved', async () => {
+    const fxMod = await import('../fx/resolveExpenseFxFields')
+    vi.mocked(fxMod.resolveExpenseFxFields).mockResolvedValueOnce({ fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null, lookupFailed: true })
+    await expect(createExpenseWithSplits('trip-1', { draft, amountMajor: 40, receiptUrl: null, baseCurrency: 'GBP' })).rejects.toMatchObject({ message: fxMod.FX_LOOKUP_MESSAGE, hint: 'fx_rate_required' })
+    expect(calls).toEqual([])
   })
   it('invalidateAfterCreateExpense refreshes the expenses', () => {
     const qc = { invalidateQueries: vi.fn() }

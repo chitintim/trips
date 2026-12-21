@@ -8,6 +8,7 @@
 import type { SplitMode } from '../types'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
+import { newExpenseClientId } from './clientId'
 
 export interface SplitEntry {
   userId: string
@@ -16,6 +17,11 @@ export interface SplitEntry {
 }
 
 export interface ExpenseWizardDraft {
+  /**
+   * The id this expense is saved under. Made when the form opens and kept in the draft, so a retry, a double tap or closing and reopening the form
+   * reuses it and can only ever save ONE expense. An edit uses the expense's own id.
+   */
+  clientId: string
   // --- details step ---
   description: string
   vendorName: string
@@ -47,6 +53,7 @@ export function emptyWizardDraft(defaults: {
   allParticipantIds: string[]
 }): ExpenseWizardDraft {
   return {
+    clientId: newExpenseClientId(),
     description: '',
     vendorName: '',
     amount: '',
@@ -102,6 +109,7 @@ export function participantSelectionChanged(selected: string[], seeded: string[]
 /** Seeds the draft from a saved expense (edit mode). Pure so the round trip is testable. `defaultTaggedIds` = defaultTaggedParticipantIds(participants, isConfirmationEnabled(trip)). */
 export function draftFromExpense(expense: ExpenseWithDetails, defaultTaggedIds: string[]): ExpenseWizardDraft {
   return {
+    clientId: expense.id,
     description: expense.description,
     vendorName: expense.vendor_name ?? '',
     amount: String(expense.amount),

@@ -1,12 +1,12 @@
 /**
- * A person's own claims are saved through `set_my_receipt_claims` (the server computes the amounts). Until that function exists the old
- * direct path still works. A refusal throws with its hint and the screen is refetched either way. react-query is mocked to hand back its
- * config so the mutation functions can be called directly.
+ * A person's own claims are saved through `set_my_receipt_claims` (the server computes the amounts) and nothing else: the old direct table writes with
+ * amounts worked out in the browser are gone. A refusal throws with its hint and the screen is refetched either way. react-query is mocked to hand back
+ * its config so the mutation functions can be called directly.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const rpc = vi.fn()
-const chains: Array<{ table: string; op: string }> = []
+const tableCalls: string[] = []
 const invalidateQueries = vi.fn()
 
 vi.mock('@tanstack/react-query', () => ({
@@ -14,40 +14,20 @@ vi.mock('@tanstack/react-query', () => ({
   useQuery: () => ({}),
   useQueryClient: () => ({ invalidateQueries }),
 }))
+vi.mock('../supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (t: string) => { tableCalls.push(t); throw new Error('no direct table access expected') } } }))
 
-function chainFor(table: string) {
-  let op = 'select'
-  const result = () => {
-    if (table === 'expense_item_claims' && op === 'select') return { data: [{ quantity_claimed: 1, line_item_id: 'l1' }], error: null }
-    if (table === 'expense_line_items') return { data: [{ id: 'l1', quantity: 1, total_amount: 5 }], error: null }
-    return { data: [{ id: 'e1' }], error: null }
-  }
-  const chain: Record<string, unknown> = {}
-  for (const m of ['select', 'insert', 'update', 'delete']) {
-    chain[m] = () => {
-      if (m !== 'select' || chains.every((c) => c.table !== table)) op = m === 'select' && op !== 'select' ? op : m
-      chains.push({ table, op: m })
-      return chain
-    }
-  }
-  for (const m of ['eq', 'in']) chain[m] = () => chain
-  chain.then = (resolve: (v: unknown) => void) => resolve(result())
-  return chain
-}
-vi.mock('../supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (t: string) => chainFor(t) } }))
+import { buildOwnClaimLines, useSetMyReceiptClaims } from './useExpenses'
+import * as useExpensesModule from './useExpenses'
 
-import { buildOwnClaimLines, resetOwnClaimsRpcCache, useSaveItemClaims } from './useExpenses'
-
-type Vars = { expenseId: string; userId: string; claims: Array<{ line_item_id: string; quantity_claimed: number; amount_owed: number }>; lineItemIds: string[] }
+type Vars = { expenseId: string; claims: Array<{ line_item_id: string; quantity_claimed: number }>; lineItemIds: string[] }
 type Opts = { mutationFn: (v: Vars) => Promise<unknown>; onSettled: (d: unknown, e: unknown, v: Vars) => void }
-const opts = () => (useSaveItemClaims as unknown as () => Opts)()
-const vars: Vars = { expenseId: 'e1', userId: 'u1', claims: [{ line_item_id: 'l1', quantity_claimed: 2, amount_owed: 9.99 }], lineItemIds: ['l1', 'l2'] }
+const opts = () => (useSetMyReceiptClaims as unknown as () => Opts)()
+const vars: Vars = { expenseId: 'e1', claims: [{ line_item_id: 'l1', quantity_claimed: 2 }], lineItemIds: ['l1', 'l2'] }
 
 beforeEach(() => {
   rpc.mockReset()
   invalidateQueries.mockReset()
-  chains.length = 0
-  resetOwnClaimsRpcCache()
+  tableCalls.length = 0
 })
 
 describe('buildOwnClaimLines', () => {
@@ -63,28 +43,26 @@ describe('buildOwnClaimLines', () => {
   })
 })
 
-describe('useSaveItemClaims', () => {
+describe('useSetMyReceiptClaims', () => {
   it('uses set_my_receipt_claims and writes no table directly', async () => {
     rpc.mockResolvedValue({ data: {}, error: null })
     await opts().mutationFn(vars)
     expect(rpc).toHaveBeenCalledWith('set_my_receipt_claims', { p_expense_id: 'e1', p_lines: [{ line_item_id: 'l1', quantity: 2 }, { line_item_id: 'l2', quantity: 0 }] })
-    expect(chains).toEqual([])
+    expect(tableCalls).toEqual([])
   })
 
-  it('falls back to the old direct writes only while the function does not exist, and remembers that', async () => {
+  it('there is no direct-write fallback any more, even when the function is missing', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_my_receipt_claims' } })
-    await opts().mutationFn(vars)
-    expect(chains.some((c) => c.table === 'expense_item_claims' && c.op === 'delete')).toBe(true)
-    expect(chains.some((c) => c.table === 'expense_item_claims' && c.op === 'insert')).toBe(true)
-    await opts().mutationFn(vars)
-    expect(rpc).toHaveBeenCalledTimes(1) // not asked again this session
+    await expect(opts().mutationFn(vars)).rejects.toThrow(/Could not find the function/)
+    expect(tableCalls).toEqual([])
+    expect('useSaveItemClaims' in useExpensesModule).toBe(false)
   })
 
-  it('a refusal throws with its hint, does NOT fall back, and writes nothing', async () => {
+  it('a refusal throws with its hint and writes nothing', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'raw', hint: 'frozen' } })
     const err = await opts().mutationFn(vars).catch((e) => e)
     expect((err as { hint?: string }).hint).toBe('frozen')
-    expect(chains).toEqual([])
+    expect(tableCalls).toEqual([])
   })
 
   it('refetches the claim page and the trip after a refusal, and the claim page after a success', () => {

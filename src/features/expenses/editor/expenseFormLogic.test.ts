@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { guessCategory, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, itemiseChoice, categoryAfterTitle, pickEditorScreen, startsDirty } from './expenseFormLogic'
+import { guessCategory, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, itemiseChoice, categoryAfterTitle, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { emptyWizardDraft, draftFromParsedReceipt, parsedLineCount } from './wizardState'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 
@@ -109,5 +109,67 @@ describe('withDefaultPayer', () => {
   it('keeps an existing choice and ignores an unknown user', () => {
     expect(withDefaultPayer({ ...blank, paidBy: 'other' }, 'me').paidBy).toBe('other')
     expect(withDefaultPayer(blank, undefined)).toBe(blank)
+  })
+})
+
+describe('amounts typed with a comma, or not readable (the amount that was meant is the amount saved)', () => {
+  const ok = { ...blank(), description: 'Dinner' }
+  it('reads "12,50" as 12.50 and "1.234,50" as 1,234.50', () => {
+    expect(draftAmountMajor({ amount: '12,50', currency: 'GBP' })).toBe(12.5)
+    expect(draftAmountMajor({ amount: '1.234,50', currency: 'GBP' })).toBe(1234.5)
+    expect(draftAmountMajor({ amount: '1,234.50', currency: 'EUR' })).toBe(1234.5)
+    expect(validateForm({ ...ok, amount: '12,50' }, none).canSubmit).toBe(true)
+    expect(primaryButtonLabel({ ...blank(3), amount: '12,50', splitMode: 'custom' }, false)).toBe('Add £12.50')
+  })
+  it('a number it cannot read blocks the save with a plain reason, instead of saving the digits before the odd character', () => {
+    for (const bad of ['1.2.3', '12,5,0', 'twelve', '1,23.4']) {
+      const r = validateForm({ ...ok, amount: bad }, { title: true, amount: false })
+      expect(r.canSubmit, bad).toBe(false)
+      expect(r.errors.amount, bad).toBeTruthy()
+    }
+  })
+  it('more decimals than the currency has is refused in words', () => {
+    expect(validateForm({ ...ok, amount: '10.5', currency: 'JPY' }, none).errors.amount).toBe('JPY has no decimal places.')
+    expect(validateForm({ ...ok, amount: '10.123' , currency: 'GBP' }, none).canSubmit).toBe(true) // "10.123" = 10,123 (a thousands mark), the preview shows £10,123.00
+    expect(validateForm({ ...ok, amount: '10.1234', currency: 'GBP' }, none).errors.amount).toBe('GBP has 2 decimal places.')
+  })
+  it('a custom split typed with commas adds up in minor units', () => {
+    const d = { ...blank(2), description: 'Dinner', amount: '10,00', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,5' }] }
+    expect(validateForm(d, none).canSubmit).toBe(true)
+    expect(validateForm({ ...d, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,4' }] }, none).errors.split).toMatch(/add up to £9\.90/)
+  })
+  it('an unreadable custom amount blocks the save rather than counting as 0', () => {
+    const d = { ...blank(2), description: 'Dinner', amount: '10', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '10' }, { userId: 'u2', value: '1.2.3' }] }
+    const r = validateForm(d, none)
+    expect(r.canSubmit).toBe(false)
+    expect(r.errors.split).toMatch(/can't be read/)
+  })
+  it('percentages and shares accept comma decimals', () => {
+    const pct = { ...blank(2), description: 'Dinner', amount: '10', splitMode: 'percentage' as const, splitEntries: [{ userId: 'u1', value: '33,5' }, { userId: 'u2', value: '66,5' }] }
+    expect(validateForm(pct, none).canSubmit).toBe(true)
+    const shares = { ...blank(2), description: 'Dinner', amount: '10', splitMode: 'shares' as const, splitEntries: [{ userId: 'u1', value: '1,5' }, { userId: 'u2', value: '1' }] }
+    expect(validateForm(shares, none).canSubmit).toBe(true)
+  })
+})
+
+describe('who is offered Delete', () => {
+  const base = { userId: 'me', paidBy: 'other', isTripOrganizer: false, isSiteAdmin: false }
+  it('the payer, an organiser and a site admin', () => {
+    expect(canDeleteExpense({ ...base, paidBy: 'me' })).toBe(true)
+    expect(canDeleteExpense({ ...base, isTripOrganizer: true })).toBe(true)
+    expect(canDeleteExpense({ ...base, isSiteAdmin: true })).toBe(true)
+  })
+  it('nobody else, and nobody who is not signed in', () => {
+    expect(canDeleteExpense(base)).toBe(false)
+    expect(canDeleteExpense({ ...base, userId: undefined, isTripOrganizer: true })).toBe(false)
+  })
+})
+
+describe('the expense id', () => {
+  it('a fresh form has one, and each fresh form has its own', () => {
+    const a = blank(2)
+    const b = blank(2)
+    expect(a.clientId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(a.clientId).not.toBe(b.clientId)
   })
 })

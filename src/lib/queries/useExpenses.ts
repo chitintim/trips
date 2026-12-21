@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import { reportError } from '../reportError'
 import { Expense, ExpenseSplit, ExpenseInsert, ExpenseUpdate, User } from '../../types'
 import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { assertRowsAffected } from './assertRowsAffected'
 import { toMinorUnits } from '../money'
-import { allLinesClaimedWithinDust } from '../../features/expenses/lib/balances'
 import { refreshAfterRefusal } from '../writeRefusals'
-import { resolveExpenseFxFields } from '../fx/resolveExpenseFxFields'
+import { resolveExpenseFxFields, FxLookupError } from '../fx/resolveExpenseFxFields'
 import { buildSplitRows, buildExpensePayload } from '../../features/expenses/editor/expenseSavePayload'
+import { parseDecimalInput } from '../money/parseMoneyInput'
+import { newExpenseClientId } from '../../features/expenses/editor/clientId'
+
+export { newExpenseClientId }
 import type { ExpenseWizardDraft } from '../../features/expenses/editor/wizardState'
 
 export type ExpenseLineItem = Tables<'expense_line_items'>
@@ -25,6 +27,30 @@ export interface ExpenseWithDetails extends Expense {
   expected_participants: string[]
 }
 
+/** Rows the database returns per request (PostgREST's default cap); a bigger list is read page by page. */
+export const READ_PAGE_SIZE = 1000
+/** More pages than this means something is wrong (a runaway query), not a big trip. */
+export const READ_MAX_PAGES = 20
+
+type PageResult<T> = { data: T[] | null; error: { message: string } | null }
+
+/**
+ * Reads EVERY row of a query, one `.range` page at a time. A plain select silently stops at 1,000 rows, which would drop expenses, lines or claims
+ * from the balances without any error. `fetchPage(from, to)` must run the same ordered query for that inclusive range (order by a unique column so pages
+ * never overlap). Throws when the last page is still full after READ_MAX_PAGES pages: a partial list is never returned as if it were whole.
+ */
+export async function fetchAll<T>(fetchPage: (from: number, to: number) => PromiseLike<PageResult<T>>, pageSize = READ_PAGE_SIZE): Promise<T[]> {
+  const rows: T[] = []
+  for (let page = 0; page < READ_MAX_PAGES; page++) {
+    const { data, error } = await fetchPage(page * pageSize, page * pageSize + pageSize - 1)
+    if (error) throw error
+    const got = data ?? []
+    rows.push(...got)
+    if (got.length < pageSize) return rows
+  }
+  throw new Error('This trip has more records than can be loaded at once. Please contact support.')
+}
+
 /**
  * Full expenses list for a trip, assembled exactly like ExpensesTab's
  * fetchExpenses: base select with nested payer/splits, then three batched
@@ -37,10 +63,11 @@ export function useExpenses(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.expenses(tripId || ''),
     queryFn: async (): Promise<{ expenses: ExpenseWithDetails[]; settlements: Tables<'settlements'>[] }> => {
-      const { data: expensesData, error } = await supabase
-        .from('expenses')
-        .select(
-          `
+      const expensesData = await fetchAll((from, to) =>
+        supabase
+          .from('expenses')
+          .select(
+            `
           *,
           payer:paid_by (*),
           splits:expense_splits (
@@ -48,11 +75,12 @@ export function useExpenses(tripId: string | undefined) {
             user:user_id (*)
           )
         `
-        )
-        .eq('trip_id', tripId as string)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
+          )
+          .eq('trip_id', tripId as string)
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to)
+      )
 
       const rawExpenses = (expensesData || []) as unknown as ExpenseWithDetails[]
 
@@ -60,48 +88,57 @@ export function useExpenses(tripId: string | undefined) {
 
       const optionIds = [...new Set(rawExpenses.filter((e) => e.option_id).map((e) => e.option_id as string))]
 
-      const emptyResult = <T,>() => Promise.resolve({ data: [] as T[], error: null })
-      const [lineItemsRes, claimsRes, linksRes, selectionsRes, settlementsRes] = await Promise.all([
+      type ClaimRow = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }
+      const [lineItemsData, claimsData, linksData, selectionsData, settlementsData] = await Promise.all([
         itemizedExpenseIds.length > 0
-          ? supabase.from('expense_line_items').select('*').in('expense_id', itemizedExpenseIds).order('line_number')
-          : emptyResult<ExpenseLineItem>(),
+          ? fetchAll<ExpenseLineItem>((from, to) =>
+              supabase.from('expense_line_items').select('*').in('expense_id', itemizedExpenseIds).order('expense_id').order('line_number').order('id').range(from, to)
+            )
+          : Promise.resolve([] as ExpenseLineItem[]),
         itemizedExpenseIds.length > 0
-          ? supabase
-              .from('expense_item_claims')
-              .select('*, user:users!expense_item_claims_user_id_fkey (id, full_name, avatar_url, avatar_data)')
-              .in('expense_id', itemizedExpenseIds)
-          : emptyResult<ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }>(),
+          ? fetchAll<ClaimRow>(
+              (from, to) =>
+                supabase
+                  .from('expense_item_claims')
+                  .select('*, user:users!expense_item_claims_user_id_fkey (id, full_name, avatar_url, avatar_data)')
+                  .in('expense_id', itemizedExpenseIds)
+                  .order('id')
+                  .range(from, to) as unknown as PromiseLike<PageResult<ClaimRow>>
+            )
+          : Promise.resolve([] as ClaimRow[]),
         itemizedExpenseIds.length > 0
-          ? supabase.from('expense_allocation_links').select('*').in('expense_id', itemizedExpenseIds)
-          : emptyResult<ExpenseAllocationLink>(),
+          ? fetchAll<ExpenseAllocationLink>((from, to) => supabase.from('expense_allocation_links').select('*').in('expense_id', itemizedExpenseIds).order('id').range(from, to))
+          : Promise.resolve([] as ExpenseAllocationLink[]),
         optionIds.length > 0
-          ? supabase.from('selections').select('option_id, user_id').in('option_id', optionIds)
-          : emptyResult<{ option_id: string; user_id: string }>(),
-        supabase.from('settlements').select('*').eq('trip_id', tripId as string),
+          ? fetchAll<{ option_id: string; user_id: string }>((from, to) =>
+              supabase.from('selections').select('option_id, user_id').in('option_id', optionIds).order('option_id').order('user_id').range(from, to)
+            )
+          : Promise.resolve([] as { option_id: string; user_id: string }[]),
+        fetchAll<Tables<'settlements'>>((from, to) => supabase.from('settlements').select('*').eq('trip_id', tripId as string).order('created_at').order('id').range(from, to)),
       ])
 
       const lineItemsByExpense = new Map<string, ExpenseLineItem[]>()
-      for (const item of lineItemsRes.data || []) {
+      for (const item of lineItemsData) {
         const list = lineItemsByExpense.get(item.expense_id) || []
         list.push(item)
         lineItemsByExpense.set(item.expense_id, list)
       }
 
-      type ClaimWithUser = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }
+      type ClaimWithUser = ClaimRow
       const claimsByExpense = new Map<string, ClaimWithUser[]>()
-      for (const claim of (claimsRes.data || []) as ClaimWithUser[]) {
+      for (const claim of claimsData) {
         const list = claimsByExpense.get(claim.expense_id) || []
         list.push(claim)
         claimsByExpense.set(claim.expense_id, list)
       }
 
       const linkByExpense = new Map<string, ExpenseAllocationLink>()
-      for (const link of linksRes.data || []) {
+      for (const link of linksData) {
         linkByExpense.set(link.expense_id, link)
       }
 
       const optionSelections: Record<string, string[]> = {}
-      for (const sel of selectionsRes.data || []) {
+      for (const sel of selectionsData) {
         if (!optionSelections[sel.option_id]) optionSelections[sel.option_id] = []
         optionSelections[sel.option_id].push(sel.user_id)
       }
@@ -114,9 +151,7 @@ export function useExpenses(tripId: string | undefined) {
         expected_participants: expense.option_id ? optionSelections[expense.option_id] || [] : [],
       }))
 
-      if (settlementsRes.error) throw settlementsRes.error
-
-      return { expenses, settlements: (settlementsRes.data || []) as Tables<'settlements'>[] }
+      return { expenses, settlements: settlementsData }
     },
     enabled: !!tripId,
   })
@@ -135,34 +170,56 @@ export interface SplitRow {
   base_currency_amount?: number | null
 }
 
+/** What `save_expense` answers. `replayed` = this exact create had already been saved (a retry or a double tap): nothing new was written. */
+export interface SaveExpenseResult {
+  id: string
+  created: boolean
+  replayed: boolean
+  /** The new edit stamp; send it back as `expectedUpdatedAt` on the next edit of this expense. */
+  updated_at: string
+}
+
+export interface SaveExpenseArgs {
+  /** Create: the new expense's id (keep it for a retry). Edit: the id of the expense being edited. */
+  clientId: string
+  /** Only the keys present are written. A create needs trip_id, paid_by, amount, currency, description, payment_date. */
+  expense: Record<string, unknown>
+  /** The whole split (replaces the saved one), or null/undefined to leave the splits alone. */
+  splits?: SplitRow[] | null
+  /** Edit only: the `updated_at` the form was opened with. The database refuses the save if someone else changed the expense since. */
+  expectedUpdatedAt?: string | null
+}
+
 /**
- * Insert an expense and its splits (the plain write under `useCreateExpense`). Returns the created expense row.
- * If the splits cannot be stored the just-created expense is deleted again. Throws the database error as-is
- * (a plain object with `message`, `code`, `hint`; `hint` is `frozen` / `reload` / `use_rpc` for the phase-4
- * refusals, see `describeWriteError`).
+ * The ONE write for an expense and its splits: `save_expense` does both in one transaction, checks that the splits add up, that the people are on the trip,
+ * the freeze and payer rules, and never replaces a stored exchange rate with nothing. Throws an Error carrying the database's plain message plus `hint` / `code`
+ * (`frozen`, `stale`, `payer_locked`, `splits_dont_add_up`, `fx_rate_required`, ...).
  */
-export async function insertExpenseWithSplits(tripId: string, { expense, splits }: { expense: Omit<ExpenseInsert, 'trip_id'>; splits: SplitRow[] }) {
-  const { data: expenseData, error: expenseError } = await supabase
-    .from('expenses')
-    .insert({ trip_id: tripId, ...expense })
-    .select()
-    .single()
-  if (expenseError) throw expenseError
-
-  if (splits.length > 0) {
-    const rows: TablesInsert<'expense_splits'>[] = splits.map((s) => ({ expense_id: expenseData.id, ...s }))
-    const { error: splitsError } = await supabase.from('expense_splits').insert(rows)
-    if (splitsError) {
-      // Roll back the just-created expense so a splits failure can't
-      // leave an orphaned expense corrupting zero-sum balances (mirrors
-      // applyProposal's create_expense_draft rollback).
-      const { error: rollbackError } = await supabase.from('expenses').delete().eq('id', expenseData.id)
-      if (rollbackError) reportError(rollbackError, 'useCreateExpense.rollback')
-      throw splitsError
-    }
+export async function saveExpense({ clientId, expense, splits = null, expectedUpdatedAt = null }: SaveExpenseArgs): Promise<SaveExpenseResult> {
+  const cleaned = Object.fromEntries(Object.entries(expense).filter(([, v]) => v !== undefined))
+  const { data, error } = await callRpc('save_expense', {
+    p_expense: cleaned,
+    p_splits: splits == null ? null : splits.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined))),
+    p_client_id: clientId,
+    p_expected_updated_at: expectedUpdatedAt,
+  })
+  if (error) {
+    if (isMissingRpc(error)) throw Object.assign(new Error('Saving expenses is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
+    throw rpcError(error)
   }
+  return data as SaveExpenseResult
+}
 
-  return expenseData
+/**
+ * Create an expense and its splits in one all-or-nothing call (the plain write under `useCreateExpense`). Pass the same `clientId` on a retry: the second
+ * call answers `replayed` and writes nothing. Returns `{ id, description, ... }` (what the callers use for the activity line and the toast).
+ */
+export async function insertExpenseWithSplits(
+  tripId: string,
+  { expense, splits, clientId }: { expense: Omit<ExpenseInsert, 'trip_id'>; splits: SplitRow[]; clientId?: string }
+) {
+  const result = await saveExpense({ clientId: clientId ?? newExpenseClientId(), expense: { ...expense, trip_id: tripId }, splits })
+  return { id: result.id, description: String(expense.description ?? ''), replayed: result.replayed, updated_at: result.updated_at }
 }
 
 /** The already-validated values of the one-screen expense form (amount parsed, who/what/when chosen). */
@@ -175,26 +232,30 @@ export interface CreateExpenseFormValues {
   receiptUrl: string | null
   /** The trip's base currency, for the FX fields. */
   baseCurrency: string
+  /** The id this expense will have. Keep it across a retry (the form keeps it in its draft) so one tap, retried, is one expense. */
+  clientId?: string
 }
 
 /**
- * Create a plain-split (non-itemised) expense exactly as the one-screen form does: resolve the FX fields,
- * build the expense row and split rows with the same builders (`expenseSavePayload`), then insert both.
- * Returns the created expense row (`.id`, `.description`). The `expense_added` activity row and the cache
- * refresh stay with the caller (`invalidateAfterCreateExpense`; on failure `refreshAfterCreateExpenseError`).
+ * Create a plain-split (non-itemised) expense exactly as the one-screen form does: resolve the FX fields, build the expense row and split rows with the same
+ * builders (`expenseSavePayload`), then save both in one call. A foreign-currency expense whose exchange rate cannot be found is NOT saved (`FxLookupError`).
+ * Returns `{ id, description, replayed }`. The `expense_added` activity row and the cache refresh stay with the caller (`invalidateAfterCreateExpense`; on
+ * failure `refreshAfterCreateExpenseError`).
  */
 export async function createExpenseWithSplits(tripId: string, values: CreateExpenseFormValues) {
-  const { draft, amountMajor, receiptUrl, baseCurrency } = values
+  const { draft, amountMajor, receiptUrl, baseCurrency, clientId } = values
+  const manual = parseDecimalInput(draft.fxRateOverride ?? '', { maxDecimals: 8 })
   const fx = await resolveExpenseFxFields({
     amountMajor,
     currency: draft.currency,
     baseCurrency,
     paymentDate: draft.paymentDate,
-    manualRate: draft.fxRateOverride ? parseFloat(draft.fxRateOverride) || null : null,
+    manualRate: manual.ok && manual.value > 0 ? manual.value : null,
   })
-  const splits = buildSplitRows(draft, amountMajor, fx)
+  if (fx.lookupFailed) throw new FxLookupError()
+  const splits = buildSplitRows(draft, amountMajor, fx, baseCurrency)
   const expense = buildExpensePayload(draft, amountMajor, receiptUrl, fx, { includeParticipantIds: true })
-  return insertExpenseWithSplits(tripId, { expense, splits })
+  return insertExpenseWithSplits(tripId, { expense, splits, clientId })
 }
 
 /** Refresh what a new expense changes. Same call the hook makes. */
@@ -204,24 +265,31 @@ export function invalidateAfterCreateExpense(queryClient: QueryClient, tripId: s
 
 /** After a failed expense write: refetch the true state when the database refused it (frozen, reload). Same call the hook makes. */
 export function refreshAfterCreateExpenseError(queryClient: QueryClient, tripId: string, err: unknown): void {
-  refreshAfterRefusal(queryClient, tripId, err)
+  refreshAfterSaveError(queryClient, tripId, err)
 }
 
-/** Create expense + splits (insert path from AddExpenseModal). */
+/** The refusals that mean "your copy is behind": reload the expenses so the screen shows what is really saved (on top of the freeze refusals). */
+const STALE_HINTS = new Set(['stale', 'expense_exists', 'claims_closed', 'payer_locked', 'not_member'])
+export function refreshAfterSaveError(queryClient: QueryClient, tripId: string, err: unknown): void {
+  refreshAfterRefusal(queryClient, tripId, err)
+  const hint = err && typeof err === 'object' ? (err as { hint?: unknown }).hint : null
+  if (typeof hint === 'string' && STALE_HINTS.has(hint)) void queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
+}
+
+/** Create expense + splits (insert path from the booking editor). Pass `clientId` to make a repeat of the same save harmless. */
 export function useCreateExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { expense: Omit<ExpenseInsert, 'trip_id'>; splits: SplitRow[] }) => insertExpenseWithSplits(tripId, vars),
+    mutationFn: (vars: { expense: Omit<ExpenseInsert, 'trip_id'>; splits: SplitRow[]; clientId?: string }) => insertExpenseWithSplits(tripId, vars),
     onSuccess: () => invalidateAfterCreateExpense(queryClient, tripId),
     onError: (err) => refreshAfterCreateExpenseError(queryClient, tripId, err),
   })
 }
 
 /**
- * Update expense + upsert splits (edit path). Splits are upserted on
- * (expense_id,user_id) to avoid the unique-constraint violation fixed in
- * commit dcd7ec0 — removed participants are deleted first, current ones
- * upserted, matching AddExpenseModal's edit-mode behavior exactly.
+ * Edit an expense (and, unless `skipSplits`, replace its splits) in one all-or-nothing call. `expectedUpdatedAt` is the stamp the form was opened with: if
+ * someone else saved in between, the database refuses with `stale` and nothing is written. Only the keys in `expense` are written, so an edit that does not
+ * touch the exchange rate sends no rate fields and the stored rate stays. The splits are the WHOLE new split: people left out are removed.
  */
 export function useUpdateExpense(tripId: string) {
   const queryClient = useQueryClient()
@@ -230,52 +298,21 @@ export function useUpdateExpense(tripId: string) {
       expenseId,
       expense,
       splits,
-      removedUserIds,
+      expectedUpdatedAt,
       skipSplits,
     }: {
       expenseId: string
-      expense: ExpenseUpdate
+      expense: Record<string, unknown>
       splits?: SplitRow[]
-      removedUserIds?: string[]
-      /** true for itemized expenses, where line items/claims own the split, not this call */
+      expectedUpdatedAt: string
+      /** true for itemized expenses and details-only edits, where the splits are not sent */
       skipSplits?: boolean
     }) => {
-      const { data: updateRows, error: updateError } = await supabase
-        .from('expenses')
-        .update(expense)
-        .eq('id', expenseId)
-        .select('id')
-      if (updateError) throw updateError
-      assertRowsAffected(updateRows, "You don't have permission to edit this expense, or it no longer exists.")
-
-      if (skipSplits) return
-
-      // Upsert the current splits BEFORE deleting removed participants'
-      // rows: if the upsert fails, the previous splits are still intact
-      // (delete-first left the expense with missing rows -- broken zero-sum
-      // -- whenever the subsequent upsert failed). If the later delete
-      // fails, the removed participants' old rows temporarily remain and
-      // the thrown error prompts a retry -- an over-complete split set is
-      // recoverable, an orphaned/partial one silently corrupts balances.
-      if (splits && splits.length > 0) {
-        const rows: TablesInsert<'expense_splits'>[] = splits.map((s) => ({ expense_id: expenseId, ...s }))
-        const { error: splitsError } = await supabase
-          .from('expense_splits')
-          .upsert(rows, { onConflict: 'expense_id,user_id' })
-        if (splitsError) throw splitsError
-      }
-
-      if (removedUserIds && removedUserIds.length > 0) {
-        const { error: delError } = await supabase
-          .from('expense_splits')
-          .delete()
-          .eq('expense_id', expenseId)
-          .in('user_id', removedUserIds)
-        if (delError) throw delError
-      }
+      if (!expectedUpdatedAt) throw new Error('This expense could not be checked against the saved copy. Reload the page and try again.')
+      return saveExpense({ clientId: expenseId, expense, splits: skipSplits ? null : splits ?? null, expectedUpdatedAt })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
-    onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
+    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }
 
@@ -596,76 +633,32 @@ export function buildOwnClaimLines(
   return [...new Set([...lineItemIds, ...qty.keys()])].map((id) => ({ line_item_id: id, quantity: qty.get(id) ?? 0 }))
 }
 
-/**
- * `set_my_receipt_claims` is new: until its migration is applied the call answers "could not find the function". That answer is
- * remembered for the session so later saves go straight to the old direct path (no failed round trip each time).
- */
-let ownClaimsRpcMissing = false
-/** Test hook. */
-export function resetOwnClaimsRpcCache() {
-  ownClaimsRpcMissing = false
-}
-
 type SaveItemClaimsVars = {
   expenseId: string
-  userId: string
-  claims: Array<Pick<TablesInsert<'expense_item_claims'>, 'line_item_id' | 'quantity_claimed' | 'amount_owed'>>
   /** The lines being replaced (shared and leftover rows on other lines are left alone). */
   lineItemIds: string[]
-}
-
-/** The old path, kept only for the rollout window before `set_my_receipt_claims` is live: client-computed amounts, direct writes. */
-async function saveItemClaimsDirect({ expenseId, userId, claims, lineItemIds }: SaveItemClaimsVars) {
-  if (lineItemIds.length === 0 && claims.length === 0) return { allClaims: [], status: undefined }
-  const { error: delError } = await supabase.from('expense_item_claims').delete().eq('expense_id', expenseId).eq('user_id', userId).in('line_item_id', lineItemIds)
-  if (delError) throw delError
-
-  if (claims.length > 0) {
-    const rows: TablesInsert<'expense_item_claims'>[] = claims.map((c) => ({ expense_id: expenseId, user_id: userId, ...c }))
-    const { error: insError } = await supabase.from('expense_item_claims').insert(rows)
-    if (insError) throw insError
-  }
-
-  const { data: allClaims, error: fetchErr } = await supabase.from('expense_item_claims').select('quantity_claimed, line_item_id').eq('expense_id', expenseId)
-  if (fetchErr) throw fetchErr
-
-  // The stored status uses the SAME dust-tolerant rule as the claims everywhere else (0.33 x 3 of a line is claimed). The database
-  // trigger / check_all_items_claimed compare quantities exactly, so asking them would flip a legacy-thirds receipt back to pending.
-  const { data: lines, error: linesErr } = await supabase.from('expense_line_items').select('id, quantity, total_amount').eq('expense_id', expenseId)
-  if (linesErr) throw linesErr
-  const newStatus = (allClaims ?? []).length === 0 ? 'unallocated' : allLinesClaimedWithinDust(lines ?? [], allClaims ?? []) ? 'allocated' : 'pending_allocation'
-
-  const { data: statusRows, error: statusError } = await supabase.from('expenses').update({ status: newStatus }).eq('id', expenseId).select('id')
-  if (statusError) throw statusError
-  assertRowsAffected(statusRows, "You don't have permission to edit this expense, or it no longer exists.")
-  return { allClaims, status: newStatus }
+  /** The whole-unit claims the person now holds on those lines (any line in lineItemIds with none is taken off). Quantities only: the database works out the cost. */
+  claims: Array<{ line_item_id: string; quantity_claimed: number }>
 }
 
 /**
  * Save a person's OWN whole-unit claims (the steppers on the claim page). Only the lines in `lineItemIds` are replaced.
  *
- * Primary path: `set_my_receipt_claims(p_expense_id, p_lines)`. The database computes what each unit costs, keeps any leftover part on
- * the row, takes the locks and applies the frozen / closed / overclaim rules, then refreshes the receipt status. A refusal comes back
- * as `hint` (frozen, claims_closed, ...) and nothing is changed.
- *
- * Fallback, only while that function does not exist yet: the previous direct writes with client-computed amounts. Remove it once the
- * migration is applied.
+ * Goes through `set_my_receipt_claims(p_expense_id, p_lines)` and nothing else: the database computes what each unit costs, keeps any leftover part on the
+ * row, takes the locks, applies the frozen / closed / overclaim rules and refreshes the receipt status. A refusal comes back as `hint` (frozen, claims_closed,
+ * ...) and nothing is changed. (The old direct table writes with amounts computed in the browser are gone.)
  *
  * Whether the save works or is refused, the claim page, expenses, balances and to-dos are refetched so the screen shows the true state.
  */
-export function useSaveItemClaims() {
+export function useSetMyReceiptClaims() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (vars: SaveItemClaimsVars) => {
-      if (!ownClaimsRpcMissing) {
-        const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
-        if (lines.length === 0) return { allClaims: [], status: undefined, viaRpc: true as const }
-        const { error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
-        if (!error) return { allClaims: undefined, status: undefined, viaRpc: true as const }
-        if (!isMissingRpc(error)) throw rpcError(error)
-        ownClaimsRpcMissing = true
-      }
-      return { ...(await saveItemClaimsDirect(vars)), viaRpc: false as const }
+      const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
+      if (lines.length === 0) return null
+      const { data, error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
+      if (error) throw rpcError(error)
+      return data
     },
     onSettled: (_data, err, vars) => refreshAfterClaimWrite(queryClient, vars.expenseId, err),
   })

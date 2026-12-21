@@ -7,7 +7,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
-import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
+import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
@@ -123,6 +123,7 @@ export function ItemizedEditorScreen({
   const noOneChosen = participantIds.length === 0
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
+  const bigDiscount = discountProblem(draft)
   const hasProblems = problems.length > 0 || headerProblems.length > 0 || zeroTotal
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
 
@@ -283,7 +284,7 @@ export function ItemizedEditorScreen({
       )}
       {zeroTotal && (
         <p role="alert" className="text-xs text-danger-600">
-          {ZERO_TOTAL_MESSAGE}
+          {bigDiscount ?? ZERO_TOTAL_MESSAGE}
         </p>
       )}
       {headerProblems.map((m) => (

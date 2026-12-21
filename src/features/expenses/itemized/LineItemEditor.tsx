@@ -1,5 +1,5 @@
 import { Input, Button, Badge } from '../../../components/ui'
-import { toMinorUnits } from '../../../lib/money'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { addLineItem, removeLineItem, validateDraftLines, type ItemizedDraft } from './itemizedState'
 
@@ -28,8 +28,8 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
     problems.find((p) => p.lineNumber === lineNumber && p.field === field)?.message
 
   const itemsTotalMinor = draft.lineItems.reduce((sum, l) => {
-    const parsed = Math.max(0, parseFloat(l.lineTotal) || 0)
-    return sum + toMinorUnits(parsed, draft.currency)
+    const parsed = parseMoneyInput(l.lineTotal, draft.currency)
+    return sum + (parsed.ok ? parsed.minor : 0)
   }, 0)
 
   return (

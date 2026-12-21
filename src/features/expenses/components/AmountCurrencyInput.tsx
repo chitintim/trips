@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Input } from '../../../components/ui'
-import { FREQUENT_CURRENCIES, currencySymbol } from '../lib/formatMoney'
+import { FREQUENT_CURRENCIES, currencySymbol, formatMoney } from '../lib/formatMoney'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { searchCurrencies } from '../lib/currencyList'
 
 export interface AmountCurrencyInputProps {
@@ -16,11 +17,12 @@ export interface AmountCurrencyInputProps {
 }
 
 /**
- * Amount + currency entry for the details step (plan §10): frequent
- * currencies pinned as quick-select chips, any ISO 4217 code searchable via
- * a small popover. Amount uses a plain text input (not `type=number`) so
- * partial/decimal typing isn't fought by the browser, validated numerically
- * at the point the wizard advances.
+ * The shared money field: amount + currency. Frequent currencies are pinned as
+ * quick-select chips, any ISO 4217 code is searchable via a small popover.
+ * The amount is a plain text input (not `type=number`) so partial typing and
+ * comma decimals are not fought by the browser; what was typed is read with
+ * `parseMoneyInput` and shown back under the field ("= £1,234.50"), or a plain
+ * message when it cannot be read ("GBP has 2 decimal places").
  */
 export function AmountCurrencyInput({
   amount,
@@ -48,18 +50,23 @@ export function AmountCurrencyInput({
   }, [pickerOpen])
 
   const results = searchCurrencies(query)
+  const parsed = parseMoneyInput(amount, currency)
+  const readError = !parsed.ok && !parsed.empty ? parsed.reason : undefined
 
   return (
     <div ref={containerRef} className="relative">
       <Input
         label={label}
         inputMode="decimal"
+        enterKeyHint="done"
+        autoComplete="off"
         value={amount}
         onChange={(e) => onAmountChange(e.target.value)}
         onBlur={onBlur}
         placeholder="0.00"
         disabled={disabled}
-        error={error}
+        error={error ?? readError}
+        helperText={parsed.ok ? `= ${formatMoney(parsed.value, currency)}` : undefined}
         leftAddon={<span className="font-medium">{currencySymbol(currency)}</span>}
         rightAddon={
           <button

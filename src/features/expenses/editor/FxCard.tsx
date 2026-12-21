@@ -3,6 +3,7 @@ import { Card, Input, Badge, Skeleton } from '../../../components/ui'
 import { fetchRate } from '../../../lib/fx'
 import { todayLocal } from '../../../lib/localDate'
 import { formatMoney } from '../lib/formatMoney'
+import { moneyToMajor, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import type { ExpenseWizardDraft } from './wizardState'
 
 export interface FxCardProps {
@@ -17,7 +18,7 @@ export interface FxCardProps {
  * writes rate_source='manual'. (Was the FX half of the old Review step.)
  */
 export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
-  const amountMajor = parseFloat(draft.amount) || 0
+  const amountMajor = moneyToMajor(draft.amount, draft.currency)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
   const [loadingRate, setLoadingRate] = useState(!sameCurrency)
@@ -49,7 +50,9 @@ export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
     }
   }, [draft.currency, draft.paymentDate, baseCurrency, sameCurrency])
 
-  const effectiveRate = draft.fxRateOverride ? parseFloat(draft.fxRateOverride) || null : autoRate
+  const overrideParse = draft.fxRateOverride ? parseDecimalInput(draft.fxRateOverride, { maxDecimals: 8 }) : null
+  const overrideRate = overrideParse?.ok && overrideParse.value > 0 ? overrideParse.value : null
+  const effectiveRate = draft.fxRateOverride ? overrideRate : autoRate
   const baseCurrencyAmount = effectiveRate != null ? amountMajor * effectiveRate : null
 
   if (sameCurrency) return null
@@ -85,6 +88,7 @@ export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
             placeholder={autoRate != null ? autoRate.toFixed(4) : 'e.g. 0.0053'}
             value={draft.fxRateOverride ?? ''}
             onChange={(e) => onChange({ fxRateOverride: e.target.value || null })}
+            error={overrideParse && !overrideParse.ok && !overrideParse.empty ? overrideParse.reason : undefined}
             helperText="Use this if your card statement shows a different rate than we found."
           />
         </Card>

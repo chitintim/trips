@@ -1,11 +1,9 @@
 /**
- * Money-path safety tests for the expense mutation hooks: a splits-insert
- * failure must never leave an orphaned expense (broken zero-sum), and the
- * edit path must never delete existing splits before the replacement rows
- * are safely written.
+ * Money-path safety tests for the expense mutation hooks. An expense and its splits are saved by ONE database call (save_expense): all or nothing, so
+ * there is no half-saved expense to clean up; a repeat of the same save carries the same id (so it can only ever be one expense); an edit carries the
+ * stamp it was opened with and sends the splits as the whole new split.
  *
- * react-query's useMutation is mocked to hand back its config so the
- * mutationFn can be exercised directly (node environment, no renderHook).
+ * react-query's useMutation is mocked to hand back its config so the mutationFn can be exercised directly (node environment, no renderHook).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -14,77 +12,34 @@ vi.mock('@tanstack/react-query', () => ({
   useQuery: (opts: unknown) => opts,
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
-
 vi.mock('../reportError', () => ({ reportError: vi.fn() }))
 
-interface TableBehavior {
-  insertError?: { message: string } | null
-  upsertError?: { message: string } | null
-  updateError?: { message: string } | null
-  deleteError?: { message: string } | null
-  insertReturns?: unknown
-  /** Rows the update/delete's trailing `.select()` reports as affected; defaults to one row (a normal match). */
-  updateSelectReturns?: unknown[] | null
-  deleteSelectReturns?: unknown[] | null
-}
-
-const behaviors = new Map<string, TableBehavior>()
-const calls: Array<{ table: string; op: string; payload?: unknown }> = []
+type RpcCall = { fn: string; args: Record<string, unknown> }
+const rpcCalls: RpcCall[] = []
+let rpcResult: { data: unknown; error: { message: string; code?: string; hint?: string } | null } = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
+let deleteSelectReturns: unknown[] = [{ id: 'row-1' }]
+const tableCalls: string[] = []
 
 vi.mock('../supabase', () => ({
   supabase: {
-    from: (table: string) => {
-      const b = () => behaviors.get(table) ?? {}
-      return {
-        insert: (payload: unknown) => {
-          calls.push({ table, op: 'insert', payload })
-          const result = { data: null, error: b().insertError ?? null }
-          return {
-            ...Promise.resolve(result),
-            then: (fn: (r: typeof result) => unknown) => Promise.resolve(result).then(fn),
-            select: () => ({
-              single: async () => ({ data: b().insertReturns ?? null, error: b().insertError ?? null }),
-            }),
-          }
-        },
-        upsert: async (payload: unknown) => {
-          calls.push({ table, op: 'upsert', payload })
-          return { error: b().upsertError ?? null }
-        },
-        update: (payload: unknown) => ({
-          eq: () => {
-            calls.push({ table, op: 'update', payload })
-            const result = { error: b().updateError ?? null }
-            return Object.assign(Promise.resolve(result), {
-              select: async () => ({
-                data: b().updateError ? null : (b().updateSelectReturns ?? [{ id: 'row-1' }]),
-                error: b().updateError ?? null,
-              }),
-            })
-          },
-        }),
-        delete: () => ({
-          eq: () => {
-            calls.push({ table, op: 'delete' })
-            const result = Promise.resolve({ error: b().deleteError ?? null })
-            return Object.assign(result, {
-              in: async () => ({ error: b().deleteError ?? null }),
-              select: async () => ({
-                data: b().deleteError ? null : (b().deleteSelectReturns ?? [{ id: 'row-1' }]),
-                error: b().deleteError ?? null,
-              }),
-            })
-          },
-        }),
-      }
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args })
+      return Promise.resolve(rpcResult)
     },
+    from: (table: string) => ({
+      delete: () => ({
+        eq: () => {
+          tableCalls.push(`${table}.delete`)
+          return { select: async () => ({ data: deleteSelectReturns, error: null }) }
+        },
+      }),
+    }),
   },
 }))
 
-import { useCreateExpense, useUpdateExpense, useDeleteExpense, type SplitRow } from './useExpenses'
-import { reportError } from '../reportError'
+import { useCreateExpense, useUpdateExpense, useDeleteExpense, fetchAll, saveExpense, type SplitRow } from './useExpenses'
 
-type MutationConfig<TVars> = { mutationFn: (vars: TVars) => Promise<unknown> }
+type MutationConfig<TVars> = { mutationFn: (vars: TVars) => Promise<unknown>; onError?: (err: unknown) => void }
 
 const splits: SplitRow[] = [
   { user_id: 'alice', amount: 50, split_type: 'equal' },
@@ -92,114 +47,128 @@ const splits: SplitRow[] = [
 ]
 
 beforeEach(() => {
-  behaviors.clear()
-  calls.length = 0
-  vi.mocked(reportError).mockClear()
+  rpcCalls.length = 0
+  tableCalls.length = 0
+  deleteSelectReturns = [{ id: 'row-1' }]
+  rpcResult = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
 })
 
-describe('useCreateExpense rollback on splits failure', () => {
-  it('deletes the just-created expense and rethrows when splits insert fails', async () => {
-    behaviors.set('expenses', { insertReturns: { id: 'exp-1' } })
-    behaviors.set('expense_splits', { insertError: { message: 'splits boom' } })
+describe('useCreateExpense: one all-or-nothing call', () => {
+  const vars = { expense: { description: 'Dinner', amount: 100, currency: 'GBP', paid_by: 'alice', payment_date: '2026-12-20' }, splits }
 
-    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<{ expense: object; splits: SplitRow[] }>
-    await expect(hook.mutationFn({ expense: { description: 'Dinner' }, splits })).rejects.toEqual({ message: 'splits boom' })
-
-    expect(calls.some((c) => c.table === 'expenses' && c.op === 'delete')).toBe(true)
+  it('writes the expense and the splits in a single save_expense call and no table directly', async () => {
+    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<typeof vars & { clientId?: string }>
+    const out = await hook.mutationFn({ ...vars, clientId: 'cid-1' })
+    expect(out).toMatchObject({ id: 'exp-1', description: 'Dinner' })
+    expect(rpcCalls).toHaveLength(1)
+    expect(rpcCalls[0]).toMatchObject({ fn: 'save_expense', args: { p_client_id: 'cid-1', p_expected_updated_at: null } })
+    expect(rpcCalls[0].args.p_expense).toMatchObject({ trip_id: 'trip-1', description: 'Dinner' })
+    expect((rpcCalls[0].args.p_splits as unknown[]).length).toBe(2)
+    expect(tableCalls).toEqual([])
   })
 
-  it('reports (but still rethrows original error) when the rollback delete itself fails', async () => {
-    behaviors.set('expenses', { insertReturns: { id: 'exp-1' }, deleteError: { message: 'delete boom' } })
-    behaviors.set('expense_splits', { insertError: { message: 'splits boom' } })
-
-    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<{ expense: object; splits: SplitRow[] }>
-    await expect(hook.mutationFn({ expense: { description: 'Dinner' }, splits })).rejects.toEqual({ message: 'splits boom' })
-    expect(reportError).toHaveBeenCalledWith({ message: 'delete boom' }, 'useCreateExpense.rollback')
+  it('a double tap with the same clientId sends the same id twice, so the database makes one expense', async () => {
+    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<typeof vars & { clientId?: string }>
+    await Promise.all([hook.mutationFn({ ...vars, clientId: 'cid-1' }), hook.mutationFn({ ...vars, clientId: 'cid-1' })])
+    expect(rpcCalls.map((c) => c.args.p_client_id)).toEqual(['cid-1', 'cid-1'])
   })
 
-  it('does not delete anything on success', async () => {
-    behaviors.set('expenses', { insertReturns: { id: 'exp-1' } })
-    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<{ expense: object; splits: SplitRow[] }>
-    const created = await hook.mutationFn({ expense: { description: 'Dinner' }, splits })
-    expect(created).toEqual({ id: 'exp-1' })
-    expect(calls.some((c) => c.op === 'delete')).toBe(false)
+  it('a failure throws the database message and hint, leaves nothing to clean up, and does not delete anything', async () => {
+    rpcResult = { data: null, error: { message: 'Balances are frozen', code: 'P0001', hint: 'frozen' } }
+    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<typeof vars>
+    await expect(hook.mutationFn(vars)).rejects.toMatchObject({ message: 'Balances are frozen', hint: 'frozen', code: 'P0001' })
+    expect(tableCalls).toEqual([])
+  })
+
+  it('a missing function (the front end shipped before the database) says so in plain words', async () => {
+    rpcResult = { data: null, error: { message: 'Could not find the function public.save_expense', code: 'PGRST202' } }
+    const hook = useCreateExpense('trip-1') as unknown as MutationConfig<typeof vars>
+    await expect(hook.mutationFn(vars)).rejects.toThrow(/being updated/)
   })
 })
 
-describe('useUpdateExpense split write ordering', () => {
-  const vars = {
-    expenseId: 'exp-1',
-    expense: { description: 'Dinner v2' },
-    splits,
-    removedUserIds: ['charlie'],
-  }
+describe('useUpdateExpense: edits send the stamp and the whole split', () => {
+  const vars: { expenseId: string; expense: Record<string, unknown>; splits: SplitRow[]; expectedUpdatedAt: string } = { expenseId: 'exp-1', expense: { description: 'Dinner v2' }, splits, expectedUpdatedAt: '2026-12-20T10:00:00+00:00' }
 
-  it('upserts the new splits BEFORE deleting removed participants (no window with missing rows)', async () => {
+  it('sends the expense id as the client id, the stamp, only the keys given, and the whole new split', async () => {
     const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
     await hook.mutationFn(vars)
-
-    const upsertIndex = calls.findIndex((c) => c.table === 'expense_splits' && c.op === 'upsert')
-    const deleteIndex = calls.findIndex((c) => c.table === 'expense_splits' && c.op === 'delete')
-    expect(upsertIndex).toBeGreaterThanOrEqual(0)
-    expect(deleteIndex).toBeGreaterThanOrEqual(0)
-    expect(upsertIndex).toBeLessThan(deleteIndex)
+    expect(rpcCalls[0]).toMatchObject({
+      fn: 'save_expense',
+      args: { p_client_id: 'exp-1', p_expected_updated_at: '2026-12-20T10:00:00+00:00', p_expense: { description: 'Dinner v2' } },
+    })
+    expect((rpcCalls[0].args.p_splits as unknown[]).length).toBe(2)
   })
 
-  it('an upsert failure aborts before any splits are deleted (old rows stay intact)', async () => {
-    behaviors.set('expense_splits', { upsertError: { message: 'upsert boom' } })
+  it('skipSplits (an itemised receipt, a details-only edit) sends no splits', async () => {
+    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars & { skipSplits: boolean }>
+    await hook.mutationFn({ ...vars, skipSplits: true })
+    expect(rpcCalls[0].args.p_splits).toBeNull()
+  })
+
+  it('refuses to send an edit without the stamp (it would be read as a repeat of a create)', async () => {
     const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
-    await expect(hook.mutationFn(vars)).rejects.toEqual({ message: 'upsert boom' })
-    expect(calls.some((c) => c.table === 'expense_splits' && c.op === 'delete')).toBe(false)
+    await expect(hook.mutationFn({ ...vars, expectedUpdatedAt: '' })).rejects.toThrow(/Reload the page/)
+    expect(rpcCalls).toEqual([])
   })
 
-  it('skipSplits touches no split rows at all', async () => {
-    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<{ expenseId: string; expense: object; skipSplits: boolean }>
-    await hook.mutationFn({ expenseId: 'exp-1', expense: {}, skipSplits: true })
-    expect(calls.filter((c) => c.table === 'expense_splits')).toEqual([])
+  it('a stale edit is refused by the database and thrown with its hint', async () => {
+    rpcResult = { data: null, error: { message: 'Someone else changed this expense', code: 'P0001', hint: 'stale' } }
+    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
+    await expect(hook.mutationFn(vars)).rejects.toMatchObject({ hint: 'stale' })
+  })
+
+  it('does not send undefined keys, and an edit that does not touch the exchange rate sends no rate keys', async () => {
+    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<typeof vars>
+    await hook.mutationFn({ ...vars, expense: { description: 'x', fx_rate: undefined } })
+    expect(Object.keys(rpcCalls[0].args.p_expense as object)).toEqual(['description'])
   })
 })
 
-describe('useUpdateExpense zero-row guard', () => {
-  // RLS reports an update matching zero rows as success, not an error -- this
-  // is the bug that silently discarded a user's header edits (splits upsert
-  // failed loudly, but the header update did not).
-  it('throws when the header update matches no rows (RLS-blocked or deleted expense)', async () => {
-    behaviors.set('expenses', { updateSelectReturns: [] })
-    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<{
-      expenseId: string
-      expense: object
-      skipSplits: boolean
-    }>
-    await expect(
-      hook.mutationFn({ expenseId: 'exp-1', expense: { description: 'Dinner v2' }, skipSplits: true })
-    ).rejects.toThrow("You don't have permission to edit this expense, or it no longer exists.")
-    // The header update never "happened", so splits must not be touched either.
-    expect(calls.some((c) => c.table === 'expense_splits')).toBe(false)
-  })
-
-  it('succeeds when the header update matches a row', async () => {
-    const hook = useUpdateExpense('trip-1') as unknown as MutationConfig<{
-      expenseId: string
-      expense: object
-      skipSplits: boolean
-    }>
-    await expect(
-      hook.mutationFn({ expenseId: 'exp-1', expense: { description: 'Dinner v2' }, skipSplits: true })
-    ).resolves.toBeUndefined()
+describe('saveExpense', () => {
+  it('returns the stamp for the next edit', async () => {
+    const r = await saveExpense({ clientId: 'c', expense: { trip_id: 't' }, splits: [] })
+    expect(r.updated_at).toBe('T1')
   })
 })
 
 describe('useDeleteExpense zero-row guard', () => {
   it('throws when the delete matches no rows (RLS-blocked or already deleted)', async () => {
-    behaviors.set('expenses', { deleteSelectReturns: [] })
+    deleteSelectReturns = []
     const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
-    await expect(hook.mutationFn('exp-1')).rejects.toThrow(
-      "You don't have permission to delete this expense, or it no longer exists."
-    )
+    await expect(hook.mutationFn('exp-1')).rejects.toThrow("You don't have permission to delete this expense, or it no longer exists.")
   })
 
   it('succeeds when the delete matches a row', async () => {
     const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
     await expect(hook.mutationFn('exp-1')).resolves.toBeUndefined()
+  })
+})
+
+describe('fetchAll: reads every row, a page at a time', () => {
+  const page = (rows: number[]) => async () => ({ data: rows, error: null })
+  it('returns a short first page as it is', async () => {
+    const f = vi.fn(page([1, 2, 3]))
+    expect(await fetchAll(f, 5)).toEqual([1, 2, 3])
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(f).toHaveBeenCalledWith(0, 4)
+  })
+  it('keeps going while a page is full, with the next range each time', async () => {
+    const f = vi.fn(async (from: number) => ({ data: from === 0 ? [1, 2] : from === 2 ? [3, 4] : [5], error: null }))
+    expect(await fetchAll(f, 2)).toEqual([1, 2, 3, 4, 5])
+    expect(f.mock.calls).toEqual([[0, 1], [2, 3], [4, 5]])
+  })
+  it('an exactly-full last page costs one more (empty) request, not a lost row', async () => {
+    const f = vi.fn(async (from: number) => ({ data: from === 0 ? [1, 2] : [], error: null }))
+    expect(await fetchAll(f, 2)).toEqual([1, 2])
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+  it('throws the database error', async () => {
+    await expect(fetchAll(async () => ({ data: null, error: { message: 'boom' } }), 2)).rejects.toEqual({ message: 'boom' })
+  })
+  it('throws, rather than returning a partial list, when the page is still full after 20 pages', async () => {
+    const f = vi.fn(async () => ({ data: [1, 2], error: null }))
+    await expect(fetchAll(f, 2)).rejects.toThrow(/more records than can be loaded/)
+    expect(f).toHaveBeenCalledTimes(20)
   })
 })

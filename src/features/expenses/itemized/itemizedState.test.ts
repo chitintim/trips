@@ -18,6 +18,8 @@ import {
   ZERO_TOTAL_MESSAGE,
   MAX_ITEM_NAME_LENGTH,
   parseLineQuantity,
+  discountProblem,
+  DISCOUNT_TOO_BIG_MESSAGE,
   type StoredLineItem,
 } from './itemizedState'
 
@@ -368,5 +370,37 @@ describe('itemizedMissingHeader', () => {
     expect(itemizedWriteProblem({ description: 'D', amount: 5, paid_by: '' }, lines)).toMatch(/who paid/)
     expect(itemizedWriteProblem({ description: '', amount: 5, paid_by: 'u1' }, lines)).toMatch(/what it was for/)
     expect(itemizedWriteProblem({ description: 'D', amount: 5, paid_by: 'u1' }, lines)).toBeNull()
+  })
+})
+
+describe('comma decimals and discounts in the itemised editor', () => {
+  const line = (n: number, over: Record<string, string> = {}) => ({ lineNumber: n, nameOriginal: `Item ${n}`, nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '', printedField: 'both' as const, ...over })
+  const draftOf = (lines: ReturnType<typeof line>[], over: Record<string, unknown> = {}) => ({ ...emptyItemizedDraft('GBP'), lineItems: lines, ...over }) as unknown as ReturnType<typeof emptyItemizedDraft>
+
+  it('a line price typed "12,50" is £12.50, and "1.234,50" is £1,234.50', () => {
+    const d = draftOf([line(1, { lineTotal: '12,50' }), line(2, { lineTotal: '1.234,50' })])
+    expect(computeDraftLines(d).map((l) => l.subtotalMinor)).toEqual([1250, 123450])
+    expect(buildSaveLines(draftOf([line(1, { lineTotal: '12,50', unitPrice: '6,25', quantity: '2' })])).lines[0]).toMatchObject({ unit_price: 6.25, quantity: 2, total_amount: 12.5 })
+  })
+  it('a price it cannot read is a message on the line, not a silent 0 or a partial number', () => {
+    const problems = validateDraftLines(draftOf([line(1, { lineTotal: '1.2.3' }), line(2, { unitPrice: 'abc', lineTotal: '5' })]))
+    expect(problems.map((p) => [p.lineNumber, p.field])).toEqual([[1, 'lineTotal'], [2, 'unitPrice']])
+    expect(problems[0].message).toBeTruthy()
+  })
+  it('a negative price still gets its own message', () => {
+    expect(validateDraftLines(draftOf([line(1, { lineTotal: '-3' })]))[0].message).toMatch(/can't be negative/)
+  })
+  it('a quantity typed with a comma', () => {
+    expect(parseLineQuantity('1,5')).toEqual({ value: 1.5, problem: null })
+    expect(parseLineQuantity('abc').problem).toBeTruthy()
+  })
+  it('a discount bigger than the items says so, instead of "the items add up to 0"', () => {
+    const d = draftOf([line(1, { lineTotal: '10' })], { adjustments: { ...emptyItemizedDraft('GBP').adjustments, discountMinor: 1500 } })
+    expect(draftTotalMinor(d)).toBeLessThanOrEqual(0)
+    expect(discountProblem(d)).toBe(DISCOUNT_TOO_BIG_MESSAGE)
+  })
+  it('no message for a sensible discount, or for items that are simply all blank', () => {
+    expect(discountProblem(draftOf([line(1, { lineTotal: '10' })], { adjustments: { ...emptyItemizedDraft('GBP').adjustments, discountMinor: 200 } }))).toBeNull()
+    expect(discountProblem(draftOf([line(1)]))).toBeNull()
   })
 })

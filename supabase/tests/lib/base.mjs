@@ -67,7 +67,8 @@ END $roles$;  -- roles are cluster-global: a real Postgres may already have them
   const cm = mig20.indexOf('CREATE OR REPLACE FUNCTION public._settlement_can_manage')
   await db.exec(mig20.slice(cm, mig20.indexOf('$$;', mig20.indexOf('AS $$', cm) + 5) + 3))
   const oldFreeze = fs.readFileSync(M + '20261118100000_settlement_freeze.sql', 'utf8')
-  await db.exec(`CREATE FUNCTION is_trip_organizer(t uuid, u uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ select exists(select 1 from trip_participants where trip_id=t and user_id=u and role='organizer') $$;`)
+  // parameter names as LIVE (CREATE OR REPLACE cannot rename a parameter, and the API-surface migration replaces both helpers)
+  await db.exec(`CREATE FUNCTION is_trip_organizer(p_trip_id uuid, p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$ select exists(select 1 from trip_participants where trip_id=p_trip_id and user_id=p_user_id and role='organizer') $$;`)
   await db.exec(oldFreeze)
   // the repo's own settlement migrations (guards, tokens, dispute) instead of re-implementations; the stub's own status CHECK / policies are stripped as the md5 harness did
   {
@@ -90,7 +91,7 @@ END $roles$;  -- roles are cluster-global: a real Postgres may already have them
   ALTER TABLE expense_line_items ADD CONSTRAINT live_name_original_len CHECK (char_length(name_original) <= 200), ADD CONSTRAINT live_name_english_len CHECK (char_length(name_english) <= 200);  -- LIVE (22p)
   ALTER TABLE expense_line_items ADD COLUMN line_discount_percent numeric(5,2) default 0 check (line_discount_percent >= 0 and line_discount_percent <= 100), ADD COLUMN notes text;
   CREATE TABLE expense_allocation_links (id uuid primary key default gen_random_uuid(), expense_id uuid not null references expenses(id) on delete cascade, trip_id uuid not null, code text not null unique, created_at timestamptz, expires_at timestamptz, created_by uuid not null);  -- NOT NULL columns as LIVE (22s)
-  CREATE FUNCTION is_trip_participant(t uuid, u uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ select exists(select 1 from trip_participants where trip_id=t and user_id=u) $$;
+  CREATE FUNCTION is_trip_participant(p_trip_id uuid, p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$ select exists(select 1 from trip_participants where trip_id=p_trip_id and user_id=p_user_id) $$;
   CREATE TYPE expense_category AS ENUM ('accommodation','transport','food','activities','equipment','other');  -- the LIVE labels (22s)
   ALTER TABLE expenses ADD COLUMN vendor_name text, ADD COLUMN category expense_category not null default 'other', ADD COLUMN payment_date date not null default current_date, ADD COLUMN receipt_url text, ADD COLUMN fx_rate_date date, ADD COLUMN rate_source text;
 ALTER TABLE expenses ADD COLUMN location text, ADD COLUMN place_id uuid, ADD COLUMN option_id uuid, ADD COLUMN booking_id uuid, ADD COLUMN receipt_date date, ADD COLUMN ai_parsed_data jsonb, ADD COLUMN parsing_error text, ADD COLUMN created_at timestamptz default now();

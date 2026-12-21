@@ -16,18 +16,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Same fast, deterministic gates as ci.yml's `checks` job (typecheck,
-  # lint, z-index layering, unit tests, contract-drift, build), so the
-  # commit that reaches production has actually been checked. Playwright
-  # E2E smoke is deliberately NOT run here: it needs a browser install and
-  # is slower/less deterministic than the rest, and every commit that
-  # lands on master via the normal PR flow has already been through it in
-  # ci.yml before merge. Direct pushes to master (bypassing a PR) are the
-  # one case that skips Playwright at deploy time too — accepted trade-off
-  # for keeping deploy latency low; these gates are still a strict
-  # improvement over the previous "no checks at all" state.
+  # Everything that can say "do not ship". `build` waits for this whole job (needs: checks), so a red step here means nothing is
+  # uploaded and the live site stays as it was. The steps are the same as ci.yml's `checks` plus the two odd time zones.
+  # Playwright E2E is deliberately NOT run here (browser install, slower, less steady); ci.yml runs it on every push and pull request,
+  # master included, and reports it, but a red smoke test does not hold back a deploy.
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,14 +32,43 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc -b
-      - name: Lint
+      - name: Lint (whole repo)
         run: npm run lint:ci
       - name: z-index layering check
         run: node scripts/check-zindex.mjs
-      - name: Unit tests
-        run: npm run test -- --run
+      - name: Unit tests (TZ=UTC)
+        run: npm run test
+      - name: Unit tests (TZ=Pacific/Auckland)
+        run: npx vitest run
+        env:
+          TZ: Pacific/Auckland
+      - name: Unit tests (TZ=America/Los_Angeles)
+        run: npx vitest run
+        env:
+          TZ: America/Los_Angeles
       - name: Contract drift check
         run: node scripts/check-contract-drift.mjs
+      - name: Database suites (pglite)
+        run: npm run test:db
+      - name: Cache Deno downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/deno
+          key: deno-${{ runner.os }}-${{ hashFiles('supabase/functions/**/deno.json') }}
+          restore-keys: deno-${{ runner.os }}-
+      - name: Edge function tests (Deno)
+        # --no-lock and --node-modules-dir=none: no deno.lock is created or used; the rm is a safety net.
+        run: |
+          rc=0
+          npx -y deno@2 test --no-lock --allow-read --node-modules-dir=none supabase/functions || rc=$?
+          rm -f deno.lock
+          exit $rc
+      - name: Edge function type check (deno check, all 12 index.ts)
+        run: |
+          rc=0
+          npx -y deno@2 check --no-lock --node-modules-dir=none supabase/functions/*/index.ts || rc=$?
+          rm -f deno.lock
+          exit $rc
       - name: Build
         run: npm run build
         env:
@@ -67,6 +91,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # First, so its base_url output (the live site address) is known to the steps that follow the build.
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v4
+
       - name: Build
         run: npm run build
         env:
@@ -76,8 +105,18 @@ jobs:
           # The build id: sent as X-Client-Info (trips-web/<id>) and written to dist/version.json for the "new version" banner.
           VITE_APP_BUILD: ${{ github.sha }}
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
+      # Keep the previous releases' hashed files next to the new ones, so a browser still holding the OLD index.html does not land on a
+      # blank page (FE-4). Best effort: if the live site cannot be read this warns and ships the new build alone.
+      - name: Keep the previous releases' assets
+        run: node scripts/retain-assets.mjs --site "$LIVE_SITE_URL" --dist dist --build "$GITHUB_SHA"
+        env:
+          LIVE_SITE_URL: ${{ vars.LIVE_SITE_URL || steps.pages.outputs.base_url }}
+
+      # Strict: every file the live index.html uses must now be in dist/. If not, stop before upload (nothing changes on the live site).
+      - name: Check the old index.html would still work
+        run: node scripts/check-retained-assets.mjs --site "$LIVE_SITE_URL" --dist dist
+        env:
+          LIVE_SITE_URL: ${{ vars.LIVE_SITE_URL || steps.pages.outputs.base_url }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

@@ -453,7 +453,7 @@ Deno.test('table/reminder/result: an explicit participant list wins: a declined,
 
 Deno.test('table: a failed send deletes the new link and restores the ones it retired; retries do not burn the resend cap', async () => {
   const b = { ...base(), receipt_claim_tokens: [1, 2, 3, 4, 5].map((i) => ({ id: `old${i}`, expense_id: 'e1', user_id: 'marj', used_at: null as string | null })) as Row[] }
-  const d = fakeAdmin(b, (fn) => {
+  const d = fakeAdmin(b, () => {
     // the real RPC inserts the new link and retires the oldest beyond five
     const rows = b.receipt_claim_tokens
     rows.push({ id: 'new', expense_id: 'e1', user_id: 'marj', used_at: null })

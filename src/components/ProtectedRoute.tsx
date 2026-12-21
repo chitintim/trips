@@ -4,10 +4,9 @@ import { Spinner } from './ui'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
-  requireAdmin?: boolean
 }
 
-export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
+export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { user, loading } = useAuth()
   const location = useLocation()
 
@@ -26,14 +25,6 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
   // Redirect to login if not authenticated, saving the intended destination
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />
-  }
-
-  // TODO: Check admin role when we implement admin features
-  // For now, just check if user exists
-  if (requireAdmin) {
-    // Will implement admin check later with user profile data
-    // const isAdmin = user?.app_metadata?.role === 'admin'
-    // if (!isAdmin) return <Navigate to="/" replace />
   }
 
   return <>{children}</>

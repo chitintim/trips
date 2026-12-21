@@ -157,7 +157,6 @@ import {
   engineTodoIds,
   pendingRsvpChaseRecipients,
   isOwnChoiceSection,
-  rsvpTodoId,
   toEngineSections,
   travelTodoId,
   withinRsvpChaseWindow,

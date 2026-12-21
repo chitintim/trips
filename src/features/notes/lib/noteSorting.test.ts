@@ -29,7 +29,8 @@ describe('sortNotesForDisplay', () => {
 })
 
 describe('formatRelativeTime', () => {
-  const now = new Date('2026-07-06T12:00:00Z')
+  const now = new Date('2026-07-06T12:00:00Z') // an instant: the relative labels (minutes, hours, days) do not depend on the zone
+  // Dates older than a week print as a day in the viewer's zone, so those fixtures are local noon.
 
   it('shows "Just now" for sub-minute-old notes', () => {
     expect(formatRelativeTime('2026-07-06T11:59:45Z', now)).toBe('Just now')
@@ -48,10 +49,10 @@ describe('formatRelativeTime', () => {
   })
 
   it('falls back to a date for a week or older', () => {
-    expect(formatRelativeTime('2026-06-01T12:00:00Z', now)).toBe('1 Jun')
+    expect(formatRelativeTime(new Date(2026, 5, 1, 12).toISOString(), now)).toBe('1 Jun')
   })
 
   it('includes the year when the note is from a different year', () => {
-    expect(formatRelativeTime('2025-06-01T12:00:00Z', now)).toBe('1 Jun 2025')
+    expect(formatRelativeTime(new Date(2025, 5, 1, 12).toISOString(), now)).toBe('1 Jun 2025')
   })
 })

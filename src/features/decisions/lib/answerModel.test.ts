@@ -384,6 +384,8 @@ describe('copy helpers', () => {
   })
 })
 
+// A trip that starts well after the test clock, so "not started yet" holds whatever day the pin is moved to.
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 describe('legacy ranked votes with a null rank', () => {
   // Ranked votes used to be written with rank: null (nothing assigned ranks).
   const legacy = [vote('a', 'o-granvia', 'sam'), vote('b', 'o-airbnb', 'sam'), vote('c', 'o-ryokan', 'sam')]
@@ -395,7 +397,7 @@ describe('legacy ranked votes with a null rank', () => {
       votes: legacy,
       passes: [],
       participants: [{ user_id: 'sam', active: true, confirmation_status: 'confirmed' }],
-      trip: { status: 'booking_details', start_date: '2027-02-06', end_date: '2027-02-11' },
+      trip: { status: 'booking_details', start_date: inDays(90), end_date: inDays(95) },
     })
     expect(card.viewerState).toBe('answered')
   })

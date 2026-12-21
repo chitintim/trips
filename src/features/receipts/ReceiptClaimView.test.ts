@@ -68,7 +68,7 @@ describe('public receipt page', () => {
     expect(t).toContain('Undo')
   })
   it('closed: final share incl. the leftover share, and the date; no buttons', () => {
-    const t = text(html(ready({ closed_at: '2026-11-21T00:00:00Z', editable: false, closed_reason: 'closed', my_total: 46.5, my_leftover_total: 4.5 })))
+    const t = text(html(ready({ closed_at: new Date(2026, 10, 21, 12).toISOString(), editable: false, closed_reason: 'closed', my_total: 46.5, my_leftover_total: 4.5 })))
     expect(t).toContain('This receipt is closed. Your final share: £46.50')
     expect(t).toContain('Closed on Sat 21 Nov')
     expect(t).toContain('That includes £4.50 from the leftovers')

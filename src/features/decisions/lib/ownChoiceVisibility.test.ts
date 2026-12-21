@@ -15,6 +15,8 @@ const ownLegacy = (extra: Partial<Omit<ModelSection, 'options'>> = {}) => ({ ...
 
 const groupQ = (extra: Partial<Omit<ModelSection, 'options'>> = {}) => section('s-g', { hide_votes_until_close: true, options: [option('a', 'A'), option('b', 'B')], ...extra })
 
+// A trip that starts well after the test clock, so "not started yet" holds whatever day the pin is moved to.
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 describe('areResultsVisible', () => {
   it('own choice is visible with the legacy hide_votes_until_close=true', () => {
     expect(areResultsVisible(ownLegacy(), NOW)).toBe(true)
@@ -71,7 +73,7 @@ describe('own choice results in the control and card', () => {
       votes: [],
       passes: [],
       participants: [],
-      trip: { start_date: '2027-02-06', end_date: '2027-02-11', status: 'planning' } as never,
+      trip: { start_date: inDays(90), end_date: inDays(95), status: 'planning' } as never,
     })
     expect(card.stage).toBe('open')
   })

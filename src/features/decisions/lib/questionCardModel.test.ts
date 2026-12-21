@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildQuestionCardModel, type CardInput } from './questionCardModel'
 import { legacySkiRental, option, rankedStay, section, tripDates, vote } from './answerFixtures'
 
-const NOW = new Date(2026, 10, 16, 12)
+const NOW = new Date('2026-11-16T12:00:00Z')
 const trip = { status: 'booking_details' as const, start_date: '2027-02-06', end_date: '2027-02-13' }
 const people = ['sam', 'tim', 'amy', 'bo'].map((id) => ({ user_id: id, active: true, confirmation_status: 'confirmed' }))
 
@@ -12,11 +12,12 @@ function card(over: Partial<CardInput> & { section: CardInput['section'] }) {
 
 describe('QuestionCard model: four states', () => {
   it('Open, needs your answer: warning chip, expanded, count and deadline in the subtitle', () => {
-    const m = card({ section: { ...rankedStay, vote_deadline: new Date(2026, 10, 21, 12).toISOString() }, votes: [vote('v1', 'o-granvia', 'tim', 1)] })
+    const m = card({ section: { ...rankedStay, vote_deadline: '2026-11-21T12:00:00Z' }, votes: [vote('v1', 'o-granvia', 'tim', 1)] })
     expect(m.stage).toBe('open')
     expect(m.chip).toEqual({ label: 'Needs your answer', tone: 'warning' })
     expect(m.defaultExpanded).toBe(true)
-    expect(m.subtitle).toBe('Group choice · Rank your top choices · 1 of 4 answered · closes Sat')
+    // the trip's clock (London in November = UTC); the zone is named only when the device's clock differs
+    expect(m.subtitle).toMatch(/^Group choice · Rank your top choices · 1 of 4 answered · answer by Sat 21 Nov, 12:00( \(UK time\))?$/)
     expect(m.strip?.map((s) => [s.key, s.state])).toEqual([['open', 'current'], ['decided', 'todo'], ['booked', 'todo']])
     expect(m.answersClosed).toBe(false)
   })
@@ -87,10 +88,37 @@ describe('QuestionCard model: four states', () => {
     expect(m.counts.total).toBe(3)
   })
 
-  it('past deadline: the subtitle says so and the card is still Open', () => {
-    const m = card({ section: { ...tripDates, vote_deadline: new Date(2026, 10, 1).toISOString() } })
+  it('past deadline: the subtitle says so and the card is still Open (answers are still accepted)', () => {
+    const m = card({ section: { ...tripDates, vote_deadline: '2026-11-01T12:00:00Z' } })
     expect(m.stage).toBe('open')
-    expect(m.deadline).toMatchObject({ label: 'deadline passed', passed: true })
+    expect(m.deadline).toMatchObject({ label: 'answer-by time has passed', passed: true })
+  })
+
+  describe('automatic decision note', () => {
+    const on = { ...trip, chase_settings: { enabled: true } }
+    const future = '2026-11-21T12:00:00Z'
+    it('says when it decides and how many answers it needs (half of four people = 2)', () => {
+      const m = card({ section: { ...rankedStay, vote_deadline: future }, trip: on })
+      expect(m.autoDecideNote).toMatch(/^Decides automatically on Sat 21 Nov, 12:00( \(UK time\))? if there's a clear leader and at least 2 people have answered\.$/)
+    })
+    it('uses the question\'s own quorum', () => {
+      const m = card({ section: { ...rankedStay, vote_deadline: future, quorum: 3 }, trip: on })
+      expect(m.autoDecideNote).toContain('at least 3 people have answered')
+      expect(card({ section: { ...rankedStay, vote_deadline: future, quorum: 1 }, trip: on }).autoDecideNote).toContain('at least 1 person has answered')
+    })
+    it('counts only people who are still in when it works out the half', () => {
+      const m = card({ section: { ...rankedStay, vote_deadline: future }, trip: on, participants: [...people, { user_id: 'x', active: true, confirmation_status: 'declined' }, { user_id: 'y', active: false, confirmation_status: 'confirmed' }] })
+      expect(m.autoDecideNote).toContain('at least 2 people')
+    })
+    it('is silent on the dates question (an organiser decides that one)', () => {
+      expect(card({ section: { ...tripDates, vote_deadline: future }, trip: on }).autoDecideNote).toBeNull()
+    })
+    it('is silent when chase is off, auto-decide is switched off, there is no deadline or it has passed', () => {
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, trip }).autoDecideNote).toBeNull()
+      expect(card({ section: { ...rankedStay, vote_deadline: future }, trip: { ...trip, chase_settings: { enabled: true, auto_decide: false } } }).autoDecideNote).toBeNull()
+      expect(card({ section: { ...rankedStay, vote_deadline: null }, trip: on }).autoDecideNote).toBeNull()
+      expect(card({ section: { ...rankedStay, vote_deadline: '2026-11-01T12:00:00Z' }, trip: on }).autoDecideNote).toBeNull()
+    })
   })
 })
 

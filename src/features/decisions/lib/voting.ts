@@ -13,6 +13,8 @@ export interface OptionTally {
   /** Raw vote count (single/approval) or Borda-style score (ranked). */
   score: number
   voterIds: string[]
+  /** Ranked only: how many voters have this option as their first choice (0 otherwise). */
+  firstPlaces: number
 }
 
 /**
@@ -21,9 +23,11 @@ export interface OptionTally {
  *   per option per the option_votes unique constraint; approval allows
  *   voting for multiple options, single is enforced client-side to one
  *   option at a time when casting).
- * - ranked: score = sum of (N - rank) per voter, i.e. a lower `rank` number
- *   (1st choice) is worth more — classic Borda count. Ties broken by raw
- *   first-place vote count.
+ * - ranked: classic Borda count on each voter's ORDER of live choices:
+ *   n choices score n, n-1, ... 1. Ranks are an order, not values, so a gap
+ *   (ranks 1 and 3 after the 2nd choice was cancelled) changes nothing. Votes
+ *   on options that are not in `optionIds` are ignored.
+ *   Ties are broken by `firstPlaces` (see resolveDecision).
  */
 export function tallyVotes(optionIds: string[], votes: OptionVote[], method: VotingMethod): OptionTally[] {
   const byOption = new Map<string, OptionVote[]>(optionIds.map((id) => [id, []]))
@@ -34,54 +38,46 @@ export function tallyVotes(optionIds: string[], votes: OptionVote[], method: Vot
   if (method !== 'ranked') {
     return optionIds.map((optionId) => {
       const optionVotes = byOption.get(optionId) || []
-      return { optionId, score: optionVotes.length, voterIds: optionVotes.map((v) => v.user_id) }
+      return { optionId, score: optionVotes.length, voterIds: optionVotes.map((v) => v.user_id), firstPlaces: 0 }
     })
   }
 
-  // Ranked: every voter's votes get an effective rank. Legacy ranked votes were saved with
-  // `rank = null` (nothing assigned ranks); those count in the order they were cast, after any
-  // explicitly ranked ones, instead of scoring zero. Borda weights then use each voter's max rank.
-  const effectiveRank = effectiveRanks(votes)
-  const voterMaxRank = new Map<string, number>()
-  for (const v of votes) {
-    const r = effectiveRank.get(v)
-    if (r == null) continue
-    voterMaxRank.set(v.user_id, Math.max(voterMaxRank.get(v.user_id) || 0, r))
-  }
-
+  // Ranked: each voter's live votes in order (stored rank first; legacy votes saved with `rank = null`
+  // count in the order they were cast, after the ranked ones). Position, not the stored number, is the weight.
+  const position = rankPositions(optionIds, votes)
   return optionIds.map((optionId) => {
     const optionVotes = byOption.get(optionId) || []
     let score = 0
+    let firstPlaces = 0
     for (const v of optionVotes) {
-      const rank = effectiveRank.get(v)
-      if (rank == null) continue
-      const maxRank = voterMaxRank.get(v.user_id) || rank
-      score += maxRank - rank + 1
+      const at = position.get(v)
+      if (!at) continue
+      score += at.of - at.place + 1
+      if (at.place === 1) firstPlaces++
     }
-    return { optionId, score, voterIds: optionVotes.map((v) => v.user_id) }
+    return { optionId, score, voterIds: optionVotes.map((v) => v.user_id), firstPlaces }
   })
 }
 
-/**
- * Effective rank per ranked vote: the stored rank when there is one, otherwise
- * the next free number after that voter's highest stored rank, in cast order
- * (created_at, then array order). A voter with no stored ranks at all gets 1..n.
- */
-function effectiveRanks(votes: OptionVote[]): Map<OptionVote, number> {
-  const out = new Map<OptionVote, number>()
-  const byVoter = new Map<string, OptionVote[]>()
-  for (const v of votes) {
+/** Each ranked vote's place (1 = first choice) among that voter's votes on `optionIds`, and how many such votes they have. */
+function rankPositions(optionIds: string[], votes: OptionVote[]): Map<OptionVote, { place: number; of: number }> {
+  const live = new Set(optionIds)
+  const out = new Map<OptionVote, { place: number; of: number }>()
+  const byVoter = new Map<string, Array<{ v: OptionVote; i: number }>>()
+  votes.forEach((v, i) => {
+    if (!live.has(v.option_id)) return
     if (!byVoter.has(v.user_id)) byVoter.set(v.user_id, [])
-    byVoter.get(v.user_id)!.push(v)
-  }
+    byVoter.get(v.user_id)!.push({ v, i })
+  })
   for (const list of byVoter.values()) {
-    let next = 0
-    for (const v of list) if (v.rank != null) { out.set(v, v.rank); next = Math.max(next, v.rank) }
-    const unranked = list
-      .map((v, i) => ({ v, i }))
-      .filter(({ v }) => v.rank == null)
-      .sort((a, b) => (a.v.created_at ?? '').localeCompare(b.v.created_at ?? '') || a.i - b.i)
-    for (const { v } of unranked) out.set(v, ++next)
+    list.sort(
+      (a, b) =>
+        (a.v.rank == null ? 1 : 0) - (b.v.rank == null ? 1 : 0) ||
+        (a.v.rank ?? 0) - (b.v.rank ?? 0) ||
+        (a.v.created_at ?? '').localeCompare(b.v.created_at ?? '') ||
+        a.i - b.i
+    )
+    list.forEach(({ v }, k) => out.set(v, { place: k + 1, of: list.length }))
   }
   return out
 }

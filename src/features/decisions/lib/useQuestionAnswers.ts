@@ -66,6 +66,7 @@ export function useQuestionAnswers(trip: Trip, section: SectionWithOptions, opti
       passes: passesAvailable ? passes : undefined,
       defaultDates,
       fallbackCurrency: trip.base_currency || 'GBP',
+      participants,
     })
     const card = buildQuestionCardModel({
       section: effectiveSection,

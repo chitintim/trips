@@ -30,6 +30,8 @@
  */
 import { areVotesVisible } from './voting'
 import { resolveWinner } from './resolveDecision'
+import { inScopeUserIds, inScopeVotes } from './autoDecide'
+import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import {
   buildOrderItemMetadata,
   computeOrderItemTotal,
@@ -346,6 +348,12 @@ export interface BuildControlInput {
   defaultDates?: { start: string; end: string }
   fallbackCurrency?: string
   now?: number
+  /**
+   * The trip's roster. When given, the counts, the "Leading" label and each row's voters count only people who
+   * are still in (`isAnswerer`: on the roster, active, not declined or cancelled), the same rule as the Decide
+   * sheet and the daily job. `undefined` (still loading) leaves every vote in rather than flashing zeros.
+   */
+  participants?: ReadonlyArray<InScopeCandidate>
 }
 
 function sectionVotes(section: ModelSection, votes: ReadonlyArray<ModelVote>): ModelVote[] {
@@ -415,8 +423,13 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
   const userId = viewer.userId
 
   const secVotes = sectionVotes(section, votes)
-  const answers = answersFor(section as AnswerSection, { votes: secVotes, passes: passes?.filter((p) => p.section_id === section.id) })
+  const sectionPasses = passes?.filter((p) => p.section_id === section.id)
+  const answers = answersFor(section as AnswerSection, { votes: secVotes, passes: sectionPasses })
   const mine: UserAnswer | undefined = userId ? answers.get(userId) : undefined
+  // Everyone else's answers, tallies and the leader: only people who still count (autoDecide.ts has the one rule).
+  const scopedVotes = input.participants ? inScopeVotes(secVotes, input.participants) : secVotes
+  const scopedIds = input.participants ? inScopeUserIds(input.participants) : null
+  const scopedAnswers = scopedIds ? new Map([...answers].filter(([id]) => scopedIds.has(id))) : answers
   const myPass = myPassFor(section, userId, passes)
   const passKind = passKindFor(section)
   const passed = !!mine?.passed || !!myPass
@@ -426,7 +439,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
   const visible = areResultsVisible(section, now)
 
   const countsByOption = new Map<string, string[]>()
-  for (const a of answers.values()) {
+  for (const a of scopedAnswers.values()) {
     for (const id of a.optionIds) {
       const list = countsByOption.get(id) ?? []
       list.push(a.userId)
@@ -441,7 +454,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
     if (mode === 'ranked') {
       const w = resolveWinner(
         { status: 'in_progress', metadata: section.metadata ?? null, voting_method: section.voting_method ?? null, options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })) },
-        secVotes,
+        scopedVotes,
         { ignoreStamp: true }
       )
       if (w.optionId) {
@@ -461,7 +474,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
   }
   const strictLeader = leaderOptionIds.length === 1 ? leaderOptionIds[0] : null
 
-  const answeredCount = answers.size
+  const answeredCount = scopedAnswers.size
   const results: ResultsModel = {
     visible,
     hiddenNote: !visible && section.status !== 'completed' ? RESULTS_HIDDEN : null,
@@ -483,8 +496,11 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
     if (mode === 'ranked') {
       // Ranks are tap order. Legacy ranked votes saved without a rank are
       // shown in creation order after the ranked ones.
-      const ordered = orderedMyVotes(secVotes.filter((v) => v.user_id === userId))
-      ordered.forEach((v, i) => myRank.set(v.option_id, v.rank ?? i + 1))
+      // Ranks are an ORDER: the places are counted over the live options only, so a gap left by a removed
+      // option (ranks 1 and 3) shows as 1st and 2nd, the same order the tallies score.
+      const liveIds = new Set(live.map((o) => o.id))
+      const ordered = orderedMyVotes(secVotes.filter((v) => v.user_id === userId && liveIds.has(v.option_id)))
+      ordered.forEach((v, i) => myRank.set(v.option_id, i + 1))
     }
   }
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal, Button, Input, TextArea, Select, useToast } from '../../../components/ui'
 import { useCreateOption, useUpdateOption, useDeleteOption, useUpdateSection, useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
@@ -11,6 +11,8 @@ import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuar
 import { ConfirmDiscardSheet } from '../../../components/ui'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { isDecidedOption } from '../lib/resolveDecision'
+import { optionPickerIds } from '../lib/optionDelete'
+import { DeleteOptionConfirm } from './DeleteOptionConfirm'
 import { readOptionPricing } from '../lib/decisionShapes'
 import {
   PRICING_CHOICES,
@@ -111,6 +113,11 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
   const { showToast } = useToast()
 
   const isEditing = !!option
+  // Deleting an option is two taps: "Delete" opens an inline confirm that says how many people's answers go with it.
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  useEffect(() => {
+    if (isOpen) setConfirmingDelete(false)
+  }, [isOpen, option?.id])
   const draftKey = isEditing ? `option-editor:${option!.id}` : `option-editor:new:${sectionId}`
   // Edit mode always seeds from the option record -- draft persistence is
   // disabled so a stale autosave can never leak in (Form & Flow Standard
@@ -258,7 +265,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
     onClose()
   }
 
-  const handleDelete = async () => {
+  const requestDelete = () => {
     if (!option) return
     // Deleting a closed question's decided option would silently promote the runner-up.
     const parent = (sections || []).find((s) => s.id === sectionId)
@@ -266,6 +273,11 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
       showToast({ type: 'error', message: 'This option is the answer', description: 'Reopen the question first, then delete the option.' })
       return
     }
+    setConfirmingDelete(true)
+  }
+
+  const confirmDelete = async () => {
+    if (!option) return
     try {
       await deleteOption.mutateAsync(option.id)
       showToast({ type: 'success', message: 'Option deleted' })
@@ -275,6 +287,10 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
       showToast({ type: 'error', message: 'Could not delete option', description: (err as Error).message })
     }
   }
+
+  const pickedBy = option
+    ? optionPickerIds({ optionId: option.id, votes: votes || [], selectionUserIds: (parentSection?.options ?? []).find((o) => o.id === option.id)?.selections?.map((x) => x.user_id), participants: participants ?? undefined }).length
+    : 0
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title={isEditing ? 'Edit option' : 'Add option'}>
@@ -488,10 +504,14 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
           </div>
         )}
 
+        {confirmingDelete && isEditing && (
+          <DeleteOptionConfirm pickedBy={pickedBy} onConfirm={confirmDelete} onCancel={() => setConfirmingDelete(false)} isLoading={deleteOption.isPending} />
+        )}
+
         <div className="flex justify-between items-center pt-4 border-t border-[var(--border-subtle)]">
           <div>
             {isEditing && (
-              <Button variant="danger" size="sm" onClick={handleDelete} isLoading={deleteOption.isPending}>
+              <Button variant="danger" size="sm" onClick={requestDelete} disabled={isPending || confirmingDelete}>
                 Delete
               </Button>
             )}

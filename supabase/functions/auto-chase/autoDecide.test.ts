@@ -9,6 +9,7 @@ import {
   buildDecisionAnnouncement,
   DECISION_ANNOUNCE_WINDOW_HOURS,
   decisionDedupeKey,
+  decisionAskedUserIds,
   decisionPriceLine,
   decisionRecipients,
   interpretAutoDecideResult,
@@ -256,4 +257,18 @@ Deno.test('lastHumanStatusChange: ignores the job\'s own auto rows', () => {
     { actor: 'u2', created_at: '2026-11-05T00:00:00Z', metadata: null },
     { actor: null, created_at: '2026-11-09T00:00:00Z', metadata: { auto: true } },
   ]), '2026-11-05T00:00:00Z')
+})
+
+Deno.test('who was asked: the one question rule (on the roster, active, not declined or cancelled)', () => {
+  assertEquals(
+    decisionAskedUserIds([
+      { user_id: 'a', active: true, confirmation_status: 'pending' },
+      { user_id: 'b', active: true, confirmation_status: 'declined' },
+      { user_id: 'c', active: false, confirmation_status: 'confirmed' },
+      { user_id: 'd', confirmation_status: 'cancelled' },
+      { user_id: 'e', active: null, confirmation_status: null },
+      { user_id: 'f', active: true, confirmation_status: 'waitlist' },
+    ]),
+    ['a', 'e', 'f']
+  )
 })

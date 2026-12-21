@@ -1,15 +1,19 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
+import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tripNavigation'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { Button, Card, Spinner, EmptyState, Skeleton, Modal, useToast } from '../components/ui'
+import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
 import { AddParticipantModal } from '../components'
+import { ProfileModal } from '../components/ProfileModal'
+import { signOutAndLeave } from '../lib/signOut'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { AppShell, StageRail, TodoPill } from '../components/layout'
 import type { AppShellTabItem } from '../components/layout'
 import { getTripAccentStyle } from '../components/layout/tripAccent'
-import { useTrip, useParticipants, type ParticipantWithUser } from '../lib/queries/useTrip'
+import { useTrip, useParticipants, useCurrentUserRow, type ParticipantWithUser } from '../lib/queries/useTrip'
 import { CreateTripWizard } from '../features/dashboard'
 import { useTripRealtime } from '../lib/queries/useTripRealtime'
 import { useTodos } from '../lib/queries/useTodos'
@@ -32,6 +36,9 @@ import {
   fallbackDeepLinkPlan,
   resolveOpenParam,
   stripDeepLinkParams,
+  spaceFromParam,
+  spacePath,
+  reopenableSheetFromSearch,
   type DeepLinkContext,
   type DeepLinkPlan,
   type OpenTarget,
@@ -100,15 +107,34 @@ const DEEP_LINK_DATA_TIMEOUT_MS = 8000
 
 const DEEP_LINK_UNKNOWN_TOAST = "That link didn't open anything."
 
+/**
+ * The trip screen. Keyed by trip id so moving from one trip to another (a link, Back) starts from a clean state: no
+ * open sheet, to-do hand-off or scroll position carried over from the last trip.
+ *
+ * Address: `/:tripId` is Today, `/:tripId/plan|money|people` the other spaces. Each tab change is a history entry, so
+ * Back steps back through the tabs you visited and only then leaves the trip. Open sheets add their own entries (see
+ * components/ui/Modal/modalStack.ts), so Back closes the top sheet first. `?open=` links still work as one-shot links.
+ */
 export function TripDetail() {
   const { tripId } = useParams<{ tripId: string }>()
+  return <TripDetailScreen key={tripId} />
+}
+
+/** Room for the trip's "has this loaded" decision: only a real "no such trip" answer says not found. */
+function isNotFoundError(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'PGRST116'
+}
+
+function TripDetailScreen() {
+  const { tripId, space: spaceParam } = useParams<{ tripId: string; space?: string }>()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const { data: trip = null, isLoading: tripLoading } = useTrip(tripId)
-  useDocumentTitle(trip?.name)
+  const { data: trip = null, isLoading: tripLoading, isError: tripError, error: tripErrorValue, refetch: refetchTrip } = useTrip(tripId)
+  const { data: currentUserRow } = useCurrentUserRow(user?.id)
   const { data: participants = [], isLoading: participantsLoading } = useParticipants(tripId)
   const { data: expensesData } = useExpenses(tripId)
   // Same cache the to-dos snapshot reads, so a just-created settlement is found.
@@ -118,7 +144,34 @@ export function TripDetail() {
   // One realtime subscription per trip — mounted exactly once, here.
   useTripRealtime(tripId)
 
-  const [activeSpace, setActiveSpace] = useState<SpaceId>('today')
+  // Which space is showing comes from the address, so a refresh keeps your place and Back steps through the tabs.
+  const routeSpace = spaceFromParam(spaceParam)
+  const activeSpace: SpaceId = routeSpace ?? 'today'
+  useDocumentTitle(trip ? `${SPACE_META[activeSpace].label} · ${trip.name}` : null)
+  // An address with a space we do not have (`/trip/nonsense`) lands on the trip's Today.
+  useEffect(() => {
+    if (tripId && spaceParam && !routeSpace) navigate(spacePath(tripId, 'today'), { replace: true })
+  }, [tripId, spaceParam, routeSpace, navigate])
+  // The history position this screen was reached at, to work out how far "back to my trips" is.
+  const arrivalIndex = useRef<number | null>(null)
+  if (arrivalIndex.current === null && tripId) arrivalIndex.current = rememberTripArrival(tripId)
+  /** A tab tap pushes a history entry (Back steps back through tabs); `replace` is for links that are landing, not browsing. */
+  const goSpace = useCallback(
+    (space: SpaceId, opts: { replace?: boolean } = {}) => {
+      if (!tripId) return
+      if (!opts.replace && space === activeSpace) return
+      navigate(spacePath(tripId, space), { replace: opts.replace })
+    },
+    [tripId, activeSpace, navigate]
+  )
+  /** The header's Back arrow: to wherever the person came from (the dashboard), undoing the tabs and sheets visited since. */
+  const leaveTrip = () => {
+    const steps = stepsBackToLeave(arrivalIndex.current ?? 0, currentHistoryIndex(), sheetHistoryDepth())
+    if (steps === null) navigate('/', { replace: true })
+    else navigate(-steps)
+  }
+  // Whether a pending ?open= came from the address (a landing: replace) or from inside the app (a tap: push).
+  const openFromAddress = useRef(true)
   // Legacy ?tab=my-spending / ?tab=settle-up deep links (and needs-attention
   // strip taps) still need to land on the right PUSHED SCREEN inside
   // MoneySpace, not just the Money space itself (UX_REDESIGN.md Part 4 #1
@@ -162,11 +215,18 @@ export function TripDetail() {
   const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false)
   // Fails open: chat is shown while this loads and whenever it cannot be read.
   const { chatOn, availability: chatAvailability, isLoading: chatLoading } = useChatAvailability(trip?.id)
-  const [consoleOpen, setConsoleOpen] = useState(false)
-  const [recapOpen, setRecapOpen] = useState(false)
-  const [actionsOpen, setActionsOpen] = useState(false)
+  // `?sheet=` in the address reopens the sheets that only show things (never a form with typed-in text).
+  const [restoredSheet] = useState(() => (typeof window === 'undefined' ? null : reopenableSheetFromSearch(window.location.search)))
+  const [consoleOpen, setConsoleOpen] = useState(restoredSheet === 'console')
+  const [recapOpen, setRecapOpen] = useState(restoredSheet === 'recap')
+  const [actionsOpen, setActionsOpen] = useState(restoredSheet === 'todos')
   const [actionsInitialSegment, setActionsInitialSegment] = useState<'actions' | 'bring'>('actions')
   const [overflowOpen, setOverflowOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  // Shadow under the header once the page has moved (the trip details scroll away beneath it).
+  const [scrolled, setScrolled] = useState(false)
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [travelDetailsOpen, setTravelDetailsOpen] = useState(false)
   const [addToPlanOpen, setAddToPlanOpen] = useState(false)
@@ -192,15 +252,32 @@ export function TripDetail() {
   // ?open= is a sibling for links that need to land on a specific SHEET
   // rather than just a space (e.g. an action note's "fill in your flights"
   // link opening travel details directly) — see tripDeepLinks.ts.
+  // The reopened `?sheet=` is removed from the address first (before any sheet registers its own entry), so Back from
+  // the sheet lands on a clean trip address.
+  useLayoutEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('sheet')) return
+    url.searchParams.delete('sheet')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   useEffect(() => {
     const tabParam = searchParams.get('tab')
     const openParam = searchParams.get('open')
     if (!tabParam && !openParam) return
 
+    let landOn: SpaceId | null = null
     if (tabParam === 'organizer' || tabParam === 'console') setConsoleOpen(true)
     else if (tabParam === 'retro') setRecapOpen(true)
     else if (tabParam && LEGACY_TAB_TO_SPACE[tabParam]) {
-      setActiveSpace(LEGACY_TAB_TO_SPACE[tabParam])
+      landOn = LEGACY_TAB_TO_SPACE[tabParam]
       if (tabParam === 'my-spending' || tabParam === 'settle-up') {
         setMoneyInitialScreen((prev) => ({ screen: tabParam, nonce: prev.nonce + 1 }))
       }
@@ -208,14 +285,20 @@ export function TripDetail() {
 
     if (openParam) {
       const target = resolveOpenParam(openParam)
-      if (target) setPendingOpen(target)
-      else showToast({ type: 'info', message: DEEP_LINK_UNKNOWN_TOAST })
+      if (target) {
+        openFromAddress.current = true
+        setPendingOpen(target)
+      } else showToast({ type: 'info', message: DEEP_LINK_UNKNOWN_TOAST })
     }
 
-    // One-shot: drop the params so a refresh (or back) doesn't reopen the sheet.
+    // One-shot: drop the params so a refresh (or back) doesn't reopen the sheet. An old ?tab= link becomes the
+    // matching address (/trip/money) in the same step, replacing the entry rather than adding one.
     const rest = stripDeepLinkParams(searchParams.toString())
-    setSearchParams(rest ? new URLSearchParams(rest) : new URLSearchParams(), { replace: true })
-  }, [searchParams, setSearchParams, showToast])
+    navigate(
+      { pathname: landOn && tripId ? spacePath(tripId, landOn) : location.pathname, search: rest ? `?${rest}` : '' },
+      { replace: true }
+    )
+  }, [searchParams, navigate, location.pathname, tripId, showToast])
 
   // -------------------------------------------------------------------------
   // ?open= routing. The pure table lives in tripDeepLinks.ts (planDeepLink);
@@ -256,7 +339,8 @@ export function TripDetail() {
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
     // `?open=ask` opens the assistant over the current space instead of switching to Today.
-    if (plan.open?.sheet !== 'ask') setActiveSpace(plan.space)
+    // A link that lands from the address replaces the entry; a link tapped inside the app (an assistant card) is a step you can Back out of.
+    if (plan.open?.sheet !== 'ask') goSpace(plan.space, { replace: openFromAddress.current })
     if (plan.toast) showToast({ type: 'info', message: plan.toast })
     const sheet = plan.open
     if (!sheet) return
@@ -427,9 +511,36 @@ export function TripDetail() {
     )
   }
 
+  // A failed load (offline, a hiccup) is not the same as "no such trip": say so, and let them try again.
+  if (!trip && tripError && !isNotFoundError(tripErrorValue)) {
+    return (
+      <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
+        <Card className="max-w-md">
+          <Card.Content className="py-12">
+            <EmptyState
+              icon="📡"
+              title="Couldn't load this trip"
+              description="Check your connection and try again."
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="primary" onClick={() => refetchTrip()}>
+                    Retry
+                  </Button>
+                  <Button variant="secondary" onClick={leaveTrip}>
+                    Back to your trips
+                  </Button>
+                </div>
+              }
+            />
+          </Card.Content>
+        </Card>
+      </main>
+    )
+  }
+
   if (!trip) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center">
+      <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
         <Card className="max-w-md">
           <Card.Content className="py-12">
             <EmptyState
@@ -437,14 +548,14 @@ export function TripDetail() {
               title="Trip not found"
               description="The trip you're looking for doesn't exist or you don't have access to it."
               action={
-                <Button variant="primary" onClick={() => navigate('/dashboard')}>
-                  Back to Dashboard
+                <Button variant="primary" onClick={leaveTrip}>
+                  Back to your trips
                 </Button>
               }
             />
           </Card.Content>
         </Card>
-      </div>
+      </main>
     )
   }
 
@@ -460,7 +571,7 @@ export function TripDetail() {
   // the slot is simply absent.
   // -------------------------------------------------------------------------
   const goToTodos = () => {
-    setActiveSpace('today')
+    goSpace('today')
     setTodosScrollNonce((n) => n + 1)
   }
 
@@ -484,7 +595,8 @@ export function TripDetail() {
         return isOrganizer ? { icon: '✉️', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
       case 'today':
       default:
-        return todoCount !== undefined && todoCount > 0 ? { icon: '✅', label: 'Your to-dos', onClick: goToTodos } : null
+        // No action on Today: the to-dos are one tap away in the header, and the middle slot stays an empty placeholder.
+        return null
     }
   }
   const fab = fabForSpace()
@@ -492,9 +604,13 @@ export function TripDetail() {
   const toShellTab = (id: SpaceId): AppShellTabItem => ({
     key: id,
     label: SPACE_META[id].label,
-    icon: <span className="text-lg leading-none">{SPACE_META[id].icon}</span>,
+    icon: (
+      <span className="text-lg leading-none" aria-hidden="true">
+        {SPACE_META[id].icon}
+      </span>
+    ),
     isActive: activeSpace === id,
-    onClick: () => setActiveSpace(id),
+    onClick: () => goSpace(id),
   })
 
   const shellTabs: AppShellTabItem[] = SPACE_IDS.map(toShellTab)
@@ -506,8 +622,12 @@ export function TripDetail() {
       ? [
           {
             key: 'console',
-            label: 'Console',
-            icon: <span className="text-lg leading-none">🎛️</span>,
+            label: 'Organise',
+            icon: (
+              <span className="text-lg leading-none" aria-hidden="true">
+                🎛️
+              </span>
+            ),
             isActive: false,
             onClick: () => setConsoleOpen(true),
           } satisfies AppShellTabItem,
@@ -523,36 +643,40 @@ export function TripDetail() {
         tabs={shellTabs}
         sidebarTabs={sidebarTabs}
         onQuickAdd={fab?.onClick}
-        quickAddIcon={fab ? <span className="text-xl leading-none">{fab.icon}</span> : undefined}
+        quickAddIcon={fab ? <span className="text-xl leading-none" aria-hidden="true">{fab.icon}</span> : undefined}
         quickAddLabel={fab?.label}
         sidebarHeader={
           <button
-            onClick={() => navigate('/dashboard')}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            type="button"
+            onClick={leaveTrip}
+            className="flex items-center gap-2 min-h-11 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
-            Back to Dashboard
+            Back to your trips
           </button>
         }
       >
-        {/* Header */}
-        <div className="bg-[var(--surface-raised)]/90 backdrop-blur-sm border-b border-[var(--border-subtle)] sticky top-0 z-sticky">
-          <div className="max-w-6xl mx-auto px-4 py-3">
-            {/* Trip Title Row */}
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+        {/* Header (no wrapper element, so the sticky row below can stick for the whole page). The title row is the only sticky part (title, to-dos, Ask, menu); the place, dates and stage scroll
+            away under it, so on a phone the trip is not buried under a tall header. */}
+        <>
+          <div
+            className={`sticky top-0 z-sticky bg-[var(--surface-raised)]/95 backdrop-blur-sm border-b border-[var(--border-subtle)] transition-shadow ${scrolled ? 'shadow-sm' : ''}`}
+          >
+            <div className="max-w-6xl mx-auto px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 min-w-0 flex-1">
                 <button
-                  onClick={() => navigate('/dashboard')}
-                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex-shrink-0 md:hidden"
-                  aria-label="Back to Dashboard"
+                  type="button"
+                  onClick={leaveTrip}
+                  className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors md:hidden"
+                  aria-label="Back to your trips"
                 >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
-                <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] truncate">{trip.name}</h1>
+                <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] truncate md:pl-2">{trip.name}</h1>
               </div>
               <div className="flex gap-1 flex-shrink-0 items-center">
                 {/* One to-do count on every space; hidden at 0, red if overdue. */}
@@ -562,111 +686,128 @@ export function TripDetail() {
                 {/* Ask AI — header entry point, all screens */}
                 {chatOn && (
                   <button
+                    type="button"
                     onClick={() => setChatOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-accent-700 dark:text-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 rounded-[var(--radius-md)] transition-colors border border-accent-200 dark:border-accent-800"
-                    title="Ask the trip assistant"
+                    className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 rounded-[var(--radius-md)] transition-colors"
+                    aria-label="Ask the trip assistant"
                   >
                     <span aria-hidden="true">{chatEntryConfig.icon}</span>
-                    <span className="hidden sm:inline">{chatEntryConfig.label}</span>
+                    <span>{chatEntryConfig.label}</span>
                   </button>
                 )}
-                {isOrganizer && (
-                  <div className="relative" ref={overflowRef}>
-                    <Button
-                      ref={overflowTriggerRef}
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setOverflowOpen((v) => !v)}
-                      aria-haspopup="menu"
-                      aria-expanded={overflowOpen}
-                      aria-label="Trip actions"
+                <div className="relative" ref={overflowRef}>
+                  <Button
+                    ref={overflowTriggerRef}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setOverflowOpen((v) => !v)}
+                    aria-haspopup="menu"
+                    aria-expanded={overflowOpen}
+                    aria-label="Trip menu"
+                  >
+                    <span aria-hidden="true">•••</span>
+                  </Button>
+                  {overflowOpen && (
+                    <div
+                      ref={overflowMenuRef}
+                      role="menu"
+                      aria-label="Trip menu"
+                      className="absolute right-0 mt-1 w-52 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] shadow-lg py-1"
                     >
-                      •••
-                    </Button>
-                    {overflowOpen && (
-                      <div
-                        ref={overflowMenuRef}
-                        role="menu"
-                        className="absolute right-0 mt-1 w-44 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] shadow-lg py-1"
-                      >
-                        <button
-                          role="menuitem"
-                          className="w-full text-left px-3 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
-                          onClick={() => {
-                            setOverflowOpen(false)
-                            setConsoleOpen(true)
-                          }}
-                        >
-                          🎛️ Open console
-                        </button>
-                        <button
-                          role="menuitem"
-                          className="w-full text-left px-3 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
-                          onClick={() => {
-                            setOverflowOpen(false)
-                            setEditModalOpen(true)
-                          }}
-                        >
-                          ✏️ Edit trip
-                        </button>
-                        {chatAvailability?.canManage && (
-                          <button
-                            role="menuitem"
-                            className="w-full text-left px-3 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
+                      {isOrganizer && (
+                        <>
+                          <MenuItem
+                            icon="🎛️"
+                            label="Organise"
                             onClick={() => {
                               setOverflowOpen(false)
-                              setAssistantSettingsOpen(true)
+                              setConsoleOpen(true)
                             }}
-                          >
-                            ✨ Assistant
-                          </button>
-                        )}
-                        {trip.status === 'trip_completed' && (
-                          <button
-                            role="menuitem"
-                            className="w-full text-left px-3 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
+                          />
+                          <MenuItem
+                            icon="✏️"
+                            label="Edit trip"
                             onClick={() => {
                               setOverflowOpen(false)
-                              setRecapOpen(true)
+                              setEditModalOpen(true)
                             }}
-                          >
-                            🎉 Recap
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                          />
+                          {chatAvailability?.canManage && (
+                            <MenuItem
+                              icon="✨"
+                              label="Assistant settings"
+                              onClick={() => {
+                                setOverflowOpen(false)
+                                setAssistantSettingsOpen(true)
+                              }}
+                            />
+                          )}
+                          {trip.status === 'trip_completed' && (
+                            <MenuItem
+                              icon="🎉"
+                              label="Recap"
+                              onClick={() => {
+                                setOverflowOpen(false)
+                                setRecapOpen(true)
+                              }}
+                            />
+                          )}
+                          <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
+                        </>
+                      )}
+                      <MenuItem
+                        icon="👤"
+                        label="Profile"
+                        onClick={() => {
+                          setOverflowOpen(false)
+                          setProfileOpen(true)
+                        }}
+                      />
+                      <MenuItem
+                        icon="↩️"
+                        label="Sign out"
+                        onClick={() => {
+                          setOverflowOpen(false)
+                          setSignOutConfirmOpen(true)
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
+          </div>
 
-            {/* Trip Details Row */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)] mb-3">
-              <span className="flex items-center gap-1">
-                <span className="text-base">📍</span>
-                {trip.location}
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="text-base">📅</span>
-                {formatDateRange(trip.start_date, trip.end_date)}
-              </span>
-              {countdown && (
-                <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400 font-medium">{countdown}</span>
-              )}
-              {setOffText && (
-                <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400">{setOffText}</span>
-              )}
-            </div>
+          <div className="bg-[var(--surface-raised)]/90 border-b border-[var(--border-subtle)]">
+            <div className="max-w-6xl mx-auto px-4 py-3">
+              {/* Trip Details Row */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)] mb-3">
+                <span className="flex items-center gap-1">
+                  <span className="text-base" aria-hidden="true">📍</span>
+                  {trip.location}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="text-base" aria-hidden="true">📅</span>
+                  {formatDateRange(trip.start_date, trip.end_date)}
+                </span>
+                {countdown && (
+                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400 font-medium">{countdown}</span>
+                )}
+                {setOffText && (
+                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400">{setOffText}</span>
+                )}
+              </div>
 
-            {/* Stage rail — driven by the EFFECTIVE stage (date-upgraded). */}
-            <div className="flex items-center gap-3">
-              <StageRail status={effectiveStage} compact />
-              <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                {getTripStatusLabel(effectiveStage)}
-              </span>
+              {/* Stage rail — driven by the EFFECTIVE stage (date-upgraded). */}
+              <div className="flex items-center gap-3">
+                <StageRail status={effectiveStage} compact />
+                <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                  {getTripStatusLabel(effectiveStage)}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
+        </>
 
         {/* Space content — one error boundary per space. `position:relative`
             makes this the bounded content scroll container (UX_REDESIGN
@@ -679,7 +820,7 @@ export function TripDetail() {
                 trip={trip}
                 effectiveStage={effectiveStage}
                 isOrganizer={isOrganizer}
-                onNavigate={(spaceId) => setActiveSpace(LEGACY_TAB_TO_SPACE[spaceId] ?? 'today')}
+                onNavigate={(spaceId) => goSpace(LEGACY_TAB_TO_SPACE[spaceId] ?? 'today')}
                 onOpenConsole={() => setConsoleOpen(true)}
                 onOpenRecap={() => setRecapOpen(true)}
                 onQuickCapture={openQuickCapture}
@@ -693,7 +834,7 @@ export function TripDetail() {
           )}
           {activeSpace === 'plan' && (
             <ErrorBoundary label="Plan">
-              <planTabConfig.Component trip={trip} focus={planFocus} onNavigate={(tabId) => setActiveSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
+              <planTabConfig.Component trip={trip} focus={planFocus} onNavigate={(tabId) => goSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
             </ErrorBoundary>
           )}
           {activeSpace === 'money' && (
@@ -720,28 +861,37 @@ export function TripDetail() {
           inner Suspense — see features/chat/index.tsx — so this outer one is
           a belt-and-suspenders fallback for the boundary closest to the
           mount site.) */}
-      {assistantSettingsOpen && <AssistantTripSettings tripId={trip.id} isOpen={assistantSettingsOpen} onClose={() => setAssistantSettingsOpen(false)} />}
+      {assistantSettingsOpen && (
+        <SheetKeyScope sheetKey="assistant">
+          <AssistantTripSettings tripId={trip.id} isOpen={assistantSettingsOpen} onClose={() => setAssistantSettingsOpen(false)} />
+        </SheetKeyScope>
+      )}
 
       {chatOpen && (
         <Suspense fallback={<Skeleton variant="card" height={420} />}>
-          <LazyChatSheet
-            trip={trip}
-            isOpen={chatOpen}
-            onClose={() => setChatOpen(false)}
-            context={chatContext}
-            onOpenLink={(param) => {
-              // A link card from the assistant: the same routing an emailed ?open= link gets.
-              const target = resolveOpenParam(param)
-              if (target) setPendingOpen(target)
-            }}
-          />
+          <SheetKeyScope sheetKey="ask">
+            <LazyChatSheet
+              trip={trip}
+              isOpen={chatOpen}
+              onClose={() => setChatOpen(false)}
+              context={chatContext}
+              onOpenLink={(param) => {
+                // A link card from the assistant: the same routing an emailed ?open= link gets.
+                const target = resolveOpenParam(param)
+                if (target) {
+                  openFromAddress.current = false
+                  setPendingOpen(target)
+                }
+              }}
+            />
+          </SheetKeyScope>
         </Suspense>
       )}
 
       {/* Organizer Console — a full-screen sheet now, launched from Today's
           blockers strip, the header overflow and the desktop sidebar. */}
       {isOrganizer && consoleOpen && (
-        <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organizer console">
+        <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organiser console" historyKey="console">
           <ErrorBoundary label="Console">
             <OrganizerConsole tripId={trip.id} initialView="waiting" />
           </ErrorBoundary>
@@ -750,7 +900,7 @@ export function TripDetail() {
 
       {/* Recap — entry card lives on Today (completed); component stays reachable here. */}
       {recapOpen && (
-        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Trip recap">
+        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Trip recap" historyKey="recap">
           <ErrorBoundary label="Recap">
             <Suspense fallback={<Skeleton variant="card" height={420} />}>
               <retroConfig.Component tripId={trip.id} />
@@ -762,85 +912,155 @@ export function TripDetail() {
       {/* Actions sheet — trip to-dos + the packing/bring list, launched from
           Today's Your to-dos card. */}
       {actionsOpen && (
-        <ActionsSheet isOpen={actionsOpen} onClose={() => setActionsOpen(false)} tripId={trip.id} isOrganizer={isOrganizer} initialSegment={actionsInitialSegment} highlightId={actionsHighlightId} />
+        <SheetKeyScope sheetKey="todos">
+          <ActionsSheet isOpen={actionsOpen} onClose={() => setActionsOpen(false)} tripId={trip.id} isOrganizer={isOrganizer} initialSegment={actionsInitialSegment} highlightId={actionsHighlightId} />
+        </SheetKeyScope>
       )}
 
       {/* ?open=question:<id> / answer-all: the focused answer flow, mounted here so
           a to-do link lands on the exact question without going through the
           Plan lens first. Unmounts on close so it restarts at question 1. */}
       {answerSectionIds && (
-        <AnswerFlow
-          isOpen
-          onClose={() => setAnswerSectionIds(null)}
-          trip={trip}
-          sections={(sectionsData ?? []).filter((sec) => answerSectionIds.includes(sec.id))}
-        />
+        <SheetKeyScope sheetKey="answer">
+          <AnswerFlow
+            isOpen
+            onClose={() => setAnswerSectionIds(null)}
+            trip={trip}
+            sections={(sectionsData ?? []).filter((sec) => answerSectionIds.includes(sec.id))}
+          />
+        </SheetKeyScope>
       )}
 
       {/* ?open=decide:<id> / book:<optionId>: the Manage sheet for that question, opened
           straight into the Decide / Mark booked step (home view if the step no longer applies). */}
       {manageRequest && isOrganizer && (
-        <QuestionManageSheet
-          isOpen
-          onClose={() => setManageRequest(null)}
-          tripId={trip.id}
-          sectionId={manageRequest.sectionId}
-          initialChild={manageRequest.mode === 'decide' ? 'decide' : 'booking'}
-          initialOptionId={manageRequest.optionId}
-        />
+        <SheetKeyScope sheetKey="manage">
+          <QuestionManageSheet
+            isOpen
+            onClose={() => setManageRequest(null)}
+            tripId={trip.id}
+            sectionId={manageRequest.sectionId}
+            initialChild={manageRequest.mode === 'decide' ? 'decide' : 'booking'}
+            initialOptionId={manageRequest.optionId}
+          />
+        </SheetKeyScope>
       )}
 
       {/* ?open=payment:<id> for a payment the viewer still has to make. */}
       {markPaidSettlementId && (
-        <MarkPaidSheet
-          isOpen
-          onClose={() => setMarkPaidSettlementId(null)}
-          settlement={settlementsData?.find((st) => st.id === markPaidSettlementId) ?? null}
-          tripId={trip.id}
-          toName={nameOf(participants, settlementsData?.find((st) => st.id === markPaidSettlementId)?.to_user_id)}
-        />
+        <SheetKeyScope sheetKey="mark-paid">
+          <MarkPaidSheet
+            isOpen
+            onClose={() => setMarkPaidSettlementId(null)}
+            settlement={settlementsData?.find((st) => st.id === markPaidSettlementId) ?? null}
+            tripId={trip.id}
+            toName={nameOf(participants, settlementsData?.find((st) => st.id === markPaidSettlementId)?.to_user_id)}
+          />
+        </SheetKeyScope>
       )}
 
       {/* FAB targets */}
-      {canAdd && <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} />}
-
-      {myParticipant && (
-        <StatusModal
-          isOpen={rsvpOpen}
-          onClose={() => setRsvpOpen(false)}
-          tripId={trip.id}
-          participant={myParticipant}
-          participants={participants}
-          capacityLimit={trip.capacity_limit}
-          confirmedCount={participants.filter((p) => p.confirmation_status === 'confirmed').length}
-        />
+      {canAdd && (
+        <SheetKeyScope sheetKey="add">
+          <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} />
+        </SheetKeyScope>
       )}
 
-      <TravelDetailsSheet isOpen={travelDetailsOpen} onClose={() => setTravelDetailsOpen(false)} tripId={trip.id} />
+      {myParticipant && (
+        <SheetKeyScope sheetKey="rsvp">
+          <StatusModal
+            isOpen={rsvpOpen}
+            onClose={() => setRsvpOpen(false)}
+            tripId={trip.id}
+            participant={myParticipant}
+            participants={participants}
+            capacityLimit={trip.capacity_limit}
+            confirmedCount={participants.filter((p) => p.confirmation_status === 'confirmed').length}
+          />
+        </SheetKeyScope>
+      )}
+
+      <SheetKeyScope sheetKey="travel">
+        <TravelDetailsSheet isOpen={travelDetailsOpen} onClose={() => setTravelDetailsOpen(false)} tripId={trip.id} />
+      </SheetKeyScope>
 
       {/* Add expense sheet (scan a receipt or enter it yourself), remounted with a fresh
           key on every open per the feature's contract. */}
       {quickCaptureOpen && (
-        <QuickCaptureSheet
-          key={quickCaptureOpenCount}
-          isOpen={quickCaptureOpen}
-          onClose={() => setQuickCaptureOpen(false)}
-          trip={trip}
-          participants={participants}
-          allExpenses={expensesData?.expenses ?? []}
-        />
+        <SheetKeyScope sheetKey="add-expense">
+          <QuickCaptureSheet
+            key={quickCaptureOpenCount}
+            isOpen={quickCaptureOpen}
+            onClose={() => setQuickCaptureOpen(false)}
+            trip={trip}
+            participants={participants}
+            allExpenses={expensesData?.expenses ?? []}
+          />
+        </SheetKeyScope>
       )}
 
       {/* Admin/organizer modals */}
-      <CreateTripWizard isOpen={editModalOpen} onClose={() => setEditModalOpen(false)} onSuccess={refetchTripData} editTrip={trip} />
-      <AddParticipantModal
-        isOpen={addParticipantModalOpen}
-        onClose={() => setAddParticipantModalOpen(false)}
-        tripId={trip.id}
-        existingParticipantIds={participants.map((p) => p.user_id)}
-        onSuccess={refetchTripData}
-      />
+      <SheetKeyScope sheetKey="edit">
+        <CreateTripWizard isOpen={editModalOpen} onClose={() => setEditModalOpen(false)} onSuccess={refetchTripData} editTrip={trip} />
+      </SheetKeyScope>
+      <SheetKeyScope sheetKey="invite">
+        <AddParticipantModal
+          isOpen={addParticipantModalOpen}
+          onClose={() => setAddParticipantModalOpen(false)}
+          tripId={trip.id}
+          existingParticipantIds={participants.map((p) => p.user_id)}
+          onSuccess={refetchTripData}
+        />
+      </SheetKeyScope>
+
+      {/* Profile and sign out, reachable from inside a trip. */}
+      {currentUserRow && (
+        <ProfileModal
+          isOpen={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          user={currentUserRow}
+          onUpdate={() => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user?.id) })}
+        />
+      )}
+      <Modal isOpen={signOutConfirmOpen} onClose={() => setSignOutConfirmOpen(false)} size="sm" title="Sign out?">
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">You'll need to sign in again to get back to your trips.</p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setSignOutConfirmOpen(false)} disabled={signingOut}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              isLoading={signingOut}
+              onClick={async () => {
+                setSigningOut(true)
+                const { error } = await signOutAndLeave()
+                if (error) {
+                  setSigningOut(false)
+                  showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
+                }
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
+  )
+}
+
+function MenuItem({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="flex w-full min-h-11 items-center gap-2 px-3 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
+      onClick={onClick}
+    >
+      <span aria-hidden="true">{icon}</span>
+      {label}
+    </button>
   )
 }
 
@@ -878,11 +1098,11 @@ function getCountdown(startDate: string, endDate: string): string | null {
   if (new Date(endDate).getTime() < now.getTime() - 24 * 60 * 60 * 1000) {
     return null // the stage label next to the rail already says "Finished"
   } else if (diffDays < 0) {
-    return '🎿 Trip in progress!'
+    return 'Trip in progress'
   } else if (diffDays === 0) {
-    return '🎿 Trip starts today!'
+    return 'Trip starts today'
   } else if (diffDays === 1) {
-    return '🎿 Trip starts tomorrow!'
+    return 'Trip starts tomorrow'
   } else {
     return `${diffDays} days until trip`
   }

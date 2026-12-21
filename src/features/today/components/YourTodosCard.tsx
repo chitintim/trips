@@ -70,7 +70,8 @@ export function YourTodosCard({ tripId, onOpenAll }: { tripId: string; onOpenAll
     )
   }
 
-  const open = (todo: Todo) => navigate({ search: todo.link })
+  // replace: the link is read once and removed, so it must not leave an extra entry for Back to land on.
+  const open = (todo: Todo) => navigate({ search: todo.link }, { replace: true })
   const { personal, shownPersonal: shown, organiser } = todayListModel(todos, expanded)
   const answers = answerTodoList(todos)
   // The card stays the personal list; this row is the way into the grouped To-dos sheet.
@@ -92,7 +93,7 @@ export function YourTodosCard({ tripId, onOpenAll }: { tripId: string; onOpenAll
               Your to-dos{todos.length > 0 ? ` · ${todoCountLabel(todos.length)}` : ''}
             </h2>
             {canAnswerAll(todos) && (
-              <Button size="sm" variant="ghost" onClick={() => navigate({ search: DEEP_LINKS.answerAll() })}>
+              <Button size="sm" variant="ghost" onClick={() => navigate({ search: DEEP_LINKS.answerAll() }, { replace: true })}>
                 {answerAllLabel(answers.length)}
               </Button>
             )}

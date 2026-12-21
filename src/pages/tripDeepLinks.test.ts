@@ -10,6 +10,9 @@ import {
   planDeepLink,
   resolveOpenParam,
   stripDeepLinkParams,
+  spaceFromParam,
+  spacePath,
+  reopenableSheetFromSearch,
   type DeepLinkContext,
   type OpenTarget,
 } from './tripDeepLinks'
@@ -382,5 +385,35 @@ describe('?open=ask (the trip assistant)', () => {
     expect(planDeepLink({ kind: 'ask' }, ctx({ chatEnabled: false })).open).toBeUndefined()
     expect(planDeepLink({ kind: 'ask' }, ctx({ chatEnabled: true })).open).toEqual({ sheet: 'ask' })
     expect(planDeepLink({ kind: 'ask' }, ctx({ chatEnabled: chatIsOn(null) })).open).toEqual({ sheet: 'ask' })
+  })
+})
+
+describe('space in the address', () => {
+  it('reads the space segment, defaulting to Today and refusing unknown ones', () => {
+    expect(spaceFromParam(undefined)).toBe('today')
+    expect(spaceFromParam('')).toBe('today')
+    expect(spaceFromParam('plan')).toBe('plan')
+    expect(spaceFromParam('Money')).toBe('money')
+    expect(spaceFromParam('people')).toBe('people')
+    expect(spaceFromParam('nonsense')).toBeNull()
+  })
+
+  it('builds paths: Today is the bare trip address', () => {
+    expect(spacePath('t1', 'today')).toBe('/t1')
+    expect(spacePath('t1', 'plan')).toBe('/t1/plan')
+    expect(spacePath('t1', 'money')).toBe('/t1/money')
+    expect(spacePath('t1', 'people')).toBe('/t1/people')
+  })
+
+  it('reopens only read-only sheets after a refresh', () => {
+    expect(reopenableSheetFromSearch('?sheet=console')).toBe('console')
+    expect(reopenableSheetFromSearch('?sheet=todos&x=1')).toBe('todos')
+    expect(reopenableSheetFromSearch('?sheet=add')).toBeNull()
+    expect(reopenableSheetFromSearch('')).toBeNull()
+  })
+
+  it('leaves ?sheet= alone when stripping one-shot params, and keeps ?open= handling', () => {
+    expect(stripDeepLinkParams('?open=settle&sheet=console')).toBe('sheet=console')
+    expect(stripDeepLinkParams('?tab=money&open=todos')).toBe('')
   })
 })

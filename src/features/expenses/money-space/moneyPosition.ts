@@ -6,8 +6,8 @@
  * functions the legacy BalanceHeader/SettleUpTab use, so the figures always
  * agree across every surface that shows money.
  */
-import { computeBalances, splitOwedAmounts, BALANCE_EPSILON_MINOR, carryoversToPseudoSettlements, partitionCarryovers, withMoneyParticipants } from '../lib/balances'
-import { toMinorUnits } from '../../../lib/money'
+import { computeBalances, splitOwedAmounts, BALANCE_EPSILON_MINOR, carryoversToPseudoSettlements, partitionCarryovers, withMoneyParticipants, expenseLedgerLines } from '../lib/balances'
+import { toMinorExact } from '../../../lib/money'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 
@@ -111,27 +111,13 @@ export function computePairwiseBreakdown(
     if (id !== currentUserId) net.set(id, 0)
   }
 
-  const resolveRate = (e: ExpenseWithDetails): number | null => {
-    if (e.currency === baseCurrency) return 1
-    return e.fx_rate ?? null
-  }
-
   for (const expense of expenses) {
-    const rate = resolveRate(expense)
-    if (rate == null) continue
+    // The SAME per-expense shares computeBalances uses (ledger rule, lib/money/ledger.ts), so the pairs add up to the headline exactly.
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue // no exchange rate yet: left out, flagged by the header's warning chip
 
-    const isItemized = !!expense.ai_parsed && !!expense.status && expense.line_items.length > 0
-    const contributions: Array<{ userId: string; amountOwnCurrency: number }> = isItemized
-      ? expense.claims.map((c) => ({ userId: c.user_id, amountOwnCurrency: c.amount_owed }))
-      : expense.splits.map((s) => ({ userId: s.user_id, amountOwnCurrency: s.amount }))
-
-    for (const { userId, amountOwnCurrency } of contributions) {
-      if (userId === expense.paid_by) continue // payer owing themselves nets to zero
-      // Convert in MAJOR units first (own currency amount * rate), then to
-      // base-currency minor units via the shared money module -- mirrors
-      // computeBalances' toBaseMinor exactly, so this never drifts from the
-      // headline total for zero/three-decimal currencies (JPY, BHD, etc).
-      const amountMinor = toMinorUnits(amountOwnCurrency * rate, baseCurrency)
+    for (const [userId, amountMinor] of lines.owed) {
+      if (userId === expense.paid_by) continue // payer owing themselves nets to zero (a receipt's pending bucket lands here too)
 
       if (expense.paid_by === currentUserId && net.has(userId)) {
         // They owe me for this expense.
@@ -148,7 +134,8 @@ export function computePairwiseBreakdown(
     // Settlements are recorded directly in trip base currency (see
     // computeBalances' equivalent comment) -- convert with the SAME
     // currency's exponent, not a hardcoded 2-decimal assumption.
-    const amountMinor = toMinorUnits(s.amount, s.currency || baseCurrency)
+    if ((s.currency || baseCurrency) !== baseCurrency) continue // only base-currency payments count (see computeBalances)
+    const amountMinor = toMinorExact(s.amount, baseCurrency)
     if (s.from_user_id === currentUserId && net.has(s.to_user_id)) {
       // I paid them -> mirrors computeBalances' settlement loop exactly
       // (from_user_id's netBalanceMinor is INCREASED by settlementsPaid):
@@ -219,29 +206,17 @@ export function computePairwiseLedger(
 ): PairwiseLedgerEntry[] {
   if (!currentUserId || currentUserId === otherUserId) return []
 
-  const resolveRate = (e: ExpenseWithDetails): number | null => {
-    if (e.currency === baseCurrency) return 1
-    return e.fx_rate ?? null
-  }
-
   const entries: PairwiseLedgerEntry[] = []
 
   for (const expense of expenses) {
-    const rate = resolveRate(expense)
-    if (rate == null) continue // missing FX rate: excluded from balances, so excluded here too (surfaced by the header's warning chip)
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue // missing FX rate: excluded from balances, so excluded here too (surfaced by the header's warning chip)
     if (expense.paid_by !== currentUserId && expense.paid_by !== otherUserId) continue
 
-    const isItemized = !!expense.ai_parsed && !!expense.status && expense.line_items.length > 0
-    const contributions: Array<{ userId: string; amountOwnCurrency: number }> = isItemized
-      ? expense.claims.map((c) => ({ userId: c.user_id, amountOwnCurrency: c.amount_owed }))
-      : expense.splits.map((s) => ({ userId: s.user_id, amountOwnCurrency: s.amount }))
-
-    // One entry per expense (a pair's stake in a single bill is one line,
-    // even if the counterparty has several split/claim rows on it).
+    // One entry per expense (a pair's stake in a single bill is one line, whatever rows the counterparty has on it).
     let expenseNetMinor = 0
-    for (const { userId, amountOwnCurrency } of contributions) {
+    for (const [userId, amountMinor] of lines.owed) {
       if (userId === expense.paid_by) continue // payer owing themselves nets to zero
-      const amountMinor = toMinorUnits(amountOwnCurrency * rate, baseCurrency)
       if (expense.paid_by === currentUserId && userId === otherUserId) {
         expenseNetMinor += amountMinor // their share of something I paid
       } else if (expense.paid_by === otherUserId && userId === currentUserId) {
@@ -267,7 +242,8 @@ export function computePairwiseLedger(
       (s.from_user_id === currentUserId && s.to_user_id === otherUserId) ||
       (s.from_user_id === otherUserId && s.to_user_id === currentUserId)
     if (!betweenPair) continue
-    const amountMinor = toMinorUnits(s.amount, s.currency || baseCurrency)
+    if ((s.currency || baseCurrency) !== baseCurrency) continue // only base-currency payments count (see computeBalances)
+    const amountMinor = toMinorExact(s.amount, baseCurrency)
     entries.push({
       id: s.id,
       kind: s.id.startsWith('carryover:') ? 'carryover' : 'payment',

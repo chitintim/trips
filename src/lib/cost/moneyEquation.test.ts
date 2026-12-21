@@ -325,3 +325,25 @@ describe('explainMoneyPosition: unclaimed receipt value', () => {
     expect(run(ALEX).net).toBe(-24)
   })
 })
+
+describe('a trip frozen before the one ledger rule (pennies of drift) is settled once the frozen payments are confirmed', () => {
+  // EUR 10.00 at 0.8333 three ways: the old maths froze b and c at 2.77 each; the exact rule says b owes 2.78.
+  const e = {
+    id: 'e', trip_id: 't', description: 'Dinner', amount: 10, currency: 'EUR', fx_rate: 0.8333, paid_by: 'a', payment_date: '2026-09-01', ai_parsed: false, status: null, line_items: [], claims: [],
+    splits: [{ user_id: 'a', amount: 3.34 }, { user_id: 'b', amount: 3.33 }, { user_id: 'c', amount: 3.33 }],
+  } as unknown as ExpenseWithDetails
+  const paid = [pay('p1', 'b', 'a', 2.77, 'confirmed'), pay('p2', 'c', 'a', 2.77, 'confirmed')]
+  const input = { expenses: [e], settlements: paid, participantUserIds: ['a', 'b', 'c'], currentUserId: 'b', baseCurrency: 'GBP' }
+  it('frozen: b paid 2.77 as frozen and is square, not "owes £0.01"', () => {
+    const eq = explainMoneyPosition({ ...input, frozen: true })
+    expect(eq.kind).toBe('settled')
+    expect(eq.headline.text).toBe('All square')
+  })
+  it('not frozen: the exact rule applies and b still owes the penny', () => {
+    expect(explainMoneyPosition({ ...input, frozen: false }).kind).toBe('owe')
+  })
+  it('frozen with a payment still to make is never square', () => {
+    const eq = explainMoneyPosition({ ...input, settlements: [pay('p2', 'c', 'a', 2.77, 'confirmed'), pay('s1', 'b', 'a', 2.77, 'suggested')], frozen: true })
+    expect(eq.kind).not.toBe('settled')
+  })
+})

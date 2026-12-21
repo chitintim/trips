@@ -159,7 +159,8 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   }
 
   const pinnedPlaces = (places ?? []).filter((p) => p.lat != null && p.lng != null)
-  const perHead = stats.byPerson.length > 0 ? Math.round(stats.totalMinor / stats.byPerson.length) : 0
+  const going = (participants ?? []).length || stats.byPerson.length
+  const perHead = going > 0 ? Math.round(stats.totalMinor / going) : 0
   const maxDay = Math.max(1, ...stats.byDay.map((d) => d.amountMinor))
   const maxCategory = Math.max(1, ...stats.byCategory.map((c) => c.amountMinor))
   const s = stats.superlatives
@@ -205,13 +206,13 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <StatCard label="Total spent" value={formatMinor(stats.totalMinor, baseCurrency)} icon={<span>💷</span>} />
-            <StatCard label="Per payer" value={formatMinor(perHead, baseCurrency)} icon={<span>👤</span>} />
+            <StatCard label="Average per person going" value={formatMinor(perHead, baseCurrency)} icon={<span>👤</span>} />
             <StatCard label="Expenses" value={String(stats.expenseCount)} icon={<span>🧾</span>} />
             <StatCard label="Days with spending" value={String(stats.byDay.length)} icon={<span>📅</span>} />
           </div>
           {stats.skippedCount > 0 && (
             <p className="text-xs text-[var(--text-muted)]">
-              {stats.skippedCount} foreign-currency expense{stats.skippedCount === 1 ? '' : 's'} without a locked FX rate excluded from totals.
+              {stats.skippedCount} expense{stats.skippedCount === 1 ? ' has' : 's have'} no exchange rate yet and {stats.skippedCount === 1 ? 'is' : 'are'} left out of these totals.
             </p>
           )}
 

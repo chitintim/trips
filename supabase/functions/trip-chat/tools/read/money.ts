@@ -12,13 +12,14 @@ import type { ToolCtx, ToolModule } from '../types.ts'
 import {
   BALANCE_EPSILON_MINOR,
   computeBalances,
+  expenseLedgerLines,
   carryoversToPseudoSettlements,
   partitionCarryovers,
   splitOwedAmounts,
   withMoneyParticipants,
   type BalanceComputationResult,
 } from '../../../_shared/money/balances.ts'
-import { fromMinorUnits, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
+import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import type { SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
@@ -60,15 +61,11 @@ export function pairwiseBreakdown(
   for (const id of participantUserIds) if (id !== currentUserId) net.set(id, 0)
 
   for (const expense of expenses) {
-    const rate = expense.currency === baseCurrency ? 1 : expense.fx_rate ?? null
-    if (rate == null) continue
-    const isItemized = !!expense.ai_parsed && !!expense.status && expense.line_items.length > 0
-    const contributions = isItemized
-      ? expense.claims.map((c) => ({ userId: c.user_id, amountOwnCurrency: c.amount_owed }))
-      : expense.splits.map((s) => ({ userId: s.user_id, amountOwnCurrency: s.amount }))
-    for (const { userId, amountOwnCurrency } of contributions) {
+    // The same per-expense shares the balances use (ledger rule), so the pairs add up to the headline exactly.
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue
+    for (const [userId, amountMinor] of lines.owed) {
       if (userId === expense.paid_by) continue
-      const amountMinor = toMinorUnits(amountOwnCurrency * rate, baseCurrency)
       if (expense.paid_by === currentUserId && net.has(userId)) net.set(userId, (net.get(userId) ?? 0) + amountMinor)
       else if (userId === currentUserId && net.has(expense.paid_by)) net.set(expense.paid_by, (net.get(expense.paid_by) ?? 0) - amountMinor)
     }
@@ -76,7 +73,8 @@ export function pairwiseBreakdown(
 
   for (const s of settlements) {
     if (s.status === 'suggested' || s.status === 'marked_paid') continue
-    const amountMinor = toMinorUnits(s.amount, s.currency || baseCurrency)
+    if ((s.currency || baseCurrency) !== baseCurrency) continue // only base-currency payments count
+    const amountMinor = toMinorExact(s.amount, baseCurrency)
     if (s.from_user_id === currentUserId && net.has(s.to_user_id)) net.set(s.to_user_id, (net.get(s.to_user_id) ?? 0) + amountMinor)
     else if (s.to_user_id === currentUserId && net.has(s.from_user_id)) net.set(s.from_user_id, (net.get(s.from_user_id) ?? 0) - amountMinor)
   }

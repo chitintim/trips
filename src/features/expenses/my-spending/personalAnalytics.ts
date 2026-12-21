@@ -5,9 +5,9 @@
  * plus category/day breakdowns specific to this tab's charts.
  */
 import { shortDayLabel } from '../../../lib/tripWindow'
-import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
-import { computeBalances, withMoneyParticipants } from '../lib/balances'
-import { isItemizedExpense, type ExpenseCategory } from '../types'
+import { fromMinorUnits } from '../../../lib/money'
+import { computeBalances, expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
+import type { ExpenseCategory } from '../types'
 import { ALL_CATEGORIES } from '../lib/categoryStyle'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
@@ -80,23 +80,15 @@ export function computeCategoryBreakdown(
   for (const cat of ALL_CATEGORIES) perCategory.set(cat, { myTotalMinor: 0, tripTotalMinor: 0, usersWithShare: new Set() })
 
   for (const expense of expenses) {
-    const rate = expense.currency === baseCurrency ? 1 : expense.fx_rate
-    if (rate == null) continue
+    // The SAME per-person shares the balances use (lib/money/ledger.ts): every person's shares add up to the expense's base total.
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue
     const category = (expense.category as ExpenseCategory) ?? 'other'
     const entry = perCategory.get(category) ?? perCategory.get('other')!
 
-    const tripTotalMinor = toMinorUnits(expense.amount * rate, baseCurrency)
-    entry.tripTotalMinor += tripTotalMinor
-
-    if (isItemizedExpense(expense)) {
-      for (const claim of expense.claims) entry.usersWithShare.add(claim.user_id)
-      const myClaims = expense.claims.filter((c) => c.user_id === userId)
-      entry.myTotalMinor += toMinorUnits(myClaims.reduce((s, c) => s + c.amount_owed, 0) * rate, baseCurrency)
-    } else {
-      for (const split of expense.splits) entry.usersWithShare.add(split.user_id)
-      const mySplit = expense.splits.find((s) => s.user_id === userId)
-      if (mySplit) entry.myTotalMinor += toMinorUnits(mySplit.amount * rate, baseCurrency)
-    }
+    entry.tripTotalMinor += lines.totalBaseMinor
+    for (const [id, share] of lines.owed) if (share > 0) entry.usersWithShare.add(id)
+    entry.myTotalMinor += lines.owed.get(userId) ?? 0
   }
 
   const myGrandTotalMinor = Array.from(perCategory.values()).reduce((sum, e) => sum + e.myTotalMinor, 0)
@@ -149,18 +141,11 @@ export function computeDayBreakdown(
   }
 
   for (const expense of expenses) {
-    const rate = expense.currency === baseCurrency ? 1 : expense.fx_rate
-    if (rate == null) continue
+    const lines = expenseLedgerLines(expense, baseCurrency)
+    if (!lines) continue
     const entry = byDate.get(expense.payment_date) ?? { myMinor: 0, tripMinor: 0 }
-    entry.tripMinor += toMinorUnits(expense.amount * rate, baseCurrency)
-
-    if (isItemizedExpense(expense)) {
-      const myClaims = expense.claims.filter((c) => c.user_id === userId)
-      entry.myMinor += toMinorUnits(myClaims.reduce((s, c) => s + c.amount_owed, 0) * rate, baseCurrency)
-    } else {
-      const mySplit = expense.splits.find((s) => s.user_id === userId)
-      if (mySplit) entry.myMinor += toMinorUnits(mySplit.amount * rate, baseCurrency)
-    }
+    entry.tripMinor += lines.totalBaseMinor
+    entry.myMinor += lines.owed.get(userId) ?? 0
     byDate.set(expense.payment_date, entry)
   }
 

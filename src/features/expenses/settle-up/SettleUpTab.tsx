@@ -56,6 +56,7 @@ import { UnclaimedReceiptsNotice } from './UnclaimedReceiptsNotice'
 import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedDialog'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { freezeGate, isOverclaimedReceiptsError, isUnclaimedReceiptsError, parseServerReceiptDetail, receiptsForNotice, type ServerReceiptReport } from './unclaimedReceipts'
+import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE, carryoverSentence, carryoverCandidateLine } from './freezeRefusals'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
 import { parsePaymentDetails, formatPaymentDetailsForCopy } from './paymentDetails'
@@ -185,6 +186,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // server refuses to freeze over them (the share/assign function is live), so the freeze opens a dialog first.
   const blockingReceipts = useMemo(() => findFreezeBlockingReceipts(expenses, trip.base_currency), [expenses, trip.base_currency])
   const noticeReceipts = useMemo(() => (isFrozen ? [] : receiptsForNotice(blockingReceipts, user?.id, canManageTrip)), [isFrozen, blockingReceipts, user?.id, canManageTrip])
+  // Expenses with no exchange rate are left out of every balance. Freezing over them would suggest payments that miss them
+  // (the server refuses too, hint `missing_rates`), so Freeze waits until each has a rate.
+  const missingRateCount = useMemo(
+    () => computeBalances(expenses, settlements, people.map((p) => p.userId), trip.base_currency, carryovers).expensesMissingRate.length,
+    [expenses, settlements, people, trip.base_currency, carryovers]
+  )
+  const freezeBlockedByMissingRates = missingRateCount > 0
   const legacySnapshot = useMemo(() => readLegacySnapshot(trip.settlement_snapshot), [trip.settlement_snapshot])
 
   const suggested = useMemo(
@@ -395,6 +403,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         setServerRefusedUnclaimed(true)
         setServerReport({ kind: overclaimed ? 'overclaimed' : 'unclaimed', items: parseServerReceiptDetail(err) })
         setUnclaimedDialogOpen(true)
+      } else if (isMissingRatesError(err)) {
+        const n = missingRatesCountFromError(err) ?? Math.max(1, missingRateCount)
+        showToast({ type: 'warning', message: 'Some expenses have no exchange rate', description: missingRatesMessage(n) })
+        await queryClient.refetchQueries({ queryKey: queryKeys.expenses(trip.id), exact: true })
+      } else if (isStaleLedgerError(err)) {
+        await Promise.all([
+          queryClient.refetchQueries({ queryKey: queryKeys.expenses(trip.id), exact: true }),
+          queryClient.refetchQueries({ queryKey: queryKeys.settlements(trip.id), exact: true }),
+        ])
+        showToast({ type: 'info', message: STALE_LEDGER_MESSAGE })
       } else {
         showToast({ type: 'error', message: 'Failed to freeze balances', description: describeWriteError(err) })
       }
@@ -417,7 +435,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   }
 
   const handleExportCsv = () => {
-    const ledgerCsv = buildExpenseLedgerCsv(expenses, (id) => nameById[id] ?? id)
+    const ledgerCsv = buildExpenseLedgerCsv(expenses, (id) => nameById[id] ?? id, trip.base_currency)
     const settlementCsv = buildSettlementSummaryCsv(settlements, (id) => nameById[id] ?? id, (s) => canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id)
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_expense_ledger.csv`, ledgerCsv)
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_settlement_summary.csv`, settlementCsv)
@@ -570,11 +588,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             />
           </div>
           {canManageTrip ? (
-            <Button variant="primary" fullWidth onClick={handleFreezeClick} disabled={suggested.length === 0 || isFreezing || freezeBlockedByDuplicates || freezeBlockedByDisputes} isLoading={isFreezing}>
+            <Button variant="primary" fullWidth onClick={handleFreezeClick} disabled={suggested.length === 0 || isFreezing || freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates} isLoading={isFreezing}>
               Freeze balances & suggest payments
             </Button>
           ) : (
             <p className="text-sm text-center text-[var(--text-muted)] py-2">Ask an organizer to freeze balances</p>
+          )}
+          {freezeBlockedByMissingRates && (
+            <p className="text-xs text-center text-[var(--text-muted)]" role="status">
+              ⚠️ {missingRatesMessage(missingRateCount)}
+            </p>
           )}
           {canManageTrip && freezeBlockedByDuplicates && (
             <p className="text-xs text-center text-[var(--text-muted)]" role="status">
@@ -806,7 +829,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             return (
               <div key={c.id} className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-[var(--text-secondary)] truncate">
-                  {nameById[c.from_user_id] ?? 'Someone'} → {nameById[c.to_user_id] ?? 'someone'}
+                  {carryoverSentence(user?.id, c.from_user_id, c.to_user_id, (id) => nameById[id] ?? 'Someone')}
                   {isExcluded && (
                     <Badge variant="warning" size="sm" className="ml-2">
                       not included
@@ -843,7 +866,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   {c.otherUserName} · {c.sourceTripName}
                 </p>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Carried from {c.sourceTripName}: {c.netAmount >= 0 ? 'owed to you' : 'you owe'} {formatMoney(Math.abs(c.netAmount), c.currency)}, not in this trip&apos;s balances yet
+                  {carryoverCandidateLine(c.sourceTripName, c.netAmount, formatMoney(Math.abs(c.netAmount), c.currency))}
                 </p>
               </div>
               {isTripOrganizer ? (

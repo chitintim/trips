@@ -37,3 +37,7 @@ export function sumMinorUnits(amounts: number[]): number {
     return total + amount
   }, 0)
 }
+
+// The one ledger rule (largest-remainder shares, exact conversion) lives in ledger.ts; re-exported here so every importer of the minor-unit
+// helpers gets it from the same place (the client index and the edge mirror).
+export * from './ledger.ts'

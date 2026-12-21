@@ -442,6 +442,28 @@ export function actualFromExpenses(
   return out
 }
 
+/**
+ * The estimate must convert with the SAME rates the trip's expenses use (their stored fx_rate), not a second source: a different
+ * rate made the estimate disagree with Money by a few per cent (LIVE-UX-03). For each foreign currency that has a rated expense the
+ * newest one's rate wins; currencies with no expense keep the rate passed in.
+ */
+export function ratesFromTripExpenses(
+  expenses: ReadonlyArray<ExpenseWithDetails>,
+  base: string,
+  fallback: Readonly<Record<string, number>> | undefined
+): Record<string, number> {
+  const newest = new Map<string, { date: string; rate: number }>()
+  for (const e of expenses) {
+    if (!e.currency || e.currency === base || e.fx_rate == null || !Number.isFinite(e.fx_rate) || e.fx_rate <= 0) continue
+    const date = e.payment_date ?? ''
+    const cur = newest.get(e.currency)
+    if (!cur || date > cur.date) newest.set(e.currency, { date, rate: e.fx_rate })
+  }
+  const out: Record<string, number> = { ...(fallback ?? {}) }
+  for (const [c, v] of newest) out[c] = v.rate
+  return out
+}
+
 export function buildYourCost(input: YourCostInput): YourCostModel {
   const { trip, userId, sections } = input
   const base = trip.base_currency || trip.accommodation_cost_currency || 'GBP'
@@ -450,7 +472,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   const events = input.events ?? []
   const bookings = input.bookings ?? []
   const expenses = input.expenses ?? []
-  const conv = makeConverter(base, input.fxRates)
+  const conv = makeConverter(base, ratesFromTripExpenses(expenses, base, input.fxRates))
   const finished = isTripFinished(trip, input.now)
   const confirmationEnabled = input.confirmationEnabled
 

@@ -1,4 +1,5 @@
-import { toMinorUnits, formatMoneyMinor } from '../../../lib/money'
+import { formatMoneyMinor } from '../../../lib/money'
+import { expenseLedgerLines } from '../../expenses/lib/balances'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 
 /**
@@ -7,10 +8,10 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
  * computed in integer minor units via the money module (never float
  * arithmetic on money).
  *
- * Cross-currency expenses use their stored base_currency_amount (locked at
- * payment date by the FX pipeline); when it's missing we fall back to the
- * raw amount only for same-currency expenses and skip the rest (flagged in
- * `skippedCount`) rather than silently mixing currencies.
+ * Every expense is converted by the ONE ledger rule (expenseLedgerLines in
+ * balances.ts: exact conversion at the expense's fx_rate), so the recap total
+ * is the Money total to the penny. An expense with no rate is left out and
+ * counted in `skippedCount` (the panel says so), never shown as 0.
  */
 
 export interface CategoryTotal {
@@ -50,13 +51,7 @@ export interface TripStats {
 
 /** Base-currency minor units for one expense, or null when unconvertible. */
 export function expenseBaseMinor(expense: ExpenseWithDetails, baseCurrency: string): number | null {
-  if (expense.currency === baseCurrency) {
-    return toMinorUnits(expense.amount, baseCurrency)
-  }
-  if (expense.base_currency_amount != null) {
-    return toMinorUnits(expense.base_currency_amount, baseCurrency)
-  }
-  return null
+  return expenseLedgerLines(expense, baseCurrency)?.totalBaseMinor ?? null
 }
 
 export function computeTripStats(expenses: ExpenseWithDetails[], baseCurrency: string): TripStats {

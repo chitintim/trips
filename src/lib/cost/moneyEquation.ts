@@ -207,6 +207,16 @@ function nameList(names: string[]): string {
   return `${unique[0]}, ${unique[1]} and ${unique.length - 2} other${unique.length - 2 === 1 ? '' : 's'}`
 }
 
+/** One minor unit per foreign-currency expense the person paid for or is in: the most the pre-ledger-rule maths could drift from the exact rule. */
+export function frozenDriftToleranceMinor(expenses: ExpenseWithDetails[], userId: string, baseCurrency: string): number {
+  let n = 0
+  for (const e of expenses) {
+    if (e.currency === baseCurrency || e.fx_rate == null) continue
+    if (e.paid_by === userId || e.splits.some((sp) => sp.user_id === userId) || e.claims.some((c) => c.user_id === userId)) n++
+  }
+  return n
+}
+
 export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const { expenses, settlements, participantUserIds, currentUserId, baseCurrency } = input
   const carryovers = input.carryovers ?? []
@@ -294,8 +304,13 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const sentSuggested = totalOf(sentPayments, 'suggested')
   const receivedSuggested = totalOf(receivedPayments, 'suggested')
 
-  const kind = position.kind
-  const ledgerAmount = position.amount
+  // A trip frozen BEFORE the one ledger rule (lib/money/ledger.ts) was frozen on maths that drifted by up to one minor unit per
+  // foreign-currency expense a person is in. Its stored snapshot and payments never change, so on a frozen trip a balance within that
+  // drift is "settled", not a phantom penny (same tolerance as the database's freeze check). Never applies to an unfrozen trip.
+  const frozenDriftMinor = input.frozen ? frozenDriftToleranceMinor(expenses, currentUserId, baseCurrency) : 0
+  const withinFrozenDrift = frozenDriftMinor > 0 && Math.abs(netMinor) <= frozenDriftMinor && !sentPayments.some((p) => p.status === 'suggested')
+  const kind = withinFrozenDrift ? 'settled' : position.kind
+  const ledgerAmount = withinFrozenDrift ? 0 : position.amount
   const remainingToPay = kind === 'owe' ? Math.max(fromMinorUnits(toMinorUnits(ledgerAmount, baseCurrency) - toMinorUnits(sentWaiting, baseCurrency), baseCurrency), 0) : 0
   const remainingToReceive = kind === 'owed' ? Math.max(fromMinorUnits(toMinorUnits(ledgerAmount, baseCurrency) - toMinorUnits(receivedWaiting, baseCurrency), baseCurrency), 0) : 0
 
@@ -366,7 +381,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     .filter((p) => p.status === 'suggested' && p.currency === baseCurrency)
     .reduce((acc, p) => acc + toMinorUnits(p.amount, baseCurrency), 0)
   const remainingMinor = toMinorUnits(remainingToPay, baseCurrency)
-  const stale = !!input.frozen && input.inputsSettled !== false && suggestedMinor > 0 && suggestedMinor !== remainingMinor
+  const stale = !!input.frozen && input.inputsSettled !== false && suggestedMinor > 0 && Math.abs(suggestedMinor - remainingMinor) > frozenDriftMinor
   if (stale) {
     if (headline.kind === 'settled') {
       headline = { kind: 'stale', amount: fromMinorUnits(suggestedMinor, baseCurrency), text: STALE_BALANCES_NOTE, note: null }

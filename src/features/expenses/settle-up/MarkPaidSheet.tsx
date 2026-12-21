@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
+import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 
 export interface MarkPaidSheetProps {
@@ -21,7 +22,8 @@ const PAYMENT_METHOD_OPTIONS = [
 ]
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10)
+  // The person's own calendar date (the UTC date is yesterday in Hong Kong or Japan before 08:00).
+  return todayLocal()
 }
 
 /**

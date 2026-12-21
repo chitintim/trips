@@ -184,7 +184,8 @@ describe('decided, booked, paid', () => {
       amount: 1989.6,
       paid_by: 'a',
       option_id: 'a',
-      splits: PEOPLE.map((u) => ({ user_id: u, amount: 221.07 })).map((s, i) => (i === 0 ? { ...s, amount: 221.07 } : s)),
+      // 6 x 221.07 + 3 x 221.06 = 1,989.60: splits that add up to the amount, as the editor writes them.
+      splits: PEOPLE.map((u, i) => ({ user_id: u, amount: i < 6 ? 221.07 : 221.06 })),
     })
     // The booking says the real total (£1,989.60), so the expense covers it: paid.
     const m = run({ sections: [stay()], bookings: [{ option_id: 'a', amount: 1989.6, status: 'paid' }], expenses: [e] })
@@ -561,5 +562,14 @@ describe('Meribel: own-choice questions price what THIS person picked, on the op
     })
     const events = [{ id: 'ev', title: 'Pick up skis', source_option_id: 'skis', metadata: { cost: { amount: 90, currency: 'GBP', basis: 'each' } } }]
     expect(run({ sections: [s], events }).totals.low).toBe(90)
+  })
+})
+
+import { ratesFromTripExpenses } from './yourCost'
+describe('ratesFromTripExpenses', () => {
+  it('prefers the newest rated expense of each currency over the passed rate', () => {
+    const e = (id: string, currency: string, fx_rate: number | null, payment_date: string) => ({ id, currency, fx_rate, payment_date }) as never
+    const r = ratesFromTripExpenses([e('1', 'JPY', 0.0048, '2027-01-02'), e('2', 'JPY', 0.0047, '2027-01-05'), e('3', 'EUR', null, '2027-01-05'), e('4', 'GBP', 1, '2027-01-05')], 'GBP', { JPY: 0.0046, EUR: 0.85 })
+    expect(r).toEqual({ JPY: 0.0047, EUR: 0.85 })
   })
 })

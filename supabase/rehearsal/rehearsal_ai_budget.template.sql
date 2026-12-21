@@ -14,7 +14,7 @@ $f$;
 CREATE FUNCTION pg_temp.rh_ctx(p_k text) RETURNS text LANGUAGE sql STABLE AS $f$
   SELECT v FROM _rh_ctx WHERE k = p_k
 $f$;
--- run ONE statement as a signed-in person (p_uid, role authenticated), as anon (p_uid NULL, p_role anon) or as the service role (p_uid NULL, p_role service_role); a select returns its single column as jsonb, anything else just runs.
+-- run ONE statement as a signed-in person (p_uid, role authenticated), as anon (p_uid NULL, p_role anon) or as the service role (p_uid NULL, p_role service_role: claims only, no SET ROLE); a select returns its single column as jsonb, anything else just runs.
 -- Never raises: {"ok":true,"r":<result>} or {"ok":false,"code":<sqlstate>,"msg":<message>}
 CREATE FUNCTION pg_temp.rh_call(p_uid uuid, p_role text, p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
 DECLARE
@@ -24,7 +24,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', coalesce(p_uid::text, ''), true);
   PERFORM set_config('request.jwt.claim.role', p_role, true);
   BEGIN
-    EXECUTE format('SET LOCAL ROLE %I', p_role);
+    -- the service role is acted by claims alone (the SQL editor's own role may not be allowed to SET ROLE to it); the functions check auth.role()
+    IF p_role <> 'service_role' THEN EXECUTE format('SET LOCAL ROLE %I', p_role); END IF;
     IF p_sql ~* '^\s*select' THEN EXECUTE p_sql INTO v_r; ELSE EXECUTE p_sql; END IF;
     RESET ROLE;
     RETURN jsonb_build_object('ok', true, 'r', v_r);

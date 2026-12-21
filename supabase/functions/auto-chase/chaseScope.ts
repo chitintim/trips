@@ -2,7 +2,9 @@
 // index.ts so they're unit-testable without a service-role client (same
 // rationale as ./actionDueDate.ts and ./outstandingTargets.ts).
 
-const DAY_MS = 24 * 3600_000
+import { endOfDayInZone, startOfDayInZone } from '../_shared/time/zones.ts'
+import { addDays } from '../_shared/time/ymd.ts'
+import { tripZone } from '../_shared/time/tripToday.ts'
 
 /**
  * A participant is chaseable when they are active AND have not declined or
@@ -16,14 +18,14 @@ export function isChaseableParticipant(p: { active?: boolean | null; confirmatio
 }
 
 /**
- * A trip still earns reminders unless it is marked completed or its end date
- * (UTC calendar day) has already passed. The end date itself still counts.
+ * A trip still earns reminders unless it is marked completed or its end date has passed ON THE TRIP'S OWN CLOCK (time_zone, else London).
+ * The end date itself still counts, to the last minute of that day.
  */
-export function isTripOpenForReminders(trip: { status?: string | null; end_date?: string | null }, now: Date): boolean {
+export function isTripOpenForReminders(trip: { status?: string | null; end_date?: string | null; time_zone?: string | null }, now: Date): boolean {
   if (trip.status === 'trip_completed') return false
   if (trip.end_date) {
-    const endOfEndDay = new Date(trip.end_date + 'T00:00:00Z').getTime() + DAY_MS
-    if (endOfEndDay <= now.getTime()) return false
+    const endsAt = endOfDayInZone(trip.end_date.slice(0, 10), tripZone(trip))
+    if (endsAt && endsAt.getTime() < now.getTime()) return false
   }
   return true
 }
@@ -34,15 +36,15 @@ export function isSectionClosed(section: { status?: string | null }): boolean {
 }
 
 /**
- * True when the participant joined AFTER the action's due day had fully
- * elapsed -- they must not be sent an "Overdue" email for a deadline that
- * passed before they were on the trip.
+ * True when the participant joined AFTER the due day had fully elapsed (on the trip's clock): they must not be sent an "Overdue" email for a
+ * deadline that passed before they were on the trip.
  */
-export function joinedAfterDueDate(joinedAtIso: string | null | undefined, dueDateStr: string): boolean {
+export function joinedAfterDueDate(joinedAtIso: string | null | undefined, dueDate: string, zone: string = tripZone(null)): boolean {
   if (!joinedAtIso) return false
   const joined = new Date(joinedAtIso).getTime()
   if (Number.isNaN(joined)) return false
-  return joined >= new Date(dueDateStr + 'T00:00:00Z').getTime() + DAY_MS
+  const dayAfter = startOfDayInZone(addDays(dueDate.slice(0, 10), 1), zone)
+  return !!dayAfter && joined >= dayAfter.getTime()
 }
 
 /**
@@ -52,7 +54,7 @@ export function joinedAfterDueDate(joinedAtIso: string | null | undefined, dueDa
  * happens exactly after the trip ends.
  */
 export function chaseScopes(
-  trip: { status?: string | null; end_date?: string | null },
+  trip: { status?: string | null; end_date?: string | null; time_zone?: string | null },
   now: Date
 ): { planning: boolean; money: boolean } {
   return { planning: isTripOpenForReminders(trip, now), money: true }

@@ -1,0 +1,115 @@
+/**
+ * Signed links for "stop these emails". A token is `base64url(JSON payload) + '.' + base64url(HMAC-SHA256(secret, payloadB64))`.
+ * It names one person and one scope: every reminder email ('all') or one trip's ('trip'). It does not expire: an unsubscribe link
+ * in an old email must keep working. The secret is the function secret UNSUBSCRIBE_SECRET; without it no link is made and the
+ * callers leave the header and the footer links out.
+ */
+
+export interface UnsubscribeClaims {
+  userId: string
+  scope: 'all' | 'trip'
+  tripId?: string
+  /** Epoch seconds. */
+  issuedAt: number
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MIN_SECRET_LENGTH = 16
+const enc = new TextEncoder()
+
+function b64urlEncode(bytes: Uint8Array): string {
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function b64urlDecode(s: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]*$/.test(s)) return null
+  try {
+    const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0))
+  } catch {
+    return null
+  }
+}
+
+async function hmac(secret: string, data: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(data)))
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  let diff = a.length ^ b.length
+  const n = Math.max(a.length, b.length)
+  for (let i = 0; i < n; i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0)
+  return diff === 0
+}
+
+export async function signUnsubscribeToken(claims: UnsubscribeClaims, secret: string): Promise<string> {
+  if (secret.length < MIN_SECRET_LENGTH) throw new Error('The unsubscribe secret is too short')
+  const payload: Record<string, unknown> = { u: claims.userId, s: claims.scope, i: claims.issuedAt }
+  if (claims.scope === 'trip') payload.t = claims.tripId
+  const body = b64urlEncode(enc.encode(JSON.stringify(payload)))
+  return `${body}.${b64urlEncode(await hmac(secret, body))}`
+}
+
+/** The claims, or null on ANY problem (shape, signature, ids, scope). */
+export async function verifyUnsubscribeToken(token: string, secret: string): Promise<UnsubscribeClaims | null> {
+  try {
+    if (typeof token !== 'string' || token.length > 600 || secret.length < MIN_SECRET_LENGTH) return null
+    const parts = token.split('.')
+    if (parts.length !== 2) return null
+    const sig = b64urlDecode(parts[1])
+    if (!sig || !sameBytes(sig, await hmac(secret, parts[0]))) return null
+    const raw = b64urlDecode(parts[0])
+    if (!raw) return null
+    const p = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>
+    if (typeof p.u !== 'string' || !UUID_RE.test(p.u)) return null
+    if (typeof p.i !== 'number' || !Number.isFinite(p.i)) return null
+    if (p.s === 'all') {
+      if (p.t !== undefined) return null
+      return { userId: p.u.toLowerCase(), scope: 'all', issuedAt: p.i }
+    }
+    if (p.s === 'trip') {
+      if (typeof p.t !== 'string' || !UUID_RE.test(p.t)) return null
+      return { userId: p.u.toLowerCase(), scope: 'trip', tripId: p.t.toLowerCase(), issuedAt: p.i }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function env(name: string): string | undefined {
+  try { return Deno.env.get(name) } catch { return undefined } // no env permission (unit tests)
+}
+
+/** The configured secret, or null when unset or too short (the feature is then simply off). */
+export function unsubscribeSecret(): string | null {
+  const v = (env('UNSUBSCRIBE_SECRET') ?? '').trim()
+  return v.length >= MIN_SECRET_LENGTH ? v : null
+}
+
+/** `<functions base>/email-unsubscribe?t=<token>`, or null when the secret or the base address is missing. */
+export async function unsubscribeUrlFor(args: {
+  userId: string
+  tripId?: string
+  secret?: string | null
+  functionsBaseUrl?: string | null
+  now?: Date
+}): Promise<string | null> {
+  const secret = args.secret === undefined ? unsubscribeSecret() : args.secret
+  if (!secret || secret.length < MIN_SECRET_LENGTH) return null
+  let base = args.functionsBaseUrl
+  if (base === undefined) {
+    const supa = (env('SUPABASE_URL') ?? '').replace(/\/+$/, '')
+    base = supa ? `${supa}/functions/v1` : null
+  }
+  if (!base) return null
+  const issuedAt = Math.floor((args.now ?? new Date()).getTime() / 1000)
+  const token = await signUnsubscribeToken(
+    args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : { userId: args.userId, scope: 'all', issuedAt },
+    secret,
+  )
+  return `${base.replace(/\/+$/, '')}/email-unsubscribe?t=${token}`
+}

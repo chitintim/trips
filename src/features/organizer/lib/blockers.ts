@@ -6,6 +6,8 @@ import type { Booking } from '../../../lib/queries/useBookings'
 import type { Notification } from '../../../lib/queries/useNotifications'
 import type { BlockerType } from '../../../shared/contracts/nudgeDraft'
 import { computeWaitingOn } from '../../../lib/todos/computeTodos'
+import { diffDays } from '../../../lib/time'
+import { DAILY_LOCK_KIND, wasSent } from './emailLog'
 import type { SnapshotAction, SnapshotChecklistItem, SnapshotTravelEvent, Todo, TripSnapshot } from '../../../lib/todos/types'
 
 /**
@@ -185,11 +187,18 @@ export function showLastReminded(remindedAt: string | Date, tripFinished: boolea
   return now.getTime() - new Date(remindedAt).getTime() <= LAST_REMINDED_RECENT_DAYS * 86_400_000
 }
 
+type LogRow = Pick<Notification, 'user_id' | 'kind' | 'entity_id'> & { sent_at?: string | null; channel?: string; status?: string | null }
+
+/** Only emails that really went out count (a failed or skipped row is not a reminder). Rows from before the status column read as sent. */
+function wentOut(n: Pick<LogRow, 'channel' | 'status'>): boolean {
+  return wasSent({ status: (n.status ?? null) as 'sent' | null, channel: n.channel ?? 'email' })
+}
+
 /** Latest reminder time per recipient, from the notifications log. */
-export function lastRemindedByUser(notifications: ReadonlyArray<Pick<Notification, 'user_id' | 'sent_at'>>): Map<string, string> {
+export function lastRemindedByUser(notifications: ReadonlyArray<Pick<LogRow, 'user_id' | 'sent_at' | 'channel' | 'status'>>): Map<string, string> {
   const out = new Map<string, string>()
   for (const n of notifications) {
-    if (!n.sent_at) continue
+    if (!n.sent_at || !wentOut(n)) continue
     const prev = out.get(n.user_id)
     if (!prev || new Date(n.sent_at).getTime() > new Date(prev).getTime()) out.set(n.user_id, n.sent_at)
   }
@@ -199,10 +208,12 @@ export function lastRemindedByUser(notifications: ReadonlyArray<Pick<Notificatio
 /**
  * People for whom auto-chase has sent `maxReminders`+ reminders about the
  * same thing (kind + entity) with no result: time for a personal nudge.
+ * Only emails that went out count; the daily lock rows are not reminders.
  */
-export function escalatedUserIds(notifications: ReadonlyArray<Pick<Notification, 'user_id' | 'kind' | 'entity_id'>>, maxReminders = 3): Set<string> {
+export function escalatedUserIds(notifications: ReadonlyArray<LogRow>, maxReminders = 3): Set<string> {
   const counts = new Map<string, { n: number; userId: string }>()
   for (const n of notifications) {
+    if (n.kind === DAILY_LOCK_KIND || !wentOut(n)) continue
     const key = `${n.kind}:${n.entity_id ?? ''}:${n.user_id}`
     const e = counts.get(key)
     if (e) e.n += 1
@@ -295,4 +306,56 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
   const bookingDeadlines = upcomingCancellationDeadlines(input.bookings, now, bookingDeadlineWindowMs)
   const todoCount = waitingOn.totalTodos
   return { people, bookingDeadlines, todoCount, totalCount: todoCount + bookingDeadlines.length }
+}
+
+// ---------------------------------------------------------------------------
+// To-dos nobody is on: "Anyone" to-dos nobody has picked up, and to-dos assigned to someone who has left
+// ---------------------------------------------------------------------------
+
+/** How soon (in days) an unclaimed "Anyone" to-do shows up on the board. */
+export const UNCLAIMED_SHOW_WITHIN_DAYS = 2
+
+export interface ActionGapInput {
+  id: string
+  title: string
+  assigned_to: string | null
+  who_mode?: string | null
+  deadline_kind: string
+  due_date: string | null
+  completed_at: string | null
+}
+
+export interface ActionGap {
+  kind: 'up_for_grabs' | 'assignee_left'
+  actionId: string
+  title: string
+  /** The date the to-do is due (YYYY-MM-DD), or null. */
+  due: string | null
+  overdue: boolean
+}
+
+/**
+ * To-dos the board would otherwise miss. `today` is the trip's own date (tripToday); `tripStart` is used for "before the trip" deadlines.
+ *  - up for grabs: an "Anyone" to-do with no one on it, due within 2 days or already overdue;
+ *  - assignee left: assigned to someone who is no longer on the trip (removed, declined or cancelled). Shown whether or not it has a date.
+ */
+export function computeActionGaps(
+  actions: ReadonlyArray<ActionGapInput>,
+  people: ReadonlyArray<{ user_id: string; confirmation_status?: string | null }>,
+  today: string,
+  tripStart: string | null
+): ActionGap[] {
+  const onTrip = new Set(people.filter((p) => p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled').map((p) => p.user_id))
+  const out: ActionGap[] = []
+  for (const a of actions) {
+    if (a.completed_at) continue
+    const due = a.deadline_kind === 'before_trip' ? tripStart : a.due_date
+    const days = due ? diffDays(today, due) : null
+    if (a.assigned_to) {
+      if (!onTrip.has(a.assigned_to)) out.push({ kind: 'assignee_left', actionId: a.id, title: a.title, due, overdue: days !== null && days < 0 })
+    } else if (a.who_mode === 'anyone' && days !== null && days <= UNCLAIMED_SHOW_WITHIN_DAYS) {
+      out.push({ kind: 'up_for_grabs', actionId: a.id, title: a.title, due, overdue: days < 0 })
+    }
+  }
+  return out.sort((x, y) => (x.due ?? '9999').localeCompare(y.due ?? '9999'))
 }

@@ -81,7 +81,13 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
           tagged: taggedIds, payerId: r.paid_by,
           responded: new Set(((resp ?? []) as Array<{ user_id: string }>).map((x) => x.user_id)), recentTableNotice: recent,
         })
-        for (const userId of who) {
+        // A person who muted this trip gets no reminder from it (their own opt-out is checked by the sender). A missing column means nobody has muted anything yet.
+        const muted = new Set<string>()
+        if (who.length > 0) {
+          const { data: mutedRows, error: mErr } = await admin.from('trip_participants').select('user_id').eq('trip_id', r.trip_id).eq('reminders_muted', true).in('user_id', who)
+          if (!mErr) for (const m of (mutedRows ?? []) as Array<{ user_id: string }>) muted.add(m.user_id)
+        }
+        for (const userId of who.filter((u) => !muted.has(u))) {
           const out = await senders!.sendReceiptReminderNotice({ admin, expenseId: r.id, userId, deadline: r.claim_deadline! })
           if (out && out.sent) s.reminders_sent++
         }

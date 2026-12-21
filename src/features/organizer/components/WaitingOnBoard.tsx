@@ -6,6 +6,8 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useBookings } from '../../../lib/queries/useBookings'
+import { useActions } from '../../../lib/queries/useActions'
+import { todayOfTrip } from '../lib/tripClock'
 import { useNotifications } from '../../../lib/queries/useNotifications'
 import { useWaitingOn } from '../../../lib/queries/useTodos'
 import { isTripFinished } from '../../../lib/answers/answers'
@@ -19,6 +21,7 @@ import {
   lastRemindedByUser,
   showLastReminded,
   todoToBlocker,
+  computeActionGaps,
   upcomingCancellationDeadlines,
   type Blocker,
 } from '../lib/blockers'
@@ -73,6 +76,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
   const { refetch: refetchParticipants } = useParticipants(tripId)
   const { data: notifications } = useNotifications(tripId)
   const { data: bookings } = useBookings(tripId)
+  const { data: actions } = useActions(tripId)
 
   const [view, setView] = useState<WaitingView>('person')
   const [nudge, setNudge] = useState<NudgeTarget | null>(null)
@@ -94,6 +98,10 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
   const escalated = useMemo(
     () => escalatedUserIds(notifications ?? [], parseChaseSettings(trip.chase_settings).max_reminders),
     [notifications, trip.chase_settings]
+  )
+  const gaps = useMemo(
+    () => computeActionGaps(actions ?? [], participants ?? [], todayOfTrip(trip), trip.start_date ?? null),
+    [actions, participants, trip]
   )
   const deadlines = useMemo(() => upcomingCancellationDeadlines(bookings ?? []), [bookings])
   const standings = useRsvpStandings(trip, participants)
@@ -183,7 +191,37 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
         </Card>
       )}
 
-      {nothing && <EmptyState icon="🎉" title={WAITING_ON_EMPTY} />}
+      {gaps.length > 0 && (
+        <Card variant="flat">
+          <Card.Content>
+            <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">To-dos with nobody on them</h3>
+            <ul className="space-y-2">
+              {gaps.map((g) => (
+                <li key={g.actionId} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 break-words text-[var(--text-primary)]">
+                    {g.kind === 'up_for_grabs'
+                      ? `Nobody has picked this up yet: ${g.title}`
+                      : `Assigned to someone who is no longer on the trip: ${g.title}`}
+                    {g.due && <span className="text-[var(--text-muted)]">{` · due ${formatDayMonth(g.due)}`}</span>}
+                  </span>
+                  {g.overdue && (
+                    <Badge variant="error" size="sm">
+                      Overdue
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {canManageTrip && !tripFinished && (
+              <Button size="sm" variant="ghost" className="mt-2" onClick={() => setTodosOpen(true)}>
+                Open to-dos
+              </Button>
+            )}
+          </Card.Content>
+        </Card>
+      )}
+
+      {nothing && gaps.length === 0 && <EmptyState icon="🎉" title={WAITING_ON_EMPTY} />}
 
       {notAsking && <p className="text-xs text-[var(--text-muted)]">{notAsking}</p>}
 

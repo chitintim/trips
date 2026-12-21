@@ -18,6 +18,7 @@ import { PlacePicker, PlaceChip } from '../../places'
 import { ReopenDecisionDialog } from '../../decisions/components/ReopenDecisionDialog'
 import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { useTripActivityLog } from '../lib/activity'
+import { todayLocal } from '../../../lib/time'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 
@@ -194,7 +195,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         amount: e.amount,
         currency: e.currency,
         paid_by: user!.id,
-        payment_date: e.date || new Date().toISOString().slice(0, 10),
+        payment_date: e.date || todayLocal(),
         category: 'other' as const,
         participant_ids: splitUserIds,
         place_id: e.placeId,

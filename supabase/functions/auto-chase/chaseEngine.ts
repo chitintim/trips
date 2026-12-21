@@ -27,6 +27,9 @@ import type { SnapshotSection, SnapshotTravelEvent, SnapshotVote, TripSnapshot }
 import { isOwnChoice, passKindFor, type AnswerPass } from '../_shared/answers/answers.ts'
 import type { SectionVoterIds } from '../_shared/actionCompletion/sectionVoters.ts'
 import type { Json } from '../_shared/todos/deps/json.ts'
+import { replyByEndsAt } from '../_shared/time/replyBy.ts'
+import { tripToday, tripZone } from '../_shared/time/tripToday.ts'
+import { endOfDayInZone } from '../_shared/time/zones.ts'
 
 export { DEEP_LINKS }
 
@@ -88,6 +91,8 @@ export interface EngineTripRow {
   confirmation_deadline: string | null
   capacity_limit?: number | null
   base_currency?: string | null
+  /** The trip's IANA zone; null = Europe/London. "Today" for every rule below is the date on this clock. */
+  time_zone?: string | null
 }
 
 export interface EngineParticipantRow {
@@ -169,7 +174,7 @@ export function engineRsvpStandings(input: EngineInput, now: Date): Map<string, 
     now
   )
   const places = tripPlaces({ ...trip, capacity_limit: trip.capacity_limit ?? null }, input.participants)
-  const today = now.toISOString().slice(0, 10) // the server runs in UTC, like the engine's own local date
+  const today = tripToday(trip, now) // the date on the TRIP's clock, not the server's
   const out = new Map<string, RsvpStanding>()
   for (const p of input.participants) {
     out.set(p.user_id, rsvpStanding({ trip: { ...trip, capacity_limit: trip.capacity_limit ?? null }, stage, person: p, places, today, now }))
@@ -198,7 +203,7 @@ export function pendingRsvpChaseRecipients(input: EngineInput, now: Date): strin
  * arrived (today, UTC), still a to-do for them, and `chaseable` under the shared rule.
  */
 export function conditionalDateChaseRecipients(input: EngineInput, now: Date): string[] {
-  const todayStr = now.toISOString().split('T')[0]
+  const todayStr = tripToday(input.trip, now)
   const owed = engineTodoIds(input, input.participants.map((p) => p.user_id), now)
   const standings = engineRsvpStandings(input, now)
   return input.participants
@@ -215,15 +220,13 @@ export function conditionalDateChaseRecipients(input: EngineInput, now: Date): s
 }
 
 /**
- * Is `now` inside the reminder window for a reply-by deadline: not yet past the
- * END of the deadline's calendar day (UTC), and at most 72h before that end.
- * A deadline stored at any time of day counts as its whole date.
+ * Is `now` inside the reminder window for a reply-by deadline: not yet past the END of the deadline's calendar day on the TRIP's clock, and at most
+ * 72h before that end. A deadline stored at any time of day counts as its whole date (see _shared/time/replyBy.ts).
  */
-export function withinRsvpChaseWindow(deadlineIso: string, now: Date): boolean {
-  const day = deadlineIso.slice(0, 10)
-  const end = Date.parse(`${day}T00:00:00Z`) + 24 * 3600_000
-  if (Number.isNaN(end)) return false
-  const left = end - now.getTime()
+export function withinRsvpChaseWindow(deadlineIso: string, now: Date, zone: string = tripZone(null)): boolean {
+  const ends = /^\d{4}-\d{2}-\d{2}$/.test(deadlineIso) ? endOfDayInZone(deadlineIso, zone) : replyByEndsAt(deadlineIso, zone)
+  if (!ends) return false
+  const left = ends.getTime() + 1 - now.getTime()
   return left > 0 && left <= 72 * 3600_000
 }
 

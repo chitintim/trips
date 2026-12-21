@@ -155,3 +155,61 @@ Deno.test('renderSecondaryButton: outlined link, label and url escaped', () => {
   assert(h.includes('href="https://x.y/?a=1&amp;b=&quot;2&quot;"'))
   assert(!h.includes('<b>'))
 })
+
+import { assert as assertW4, assertEquals as eqW4 } from 'jsr:@std/assert@1'
+import { renderWaitlistOfferEmail as offerEmail, renderDigestEmail as digestEmail } from './emailTemplate.ts'
+
+const oneSection = (tripName: string, extra: Record<string, unknown> = {}) => ({
+  tripName,
+  tripLink: 'https://t.example/trip',
+  actionRows: [],
+  otherLines: [{ description: 'Answer "Where?" <b>now</b>', link: 'https://t.example/q?a=1&b=2' }],
+  ...extra,
+})
+
+Deno.test('digest: full document, escaped text, subject on one line', () => {
+  const r = digestEmail({ greetingName: 'A<script>', sections: [oneSection('Japan\r\nBcc: x@y.z "&"')], appUrl: 'https://t.example/' })
+  assert(r.html.startsWith('<!doctype html>'))
+  assert(r.html.includes('color-scheme'))
+  assert(!r.html.includes('<script>'))
+  assert(r.html.includes('A&lt;script&gt;'))
+  assert(r.html.includes('&lt;b&gt;now&lt;/b&gt;'))
+  assert(r.html.includes('a=1&amp;b=2'))
+  assert(!/[\r\n]/.test(r.subject))
+})
+
+Deno.test('digest: footer says why, and offers stop-all and profile links in html and text', () => {
+  const r = digestEmail({
+    greetingName: 'Sam', sections: [oneSection('Japan', { muteUrl: 'https://u.example/mute?t=1' })], appUrl: 'https://t.example/',
+    footer: { unsubscribeUrl: 'https://u.example/all?t=2', profileUrl: 'https://t.example/profile' }, zoneNote: 'Times are shown in UK time.',
+  })
+  for (const part of [r.html, r.text]) {
+    assert(part.includes("You're receiving this because you're on the trip Japan and reminders are on for it."))
+    assert(part.includes('https://u.example/all?t=2'))
+    assert(part.includes('https://u.example/mute?t=1'))
+    assert(part.includes('https://t.example/profile'))
+    assert(part.includes('Times are shown in UK time.'))
+  }
+})
+
+Deno.test('digest: without footer links the profile-settings line stays; plural subject', () => {
+  const r = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan')], appUrl: 'https://t.example/' })
+  assert(r.html.includes('You can turn these emails off in your profile settings.'))
+  assert(r.text.includes('You can turn these emails off in your profile settings.'))
+  assert(r.subject.includes('1 to-do is waiting on you'))
+  const two = digestEmail({ greetingName: 'Sam', sections: [oneSection('Japan', { otherLines: [{ description: 'a', link: 'https://x.example/a' }, { description: 'b', link: 'https://x.example/b' }] })], appUrl: 'https://t.example/' })
+  assert(two.subject.includes('2 to-dos are waiting on you'))
+})
+
+Deno.test('waitlist offer: subject, expiry, button, escaping, footer', () => {
+  const r = offerEmail({
+    greetingName: 'Ana', tripName: 'Ski "<i>"\nweek', expiresLabel: 'Fri 12 Dec, 17:00 (HK time)', openUrl: 'https://t.example/trip?open=rsvp&x=1',
+    footer: { unsubscribeUrl: 'https://u.example/all?t=2' },
+  })
+  eqW4(r.subject, 'A place has opened up on Ski "<i>" week')
+  assertW4(r.html.includes('Fri 12 Dec, 17:00 (HK time)') && r.text.includes('Fri 12 Dec, 17:00 (HK time)'))
+  assertW4(r.html.includes('open=rsvp&amp;x=1'))
+  assertW4(!r.html.includes('<i>'))
+  assertW4(r.text.includes('https://u.example/all?t=2'))
+  assertW4(r.text.includes('on the waitlist'))
+})

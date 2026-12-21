@@ -17,6 +17,8 @@ export const CHASE_KINDS = [
   'action_due_7d',
   'action_due_1d',
   'overdue_action',
+  // organisers only: a to-do for "anyone" that nobody has picked up, close to its date or past it (once per organiser)
+  'unclaimed_todo',
 ] as const
 
 export type ChaseKind = (typeof CHASE_KINDS)[number]

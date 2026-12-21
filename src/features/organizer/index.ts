@@ -14,6 +14,9 @@ export { ActivityFeedPanel } from './components/ActivityFeedPanel'
 export { EmailsPanel } from './components/EmailsPanel'
 export { ChaseSettingsSheet } from './components/ChaseSettingsSheet'
 export type { ChaseSettingsSheetProps } from './components/ChaseSettingsSheet'
+export { RemindersOffCard } from './components/RemindersOffCard'
+export { LeftoverNoticeCard } from './components/LeftoverNoticeCard'
+export type { LeftoverNoticeCardProps } from './components/LeftoverNoticeCard'
 export { NudgeDraftSheet } from './components/NudgeDraftSheet'
 export type { NudgeDraftSheetProps } from './components/NudgeDraftSheet'
 
@@ -25,6 +28,6 @@ export type { ActivityVerb, ActivityEntity, LogActivityInput, RenderedActivity, 
 // Pure libs (blockers computation, chase settings contract).
 export { computeBlockers, todoToBlocker, lastRemindedByUser, escalatedUserIds } from './lib/blockers'
 export type { Blocker, BlockerKind, PersonBlockers, BlockersBoardData } from './lib/blockers'
-export { parseChaseSettings, DEFAULT_CHASE_SETTINGS } from './lib/chaseSettings'
+export { parseChaseSettings, DEFAULT_SETTINGS as DEFAULT_CHASE_SETTINGS } from './lib/chaseSettings'
 export type { ChaseSettings } from './lib/chaseSettings'
 export { requestNudgeDraft, NudgeQuotaError } from './lib/nudgeClient'

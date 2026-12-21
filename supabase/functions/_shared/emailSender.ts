@@ -16,6 +16,27 @@ export interface EmailMessage {
   text: string
   /** Optional HTML body; falls back to text wrapped in <pre> if absent. */
   html?: string
+  /** Resend Idempotency-Key (at most 256 characters). Brevo ignores it. */
+  idempotencyKey?: string
+  /** When set: List-Unsubscribe: <url> and List-Unsubscribe-Post: List-Unsubscribe=One-Click. */
+  unsubscribeUrl?: string
+}
+
+/**
+ * A send that did not go out. The message is generic on purpose: it never holds an address, a header value or the provider's body
+ * (those can contain the recipient's address). `status` is the HTTP status when there was one.
+ */
+export class EmailSendError extends Error {
+  readonly provider: string
+  readonly status: number | null
+  readonly retryable: boolean
+  constructor(provider: string, status: number | null, retryable: boolean, message?: string) {
+    super(message ?? (status === null ? `${provider} could not be reached` : `${provider} refused the message (${status})`))
+    this.name = 'EmailSendError'
+    this.provider = provider
+    this.status = status
+    this.retryable = retryable
+  }
 }
 
 /** Provider acknowledgement returned by send() -- proves the API accepted the message. */
@@ -58,6 +79,71 @@ export function brandedFrom(envValue: string | undefined, fallbackAddress: strin
   return { name: BRAND_NAME, address, from: `${BRAND_NAME} <${address}>` }
 }
 
+// deno-lint-ignore no-control-regex
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
+const MAX_TRIES = 3
+const MAX_WAIT_MS = 10_000
+
+/** A subject on one line: line breaks and control characters removed (header injection). */
+export function oneLineSubject(s: string): string {
+  return s.replace(CONTROL_CHARS, ' ').replace(/\s{2,}/g, ' ').trim()
+}
+
+/** True when the address is safe to put in a header: one plain address, no spaces, commas, angle brackets, quotes or control characters. */
+export function isSafeAddress(addr: string): boolean {
+  return addr.length <= 254 && /^[^\s,<>";()\\[\]]+@[^\s,<>";()\\[\]@]+$/.test(addr)
+}
+
+/** `"Name" <addr>`: the name quoted, backslash and quote escaped, control characters dropped. Without a usable name: just the address. */
+export function formatRecipient(email: string, name?: string): string {
+  const clean = (name ?? '').replace(CONTROL_CHARS, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').trim()
+  return clean ? `"${clean}" <${email}>` : email
+}
+
+function fallbackHtml(text: string): string {
+  return `<pre style="font-family:sans-serif;white-space:pre-wrap">${escapeHtml(text)}</pre>`
+}
+
+function retryableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 409 || status === 425 || status === 429
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+function waitMs(res: Response): number {
+  const raw = Number(res.headers.get('retry-after'))
+  const secs = Number.isFinite(raw) && raw > 0 ? raw : 1
+  return Math.min(secs * 1000, MAX_WAIT_MS)
+}
+
+/** POST with a wait-and-retry on 429 (at most MAX_TRIES requests). Network errors and other statuses are returned/thrown at once. */
+async function postWithBackoff(
+  provider: string,
+  doFetch: () => Promise<Response>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await doFetch()
+    } catch {
+      throw new EmailSendError(provider, null, true)
+    }
+    if (res.status === 429 && attempt < MAX_TRIES) {
+      await res.body?.cancel().catch(() => {})
+      await sleep(waitMs(res))
+      continue
+    }
+    return res
+  }
+}
+
+async function failFrom(provider: string, res: Response): Promise<never> {
+  await res.body?.cancel().catch(() => {}) // never read or keep the body: it can contain the address
+  throw new EmailSendError(provider, res.status, retryableStatus(res.status))
+}
+
 class BrevoEmailSender implements EmailSender {
   readonly channel = 'email'
   readonly available = true
@@ -75,7 +161,9 @@ class BrevoEmailSender implements EmailSender {
   }
 
   async send(message: EmailMessage): Promise<EmailSendReceipt> {
-    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    if (!isSafeAddress(message.toEmail)) throw new EmailSendError('Brevo', null, false, 'The recipient address is not valid')
+    const name = (message.toName ?? '').replace(CONTROL_CHARS, '').trim()
+    const response = await postWithBackoff('Brevo', () => fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
         'api-key': this.#apiKey,
@@ -84,63 +172,62 @@ class BrevoEmailSender implements EmailSender {
       },
       body: JSON.stringify({
         sender: { email: this.#senderEmail, name: this.#senderName },
-        to: [{ email: message.toEmail, ...(message.toName ? { name: message.toName } : {}) }],
-        subject: message.subject,
+        to: [{ email: message.toEmail, ...(name ? { name } : {}) }],
+        subject: oneLineSubject(message.subject),
         textContent: message.text,
-        htmlContent: message.html ?? `<pre style="font-family:sans-serif;white-space:pre-wrap">${escapeHtml(message.text)}</pre>`,
+        htmlContent: message.html ?? fallbackHtml(message.text),
+        ...(message.unsubscribeUrl
+          ? { headers: { 'List-Unsubscribe': `<${message.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+          : {}),
       }),
-    })
-    if (!response.ok) {
-      const body = await response.text()
-      throw new Error(`Brevo send failed (${response.status}): ${body}`)
-    }
+    }), defaultSleep)
+    if (!response.ok) return await failFrom('Brevo', response)
     const body = (await response.json().catch(() => ({}))) as { messageId?: string }
     return { provider: 'brevo', providerMessageId: body.messageId ?? null }
   }
 }
 
-class ResendEmailSender implements EmailSender {
-  readonly channel = 'email'
-  readonly available = true
-  #apiKey: string
-  #from: string
-
-  constructor(apiKey: string) {
-    this.#apiKey = apiKey
-    // Tim's Resend account has mail.fontem.ai verified: RESEND_FROM may
-    // override the ADDRESS, but the display name is always the brand
-    // (a pre-branding RESEND_FROM secret was stripping the name).
-    this.#from = brandedFrom(Deno.env.get('RESEND_FROM'), 'trips@mail.fontem.ai').from
-  }
-
-  async send(message: EmailMessage): Promise<EmailSendReceipt> {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.#apiKey}`,
+/** The Resend sender. Exported so tests can pass a fake fetch and sleep; production code uses getEmailSender(). */
+export function createResendSender(opts: {
+  apiKey: string
+  from?: string
+  fetchFn?: typeof fetch
+  sleep?: (ms: number) => Promise<void>
+}): EmailSender {
+  const from = opts.from ?? brandedFrom(undefined, 'trips@mail.fontem.ai').from
+  const doFetch = opts.fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  const sleep = opts.sleep ?? defaultSleep
+  return {
+    channel: 'email',
+    available: true,
+    async send(message: EmailMessage): Promise<EmailSendReceipt> {
+      if (!isSafeAddress(message.toEmail)) throw new EmailSendError('Resend', null, false, 'The recipient address is not valid')
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${opts.apiKey}`,
         'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: this.#from,
-        to: [message.toName ? `${message.toName} <${message.toEmail}>` : message.toEmail],
-        subject: message.subject,
+      }
+      if (message.idempotencyKey) headers['Idempotency-Key'] = message.idempotencyKey.replace(CONTROL_CHARS, '').slice(0, 256)
+      const body = JSON.stringify({
+        from,
+        to: [formatRecipient(message.toEmail, message.toName)],
+        subject: oneLineSubject(message.subject),
         text: message.text,
-        html: message.html ?? `<pre style="font-family:sans-serif;white-space:pre-wrap">${escapeHtml(message.text)}</pre>`,
-      }),
-    })
-    if (!response.ok) {
-      const body = await response.text()
-      throw new Error(`Resend send failed (${response.status}): ${body}`)
-    }
-    const body = (await response.json().catch(() => ({}))) as { id?: string }
-    return { provider: 'resend', providerMessageId: body.id ?? null }
+        html: message.html ?? fallbackHtml(message.text),
+        ...(message.unsubscribeUrl
+          ? { headers: { 'List-Unsubscribe': `<${message.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+          : {}),
+      })
+      const response = await postWithBackoff('Resend', () => doFetch('https://api.resend.com/emails', { method: 'POST', headers, body }), sleep)
+      if (!response.ok) return await failFrom('Resend', response)
+      const json = (await response.json().catch(() => ({}))) as { id?: string }
+      return { provider: 'resend', providerMessageId: json.id ?? null }
+    },
   }
 }
 
 class NullEmailSender implements EmailSender {
   readonly channel = 'skipped'
   readonly available = false
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature required by EmailSender interface
   send(_message: EmailMessage): Promise<EmailSendReceipt> {
     return Promise.resolve({ provider: 'none', providerMessageId: null })
   }
@@ -150,7 +237,7 @@ export function getEmailSender(): EmailSender {
   // Resend preferred (Tim's verified mail.fontem.ai domain), Brevo kept as a
   // secondary option, else the null sender (auto-chase degrades to drafts).
   const resendKey = Deno.env.get('RESEND_API_KEY')
-  if (resendKey) return new ResendEmailSender(resendKey)
+  if (resendKey) return createResendSender({ apiKey: resendKey, from: brandedFrom(Deno.env.get('RESEND_FROM'), 'trips@mail.fontem.ai').from })
   const brevoKey = Deno.env.get('BREVO_API_KEY')
   return brevoKey ? new BrevoEmailSender(brevoKey) : new NullEmailSender()
 }

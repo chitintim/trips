@@ -562,9 +562,17 @@ Deno.test('reminder after a reopen: edits made before the reopen (rebuilt rows) 
   // marj's own claim row was touched when the reopen stripped leftovers
   const reopened = new Date(Date.now() - 1000).toISOString()
   b.expense_item_claims.push(claimRow('l1', 'lou', 5, 'lou', { updated_at: reopened }))
-  b.activity_feed = [{ trip_id: 't1', verb: 'receipt_reopened', entity: { type: 'expense', id: 'e1' }, created_at: reopened }]
+  b.activity_feed = [{ trip_id: 't1', actor: 'payer', verb: 'receipt_reopened', entity: { type: 'expense', id: 'e1' }, created_at: reopened }]
   const d = fakeAdmin(b)
   assert((await sendReceiptReminderNotice(d.client, fakeSender().sender, R('lou'))).sent)
+  // a row written by someone else (any member can write activity rows) or with no actor is not a reopen
+  for (const actor of ['lou', null]) {
+    const forged = base()
+    forged.expenses[0].claim_deadline = soon()
+    forged.expense_item_claims.push(claimRow('l1', 'lou', 5, 'lou', { updated_at: reopened }))
+    forged.activity_feed = [{ trip_id: 't1', actor, verb: 'receipt_reopened', entity: { type: 'expense', id: 'e1' }, created_at: reopened }]
+    assertEquals((await sendReceiptReminderNotice(fakeAdmin(forged).client, fakeSender().sender, R('lou'))).reason, 'engaged')
+  }
   // without the reopen row the same state reads as engaged
   const b2 = base()
   b2.expenses[0].claim_deadline = soon()

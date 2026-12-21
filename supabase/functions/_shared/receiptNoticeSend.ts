@@ -8,7 +8,7 @@
  * in the email; the database gets its SHA-256. No token is ever logged.
  */
 import type { EmailSender } from './emailSender.ts'
-import { bothOnTrip, claimDedupe, type SupabaseClient } from './paymentNoticeSend.ts'
+import { bothOnTrip, claimDedupe, type SupabaseClient, userCanManageTrip } from './paymentNoticeSend.ts'
 import { displayFirstName } from './paymentNoticeCore.ts'
 import { generateToken, hashToken } from './paymentToken.ts'
 import {
@@ -164,14 +164,21 @@ async function loadLinesAndClaims(admin: SupabaseClient, expenseId: string): Pro
   return { lines: (lines ?? []) as LineRow[], claims: (claims ?? []) as ClaimRow[] }
 }
 
-/** When the payer last reopened this receipt (activity row `receipt_reopened`), or null. Fail-soft: an unreadable feed means "never reopened". */
-async function lastReopenedAt(admin: SupabaseClient, tripId: string, expenseId: string): Promise<string | null> {
+/**
+ * When the payer last reopened this receipt (activity row `receipt_reopened`), or null. Fail-soft: an unreadable feed means "never reopened".
+ * Anyone on the trip can write an activity row, so a row only counts when its actor is the payer or someone who manages the trip (SEC-8): a forged
+ * row cannot make a person's own edits stop counting as engagement.
+ */
+async function lastReopenedAt(admin: SupabaseClient, tripId: string, expenseId: string, payerId: string | null): Promise<string | null> {
   try {
-    const { data, error } = await admin.from('activity_feed').select('created_at, entity').eq('trip_id', tripId).eq('verb', 'receipt_reopened')
+    const { data, error } = await admin.from('activity_feed').select('actor, created_at, entity').eq('trip_id', tripId).eq('verb', 'receipt_reopened')
     if (error) return null
     let best: string | null = null
-    for (const r of (data ?? []) as Array<{ created_at?: string | null; entity?: { id?: string } | null }>) {
-      if (r.entity?.id !== expenseId || !r.created_at) continue
+    const trusted = new Map<string, boolean>()
+    for (const r of (data ?? []) as Array<{ actor?: string | null; created_at?: string | null; entity?: { id?: string } | null }>) {
+      if (r.entity?.id !== expenseId || !r.created_at || !r.actor) continue
+      if (!trusted.has(r.actor)) trusted.set(r.actor, r.actor === payerId || (await userCanManageTrip(admin, tripId, r.actor)))
+      if (!trusted.get(r.actor)) continue
       if (!best || Date.parse(r.created_at) > Date.parse(best)) best = r.created_at
     }
     return best
@@ -434,7 +441,7 @@ export async function sendReceiptReminderNotice(
   // "Engaged" = changed their own items after the last time we told them (table email or reminder) or after the receipt was last reopened
   // (a reopen strips and rebuilds derived rows, which must not look like the person's own edit).
   const told = prior.filter((r) => r.kind === RECEIPT_TABLE_KIND || r.kind === RECEIPT_REMINDER_KIND).map((r) => r.sent_at)
-  const reopenedAt = await lastReopenedAt(admin, trip.id, expense.id)
+  const reopenedAt = await lastReopenedAt(admin, trip.id, expense.id, expense.paid_by)
   const baseline = [...told, told.length === 0 ? expense.claims_sent_at : null, reopenedAt].reduce<string | null>(
     (best, t) => (t && (!best || Date.parse(t) > Date.parse(best)) ? t : best),
     null

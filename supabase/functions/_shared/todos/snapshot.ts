@@ -33,6 +33,7 @@ import type {
   TripSnapshot,
 } from './types.ts'
 import type { AnswerPass } from '../answers/answers.ts'
+import { fetchAllIn } from '../fetchAll.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../money/balances.ts'
@@ -126,6 +127,26 @@ async function soft(p: PromiseLike<Res>, label: string): Promise<{ rows: Row[]; 
 }
 
 /**
+ * A paged read of `table` where `column` is one of `ids` (PostgREST cuts a list at 1,000 rows without saying so: a trip with a few hundred itemised
+ * expenses has far more split / line / claim rows than that, and a silently short list gives wrong balances). Errors come back as a Res, like a plain read.
+ * `range` is used when the client has it (the real client always does; the in-memory client some tests use does not, and then the single read it does is all there is).
+ */
+async function pagedIn(client: SupabaseClient, table: string, columns: string, column: string, ids: readonly string[], orderBy: string[] = ['id']): Promise<Res> {
+  try {
+    const rows = await fetchAllIn<Row>(ids, (part, from, to) => {
+      // deno-lint-ignore no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = client.from(table).select(columns).in(column, part)
+      for (const o of orderBy) q = q.order(o)
+      return typeof q.range === 'function' ? q.range(from, to) : q
+    })
+    return { data: rows, error: null }
+  } catch (e) {
+    return { data: null, error: { code: 'error', message: e instanceof Error ? e.message : 'error' } }
+  }
+}
+
+/**
  * Fetch every input. Returns null when any REQUIRED read fails or the trip is
  * not visible to the caller (never a partial snapshot).
  */
@@ -171,13 +192,13 @@ export async function fetchSnapshotData(client: SupabaseClient, tripId: string):
 
     const empty = Promise.resolve({ data: [], error: null } as Res)
     const [selectionRes, voteRes, userRes, splitRes, lineRes, claimRes, linkRes, linkedSelRes, passes, responses] = await Promise.all([
-      optionIds.length > 0 ? client.from('selections').select('*').in('option_id', optionIds) : empty,
-      optionIds.length > 0 ? client.from('option_votes').select('*').in('option_id', optionIds) : empty,
+      optionIds.length > 0 ? pagedIn(client, 'selections', '*', 'option_id', optionIds) : empty,
+      optionIds.length > 0 ? pagedIn(client, 'option_votes', '*', 'option_id', optionIds) : empty,
       userIds.length > 0 ? client.from('users').select('id, full_name, first_name').in('id', userIds) : empty,
-      expenseIds.length > 0 ? client.from('expense_splits').select('*').in('expense_id', expenseIds) : empty,
-      itemizedIds.length > 0 ? client.from('expense_line_items').select('*').in('expense_id', itemizedIds).order('line_number') : empty,
-      itemizedIds.length > 0 ? client.from('expense_item_claims').select('*').in('expense_id', itemizedIds) : empty,
-      itemizedIds.length > 0 ? client.from('expense_allocation_links').select('*').in('expense_id', itemizedIds) : empty,
+      expenseIds.length > 0 ? pagedIn(client, 'expense_splits', '*', 'expense_id', expenseIds) : empty,
+      itemizedIds.length > 0 ? pagedIn(client, 'expense_line_items', '*', 'expense_id', itemizedIds, ['line_number', 'id']) : empty,
+      itemizedIds.length > 0 ? pagedIn(client, 'expense_item_claims', '*', 'expense_id', itemizedIds) : empty,
+      itemizedIds.length > 0 ? pagedIn(client, 'expense_allocation_links', '*', 'expense_id', itemizedIds) : empty,
       optionLinkedIds.length > 0 ? client.from('selections').select('option_id, user_id').in('option_id', optionLinkedIds) : empty,
       soft(client.from('question_passes').select('section_id, user_id, kind, created_at').in('section_id', sectionIds), 'question_passes'),
       soft(client.from('expense_claim_responses').select('expense_id, user_id, response').in('expense_id', expenseIds), 'expense_claim_responses'),

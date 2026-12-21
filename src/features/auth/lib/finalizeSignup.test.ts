@@ -216,3 +216,54 @@ describe('reconcilePendingSignup', () => {
     expect(readPendingSignup()).toEqual(PENDING)
   })
 })
+
+describe('finalizeSignup with an invitation code (redeem_invitation, W2-E)', () => {
+  /** A client whose rpc answers redeem_invitation as asked and records every call. */
+  function redeemClient(redeem: { data?: unknown; error: { message: string; code?: string; hint?: string } | null }) {
+    const { client, calls } = makeClient()
+    client.rpc = (fn, args) => {
+      calls.rpcs.push({ fn, args })
+      if (fn === 'redeem_invitation') return Promise.resolve({ data: redeem.data ?? null, error: redeem.error })
+      return Promise.resolve({ data: true, error: null })
+    }
+    return { client, calls }
+  }
+  const WITH_CODE = { ...INPUT, code: 'ABCD-1234' }
+
+  it('makes ONE call for the invitation and the trip place, and none of the old two', async () => {
+    const { client, calls } = redeemClient({ data: { invitation_id: 'inv-1', trip_id: 'trip-1', replayed: false }, error: null })
+    const result = await finalizeSignup(WITH_CODE, client)
+    expect(result).toEqual({ ok: true, errors: [] })
+    expect(calls.rpcs).toEqual([{ fn: 'redeem_invitation', args: { p_code: 'ABCD-1234' } }])
+  })
+
+  it('a code someone else used is a plain, fatal message (the person is NOT put on the trip)', async () => {
+    const { client, calls } = redeemClient({ error: { message: 'This invitation has already been used. Ask your organiser for a new one.', code: 'P0001', hint: 'invite_used' } })
+    const result = await finalizeSignup(WITH_CODE, client)
+    expect(result.ok).toBe(false)
+    expect(result.errors).toEqual(['This invitation has already been used. Ask your organiser for a new one.'])
+    expect(calls.rpcs.map((c) => c.fn)).toEqual(['redeem_invitation'])
+  })
+
+  it('a database without redeem_invitation yet falls back to the old two calls', async () => {
+    const { client, calls } = redeemClient({ error: { message: 'Could not find the function public.redeem_invitation', code: 'PGRST202' } })
+    const result = await finalizeSignup(WITH_CODE, client)
+    expect(result.ok).toBe(true)
+    expect(calls.rpcs.map((c) => c.fn)).toEqual(['redeem_invitation', 'mark_invitation_used', 'assign_user_to_trip'])
+  })
+
+  it('an older stored sign-up with no code still uses the old route', async () => {
+    const { client, calls } = redeemClient({ error: null })
+    await finalizeSignup(INPUT, client)
+    expect(calls.rpcs.map((c) => c.fn)).toEqual(['mark_invitation_used', 'assign_user_to_trip'])
+  })
+
+  it('the code survives the stored pending sign-up and reaches the redeem call on a magic-link return', async () => {
+    storage.clear()
+    storePendingSignup({ invitationId: 'inv-1', code: 'ABCD-1234', tripId: 'trip-1', firstName: 'Ada', lastName: 'Lovelace', avatarData: null })
+    expect(readPendingSignup()?.code).toBe('ABCD-1234')
+    const { client, calls } = redeemClient({ data: { trip_id: 'trip-1' }, error: null })
+    expect(await reconcilePendingSignup('user-1', client)).toBe(true)
+    expect(calls.rpcs.map((c) => c.fn)).toEqual(['redeem_invitation'])
+  })
+})

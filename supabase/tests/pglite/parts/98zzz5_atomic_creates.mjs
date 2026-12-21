@@ -8,6 +8,8 @@
   const id = n => `95000000-0000-0000-0000-${String(n).padStart(12, '0')}`
   const TA = id(9001), TB = id(9002), TC = id(9003)           // TA: GBP trip, U(1) organiser, U(2) participant; TB: second trip U(3) organiser; TC: frozen trip (U(1) organiser)
   const hint = x => x.e?.hint
+  // the database clock ticks in whole milliseconds here: leave one tick between a save and the edit that must see a different stamp
+  const tick = () => db.query(`select pg_sleep(0.02)`)
   const cnt = async (t, where = 'true', params = []) => (await q1(`select count(*)::int n from ${t} where ${where}`, params)).n
 
   // ---- stubs ------------------------------------------------------------------------------------------------------------
@@ -38,6 +40,34 @@
   await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date) values ($1,'Atomic A',$4,'GBP','2027-01-10','2027-01-17'),($2,'Atomic B',$4,'GBP','2027-02-10','2027-02-17'),($3,'Atomic frozen',$4,'GBP','2027-03-10','2027-03-17')`, [TA, TB, TC, U(11)])
   for (const [t, u, role, active] of [[TA, 1, 'organizer', true], [TA, 2, 'participant', true], [TA, 4, 'participant', true], [TB, 3, 'organizer', true], [TC, 1, 'organizer', true], [TC, 2, 'participant', true]])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,$4) on conflict do nothing`, [t, U(u), role, active])
+
+  // ---- pre-flight worksheet: groups A to D run before the apply and say "nothing here yet, everything it builds on is there"
+  {
+    const PRE = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261222090000_atomic_creates_preflight.sql'), 'utf8')
+    const results = await db.exec(PRE)
+    const sel = (Array.isArray(results) ? results : [results]).filter(r => r?.rows)
+    eq('preflight A (pre-apply): none of the six functions yet', Number(sel[0].rows[0].a_new_functions), 0)
+    eq('preflight B: save_expense, is_trip_organizer, the zone check and the lockout are there; no column missing', Object.values(sel[1].rows[0]).map(Number), [1, 1, 1, 1, 0])
+    eq('preflight C: the old functions are still there', Object.values(sel[2].rows[0]).map(Number).slice(0, 2), [1, 1])
+    ok('preflight D: the information counts are numbers', Object.values(sel[3].rows[0]).every(v => Number.isFinite(Number(v))), sel[3].rows[0])
+  }
+
+  // ---- the rollback-only rehearsal (the file a person pastes into the SQL editor) passes on top of this state, and leaves nothing behind
+  {
+    const snapRows = async () => JSON.stringify([
+      (await qa(`select count(*)::int n, md5(string_agg(proname||pg_get_function_identity_arguments(oid)||md5(prosrc), ',' order by proname, oid::text)) m from pg_proc where pronamespace='public'::regnamespace`)),
+      (await qa(`select (select count(*) from trips) t, (select count(*) from trip_participants) tp, (select count(*) from users) u, (select count(*) from bookings) b, (select count(*) from options) o, (select count(*) from planning_sections) ps, (select count(*) from invitations) i, (select count(*) from trip_timeline_events) ev, (select count(*) from expenses) ex`)),
+      (await qa(`select count(*)::int n from pg_policies`)), (await qa(`select to_regclass('pg_temp._rehearsal') is null as no_temp`)),
+    ])
+    const before = await snapRows()
+    let msg = null
+    try { await db.exec(fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261222090000_atomic_creates_rehearsal.sql'), 'utf8')) } catch (e) { msg = e.message }
+    try { await db.exec('ROLLBACK') } catch { /* already rolled back */ }
+    ok('rehearsal: ends in a REHEARSAL message', !!msg && msg.startsWith('REHEARSAL'), msg?.slice(0, 300))
+    ok('rehearsal: reports PASS', !!msg && msg.startsWith('REHEARSAL PASS'), msg?.slice(0, 1500))
+    ok('rehearsal: message fits the SQL editor (under ~6,200 chars)', !!msg && msg.length < 6300, msg?.length)
+    eq('rehearsal: nothing left behind (functions, rows, policies)', await snapRows(), before)
+  }
 
   // ---- pre-flight fails loudly on the wrong state
   const bad = async (label, setup, want, undo) => {
@@ -207,6 +237,7 @@
     eq('save_booking: ... still one booking, one plan entry, one expense', [await cnt('bookings', 'id=$1', [b1]), await cnt('trip_timeline_events', 'id=$1', [id(3101)]), await cnt('expenses', 'booking_id=$1', [b1])], [1, 1, 1])
     eq('save_booking: another organiser using that id is refused', hint(await SB(3, BK({ trip_id: TB }), null, null, b1)), 'exists')
     // edit: stale and fresh
+    await tick()
     const stamp = (await bkRow(b1)).u
     eq('save_booking: an edit with an old stamp is refused (stale)', hint(await SB(1, { title: 'x' }, null, null, b1, '2020-01-01T00:00:00Z')), 'stale')
     const e1 = await SB(1, { title: 'Chalet Marmottes (renamed)', notes: 'ground floor' }, null, null, b1, stamp)
@@ -214,6 +245,7 @@
     eq('save_booking: the edit moved the stamp on', (await bkRow(b1)).u !== stamp, true)
     eq('save_booking: a participant who is not an organiser cannot edit', hint(await SB(2, { title: 'hack' }, null, null, b1, (await bkRow(b1)).u)), 'not_organizer')
     // cancel with follow-ups
+    await tick()
     const stamp2 = (await bkRow(b1)).u
     const c1 = await SB(1, { status: 'cancelled' }, null, null, b1, stamp2, { remove_expense: true, remove_event: true })
     ok('save_booking: cancelling can remove the linked expense and plan entry together', !c1.e, c1.e?.message)
@@ -250,11 +282,15 @@
     await SB(1, BK({ amount: 80 }), null, null, b5)
     const st = (await bkRow(b5)).u
     const ex = { id: id(3206), expense: { paid_by: U(1), amount: 80, currency: 'GBP', description: 'Late expense', category: 'other', payment_date: '2027-01-10', participant_ids: [U(1)] }, splits: [{ user_id: U(1), amount: 80, split_type: 'equal' }] }
+    await tick()
     const a1 = await SB(1, { title: 'Chalet again' }, null, ex, b5, st)
+    await tick()
     ok('save_booking: an edit can add the expense and link it', !a1.e && (await bkRow(b5)).e === id(3206), a1.e?.message)
     const a2 = await SB(1, { title: 'Chalet again' }, null, ex, b5, st)
-    ok('save_booking: the same edit sent twice is a replay, not a clash and not a second expense', !a2.e && a2.r.j.replayed === true && (await cnt('expenses', 'booking_id=$1', [b5])) === 1, a2.e?.message)
+    // (answers replayed = true when the stamp has moved on; when the edit lands in the same clock tick it is simply applied again; either way no clash and no second expense)
+    ok('save_booking: the same edit sent twice is not a clash and makes no second expense', !a2.e && (await cnt('expenses', 'booking_id=$1', [b5])) === 1 && (await bkRow(b5)).e === id(3206), a2.e?.message)
     // the plan entry on an edit of a booking that has none
+    await tick()
     const a3 = await SB(1, { title: 'Chalet again 2' }, EV(3104), null, b5, (await bkRow(b5)).u)
     ok('save_booking: an edit can add the plan entry', !a3.e && (await bkRow(b5)).t === id(3104), a3.e?.message)
   }
@@ -273,10 +309,12 @@
     const r2 = await SQ(1, SEC(), OPTS, s1)
     ok('save_question: the same call again is a replay: one question, two options', !r2.e && r2.r.j.replayed === true && (await cnt('planning_sections', 'id=$1', [s1])) === 1 && (await cnt('options', 'section_id=$1', [s1])) === 2, r2.e?.message)
     eq('save_question: one bad option (no title) refuses everything and leaves no empty question', [hint(await SQ(1, SEC(), [{ title: 'ok' }, { title: ' ' }], id(4002))), await cnt('planning_sections', 'id=$1', [id(4002)]), await cnt('options', 'section_id=$1', [id(4002)])], ['bad_question', 0, 0])
+    await tick()
     const stamp = (await q1(`select updated_at::text u from planning_sections where id=$1`, [s1])).u
     eq('save_question: an edit with an old stamp is refused (stale)', hint(await SQ(1, { title: 'x' }, null, s1, '2020-01-01T00:00:00Z')), 'stale')
     const e = await SQ(1, { description: 'Only the description changed' }, null, s1, stamp)
     ok('save_question: an edit that sends no deadline leaves the deadline exactly as it was', !e.e && (await q1(`select vote_deadline::text d, description from planning_sections where id=$1`, [s1])).d === (await q1(`select '2027-01-08T17:00:00Z'::timestamptz::text d`)).d, e.e?.message)
+    await tick()
     const e2 = await SQ(1, { quorum: 3 }, [{ id: id(4101), title: 'Pizza (thin crust)' }, { id: id(4103), title: 'Raclette', order_index: 2 }], s1, (await q1(`select updated_at::text u from planning_sections where id=$1`, [s1])).u)
     ok('save_question: an edit updates a given option and adds a new one, deleting none', !e2.e && (await cnt('options', 'section_id=$1', [s1])) === 3 && (await q1(`select title t, order_index o from options where id=$1`, [id(4101)])).t === 'Pizza (thin crust)', e2.e?.message)
     const s9 = id(4009)

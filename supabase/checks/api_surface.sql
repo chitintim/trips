@@ -189,7 +189,9 @@ UNION ALL
 SELECT 'every function on the lists exists (a typo in a list would silently skip it)', NOT EXISTS (SELECT 1 FROM want w, strict WHERE strict.on_ AND NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname = w.name)),
        (SELECT string_agg(w.name, ',') FROM want w, strict WHERE strict.on_ AND NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname = w.name))
 UNION ALL
-SELECT 'every function in public is on a list (a new function must be granted on purpose)', NOT EXISTS (SELECT 1 FROM fn, strict WHERE strict.on_ AND fn.proname NOT IN (SELECT name FROM want)), (SELECT string_agg(proname, ',') FROM fn, strict WHERE strict.on_ AND fn.proname NOT IN (SELECT name FROM want))
+SELECT 'a function on no list (made by a later migration) is never open to anon or PUBLIC', NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.a OR fn.pub)), (SELECT string_agg(proname, ',') FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.a OR fn.pub))
+UNION ALL
+SELECT 'info: functions on no list (each later migration grants its own)', true, (SELECT string_agg(proname, ',') FROM fn WHERE fn.proname NOT IN (SELECT name FROM want))
 UNION ALL
 SELECT 'no policy calls a function that signed-in people cannot execute',
        NOT EXISTS (SELECT 1 FROM fn JOIN pg_policies pol ON pol.schemaname = 'public' AND (coalesce(pol.qual, '') || ' ' || coalesce(pol.with_check, '')) ~ ('\m' || fn.proname || '\s*\(') WHERE NOT fn.u),

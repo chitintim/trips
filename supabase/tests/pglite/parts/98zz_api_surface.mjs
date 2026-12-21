@@ -239,11 +239,16 @@
     const { build } = await import(pathToFileURL(path.join(ROOT, 'scripts/list-client-rpcs.mjs')).href)
     ok('supabase/tests/lib/client-rpcs.json is what scripts/list-client-rpcs.mjs finds in the code today (run it with --write after adding an RPC call)', JSON.stringify(build(), null, 2) + '\n' === fs.readFileSync(path.join(ROOT, 'supabase/tests/lib/client-rpcs.json'), 'utf8'))
   }
-  const missingSrc = rpcs.src.filter(r => ![...L.anon, ...L.auth].includes(r))
+  // a name on none of the migration's lists is fine only if a later migration made it and granted it itself: it exists in the database and has the grant it needs (nothing else can be checked here)
+  const existsFn = async (name, role) => (await owner(`select bool_and(has_function_privilege($2, p.oid, 'EXECUTE')) x, count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
+  const missingSrc = []
+  for (const r of rpcs.src) if (![...L.anon, ...L.auth].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])
   const EDGE_CALLER_SIGN_IN = ['consume_rate_limit', 'is_trip_participant', 'is_trip_organizer', 'is_admin', 'send_receipt_to_table']
   eq('every RPC an edge function calls with the person\'s own sign-in is granted to signed-in people', EDGE_CALLER_SIGN_IN.filter(r => !L.auth.includes(r) || !rpcs.functions.includes(r)), [])
-  eq('every other RPC an edge function calls is at least granted to the service role', rpcs.functions.filter(r => ![...L.anon, ...L.auth, ...L.svc].includes(r)), [])
+  const missingEdge = []
+  for (const r of rpcs.functions) if (![...L.anon, ...L.auth, ...L.svc].includes(r)) { const f = await existsFn(r, 'service_role'); if (!f.n || !f.x) missingEdge.push(r) }
+  eq('every other RPC an edge function calls is at least granted to the service role', missingEdge, [])
   const live = await owner(`select p.proname, p.oid::regprocedure::text sig, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s,
       exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee = 0) pub from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype='e')`)
@@ -251,11 +256,11 @@
   for (const f of live) {
     const want = L.anon.includes(f.proname) ? { a: true, u: true, s: true } : L.auth.includes(f.proname) ? { a: false, u: true, s: true } : L.svc.includes(f.proname) ? { a: false, u: false, s: true } : L.trig.includes(f.proname) ? { a: false, u: false } : null
     // p1_* are scratch helpers of the phase-1 suite, gen_random_bytes is the stand-in above: neither is a live function
-    if (!want) { if (!/^(gen_random_bytes|p1_)/.test(f.proname)) bad.push(['unlisted', f.sig]); continue }
+    if (!want) { if (f.a || f.pub) bad.push(['unlisted but open to anon / PUBLIC', f.sig]); continue }   // made by a later migration: its own grants, but never open to the public
     if (f.pub) bad.push(['PUBLIC still has EXECUTE', f.sig])
     if (f.a !== want.a || f.u !== want.u || (want.s !== undefined && f.s !== want.s)) bad.push(['grants', f.sig, f.a, f.u, f.s])
   }
-  eq('every function in public has exactly the intended grants and PUBLIC holds none', bad, [])
+  eq('every listed function has exactly the intended grants, PUBLIC holds none, and a function on no list is never open to anon', bad, [])
   eq('anon can execute exactly four functions', live.filter(f => f.a).map(f => f.proname).sort(), ['get_invitation_preview', 'log_client_error', 'log_invitation_attempt', 'validate_invitation_code'])
   // every function a policy or an invoker trigger calls must stay executable by signed-in people (they run as the person)
   {

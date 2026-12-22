@@ -27,6 +27,8 @@ export interface MoneyPositionHeaderProps {
   inputsSettled?: boolean
   /** Settle-up STATE card affordance (plan §4 #4) — only meaningful when there's actually something to settle. */
   onSettleUp: () => void
+  /** "Record a payment" (any time, no freeze needed): opens the record sheet. Without it the button falls back to opening Settle up. */
+  onRecordPayment?: () => void
   /** The "recorded twice" hint: open Settle up scrolled to the duplicate-payments notice. */
   onSeeDuplicates?: () => void
   /** "See my breakdown" — pushes My Spending as a screen (plan §4 #5). */
@@ -74,6 +76,7 @@ export function MoneyPositionHeader({
   frozen = false,
   inputsSettled = true,
   onSettleUp,
+  onRecordPayment,
   onSeeDuplicates,
   onSeeMyBreakdown,
 }: MoneyPositionHeaderProps) {
@@ -235,7 +238,7 @@ export function MoneyPositionHeader({
             recording one shouldn't wait for an end-of-trip settle screen, so
             the Settle-up flow -- where payments are recorded and tracked --
             is always reachable right next to the balances. */}
-        <button type="button" onClick={onSettleUp} className="text-xs font-medium text-accent-700 dark:text-accent-400 press-scale">
+        <button type="button" onClick={onRecordPayment ?? onSettleUp} className="inline-flex min-h-11 items-center px-2 -mx-2 text-sm font-medium text-accent-700 dark:text-accent-400 press-scale">
           💸 Record a payment
         </button>
       </div>

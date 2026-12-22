@@ -13,6 +13,7 @@ import { MoneyFilterChips } from './MoneyFilterChips'
 import { ExpenseFeed } from '../expenses-tab/ExpenseFeed'
 import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
 import { SettleUpTab } from '../settle-up/SettleUpTab'
+import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { EMPTY_FILTERS, applyExpenseFilters } from '../expenses-tab/ExpenseFilters'
 import { applySettlementFilters, groupMoneyFeedByDay, isFeedSettlement } from '../lib/settlementFeed'
@@ -102,6 +103,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest, data])
 
+  const [recordOpen, setRecordOpen] = useState(false)
+
   const openAdd = () => {
     setEditingExpense(null)
     setEditorKey((k) => k + 1)
@@ -138,6 +141,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         baseCurrency={trip.base_currency}
         frozen={trip.settlement_snapshot != null}
         inputsSettled={inputsSettled}
+        onRecordPayment={() => setRecordOpen(true)}
         onSettleUp={() => {
           setFocusDuplicates(false)
           setSettleUpOpen(true)
@@ -205,6 +209,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
       <Modal isOpen={settleUpOpen} onClose={() => setSettleUpOpen(false)} size="xl" title="Settle up">
         <SettleUpTab trip={trip} initialConfirmId={initialConfirmId ?? undefined} focusDuplicates={focusDuplicates} />
       </Modal>
+
+      <RecordPaymentSheet isOpen={recordOpen} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
 
       {/* My spending — pushed from the position header's "see my breakdown" (plan §4 #5), not a tab. */}
       <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="My spending">

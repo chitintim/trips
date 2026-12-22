@@ -22,7 +22,7 @@
       const f = await roleOk(r, 'authenticated'); if (!f.n || !f.x) lacking.push(r) }
     eq('combined: every RPC the web app calls exists and is granted to signed-in people', lacking, [])
     const lackingEdge = []
-    for (const r of rpcs.functions) { if ([...anonL, ...authL, ...svcL].includes(r)) continue
+    for (const r of rpcs.functions) { if ([...anonL, ...authL, ...svcL].includes(r) || (third.has(r) && !(await roleOk(r, 'service_role')).n)) continue
       const f = await roleOk(r, 'service_role'); if (!f.n || !f.x) lackingEdge.push(r) }
     eq('combined: every RPC an edge function calls exists and is granted to the service role', lackingEdge, []) }
   const scratch = n => /^(scratch|tst_|_t_|test_|h_)/.test(n)

@@ -1,5 +1,5 @@
 import { forwardRef } from 'react'
-import { Button, IconButton } from '../ui'
+import { Button, IconButton } from '../../ui'
 
 export interface TripHeaderProps {
   /** The trip's whole name: it wraps and is never cut. */

@@ -10,8 +10,8 @@ export type { AppShellProps, AppShellTabItem } from './AppShell'
 export { StageRail } from './StageRail'
 export type { StageRailProps } from './StageRail'
 
-export { TripHeader } from './TripHeader'
-export type { TripHeaderProps } from './TripHeader'
+export { TripHeader } from './Header/TripHeader'
+export type { TripHeaderProps } from './Header/TripHeader'
 
 export { TripMenu } from './TripMenu'
 export type { TripMenuProps, TripMenuEntry } from './TripMenu'

@@ -20,6 +20,7 @@ import { callerClient, requireUser, requireTripParticipant, serviceClient } from
 import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/rateLimit.ts'
 import { createMessage, extractText } from '../_shared/anthropic.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
+import { refuseArchivedTrip } from '../_shared/tripArchived.ts'
 import { logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { reconcileReceipt } from '../_shared/receiptReconciliation.ts'
 import { fetchPublicText } from './safeFetch.ts'
@@ -50,6 +51,7 @@ Deno.serve(async (req) => {
     const { tripId: trip_id, text, url, file } = input
 
     await requireTripParticipant(supabaseClient, trip_id, user.id)
+    await refuseArchivedTrip(supabaseClient, trip_id)
     await consumeRateLimit(supabaseClient, RATE_LIMITS.ingest)
     tokenConsumed = true
 

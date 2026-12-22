@@ -36,6 +36,7 @@ import { consumeRateLimit, RATE_LIMITS } from '../_shared/rateLimit.ts'
 import { type AnthropicContentBlock } from '../_shared/anthropic.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
+import { refuseArchivedTrip } from '../_shared/tripArchived.ts'
 import { toLegacyShape } from './legacyShape.ts'
 import { checkReceiptFile, isOwnReceiptPath, pdfPagesForEstimate, toBase64 } from './fileType.ts'
 import { runReceiptPipeline } from './pipeline.ts'
@@ -75,6 +76,7 @@ Deno.serve(async (req) => {
     }
 
     await requireTripParticipant(supabaseClient, tripId, user.id)
+    await refuseArchivedTrip(supabaseClient, tripId)
 
     await consumeRateLimit(supabaseClient, RATE_LIMITS.parseReceipt)
     tokenConsumed = true

@@ -25,6 +25,7 @@ import { callerClient, requireUser, requireTripParticipant, isTripOrganizer, ser
 import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/rateLimit.ts'
 import { createMessageStreamed, extractText } from '../_shared/anthropic.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
+import { refuseArchivedTrip } from '../_shared/tripArchived.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { chunkActions } from './chunkActions.ts'
 import { MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, referencedIdsAreKnown, snapshotIds, snapshotItemCount, type SnapshotIds } from './snapshotIds.ts'
@@ -154,6 +155,7 @@ Deno.serve(async (req) => {
     await requireTripParticipant(supabaseClient, tripId, user.id)
     const organizer = await isTripOrganizer(supabaseClient, tripId, user.id)
     if (!organizer) throw new ForbiddenError('Only the trip organiser can use Organise with AI')
+    await refuseArchivedTrip(supabaseClient, tripId)
 
     await consumeRateLimit(supabaseClient, RATE_LIMITS.reorganize)
     tokenConsumed = true

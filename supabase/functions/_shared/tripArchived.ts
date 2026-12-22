@@ -1,6 +1,10 @@
 // An archived trip sends no email of any kind (20261223110000_trip_lifecycle.sql). Every notice path asks here.
 // Fails open: a database without the column (or a read that fails) behaves as before archiving existed.
 
+import { AiCallError } from './aiError.ts'
+
+export const ARCHIVED_TRIP_MESSAGE = 'This trip is archived, so nothing can be added to it. An organiser can unarchive it from the trip menu.'
+
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any
@@ -23,4 +27,9 @@ export async function archivedTripIds(db: Db): Promise<Set<string>> {
   } catch {
     return new Set()
   }
+}
+
+/** For the AI entry points: refuse an archived trip up front, before a rate-limit token or any money is spent. */
+export async function refuseArchivedTrip(db: Db, tripId: string): Promise<void> {
+  if (await tripIsArchived(db, tripId)) throw new AiCallError('unknown', 'trip is archived', ARCHIVED_TRIP_MESSAGE, 403)
 }

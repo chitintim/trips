@@ -169,7 +169,7 @@ describe('describeAction — new action types', () => {
       { sectionTitles: new Map([[SECTION_ID, 'Where are we staying?']]) }
     )
     expect(desc.summary).toContain('Where are we staying?')
-    expect(desc.summary).toContain('deadline → cleared')
+    expect(desc.summary).toContain('deadline: cleared')
   })
 
   it('describes move_option resolving both the option and a ref-targeted new section', () => {
@@ -181,11 +181,11 @@ describe('describeAction — new action types', () => {
       }
     )
     expect(desc.title).toBe('Move option')
-    expect(desc.summary).toBe('"Blue run access" → "Ski & board rental"')
+    expect(desc.summary).toBe('"Blue run access" to "Ski & board rental"')
   })
 
   it('describes move_option with unresolved titles falling back to generic text', () => {
     const desc = describeAction({ type: 'move_option', idempotency_key: 'k1', option_id: OPTION_ID, to_section_id: SECTION_ID })
-    expect(desc.summary).toBe('Option → another question')
+    expect(desc.summary).toBe('Option to another question')
   })
 })

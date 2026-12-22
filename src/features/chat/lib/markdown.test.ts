@@ -48,6 +48,18 @@ describe('ChatMarkdown', () => {
   })
 })
 
+describe('a table in a reply', () => {
+  it('reads as one line per row, never as cells run together', () => {
+    const out = html('Plan:\n\n| Day | Cost |\n|---|---|\n| Sat | £120 |\n| Sun | £60 |')
+    expect(out).toContain('Day · Cost</strong>')
+    expect(out).toContain('Sat · £120</li>')
+    expect(out).toContain('Sun · £60</li>')
+  })
+  it('leaves a sentence with a bar in it alone', () => {
+    expect(html('Pick A | B for dinner')).toContain('Pick A | B for dinner')
+  })
+})
+
 describe('collapseRepeatedBlocks keeps lists and amounts', () => {
   it('keeps a repeated list line and a repeated line with an amount', async () => {
     const { collapseRepeatedBlocks } = await import('./markdown')

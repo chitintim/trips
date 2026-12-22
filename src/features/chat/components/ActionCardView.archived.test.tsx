@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ActionCardView } from './ActionCardView'
 
-const view = { icon: '✏️', title: 'Change a to-do', rows: [], line: 'Rename it', confirmLabel: 'Save change', notes: [] }
+const view = { icon: 'edit' as const, title: 'Change a to-do', rows: [], line: 'Rename it', confirmLabel: 'Save change', notes: [] }
 
 describe('a card on an archived trip', () => {
   it('gives the reason and offers no button', () => {

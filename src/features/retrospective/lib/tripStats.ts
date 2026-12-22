@@ -1,3 +1,4 @@
+import type { IconName } from '../../../components/ui'
 import { countOf } from '../../../lib/plural'
 import { formatMoneyMinor } from '../../../lib/money'
 import { expenseLedgerLines } from '../../expenses/lib/balances'
@@ -116,17 +117,17 @@ export function formatMinor(amountMinor: number, currency: string): string {
   return formatMoneyMinor(amountMinor, currency)
 }
 
-const CATEGORY_META: Record<string, { icon: string; label: string }> = {
-  accommodation: { icon: '🏠', label: 'Accommodation' },
-  transport: { icon: '🚆', label: 'Transport' },
-  food: { icon: '🍜', label: 'Food & drink' },
-  activities: { icon: '🎿', label: 'Activities' },
-  equipment: { icon: '🎒', label: 'Equipment' },
-  other: { icon: '📦', label: 'Other' },
+const CATEGORY_META: Record<string, { icon: IconName; label: string }> = {
+  accommodation: { icon: 'home', label: 'Accommodation' },
+  transport: { icon: 'train', label: 'Transport' },
+  food: { icon: 'food', label: 'Food & drink' },
+  activities: { icon: 'ticket', label: 'Activities' },
+  equipment: { icon: 'bring', label: 'Equipment' },
+  other: { icon: 'package', label: 'Other' },
 }
 
-export function categoryMeta(category: string): { icon: string; label: string } {
-  return CATEGORY_META[category] ?? { icon: '📦', label: category }
+export function categoryMeta(category: string): { icon: IconName; label: string } {
+  return CATEGORY_META[category] ?? { icon: 'package', label: category }
 }
 
 /** Plain-text shareable summary (the "copy summary text" button). */
@@ -136,26 +137,26 @@ export function buildSummaryText(
   namesById: Map<string, string>
 ): string {
   const lines: string[] = [`${tripName} — trip in numbers`, '']
-  lines.push(`💷 Total spent: ${formatMinor(stats.totalMinor, stats.baseCurrency)} across ${countOf(stats.expenseCount, 'expense')}`)
+  lines.push(`Total spent: ${formatMinor(stats.totalMinor, stats.baseCurrency)} across ${countOf(stats.expenseCount, 'expense')}`)
   if (stats.byCategory.length > 0) {
     lines.push('')
     lines.push('By category:')
     for (const c of stats.byCategory) {
       const meta = categoryMeta(c.category)
-      lines.push(`  ${meta.icon} ${meta.label}: ${formatMinor(c.amountMinor, stats.baseCurrency)}`)
+      lines.push(`  ${meta.label}: ${formatMinor(c.amountMinor, stats.baseCurrency)}`)
     }
   }
   const s = stats.superlatives
   const superlativeLines = [
     s.biggestPayer
-      ? `🏆 Biggest payer: ${namesById.get(s.biggestPayer.userId) ?? 'Someone'} (${formatMinor(s.biggestPayer.amountMinor, stats.baseCurrency)})`
+      ? `Biggest payer: ${namesById.get(s.biggestPayer.userId) ?? 'Someone'} (${formatMinor(s.biggestPayer.amountMinor, stats.baseCurrency)})`
       : null,
     s.mostExpensiveMeal
-      ? `🍽️ Most expensive meal: "${s.mostExpensiveMeal.description}" (${formatMinor(s.mostExpensiveMeal.amountMinor, stats.baseCurrency)})`
+      ? `Most expensive meal: "${s.mostExpensiveMeal.description}" (${formatMinor(s.mostExpensiveMeal.amountMinor, stats.baseCurrency)})`
       : null,
-    s.cheapestDay ? `🪙 Cheapest day: ${s.cheapestDay.date} (${formatMinor(s.cheapestDay.amountMinor, stats.baseCurrency)})` : null,
+    s.cheapestDay ? `Cheapest day: ${s.cheapestDay.date} (${formatMinor(s.cheapestDay.amountMinor, stats.baseCurrency)})` : null,
     s.biggestSpendDay
-      ? `🔥 Biggest day: ${s.biggestSpendDay.date} (${formatMinor(s.biggestSpendDay.amountMinor, stats.baseCurrency)})`
+      ? `Biggest day: ${s.biggestSpendDay.date} (${formatMinor(s.biggestSpendDay.amountMinor, stats.baseCurrency)})`
       : null,
   ].filter(Boolean) as string[]
   if (superlativeLines.length > 0) {

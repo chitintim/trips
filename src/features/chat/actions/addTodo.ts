@@ -57,7 +57,7 @@ export const addTodoModule: ActionModule = {
       ...(q ? [{ label: 'About', value: q.title }] : []),
     ]
     return {
-      icon: '✅',
+      icon: 'todos',
       title: 'Add a to-do',
       rows,
       line: `Add to-do "${params.title.trim()}"${who.kind === 'me' ? '' : ` for ${who.label.toLowerCase() === 'everyone' ? 'everyone' : who.name}`}`,

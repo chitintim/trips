@@ -7,7 +7,7 @@
 import { Suspense, type ComponentType } from 'react'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
-import { Modal, Skeleton } from '../../components/ui'
+import { Modal, Skeleton, type IconName } from '../../components/ui'
 import type { ChatSheetProps } from './components/ChatSheet'
 
 // `ChatSheet` is loaded lazily (WSH perf pass, plan §16 code-splitting
@@ -32,7 +32,7 @@ export function LazyChatSheet(props: ChatSheetProps) {
       resetKey={String(props.isOpen)}
       frame={(fallback) =>
         props.isOpen ? (
-          <Modal isOpen onClose={props.onClose} size="lg" title="✨ Ask">
+          <Modal isOpen onClose={props.onClose} size="lg" title="Assistant">
             {fallback}
           </Modal>
         ) : null
@@ -45,8 +45,8 @@ export function LazyChatSheet(props: ChatSheetProps) {
         // to appear to do nothing for the duration of the download.
         fallback={
           props.isOpen ? (
-            <Modal isOpen onClose={props.onClose} size="lg" title="✨ Ask">
-              <Skeleton variant="text" lines={4} />
+            <Modal isOpen onClose={props.onClose} size="lg" title="Assistant">
+              <Skeleton variant="list" lines={4} />
             </Modal>
           ) : null
         }
@@ -69,11 +69,11 @@ export type { ApplyContext, ActionDescription, ParsedActionEntry } from './lib/a
 export const chatEntryConfig: {
   id: 'chat'
   label: string
-  icon: string
+  icon: IconName
   Component: ComponentType<ChatSheetProps>
 } = {
   id: 'chat',
   label: 'Ask',
-  icon: '✨',
+  icon: 'sparkles',
   Component: LazyChatSheet,
 }

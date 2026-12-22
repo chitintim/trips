@@ -44,7 +44,7 @@ export interface ActionRuntime {
 }
 
 /** Connected card: re-checks itself against live data as it changes, and runs Confirm / Not now / Undo. */
-export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelope; live: LiveData | null; runtime: ActionRuntime }) {
+export function ActionCard({ action, live, runtime, primary = true }: { action: ChatActionEnvelope; live: LiveData | null; runtime: ActionRuntime; primary?: boolean }) {
   const mod = moduleFor(action.kind)
   const [running, setRunning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -164,7 +164,7 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
 
   if (!view) {
     return (
-      <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-sm text-[var(--text-muted)]" data-testid="action-card" data-phase="invalid">
+      <div className="rounded-card border border-[var(--border-default)] p-4 text-body text-[var(--text-muted)]" data-testid="action-card" data-phase="invalid">
         {INVALID_MESSAGE}
       </div>
     )
@@ -173,6 +173,7 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
   return (
     <ActionCardView
       view={view}
+      primary={primary}
       tier={action.requires === 'tap' ? 'tap' : 'review'}
       phase={phase}
       message={phase === 'stale' ? stale : phase === 'actions_off' ? ACTIONS_OFF_MESSAGE : phase === 'blocked' ? blocked : phase === 'stuck' ? stuckMessage(action.kind) : message ?? action.error}

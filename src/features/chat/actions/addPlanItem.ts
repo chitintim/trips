@@ -14,11 +14,11 @@ function label(preview: Record<string, unknown>, key: string): string | null {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, 160) : null
 }
 
-/** "19:00–21:00", or "19:00 → 02:00 next day" when the end is earlier than the start. */
+/** "19:00–21:00", or "19:00 to 02:00 next day" when the end is earlier than the start. */
 function timeWords(params: AddPlanItemParams): string {
   if (!params.start_time) return ''
   if (!params.end_time) return ` ${params.start_time}`
-  return params.end_time < params.start_time ? ` ${params.start_time} → ${params.end_time} next day` : ` ${params.start_time}–${params.end_time}`
+  return params.end_time < params.start_time ? ` ${params.start_time} to ${params.end_time} next day` : ` ${params.start_time}–${params.end_time}`
 }
 
 /** The same values the Add form holds for a plain happening, so the same builders decide what is saved. */
@@ -52,7 +52,7 @@ export const addPlanItemModule: ActionModule = {
     const forLabel = params.for === 'everyone' ? 'Everyone' : 'Just you'
     const note = pv.date_check === true ? label(pv, 'date_note') : null
     return {
-      icon: '📅',
+      icon: 'plan',
       title: 'Add to the plan',
       rows: [
         { label: 'What', value: params.title.trim(), quoted: true, field: 'title' },

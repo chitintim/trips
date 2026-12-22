@@ -54,7 +54,7 @@ export const recordPaymentModule: ActionModule = {
     const amount = money(params.amount_minor, params.currency)
     const line = params.direction === 'i_paid' ? `Record that you paid ${name} ${amount}` : `Record that ${name} paid you ${amount}`
     return {
-      icon: '💸',
+      icon: 'swap',
       title: 'Record a payment',
       rows: [
         { label: 'Payment', value: params.direction === 'i_paid' ? `You paid ${name}` : `${name} paid you` },

@@ -17,7 +17,7 @@ export const suggestOptionModule: ActionModule = {
     const where = params.idea || !params.section_id ? 'Ideas' : (q?.title ?? 'a question')
     const link = params.link && safeHref(params.link)?.kind === 'external' ? params.link : null
     return {
-      icon: '💡',
+      icon: 'idea',
       title: params.idea ? 'Suggest an idea' : 'Suggest an option',
       rows: [
         { label: 'Suggestion', value: params.title.trim(), quoted: true, field: 'title' },

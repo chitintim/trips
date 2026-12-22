@@ -50,7 +50,7 @@ export const tickTodoModule: ActionModule = {
     const stored = typeof action.preview?.title === 'string' && action.preview.title.trim() ? action.preview.title.trim() : null
     const title = found?.title ?? stored ?? 'a to-do'
     return {
-      icon: params.op === 'claim' || params.op === 'give_back' ? '🙋' : '☑️',
+      icon: params.op === 'claim' || params.op === 'give_back' ? 'person' : 'done',
       title: OP_LABEL[params.op],
       rows: [{ label: 'To-do', value: title, quoted: true, field: 'title' }],
       line: `${OP_LABEL[params.op]}: "${title}"`,

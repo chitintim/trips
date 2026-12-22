@@ -77,12 +77,12 @@ export const editTodoModule: ActionModule = {
     const next = after(params, before)
     const name = action.status === 'proposed' ? before.title : stored
     return {
-      icon: '✏️',
+      icon: 'edit',
       title: 'Change a to-do',
       rows: [
         { label: 'To-do', value: name, quoted: true, field: 'current_title' },
         ...(params.title ? [{ label: 'New title', value: params.title, quoted: true, field: 'title' }] : []),
-        ...(params.due !== 'keep' ? [{ label: 'Due', value: action.status === 'proposed' && row ? `${dueWords(before)} → ${dueWords(next)}` : dueWords(next) }] : []),
+        ...(params.due !== 'keep' ? [{ label: 'Due', value: action.status === 'proposed' && row ? `${dueWords(next)} (was ${dueWords(before)})` : dueWords(next) }] : []),
       ],
       line: params.title ? `Rename "${name}" to "${params.title}"${params.due !== 'keep' ? ` · due ${dueWords(next)}` : ''}` : `"${name}" due ${dueWords(next)}`,
       confirmLabel: 'Save change',

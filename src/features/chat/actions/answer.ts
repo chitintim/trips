@@ -131,7 +131,7 @@ export const answerModule: ActionModule = {
       ...(section?.vote_deadline ? [{ label: 'Answers close', value: formatDeadline(section.vote_deadline, live.tripZone) }] : []),
     ]
     return {
-      icon: '🗳️',
+      icon: 'question',
       title: params.op === 'clear' ? 'Remove your answer' : 'Record your answer',
       rows,
       line: params.op === 'pick' ? `Answer "${chosen}" on "${qTitle}"${replaces ? ` · replaces ${replaces}` : ''}` : `${chosen} on "${qTitle}"`,

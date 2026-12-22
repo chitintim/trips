@@ -260,19 +260,33 @@ export function classifyHttpFailure(status: number, errType: string | null, errM
   return new AiCallError('unknown', detail)
 }
 
-async function readHttpFailure(response: Response): Promise<RetryableFailure | AiCallError> {
-  let errType: string | null = null
-  let errMessage: string | null = null
+/**
+ * The log line for a failed call. For a 4xx the API's own error message is the only thing that says what is wrong with
+ * the request (it names a field path or a schema rule), so it is logged, on one line, cut short and with anything
+ * key-shaped removed. Request bodies, prompts, page text and keys are never logged, nor is any other response body.
+ */
+function logApiError(label: string, response: Response, errType: string | null, errMessage: string | null): void {
+  const requestFault = response.status >= 400 && response.status < 500 && response.status !== 429 && errType !== null
+  const message = requestFault && errMessage ? errMessage.replace(/sk-[A-Za-z0-9_-]+/g, '[key]').replace(/\s+/g, ' ').slice(0, 500) : ''
+  console.error(label, response.status, errType ?? '', response.headers.get('request-id') ?? '', ...(message ? [message] : []))
+}
+
+async function readErrorBody(response: Response): Promise<{ errType: string | null; errMessage: string | null }> {
   try {
     const parsed = JSON.parse(await response.text())
-    errType = typeof parsed?.error?.type === 'string' ? parsed.error.type : null
-    errMessage = typeof parsed?.error?.message === 'string' ? parsed.error.message : null
+    return {
+      errType: typeof parsed?.error?.type === 'string' ? parsed.error.type : null,
+      errMessage: typeof parsed?.error?.message === 'string' ? parsed.error.message : null,
+    }
   } catch {
-    // body unreadable: classify on status alone
+    return { errType: null, errMessage: null } // body unreadable: classify on status alone
   }
+}
+
+async function readHttpFailure(response: Response): Promise<RetryableFailure | AiCallError> {
+  const { errType, errMessage } = await readErrorBody(response)
   const ra = Number(response.headers.get('retry-after'))
-  // Log status + error type only: never bodies, prompts or keys.
-  console.error('[anthropic] API error:', response.status, errType ?? '', response.headers.get('request-id') ?? '')
+  logApiError('[anthropic] API error:', response, errType, errMessage)
   return classifyHttpFailure(response.status, errType, errMessage, Number.isFinite(ra) && response.headers.get('retry-after') !== null ? ra : null)
 }
 
@@ -466,10 +480,10 @@ export async function createMessageStream(opts: AnthropicRequestOptions): Promis
   })
 
   if (!response.ok) {
-    // Status only: the upstream body is neither logged nor passed on (it can echo request
-    // content and is not for end users). Callers get a coded, user-safe AiCallError.
-    await response.body?.cancel().catch(() => {})
-    console.error('[anthropic] Stream API error:', response.status)
+    // The upstream body is never passed on (it can echo request content and is not for end
+    // users); only the log gets the type and, for a fault in the request, the message.
+    const { errType, errMessage } = await readErrorBody(response)
+    logApiError('[anthropic] Stream API error:', response, errType, errMessage)
     const ra = Number(response.headers.get('retry-after'))
     const c = classifyHttpFailure(response.status, null, null, Number.isFinite(ra) && response.headers.get('retry-after') !== null ? ra : null)
     throw c instanceof RetryableFailure ? c.final : c

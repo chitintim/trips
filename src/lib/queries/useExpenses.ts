@@ -259,13 +259,16 @@ export function useUpdateExpense(tripId: string) {
   })
 }
 
+/** The one way an expense is deleted (the database function; no table write). `restore_expense` puts it back. */
+export async function deleteExpense(expenseId: string): Promise<void> {
+  await moneyRpc('delete_expense', { p_expense_id: expenseId })
+}
+
 /** Pending-state (non-optimistic) delete. `delete_expense` keeps the whole expense, so it can be put back (`restore_expense`). */
 export function useDeleteExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (expenseId: string) => {
-      await moneyRpc('delete_expense', { p_expense_id: expenseId })
-    },
+    mutationFn: deleteExpense,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
   })

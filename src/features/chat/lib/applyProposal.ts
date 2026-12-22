@@ -3,7 +3,7 @@ import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney }
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { todayLocal } from '../../../lib/localDate'
 import { deviceZone, formatDeadline } from '../../../lib/time'
-import { saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
+import { deleteExpense, saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Json } from '../../../types/database.types'
@@ -539,6 +539,14 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
         assertRowsAffected(data, ITEM_GONE_MESSAGE)
         return null
       }
+      if (action.entity_type === 'expense') {
+        // money is only changed by the database's functions (20261223160000 refuses a direct delete)
+        const { data: found, error: readError } = await supabase.from('expenses').select('id').eq('id', action.entity_id).eq('trip_id', ctx.tripId).maybeSingle()
+        if (readError) throw new Error(readError.message)
+        if (!found) throw new Error(ITEM_GONE_MESSAGE)
+        await deleteExpense(action.entity_id)
+        return null
+      }
       const { data, error } = await supabase
         .from(table as 'trip_timeline_events')
         .delete()
@@ -554,6 +562,7 @@ export async function applyAction(action: ProposedAction, ctx: ApplyContext, ref
 
 /** Deletes exactly the row `applyAction` reported creating — the Undo affordance for an auto-applied change. */
 export async function undoCreatedEntity(ref: CreatedEntityRef): Promise<void> {
+  if (ref.table === 'expenses') return deleteExpense(ref.id)
   const { error } = await supabase.from(ref.table).delete().eq('id', ref.id)
   if (error) throw new Error(error.message)
 }

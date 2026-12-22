@@ -8,6 +8,12 @@ re-itemise / freeze enforcement / own claims; `pglite/parts/*.mjs` are concatena
 `concurrency/locks.mjs` races real transactions on separate connections (lock-order, deadlocks, final money). It needs `TEST_PG_URL` (a Postgres 17); without it
 it runs the same scenarios sequentially as a smoke test. CI: `.github/workflows/db.yml` (pglite job + a `postgres:17` service container job).
 
+## Live-shaped database
+`lib/base.mjs` is deliberately small, and fixtures passed on it that live refuses. `lib/liveDb.mjs` builds a second stand-in from the committed baseline (live functions, constraints, policies, triggers,
+enums), every migration applied on live since, and `lib/live-shape.json` (every column's type and NOT NULL, every check and enum, read from the live catalogue). The `livethird` suite dry-runs every rehearsal
+from 20261221 on there, plus the third release's write probe and rollbacks; `concurrency/third.mjs` races the third release's functions on it (real Postgres in CI). After a release, move `LIVE_NEWEST` and
+refresh `live-shape.json` (read only, schema only): run `lib/live-shape.sql` with `db query --read-only` and save its `shape` value as that file.
+
 ## What is stubbed (honestly)
 `lib/base.mjs` documents it at the top. In short: the Supabase roles, `auth.uid()/role()` over `request.jwt.claims`, the base tables with the LIVE constraints recorded in
 `scratchpad/live-checks-*.md` (amount > 0, char-length limits, the real `expense_category` labels, NOT NULL columns of `expense_allocation_links`, UNIQUE / CHECKs on claims and

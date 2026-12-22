@@ -17,6 +17,22 @@ SET LOCAL statement_timeout = '60s';
 --      A balance carried from this trip into another one always blocks. The table-level DELETE on trips is closed to the app.
 --   5. FILES. Receipt files used only by a deleted trip are listed in storage_cleanup_queue; the hourly job removes them through the storage API.
 --
+-- THE ARCHIVE GUARD IS CHEAP AND CAN BE SWITCHED OFF. While no trip is archived it reads one row and probes one empty index, then lets the write through (no counter to keep: the index is the truth,
+--   so two people archiving at once cannot leave it wrong). One statement turns the whole guard off, taking no lock on the guarded tables (ready to run:
+--   supabase/rehearsal/20261223110000_archive_guard_OFF.sql):   UPDATE public.archive_guard_switch SET enabled = false;      (archived trips become editable; set it true again to restore)
+--
+-- WHAT IS NEVER BLOCKED on an archived trip: cron jobs and the SQL editor; the service role (except adding people and receipt claims, which is what public links do; it may still lapse a waitlist offer);
+--   history, activity and notification rows; leaving and removing; deleting the trip.
+-- ESCAPE HATCH for a database function that must write on an archived trip (account deletion is one): inside a SECURITY DEFINER function, for this transaction only, and put back what was there:
+--       v_prev := coalesce(current_setting('app.trip_lifecycle', true), '');
+--       PERFORM set_config('app.trip_lifecycle', '1', true);
+--       ... the writes ...
+--       PERFORM set_config('app.trip_lifecycle', v_prev, true);
+--   The API gives a signed-in person no way to run SET or set_config, so only the database's own functions can set it. set_trip_archived, _do_leave and delete_trip restore the value they found.
+--
+-- conditional_date: live has CHECK (conditional_date >= CURRENT_DATE - 1) on trip_participants, re-checked on EVERY update of the row, so a reply whose date has passed made Hide, Leave and account
+--   deletion fail with a raw constraint error. The same rule now applies only when a signed-in person writes the date (same error code and name, so old screens answer as before).
+--
 -- BACKWARD COMPATIBLE: new columns, tables and functions; my_dashboard gains a "hidden" field and counts less for archived / hidden trips. The deployed front end never deletes a trip row.
 -- DEPENDS ON: every 20261222 migration (my_dashboard, join_trip_via_link, the membership helpers, the last-organiser rule).
 -- ROLLBACK: supabase/rehearsal/20261223110000_trip_lifecycle_rollback.sql. RE-RUNNABLE. Safe to paste inside begin; ... commit;.
@@ -101,6 +117,36 @@ $$;
 DROP TRIGGER IF EXISTS guard_participant_lifecycle_columns ON public.trip_participants;
 CREATE TRIGGER guard_participant_lifecycle_columns BEFORE INSERT OR UPDATE ON public.trip_participants FOR EACH ROW EXECUTE FUNCTION public.guard_participant_lifecycle_columns();
 
+-- The rule "a condition cannot be dated in the past", applied when a PERSON sets the date, not every time anything else about an old reply changes (see the header). The system is not held to it.
+CREATE OR REPLACE FUNCTION public.guard_conditional_date()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NEW.conditional_date < CURRENT_DATE - 1 AND (TG_OP = 'INSERT' OR NEW.conditional_date IS DISTINCT FROM OLD.conditional_date) THEN
+    RAISE EXCEPTION 'new row for relation "trip_participants" violates check constraint "conditional_date_future"' USING ERRCODE = '23514', CONSTRAINT = 'conditional_date_future';
+  END IF;
+  RETURN NEW;
+END
+$$;
+ALTER TABLE public.trip_participants DROP CONSTRAINT IF EXISTS conditional_date_future;
+DROP TRIGGER IF EXISTS guard_conditional_date ON public.trip_participants;
+CREATE TRIGGER guard_conditional_date BEFORE INSERT OR UPDATE OF conditional_date ON public.trip_participants FOR EACH ROW EXECUTE FUNCTION public.guard_conditional_date();
+
+-- An organiser who removes somebody who had already LEFT turns "left" into "removed": a live invite link no longer lets them back in.
+CREATE OR REPLACE FUNCTION public.guard_removal_of_leaver()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND auth.uid() <> OLD.user_id AND coalesce(current_setting('app.trip_lifecycle', true), '') <> '1'
+     AND (public.is_trip_organizer(OLD.trip_id, auth.uid()) OR public.is_admin(auth.uid())) THEN
+    NEW.left_at := NULL;
+  END IF;
+  RETURN NEW;
+END
+$$;
+-- fires after guard_participant_lifecycle_columns (name order), which puts left_at back for every other writer
+DROP TRIGGER IF EXISTS guard_removal_of_leaver ON public.trip_participants;
+CREATE TRIGGER guard_removal_of_leaver BEFORE UPDATE OF active ON public.trip_participants
+  FOR EACH ROW WHEN (OLD.left_at IS NOT NULL AND NEW.active IS NOT TRUE) EXECUTE FUNCTION public.guard_removal_of_leaver();
+
 -- Anybody taken off a trip (left or removed) gives back their unfinished to-dos.
 CREATE OR REPLACE FUNCTION public.release_todos_of_former_member()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -122,6 +168,19 @@ CREATE TRIGGER release_todos_of_former_member AFTER UPDATE OF active ON public.t
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 3. Archived trips are read-only
 -- ---------------------------------------------------------------------------------------------------------------------
+-- The off switch: one row, read by the trigger on every signed-in write. No client can read or change it.
+CREATE TABLE IF NOT EXISTS public.archive_guard_switch (
+  id      boolean PRIMARY KEY DEFAULT true CHECK (id),
+  enabled boolean NOT NULL DEFAULT true
+);
+INSERT INTO public.archive_guard_switch (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.archive_guard_switch ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.archive_guard_switch FROM PUBLIC, anon, authenticated;
+GRANT SELECT, UPDATE ON TABLE public.archive_guard_switch TO service_role;
+COMMENT ON TABLE public.archive_guard_switch IS 'UPDATE public.archive_guard_switch SET enabled = false; switches the archived-trip guard off (archived trips become editable).';
+-- "is any trip archived?" costs one look at an empty index
+CREATE INDEX IF NOT EXISTS trips_archived_idx ON public.trips (id) WHERE archived_at IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION public.guard_archived_trip()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -129,6 +188,8 @@ DECLARE
   v_old jsonb;
   v_trips uuid[] := ARRAY[]::uuid[];
   v_trip uuid;
+  v_on boolean;
+  v_any boolean;
 BEGIN
   IF coalesce(current_setting('app.trip_lifecycle', true), '') = '1' THEN
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
@@ -138,8 +199,11 @@ BEGIN
     RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
   END IF;
 
-  v_row := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
-  v_old := CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END;
+  -- FAST EXIT. The switch is off, or nobody has archived anything: nothing below runs.
+  SELECT coalesce((SELECT s.enabled FROM public.archive_guard_switch s), true), EXISTS (SELECT 1 FROM public.trips t WHERE t.archived_at IS NOT NULL) INTO v_on, v_any;
+  IF NOT v_on THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
 
   IF TG_TABLE_NAME = 'trips' THEN
     IF TG_OP = 'INSERT' THEN
@@ -150,6 +214,15 @@ BEGIN
     IF NEW.archived_at IS DISTINCT FROM OLD.archived_at OR NEW.archived_by IS DISTINCT FROM OLD.archived_by THEN
       RAISE EXCEPTION 'Archive and unarchive a trip from its menu.' USING ERRCODE = 'P0001', HINT = 'use_rpc';
     END IF;
+  END IF;
+  IF NOT v_any THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+
+  v_row := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
+  v_old := CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END;
+
+  IF TG_TABLE_NAME = 'trips' THEN
     v_trips := ARRAY[OLD.id];
   ELSIF v_row ? 'trip_id' THEN
     v_trips := ARRAY[(v_row ->> 'trip_id')::uuid, (v_row ->> 'source_trip_id')::uuid, (v_old ->> 'trip_id')::uuid];
@@ -188,6 +261,8 @@ BEGIN
 END
 $$;
 
+-- NOT under the archive rule, on purpose: activity_feed (and expense_history, notifications, job_runs). They are the record of what happened, written by the things that are still allowed on an
+-- archived trip (archive and unarchive, leaving, removing, confirming a payment, and the settle-on-behalf line the app adds afterwards). Nothing in them changes the trip.
 -- "aa_": fires before the other BEFORE triggers, so it judges what the caller asked for.
 DO $$
 DECLARE
@@ -213,6 +288,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_name text;
   v_was timestamptz;
+  v_prev text := coalesce(current_setting('app.trip_lifecycle', true), '');
 BEGIN
   PERFORM public._assert_active_manager(p_trip_id, v_uid);
   SELECT t.name, t.archived_at INTO v_name, v_was FROM public.trips t WHERE t.id = p_trip_id FOR UPDATE;
@@ -226,7 +302,7 @@ BEGIN
   UPDATE public.trips SET archived_at = CASE WHEN p_archived THEN now() END, archived_by = CASE WHEN p_archived THEN v_uid END WHERE id = p_trip_id;
   INSERT INTO public.activity_feed (trip_id, actor, verb, entity, metadata)
   VALUES (p_trip_id, v_uid, CASE WHEN p_archived THEN 'trip_archived' ELSE 'trip_unarchived' END, jsonb_build_object('type', 'trip', 'id', p_trip_id, 'label', v_name), '{}'::jsonb);
-  PERFORM set_config('app.trip_lifecycle', '', true);
+  PERFORM set_config('app.trip_lifecycle', v_prev, true);
   RETURN jsonb_build_object('archived', coalesce(p_archived, false), 'changed', true);
 END
 $$;
@@ -250,6 +326,112 @@ BEGIN
   END IF;
   UPDATE public.trip_participants SET hidden_at = CASE WHEN p_hidden THEN now() END WHERE trip_id = p_trip_id AND user_id = v_uid;
   RETURN jsonb_build_object('hidden', coalesce(p_hidden, false));
+END
+$$;
+
+-- The public claim link (no sign-in) asks this view what is open before it writes anything: an archived trip is now a plain "closed, because archived" (as a frozen one already is),
+-- instead of the guard's error reaching the page as a failure. The body of 20261126090000 plus that one line.
+CREATE OR REPLACE FUNCTION public._receipt_claim_view(p_expense_id uuid, p_uid uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_exp public.expenses;
+  v_trip_name text;
+  v_frozen boolean;
+  v_notices boolean;
+  v_pw numeric;
+  v_digits integer;
+  v_tagged uuid[];
+  v_resp text;
+  v_reason text;
+  v_mine jsonb;
+  v_avail jsonb;
+  v_my_total numeric;
+  v_my_left numeric;
+  v_unclaimed_minor bigint;
+BEGIN
+  SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT t.name, t.settlement_snapshot IS NOT NULL, t.receipt_notices_enabled INTO v_trip_name, v_frozen, v_notices FROM public.trips t WHERE t.id = v_exp.trip_id;
+  v_pw := power(10::numeric, public.currency_exponent(v_exp.currency));
+  v_digits := public.currency_exponent(v_exp.currency);
+  v_tagged := public._receipt_tagged(p_expense_id);
+  SELECT r.response INTO v_resp FROM public.expense_claim_responses r WHERE r.expense_id = p_expense_id AND r.user_id = p_uid;
+  v_reason := CASE
+    WHEN NOT (coalesce(v_exp.ai_parsed, false) AND v_exp.status IS NOT NULL
+              AND EXISTS (SELECT 1 FROM public.expense_line_items li WHERE li.expense_id = p_expense_id)) THEN 'not_itemised'
+    WHEN EXISTS (SELECT 1 FROM public.trips t WHERE t.id = v_exp.trip_id AND t.archived_at IS NOT NULL) THEN 'archived'
+    WHEN coalesce(v_frozen, false) THEN 'frozen'
+    WHEN v_exp.claims_closed_at IS NOT NULL THEN 'claims_closed'
+    WHEN v_exp.claims_sent_at IS NULL THEN 'not_open'
+    WHEN v_exp.claim_deadline IS NOT NULL AND v_exp.claim_deadline <= now() THEN 'deadline_passed'
+    ELSE NULL END;
+
+  SELECT coalesce(jsonb_agg(x.j ORDER BY x.ln, x.id), '[]'::jsonb) INTO v_mine
+  FROM (
+    SELECT li.line_number AS ln, li.id,
+           jsonb_build_object(
+             'line_item_id', li.id, 'line_number', li.line_number, 'name', li.name_original, 'name_english', li.name_english,
+             'quantity', li.quantity, 'total', li.total_amount, 'shared_by_all', li.shared_by_all,
+             'my_quantity', cl.quantity_claimed - cl.leftover_quantity, 'my_amount', cl.amount_owed - cl.leftover_amount,
+             'leftover_amount', cl.leftover_amount,
+             'others', CASE WHEN li.shared_by_all THEN '[]'::jsonb ELSE
+                         (SELECT coalesce(jsonb_agg(public._receipt_token_name(o.user_id) ORDER BY o.user_id), '[]'::jsonb)
+                          FROM public.expense_item_claims o
+                          WHERE o.line_item_id = li.id AND o.user_id <> p_uid AND o.quantity_claimed - o.leftover_quantity > 0) END,
+             'can_toggle', public._receipt_can_toggle(li.id, p_uid)) AS j
+    FROM public.expense_line_items li
+    JOIN public.expense_item_claims cl ON cl.line_item_id = li.id AND cl.user_id = p_uid
+    WHERE li.expense_id = p_expense_id AND (cl.quantity_claimed - cl.leftover_quantity > 0 OR cl.leftover_amount > 0)
+  ) x;
+
+  SELECT coalesce(jsonb_agg(x.j ORDER BY x.ln, x.id), '[]'::jsonb) INTO v_avail
+  FROM (
+    SELECT li.line_number AS ln, li.id,
+           jsonb_build_object(
+             'line_item_id', li.id, 'line_number', li.line_number, 'name', li.name_original, 'name_english', li.name_english,
+             'quantity', li.quantity, 'total', li.total_amount,
+             'others', (SELECT coalesce(jsonb_agg(public._receipt_token_name(o.user_id) ORDER BY o.user_id), '[]'::jsonb)
+                        FROM public.expense_item_claims o
+                        WHERE o.line_item_id = li.id AND o.user_id <> p_uid AND o.quantity_claimed - o.leftover_quantity > 0)) AS j
+    FROM public.expense_line_items li
+    WHERE li.expense_id = p_expense_id AND li.total_amount > 0 AND NOT li.shared_by_all
+      AND NOT EXISTS (SELECT 1 FROM public.expense_item_claims m
+                      WHERE m.line_item_id = li.id AND m.user_id = p_uid AND m.quantity_claimed - m.leftover_quantity > 0)
+      AND public._receipt_can_toggle(li.id, p_uid)
+  ) x;
+
+  SELECT coalesce(sum(cl.amount_owed), 0), coalesce(sum(cl.leftover_amount), 0) INTO v_my_total, v_my_left
+  FROM public.expense_item_claims cl WHERE cl.expense_id = p_expense_id AND cl.user_id = p_uid;
+  SELECT coalesce(sum(l.remaining_minor), 0) INTO v_unclaimed_minor FROM public._receipt_lines(p_expense_id, true) l;
+
+  RETURN jsonb_build_object(
+    'result', 'ok',
+    'expense', jsonb_build_object(
+      'id', v_exp.id, 'title', v_exp.description, 'currency', v_exp.currency, 'amount', v_exp.amount,
+      'payer_id', v_exp.paid_by, 'payer_first_name', public._receipt_token_name(v_exp.paid_by),
+      'trip_id', v_exp.trip_id, 'trip_name', v_trip_name),
+    'me', jsonb_build_object('user_id', p_uid, 'first_name', public._receipt_token_name(p_uid), 'is_payer', v_exp.paid_by = p_uid),
+    'on_receipt', p_uid = ANY (v_tagged),
+    'response', v_resp,
+    'deadline', v_exp.claim_deadline,
+    'sent_at', v_exp.claims_sent_at,
+    'closed_at', v_exp.claims_closed_at,
+    'frozen', coalesce(v_frozen, false),
+    'editable', v_reason IS NULL,
+    'closed_reason', v_reason,
+    'my_items', v_mine,
+    'available_items', v_avail,
+    'my_total', round(v_my_total, v_digits),
+    'my_leftover_total', round(v_my_left, v_digits),
+    'unclaimed_total', round(v_unclaimed_minor::numeric / v_pw, v_digits),
+    'notices_enabled', coalesce(v_notices, true));
 END
 $$;
 
@@ -311,6 +493,7 @@ CREATE OR REPLACE FUNCTION public._do_leave(p_trip_id uuid, p_user_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_b jsonb;
+  v_prev text := coalesce(current_setting('app.trip_lifecycle', true), '');
 BEGIN
   -- their own row first, then the trip (the order the capacity rule and the waitlist offer use); their payments are held still so a confirmation cannot slip in between
   PERFORM 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_user_id FOR NO KEY UPDATE;
@@ -324,7 +507,7 @@ BEGIN
   VALUES (p_trip_id, p_user_id, 'participant_left', jsonb_build_object('type', 'participant', 'id', p_user_id, 'label', 'participant'), jsonb_build_object('user_id', p_user_id));
   PERFORM set_config('app.trip_lifecycle', '1', true);
   UPDATE public.trip_participants SET active = false, role = 'participant', left_at = now(), hidden_at = NULL WHERE trip_id = p_trip_id AND user_id = p_user_id;
-  PERFORM set_config('app.trip_lifecycle', '', true);
+  PERFORM set_config('app.trip_lifecycle', v_prev, true);
   RETURN v_b;
 END
 $$;
@@ -594,6 +777,7 @@ DECLARE
   v_rule jsonb;
   v_name text;
   v_files integer := 0;
+  v_prev text := coalesce(current_setting('app.trip_lifecycle', true), '');
   r record;
 BEGIN
   IF v_uid IS NULL THEN
@@ -618,7 +802,7 @@ BEGIN
     RAISE EXCEPTION 'That is not the trip''s name.' USING ERRCODE = 'P0001', HINT = 'wrong_name';
   END IF;
 
-  -- receipt files used by this trip (now or before an edit) and by no other trip
+  -- receipt files used by this trip (now or before an edit) and by no other trip (neither its expenses nor its bookings)
   INSERT INTO public.storage_cleanup_queue (bucket, path, reason, source_trip)
   SELECT 'receipts', f.path, 'trip_deleted', p_trip_id
   FROM (
@@ -628,6 +812,7 @@ BEGIN
   ) f
   WHERE f.path IS NOT NULL AND btrim(f.path) <> '' AND f.path !~* '^https?:'
     AND NOT EXISTS (SELECT 1 FROM public.expenses o WHERE o.receipt_url = f.path AND o.trip_id <> p_trip_id)
+    AND NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.document_url = f.path AND b.trip_id <> p_trip_id)
     AND NOT EXISTS (SELECT 1 FROM public.expense_history oh WHERE oh.trip_id <> p_trip_id AND (oh.before ->> 'receipt_url' = f.path OR oh.after ->> 'receipt_url' = f.path))
   ON CONFLICT (bucket, path) DO UPDATE SET done_at = NULL, attempts = 0;
   GET DIAGNOSTICS v_files = ROW_COUNT;
@@ -643,7 +828,7 @@ BEGIN
   LOOP
     EXECUTE format('DELETE FROM public.%I WHERE trip_id = $1', r.relname) USING p_trip_id;
   END LOOP;
-  PERFORM set_config('app.trip_lifecycle', '', true);
+  PERFORM set_config('app.trip_lifecycle', v_prev, true);
   RETURN jsonb_build_object('deleted', true, 'files_to_remove', v_files);
 END
 $$;
@@ -801,11 +986,23 @@ AS $$
   WHERE NOT EXISTS (SELECT 1 FROM public.trip_participants x, me WHERE x.trip_id = t.id AND x.user_id = me.uid AND NOT x.active AND x.left_at IS NOT NULL AND NOT coalesce(public.is_admin(me.uid), false))
 $$;
 
+-- The names and dates of trips I am no longer on (left or removed), for "Download my data": row security hides those trips, so the file could only say "a trip". Nothing else about them.
+CREATE OR REPLACE FUNCTION public.my_past_trips()
+RETURNS TABLE (trip_id uuid, name text, start_date date, end_date date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT t.id, t.name, t.start_date, t.end_date
+  FROM public.trip_participants tp JOIN public.trips t ON t.id = tp.trip_id
+  WHERE tp.user_id = auth.uid() AND tp.active IS NOT TRUE
+  ORDER BY t.start_date, t.id
+$$;
+REVOKE ALL ON FUNCTION public.my_past_trips() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_past_trips() TO authenticated, service_role;
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.guard_user_test_flag(), public.guard_participant_lifecycle_columns(), public.release_todos_of_former_member(), public.guard_archived_trip(),
-  public.guard_participant_role_change(), public.guard_participant_self_update() FROM PUBLIC, anon, authenticated;
+  public.guard_conditional_date(), public.guard_removal_of_leaver(), public.guard_participant_role_change(), public.guard_participant_self_update() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._leave_blockers(uuid, uuid), public._do_leave(uuid, uuid), public._trip_delete_rule(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.set_trip_archived(uuid, boolean), public.set_trip_hidden(uuid, boolean), public.trip_leave_check(uuid), public.leave_trip(uuid), public.leave_all_trips(uuid),
   public.trip_delete_check(uuid), public.delete_trip(uuid, text, boolean), public.set_user_test_flag(uuid, boolean), public.join_trip_via_link(text, uuid), public.my_dashboard() FROM PUBLIC, anon;

@@ -228,10 +228,13 @@ DECLARE
   v_link jsonb; v_feed jsonb; v_hash text;
 BEGIN
   BEGIN
+    -- the sign-up trigger makes the public.users row (email is NOT NULL there, so it is never inserted by hand on a real database)
     IF to_regclass('auth.users') IS NOT NULL THEN
       INSERT INTO auth.users (id, email) VALUES (v_a, 'rehearsal-cal-a@invalid.example'), (v_b, 'rehearsal-cal-b@invalid.example');
+    ELSE
+      INSERT INTO public.users (id, full_name) VALUES (v_a, 'Rehearsal A'), (v_b, 'Rehearsal B');
     END IF;
-    INSERT INTO public.users (id, full_name) VALUES (v_a, 'Rehearsal A'), (v_b, 'Rehearsal B') ON CONFLICT (id) DO NOTHING;
+    UPDATE public.users SET full_name = 'Rehearsal' WHERE id IN (v_a, v_b);
     INSERT INTO public.trips (id, name, location, created_by, start_date, end_date) VALUES (v_trip, 'Rehearsal calendar', 'Nowhere', v_a, current_date + 10, current_date + 12);
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, v_a, 'organizer') ON CONFLICT DO NOTHING;
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, v_b, 'participant') ON CONFLICT DO NOTHING;

@@ -154,3 +154,12 @@ GRANT EXECUTE ON FUNCTION public.shares_active_trip_with(uuid) TO authenticated,
 REVOKE ALL ON FUNCTION public.set_payment_handles(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_payment_handles(jsonb) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.note_payment_details_change() FROM PUBLIC, anon, authenticated;
+
+-- payment_handles is made after 20261223120000, so it asks for that file's guard against a deleted account's still-valid session (skipped where 20261223120000 is not applied: then no account can be deleted).
+DO $$
+BEGIN
+  IF to_regprocedure('public.attach_deleted_account_guards()') IS NOT NULL THEN
+    PERFORM public.attach_deleted_account_guards();
+  END IF;
+END
+$$;

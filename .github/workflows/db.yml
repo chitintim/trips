@@ -74,6 +74,10 @@ jobs:
         run: node supabase/tests/concurrency/capacity.mjs
         env:
           TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: Two-connection races of the third release (money, deletion, plan, archive) on a live-shaped database
+        run: node supabase/tests/concurrency/third.mjs
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
       - name: The pglite suites, phase 2 on REAL Postgres (informational, does not fail the job)
         # phase1 and the rehearsal dry runs always use PGlite (they open their own in-memory database); only the shared-bootstrap suites honour TEST_PG_URL.
         # Both suites ALWAYS run (no early exit) and every failing check name is printed.

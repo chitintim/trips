@@ -5,6 +5,7 @@
 {
   const MIGA = fs.readFileSync(M + '20261223150000_money_rpcs.sql', 'utf8')
   const MIGB = fs.readFileSync(M + '20261223160000_money_lockdown.sql', 'utf8')
+  const MIGP = fs.readFileSync(M + '20261223140000_removed_member_policies.sql', 'utf8')   // the removed-member policies, split out of part B: they go in before part A
   const ow = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
   const ow1 = async (sql, params) => (await ow(sql, params))[0]
   const run = async sql => { await jwt(null); await db.exec(sql) }
@@ -55,6 +56,7 @@
 
   // ---- part A: applies, applies again, and changes nothing for the deployed app's direct writes
   eq('lockdown B before A: refused', /apply 20261223150000_money_rpcs.sql first/.test(await tryRun(MIGB)), true)
+  eq('the removed-member policies apply, without part A or B', [await tryRun(MIGP), await tryRun(MIGP)], [null, null])
   eq('A applies', await tryRun(MIGA), null)
   const stamp = () => ow1(`select obj_description('delete_expense(uuid)'::regprocedure,'pg_proc') c`)
   const s1 = (await stamp()).c
@@ -91,18 +93,26 @@
 
   // ---- part B's gate
   {
-    ok('gate: part A younger than 24 hours -> refused', /NOT APPLIED\. Part A has been live since/.test(await tryRun(MIGB)))
+    ok('gate: part A younger than 7 days -> refused', /NOT APPLIED\. Part A has been live since/.test(await tryRun(MIGB)))
     await run(`COMMENT ON FUNCTION public.delete_expense(uuid) IS 'money rpcs since 2026-01-01T00:00:00Z'`)
     await run(`DELETE FROM client_direct_writes`)
-    await run(`INSERT INTO client_direct_writes(tbl,op,build) VALUES ('expense_splits','DELETE','trips-web/newbuild0000')`)
+    await run(`INSERT INTO client_direct_writes(tbl,op,build,at) VALUES ('expense_splits','DELETE','trips-web/newbuild0000', now() - interval '10 days')`)
     const m = await tryRun(MIGB)
     ok('gate: a current build wrote directly -> refused, naming it', /NOT APPLIED\. Direct money writes/.test(m) && m.includes('trips-web/newbuild0000 expense_splits DELETE'), m)
     ok('gate: nothing was changed by the refusals', (await ow1(`select count(*)::int n from pg_trigger where tgname='a_money_lockdown'`)).n === 0 && !!(await havePolicy('expenses', 'Participants can create expenses')))
     await run(`UPDATE client_direct_writes SET build = 'trips-web/ee1cf9c57e59'`)
-    await run(`INSERT INTO client_direct_writes(tbl,op,build) VALUES ('expenses','UPDATE','supabase-js-web/2.57'), ('settlements','UPDATE','trips-web/secondrel000')`)
+    await run(`UPDATE client_direct_writes SET at = now() - interval '10 days'`)
+    await run(`INSERT INTO client_direct_writes(tbl,op,build,at) VALUES ('settlements','UPDATE','trips-web/secondrel000', now() - interval '10 days')`)
     ok('gate: a build not on the list still blocks', /secondrel000/.test(await tryRun(MIGB)))
     await run(`SET money_lockdown.old_builds = 'trips-web/secondrel000'`)
-    eq('gate: only old builds (listed, or named in the setting) -> applies', await tryRun(MIGB), null)
+    await run(`INSERT INTO client_direct_writes(tbl,op,build) VALUES ('expenses','UPDATE','trips-web/ee1cf9c57e59')`)
+    ok('gate: an old tab wrote in the last 72 hours -> refused', /in the last 72 hours/.test(await tryRun(MIGB)))
+    await run(`SET money_lockdown.accept_old_tabs = 'on'`)
+    await run(`COMMENT ON FUNCTION public.delete_expense(uuid) IS 'money rpcs since ${new Date(Date.now() - 9 * 864e5).toISOString().slice(0, 19)}Z'`)
+    ok('... and may not be waived before 14 days', /in the last 72 hours/.test(await tryRun(MIGB)))
+    await run(`COMMENT ON FUNCTION public.delete_expense(uuid) IS 'money rpcs since 2026-01-01T00:00:00Z'`)
+    eq('gate: only old builds (listed, or named in the setting), waived after 14 days -> applies', await tryRun(MIGB), null)
+    await run(`RESET money_lockdown.accept_old_tabs`)
     await run(`RESET money_lockdown.old_builds`)
     await run(`DELETE FROM client_direct_writes`)
     eq('B applies twice', await tryRun(MIGB), null)
@@ -167,7 +177,7 @@
     let c = await rpc(3, 'create_itemised_expense', [hdr, lines, 'CODE9701', R])
     ok('a member creates an itemised receipt', !c.e && c.r.j.code === 'CODE9701' && c.r.j.replayed === false, c.e?.message)
     eq('the total is the sum of the items, whatever was sent', (await ow1(`select amount::float a, ai_parsed p, status::text s from expenses where id=$1`, [R])), { a: 22, p: true, s: 'unallocated' })
-    c = await rpc(3, 'create_itemised_expense', [hdr, lines, 'OTHER9701', R])
+    c = await rpc(3, 'create_itemised_expense', [hdr, lines, 'OTHER971', R])
     eq('sent again: the first one, nothing new', [c.r?.j.replayed, c.r?.j.code, (await ow1(`select count(*)::int n from expense_line_items where expense_id=$1`, [R])).n], [true, 'CODE9701', 2])
     eq('the same code on another receipt is refused', hint(await rpc(3, 'create_itemised_expense', [hdr, lines, 'CODE9701', tid(21)])), 'code_taken')
     eq('... and leaves nothing behind', (await ow1(`select count(*)::int n from expenses where id=$1`, [tid(21)])).n, 0)
@@ -261,7 +271,9 @@
 
     eq('a plain member cannot carry a balance over', hint(await rpc(3, 'add_settlement_carryover', [TL, TS, U(3), U(2), 4, 'GBP'])), 'not_allowed')
     const cy = await rpc(1, 'add_settlement_carryover', [TL, TS, U(3), U(2), 4, 'GBP']); ok('an organiser does', !cy.e, cy.e?.message)
-    eq('the same one twice is refused', (await rpc(1, 'add_settlement_carryover', [TL, TS, U(3), U(2), 4, 'GBP'])).e?.code, '23505')
+    const cy2 = await rpc(1, 'add_settlement_carryover', [TL, TS, U(3), U(2), 4, 'GBP'])
+    eq('the same call twice answers with the same row', [!cy2.e, cy2.r?.j === cy.r?.j, (await ow1(`select count(*)::int n from settlement_carryovers where source_trip_id=$1`, [TS])).n], [true, true, 1])
+    eq('the same debt with another amount is refused in words', hint(await rpc(1, 'add_settlement_carryover', [TL, TS, U(3), U(2), 5, 'GBP'])), 'already_carried')
     eq('a silly amount is refused', hint(await rpc(1, 'add_settlement_carryover', [TL, TS, U(4), U(2), 1.005, 'GBP'])), 'bad_amount')
   }
 

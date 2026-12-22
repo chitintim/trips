@@ -12,3 +12,12 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
 SELECT conrelid::regclass, conname, confdeltype FROM pg_constraint WHERE contype = 'f' AND confrelid = 'public.trips'::regclass AND confdeltype NOT IN ('c', 'n');
 -- 5. The policy and grant this migration removes.
 SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'trips' AND cmd = 'DELETE';
+-- 6. The live bodies this migration replaces are the ones it was written from (expect every row expected = true).
+SELECT x.n, md5(p.prosrc) = x.m AS expected
+FROM (VALUES ('guard_participant_role_change', 'ffbe0885266a5c56feafa1109ea3be38'), ('guard_participant_self_update', '0944583cdcf285f5671b953fd99b49c5'),
+             ('join_trip_via_link', 'bb953b8b83d1941ad64de759eaa6e14b'), ('my_dashboard', '2b214aed458f6c815ca2d9d1e6fbe6d4'), ('_receipt_claim_view', '2a92d60db8b23d91a1dca6aa79eebedc')) x(n, m)
+JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = x.n ORDER BY 1;
+-- 7. Replies whose condition date has passed (a count only; the migration stops these rows blocking Hide, Leave and account deletion).
+SELECT count(*) AS stale_conditional_dates FROM public.trip_participants WHERE conditional_date < CURRENT_DATE - 1;
+-- 8. The date check this migration moves into a trigger (expect 1 row before the first apply).
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.trip_participants'::regclass AND conname = 'conditional_date_future';

@@ -15,6 +15,9 @@ SET LOCAL statement_timeout = '120s';
 --   save_expense          REPLACED (wave-1 body + the owner's rule): only the payer, the creator or an organiser may change amount, currency, exchange rate or payer;
 --                         an itemised total cannot be changed on its own.
 --   _receipt_begin, reitemize_expense, respond_to_receipt, _receipt_token_lookup   REPLACED (live bodies + one check): a person taken off the trip can no longer act.
+--   DELETED ACCOUNTS are not this file's job: 20261223120000_data_rights guards the money tables themselves (users.deleted_at), so every function here and every direct write is covered. Without
+--                         that file no account can be deleted.
+--   record_payment        REPLACED (live body + one flag): "possible_duplicate" names the same payment recorded by the other person in the last 10 minutes. Nothing is blocked.
 --   client_direct_writes  now also counts direct writes to expenses, expense_allocation_links, settlements and settlement_carryovers (part B's gate reads it).
 --
 -- RE-RUNNABLE: CREATE OR REPLACE / DROP TRIGGER IF EXISTS / idempotent grants. ROLLBACK: supabase/rehearsal/20261223150000_money_rpcs_rollback.sql.
@@ -954,7 +957,7 @@ BEGIN
   IF v_unknown IS NOT NULL THEN
     RAISE EXCEPTION 'That receipt has a field this version cannot save (%). Reload the page and try again.', v_unknown USING ERRCODE = '22023', HINT = 'bad_expense';
   END IF;
-  IF p_code IS NULL OR p_code !~ '^[A-Za-z0-9_-]{6,64}$' THEN
+  IF p_code IS NULL OR p_code !~ '^[A-Za-z0-9_-]{8}$' THEN
     RAISE EXCEPTION 'The share link could not be made. Try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
   END IF;
 
@@ -1101,7 +1104,7 @@ BEGIN
   IF FOUND THEN
     RETURN jsonb_build_object('code', v_code, 'created', false);
   END IF;
-  IF p_code IS NULL OR p_code !~ '^[A-Za-z0-9_-]{6,64}$' THEN
+  IF p_code IS NULL OR p_code !~ '^[A-Za-z0-9_-]{8}$' THEN
     RAISE EXCEPTION 'The share link could not be made. Try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
   END IF;
   BEGIN
@@ -1287,6 +1290,8 @@ $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- add_settlement_carryover: the old insert policy (an organiser who can see the other trip), plus an amount the ledger can hold. The freeze trigger still applies.
+-- It cannot fold the same debt in twice: live has a unique index on (source_trip_id, from_user_id, to_user_id). A repeated (or simultaneous) identical call answers with the row that is there;
+-- the same debt with another amount, or into another trip, is refused in words.
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.add_settlement_carryover(p_trip_id uuid, p_source_trip_id uuid, p_from_user_id uuid, p_to_user_id uuid, p_amount numeric, p_currency text)
 RETURNS uuid
@@ -1309,10 +1314,155 @@ BEGIN
   END IF;
   INSERT INTO public.settlement_carryovers (trip_id, source_trip_id, from_user_id, to_user_id, amount, currency, created_by)
   VALUES (p_trip_id, p_source_trip_id, p_from_user_id, p_to_user_id, p_amount, p_currency, v_uid)
+  ON CONFLICT (source_trip_id, from_user_id, to_user_id) DO NOTHING
   RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    SELECT c.id INTO v_id FROM public.settlement_carryovers c
+     WHERE c.source_trip_id = p_source_trip_id AND c.from_user_id = p_from_user_id AND c.to_user_id = p_to_user_id
+       AND c.trip_id = p_trip_id AND c.amount = p_amount AND c.currency = p_currency;
+    IF v_id IS NULL THEN
+      RAISE EXCEPTION 'That balance has already been brought over. Remove it first to bring it over differently.' USING ERRCODE = 'P0001', HINT = 'already_carried';
+    END IF;
+  END IF;
   RETURN v_id;
 END
 $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- record_payment: the live body (20261222180000) plus "possible_duplicate" in the answer (and in the over-debt refusal's detail). Same arguments.
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.record_payment(
+  p_trip_id uuid, p_to_user uuid, p_amount numeric, p_note text, p_client_id uuid,
+  p_from_user uuid DEFAULT NULL, p_method text DEFAULT NULL, p_paid_on date DEFAULT NULL, p_confirm_over boolean DEFAULT false)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_base text;
+  v_exp integer;
+  v_from uuid;
+  v_to uuid := p_to_user;
+  v_amt_minor numeric;
+  v_status text;
+  v_row public.settlements%ROWTYPE;
+  v_net numeric;
+  v_pending numeric;
+  v_owes numeric;
+  v_cap numeric;
+  v_settled timestamptz;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_method text := nullif(btrim(coalesce(p_method, '')), '');
+  v_fname text;
+  v_tname text;
+  v_dup jsonb;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+  END IF;
+  IF p_trip_id IS NULL OR p_to_user IS NULL OR p_client_id IS NULL THEN
+    RAISE EXCEPTION 'A payment needs a trip, a person and an id' USING ERRCODE = '22023';
+  END IF;
+  v_from := coalesce(p_from_user, v_uid);
+  IF v_from = v_to THEN
+    RAISE EXCEPTION 'A payment needs two different people' USING ERRCODE = '22023';
+  END IF;
+  IF v_uid <> v_from AND v_uid <> v_to THEN
+    RAISE EXCEPTION 'You can only record a payment you made or one you received' USING ERRCODE = '42501', HINT = 'not_party';
+  END IF;
+
+  SELECT coalesce(t.base_currency, 'GBP') INTO v_base FROM public.trips t WHERE t.id = p_trip_id;
+  IF v_base IS NULL THEN
+    RAISE EXCEPTION 'Trip not found' USING ERRCODE = 'P0002';
+  END IF;
+  v_exp := public.currency_exponent(v_base);
+
+  IF NOT coalesce(public.is_trip_participant(p_trip_id, v_uid), false) THEN
+    RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_member';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = CASE WHEN v_uid = v_from THEN v_to ELSE v_from END) THEN
+    RAISE EXCEPTION 'That person is not on this trip' USING ERRCODE = '22023', HINT = 'not_member';
+  END IF;
+
+  IF p_amount IS NULL OR p_amount = 'NaN'::numeric OR p_amount <= 0 OR p_amount >= 1e9 THEN
+    RAISE EXCEPTION 'A payment must have an amount above zero' USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  IF p_amount <> round(p_amount, v_exp) THEN
+    RAISE EXCEPTION '% has % decimal place(s); the amount has more', v_base, v_exp USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  -- settlements.amount is numeric(10,2) on live: anything it cannot hold exactly is refused here, never rounded silently (a 3-decimal currency) or failed with a wrong message
+  IF p_amount <> round(p_amount, 2) THEN
+    RAISE EXCEPTION 'A recorded payment can have at most 2 decimal places' USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  IF p_amount > 99999999.99 THEN
+    RAISE EXCEPTION 'That amount is too large to record. The most is 99,999,999.99.' USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  v_amt_minor := round(p_amount * power(10::numeric, v_exp));
+
+  IF p_paid_on IS NOT NULL AND p_paid_on > (now() AT TIME ZONE 'UTC')::date + 1 THEN
+    RAISE EXCEPTION 'A payment cannot be dated in the future' USING ERRCODE = '22023', HINT = 'date';
+  END IF;
+  v_settled := CASE WHEN p_paid_on IS NULL THEN now() ELSE (p_paid_on::timestamp + interval '12 hours') AT TIME ZONE 'UTC' END;
+
+  -- one freeze / removal / record per trip at a time (the same lock freeze_settlements takes)
+  PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || p_trip_id::text, 0));
+
+  -- the same request sent twice answers with the first row
+  SELECT * INTO v_row FROM public.settlements s WHERE s.trip_id = p_trip_id AND s.client_id = p_client_id;
+  IF FOUND THEN
+    IF v_row.created_by IS DISTINCT FROM v_uid THEN
+      RAISE EXCEPTION 'That payment id is already used' USING ERRCODE = '23505', HINT = 'client_id_taken';
+    END IF;
+    RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', true, 'owes_minor', NULL);
+  END IF;
+
+  IF public._trip_frozen_raw(p_trip_id) THEN
+    RAISE EXCEPTION 'Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organiser to unfreeze.'
+      USING ERRCODE = 'P0001', HINT = 'frozen';
+  END IF;
+
+  -- THE SAME PAYMENT FROM BOTH PHONES (payer and receiver each recording it): the second is NOT blocked (two equal payments are normal), it is pointed out. The lock above makes the second
+  -- caller see the first row. Reported when somebody ELSE recorded the same payer, receiver, amount and currency on this trip in the last 10 minutes.
+  SELECT jsonb_build_object('id', s.id, 'status', s.status, 'recorded_by', s.created_by, 'recorded_by_name', coalesce(u.full_name, u.first_name, 'Someone'), 'recorded_at', s.created_at)
+    INTO v_dup
+    FROM public.settlements s LEFT JOIN public.users u ON u.id = s.created_by
+   WHERE s.trip_id = p_trip_id AND s.from_user_id = v_from AND s.to_user_id = v_to AND s.amount = p_amount AND coalesce(s.currency, v_base) = v_base
+     AND s.created_by IS DISTINCT FROM v_uid AND s.created_at > now() - interval '10 minutes'
+   ORDER BY s.created_at DESC, s.id LIMIT 1;
+
+  -- what the payer owes right now: the ledger (it counts confirmed payments) less payments already sent and waiting for confirmation
+  SELECT coalesce(sum(l.net_minor), 0) INTO v_net FROM public.trip_ledger_minor(p_trip_id) l WHERE l.user_id = v_from;
+  SELECT coalesce(sum(CASE WHEN s.from_user_id = v_from THEN round(s.amount * power(10::numeric, v_exp)) ELSE -round(s.amount * power(10::numeric, v_exp)) END), 0) INTO v_pending
+    FROM public.settlements s
+   WHERE s.trip_id = p_trip_id AND s.status = 'marked_paid' AND coalesce(s.currency, v_base) = v_base AND (s.from_user_id = v_from OR s.to_user_id = v_from);
+  v_owes := greatest(0, -(v_net + v_pending));
+  v_cap := v_owes + ceil(v_owes / 10);
+  IF v_amt_minor > v_cap AND NOT coalesce(p_confirm_over, false) THEN
+    RAISE EXCEPTION 'That is more than % (and 10%% on top). Record it anyway if it is right.', CASE WHEN v_uid = v_from THEN 'you owe' ELSE 'they owe' END
+      USING ERRCODE = 'P0001', HINT = 'over_debt', DETAIL = jsonb_build_object('owes_minor', v_owes, 'amount_minor', v_amt_minor, 'possible_duplicate', v_dup)::text;
+  END IF;
+
+  -- the payer's record waits for the receiver; the receiver's own record needs nobody else (it only lowers what they are owed)
+  v_status := CASE WHEN v_uid = v_from THEN 'marked_paid' ELSE 'confirmed' END;
+
+  PERFORM set_config('app.record_payment', p_trip_id::text, true);
+  INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, payment_method, notes, settled_at, created_by, recorded_adhoc, client_id)
+  VALUES (p_trip_id, v_from, v_to, p_amount, v_base, v_status, left(v_method, 100), left(v_note, 500), v_settled, v_uid, true, p_client_id)
+  RETURNING * INTO v_row;
+  PERFORM set_config('app.record_payment', '', true);
+
+  SELECT coalesce(u.full_name, u.first_name, 'Someone') INTO v_fname FROM public.users u WHERE u.id = v_from;
+  SELECT coalesce(u.full_name, u.first_name, 'Someone') INTO v_tname FROM public.users u WHERE u.id = v_to;
+  INSERT INTO public.activity_feed (trip_id, actor, verb, entity, metadata)
+  VALUES (p_trip_id, v_uid, CASE WHEN v_status = 'confirmed' THEN 'settlement_confirmed' ELSE 'settlement_marked_paid' END,
+          jsonb_build_object('type', 'settlement', 'id', v_row.id, 'label', v_fname || ' → ' || v_tname),
+          jsonb_build_object('recorded_by_hand', true, 'amount', p_amount, 'currency', v_base));
+
+  RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', false, 'owes_minor', v_owes, 'possible_duplicate', v_dup);
+END
+$fn$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Count the direct writes to the other four money tables (the three receipt/split tables have been counted since 20261128100000)

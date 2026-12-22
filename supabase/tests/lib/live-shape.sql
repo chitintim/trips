@@ -1,0 +1,5 @@
+select json_build_object(
+ 'columns', (select json_agg(json_build_array(n.nspname||'.'||c.relname, a.attname, format_type(a.atttypid,a.atttypmod), a.attnotnull, a.atthasdef) order by n.nspname, c.relname, a.attnum) from pg_attribute a join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace where (n.nspname='public' or (n.nspname='auth' and c.relname='users') or (n.nspname='storage' and c.relname='objects')) and c.relkind='r' and a.attnum>0 and not a.attisdropped),
+ 'checks', (select json_agg(json_build_array(n.nspname||'.'||c.relname, k.conname, pg_get_constraintdef(k.oid)) order by n.nspname, c.relname, k.conname) from pg_constraint k join pg_class c on c.oid=k.conrelid join pg_namespace n on n.oid=c.relnamespace where k.contype='c' and n.nspname='public'),
+ 'enums', (select json_object_agg(t.typname,(select json_agg(e.enumlabel order by e.enumsortorder) from pg_enum e where e.enumtypid=t.oid)) from pg_type t where t.typnamespace='public'::regnamespace and t.typtype='e')
+) as shape

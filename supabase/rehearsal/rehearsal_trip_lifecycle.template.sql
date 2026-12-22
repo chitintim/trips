@@ -73,7 +73,7 @@ BEGIN
     UPDATE public.expenses SET receipt_url = v_ids[1]::text || '/rehearsal.jpg' WHERE trip_id = v_trip;
     INSERT INTO public.trip_timeline_events (trip_id, event_date, title, created_by) VALUES (v_trip, current_date + 30, 'rehearsal', v_ids[1]);
     INSERT INTO public.trip_actions (trip_id, title, created_by, assigned_to) VALUES (v_trip, 'rehearsal to-do', v_ids[1], v_ids[2]);
-    INSERT INTO public.planning_sections (trip_id, section_type, title) VALUES (v_trip, 'other', 'rehearsal question') RETURNING id INTO v_sec;
+    INSERT INTO public.planning_sections (trip_id, section_type, title) VALUES (v_trip, 'activities', 'rehearsal question') RETURNING id INTO v_sec;
     INSERT INTO public.options (section_id, title) VALUES (v_sec, 'rehearsal option');
     INSERT INTO public.bookings (trip_id, title, booked_by) VALUES (v_trip, 'rehearsal booking', v_ids[1]);
     INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by) VALUES (v_trip, v_ids[2], v_ids[1], 10, 'GBP', 'marked_paid', now(), v_ids[2]);
@@ -100,9 +100,16 @@ BEGIN
     PERFORM pg_temp.rh_rec('archive.no_trip_edit', r ->> 'hint' = 'archived', r::text);
     r := pg_temp.rh_call(pg_temp.rh_ctx('org'), format('update public.settlements set status = %L where trip_id = %L', 'confirmed', t));
     PERFORM pg_temp.rh_rec('archive.confirm_marked_payment', (r ->> 'ok')::boolean AND (SELECT status FROM public.settlements WHERE trip_id = t) = 'confirmed', r::text);
+    UPDATE public.archive_guard_switch SET enabled = false;
+    r := pg_temp.rh_call(pg_temp.rh_ctx('org'), format('update public.trips set name = name where id = %L', t));
+    PERFORM pg_temp.rh_rec('archive.off_switch', (r ->> 'ok')::boolean, r::text);
+    UPDATE public.archive_guard_switch SET enabled = true;
     r := pg_temp.rh_call(pg_temp.rh_ctx('org'), format('select public.set_trip_archived(%L, false)', t));
     PERFORM pg_temp.rh_rec('archive.undo', (r ->> 'ok')::boolean AND (SELECT archived_at IS NULL FROM public.trips WHERE id = t), r::text);
 
+    ALTER TABLE public.trip_participants DISABLE TRIGGER guard_conditional_date;
+    UPDATE public.trip_participants SET conditional_date = current_date - 30 WHERE trip_id = t AND user_id = pg_temp.rh_ctx('mem');
+    ALTER TABLE public.trip_participants ENABLE TRIGGER guard_conditional_date;
     r := pg_temp.rh_call(pg_temp.rh_ctx('org'), format('select public.leave_trip(%L)', t));
     PERFORM pg_temp.rh_rec('leave.last_organiser', r ->> 'hint' = 'cannot_leave', r::text);
     r := pg_temp.rh_call(pg_temp.rh_ctx('mem'), format('select public.leave_trip(%L)', t));

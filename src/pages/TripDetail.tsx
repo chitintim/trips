@@ -1,3 +1,4 @@
+import { formatDateRange, useTripToday } from '../lib/time'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -492,12 +493,14 @@ function TripDetailScreen() {
     }
   }, [overflowOpen])
 
-  const countdown = trip ? getCountdown(trip.start_date, trip.end_date) : null
+  // The trip's own date; re-renders only when it changes, so the header and stage move on at midnight.
+  const today = useTripToday(trip)
+  const countdown = trip ? getCountdown(trip.start_date, trip.end_date, today) : null
   const setOffText =
-    trip && countdown && daysUntil(trip.start_date) > 0
-      ? setOffLine(earliestOwnTravelDate(timelineData ?? [], user?.id), trip.start_date)
+    trip && countdown && daysUntil(trip.start_date, today) > 0
+      ? setOffLine(earliestOwnTravelDate(timelineData ?? [], user?.id), trip.start_date, today)
       : null
-  const effectiveStage = useMemo(() => (trip ? effectiveTripStage(trip) : 'gathering_interest'), [trip])
+  const effectiveStage = useMemo(() => (trip ? effectiveTripStage(trip, today) : 'gathering_interest'), [trip, today])
 
   if (loading) {
     return (
@@ -1022,33 +1025,11 @@ function nameOf(participants: ParticipantWithUser[], userId: string | undefined)
   return p?.user.full_name?.split(' ')[0] || 'them'
 }
 
-// Smart date formatting: only repeat month/year when they differ
-function formatDateRange(startDate: string, endDate: string) {
-  const start = new Date(startDate)
-  const end = new Date(endDate)
-
-  const startMonth = start.toLocaleDateString('en-GB', { month: 'short' })
-  const endMonth = end.toLocaleDateString('en-GB', { month: 'short' })
-  const startDay = start.getDate()
-  const endDay = end.getDate()
-  const startYear = start.getFullYear()
-  const endYear = end.getFullYear()
-
-  if (startMonth === endMonth && startYear === endYear) {
-    return `${startMonth} ${startDay}-${endDay}, ${startYear}`
-  }
-  if (startYear === endYear) {
-    return `${startMonth} ${startDay} - ${endMonth} ${endDay}, ${startYear}`
-  }
-  return `${startMonth} ${startDay}, ${startYear} - ${endMonth} ${endDay}, ${endYear}`
-}
-
 // Countdown to trip (date-aware: quiet once the trip is over)
-function getCountdown(startDate: string, endDate: string): string | null {
-  const now = new Date()
-  const diffDays = daysUntil(startDate, now)
+function getCountdown(startDate: string, endDate: string, today: string): string | null {
+  const diffDays = daysUntil(startDate, today)
 
-  if (new Date(endDate).getTime() < now.getTime() - 24 * 60 * 60 * 1000) {
+  if (diffDays < 0 && daysUntil(endDate, today) < 0) {
     return null // the stage label next to the rail already says "Finished"
   } else if (diffDays < 0) {
     return 'Trip in progress'

@@ -7,6 +7,8 @@
  *
  * Vocabulary (docs/PRODUCT_MODEL.md): "Send to the table", "That's everything", "I wasn't there", "unclaimed items".
  */
+import { formatDeadline as formatDeadlineOnClock } from './time/format.ts'
+import { todayInZone } from './time/zones.ts'
 import { escapeHtml, renderBrandedEmail, renderSecondaryButton } from './emailTemplate.ts'
 import { formatMoneyExact } from './paymentMoney.ts'
 import { fromMinorUnits, toMinorUnits } from './money/minorUnits.ts'
@@ -43,7 +45,7 @@ export const tableFingerprintKey = (expenseId: string, userId: string, n: number
 /** UTC calendar day of a deadline ("2026-11-20"); the reminder is once per deadline DAY, so a deadline moved to another day (extend, reopen) gets its own reminder. */
 export function deadlineDay(iso: string | null | undefined): string {
   const t = iso ? Date.parse(iso) : NaN
-  return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : 'none'
+  return Number.isFinite(t) ? todayInZone(t, 'UTC') : 'none'
 }
 export const reminderNoticeKey = (expenseId: string, userId: string, deadlineIso: string | null | undefined) =>
   `notice:receipt:${expenseId}:${userId}:reminder:${deadlineDay(deadlineIso)}`
@@ -305,18 +307,12 @@ export const DONE_LABEL = "That's everything"
 export const CHANGE_LABEL = 'Change my items'
 export const NOT_THERE_LABEL = "I wasn't there"
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** "Fri 20 Nov, 18:00 UTC". Trips have no timezone, so UTC is said out loud. The year is added only when it is not the current one. */
-export function formatDeadline(iso: string | null | undefined, now: Date = new Date()): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (!Number.isFinite(d.getTime())) return null
-  const hh = String(d.getUTCHours()).padStart(2, '0')
-  const mm = String(d.getUTCMinutes()).padStart(2, '0')
-  const year = d.getUTCFullYear() === now.getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`
-  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}, ${hh}:${mm} UTC`
+/**
+ * "Fri 20 Nov, 18:00 (UK time)" on the clock of `zone` (the recipient's, else the trip's), zone always named (docs/TIME.md rule 8);
+ * "Fri 20 Nov, 18:00 UTC" when no zone is known. The year is added only when it is not the current one.
+ */
+export function formatDeadline(iso: string | null | undefined, now: Date = new Date(), zone: string = 'UTC'): string | null {
+  return formatDeadlineOnClock(iso, zone, { now, always: true }).replace(' (UTC)', ' UTC') || null
 }
 
 /** The page the personal link opens (the app routes it). */
@@ -361,6 +357,8 @@ export interface ClaimEmailInput {
   totalMinor: number
   deadlineIso: string | null
   now?: Date
+  /** The zone the deadline is written in (the recipient's, else the trip's). */
+  zone?: string
   /** `/receipt#t=<token>&a=done` */
   doneUrl: string
   /** `/receipt#t=<token>` */
@@ -370,9 +368,9 @@ export interface ClaimEmailInput {
   appUrl: string
 }
 
-export function claimEmailSubject(i: Pick<ClaimEmailInput, 'variant' | 'payerName' | 'receiptTitle' | 'tripName' | 'currency' | 'totalMinor' | 'deadlineIso' | 'now'>): string {
+export function claimEmailSubject(i: Pick<ClaimEmailInput, 'variant' | 'payerName' | 'receiptTitle' | 'tripName' | 'currency' | 'totalMinor' | 'deadlineIso' | 'now' | 'zone'>): string {
   if (i.variant === 'reminder') {
-    const when = formatDeadline(i.deadlineIso, i.now)
+    const when = formatDeadline(i.deadlineIso, i.now, i.zone)
     return oneLine(`Reminder: ${i.receiptTitle} closes ${when ?? 'soon'} · ${i.tripName}`)
   }
   if (i.variant === 'put_down') return oneLine(`${i.payerName} put you down for ${money(i.totalMinor, i.currency)} — ${i.receiptTitle} · ${i.tripName}`)
@@ -386,7 +384,7 @@ function itemSuffix(it: PersonItem): string {
 
 export function renderClaimEmail(i: ClaimEmailInput): RenderedNotice {
   const subject = claimEmailSubject(i)
-  const deadline = formatDeadline(i.deadlineIso, i.now)
+  const deadline = formatDeadline(i.deadlineIso, i.now, i.zone)
   const replyBy = deadline ? `Reply by ${deadline}.` : null
   const total = money(i.totalMinor, i.currency)
   const lead =

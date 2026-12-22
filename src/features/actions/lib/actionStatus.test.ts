@@ -18,13 +18,11 @@ import {
   type ActionWithCompletions,
   type SectionVoterIds,
 } from './actionStatus'
+import { addDays, tripToday } from '../../../lib/time'
 
-/** Local-date `YYYY-MM-DD` string N days from now, matching daysUntil's local-midnight semantics. */
+/** `YYYY-MM-DD` N days from today on the trip's calendar (London when the trip has no zone). */
 function localDateOffset(days: number): string {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  d.setDate(d.getDate() + days)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return addDays(tripToday(null), days)
 }
 
 function makeAction(overrides: Partial<ActionRow> = {}): ActionRow {

@@ -132,6 +132,7 @@ export function engineTodoIds(input: EngineInput, userIds: string[], now: Date):
       end_date: input.trip.end_date,
       confirmation_enabled: input.trip.confirmation_enabled,
       confirmation_deadline: input.trip.confirmation_deadline,
+      time_zone: input.trip.time_zone,
       capacity_limit: input.trip.capacity_limit ?? null,
       base_currency: input.trip.base_currency ?? 'GBP',
       created_by: null, // never an organiser: see header
@@ -170,7 +171,7 @@ export function engineTodoIds(input: EngineInput, userIds: string[], now: Date):
 export function engineRsvpStandings(input: EngineInput, now: Date): Map<string, RsvpStanding> {
   const trip = input.trip
   const stage = effectiveTripStage(
-    { status: trip.status as Parameters<typeof effectiveTripStage>[0]['status'], start_date: trip.start_date, end_date: trip.end_date },
+    { status: trip.status as Parameters<typeof effectiveTripStage>[0]['status'], start_date: trip.start_date, end_date: trip.end_date, time_zone: trip.time_zone },
     now
   )
   const places = tripPlaces({ ...trip, capacity_limit: trip.capacity_limit ?? null }, input.participants)

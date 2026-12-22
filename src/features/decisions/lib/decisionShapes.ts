@@ -19,6 +19,7 @@
  * All money math funnels through lib/money's integer-minor-units helpers —
  * never raw float arithmetic on prices.
  */
+import { diffDays } from '../../../lib/time/ymd'
 import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { readOptionMetadata } from './optionMetadata'
 import type { Json } from '../../../types/database.types'
@@ -87,10 +88,7 @@ export function buildOrderItemMetadata(item: OrderItemMetadata): Json {
 
 /** Inclusive day count between two YYYY-MM-DD dates (same day = 1 day). Never less than 1. */
 export function countDaysInclusive(startDate: string, endDate: string): number {
-  const start = new Date(`${startDate}T00:00:00Z`).getTime()
-  const end = new Date(`${endDate}T00:00:00Z`).getTime()
-  const days = Math.round((end - start) / 86_400_000) + 1
-  return Math.max(days, 1)
+  return Math.max((diffDays(startDate, endDate) ?? 0) + 1, 1)
 }
 
 /** Resolve the effective per_day/flat rate for a pricing spec + chosen variant label (falls back to the base rate when no variant matches). */

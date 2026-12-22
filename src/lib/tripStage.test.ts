@@ -25,10 +25,10 @@ describe('dateDerivedStage', () => {
     expect(dateDerivedStage(trip('booking_details'), '2026-07-15')).toBe('trip_completed')
   })
 
-  it('accepts Date objects and compares by local date-only', () => {
+  it('accepts Date objects and reads them on the trip calendar (London when no zone is stored)', () => {
     // Late evening of the end day is still ongoing, not completed.
-    expect(dateDerivedStage(trip('booking_details'), new Date(2026, 6, 14, 23, 59))).toBe('trip_ongoing')
-    expect(dateDerivedStage(trip('booking_details'), new Date(2026, 6, 15, 0, 1))).toBe('trip_completed')
+    expect(dateDerivedStage(trip('booking_details'), new Date('2026-07-14T22:59:00Z'))).toBe('trip_ongoing')
+    expect(dateDerivedStage(trip('booking_details'), new Date('2026-07-14T23:01:00Z'))).toBe('trip_completed')
   })
 })
 

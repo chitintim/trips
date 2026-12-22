@@ -1,10 +1,11 @@
+import { formatDay, useTodayLocal } from '../../../lib/time'
 import { useCallback, useState } from 'react'
 import { EmptyState } from '../../../components/ui'
 import { NoExpenses } from '../../../components/ui/illustrations'
 import { ExpenseCard } from './ExpenseCard'
 import { SettlementFeedRow } from './SettlementFeedRow'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { classifyDayLabel, computeDayGroupSummary, isPastDate, todayDateOnly } from '../lib/expenseRowInsights'
+import { classifyDayLabel, computeDayGroupSummary, isPastDate } from '../lib/expenseRowInsights'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -43,12 +44,7 @@ function loadExpandedOverrides(tripId: string): Record<string, boolean> {
 }
 
 function dayHeaderLabel(date: string, tripStartDate: string, tripEndDate: string): string {
-  const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
+  const dateLabel = formatDay(date, { year: true })
   const kind = classifyDayLabel(date, tripStartDate, tripEndDate)
   if (kind === 'pre-trip') return `Before the trip · ${dateLabel}`
   if (kind === 'post-trip') return `After the trip · ${dateLabel}`
@@ -86,7 +82,7 @@ export function ExpenseFeed({
   canManage = false,
 }: ExpenseFeedProps) {
   const [overrides, setOverrides] = useState<Record<string, boolean>>(() => loadExpandedOverrides(tripId))
-  const today = todayDateOnly()
+  const today = useTodayLocal()
 
   const isExpanded = useCallback((date: string) => (date in overrides ? overrides[date] : !isPastDate(date, today)), [overrides, today])
 

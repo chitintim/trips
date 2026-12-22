@@ -4,6 +4,8 @@
  * its labels from here so the app never again says "Vote" on one screen and
  * "Choose" on the next. Pure strings and tiny formatters; no React.
  */
+import { formatDateRange } from '../../../lib/time/format'
+import { isYmd } from '../../../lib/time/ymd'
 import type { PassKind } from '../../../lib/answers/answers'
 import type { AnswerMode } from './answerModel'
 
@@ -99,23 +101,12 @@ export function peopleLabel(n: number): string {
   return n === 1 ? '1 person' : `${n} people`
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-function parts(iso: string): { y: number; m: number; d: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
-  if (!match) return null
-  return { y: Number(match[1]), m: Number(match[2]) - 1, d: Number(match[3]) }
-}
-
 /** "17–21 Aug", "28 Aug – 3 Sep", "17 Aug" (same day), "17 Aug 2026 – 3 Jan 2027" across years. */
 export function formatDateSpan(start: string, end: string): string {
-  const s = parts(start)
-  const e = parts(end)
-  if (!s || !e) return `${start} – ${end}`
-  if (s.y === e.y && s.m === e.m && s.d === e.d) return `${s.d} ${MONTHS[s.m]}`
-  if (s.y !== e.y) return `${s.d} ${MONTHS[s.m]} ${s.y} – ${e.d} ${MONTHS[e.m]} ${e.y}`
-  if (s.m === e.m) return `${s.d}–${e.d} ${MONTHS[s.m]}`
-  return `${s.d} ${MONTHS[s.m]} – ${e.d} ${MONTHS[e.m]}`
+  if (!isYmd(start) || !isYmd(end)) return `${start} – ${end}`
+  // The app's trip-dates format; chips leave the year off when both ends share it.
+  const full = formatDateRange(start, end)
+  return start.slice(0, 4) === end.slice(0, 4) ? full.replace(/ \d{4}$/, '') : full
 }
 
 // ---------------------------------------------------------------------------

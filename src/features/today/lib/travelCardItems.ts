@@ -1,3 +1,4 @@
+import { formatDay } from '../../../lib/time/format'
 import { addDays } from '../../../lib/tripWindow'
 import { isMainTravelLeg, travelEventFlightRef, getMyExtraTravelLegs } from '../../people/lib/travelDetails'
 import { isMyPlanItem } from '../../plan/lib/myPlanItems'
@@ -34,17 +35,11 @@ export interface TravelCardInput {
   daysToStart: number
 }
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 /** Pure string maths so a viewer's time zone can never shift the day. */
 export function travelDateLabel(date: string, today: string): string {
   if (date === today) return 'Today'
   if (date === addDays(today, 1)) return 'Tomorrow'
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (!m) return date
-  const dow = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()
-  return `${DAYS[dow]} ${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}`
+  return formatDay(date) || date
 }
 
 function isMine(e: TimelineEvent, userId: string): boolean {

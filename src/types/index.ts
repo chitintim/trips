@@ -2,7 +2,8 @@ import { Tables, TablesInsert, TablesUpdate, Enums } from './database.types'
 
 // Table row types
 export type User = Tables<'users'>
-export type Trip = Tables<'trips'>
+/** `time_zone` is in the row; the generated types learn it at the next regeneration. */
+export type Trip = Tables<'trips'> & { time_zone?: string | null }
 export type TripParticipant = Tables<'trip_participants'>
 export type PlanningSection = Tables<'planning_sections'>
 export type Option = Tables<'options'>

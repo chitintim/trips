@@ -128,7 +128,7 @@ export const answerModule: ActionModule = {
       { label: 'Question', value: qTitle },
       { label: params.op === 'clear' ? 'Change' : 'Your answer', value: chosen, quoted: params.op === 'pick' },
       ...(replaces ? [{ label: 'Replaces', value: replaces }] : []),
-      ...(section?.vote_deadline ? [{ label: 'Answers close', value: formatDeadline(section.vote_deadline) }] : []),
+      ...(section?.vote_deadline ? [{ label: 'Answers close', value: formatDeadline(section.vote_deadline, live.tripZone) }] : []),
     ]
     return {
       icon: '🗳️',

@@ -1,3 +1,4 @@
+import { diffDays, isYmd } from '../../../lib/time/ymd'
 import { supabase } from '../../../lib/supabase'
 import { addDays } from '../../../lib/tripWindow'
 import type { TimelineEvent } from '../../../types'
@@ -67,16 +68,8 @@ const MSG = {
   generic: "Couldn't save your travel. Check your connection and try again.",
 } as const
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 const MAX_LEGS = 8
-
-function isRealDate(d: string): boolean {
-  if (!DATE_RE.test(d)) return false
-  const [y, m, day] = d.split('-').map(Number)
-  const back = new Date(Date.UTC(y, m - 1, day))
-  return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === day
-}
 
 const clean = (v: string | null | undefined): string => (v ?? '').trim()
 
@@ -153,7 +146,7 @@ export function travelLegErrors(legs: TravelLegInput[], tripStart?: string | nul
     }
     if (!date) {
       push('date', MSG.noDate)
-    } else if (!isRealDate(date) || (tripStart && isRealDate(tripStart) && Math.abs(daysBetween(tripStart, date)) > 366)) {
+    } else if (!isYmd(date) || (tripStart && isYmd(tripStart) && Math.abs(daysBetween(tripStart, date)) > 366)) {
       push('date', MSG.date)
     }
     if (time && !TIME_RE.test(time)) push('time', MSG.time)
@@ -161,7 +154,7 @@ export function travelLegErrors(legs: TravelLegInput[], tripStart?: string | nul
     const code = clean(l.airportCode)
     if (code && !/^[A-Za-z]{3}$/.test(code)) push('airportCode', MSG.airport)
 
-    const dateOk = isRealDate(date)
+    const dateOk = isYmd(date)
     const isArrivalMain = l.direction === 'arrival' && l.leg === 'main'
     const isDepartureMain = l.direction === 'departure' && l.leg === 'main'
     if (!isArrivalMain && (clean(l.setOffDate) || clean(l.setOffTime))) push('setOffDate', MSG.shape)
@@ -170,13 +163,13 @@ export function travelLegErrors(legs: TravelLegInput[], tripStart?: string | nul
     if (isArrivalMain && (clean(l.setOffDate) || clean(l.setOffTime))) {
       const d = clean(l.setOffDate)
       if (!d) push('setOffDate', MSG.setOffMissing)
-      else if (!isRealDate(d) || (dateOk && (d > date || d < addDays(date, -3)))) push('setOffDate', MSG.setOff)
+      else if (!isYmd(d) || (dateOk && (d > date || d < addDays(date, -3)))) push('setOffDate', MSG.setOff)
       if (clean(l.setOffTime) && !TIME_RE.test(clean(l.setOffTime))) push('setOffTime', MSG.time)
     }
     if (isDepartureMain && (clean(l.homeDate) || clean(l.homeTime))) {
       const d = clean(l.homeDate)
       if (!d) push('homeDate', MSG.homeMissing)
-      else if (!isRealDate(d) || (dateOk && (d < date || d > addDays(date, 3)))) push('homeDate', MSG.home)
+      else if (!isYmd(d) || (dateOk && (d < date || d > addDays(date, 3)))) push('homeDate', MSG.home)
       if (clean(l.homeTime) && !TIME_RE.test(clean(l.homeTime))) push('homeTime', MSG.time)
     }
     counts[`${l.direction}:${l.leg}`] += 1
@@ -189,9 +182,7 @@ export function travelLegErrors(legs: TravelLegInput[], tripStart?: string | nul
 }
 
 function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split('-').map(Number)
-  const [ty, tm, td] = to.split('-').map(Number)
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000)
+  return diffDays(from, to) ?? 0
 }
 
 /** The first problem in plain words, or null when the legs are fine to send. Same rules as the RPC, same words. */

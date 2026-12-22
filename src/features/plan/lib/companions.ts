@@ -21,6 +21,7 @@
  *  (A fourth rule, flagging bookings outside the trip dates, was removed:
  *  dates up to a week either side are normal, see src/lib/tripWindow.ts.)
  */
+import { addDays } from '../../../lib/time/ymd'
 import type { PlanItem } from './planItems'
 import { bookingLooksLikeAccommodation, bookingLooksLikeFlight, bookingStayEnd, isLiveBooking, type PlanBooking } from './derivedMilestones'
 
@@ -65,12 +66,7 @@ function addMinutes(date: string, minutes: number): { date: string; time: number
   const totalDayOffset = Math.floor(minutes / dayMinutes)
   const remainder = ((minutes % dayMinutes) + dayMinutes) % dayMinutes
   if (totalDayOffset === 0) return { date, time: remainder }
-  const d = new Date(date + 'T00:00:00')
-  d.setDate(d.getDate() + totalDayOffset)
-  const y = d.getFullYear()
-  const mo = String(d.getMonth() + 1).padStart(2, '0')
-  const da = String(d.getDate()).padStart(2, '0')
-  return { date: `${y}-${mo}-${da}`, time: remainder }
+  return { date: addDays(date, totalDayOffset), time: remainder }
 }
 
 /**

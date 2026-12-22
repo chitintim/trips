@@ -1,3 +1,4 @@
+import { diffDays } from '../../../_shared/time/ymd.ts'
 /**
  * Did the person's own message state this calendar date? Used so the assistant cannot silently book an expense
  * far in the past or in the future on a date the model made up or mis-computed: such a date is only accepted
@@ -25,5 +26,5 @@ export function messageStatesDate(message: string, isoDate: string): boolean {
 
 /** Whole days from `from` to `to` (both YYYY-MM-DD). Positive when `to` is later. */
 export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+  return diffDays(from, to) ?? 0
 }

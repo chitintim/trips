@@ -25,7 +25,7 @@ import { OrganiserSummaryCard } from './OrganiserSummaryCard'
 import { CapacityCard } from './CapacityCard'
 import { LeftoverNoticeCard } from '../../organizer'
 import { tripStageRank } from '../../../lib/tripStage'
-import { todayLocal } from '../../../lib/localDate'
+import { useTripToday } from '../../../lib/time'
 import type { Trip, TripStatus } from '../../../types'
 
 export interface TodayTabProps {
@@ -216,6 +216,7 @@ export function TodayTab({
         <AreYouComingCard
           tripName={trip.name}
           deadline={trip.confirmation_deadline}
+          trip={trip}
           late={firstRun.late}
           onAnswer={(answer) => {
             setRsvpPreset(answer)
@@ -245,12 +246,12 @@ export function TodayTab({
 /** Small "today's items" list under the NOW/NEXT card (ongoing layout). */
 function TodayItemsList({ trip, onOpenPlan }: { trip: Trip; onOpenPlan: () => void }) {
   const { items } = usePlanItems(trip.id)
+  const iso = useTripToday(trip)
   const today = useMemo(() => {
-    const iso = todayLocal()
     return items
       .filter((i) => i.date === iso && (i.stage === 'decided' || i.stage === 'booked'))
       .sort((a, b) => (a.startTime ?? '').localeCompare(b.startTime ?? ''))
-  }, [items])
+  }, [items, iso])
 
   if (today.length === 0) return null
   return (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Button, Card, EmptyState, Skeleton } from '../../../components/ui'
 import { useTrips } from '../../../lib/queries/useTrip'
@@ -6,7 +6,7 @@ import { TripCard } from './TripCard'
 import { CreateTripWizard } from './CreateTripWizard'
 import { LandingRedirectPrompt } from './LandingRedirectPrompt'
 import { isMyTrip, orderDashboardTrips } from '../lib/landing'
-import { todayLocal } from '../../../lib/time'
+import { tripToday, useClockKey } from '../../../lib/time'
 
 /**
  * Non-admin "my trips" dashboard with the v2.1 landing rules
@@ -23,23 +23,27 @@ export function MemberDashboard() {
   const [createOpen, setCreateOpen] = useState(false)
   const [showPast, setShowPast] = useState(false)
 
+  // Re-sorts when any listed trip's own date turns (midnight there), not every minute.
+  const dayKey = useClockKey(useCallback((nowMs: number) => (trips ?? []).map((t) => tripToday(t, nowMs)).join(), [trips]))
+
   const { myTrips, publicTrips } = useMemo(() => {
     if (!trips || !user) return { myTrips: [], publicTrips: [] }
-    const today = todayLocal()
     return {
       myTrips: trips.filter((t) => isMyTrip(t, user.id)),
       publicTrips: trips
-        .filter((t) => !isMyTrip(t, user.id) && t.start_date >= today)
+        .filter((t) => !isMyTrip(t, user.id) && t.start_date >= tripToday(t))
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
     }
-  }, [trips, user])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trips, user, dayKey])
 
   // Landing rule (revised): the old instant single-active-trip redirect is
   // superseded by the countdown prompt below (LandingRedirectPrompt), which
   // handles the once-per-session guard and announcement sequencing itself.
 
   // The database counted what waits for this person in the same call that listed the trips.
-  const ordered = useMemo(() => orderDashboardTrips(myTrips, Object.fromEntries(myTrips.map((t) => [t.id, t.attention_count ?? 0]))), [myTrips])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ordered = useMemo(() => orderDashboardTrips(myTrips, Object.fromEntries(myTrips.map((t) => [t.id, t.attention_count ?? 0]))), [myTrips, dayKey])
 
   if (isLoading) {
     return (

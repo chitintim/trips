@@ -1,10 +1,10 @@
 import { daysUntilClamped } from '../../../lib/dates'
-import { formatDateLong } from '../../../lib/time'
+import { formatDateLong, useTripToday } from '../../../lib/time'
 import type { Trip } from '../../../types'
 
 /** Pre-trip countdown hero (awaiting-departure Today layout). */
 export function CountdownHero({ trip }: { trip: Trip }) {
-  const days = daysUntilClamped(trip.start_date)
+  const days = daysUntilClamped(trip.start_date, useTripToday(trip))
 
   return (
     <div className="bg-accent-600 text-white px-4 py-8 sm:rounded-[var(--radius-xl)] text-center">

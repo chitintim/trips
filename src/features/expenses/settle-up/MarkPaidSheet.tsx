@@ -1,3 +1,4 @@
+import { deviceZone, wallTimeToInstant } from '../../../lib/time'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
@@ -93,7 +94,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         status: 'marked_paid',
         payment_method: resolvedMethod || null,
         notes: note.trim() || null,
-        settled_at: new Date(`${date}T12:00:00`).toISOString(),
+        settled_at: wallTimeToInstant(date, '12:00', deviceZone())?.toISOString(),
       },
       {
         onSuccess: () => {

@@ -2,7 +2,7 @@
 // time model (docs/TIME.md); eslint.config.js spreads `DATE_LINT_RULES` into a `no-restricted-syntax` entry:
 //
 //   import { DATE_LINT_RULES } from './src/lib/time/lintRules.mjs'
-//   ...  rules: { 'no-restricted-syntax': ['warn', ...DATE_LINT_RULES] }       // 'error' once the call-site sweep (W2-D) has landed
+//   ...  rules: { 'no-restricted-syntax': ['warn', ...DATE_LINT_RULES] }       // warnings before the call-site sweep
 //
 // Each entry is { selector, message }. The first two are exactly the selectors the plan names; the others catch the same mistake spelled another way.
 // The messages say what to write instead. Kept as plain data so the test (lintRules.test.ts) can run them against real code.

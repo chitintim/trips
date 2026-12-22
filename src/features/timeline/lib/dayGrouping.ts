@@ -5,16 +5,13 @@
  * collapsed, today prominent, future expanded) are independently testable
  * without mounting React.
  */
+import { formatDay } from '../../../lib/time/format'
+import { localDateToYmd } from '../../../lib/time/ymd'
 import type { TimelineEvent } from '../../../types'
 import { addDays, boardDays, dayHeaderLabel, placeDate } from '../../../lib/tripWindow'
 
 /** Format a Date as a local (not UTC) YYYY-MM-DD string. */
-export function formatLocalDate(date: Date): string {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
+export const formatLocalDate = localDateToYmd
 
 /** Every calendar date from startDate to endDate inclusive, both YYYY-MM-DD (UTC maths, no DST drift). */
 export function generateDateRange(startDate: string, endDate: string): string[] {
@@ -26,7 +23,7 @@ export function generateDateRange(startDate: string, endDate: string): string[] 
 export interface DayHeaderInfo {
   /** "Day 3", "Before the trip" or "After the trip". */
   dayLabel: string
-  /** "Sunday 8 Dec" style weekday + date label (en-GB). */
+  /** "Sun 8 Dec": the app's one day format. */
   label: string
   /** 1-indexed day-of-trip, only set during the trip (null for before/after days). */
   dayNumber: number | null
@@ -34,9 +31,7 @@ export interface DayHeaderInfo {
 
 /** Weekday + date + day-N-of-trip label for a sticky day header. */
 export function formatDayHeader(dateStr: string, tripStartDate: string, tripEndDate: string): DayHeaderInfo {
-  const label = new Date(dateStr + 'T00:00:00Z').toLocaleDateString('en-GB', {
-    weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC',
-  })
+  const label = formatDay(dateStr)
   const dayLabel = dayHeaderLabel(dateStr, tripStartDate, tripEndDate)
   const during = placeDate(dateStr, tripStartDate, tripEndDate).place === 'during'
   const dayNumber = during ? Number(dayLabel.replace('Day ', '')) : null

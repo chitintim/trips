@@ -78,7 +78,7 @@ Deno.test('create_question: organiser gets one review action with all options in
   assertEquals(row.params.options.map((o: any) => [o.title, o.price, o.price_minor]), [["Nando's", '15', 1500], ['Wahaca', null, null], ['Dishoom', '22.50', 2250]])
   assertEquals(row.preview.options[2].price_text, '£22.50')
   assertEquals(row.preview.options[0].basis_text, 'per person')
-  assertEquals(row.preview.deadline_label, 'Fri 20 Nov 18:00 UTC')
+  assertEquals(row.preview.deadline_label, 'Fri 20 Nov, 18:00 (UK time)')
 })
 
 Deno.test('create_question: participants cannot (error names propose_suggest_option); validation', async () => {

@@ -90,7 +90,7 @@
   {
     const flagsSrc = fs.readFileSync(path.join(ROOT, 'supabase/functions/trip-chat/flags.ts'), 'utf8')
     ok('flags.ts rule text unchanged (30 days, end ?? start, UTC today, no dates = upcoming)', /UPCOMING_GRACE_DAYS = 30\b/.test(flagsSrc) && flagsSrc.includes('const ref = end ?? start') && flagsSrc.includes('if (ref === null) return true')
-      && flagsSrc.includes('now.getUTCDate() - UPCOMING_GRACE_DAYS') && flagsSrc.includes('return ref >= cutoff'))
+      && flagsSrc.includes("addDays(todayInZone(now, 'UTC'), -UPCOMING_GRACE_DAYS)") && flagsSrc.includes('return ref >= cutoff'))
     let ts = null
     try { ts = await import('file://' + path.join(ROOT, 'supabase/functions/trip-chat/flags.ts')) } catch { /* Node without type stripping (CI uses Node 20): the text check above covers it */ }
     const upSql = async (start, end) => (await q1(`select _chat_trip_upcoming($1::date,$2::date) u`, [start, end])).u

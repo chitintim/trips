@@ -21,6 +21,7 @@ import { errorResponse, jsonResponse, UnauthorizedError } from '../_shared/error
 import { type EmailSender, getEmailSender } from '../_shared/emailSender.ts'
 import { appBaseUrl } from '../_shared/appUrl.ts'
 import { serviceClient } from '../_shared/supabaseClients.ts'
+import { tripToday } from '../_shared/time/tripToday.ts'
 import { unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
 import { loadEngineConfig, loadParticipants, loadTrips } from './loaders.ts'
 import { autoDecidePass } from './runAutoDecide.ts'
@@ -127,7 +128,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
     const trips = await loadTrips(db, now)
     // 1. what moves by itself
     // In dry_run the dates are read on the UTC calendar, as the once-a-day job did.
-    const utcToday = now.toISOString().slice(0, 10)
+    const utcToday = tripToday({ time_zone: 'UTC' }, now)
     const stagesMoved = await runStageSync(db, now, mode === 'dry_run' ? trips.map((t) => ({ ...t, today: utcToday })) : trips, { dry: forcedDry })
     for (const m of stagesMoved) { const t = trips.find((x) => x.id === m.trip_id); if (t) t.status = m.to }
     const autoDecide = await autoDecidePass(db, now, trips, { dry: forcedDry })

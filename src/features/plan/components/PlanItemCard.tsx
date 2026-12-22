@@ -1,3 +1,4 @@
+import { useTripToday } from '../../../lib/time'
 import { Badge, Deadline, PriceTag, SelectionAvatars } from '../../../components/ui'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useQuestionAnswers } from '../../decisions'
@@ -110,7 +111,8 @@ export function PlanItemCard({
 
   const isSolid = item.stage === 'decided' || item.stage === 'booked'
   const tripFinished = !!trip && isTripFinished(trip)
-  const status = planItemStatus(item, undefined, { tripFinished })
+  const today = useTripToday(trip)
+  const status = planItemStatus(item, today, { tripFinished })
   const showAnswerChip = !!trip && !!item.sectionId && !isSolid
 
   if (dense && isSolid) {

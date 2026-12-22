@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { computeTodos, computeWaitingOn } from './computeTodos'
 import type { SnapshotParticipant, SnapshotSettlement, TripSnapshot } from './types'
 
-const NOW = new Date(2026, 10, 16, 12, 0, 0)
+const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0))
 
 const person = (id: string, over: Partial<SnapshotParticipant> = {}): SnapshotParticipant => ({
   user_id: id,
@@ -89,7 +89,7 @@ describe('identical payments are told apart (Sailing Sicily)', () => {
 
   it('adds the paid date when two rows read the same', () => {
     const t = titles(
-      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: new Date(2026, 5, 12, 12).toISOString() }), paid('p2', { settled_at: new Date(2026, 5, 20, 12).toISOString() })] })
+      snap({ ...frozen, participants: crew, settlements: [paid('p1', { settled_at: new Date(Date.UTC(2026, 5, 12, 12)).toISOString() }), paid('p2', { settled_at: new Date(Date.UTC(2026, 5, 20, 12)).toISOString() })] })
     )
     expect(t).toEqual(['Confirm tim paid you £619.18 (12 Jun)', 'Confirm tim paid you £619.18 (20 Jun)'])
   })

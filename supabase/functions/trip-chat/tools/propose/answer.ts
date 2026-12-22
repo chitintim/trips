@@ -3,6 +3,7 @@
  * Executor: answerQuestion() over `params.answer_actions` (planAnswer + executeAnswerPlan). Rules are
  * answerModel's answerGate / planAnswer: the question must be Open, I must be in, options must be live and unlocked.
  */
+import { tripZone } from '../../../_shared/time/tripToday.ts'
 import { z } from 'npm:zod@3'
 import { readOptionPricing } from '../../../_shared/todos/deps/decisionShapes.ts'
 import { refuse, type Json, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
@@ -241,7 +242,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     replaces_text: replacesText,
     replaces,
     replaces_pass: myPass,
-    deadline: section.vote_deadline ? dateTimeLabel(section.vote_deadline, ctx.today) : null,
+    deadline: section.vote_deadline ? dateTimeLabel(section.vote_deadline, tripZone(ctx.trip), ctx.now) : null,
     content_origin: {},
   }
   const basis: AnswerBasis = {

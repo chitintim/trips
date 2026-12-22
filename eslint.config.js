@@ -64,25 +64,25 @@ export default tseslint.config(
     },
   },
   {
-    // Date lint (OPS-2 / W1-H time model). Warnings for now: each existing site is fixed by the package that owns the file (wave 2 sweep).
+    // Date lint (OPS-2 / W1-H time model). Errors: the call-site sweep has landed.
     // The selectors live in src/lib/time/lintRules.mjs so the rules and their test stay in one place. Use the helpers in src/lib/time instead.
     // Tests are exempt: they build fixtures from fixed instants on purpose.
     files: ['src/**/*.{ts,tsx}', 'supabase/functions/**/*.ts'],
     ignores: ['**/*.test.{ts,tsx}', 'src/test/**', 'supabase/functions/**/testing.ts'],
     rules: {
-      'no-restricted-syntax': ['warn', ...DATE_LINT_RULES],
+      'no-restricted-syntax': ['error', ...DATE_LINT_RULES],
     },
   },
   {
     // The deploy base path is configurable (VITE_BASE). Hard-coded '/trips/' in app code breaks the day the site moves to the root.
     // ESLint keeps only the LAST definition of a rule for a file, so this block restates the date rules and adds the base-path rule.
     // src/lib/rewriteBase.ts is exempt: it holds the build-time placeholder base on purpose.
-    // The rule shares one severity with the date rules, so it flips to 'error' together with them in the wave 2 sweep; until then the lint:ci ceiling is what stops new uses.
+    // The rule shares one severity with the date rules.
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'src/test/**', 'src/lib/rewriteBase.ts'],
     rules: {
       'no-restricted-syntax': [
-        'warn',
+        'error',
         ...DATE_LINT_RULES,
         {
           selector: "Literal[value='/trips/']",

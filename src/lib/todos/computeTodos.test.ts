@@ -3,7 +3,7 @@ import { computeTodos, computeInfo, computeWaitingOn, compareTodos, canAnswerAll
 import { answerAllLabel, closesLabel, formatMoney, todoCountLabel, DEEP_LINKS, TODO_ACTION_LABEL } from './copy'
 import type { SnapshotParticipant, SnapshotSection, TripSnapshot } from './types'
 
-const NOW = new Date(2026, 10, 16, 12, 0, 0) // Mon 16 Nov 2026, local noon
+const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0)) // Mon 16 Nov 2026, noon on the trip's clock (London), whatever the machine's zone
 
 const person = (id: string, name: string, over: Partial<SnapshotParticipant> = {}): SnapshotParticipant => ({
   user_id: id,
@@ -107,8 +107,8 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
   it('deadlines affect ordering and overdue only, never existence', () => {
     const s = snap({
       sections: [
-        question('late', 'Late one', { vote_deadline: new Date(2026, 10, 10, 12).toISOString() }),
-        question('soon', 'Soon one', { vote_deadline: new Date(2026, 10, 20, 12).toISOString() }),
+        question('late', 'Late one', { vote_deadline: new Date(Date.UTC(2026, 10, 10, 12)).toISOString() }),
+        question('soon', 'Soon one', { vote_deadline: new Date(Date.UTC(2026, 10, 20, 12)).toISOString() }),
         question('none', 'No deadline'),
       ],
     })
@@ -379,7 +379,7 @@ describe('tasks', () => {
   })
 
   it('own-choice answer copy', () => {
-    const withDeadline = snap({ ...base, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(2026, 11, 20, 12).toISOString() })] })
+    const withDeadline = snap({ ...base, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(Date.UTC(2026, 11, 20, 12)).toISOString() })] })
     const own = computeTodos(withDeadline, 'sam', NOW).find((t) => t.id === 'answer:own')!
     expect(own.actionLabel).toBe('Choose')
     expect(own.subtitle).toBe('Choose your own · 0 of 3 done · answer by Sun 20 Dec')
@@ -401,7 +401,7 @@ describe('tasks', () => {
 
   it('an Own-choice question WITH a deadline is a to-do whether or not passes are available', () => {
     const withDeadline = (passesAvailable: boolean) =>
-      snap({ ...base, passesAvailable, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(2026, 11, 20, 12).toISOString() })] })
+      snap({ ...base, passesAvailable, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(Date.UTC(2026, 11, 20, 12)).toISOString() })] })
     expect(computeTodos(withDeadline(false), 'sam', NOW).some((t) => t.id === 'answer:own')).toBe(true)
     expect(computeTodos(withDeadline(true), 'sam', NOW).some((t) => t.id === 'answer:own')).toBe(true)
   })
@@ -489,17 +489,17 @@ describe('claim, travel, waitlist, scope', () => {
   })
 
   it('waitlist offer in the future is a to-do with an expiry deadline', () => {
-    const exp = new Date(2026, 10, 18, 12).toISOString()
+    const exp = new Date(Date.UTC(2026, 10, 18, 12)).toISOString()
     const s = snap({ participants: [person('tim', 'Tim', { role: 'organizer' }), person('w', 'W', { confirmation_status: 'waitlist', waitlist_offer_expires_at: exp })] })
     const t = computeTodos(s, 'w', NOW)
     expect(t.map((x) => x.kind)).toEqual(['waitlist_offer'])
     expect(t[0].due).toBe(exp)
-    const lapsed = snap({ participants: [person('w', 'W', { confirmation_status: 'waitlist', waitlist_offer_expires_at: new Date(2026, 10, 15).toISOString() })] })
+    const lapsed = snap({ participants: [person('w', 'W', { confirmation_status: 'waitlist', waitlist_offer_expires_at: new Date(Date.UTC(2026, 10, 15)).toISOString() })] })
     expect(computeTodos(lapsed, 'w', NOW)).toEqual([])
   })
 
   it('D1: accepting the offer (status leaves waitlist, timestamp stays) clears the to-do', () => {
-    const exp = new Date(2026, 10, 18, 12).toISOString()
+    const exp = new Date(Date.UTC(2026, 10, 18, 12)).toISOString()
     const accepted = snap({ participants: [person('tim', 'Tim', { role: 'organizer' }), person('w', 'W', { confirmation_status: 'confirmed', waitlist_offer_expires_at: exp })] })
     expect(computeTodos(accepted, 'w', NOW).some((t) => t.kind === 'waitlist_offer')).toBe(false)
     expect(computeWaitingOn(accepted, NOW).byItem.some((i) => i.kind === 'waitlist_offer')).toBe(false)
@@ -587,7 +587,7 @@ describe('organiser kinds', () => {
 
   it('org_decide when the deadline has passed, with counts in the copy', () => {
     const s = snap({
-      sections: [question('q', 'Where are we staying?', { vote_deadline: new Date(2026, 10, 10, 12).toISOString() })],
+      sections: [question('q', 'Where are we staying?', { vote_deadline: new Date(Date.UTC(2026, 10, 10, 12)).toISOString() })],
       votes: [{ option_id: 'q-a', user_id: 'sam' }],
     })
     const t = computeTodos(s, 'tim', NOW).filter((x) => x.kind === 'org_decide')
@@ -598,8 +598,8 @@ describe('organiser kinds', () => {
   it('own-choice: nothing to decide before the deadline; after it the organiser closes answers (org_decide, different copy)', () => {
     const own = (deadline: string | null) =>
       snap({ sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: deadline })] })
-    expect(kinds(own(new Date(2026, 10, 20, 12).toISOString()), 'tim')).toEqual(['answer'])
-    const t = computeTodos(own(new Date(2026, 10, 10, 12).toISOString()), 'tim', NOW)
+    expect(kinds(own(new Date(Date.UTC(2026, 10, 20, 12)).toISOString()), 'tim')).toEqual(['answer'])
+    const t = computeTodos(own(new Date(Date.UTC(2026, 10, 10, 12)).toISOString()), 'tim', NOW)
     expect(t.map((x) => x.kind)).toEqual(['answer', 'org_decide'])
     const close = t[1]
     expect(close.title).toBe('Close answers for Ski rental')
@@ -611,14 +611,14 @@ describe('organiser kinds', () => {
     })
     expect(kinds(allIn, 'tim')).not.toContain('org_decide')
     // Participants never see it; a closed own-choice question has nothing left.
-    expect(kinds(own(new Date(2026, 10, 10, 12).toISOString()), 'sam')).not.toContain('org_decide')
-    const closed = snap({ sections: [question('own', 'Ski rental', { status: 'completed', metadata: { decision_shape: 'personal' }, vote_deadline: new Date(2026, 10, 10, 12).toISOString() })] })
+    expect(kinds(own(new Date(Date.UTC(2026, 10, 10, 12)).toISOString()), 'sam')).not.toContain('org_decide')
+    const closed = snap({ sections: [question('own', 'Ski rental', { status: 'completed', metadata: { decision_shape: 'personal' }, vote_deadline: new Date(Date.UTC(2026, 10, 10, 12)).toISOString() })] })
     expect(kinds(closed, 'tim')).not.toContain('org_decide')
   })
 
   describe('decide / tie (slice 4E)', () => {
-    const PAST = new Date(2026, 10, 10, 12).toISOString()
-    const FUTURE = new Date(2026, 10, 25, 12).toISOString()
+    const PAST = new Date(Date.UTC(2026, 10, 10, 12)).toISOString()
+    const FUTURE = new Date(Date.UTC(2026, 10, 25, 12)).toISOString()
     const q = (over: Partial<SnapshotSection> = {}) => question('q', 'Where are we staying?', { vote_deadline: PAST, ...over })
     const withVotes = (section: SnapshotSection, votes: Array<[string, string]>) => snap({ sections: [section], votes: votes.map(([option_id, user_id]) => ({ option_id, user_id })) })
     const orgKinds = (s: TripSnapshot, uid = 'tim') => computeTodos(s, uid, NOW).filter((t) => t.group === 'organiser').map((t) => t.kind)
@@ -765,7 +765,7 @@ describe('ordering', () => {
       trip: { ...snap().trip, confirmation_deadline: '2026-12-01T12:00:00.000Z', settlement_snapshot: { frozen: true } },
       participants: [person('tim', 'Tim', { role: 'organizer', confirmation_status: 'pending' }), person('sam', 'Sam')],
       sections: [
-        question('overdueQ', 'Overdue Q', { vote_deadline: new Date(2026, 10, 1, 12).toISOString() }),
+        question('overdueQ', 'Overdue Q', { vote_deadline: new Date(Date.UTC(2026, 10, 1, 12)).toISOString() }),
         question('plain', 'Plain Q'),
       ],
       actions: [{ id: 'a', title: 'Do a thing', assigned_to: 'tim', deadline_kind: 'fixed', due_date: '2026-11-20', completed_at: null, section_id: null }],
@@ -796,7 +796,7 @@ describe('ordering', () => {
 describe('one count everywhere', () => {
   const trips: Record<string, TripSnapshot> = {
     japow: snap({
-      sections: [question('q1', 'Where?'), question('q2', 'When?', { vote_deadline: new Date(2026, 10, 12, 12).toISOString() })],
+      sections: [question('q1', 'Where?'), question('q2', 'When?', { vote_deadline: new Date(Date.UTC(2026, 10, 12, 12)).toISOString() })],
       actions: [{ id: 'a1', title: 'Passports', assigned_to: null, deadline_kind: 'fixed', due_date: '2026-11-10', completed_at: null, section_id: null }],
       checklists: [{ id: 'c1', title: 'Speaker', assigned_to: 'sam', done: false }],
       settlements: [{ id: 's1', from_user_id: 'sam', to_user_id: 'tim', amount: 20, currency: 'GBP', status: 'suggested' }],
@@ -825,7 +825,7 @@ describe('one count everywhere', () => {
 
 describe('computeWaitingOn', () => {
   const s = snap({
-    sections: [question('q', 'Where are we staying?', { vote_deadline: new Date(2026, 10, 20, 12).toISOString() })],
+    sections: [question('q', 'Where are we staying?', { vote_deadline: new Date(Date.UTC(2026, 10, 20, 12)).toISOString() })],
     votes: [{ option_id: 'q-a', user_id: 'tim' }],
     actions: [{ id: 'a', title: 'Fill in guest info', assigned_to: null, deadline_kind: 'fixed', due_date: null, completed_at: null, section_id: null, trip_action_completions: [{ user_id: 'tim' }] }],
   })
@@ -857,9 +857,9 @@ describe('copy helpers', () => {
   it('formats money, closes labels and answer-all', () => {
     expect(formatMoney(120, 'GBP')).toBe('£120')
     expect(formatMoney(4698.61, 'GBP')).toBe('£4,698.61')
-    expect(closesLabel(new Date(2026, 10, 20, 12).toISOString(), NOW)).toBe('answer by Fri')
-    expect(closesLabel(new Date(2026, 11, 25, 12).toISOString(), NOW)).toBe('answer by Fri 25 Dec')
-    expect(closesLabel(new Date(2026, 10, 1).toISOString(), NOW)).toBe('deadline passed')
+    expect(closesLabel(new Date(Date.UTC(2026, 10, 20, 12)).toISOString(), NOW)).toBe('answer by Fri')
+    expect(closesLabel(new Date(Date.UTC(2026, 11, 25, 12)).toISOString(), NOW)).toBe('answer by Fri 25 Dec')
+    expect(closesLabel(new Date(Date.UTC(2026, 10, 1)).toISOString(), NOW)).toBe('deadline passed')
     expect(answerAllLabel(3)).toBe('Answer all (3) · about 2 min →')
     expect(DEEP_LINKS.todos()).toBe('?open=todos')
     expect(DEEP_LINKS.answerAll()).toBe('?open=answer-all')
@@ -939,7 +939,7 @@ describe('rsvp standing in the engine', () => {
     const s = snap({
       trip: fullTrip(),
       participants: [tim, ...going],
-      sections: [question('q', 'Where to stay', { vote_deadline: new Date(2026, 10, 1, 12).toISOString() })],
+      sections: [question('q', 'Where to stay', { vote_deadline: new Date(Date.UTC(2026, 10, 1, 12)).toISOString() })],
     })
     const kinds2 = computeTodos(s, 'tim', NOW).map((t) => t.kind)
     expect(kinds2).toContain('answer')
@@ -1030,13 +1030,13 @@ describe('place free for the waitlist', () => {
   })
 
   it('also when the only offer has expired, and the maybe is not asked', () => {
-    const s = held(waiter({ waitlist_offer_expires_at: new Date(2026, 10, 15).toISOString() }))
+    const s = held(waiter({ waitlist_offer_expires_at: new Date(Date.UTC(2026, 10, 15)).toISOString() }))
     expect(offerOf(s, 'tim')?.title).toBe(OFFER_TITLE)
     expect(computeTodos(s, 'm', NOW).map((t) => t.kind)).not.toContain('rsvp')
   })
 
   it('not once someone holds a live offer', () => {
-    const s = held(waiter({ waitlist_offer_expires_at: new Date(2026, 10, 17).toISOString() }))
+    const s = held(waiter({ waitlist_offer_expires_at: new Date(Date.UTC(2026, 10, 17)).toISOString() }))
     expect(offerOf(s, 'tim')).toBeUndefined()
   })
 

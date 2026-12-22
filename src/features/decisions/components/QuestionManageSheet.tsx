@@ -1,3 +1,4 @@
+import { formatDay } from '../../../lib/time'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Modal, useToast } from '../../../components/ui'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -275,7 +276,7 @@ function ManageBody({
                   {scheduledEvent && (
                     <Badge variant="success" size="sm" wrap>
                       📅 On the plan ·{' '}
-                      {new Date(`${scheduledEvent.event_date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                      {formatDay(scheduledEvent.event_date)}
                     </Badge>
                   )}
                   {followup && (

@@ -125,7 +125,7 @@ Deno.test('table: sends once with a token link; dedupe + marker rows; only the h
   assertStringIncludes(sent[0].text, 'Steak frites: £24.00')
   assertStringIncludes(sent[0].text, 'Wine (÷2): £10.00')
   assertStringIncludes(sent[0].text, 'Reply by ')
-  assertStringIncludes(sent[0].text, 'UTC.')
+  assertStringIncludes(sent[0].text, '(UK time).') // no zone on the recipient or trip: London, named
   const m = /\/receipt#t=([A-Za-z0-9_-]{43})&a=done/.exec(sent[0].text)
   assert(m, 'done link')
   assert(sent[0].text.includes(`/receipt#t=${m[1]}&a=not_there`))

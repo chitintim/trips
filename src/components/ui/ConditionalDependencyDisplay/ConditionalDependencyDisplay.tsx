@@ -1,3 +1,4 @@
+import { diffDays, formatDate, isOverdue, useTodayLocal } from '../../../lib/time'
 import { HTMLAttributes } from 'react'
 import { Database } from '../../../types/database.types'
 import { SelectionAvatars } from '../SelectionAvatars'
@@ -69,6 +70,8 @@ export function ConditionalDependencyDisplay({
   className = '',
   ...props
 }: ConditionalDependencyDisplayProps) {
+  const today = useTodayLocal()
+
   // If no conditions, return null
   if (conditionalType === 'none' || conditionalType === null) {
     return null
@@ -80,18 +83,10 @@ export function ConditionalDependencyDisplay({
     .filter((p) => p !== undefined) || []
 
   // Format date
-  const formattedDate = conditionalDate
-    ? new Date(conditionalDate).toLocaleDateString('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      })
-    : null
+  const formattedDate = conditionalDate ? formatDate(conditionalDate.slice(0, 10)) : null
 
-  // Check if date has passed
-  const datePassed = conditionalDate
-    ? new Date(conditionalDate) < new Date()
-    : false
+  // Check if date has passed (the named day itself has not)
+  const datePassed = isOverdue(conditionalDate?.slice(0, 10), today)
 
   // Check if all users are confirmed
   const allUsersConfirmed = dependentUsers.length > 0 &&
@@ -131,7 +126,7 @@ export function ConditionalDependencyDisplay({
           </div>
           {!compact && !datePassed && (
             <div className="text-xs text-[var(--text-muted)] mt-0.5">
-              {Math.ceil((new Date(conditionalDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))} days remaining
+              {diffDays(today, conditionalDate.slice(0, 10))} days remaining
             </div>
           )}
         </div>

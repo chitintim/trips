@@ -1,3 +1,4 @@
+import { addDays, dayOfWeek } from '../_shared/time/ymd.ts'
 // Which expenses the nightly job may re-rate, and how a fetched rate is labelled. Pure, so it is unit tested.
 //
 // THE RULE (conservative on purpose): the job fills what is MISSING and finishes what it, or the app on the day, left PROVISIONAL.
@@ -51,16 +52,12 @@ export function isFrozenRow(row: Pick<FxCandidateRow, 'trips'>): boolean {
   return trip.settlement_snapshot !== null && trip.settlement_snapshot !== undefined
 }
 
-/** YYYY-MM-DD date arithmetic without Date-object timezone drift. */
-export function addDays(dateStr: string, days: number): string {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().split('T')[0]
-}
+/** YYYY-MM-DD date arithmetic (the shared one). */
+export { addDays }
 
 /** The business day a payment date resolves to: Saturday and Sunday go back to Friday (holidays are caught by the age rule below). */
 export function resolvedBusinessDay(dateStr: string): string {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  const dow = dayOfWeek(dateStr)
   return dow === 6 ? addDays(dateStr, -1) : dow === 0 ? addDays(dateStr, -2) : dateStr
 }
 

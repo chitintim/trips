@@ -39,7 +39,7 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
         {trip.confirmation_deadline && (
           <div className="flex items-center gap-2">
             <span className="text-sm text-[var(--text-secondary)]">Reply by</span>
-            <Deadline date={replyByEnd(trip.confirmation_deadline) ?? trip.confirmation_deadline} kind="deadline" size="sm" />
+            <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />
           </div>
         )}
         {standing && (

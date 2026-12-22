@@ -1,3 +1,4 @@
+import { formatDateRange, tripToday } from '../lib/time'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Modal, Button, Badge, Spinner, EmptyState } from './ui'
@@ -62,18 +63,6 @@ export function ViewUserTripsModal({
     onClose()
   }
 
-  const formatDateRange = (startDate: string, endDate: string) => {
-    const start = new Date(startDate)
-    const end = new Date(endDate)
-    const options: Intl.DateTimeFormatOptions = {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }
-
-    return `${start.toLocaleDateString('en-GB', options)} - ${end.toLocaleDateString('en-GB', options)}`
-  }
-
   return (
     <Modal
       isOpen={isOpen}
@@ -96,7 +85,7 @@ export function ViewUserTripsModal({
       ) : (
         <div className="space-y-4">
           {trips.map((trip) => {
-            const timing = getTripTiming(trip.start_date, trip.end_date)
+            const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
             return (
               <div
                 key={trip.id}

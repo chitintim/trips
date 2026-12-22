@@ -54,6 +54,8 @@ export interface ChatTrip {
   created_by: string | null
   confirmation_enabled: boolean | null
   confirmation_deadline: string | null
+  /** The trip's clock ("today", stage, reply-by). Empty = Europe/London. */
+  time_zone?: string | null
   capacity_limit?: number | null
   settlement_snapshot: Json | null
   hide_votes_until_close?: boolean | null

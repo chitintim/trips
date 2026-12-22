@@ -6,6 +6,7 @@
  *
  * Output uses names, never user ids, and plain words, never stored values.
  */
+import { tripZone } from '../../../_shared/time/tripToday.ts'
 import { boundedResult, type BoundedList } from './budget.ts'
 import { tripData, type ToolCtx, type ToolModule } from '../types.ts'
 import {
@@ -165,7 +166,7 @@ export function questionSummary(env: QuestionEnv, section: SectionRow): Record<s
     deep_link: `/${ctx.tripId}${DEEP_LINKS.question(section.id)}`,
   }
   if (isIdeasBucket(section)) out.is_ideas_list = true
-  if (stage === 'open' && section.vote_deadline) out.answer_by = closesLabel(section.vote_deadline, ctx.now)
+  if (stage === 'open' && section.vote_deadline) out.answer_by = closesLabel(section.vote_deadline, ctx.now, tripZone(ctx.trip))
   const hideCount = stage !== 'open' && counts.answered === 0
   if (!hideCount && !isIdeasBucket(section)) out.answered = own ? `${counts.answered} of ${counts.total} done` : `${counts.answered} of ${counts.total} answered`
   if (decidedOptionId) out.decided_option = wrap(section.options.find((o) => o.id === decidedOptionId)?.title ?? '')

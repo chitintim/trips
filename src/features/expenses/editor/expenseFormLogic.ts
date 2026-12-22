@@ -2,6 +2,7 @@
  * Pure logic for the one-screen add/edit expense form: category guess,
  * validation, summary lines and the outcome-stating primary button label.
  */
+import { formatDay } from '../../../lib/time/format'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
@@ -130,8 +131,7 @@ export function splitSummary(draft: ExpenseWizardDraft): string {
 
 export function dateSummary(paymentDate: string, today: string): string {
   if (paymentDate === today) return 'Today'
-  const d = new Date(`${paymentDate}T00:00:00`)
-  return Number.isNaN(d.getTime()) ? paymentDate : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return formatDay(paymentDate) || paymentDate
 }
 
 /** Which of the summary lines are open: only tapped ones. At most one at a time. */

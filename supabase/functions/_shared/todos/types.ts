@@ -26,6 +26,8 @@ export interface SnapshotTrip {
   end_date: string
   confirmation_enabled: boolean | null
   confirmation_deadline: string | null
+  /** `trips.time_zone`: the trip's clock ("today", overdue, reply-by). Empty = Europe/London. */
+  time_zone?: string | null
   /** `trips.capacity_limit`; null/<=0 = no limit. */
   capacity_limit?: number | null
   base_currency: string

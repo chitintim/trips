@@ -5,13 +5,5 @@
  * and for the first hour after midnight in UK summer. Use this wherever a form
  * or the FX lookup defaults to "today". Stored dates are never rewritten.
  */
-export function toLocalDateString(date: Date): string {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-export function todayLocal(now: Date = new Date()): string {
-  return toLocalDateString(now)
-}
+export { localDateToYmd as toLocalDateString } from './time/ymd'
+export { todayLocal } from './time/tripToday'

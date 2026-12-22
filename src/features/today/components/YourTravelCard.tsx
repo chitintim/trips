@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Card } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { daysUntil } from '../../../lib/dates'
-import { todayLocal } from '../../../lib/localDate'
+import { useTripToday } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { buildTravelCard } from '../lib/travelCardItems'
@@ -26,6 +26,8 @@ export function YourTravelCard({
   const { user } = useAuth()
   const { data: events = [] } = useTimeline(trip.id)
 
+  const today = useTripToday(trip)
+
   const model = useMemo(
     () =>
       buildTravelCard({
@@ -33,12 +35,12 @@ export function YourTravelCard({
         userId: user?.id,
         tripStart: trip.start_date,
         tripEnd: trip.end_date,
-        today: todayLocal(),
+        today,
         effectiveStage,
         isComing,
-        daysToStart: daysUntil(trip.start_date),
+        daysToStart: daysUntil(trip.start_date, today),
       }),
-    [events, user?.id, trip.start_date, trip.end_date, effectiveStage, isComing],
+    [events, user?.id, trip.start_date, trip.end_date, today, effectiveStage, isComing],
   )
 
   if (model.kind === 'none') return null

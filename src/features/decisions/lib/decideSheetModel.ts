@@ -4,6 +4,7 @@
  * validation that stops a bad submit, and the toast words. No React, no
  * Supabase; unit-tested.
  */
+import { formatDateShort } from '../../../lib/time/format'
 import type { BookTodo, DecideInput, DecideResult, PutOnPlan } from '../../../lib/queries/useDecide'
 import type { MarkBookedBooking } from '../../../lib/queries/useBookings'
 import type { Json } from '../../../types/database.types'
@@ -107,13 +108,9 @@ export function buildDecideInput(form: DecideFormState): DecideInput {
   return { sectionId: form.sectionId, optionId: form.optionId, putOnPlan, bookTodo }
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 /** "17 Aug" from YYYY-MM-DD (no timezone surprises). */
 export function shortDate(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
-  if (!m) return iso
-  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ''}`.trim()
+  return formatDateShort(iso) || iso
 }
 
 /** Success toast: "Decided: Osaka Airbnb — it's on the plan for 17 Aug". */

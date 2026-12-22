@@ -1,3 +1,4 @@
+import { todayLocal } from '../time/tripToday'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../hooks/useAuth'
@@ -12,11 +13,6 @@ import { inScopeHeadcount, inScopeUserIds } from '../../features/people/lib/inSc
 import { isConfirmationEnabled } from '../tripStatus'
 import type { Trip } from '../../types'
 
-function todayIso(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 /** Latest cached rates (base per 1 unit) for every non-base currency a price uses. */
 function useFxRates(base: string, currencies: string[]): Record<string, number> {
   const key = [...currencies].sort().join(',')
@@ -25,7 +21,7 @@ function useFxRates(base: string, currencies: string[]): Record<string, number> 
     enabled: currencies.length > 0,
     staleTime: 60 * 60 * 1000,
     queryFn: async (): Promise<Record<string, number>> => {
-      const date = todayIso()
+      const date = todayLocal()
       const entries = await Promise.all(
         currencies.map(async (c) => {
           const r = await getFXRate(date, c as Currency, base as Currency).catch(() => null)

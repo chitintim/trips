@@ -22,6 +22,7 @@
  * option editor should save, keeping old readers (which only know price_type)
  * computing a sensible number.
  */
+import { ymdToDayNumber } from '../time/ymd'
 import { readPriceTiers } from '../../features/decisions/lib/decisionShapes'
 import type { Json } from '../../types/database.types'
 
@@ -74,9 +75,7 @@ export function readExplicitNights(metadata: Json | null | undefined): number | 
 }
 
 function dayNumber(date: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date)
-  if (!m) return null
-  return Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000)
+  return ymdToDayNumber(date.slice(0, 10))
 }
 
 /** Nights between check-in and check-out dates (YYYY-MM-DD), or null when either is unusable or the order is wrong. Same day = 0 -> null. */

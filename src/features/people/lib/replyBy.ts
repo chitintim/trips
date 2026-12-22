@@ -1,21 +1,20 @@
 import { confirmationDeadlineDate } from './rsvpStanding'
+import { formatDateFull, replyByInstant, tripZone, type TripZoneSource } from '../../../lib/time'
 
 /**
- * The reply-by deadline as the END of its calendar day in the viewer's local
- * time, so the chip says "Deadline passed" only once the day itself is over
- * (the stored value is midnight UTC on that date).
+ * The instant the reply-by deadline ends: the END of its calendar day on the TRIP's clock (docs/TIME.md rule 5), so the
+ * chip says "Deadline passed" at the same moment for every viewer.
  */
-export function replyByEnd(deadline: string | null | undefined): string | null {
-  const date = confirmationDeadlineDate(deadline)
-  return date ? `${date}T23:59:59` : null
+export function replyByEnd(deadline: string | null | undefined, trip?: TripZoneSource | null): string | null {
+  const zone = tripZone(trip)
+  const date = confirmationDeadlineDate(deadline, zone)
+  return date ? replyByInstant(date, zone) : null
 }
 
-/** "18 November 2026", formatted from the date part only (no time zone drift). */
-export function formatReplyByDate(deadline: string | null | undefined): string | null {
-  const date = confirmationDeadlineDate(deadline)
-  if (!date) return null
-  const [y, m, d] = date.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+/** "18 November 2026": the reply-by date on the trip's calendar. */
+export function formatReplyByDate(deadline: string | null | undefined, trip?: TripZoneSource | null): string | null {
+  const date = confirmationDeadlineDate(deadline, tripZone(trip))
+  return date ? formatDateFull(date) : null
 }
 
 /** The Answer the "I'd still like to come" / "I'm out" buttons preselect. */

@@ -1,3 +1,6 @@
+import { replyByDate } from '../../../lib/time/replyBy'
+import { tripZone } from '../../../lib/time/tripToday'
+import { isYmd } from '../../../lib/time/ymd'
 import type { TripStatus } from '../../../lib/tripStatus'
 import { tripStageRank } from '../../../lib/tripStage'
 
@@ -15,6 +18,7 @@ export interface RsvpTripInput {
   confirmation_enabled: boolean | null
   confirmation_deadline: string | null
   capacity_limit?: number | null
+  time_zone?: string | null
 }
 export interface RsvpPersonInput {
   user_id: string
@@ -60,7 +64,7 @@ export interface RsvpStandingInput {
   stage: TripStatus // EFFECTIVE stage, computed by the caller
   person: RsvpPersonInput
   places: TripPlaces // from tripPlaces over the same participants
-  today: string // local 'YYYY-MM-DD'
+  today: string // the date on the TRIP's calendar, 'YYYY-MM-DD'
   now: Date // live-offer check only
 }
 
@@ -116,9 +120,10 @@ function hasLiveOffer(p: RsvpPersonInput, now: Date): boolean {
   return !!expires && new Date(expires).getTime() > now.getTime()
 }
 
-/** 'YYYY-MM-DD' of the stored deadline (its first 10 chars), or null. */
-export function confirmationDeadlineDate(deadline: string | null | undefined): string | null {
-  return deadline ? deadline.slice(0, 10) : null
+/** 'YYYY-MM-DD' the stored deadline falls on, on the trip's clock (both stored shapes, see lib/time/replyBy), or null. */
+export function confirmationDeadlineDate(deadline: string | null | undefined, tz: string = tripZone(null)): string | null {
+  if (!deadline) return null
+  return isYmd(deadline) ? deadline : replyByDate(deadline, tz)
 }
 
 const UNDECIDED = new Set(['pending', 'interested', 'conditional'])
@@ -127,7 +132,7 @@ export function rsvpStanding(input: RsvpStandingInput): RsvpStanding {
   const { trip, stage, person, places, today, now } = input
   const rawStatus = person.confirmation_status
   const status = rawStatus ?? 'pending'
-  const deadlineDate = confirmationDeadlineDate(trip.confirmation_deadline)
+  const deadlineDate = confirmationDeadlineDate(trip.confirmation_deadline, tripZone(trip))
   const deadlinePassed = deadlineDate !== null && deadlineDate < today
   const booked = tripStageRank(stage) >= tripStageRank('booked_awaiting_departure')
   const repliesClosed = deadlinePassed || booked
@@ -163,7 +168,7 @@ export function rsvpStanding(input: RsvpStandingInput): RsvpStanding {
   let conditionArrived = false
   if (status === 'conditional') {
     const date = person.conditional_date
-    conditionArrived = person.conditional_type !== 'users' && !!date && date.slice(0, 10) <= today
+    conditionArrived = person.conditional_type !== 'users' && !!date && date <= today
     if (!conditionArrived) return make('waiting_condition', { blocksBooking: !repliesClosed })
   }
 

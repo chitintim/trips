@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
+import { emptyWizardDraft, type ExpenseWizardDraft } from './wizardState'
+import { saveDraft } from '../../../lib/forms'
 import { parseReceipt, type ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
@@ -52,6 +54,7 @@ const scan = (patch: Partial<ParsedReceiptData> = {}) =>
 
 const trip = { id: 't1', base_currency: 'GBP', start_date: '2026-03-01', end_date: '2026-03-10' } as unknown as Trip
 const participants = [{ user_id: 'u1', user: { id: 'u1', full_name: 'Alex' } }] as unknown as ParticipantWithUser[]
+const KEY = 'expense-draft:u1:t1:new'
 function memoryStorage(): Storage {
   const m = new Map<string, string>()
   return {
@@ -145,6 +148,19 @@ describe('forgetting a scan (N1)', () => {
     await click('Itemised')
     expect(screen.queryByDisplayValue('Ramen')).toBeNull()
     expect(document.body.textContent).not.toContain('¥')
+  })
+})
+
+describe('a scan that read only part (N3)', () => {
+  it('leaves a restored amount and title alone', async () => {
+    saveDraft(KEY, { ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['u1'] }), description: 'Lift passes', amount: '55.20' } satisfies ExpenseWizardDraft)
+    open()
+    await settle()
+    await scanNow(scan({ vendor_name: '', total: 0, receipt_date: '', v2: undefined }))
+    expect(amountBox().value).toBe('55.20')
+    expect(what().value).toBe('Lift passes')
+    expect(screen.getByRole('button', { name: /^Currency: GBP/ })).toBeTruthy()
+    expect(screen.getByText('Restored your unsaved expense')).toBeTruthy()
   })
 })
 

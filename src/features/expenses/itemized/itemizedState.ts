@@ -573,6 +573,25 @@ export function fromExpenseLineItems(
   }
 }
 
+/**
+ * The same figures in another currency ("the receipt is in pounds: keep the numbers"): every amount reads the same, nothing is converted. Typed boxes
+ * are text and stay as they are (one the new currency cannot hold is marked by validateDraftLines); the adjustments held in minor units are rescaled.
+ */
+export function withCurrency(draft: ItemizedDraft, currency: string): ItemizedDraft {
+  if (draft.currency === currency) return draft
+  const move = (minor: number) => toMinorUnits(fromMinorUnits(minor, draft.currency), currency)
+  const optional = (minor: number | undefined) => (minor === undefined ? undefined : move(minor))
+  return {
+    ...draft,
+    currency,
+    adjustments: { ...draft.adjustments, tipMinor: move(draft.adjustments.tipMinor), discountMinor: move(draft.adjustments.discountMinor) },
+    flatTaxMinor: optional(draft.flatTaxMinor),
+    flatServiceMinor: optional(draft.flatServiceMinor),
+    roundingMinor: optional(draft.roundingMinor),
+    foldedSavingsMinor: optional(draft.foldedSavingsMinor),
+  }
+}
+
 export function addLineItem(draft: ItemizedDraft): ItemizedDraft {
   const nextNumber = draft.lineItems.length > 0 ? Math.max(...draft.lineItems.map((l) => l.lineNumber)) + 1 : 1
   return { ...draft, lineItems: [...draft.lineItems, emptyLineItem(nextNumber)] }

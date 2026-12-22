@@ -29,6 +29,8 @@ export interface ItemizedSaveParams {
   lineItems: ItemizedSaveLine[]
   totalMajor: number
   participantIds: string[]
+  /** The currency the items were shown in. */
+  currency: string
 }
 
 export interface ItemizedEditorScreenProps {
@@ -47,7 +49,7 @@ export interface ItemizedEditorScreenProps {
    * guard because the wizard had no idea this screen's local draft state
    * had changed.
    */
-  onDirty?: () => void
+  onDirty?: (items?: ItemizedDraft) => void
   /**
    * sessionStorage draft-persistence key + enable flag, mirroring the outer
    * wizard's useFormDraft usage (audit finding #3c) -- disabled in edit mode
@@ -112,7 +114,7 @@ export function ItemizedEditorScreen({
 
   const handleDraftChange = (next: ItemizedDraft) => {
     setDraft(next)
-    onDirty?.()
+    onDirty?.(next)
   }
 
   const toggleParticipant = (userId: string) => {
@@ -144,7 +146,7 @@ export function ItemizedEditorScreen({
     // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
     const known = new Set(participants.map((p) => p.user_id))
     const chosen = participants.length > 0 ? participantIds.filter((id) => known.has(id)) : participantIds
-    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen }
+    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
   }
 
   // Every async step reports a failure on screen: nothing here may reject unseen.

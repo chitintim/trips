@@ -5,6 +5,7 @@
  * expenseSavePayload.test.ts.
  */
 import { computeSplits } from './computeSplits'
+import { itemizedCurrencyProblem, type ItemizedFigures } from './readCurrency'
 import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
@@ -87,11 +88,16 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
   }
 }
 
-/** Header row saved for an itemised expense (line items + claims carry the split). */
-export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, totalMajor: number, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
+/**
+ * Header row saved for an itemised expense (line items + claims carry the split). Refuses (throws) when the items are not in the expense's currency or do
+ * not add up to the total, so inconsistent rows are never written.
+ */
+export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: ItemizedFigures, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
+  const problem = itemizedCurrencyProblem(draft, items)
+  if (problem) throw new Error(problem)
   return {
     description: draft.description.trim() || draft.vendorName || 'Itemised receipt',
-    amount: totalMajor,
+    amount: items.totalMajor,
     currency: draft.currency,
     category: draft.category as ExpenseWithDetails['category'],
     vendor_name: draft.vendorName.trim() || null,

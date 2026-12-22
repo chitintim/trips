@@ -7,6 +7,7 @@ import { useActions, useSectionVoters } from '../../../lib/queries/useActions'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useChecklists } from '../../../lib/queries/useChecklists'
 import { isTripFinished } from '../../../lib/answers/answers'
+import { isHoldingTodos } from '../../../lib/todos/heldTodos'
 import { countsTowardActions } from './actionStatus'
 import { buildTodoViews, groupTodos } from './todoModel'
 
@@ -47,7 +48,12 @@ export function useTodoGroups(tripId: string) {
   )
   const groups = useMemo(() => groupTodos(views, { userId: user?.id, finished, viewerInScope: isParticipant }), [views, user?.id, finished, isParticipant])
 
+  // To-dos wait for the reply to "Are you coming?" (lib/todos/heldTodos). Asked from the trip and its people alone, so the sheet can never
+  // show a list, or the word "overdue", before it knows.
+  const holding = !!trip && !!participants && !!user && isHoldingTodos({ trip, participants }, user.id)
+
   return {
+    holding,
     views,
     groups,
     finished,
@@ -55,7 +61,7 @@ export function useTodoGroups(tripId: string) {
     archived: !!tripWriteState(trip).readOnly,
     isParticipant,
     today,
-    isLoading: actionsLoading || checklistsLoading,
+    isLoading: actionsLoading || checklistsLoading || !trip || !participants,
     isError: actionsError || checklistsError,
   }
 }

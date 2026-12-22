@@ -19,6 +19,7 @@
  * historical meaning (no assignee = Everyone).
  */
 import { daysUntil } from '../../../lib/dates'
+import { formatDayMonth } from '../../../lib/todos/copy'
 import { checklistAssigneeFor, checklistWhoMode } from '../../checklists/lib/checklistWho'
 import { countsTowardActions, groupCompletedUserIds, isActionCompleteForUser, isOverdue, resolveDueDate } from './actionStatus'
 import type { ActionWithCompletions, SectionVoterIds, TripForActionStatus } from './actionStatus'
@@ -241,14 +242,18 @@ export interface DueChip {
   tone: 'overdue' | 'soon' | 'plain'
 }
 
-/** "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. */
-export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string): DueChip | null {
+/**
+ * "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. While the viewer's to-dos wait for their
+ * reply (`held`) a date that has passed is only named ("Due 3 Dec"): nothing is called overdue to somebody who has not said they are coming.
+ */
+export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string, held = false): DueChip | null {
   if (finished || view.done) return null
   const before = view.deadlineKind === 'before_trip'
   if (!view.due) return before ? { label: 'Before trip', tone: 'plain' } : null
   const days = daysUntil(view.due, today)
   const prefix = before ? 'Before trip · ' : ''
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
+  if (days < 0 && held) return { label: before ? 'Before trip' : `Due ${formatDayMonth(view.due)}`, tone: 'plain' }
   if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
   return { label: `${prefix}${days} day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
 }

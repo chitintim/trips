@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Modal, Button, Input, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Input, Select, SheetForm, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../lib/activity'
@@ -130,17 +130,17 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Reminder settings">
-      <div className="space-y-5">
-        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+      <SheetForm onSubmit={handleSave} submitLabel="Save settings" pending={updateTrip.isPending} autoFocusSingleField={false}>
+        <label className="flex min-h-11 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             checked={values.paused}
             onChange={(e) => updateField('paused', e.target.checked)}
-            className="mt-1 w-5 h-5 accent-accent-600"
+            className="h-6 w-6 shrink-0 accent-[var(--action)]"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">Pause every reminder email for this trip</span>
-            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+            <span className="block text-body font-medium text-[var(--text-primary)]">Pause every reminder email for this trip</span>
+            <span className="block text-meta text-[var(--text-muted)]">
               Stops the daily email, the to-do deadline reminders and the receipt deadline reminders, whatever the settings below say.
               Still sent: receipts you send to the table, payment emails, the result of a receipt, and an offer of a place from the waitlist,
               because each of those answers something a person just did.
@@ -148,16 +148,16 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </span>
         </label>
 
-        <label className="flex items-start gap-3 cursor-pointer">
+        <label className="flex min-h-11 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             checked={values.enabled}
             onChange={(e) => updateField('enabled', e.target.checked)}
-            className="mt-1 w-5 h-5 accent-accent-600"
+            className="h-6 w-6 shrink-0 accent-[var(--action)]"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">Remind people by email</span>
-            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+            <span className="block text-body font-medium text-[var(--text-primary)]">Remind people by email</span>
+            <span className="block text-meta text-[var(--text-muted)]">
               Each person gets at most one email a day, at about 8 am on their own clock, with a link to exactly what they still owe:
               unanswered questions, leftover receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown reminders.
               On for new trips. People can switch these emails off themselves in their profile or from the link in the email.
@@ -166,16 +166,16 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </span>
         </label>
 
-        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+        <label className="flex min-h-11 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             checked={values.actionReminders}
             onChange={(e) => updateField('actionReminders', e.target.checked)}
-            className="mt-1 w-5 h-5 accent-accent-600"
+            className="h-6 w-6 shrink-0 accent-[var(--action)]"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">To-do deadline reminders</span>
-            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+            <span className="block text-body font-medium text-[var(--text-primary)]">To-do deadline reminders</span>
+            <span className="block text-meta text-[var(--text-muted)]">
               Any to-do with a deadline emails whoever it is assigned to (or the whole group) 7 days before, 1 day before, and once
               it is overdue. These go out even if &quot;Remind people by email&quot; is off, because giving a to-do a deadline is itself the
               request for a reminder. Turn this off to silence them.
@@ -183,16 +183,16 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </span>
         </label>
 
-        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+        <label className="flex min-h-11 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             checked={values.autoDecide}
             onChange={(e) => updateField('autoDecide', e.target.checked)}
-            className="mt-1 w-5 h-5 accent-accent-600"
+            className="h-6 w-6 shrink-0 accent-[var(--action)]"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">Decide questions automatically at their deadline</span>
-            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+            <span className="block text-body font-medium text-[var(--text-primary)]">Decide questions automatically at their deadline</span>
+            <span className="block text-meta text-[var(--text-muted)]">
               When a question's answer-by time passes and enough people have answered and one option is clearly
               ahead, it is decided for you and the group is emailed the result. This only happens while reminders
               above are on, so every automatic decision is announced. A tie, or too few answers, is left for you to
@@ -201,7 +201,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </span>
         </label>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 items-end gap-3">
           <Input
             label="Wait before the first reminder (hours)"
             type="number"
@@ -222,17 +222,17 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
         </div>
 
         <div className="space-y-2">
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
               checked={values.quietEnabled}
               onChange={(e) => updateField('quietEnabled', e.target.checked)}
-              className="w-5 h-5 accent-accent-600"
+              className="h-6 w-6 shrink-0 accent-[var(--action)]"
             />
-            <span className="text-sm font-medium text-[var(--text-primary)]">Quiet hours (no reminder emails)</span>
+            <span className="text-body font-medium text-[var(--text-primary)]">Quiet hours (no reminder emails)</span>
           </label>
           {values.quietEnabled && (
-            <p className="pl-8 text-xs text-[var(--text-muted)]">
+            <p className="pl-8 text-meta text-[var(--text-muted)]">
               These hours are on your friends&apos; local time: someone in Hong Kong is not emailed at 3 am just because it is
               evening in London.
             </p>
@@ -255,40 +255,40 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           )}
         </div>
 
-        <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-muted)]">
+        <p className="rounded-control bg-[var(--surface-sunken)] px-3 py-2 text-meta text-[var(--text-muted)]">
           Emails only go out once email is set up on the server. People who turned reminder emails off are never emailed. You can see
           what was sent, and what was not, in the Emails tab.
         </p>
 
         <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-          <span className="block text-sm font-medium text-[var(--text-primary)]">What the assistant may do on its own</span>
+          <span className="block text-body font-medium text-[var(--text-primary)]">What the assistant may do on its own</span>
           <div className="space-y-2">
-            <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
               <input
                 type="radio"
                 name="ai-autonomy"
                 checked={values.aiAutonomy === 'suggest'}
                 onChange={() => updateField('aiAutonomy', 'suggest')}
-                className="mt-1 w-4 h-4 accent-accent-600"
+                className="h-6 w-6 shrink-0 accent-[var(--action)]"
               />
               <span>
-                <span className="block text-sm font-medium text-[var(--text-primary)]">Always ask first (default)</span>
-                <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+                <span className="block text-body font-medium text-[var(--text-primary)]">Always ask first (default)</span>
+                <span className="block text-meta text-[var(--text-muted)]">
                   Every suggested change — from paste/photo, chat, or a shared link — waits for someone to review and approve it.
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
               <input
                 type="radio"
                 name="ai-autonomy"
                 checked={values.aiAutonomy === 'auto_own_uploads'}
                 onChange={() => updateField('aiAutonomy', 'auto_own_uploads')}
-                className="mt-1 w-4 h-4 accent-accent-600"
+                className="h-6 w-6 shrink-0 accent-[var(--action)]"
               />
               <span>
-                <span className="block text-sm font-medium text-[var(--text-primary)]">Auto-add my own uploads</span>
-                <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+                <span className="block text-body font-medium text-[var(--text-primary)]">Auto-add my own uploads</span>
+                <span className="block text-meta text-[var(--text-muted)]">
                   When YOU paste/photograph something and it parses cleanly with high confidence, it's added
                   immediately — with an "Undo" for a few seconds after. Anything ambiguous, or shared by someone
                   else, still waits for review. Edits and deletes never happen automatically, for anyone.
@@ -298,15 +298,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <Button variant="ghost" onClick={handleClose} disabled={updateTrip.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={handleSave} isLoading={updateTrip.isPending}>
-            Save settings
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}

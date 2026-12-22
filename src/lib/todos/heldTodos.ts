@@ -6,7 +6,8 @@ import type { Todo, TodoKind, TripSnapshot } from './types'
 /**
  * To-dos wait until the person has said whether they are coming. IN THE APP ONLY: this file is deliberately not part of the engine that is mirrored into
  * the edge functions (computeTodos.ts), so reminder emails and the organisers' "Waiting on" board are unchanged. It is read in one place, todoSurfaceCore,
- * which the Today tab's count, Today itself, the to-dos sheet and Plan all use.
+ * which the Today tab's count, Today itself and Plan all use. The to-dos sheet, which
+ * lists both tables rather than the engine's to-dos, asks isHoldingTodos directly, so it never has to wait for the whole snapshot.
  */
 
 /** Kinds that only matter to somebody who is coming. Money, the reply itself and an organiser's jobs never wait. */
@@ -17,7 +18,7 @@ const WAITS_FOR_REPLY: ReadonlySet<TodoKind> = new Set<TodoKind>(['answer', 'tas
  * not started. "Not sure yet" IS an answer. A full trip or closed replies still hold: Today shows how to answer there too. Once the trip is under way nobody
  * is asked any more, so nothing is held.
  */
-export function isHoldingTodos(snapshot: TripSnapshot, userId: string, now: Date = new Date()): boolean {
+export function isHoldingTodos(snapshot: Pick<TripSnapshot, 'trip' | 'participants'>, userId: string, now: Date = new Date()): boolean {
   const { trip, participants } = snapshot
   const person = participants.find((p) => p.user_id === userId)
   if (!person || person.active === false || person.confirmation_status !== 'pending') return false

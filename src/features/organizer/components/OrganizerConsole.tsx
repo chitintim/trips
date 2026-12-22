@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Button, Card, EmptyState, SegmentedControl, Skeleton } from '../../../components/ui'
-import { ErrorState } from '../../../components/ui/illustrations'
+import { Button, Card, EmptyState, Row, SegmentedControl, Skeleton, Icon } from '../../../components/ui'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
+import { ARCHIVED_BANNER, tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { WaitingOnBoard } from './WaitingOnBoard'
 import { BookingsTracker } from './BookingsTracker'
 import { ActivityFeedPanel } from './ActivityFeedPanel'
@@ -20,12 +20,9 @@ export interface OrganizerConsoleProps {
 export type ConsoleView = 'waiting' | 'bookings' | 'activity' | 'emails'
 
 /**
- * Organizer console (plan §14): Waiting on, bookings tracker and the
- * activity feed behind one organizer-only tab, plus the per-trip
- * auto-chase settings sheet. The tab config exported from the feature
- * barrel is marked organizerOnly — the coordinator hides it for
- * participants — but the component also self-guards so a deep link can't
- * expose it.
+ * Organiser tools (plan §14): Waiting on, bookings, the activity feed and the
+ * reminder emails behind one organiser-only sheet, plus the per-trip reminder
+ * settings. The component self-guards so a deep link can't expose it.
  */
 export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerConsoleProps) {
   const { data: trip, isLoading: tripLoading, isError: tripError, refetch: refetchTrip } = useTrip(tripId)
@@ -38,25 +35,16 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
   const [chaseOpen, setChaseOpen] = useState(false)
   const { canManageTrip, isLoading: permissionsLoading } = useTripPermissions(trip)
 
-  if (tripLoading || participantsLoading || permissionsLoading) {
-    return (
-      <div className="space-y-3 p-1">
-        <Skeleton variant="card" height={44} />
-        <Skeleton variant="card" height={120} />
-        <Skeleton variant="card" height={120} />
-      </div>
-    )
-  }
+  if (tripLoading || participantsLoading || permissionsLoading) return <Skeleton variant="list" lines={5} />
 
   if (tripError || participantsError || !trip) {
     return (
       <EmptyState
-        icon={<ErrorState className="w-20 h-20 text-danger-500" />}
         title="Couldn't load Organiser tools"
-        description="Couldn't load this trip. Check your connection and try again."
+        description="Check your connection and try again."
         action={
           <Button
-            variant="primary"
+            variant="secondary"
             onClick={() => {
               refetchTrip()
               refetchParticipants()
@@ -70,60 +58,52 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
   }
 
   if (!canManageTrip) {
-    return (
-      <Card variant="flat">
-        <Card.Content>
-          <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-            Organiser tools are only visible to trip organisers.
-          </p>
-        </Card.Content>
-      </Card>
-    )
+    return <p className="py-6 text-center text-body text-[var(--text-secondary)]">{tripWriteState(trip).archived ? ARCHIVED_BANNER : 'Organiser tools are only visible to trip organisers.'}</p>
   }
 
   const chase = parseChaseSettings(trip.chase_settings)
+  const reminderSettings = (
+    <Card noPadding>
+      <Row
+        leading={<Icon name="bell" />}
+        title="Reminder settings"
+        meta={chase.paused ? 'Reminder emails are paused' : chase.enabled ? 'Reminder emails are on' : 'Reminder emails are off'}
+        aria-haspopup="dialog"
+        onClick={() => setChaseOpen(true)}
+      />
+    </Card>
+  )
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <SegmentedControl
-            size="sm"
-            value={view}
-            onChange={(v) => setView(v as ConsoleView)}
-            options={[
-              { value: 'waiting', label: 'Waiting on', icon: <span>⏳</span> },
-              { value: 'bookings', label: 'Bookings', icon: <span>🧾</span> },
-              { value: 'activity', label: 'Activity', icon: <span>📰</span> },
-              { value: 'emails', label: 'Emails', icon: <span>📧</span> },
-            ]}
-          />
-        </div>
-        <Button variant="ghost" size="sm" onClick={() => setChaseOpen(true)} title="Reminder settings" className="shrink-0">
-          ⚙️ Reminders{' '}
-          <span className={chase.enabled && !chase.paused ? 'text-[var(--text-success)] font-medium' : 'text-[var(--text-muted)]'}>
-            {chase.paused ? 'paused' : chase.enabled ? 'on' : 'off'}
-          </span>
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <SegmentedControl
+        fullWidth
+        value={view}
+        onChange={(v) => setView(v as ConsoleView)}
+        // Four words have to sit on one line at 320px, so the sides are tighter than usual.
+        className="[&>button]:min-h-11 [&>button]:flex-auto [&>button]:px-1"
+        options={[
+          { value: 'waiting', label: 'Waiting on' },
+          { value: 'bookings', label: 'Bookings' },
+          { value: 'activity', label: 'Activity' },
+          { value: 'emails', label: 'Emails' },
+        ]}
+      />
 
-      <RemindersOffCard trip={trip} />
-
-      {view === 'waiting' && <WaitingOnBoard trip={trip} />}
-      {view === 'bookings' && <BookingsTracker trip={trip} />}
-      {view === 'activity' && (
-        <Card variant="flat">
-          <Card.Content>
-            <ActivityFeedPanel tripId={tripId} />
-          </Card.Content>
-        </Card>
+      {view === 'waiting' && (
+        <>
+          <RemindersOffCard trip={trip} />
+          <WaitingOnBoard trip={trip} />
+          {reminderSettings}
+        </>
       )}
+      {view === 'bookings' && <BookingsTracker trip={trip} />}
+      {view === 'activity' && <ActivityFeedPanel tripId={tripId} />}
       {view === 'emails' && (
-        <Card variant="flat">
-          <Card.Content>
-            <EmailsPanel tripId={tripId} />
-          </Card.Content>
-        </Card>
+        <>
+          {reminderSettings}
+          <EmailsPanel tripId={tripId} />
+        </>
       )}
 
       <ChaseSettingsSheet isOpen={chaseOpen} onClose={() => setChaseOpen(false)} trip={trip} />

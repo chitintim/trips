@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLogActivity, type ActivityFeedEntry } from '../../../lib/queries/useActivityFeed'
+import type { IconName } from '../../../components/ui/Icon'
 import type { Json } from '../../../types/database.types'
 import { formatMoneyExact } from '../../../lib/money/format'
 
@@ -100,49 +101,50 @@ export function useTripActivityLog(tripId: string) {
 // ---------------------------------------------------------------------------
 
 interface VerbTemplate {
-  icon: string
+  icon: IconName
   /** (entityLabel) => phrase after the actor's name. */
   phrase: (entityLabel: string | null) => string
 }
 
 const VERB_TEMPLATES: Record<ActivityVerb, VerbTemplate> = {
-  rsvp_changed: { icon: '📝', phrase: (e) => `updated their reply to Are you coming?${e ? `: ${e}` : ''}` },
-  confirmations_reset: { icon: '🧹', phrase: (e) => `reset replies to Are you coming?${e ? ` (${e} cleared)` : ''}` },
-  vote_cast: { icon: '❓', phrase: (e) => `answered${e ? ` "${e}"` : ' a question'}` },
-  poll_closed: { icon: '🏁', phrase: (e) => `closed the question${e ? ` "${e}"` : ''}` },
-  decision_reopened: { icon: '↩️', phrase: (e) => `reopened the question${e ? ` "${e}"` : ''}` },
-  question_deleted: { icon: '🗑️', phrase: (e) => `deleted the question${e ? ` "${e}"` : ''}` },
-  option_added: { icon: '💡', phrase: (e) => `added the option${e ? ` "${e}"` : ''}` },
-  option_suggested: { icon: '💡', phrase: (e) => `suggested${e ? ` "${e}"` : ' an option'}` },
-  expense_added: { icon: '💰', phrase: (e) => `added the expense${e ? ` "${e}"` : ''}` },
-  settlement_confirmed: { icon: '🤝', phrase: (e) => `confirmed a payment${e ? ` (${e})` : ''}` },
-  settlement_marked_paid: { icon: '💸', phrase: (e) => `marked a payment as paid${e ? ` (${e})` : ''}` },
-  settlement_duplicate_removed: { icon: '🧹', phrase: (e) => `removed a duplicate payment${e ? ` (${e})` : ''}` },
-  settlement_recorded_on_behalf: { icon: '🛟', phrase: (e) => `recorded a payment as settled on someone's behalf${e ? ` (${e})` : ''}` },
-  settlement_confirmed_by_email: { icon: '📧', phrase: (e) => `confirmed receipt by email${e ? ` (${e})` : ''}` },
-  settlement_receipt_disputed: { icon: '⚠️', phrase: (e) => `says they haven't received a payment${e ? ` (${e})` : ''}` },
-  settlement_receipt_requested: { icon: '✉️', phrase: (e) => `emailed a receipt confirmation request${e ? ` (${e})` : ''}` },
-  settlement_re_asked: { icon: '🔁', phrase: (e) => `asked for a payment to be checked again${e ? ` (${e})` : ''}` },
-  settlement_retracted: { icon: '↩️', phrase: (e) => `took back "marked as paid"${e ? ` (${e})` : ''}` },
-  booking_added: { icon: '🧾', phrase: (e) => `marked${e ? ` "${e}"` : ' an item'} as booked` },
-  booking_updated: { icon: '🧾', phrase: (e) => `updated the booking details${e ? ` for "${e}"` : ''}` },
-  event_added: { icon: '📅', phrase: (e) => `added${e ? ` "${e}"` : ' something'} to the plan` },
-  event_updated: { icon: '📅', phrase: (e) => `updated${e ? ` "${e}"` : ' something'} on the plan` },
-  proposal_applied: { icon: '✨', phrase: (e) => `approved suggested changes${e ? ` (${e})` : ''}` },
-  checklist_added: { icon: '📋', phrase: (e) => `added${e ? ` "${e}"` : ' an item'} to the to-dos` },
-  checklist_completed: { icon: '✅', phrase: (e) => `marked${e ? ` "${e}"` : ' a to-do'} done` },
-  nudge_drafted: { icon: '👋', phrase: (e) => `drafted a reminder${e ? ` to ${e}` : ''}` },
-  chase_settings_updated: { icon: '⚙️', phrase: () => 'updated the reminder settings' },
-  status_changed: { icon: '🚦', phrase: (e) => `moved the trip${e ? ` to "${e}"` : ' forward'}` },
-  participant_joined: { icon: '🎉', phrase: (e) => `joined the trip${e ? ` as ${e}` : ''}` },
-  milestone_materialized: { icon: '📌', phrase: (e) => `put${e ? ` "${e}"` : ' a date-based milestone'} on the plan` },
+  rsvp_changed: { icon: 'person', phrase: (e) => `updated their reply to Are you coming?${e ? `: ${e}` : ''}` },
+  confirmations_reset: { icon: 'refresh', phrase: (e) => `reset replies to Are you coming?${e ? ` (${e} cleared)` : ''}` },
+  vote_cast: { icon: 'question', phrase: (e) => `answered${e ? ` "${e}"` : ' a question'}` },
+  poll_closed: { icon: 'flag', phrase: (e) => `closed the question${e ? ` "${e}"` : ''}` },
+  decision_reopened: { icon: 'undo', phrase: (e) => `reopened the question${e ? ` "${e}"` : ''}` },
+  question_deleted: { icon: 'delete', phrase: (e) => `deleted the question${e ? ` "${e}"` : ''}` },
+  option_added: { icon: 'idea', phrase: (e) => `added the option${e ? ` "${e}"` : ''}` },
+  option_suggested: { icon: 'idea', phrase: (e) => `suggested${e ? ` "${e}"` : ' an option'}` },
+  expense_added: { icon: 'money', phrase: (e) => `added the expense${e ? ` "${e}"` : ''}` },
+  settlement_confirmed: { icon: 'swap', phrase: (e) => `confirmed a payment${e ? ` (${e})` : ''}` },
+  settlement_marked_paid: { icon: 'swap', phrase: (e) => `marked a payment as paid${e ? ` (${e})` : ''}` },
+  settlement_duplicate_removed: { icon: 'delete', phrase: (e) => `removed a duplicate payment${e ? ` (${e})` : ''}` },
+  settlement_recorded_on_behalf: { icon: 'check', phrase: (e) => `recorded a payment as settled on someone's behalf${e ? ` (${e})` : ''}` },
+  settlement_confirmed_by_email: { icon: 'mail', phrase: (e) => `confirmed receipt by email${e ? ` (${e})` : ''}` },
+  settlement_receipt_disputed: { icon: 'warning', phrase: (e) => `says they haven't received a payment${e ? ` (${e})` : ''}` },
+  settlement_receipt_requested: { icon: 'mail', phrase: (e) => `emailed a receipt confirmation request${e ? ` (${e})` : ''}` },
+  settlement_re_asked: { icon: 'refresh', phrase: (e) => `asked for a payment to be checked again${e ? ` (${e})` : ''}` },
+  settlement_retracted: { icon: 'undo', phrase: (e) => `took back "marked as paid"${e ? ` (${e})` : ''}` },
+  booking_added: { icon: 'receipt', phrase: (e) => `marked${e ? ` "${e}"` : ' an item'} as booked` },
+  booking_updated: { icon: 'receipt', phrase: (e) => `updated the booking details${e ? ` for "${e}"` : ''}` },
+  event_added: { icon: 'plan', phrase: (e) => `added${e ? ` "${e}"` : ' something'} to the plan` },
+  event_updated: { icon: 'plan', phrase: (e) => `updated${e ? ` "${e}"` : ' something'} on the plan` },
+  proposal_applied: { icon: 'check', phrase: (e) => `approved suggested changes${e ? ` (${e})` : ''}` },
+  checklist_added: { icon: 'todos', phrase: (e) => `added${e ? ` "${e}"` : ' an item'} to the to-dos` },
+  checklist_completed: { icon: 'done', phrase: (e) => `marked${e ? ` "${e}"` : ' a to-do'} done` },
+  nudge_drafted: { icon: 'bell', phrase: (e) => `drafted a reminder${e ? ` to ${e}` : ''}` },
+  chase_settings_updated: { icon: 'tools', phrase: () => 'updated the reminder settings' },
+  status_changed: { icon: 'flag', phrase: (e) => `moved the trip${e ? ` to "${e}"` : ' forward'}` },
+  participant_joined: { icon: 'person-add', phrase: (e) => `joined the trip${e ? ` as ${e}` : ''}` },
+  milestone_materialized: { icon: 'pin', phrase: (e) => `put${e ? ` "${e}"` : ' a date-based milestone'} on the plan` },
   // Rendered by renderActivity (needs the row's metadata); this is only the fallback when the metadata is missing.
-  receipt_table_share_changed: { icon: '🧾', phrase: (e) => `share of a receipt item${e ? ` on ${e}` : ''} changed` },
-  proposal_auto_applied: { icon: '⚡', phrase: (e) => `auto-applied${e ? ` "${e}"` : ' a suggested change'} from their own upload` },
+  receipt_table_share_changed: { icon: 'receipt', phrase: (e) => `share of a receipt item${e ? ` on ${e}` : ''} changed` },
+  proposal_auto_applied: { icon: 'done', phrase: (e) => `auto-applied${e ? ` "${e}"` : ' a suggested change'} from their own upload` },
 }
 
 export interface RenderedActivity {
-  icon: string
+  /** A meaning from the one icon set: draw it with <Icon name={icon} />. */
+  icon: IconName
   /** Full sentence, e.g. `Alex added the expense "Ramen dinner"`. */
   text: string
   actorName: string
@@ -160,13 +162,13 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
   if (entry.verb === 'poll_closed' && meta?.auto === true) {
     const winner = typeof meta.decided_option_title === 'string' && meta.decided_option_title ? meta.decided_option_title : null
     const text = `${label ? `"${label}"` : 'A question'} was decided automatically when answers closed${winner ? `: ${winner}` : ''}`
-    return { icon: '🏁', text, actorName }
+    return { icon: 'flag', text, actorName }
   }
   // "Tim added Sam to the trip": the row is written by the person who added (actor) with the ADDED
   // person's id in entity.id and their role in the label. A person joining themselves keeps "joined the trip".
   if (entry.verb === 'participant_joined' && entity?.id && entry.actor && entity.id !== entry.actor) {
     const added = nameOf?.(entity.id)
-    return { icon: '🎉', text: `${actorName} added ${added || 'someone'} to the trip`, actorName }
+    return { icon: 'person-add', text: `${actorName} added ${added || 'someone'} to the trip`, actorName }
   }
   // "Tim's share of Bread on Pizza night went up from £1.00 to £2.00 because someone wasn't there". The actor is whoever caused the
   // change (or nobody for the daily job), so the sentence is about the person whose share moved, not the actor.
@@ -182,12 +184,12 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
       change = `${to > from ? 'went up' : 'went down'} from ${formatMoneyExact(from, cur)} to ${formatMoneyExact(to, cur)}`
     }
     const reason = to != null && from != null && to > from ? " because someone wasn't there" : ''
-    return { icon: '🧾', text: `${owner} of ${line}${label ? ` on ${label}` : ''} ${change}${reason}`, actorName }
+    return { icon: 'receipt', text: `${owner} of ${line}${label ? ` on ${label}` : ''} ${change}${reason}`, actorName }
   }
   const template = VERB_TEMPLATES[entry.verb as ActivityVerb]
   if (!template) {
     // A verb this version does not know (written by newer code): never show the raw name.
-    return { icon: '•', text: 'Something changed on the trip', actorName }
+    return { icon: 'info', text: 'Something changed on the trip', actorName }
   }
   return { icon: template.icon, text: `${actorName} ${template.phrase(label)}`, actorName }
 }
@@ -202,36 +204,36 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
 // ---------------------------------------------------------------------------
 
 export interface NotificationKindInfo {
-  icon: string
+  icon: IconName
   /** Human-readable label, e.g. "Overdue action". */
   label: string
 }
 
 const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
-  action_due_7d: { icon: '📅', label: 'To-do due in 7 days' },
-  action_due_1d: { icon: '⏰', label: 'To-do due tomorrow' },
-  overdue_action: { icon: '🚨', label: 'Overdue to-do' },
-  unclaimed_items: { icon: '🧾', label: 'Expense items to claim' },
-  unfilled_order: { icon: '🎿', label: 'Question not answered (own choice)' },
-  unvoted_poll: { icon: '❓', label: 'Question not answered' },
-  pending_rsvp: { icon: '📝', label: 'Are you coming? reminder' },
-  conditional_date_arrived: { icon: '⏳', label: 'Not sure: follow-up' },
-  waitlist_offer: { icon: '🎟️', label: 'A place was offered from the waitlist' },
-  unpaid_settlement: { icon: '💸', label: 'Payment reminder' },
-  unconfirmed_settlement: { icon: '🤝', label: 'Payment confirmation reminder' },
-  payment_paid_notice: { icon: '💸', label: 'Payment received? (sent right away)' },
-  payment_confirmed_notice: { icon: '🤝', label: 'Payment confirmed (sent right away)' },
-  payment_reask_notice: { icon: '🔁', label: 'Payment check again (sent right away)' },
-  payment_retracted_notice: { icon: '↩️', label: 'Payment not paid yet (sent right away)' },
-  payment_disputed_notice: { icon: '⚠️', label: 'Payment not received (sent right away)' },
-  t30_no_transport: { icon: '✈️', label: 'No transport booked yet' },
-  t14_missing_arrival: { icon: '🛬', label: 'Missing arrival details' },
-  t1_checkin: { icon: '🛫', label: 'Flight check-in reminder' },
-  decision: { icon: '✅', label: 'We have an answer' },
-  digest: { icon: '📧', label: 'Daily email' },
-  receipt_table: { icon: '🧾', label: 'Receipt sent to the table' },
-  receipt_reminder: { icon: '⏰', label: 'Receipt deadline reminder' },
-  receipt_result: { icon: '🧾', label: 'Receipt result (leftovers)' },
+  action_due_7d: { icon: 'plan', label: 'To-do due in 7 days' },
+  action_due_1d: { icon: 'clock', label: 'To-do due tomorrow' },
+  overdue_action: { icon: 'warning', label: 'Overdue to-do' },
+  unclaimed_items: { icon: 'receipt', label: 'Expense items to claim' },
+  unfilled_order: { icon: 'question', label: 'Question not answered (own choice)' },
+  unvoted_poll: { icon: 'question', label: 'Question not answered' },
+  pending_rsvp: { icon: 'person', label: 'Are you coming? reminder' },
+  conditional_date_arrived: { icon: 'clock', label: 'Not sure: follow-up' },
+  waitlist_offer: { icon: 'ticket', label: 'A place was offered from the waitlist' },
+  unpaid_settlement: { icon: 'swap', label: 'Payment reminder' },
+  unconfirmed_settlement: { icon: 'swap', label: 'Payment confirmation reminder' },
+  payment_paid_notice: { icon: 'swap', label: 'Payment received? (sent right away)' },
+  payment_confirmed_notice: { icon: 'swap', label: 'Payment confirmed (sent right away)' },
+  payment_reask_notice: { icon: 'refresh', label: 'Payment check again (sent right away)' },
+  payment_retracted_notice: { icon: 'undo', label: 'Payment not paid yet (sent right away)' },
+  payment_disputed_notice: { icon: 'warning', label: 'Payment not received (sent right away)' },
+  t30_no_transport: { icon: 'plane', label: 'No transport booked yet' },
+  t14_missing_arrival: { icon: 'arrive', label: 'Missing arrival details' },
+  t1_checkin: { icon: 'depart', label: 'Flight check-in reminder' },
+  decision: { icon: 'done', label: 'We have an answer' },
+  digest: { icon: 'mail', label: 'Daily email' },
+  receipt_table: { icon: 'receipt', label: 'Receipt sent to the table' },
+  receipt_reminder: { icon: 'clock', label: 'Receipt deadline reminder' },
+  receipt_result: { icon: 'receipt', label: 'Receipt result (leftovers)' },
 }
 
 /**
@@ -240,5 +242,5 @@ const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
  * humanized version of the raw string rather than disappearing silently.
  */
 export function describeNotificationKind(kind: string): NotificationKindInfo {
-  return NOTIFICATION_KIND_LABELS[kind] ?? { icon: '✉️', label: kind.replace(/_/g, ' ') }
+  return NOTIFICATION_KIND_LABELS[kind] ?? { icon: 'mail', label: kind.replace(/_/g, ' ') }
 }

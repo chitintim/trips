@@ -2,7 +2,7 @@ import { dateNote } from '../../../lib/tripWindow'
 import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { Modal, Button, Input, TextArea, Select, useToast, ConfirmDiscardSheet, Chip } from '../../../components/ui'
+import { Modal, Button, Disclosure, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
@@ -103,6 +103,8 @@ export interface BookingEditorSheetProps {
   initialOptionId?: string | null
   /** Editing a booking that has an amount but no expense: start with "Log as an expense" ticked (Mark booked's follow-up). */
   initialLogExpense?: boolean
+  /** The booking's saved place, when the caller has it: it is then named, with its map links. */
+  place?: Tables<'places'>
 }
 
 /**
@@ -112,7 +114,7 @@ export interface BookingEditorSheetProps {
  * populates three systems consistently, via the shared src/lib/queries
  * hooks (never reaching into the expenses feature's internals).
  */
-export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOptionId = null, initialLogExpense = false }: BookingEditorSheetProps) {
+export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOptionId = null, initialLogExpense = false, place }: BookingEditorSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const tripId = trip.id
@@ -183,6 +185,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const handleClose = () => confirmClose(onClose)
 
   const isSaving = saving || unmarkBooked.isPending
+  // Optional parts open by themselves when they already hold something (read once, as the sheet opens).
+  const [filled] = useState(() => {
+    const v = booking ? seed : values
+    return { reference: !!(v.vendor || v.confirmationRef), cancellation: !!(v.cancellationDeadline || v.refundable), links: !!(v.placeId || v.optionId || initialOptionId), notes: !!v.notes }
+  })
   const amountNumber = values.amount ? parseFloat(values.amount) : null
   const canCreateExpense = amountNumber != null && !Number.isNaN(amountNumber) && amountNumber > 0
   const canCreateEvent = !!values.bookingDate
@@ -341,34 +348,24 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={isEditing ? 'Edit booking' : 'Track a booking'}>
-      <div className="space-y-4">
+    <Modal isOpen={isOpen} onClose={handleClose} closeDisabled={isSaving} size="lg" title={isEditing ? 'Edit booking' : 'Track a booking'}>
+      <SheetForm
+        onSubmit={() => guard.run(() => handleSave())}
+        submitLabel={isEditing ? 'Save booking' : 'Track booking'}
+        pending={isSaving}
+        missing={values.title.trim() ? null : { text: 'Say what you booked.', field: 'booking-title' }}
+        autoFocusSingleField={false}
+      >
         <Input
+          id="booking-title"
           label="What did you book?"
           value={values.title}
           onChange={(e) => updateField('title', e.target.value)}
           placeholder="e.g. Chalet Les Marmottes"
-          required
           autoFocus
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="Booking.com" />
-          <Input
-            label="Confirmation ref"
-            value={values.confirmationRef}
-            onChange={(e) => updateField('confirmationRef', e.target.value)}
-            placeholder="ABC123"
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Input
-            label="Amount paid"
-            type="number"
-            min={0}
-            step="0.01"
-            value={values.amount}
-            onChange={(e) => updateField('amount', e.target.value)}
-          />
+          <Input label="Amount paid" type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
           <Input
             label="Currency"
             value={values.currency}
@@ -384,142 +381,134 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             onChange={(e) => updateField('bookingDate', e.target.value)}
             helperText={values.bookingDate ? dateNote(values.bookingDate, trip.start_date, trip.end_date)?.text : undefined}
           />
-          <Input
-            label="End date (optional)"
-            type="date"
-            min={values.bookingDate || undefined}
-            value={values.endDate ?? ''}
-            onChange={(e) => updateField('endDate', e.target.value)}
-            helperText="Check-out or return day"
-          />
+          <Input label="End date (optional)" type="date" value={values.endDate ?? ''} onChange={(e) => updateField('endDate', e.target.value)} helperText="Check-out or return day" />
         </div>
-        <Input
-          label="Free cancellation until"
-          type="datetime-local"
-          helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
-          value={values.cancellationDeadline}
-          onChange={(e) => updateField('cancellationDeadline', e.target.value)}
+        <Select
+          label="Status"
+          value={values.status}
+          onChange={(e) => updateField('status', e.target.value)}
+          options={[
+            { value: 'reserved', label: 'Reserved' },
+            { value: 'paid', label: 'Paid' },
+            { value: 'cancelled', label: 'Cancelled' },
+          ]}
         />
-        <div className="grid grid-cols-2 gap-3 items-end">
-          <Select
-            label="Status"
-            value={values.status}
-            onChange={(e) => updateField('status', e.target.value)}
-            options={[
-              { value: 'reserved', label: 'Reserved' },
-              { value: 'paid', label: 'Paid' },
-              { value: 'cancelled', label: 'Cancelled' },
-            ]}
-          />
-          <label className="flex items-center gap-2 pb-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={values.refundable}
-              onChange={(e) => updateField('refundable', e.target.checked)}
-              className="w-5 h-5 accent-accent-600"
-            />
-            <span className="text-sm text-[var(--text-primary)]">Refundable</span>
-          </label>
-        </div>
 
-        {optionChoices.length > 0 && (
-          <Select
-            label="Booking for which option?"
-            value={values.optionId}
-            onChange={(e) => updateField('optionId', e.target.value)}
-            placeholder="Not linked to a question"
-            fullWidth
-            options={optionChoices}
-          />
-        )}
-
-        <div>
-          <span className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Place</span>
-          {pickedPlace ? (
-            <div className="flex items-center gap-2">
-              <PlaceChip place={pickedPlace} compact />
-              <Button variant="ghost" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
-                Remove
-              </Button>
+        <div className="-mx-4 divide-y divide-[var(--border-subtle)]">
+          <Disclosure title="Free cancellation" defaultOpen={filled.cancellation}>
+            <div className="space-y-3 px-4 pb-4">
+              <Input
+                label="Free cancellation until"
+                type="datetime-local"
+                helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
+                value={values.cancellationDeadline}
+                onChange={(e) => updateField('cancellationDeadline', e.target.value)}
+              />
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="checkbox" checked={values.refundable} onChange={(e) => updateField('refundable', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+                <span className="text-body text-[var(--text-primary)]">Refundable</span>
+              </label>
             </div>
-          ) : values.placeId ? (
-            <div className="flex items-center gap-2">
-              <Chip icon={<span>📍</span>}>Linked place</Chip>
-              <Button variant="ghost" size="sm" onClick={() => updateField('placeId', null)}>
-                Remove
-              </Button>
+          </Disclosure>
+          <Disclosure title="Vendor and reference" defaultOpen={filled.reference}>
+            <div className="space-y-3 px-4 pb-4">
+              <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="Booking.com" />
+              <Input label="Confirmation ref" value={values.confirmationRef} onChange={(e) => updateField('confirmationRef', e.target.value)} placeholder="ABC123" />
             </div>
-          ) : (
-            <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
-              📍 Attach a place
-            </Button>
-          )}
+          </Disclosure>
+          <Disclosure title={optionChoices.length > 0 ? 'Place and question' : 'Place'} defaultOpen={filled.links}>
+            <div className="space-y-3 px-4 pb-4">
+              {pickedPlace || (values.placeId && place && place.id === values.placeId) ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <PlaceChip place={(pickedPlace ?? place)!} compact />
+                  <Button variant="quiet" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
+                    Remove
+                  </Button>
+                </div>
+              ) : values.placeId ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-body text-[var(--text-primary)]">A place is linked.</span>
+                  <Button variant="quiet" size="sm" onClick={() => updateField('placeId', null)}>
+                    Remove
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
+                  Attach a place
+                </Button>
+              )}
+              {optionChoices.length > 0 && (
+                <Select
+                  label="Booking for which option?"
+                  value={values.optionId}
+                  onChange={(e) => updateField('optionId', e.target.value)}
+                  placeholder="Not linked to a question"
+                  fullWidth
+                  options={optionChoices}
+                />
+              )}
+            </div>
+          </Disclosure>
+          <Disclosure title="Notes" defaultOpen={filled.notes}>
+            <div className="px-4 pb-4">
+              <TextArea label="Notes" value={values.notes} onChange={(e) => updateField('notes', e.target.value)} rows={2} />
+            </div>
+          </Disclosure>
         </div>
-
-        <TextArea label="Notes" value={values.notes} onChange={(e) => updateField('notes', e.target.value)} rows={2} />
 
         {isEditing && isFrozen && !booking!.expense_id && canCreateExpense && values.status !== 'cancelled' && (
-          <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 text-xs text-[var(--text-muted)]" role="status">
+          <p className="rounded-control bg-[var(--surface-sunken)] p-3 text-meta text-[var(--text-muted)]" role="status">
             {BOOKING_FROZEN_NOTE}
           </p>
         )}
         {canLogExpenseOnEdit && (
-          <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
-            <input type="checkbox" checked={logExpense} onChange={(e) => setLogExpense(e.target.checked)} className="mt-0.5 h-5 w-5 accent-accent-600" />
-            <span className="text-sm text-[var(--text-primary)]">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3">
+            <input type="checkbox" checked={logExpense} onChange={(e) => setLogExpense(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+            <span className="text-body text-[var(--text-primary)]">
               Log this as an expense
-              <span className="block text-xs text-[var(--text-muted)]">Paid by you, split equally among everyone who's in (editable later).</span>
+              <span className="block text-meta text-[var(--text-muted)]">Paid by you, split equally among everyone who&apos;s in (editable later).</span>
             </span>
           </label>
         )}
 
         {!isEditing && (
-          <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Also create</p>
-            <label className={`flex items-start gap-3 ${canCreateEvent ? 'cursor-pointer' : 'opacity-50'}`}>
+          <fieldset className="space-y-2">
+            <legend className="text-meta font-medium text-[var(--text-muted)]">Also create</legend>
+            <label className={`flex min-h-11 items-start gap-3 ${canCreateEvent ? 'cursor-pointer' : 'opacity-50'}`}>
               <input
                 type="checkbox"
                 checked={values.createEvent && canCreateEvent}
                 disabled={!canCreateEvent}
                 onChange={(e) => updateField('createEvent', e.target.checked)}
-                className="mt-0.5 w-5 h-5 accent-accent-600"
+                className="h-6 w-6 shrink-0 accent-[var(--action)]"
               />
-              <span className="text-sm text-[var(--text-primary)]">
+              <span className="text-body text-[var(--text-primary)]">
                 Add to the plan on that date
-                {!canCreateEvent && <span className="block text-xs text-[var(--text-muted)]">Set the date of stay or travel to enable</span>}
+                {!canCreateEvent && <span className="block text-meta text-[var(--text-muted)]">Set the date of stay or travel to enable</span>}
               </span>
             </label>
             {isFrozen ? (
-              <p className="text-xs text-[var(--text-muted)]" role="status">
+              <p className="text-meta text-[var(--text-muted)]" role="status">
                 {BOOKING_FROZEN_NO_EXPENSE_NOTE}
               </p>
             ) : (
-              <label className={`flex items-start gap-3 ${canCreateExpense ? 'cursor-pointer' : 'opacity-50'}`}>
+              <label className={`flex min-h-11 items-start gap-3 ${canCreateExpense ? 'cursor-pointer' : 'opacity-50'}`}>
                 <input
                   type="checkbox"
                   checked={values.createExpense && canCreateExpense}
                   disabled={!canCreateExpense}
                   onChange={(e) => updateField('createExpense', e.target.checked)}
-                  className="mt-0.5 w-5 h-5 accent-accent-600"
+                  className="h-6 w-6 shrink-0 accent-[var(--action)]"
                 />
-                <span className="text-sm text-[var(--text-primary)]">
-                  Expense, paid by you, split equally among everyone who's in (editable later)
-                  {!canCreateExpense && <span className="block text-xs text-[var(--text-muted)]">Enter an amount to enable</span>}
+                <span className="text-body text-[var(--text-primary)]">
+                  Expense, paid by you, split equally among everyone who&apos;s in (editable later)
+                  {!canCreateExpense && <span className="block text-meta text-[var(--text-muted)]">Enter an amount to enable</span>}
                 </span>
               </label>
             )}
-          </div>
+          </fieldset>
         )}
-
-        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
-            Cancel
-          </Button>
-          <Button onClick={() => void guard.run(() => handleSave())} isLoading={isSaving}>
-            {isEditing ? 'Save booking' : 'Track booking'}
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
 
       <PlacePicker
         isOpen={placePickerOpen}
@@ -535,35 +524,35 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
       <Modal isOpen={cancelStep} onClose={() => setCancelStep(false)} size="sm" title="Booking cancelled">
         <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-body text-[var(--text-secondary)]">
             This booking has linked records. Nothing is removed unless you tick it.
           </p>
           {booking?.expense_id && isFrozen && (
-            <p className="text-xs text-[var(--text-muted)]" role="status">
+            <p className="text-meta text-[var(--text-muted)]" role="status">
               The linked expense stays: {BOOKING_FROZEN_NOTE}
             </p>
           )}
           {booking?.expense_id && !isFrozen && (
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={removeExpense} onChange={(e) => setRemoveExpense(e.target.checked)} className="mt-0.5 w-5 h-5 accent-accent-600" />
-              <span className="text-sm text-[var(--text-primary)]">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
+              <input type="checkbox" checked={removeExpense} onChange={(e) => setRemoveExpense(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+              <span className="text-body text-[var(--text-primary)]">
                 Remove the linked expense
-                <span className="block text-xs text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organiser can do this.</span>
+                <span className="block text-meta text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organiser can do this.</span>
               </span>
             </label>
           )}
           {booking?.timeline_event_id && (
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={removeEvent} onChange={(e) => setRemoveEvent(e.target.checked)} className="mt-0.5 w-5 h-5 accent-accent-600" />
-              <span className="text-sm text-[var(--text-primary)]">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
+              <input type="checkbox" checked={removeEvent} onChange={(e) => setRemoveEvent(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+              <span className="text-body text-[var(--text-primary)]">
                 Remove the linked entry from the plan
-                <span className="block text-xs text-[var(--text-muted)]">It will disappear from the plan.</span>
+                <span className="block text-meta text-[var(--text-muted)]">It will disappear from the plan.</span>
               </span>
             </label>
           )}
-          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-            <Button variant="ghost" onClick={() => setCancelStep(false)} disabled={isSaving}>
-              Back
+          <div className="flex flex-wrap justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button variant="secondary" onClick={() => setCancelStep(false)} disabled={isSaving}>
+              Not now
             </Button>
             <Button
               isLoading={isSaving}

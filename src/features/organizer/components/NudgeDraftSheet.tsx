@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Button, TextArea, Spinner, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, Spinner, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { requestNudgeDraft, NudgeQuotaError } from '../lib/nudgeClient'
 import { useTripActivityLog } from '../lib/activity'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import type { Blocker } from '../lib/blockers'
+import { shownTitle } from '../../actions/lib/todoText'
 
 export interface NudgeDraftSheetProps {
   isOpen: boolean
@@ -94,10 +95,11 @@ export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetN
   const handleClose = () => confirmClose(onClose)
 
   const handleCopy = async () => {
+    if (!message.trim()) return
     const text = message.includes(deepLink) || !deepLink ? message : `${message.trimEnd()} ${deepLink}`
     try {
       await navigator.clipboard.writeText(text)
-      showToast({ type: 'success', message: 'Copied — paste it into WhatsApp' })
+      showToast({ type: 'success', message: 'Copied. Paste it into WhatsApp.' })
       logActivity({
         verb: 'nudge_drafted',
         entity: { type: 'user', id: targetUserId, label: targetName },
@@ -111,42 +113,34 @@ export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetN
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title={`Remind ${targetName}`}>
-      <div className="space-y-4">
-        <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-sm text-[var(--text-secondary)]">
-          {blocker.detail ?? blocker.label}
-        </div>
+      <SheetForm
+        onSubmit={handleCopy}
+        submitLabel="Copy for WhatsApp"
+        submitDisabled={loading}
+        missing={loading || message.trim() ? null : { text: 'Write a message.', field: 'nudge-message' }}
+        autoFocusSingleField={false}
+      >
+        <p className="break-words rounded-control bg-[var(--surface-sunken)] px-3 py-2 text-body text-[var(--text-secondary)]">{shownTitle(blocker.detail ?? blocker.label)}</p>
 
         {loading ? (
-          <div className="flex items-center gap-3 py-6 justify-center text-[var(--text-muted)]">
+          <div className="flex items-center justify-center gap-3 py-6 text-body text-[var(--text-muted)]">
             <Spinner size="sm" /> Drafting a friendly message…
           </div>
         ) : (
           <>
-            {aiNote && <p className="text-xs text-[var(--text-muted)]">{aiNote}</p>}
+            {aiNote && <p className="text-meta text-[var(--text-muted)]">{aiNote}</p>}
             <TextArea
+              id="nudge-message"
               label="Message"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={5}
-              helperText="Edit freely — the deep link takes them straight to the to-do."
+              helperText="Edit freely. The link takes them straight to the to-do."
             />
-            {deepLink && (
-              <p className="text-xs text-[var(--text-muted)] break-all">
-                Deep link: <span className="font-mono">{deepLink}</span>
-              </p>
-            )}
+            {deepLink && <p className="break-all text-meta text-[var(--text-muted)]">Link: {deepLink}</p>}
           </>
         )}
-
-        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <Button variant="ghost" onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleCopy} disabled={loading || !message.trim()} leftIcon={<span>📋</span>}>
-            Copy for WhatsApp
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

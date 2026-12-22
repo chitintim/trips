@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Badge, Button, EmptyState, Select, Skeleton, UserAvatar } from '../../../components/ui'
+import { Badge, Button, Card, Chip, EmptyState, Icon, Row, Select, Skeleton, UserAvatar } from '../../../components/ui'
 import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { formatDateTime, zoneTimeLabel } from '../../../lib/time'
 import { zoneOfTrip } from '../lib/tripClock'
@@ -22,7 +22,7 @@ export interface EmailsPanelProps {
 export function EmailsPanel({ tripId }: EmailsPanelProps) {
   const [limit, setLimit] = useState(EMAIL_LOG_PAGE)
   const { data: trip } = useTrip(tripId)
-  const { data: rows, isLoading: rowsLoading, isFetching } = useEmailLog(tripId, limit)
+  const { data: rows, isLoading: rowsLoading, isError, isFetching, refetch } = useEmailLog(tripId, limit)
   const { data: participants, isLoading: participantsLoading } = useAllParticipants(tripId)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [onlyNotSent, setOnlyNotSent] = useState(false)
@@ -56,80 +56,76 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
 
   if (rowsLoading || participantsLoading) return <Skeleton variant="list" lines={5} />
 
-  if (listed.length === 0) {
+  if (isError && !rows) {
     return (
       <EmptyState
-        icon="📭"
-        title="No emails yet"
-        description="Reminder emails for this trip will be listed here as they go out, with whether each one was sent."
-        compact
+        title="Couldn't load the emails"
+        description="Check your connection and try again."
+        action={
+          <Button variant="secondary" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        }
       />
     )
   }
 
+  if (listed.length === 0) {
+    return <EmptyState title="No emails yet." description="Reminder emails for this trip are listed here as they go out, with whether each one was sent." compact />
+  }
+
   return (
     <div className="space-y-3">
-      <p className="text-xs text-[var(--text-muted)]">
+      <p className="text-meta text-[var(--text-muted)]">
         The reminder emails for this trip, newest first. Times are on the trip&apos;s clock ({zoneTimeLabel(zone)}).
       </p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {kindOptions.length > 2 && (
-          <Select
-            size="sm"
-            fullWidth={false}
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value)}
-            options={kindOptions}
-            aria-label="Filter by email type"
-          />
-        )}
-        {notSentCount > 0 && (
-          <Button size="sm" variant={onlyNotSent ? 'primary' : 'secondary'} onClick={() => setOnlyNotSent((v) => !v)} aria-pressed={onlyNotSent}>
-            Not sent ({notSentCount})
-          </Button>
-        )}
-      </div>
+      {(kindOptions.length > 2 || notSentCount > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {kindOptions.length > 2 && (
+            <Select fullWidth={false} value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} options={kindOptions} aria-label="Filter by email type" />
+          )}
+          {notSentCount > 0 && (
+            <Chip selected={onlyNotSent} onClick={() => setOnlyNotSent((v) => !v)} className="min-h-11">
+              Not sent ({notSentCount})
+            </Chip>
+          )}
+        </div>
+      )}
 
       {filtered.length === 0 ? (
-        <EmptyState icon="🔍" title="No emails match this filter" compact />
+        <EmptyState title="No emails match this filter." compact />
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
+        <Card noPadding>
           {filtered.map((n) => {
             const recipient = usersById.get(n.user_id)
             const { icon, label } = describeNotificationKind(n.kind)
             const status = emailLogStatus(n)
             return (
-              <li key={n.id} className="flex items-start gap-3 py-2.5">
-                {recipient ? (
-                  <UserAvatar avatarData={recipient} size="sm" />
-                ) : (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-sm" aria-hidden="true">
-                    {icon}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm text-[var(--text-primary)]">
-                    <span className="font-medium">{recipient?.name ?? 'A former member'}</span> — {label}
-                    {n.title && <> — &quot;{n.title}&quot;</>}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {formatDateTime(n.sent_at, zone)}
-                    {status.reason && <> · {status.reason}</>}
-                  </p>
-                </div>
-                <Badge variant={status.tone} size="sm">
-                  {status.label}
-                </Badge>
-              </li>
+              <Row
+                key={n.id}
+                leading={recipient ? <UserAvatar avatarData={recipient} size="sm" /> : <Icon name={icon} />}
+                title={recipient?.name ?? 'A former member'}
+                meta={
+                  <>
+                    {label}
+                    {n.title && <> · &quot;{n.title}&quot;</>}
+                    <span className="block">
+                      {formatDateTime(n.sent_at, zone)}
+                      {status.reason && <> · {status.reason}</>}
+                    </span>
+                  </>
+                }
+                trailing={<Badge variant={status.tone}>{status.label}</Badge>}
+              />
             )
           })}
-        </ul>
+        </Card>
       )}
 
       {(rows?.length ?? 0) >= limit && (
         <div className="flex justify-center">
-          <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + EMAIL_LOG_PAGE)} isLoading={isFetching}>
+          <Button size="sm" variant="quiet" onClick={() => setLimit((l) => l + EMAIL_LOG_PAGE)} isLoading={isFetching}>
             Show more
           </Button>
         </div>

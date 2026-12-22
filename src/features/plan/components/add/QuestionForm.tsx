@@ -87,7 +87,7 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
           <label className="flex min-h-[44px] cursor-pointer items-start gap-3">
             <input type="checkbox" checked={values.hideResults} onChange={(e) => onChange({ hideResults: e.target.checked })} className="mt-0.5 h-5 w-5 accent-accent-600" />
             <span className="text-sm text-[var(--text-primary)]">
-              Don’t show counts until it’s decided
+              Don’t show counts until it’s decided or the answer-by time passes
               <span className="block text-xs text-[var(--text-muted)]">Off by default: people see how the group is leaning.</span>
             </span>
           </label>

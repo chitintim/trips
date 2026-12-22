@@ -17,8 +17,8 @@ export function sortBookings<T extends Pick<Booking, 'status' | 'cancellation_de
 const STATUS_WORD: Record<string, string> = { reserved: 'Not paid yet', paid: 'Paid' }
 
 /**
- * A booking's second line, in the list: at most two short lines, the money and then the one date that matters (the free-cancellation sentence, else the
- * booking's date). The vendor or place is named only when there is nothing about money. The rest (reference, links, refundable) is in the booking itself.
+ * A booking's second line, in the list: two short lines, the money and then the one date that matters (the free-cancellation sentence, else the
+ * booking's date; with a deadline still to come, the row adds the time left beneath it). The vendor or place is named only when there is nothing about money. The rest (reference, links, refundable) is in the booking itself.
  * `amount`, `date`, `place` and `deadline` arrive ready to show.
  */
 export function bookingDetails(

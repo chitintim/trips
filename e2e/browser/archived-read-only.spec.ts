@@ -78,7 +78,7 @@ for (const who of ['organiser', 'participant'] as Who[]) {
     await openDays(page)
     await expect(page.getByText('Welcome dinner')).toBeVisible()
     expect(await writeControls(page), 'Money').toEqual([])
-    await page.getByRole('button', { name: 'Open Settle up' }).click()
+    await page.getByRole('button', { name: 'Settle up', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     expect((await writeControls(page)).filter((c) => !c.startsWith('radio')), 'Settle up').toEqual([])
     await close(page)
@@ -144,7 +144,7 @@ test('an archived trip still takes the confirmation of a payment already marked 
     { ...listed, id: '00000000-0000-4000-8000-000000000501', from_user_id: ID.olive, to_user_id: ID.pat, status: 'suggested' },
   ]
   await page.goto(`/${ID.tripDone}/money`)
-  await page.getByRole('button', { name: 'Open Settle up' }).click()
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByRole('button', { name: 'Confirm received' })).toBeEnabled()
   for (const name of [/^mark paid/i, /record/i, /unfreeze/i, /freeze balances/i, /payment details/i]) await expect(sheet.getByRole('button', { name })).toHaveCount(0)

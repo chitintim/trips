@@ -52,7 +52,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
       deadline && left !== null
         ? left <= 0
           ? 'Free cancellation has ended'
-          : `Free cancellation until ${formatDayMonth(deadline, zone)} · ${formatDeadlineLabel(deadline, 'cancellation')}`
+          : `Free cancellation until ${formatDayMonth(deadline, zone)}`
         : null
     const place = booking.place_id ? placesById.get(booking.place_id) : undefined
     const details = bookingDetails(booking, {
@@ -76,6 +76,8 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
             ? details.map((line) => (
                 <span key={line} className={line === deadlineText && left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>
                   {line}
+                  {/* On its own line: joined to the date it wraps mid-phrase on a phone. */}
+                  {line === deadlineText && left !== null && left > 0 && deadline && <span className="block">{formatDeadlineLabel(deadline, 'cancellation')}</span>}
                 </span>
               ))
             : undefined

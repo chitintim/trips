@@ -280,7 +280,8 @@ test('one wording for places, on People and on Today', async ({ page, mock }) =>
     await expect(bar).toHaveAttribute('aria-valuemax', String(limit))
     // Today asks her, or says the trip is full: the same line either way.
     await page.goto(T)
-    await expect(page.locator('main').getByText(line, { exact: true })).toBeVisible()
+    // Today says it twice when she is asked: under "Are you coming?" and on the capacity row.
+    await expect(page.locator('main').getByText(line, { exact: true }).first()).toBeVisible()
   }
   mock.db.trips[0].capacity_limit = null
   await page.goto(`${T}/people`)

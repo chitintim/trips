@@ -183,7 +183,7 @@ test('a booking: the money deadline comes first, says "Booked", and its optional
   await tools.getByRole('tab', { name: 'Bookings' }).click()
   const rows = tools.locator('[data-row]')
   await expect(rows.first()).toContainText('Villa')
-  await expect(rows.first()).toContainText(/Free cancellation until \d+ \w{3} · \d+\s(days?|hours?) left/)
+  await expect(rows.first()).toContainText(/Free cancellation until \d+ \w{3}\s*\d+\s(days?|hours?) left/)
   await expect(rows.first()).toContainText('Booked')
   await rows.filter({ hasText: 'Train passes' }).getByRole('button', { name: /^Train passes/ }).click()
   const editor = dialog(page)
@@ -440,7 +440,7 @@ for (const width of [390, 320]) {
       await expect.poll(() => filledIn(tools)).toEqual(['Track your first booking'])
     })
 
-    test(`a booking at ${width}px, ${colorScheme}: its own "Edit", and two short lines of detail`, async ({ page, mock }) => {
+    test(`a booking at ${width}px, ${colorScheme}: its own "Edit", and short lines of detail`, async ({ page, mock }) => {
       const booking = (n: number, title: string, extra: Record<string, unknown>) => ({
         id: uid(n), trip_id: ID.tripPlan, title, vendor: 'Hakuba Stays K.K.', confirmation_ref: 'REF-1001', booked_by: ID.olive, amount: 4960, currency: 'GBP', booking_date: day(60), end_date: null,
         status: 'paid', cancellation_deadline: null, refundable: true, notes: null, option_id: null, place_id: null, expense_id: uid(400), timeline_event_id: uid(700),
@@ -466,7 +466,7 @@ for (const width of [390, 320]) {
           return { lines: Math.round(meta.getBoundingClientRect().height / parseFloat(getComputedStyle(meta).lineHeight)), ends: meta.innerText.split('\n').filter((l) => /·\s*$/.test(l)), text: meta.innerText }
         })
       )
-      expect(details.filter((d) => d.lines > 2 || d.ends.length > 0)).toEqual([])
+      expect(details.filter((d) => d.lines > (/cancel/i.test(d.text) ? 3 : 2) || d.ends.length > 0)).toEqual([])
       expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
       // The row and its "Edit" both open it.
       await tools.getByRole('button', { name: 'Edit Villa' }).click()

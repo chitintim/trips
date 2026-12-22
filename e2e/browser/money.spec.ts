@@ -192,9 +192,10 @@ test.describe('a scan from the open form keeps what was entered', () => {
   })
 
   test('Itemise takes the receipt currency, says so, and Undo puts the form back', async ({ page, mock }) => {
+    // The amount was typed in the currency the form opened with; nobody chose it. (A chosen one is asked about: see below.)
+    readsYen(mock)
     await money(page, mock)
     await openAddExpense(page)
-    await chooseEuro(page)
     await editor(page).getByRole('textbox', { name: 'Amount' }).fill('20')
     await scanInForm(page)
     await editor(page).getByRole('button', { name: /^Itemise ·/ }).click({ timeout: 15_000 })
@@ -202,7 +203,7 @@ test.describe('a scan from the open form keeps what was entered', () => {
     await expect(sheet.getByText('The amount and currency now come from the receipt.')).toBeVisible()
     await sheet.getByRole('button', { name: 'Undo' }).click()
     await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('20')
-    await expect(editor(page).getByRole('button', { name: 'Currency: EUR' })).toBeVisible()
+    await expect(editor(page).getByRole('button', { name: 'Currency: GBP' })).toBeVisible()
   })
 
   test('a second photo that is not read says the first one\'s items are gone', async ({ page, mock }) => {

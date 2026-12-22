@@ -88,13 +88,14 @@ test.describe('one filled button at most', () => {
   }
 
   // After a scan two actions compete, and the filled one can be scrolled away while the other is pinned. What is painted: one filled button, "Itemise".
-  for (const nn of [60, 130]) {
-    test(`${nn}: after a scan the one filled button is Itemise, at the top and at the end`, async ({ page, mock }) => {
+  // 130 changed how it is split before scanning, which answers the question: "Add" is the one, and the items are a row.
+  for (const [nn, name] of [[60, /^Itemise/], [130, /^Add /]] as const) {
+    test(`${nn}: after a scan the one filled button is ${name.source}, at the top and at the end`, async ({ page, mock }) => {
       await openScreen(page, mock, SCREENS.find((s) => s.nn === nn)!)
       for (const { at, found } of await sweep(page)) {
         const top = judged(found)
         expect(top, `${at}: ${top.join(' | ')}`).toHaveLength(1)
-        expect(top[0], at).toMatch(/^Itemise/)
+        expect(top[0], at).toMatch(name)
       }
     })
   }

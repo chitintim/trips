@@ -24,6 +24,7 @@ const yen = () =>
 /** Money, Add expense, Scan a receipt (read as ¥2,000), then change the currency to pounds and the amount to 10. */
 async function scanThenChoosePounds(page: Page, mock: MockBackend) {
   mock.override({ match: (t) => t === 'functions/parse-receipt', status: 200, body: { success: true, data: yen() } })
+  mock.override({ match: (t) => t === 'rpc/create_itemised_expense', body: { id: ID.expReceipt, code: 'CLAIMABC', description: 'x', replayed: false } })
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
@@ -41,7 +42,8 @@ async function scanThenChoosePounds(page: Page, mock: MockBackend) {
 
 const itemise = (page: Page) => dialog(page).getByRole('button', { name: /Itemise · 1 item read/ })
 const saveItems = (page: Page) => dialog(page).getByRole('button', { name: 'Save, then who had what' })
-const inserted = (mock: MockBackend, table: string) => mock.writesTo(`rest/${table}`).filter((w) => w.method === 'POST').map((w) => w.body)
+/** The one call that writes an itemised expense: the expense and its lines. */
+const written = (mock: MockBackend) => mock.writesTo('rpc/create_itemised_expense').map((w) => w.body)
 
 test('changing the scanned currency asks which was meant and writes nothing until answered', async ({ page, mock }) => {
   await scanThenChoosePounds(page, mock)
@@ -51,7 +53,7 @@ test('changing the scanned currency asks which was meant and writes nothing unti
   await expect(saveItems(page)).toHaveCount(0)
   await dialog(page).getByRole('textbox', { name: 'Amount' }).press('Enter')
   expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
-  expect(inserted(mock, 'expenses')).toHaveLength(0)
+  expect(written(mock)).toHaveLength(0)
 })
 
 test('keep the numbers: the items screen shows pounds and pounds are saved', async ({ page, mock }) => {
@@ -60,10 +62,11 @@ test('keep the numbers: the items screen shows pounds and pounds are saved', asy
   await itemise(page).click()
   await expect(dialog(page).getByText('£2,000.00').first()).toBeVisible()
   await saveItems(page).click()
-  await expect.poll(() => inserted(mock, 'expenses').length).toBe(1)
-  expect(inserted(mock, 'expenses')[0]).toMatchObject({ amount: 2000, currency: 'GBP' })
-  await expect.poll(() => inserted(mock, 'expense_line_items').length).toBe(1)
-  expect(inserted(mock, 'expense_line_items')[0]).toMatchObject([{ total_amount: 2000 }])
+  await expect.poll(() => written(mock).length).toBe(1)
+  const body = JSON.stringify(written(mock)[0])
+  expect(body).toContain('"amount":2000')
+  expect(body).toContain('"currency":"GBP"')
+  expect(body).toContain('"total_amount":2000')
 })
 
 test('keep it in yen: yen are saved', async ({ page, mock }) => {
@@ -72,6 +75,9 @@ test('keep it in yen: yen are saved', async ({ page, mock }) => {
   await itemise(page).click()
   await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
   await saveItems(page).click()
-  await expect.poll(() => inserted(mock, 'expenses').length).toBe(1)
-  expect(inserted(mock, 'expenses')[0]).toMatchObject({ amount: 2000, currency: 'JPY' })
+  await expect.poll(() => written(mock).length).toBe(1)
+  const body = JSON.stringify(written(mock)[0])
+  expect(body).toContain('"amount":2000')
+  expect(body).toContain('"currency":"JPY"')
+  expect(body).toContain('"total_amount":2000')
 })

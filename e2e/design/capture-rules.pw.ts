@@ -56,6 +56,19 @@ test('126: no blank receipt', async ({ page, mock }) => {
   await openScreen(page, mock, screen(126))
   // The gallery is at the end of the sheet.
   await page.evaluate(scrollSheet, true)
-  await expect(page.locator('img').first()).toBeInViewport()
+  // Every tile has something drawn in it: a picture that loaded, or (for a PDF) the receipt icon.
+  const tiles = page.locator('[role="dialog"] ul.grid > li')
+  await expect(tiles.last()).toBeInViewport()
+  await expect
+    .poll(() =>
+      tiles.evaluateAll((list) =>
+        list.filter((li) => {
+          const drawn = li.querySelector('img, svg')
+          const box = drawn?.getBoundingClientRect()
+          return !box || box.width < 8 || box.height < 8 || (drawn instanceof HTMLImageElement && drawn.naturalWidth === 0)
+        }).length
+      )
+    )
+    .toBe(0)
   await expect.poll(() => page.evaluate(emptyPictures)).toEqual([])
 })

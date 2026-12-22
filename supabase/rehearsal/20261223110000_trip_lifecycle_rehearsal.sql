@@ -79,7 +79,7 @@ SET LOCAL statement_timeout = '60s';
 --   The API gives a signed-in person no way to run SET or set_config, so only the database's own functions can set it. set_trip_archived, _do_leave and delete_trip restore the value they found.
 --
 -- conditional_date: live has CHECK (conditional_date >= CURRENT_DATE - 1) on trip_participants, re-checked on EVERY update of the row, so a reply whose date has passed made Hide, Leave and account
---   deletion fail with a raw constraint error. The same rule now applies only when the date is written (same error code and name, so old screens answer as before).
+--   deletion fail with a raw constraint error. The same rule now applies only when a signed-in person writes the date (same error code and name, so old screens answer as before).
 --
 -- BACKWARD COMPATIBLE: new columns, tables and functions; my_dashboard gains a "hidden" field and counts less for archived / hidden trips. The deployed front end never deletes a trip row.
 -- DEPENDS ON: every 20261222 migration (my_dashboard, join_trip_via_link, the membership helpers, the last-organiser rule).
@@ -165,11 +165,11 @@ $$;
 DROP TRIGGER IF EXISTS guard_participant_lifecycle_columns ON public.trip_participants;
 CREATE TRIGGER guard_participant_lifecycle_columns BEFORE INSERT OR UPDATE ON public.trip_participants FOR EACH ROW EXECUTE FUNCTION public.guard_participant_lifecycle_columns();
 
--- The rule "a condition cannot be dated in the past", applied when the date is SET, not every time anything else about an old reply changes (see the header).
+-- The rule "a condition cannot be dated in the past", applied when a PERSON sets the date, not every time anything else about an old reply changes (see the header). The system is not held to it.
 CREATE OR REPLACE FUNCTION public.guard_conditional_date()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-  IF NEW.conditional_date < CURRENT_DATE - 1 AND (TG_OP = 'INSERT' OR NEW.conditional_date IS DISTINCT FROM OLD.conditional_date) THEN
+  IF auth.uid() IS NOT NULL AND NEW.conditional_date < CURRENT_DATE - 1 AND (TG_OP = 'INSERT' OR NEW.conditional_date IS DISTINCT FROM OLD.conditional_date) THEN
     RAISE EXCEPTION 'new row for relation "trip_participants" violates check constraint "conditional_date_future"' USING ERRCODE = '23514', CONSTRAINT = 'conditional_date_future';
   END IF;
   RETURN NEW;

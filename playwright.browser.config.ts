@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { ANON_KEY, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/support/env'
+import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/support/env'
 
 /**
  * Signed-in browser tests (e2e/browser) against a mocked backend. The app is served the way production serves it: a real
@@ -34,8 +34,8 @@ export default defineConfig({
     { name: 'webkit-iphone', use: { ...devices['iPhone 13'], serviceWorkers: 'block' } },
   ],
   webServer: {
-    command: `npx vite build && npx vite preview --port ${APP_PORT} --strictPort`,
-    url: APP_URL,
+    command: `npx vite build && npx vite preview --host ${APP_BIND} --port ${APP_PORT} --strictPort`,
+    url: `http://${APP_BIND}:${APP_PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
     env: { VITE_BASE: '/', VITE_SUPABASE_URL: SUPABASE_URL, VITE_SUPABASE_ANON_KEY: ANON_KEY },

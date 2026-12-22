@@ -3,7 +3,7 @@
  * would change what is being tested (how a browser caches a file that failed to load).
  */
 import http from 'node:http'
-import { APP_PORT } from './env'
+import { APP_BIND, APP_PORT } from './env'
 
 export async function flakyHost(filePattern: RegExp): Promise<{ origin: string; requests: () => number; close: () => void }> {
   let requests = 0
@@ -12,7 +12,7 @@ export async function flakyHost(filePattern: RegExp): Promise<{ origin: string; 
       res.writeHead(503)
       return void res.end('unavailable')
     }
-    http.get({ host: 'localhost', port: APP_PORT, path: req.url, headers: req.headers }, (from) => {
+    http.get({ host: APP_BIND, port: APP_PORT, path: req.url, headers: req.headers }, (from) => {
       res.writeHead(from.statusCode!, from.headers)
       from.pipe(res)
     })

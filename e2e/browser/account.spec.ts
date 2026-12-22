@@ -15,6 +15,7 @@ const emptyFiles = (mock: MockBackend) => mock.override({ match: (t) => t.starts
 test('downloads a file of my own data, with no other person’s email', async ({ page, mock, problems }) => {
   await signIn(page, mock, 'participant')
   emptyFiles(mock)
+  mock.override({ match: (t) => t === 'rpc/calendar_links_list', body: [] })
   await openProfile(page)
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download my data' }).click()

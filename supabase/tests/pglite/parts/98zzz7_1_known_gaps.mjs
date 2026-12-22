@@ -67,7 +67,7 @@
   }
   {
     const pre = (await db.exec(R('preflight.sql'))).filter(r => r?.rows)
-    eq('gaps preflight A: the three functions are the expected ones, not yet applied', pre[0].rows.map(r => [r.expected, r.applied]), [[true, false], [true, false], [true, false]])
+    eq('gaps preflight A: the four functions are the expected ones, not yet applied', pre[0].rows.map(r => [r.expected, r.applied]), [[true, false], [true, false], [true, false], [true, false]])
   }
   await db.exec(fs.readFileSync(MIGK, 'utf8'))
   const after = await fnSig()
@@ -202,4 +202,41 @@
   try { await db.exec('BEGIN; ' + fs.readFileSync(M + '20261222110000_questions_one_scope_rule.sql', 'utf8') + ' COMMIT;') } catch (e) { again = e.message }
   try { await db.exec('ROLLBACK') } catch {}
   ok('re-running 20261222110000 after known_gaps is refused', !!again && again.includes('has since replaced decide_question'), again)
+
+  // ---- the Health tab's money card: rounding on old rows is a green count; real differences, nobody sharing, and any difference on a new row are red.
+  // supabase/checks/money_integrity.sql must put every row in the same class.
+  {
+    await jwt(null)
+    await db.exec('BEGIN')
+    try {
+      const card = async () => { const x = await call(10, 'select public.admin_health() j'); if (x.e) throw x.e; return x.r.j.checks.find(c => c.key === 'money') }
+      const by = o => Object.fromEntries(Object.entries(o).sort())
+      const listed = async () => by(Object.fromEntries((await qak(fs.readFileSync(path.join(ROOT, 'supabase/checks/money_integrity.sql'), 'utf8'))).filter(r => r.problem !== 'itemised_without_claims').map(r => [r.expense_id, r.problem])))
+      await jwt(null)
+      await db.exec(`DELETE FROM expense_item_claims; DELETE FROM expense_line_items; DELETE FROM expense_splits; DELETE FROM expenses;`)
+      const trip = (await q1k(`select id from trips limit 1`)).id
+      const people = (await qak(`select id from users order by id limit 7`)).map(x => x.id)
+      const make = async (amount, shares, created) => {
+        const id = (await q1k(`insert into expenses(trip_id, paid_by, amount, currency, description) values ($1,$2,$3,'GBP','health') returning id`, [trip, people[0], amount])).id
+        for (const [i, a] of shares.entries()) await q1k(`insert into expense_splits(expense_id, user_id, amount) values ($1,$2,$3)`, [id, people[i], a])
+        await q1k(`update expenses set created_at = $2 where id = $1`, [id, created])
+        return id
+      }
+      const OLD = '2026-04-01T00:00:00Z', NEW = '2027-01-01T00:00:00Z'
+      const seven = await make(100, [14.29, 14.29, 14.29, 14.29, 14.29, 14.29, 14.29], OLD)   // 3p over between seven people
+      await make(10, [5, 5], NEW)
+      let c = await card()
+      eq('health money: old rounding only is green and counted', [c.status, c.summary], ['green', 'Every expense adds up. 1 older expense is off by rounding only; the ledger shares the remainder out.'])
+      eq('... and the check file calls it rounding', await listed(), { [seven]: 'splits_off_by_rounding' })
+      const big = await make(10, [4, 5.9], OLD)     // 10p between two people
+      c = await card()
+      eq('health money: more than a penny a person is red', [c.status, c.summary], ['red', '1 expense where the shares do not add up to the amount.'])
+      const fresh = await make(10, [3.33, 3.33, 3.33], NEW)
+      const none = await make(10, [], OLD)
+      c = await card()
+      eq('health money: a new expense out by a penny, and one nobody shares, are red', [c.status, c.summary], ['red', '2 expenses where the shares do not add up to the amount; 1 expense has nobody sharing the cost.'])
+      eq('... the check file agrees', await listed(), by({ [seven]: 'splits_off_by_rounding', [big]: 'splits_do_not_add_up', [fresh]: 'splits_do_not_add_up', [none]: 'no_splits_or_lines' }))
+    } catch (e) { ok('health money card classes', false, e.message) }
+    await jwt(null); await db.exec('ROLLBACK')
+  }
 }

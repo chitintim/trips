@@ -11,8 +11,10 @@
 -- Columns: problem, expense_id, trip_id, frozen, currency, amount, split_sum, difference_minor,
 --          difference_pct, split_count, line_item_count, claim_count, ai_parsed, status, created_at, updated_at
 --   problem = 'no_splits_or_lines'   a plain expense with no splits and no line items (it counts for nobody)
---           | 'splits_off_by_rounding' plain expense, splits differ from the amount by 1 minor unit or less
---           | 'splits_do_not_add_up'   plain expense, splits differ from the amount by more than 1 minor unit
+--           | 'splits_off_by_rounding' plain expense made before save_expense (2026-12-22 10:54:35 UTC), out by at most 1 minor unit per person:
+--                                       old equal splits rounded to 2 decimals. Information only; the ledger shares the remainder out.
+--           | 'splits_do_not_add_up'   plain expense out by more than that, or out at all and made since save_expense (which saves exact shares)
+-- admin_health() judges the same way (20261223090000_known_gaps.sql): these two constants must stay in step.
 --           | 'splits_off_sub_unit'    plain expense, splits differ by a fraction of a minor unit (e.g. JPY 0.05)
 --           | 'itemised_without_claims' itemised receipt with no claims at all (nobody owes anything on it yet; expected
 --                                       while a receipt is still being claimed, a problem only if it stays that way)
@@ -36,6 +38,7 @@ agg AS (
   SELECT e.id AS expense_id, e.trip_id, e.currency, e.amount, e.ai_parsed, e.status, e.created_at, e.updated_at, e.unit,
          (SELECT COALESCE(sum(s.amount), 0) FROM public.expense_splits s WHERE s.expense_id = e.id) AS split_sum,
          (SELECT count(*) FROM public.expense_splits s WHERE s.expense_id = e.id) AS split_count,
+         (SELECT count(DISTINCT s.user_id) FROM public.expense_splits s WHERE s.expense_id = e.id) AS people,
          (SELECT count(*) FROM public.expense_line_items li WHERE li.expense_id = e.id) AS line_item_count,
          (SELECT count(*) FROM public.expense_item_claims c WHERE c.expense_id = e.id) AS claim_count
   FROM exp_minor e
@@ -49,7 +52,7 @@ judged AS (
 SELECT CASE
          WHEN NOT j.itemised AND j.split_count = 0 AND j.line_item_count = 0 THEN 'no_splits_or_lines'
          WHEN NOT j.itemised AND j.difference_minor = 0 THEN 'splits_off_sub_unit'
-         WHEN NOT j.itemised AND abs(j.difference_minor) <= 1 THEN 'splits_off_by_rounding'
+         WHEN NOT j.itemised AND j.created_at < timestamptz '2026-12-22 10:54:35+00' AND abs(j.difference_minor) <= greatest(j.people, 1) THEN 'splits_off_by_rounding'
          WHEN NOT j.itemised THEN 'splits_do_not_add_up'
          ELSE 'itemised_without_claims'
        END AS problem,

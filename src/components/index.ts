@@ -85,8 +85,6 @@ export type { BottomNavProps, BottomNavItemProps } from './layout/BottomNav'
 export { AppShell } from './layout/AppShell'
 export type { AppShellProps, AppShellTabItem } from './layout/AppShell'
 
-export { StageRail } from './layout/StageRail'
-export type { StageRailProps } from './layout/StageRail'
 
 
 

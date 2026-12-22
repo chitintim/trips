@@ -37,6 +37,15 @@ export const RULES = [
 /** Files that hold people's own emoji and avatar colours, or drawings: exempt from the named rules. */
 const EXEMPT = {
   'src/types/index.ts': ['emoji', 'hex'],
+  // shared word for word with the reminder emails; the app takes the emoji and the arrow off where a title is shown
+  'src/lib/todos/copy.ts': ['emoji', 'arrow'],
+  // a validation message for developers, mirrored into the functions
+  'src/shared/contracts/common.ts': ['capitals'],
+  // a data field nothing draws
+  'src/features/plan/lib/planList.ts': ['emoji'],
+  // console messages only
+  'src/lib/currency.ts': ['arrow'],
+  'src/lib/receiptUpload.ts': ['arrow'],
   'src/components/ui/Avatar/': ['hex', 'emoji'],
   'src/components/ui/illustrations/': ['hex'],
   'src/components/AvatarBuilder.tsx': ['emoji', 'hex'],

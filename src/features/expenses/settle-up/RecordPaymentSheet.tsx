@@ -169,6 +169,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       { settlementId: id, status: 'confirmed' },
       {
         onSuccess: () => {
+          // design-ok: the activity log's stored wording
           logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id, label: `${name} → You` } })
           done('Payment confirmed')
         },

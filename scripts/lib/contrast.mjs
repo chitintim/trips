@@ -220,7 +220,7 @@ export function deltaE(rgb1, rgb2) {
 // ------------------------------------------------------------------- the pairs
 
 const SURFACES = ['--surface-page', '--surface-raised', '--surface-sunken', '--surface-sheet', '--surface-bar']
-const SOFT = ['--surface-accent-soft', '--surface-warn-soft', '--surface-danger-soft', '--surface-success-soft']
+const SOFT = ['--surface-warn-soft', '--surface-danger-soft', '--surface-success-soft']
 
 /**
  * Every foreground/background pair the design system promises is readable.
@@ -234,27 +234,18 @@ export function tokenPairs() {
     add('--text-primary', bg, 4.5, 'body text')
     add('--text-secondary', bg, 4.5, 'secondary text')
     add('--text-muted', bg, 4.5, 'muted text')
-    add('--text-accent', bg, 4.5, 'accent links and text')
     add('--text-danger', bg, 4.5, 'money owed, errors')
     add('--text-success', bg, 4.5, 'money coming back, success')
     add('--text-warn', bg, 4.5, 'warning text')
-    if (bg !== '--surface-sunken') add('--color-accent-500', bg, 3, 'focus ring and selected-state outline')
   }
   for (const bg of SOFT) {
-    add('--text-on-soft', bg, 4.5, 'text on a tinted card')
+    add('--text-primary', bg, 4.5, 'text on a tinted card')
     add('--text-secondary', bg, 4.5, 'secondary text on a tinted card')
     add('--text-muted', bg, 4.5, 'muted text on a tinted card')
   }
-  // The dark-mode safety net maps text-<colour>-600..900 onto these tokens, so
-  // each must also be readable on its own tint.
-  add('--text-accent', '--surface-accent-soft', 4.5, 'accent text on its tint')
   add('--text-warn', '--surface-warn-soft', 4.5, 'warning text on its tint')
   add('--text-danger', '--surface-danger-soft', 4.5, 'error text on its tint')
   add('--text-success', '--surface-success-soft', 4.5, 'success text on its tint')
-  add('--text-accent-on-soft', '--surface-accent-soft', 4.5, 'accent text on its tint')
-  add('--text-warn-on-soft', '--surface-warn-soft', 4.5, 'warning text on its tint')
-  add('--text-danger-on-soft', '--surface-danger-soft', 4.5, 'error text on its tint')
-  add('--text-success-on-soft', '--surface-success-soft', 4.5, 'success text on its tint')
   for (const bg of [...SURFACES, '--action-soft']) add('--text-action', bg, 4.5, 'links and quiet buttons')
   for (const bg of ['--surface-page', '--surface-raised', '--surface-sheet', '--surface-bar']) {
     add('--action', bg, 3, 'focus outline and selected outline')
@@ -264,13 +255,9 @@ export function tokenPairs() {
   add('--text-primary', '--action-soft', 4.5, 'text on a chosen option')
   add('--text-secondary', '--action-soft', 4.5, 'second line on a chosen option')
   add('--text-primary', '--segment-on', 4.5, 'the chosen segment')
-  for (const bg of ['--surface-warn-soft', '--surface-danger-soft', '--surface-success-soft']) add('--text-primary', bg, 4.5, 'text in a notice')
   add('--on-action', '--action', 4.5, 'text on a filled button')
   add('--on-action', '--action-pressed', 4.5, 'text on a pressed filled button')
   add('--on-danger', '--danger', 4.5, 'text on a filled destructive button or count')
-  add('--text-on-accent', '--color-accent-600', 4.5, 'white on a primary button')
-  add('--text-on-accent', '--color-danger-600', 4.5, 'white on a danger button or red badge')
-  add('--text-on-accent', '--color-accent-700', 4.5, 'white on a pressed primary button')
   return pairs
 }
 

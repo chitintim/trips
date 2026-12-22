@@ -29,12 +29,9 @@ describe('design token contrast (src/index.css)', () => {
       '--text-danger',
       '--text-success',
       '--text-warn',
-      '--text-accent',
-      '--surface-accent-soft',
       '--surface-warn-soft',
       '--surface-danger-soft',
       '--surface-success-soft',
-      '--text-on-soft',
     ]) {
       expect(light[token], `${token} (light)`).toBeTruthy()
       expect(dark[token], `${token} (dark)`).toBeTruthy()

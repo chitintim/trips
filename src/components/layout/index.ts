@@ -7,8 +7,6 @@ export type { BottomNavProps, BottomNavItemProps, BottomNavAddProps } from './Bo
 export { AppShell } from './AppShell'
 export type { AppShellProps, AppShellTabItem } from './AppShell'
 
-export { StageRail } from './StageRail'
-export type { StageRailProps } from './StageRail'
 
 export { TripHeader } from './Header/TripHeader'
 export type { TripHeaderProps } from './Header/TripHeader'

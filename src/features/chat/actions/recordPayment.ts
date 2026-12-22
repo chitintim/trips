@@ -148,6 +148,7 @@ export const recordPaymentModule: ActionModule = {
     // only the person receiving it can confirm it; anyone else has nothing to do
     if (params.direction !== 'they_paid' || existing.status !== 'marked_paid') return { result, doneText: ALREADY_RECORDED }
     await ctx.deps.confirmPayment(ctx.queryClient, ctx.tripId, existing.id)
+    // design-ok: the activity log's stored wording
     ctx.logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: existing.id, label: `${personName(ctx.live(), params.other_user_id)} → You` } })
     return { result: { ...result, status: 'confirmed', confirmed_existing: true }, doneText: CONFIRMED_EXISTING }
   },

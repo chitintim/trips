@@ -272,6 +272,7 @@ export function useSettleOnBehalf(tripId: string) {
         trip_id: tripId,
         actor: actorId,
         verb: 'settlement_recorded_on_behalf',
+        // design-ok: the activity log's stored wording
         entity: { type: 'settlement', id: data.id, label: `${payerName} → ${receiverName}` } as Json,
         metadata: {
           payer_id: data.from_user_id,

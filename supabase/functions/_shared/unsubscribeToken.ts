@@ -91,6 +91,15 @@ export function unsubscribeSecret(): string | null {
 }
 
 /**
+ * `<SUPABASE_URL>/functions/v1`, from what the edge runtime provides (SUPABASE_URL is set by Supabase in every function), or null.
+ * There is no other setting for it: a caller that wants the default leaves `functionsBaseUrl` out or passes this.
+ */
+export function functionsBaseUrl(): string | null {
+  const supa = (env('SUPABASE_URL') ?? '').trim().replace(/\/+$/, '')
+  return /^https?:\/\/[^\s<>]+$/.test(supa) ? `${supa}/functions/v1` : null
+}
+
+/**
  * `<functions base>/email-unsubscribe?t=<token>`, or null when the secret or the base address is missing. This is the
  * one-click address for the List-Unsubscribe HEADER only; people are sent to unsubscribePageUrl. The token is the same
  * every time for the same person and scope (no time in it unless `now` is given), so a retried email has the same body.
@@ -104,11 +113,7 @@ export async function unsubscribeUrlFor(args: {
 }): Promise<string | null> {
   const secret = args.secret === undefined ? unsubscribeSecret() : args.secret
   if (!secret || secret.length < MIN_SECRET_LENGTH) return null
-  let base = args.functionsBaseUrl
-  if (base === undefined) {
-    const supa = (env('SUPABASE_URL') ?? '').replace(/\/+$/, '')
-    base = supa ? `${supa}/functions/v1` : null
-  }
+  const base = args.functionsBaseUrl === undefined ? functionsBaseUrl() : args.functionsBaseUrl
   if (!base) return null
   const issuedAt = args.now ? Math.floor(args.now.getTime() / 1000) : 0
   const token = await signUnsubscribeToken(

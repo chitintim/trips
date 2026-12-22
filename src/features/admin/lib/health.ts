@@ -1,7 +1,7 @@
 /**
  * The admin "Health" tab: the shape of what the RPC `admin_health()` returns (site admins only; migration
  * 20261222100000_admin_health.sql) and the small pure helpers around it. The words and the green/amber/red of every
- * card are decided in the database, so this file only checks the shape and counts.
+ * card are decided in the database, so this file only checks the shape and counts. One exception: see flagMissingUnsubscribe.
  */
 import { callRpc } from '../../../lib/callRpc'
 
@@ -43,7 +43,21 @@ export function parseHealthReport(raw: unknown): HealthReport {
       details,
     }
   })
+  flagMissingUnsubscribe(checks)
   return { generatedAt: typeof o.generated_at === 'string' ? o.generated_at : null, overall: worstStatus(checks.map((c) => c.status)), checks }
+}
+
+/**
+ * The reminder run records `unsubscribe_links_available: false` when it had to send without stop links (auto-chase/handler.ts).
+ * The database keeps that in the daily run's counts but has no wording for it, so it is put on the email card here.
+ */
+function flagMissingUnsubscribe(checks: HealthCheck[]): void {
+  const counts = checks.find((c) => c.key === 'daily_run')?.details.counts as Record<string, unknown> | undefined
+  const card = checks.find((c) => c.key === 'emails')
+  if (!card || counts?.unsubscribe_links_available !== false) return
+  if (card.status === 'green') card.status = 'amber'
+  card.summary = `Reminder emails are going out without an unsubscribe link. ${card.summary}`
+  card.todo = 'In Supabase, Edge Functions, Secrets, check that UNSUBSCRIBE_SECRET is set (at least 16 characters). The next hourly run clears this.'
 }
 
 /** The worst of a list of colours; an empty list is green. */

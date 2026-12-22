@@ -6,7 +6,7 @@ The reminder engine is the `auto-chase` function. It runs **every hour**, on the
 
 - **One email a day at most**, about 08:00 on **their own clock** (`users.time_zone`, the zone the app reports from their device; if unknown, the zone of the trip the email is about; if that is not set either, UK time). The first hourly run at or after 08:00 sends it; nothing goes out after 20:00 their time (it waits for the next morning).
 - The email bundles everything open for that person across all their trips, one section per trip. Times in it are written on their clock with the zone named ("Fri 12 Dec, 17:00 (HK time)"); calendar dates (a to-do's due date, a reply-by day) are just dates.
-- Every email says why they got it and has a **Stop all reminder emails** link and, per trip, **Stop emails from this trip**. The links open the app's `/unsubscribe` page, which asks before it changes anything and can turn the emails back on; mail programs' one-click unsubscribe uses the `List-Unsubscribe` header.
+- Every email says why they got it and has a **Stop all reminder emails** link and, per trip, **Stop emails from this trip**. The links open the app's `/unsubscribe` page, which asks before it changes anything and can turn the emails back on; mail programs' one-click unsubscribe uses the `List-Unsubscribe` header. The header's address is built from `SUPABASE_URL` (provided by Supabase); if that or `UNSUBSCRIBE_SECRET` is missing the email still goes, without header or stop links, and the admin Health tab says so.
 - A waitlist offer is its own email (see below). Receipt and payment emails are separate, immediate emails and unchanged.
 
 ## Who can switch what off

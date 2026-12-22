@@ -46,7 +46,7 @@ export interface QuestionManageSheetProps {
   initialOptionId?: string | null
 }
 
-type Child = null | 'decide' | 'schedule' | 'mark_booked' | 'unmark_booked' | 'settings' | 'add_option' | 'reopen' | 'delete' | 'add_todo' | 'booking' | 'nudge_pick' | 'nudge_draft'
+type Child = null | 'decide' | 'schedule' | 'mark_booked' | 'unmark_booked' | 'settings' | 'add_option' | 'edit_option' | 'reopen' | 'delete' | 'add_todo' | 'booking' | 'nudge_pick' | 'nudge_draft'
 type View = 'home' | 'answers' | 'nudge'
 
 /**
@@ -100,6 +100,7 @@ function ManageBody({
   const [view, setView] = useState<View>('home')
   const [child, setChild] = useState<Child>(null)
   const [bookOptionId, setBookOptionId] = useState<string | null>(null)
+  const [editOptionId, setEditOptionId] = useState<string | null>(null)
   const [initialApplied, setInitialApplied] = useState(false)
   const [nudgeTarget, setNudgeTarget] = useState<{ userId: string; name: string } | null>(null)
 
@@ -237,6 +238,8 @@ function ManageBody({
     }
   }
 
+  const editOption = editOptionId ? section.options.find((o) => o.id === editOptionId) ?? null : null
+
   const homeOpen = isOpen && child === null
   const title = view === 'answers' ? 'Everyone’s answers' : view === 'nudge' ? 'Remind people' : 'Manage question'
 
@@ -316,6 +319,29 @@ function ManageBody({
                   ))}
                 </ul>
               )}
+              {card.stage === 'open' && !isTripFinished(trip) && liveOptions.length > 0 && (
+                <div className="space-y-1.5">
+                  <h4 className="text-sm font-medium text-[var(--text-primary)]">Options</h4>
+                  <ul className="space-y-2" aria-label="Options">
+                    {liveOptions.map((o) => (
+                      <li key={o.id} className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-2.5">
+                        <span className="min-w-0 break-words text-sm text-[var(--text-primary)]">{o.title}</span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Edit or delete ${o.title}`}
+                          onClick={() => {
+                            setEditOptionId(o.id)
+                            setChild('edit_option')
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {card.stage === 'booked' && <p className="text-xs text-[var(--text-muted)]">This question is booked, so it is read-only. Reopen it to change it.</p>}
             </>
           )}
@@ -390,6 +416,17 @@ function ManageBody({
         option={null}
         decisionShape={getDecisionShape(section.metadata)}
       />
+
+      {editOption && (
+        <OptionEditorSheet
+          isOpen={isOpen && child === 'edit_option'}
+          onClose={closeChild}
+          tripId={tripId}
+          sectionId={section.id}
+          option={editOption}
+          decisionShape={getDecisionShape(section.metadata)}
+        />
+      )}
 
       <ReopenDecisionDialog isOpen={isOpen && child === 'reopen'} onClose={closeChild} tripId={tripId} section={section} decidedTitle={decidedOption?.title ?? null} />
 

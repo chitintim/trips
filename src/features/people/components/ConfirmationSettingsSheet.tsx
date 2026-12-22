@@ -118,10 +118,6 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
 
   const handleSave = async () => {
     if (values.confirmationEnabled) {
-      if (!values.confirmationMessage.trim()) {
-        showToast({ type: 'error', message: 'Please provide a confirmation message' })
-        return
-      }
       if (values.capacityLimit && (parseInt(values.capacityLimit, 10) <= 0 || isNaN(parseInt(values.capacityLimit, 10)))) {
         showToast({ type: 'error', message: 'Capacity limit must be a positive number' })
         return
@@ -246,7 +242,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           <div className="space-y-5">
             <div>
               <TextArea
-                label="Confirmation message (markdown)"
+                label="Confirmation message (optional, markdown)"
                 value={values.confirmationMessage}
                 onChange={(e) => updateField('confirmationMessage', e.target.value)}
                 rows={5}

@@ -62,3 +62,26 @@ describe('admin health report', () => {
     await expect(fetchAdminHealth(bad)).rejects.toThrow('Site admins only')
   })
 })
+
+describe('reminders sent without an unsubscribe link', () => {
+  const report = (available: boolean) =>
+    parseHealthReport({
+      checks: [
+        { key: 'daily_run', status: 'green', details: { counts: { unsubscribe_links_available: available } } },
+        { key: 'emails', status: 'green', summary: '2 reminder items emailed.', todo: 'Nothing to do.', details: {} },
+      ],
+    })
+
+  it('turns the email card amber and says what to do', () => {
+    const r = report(false)
+    const card = r.checks[1]
+    expect(card.status).toBe('amber')
+    expect(card.summary).toContain('without an unsubscribe link')
+    expect(card.todo).toContain('UNSUBSCRIBE_SECRET')
+    expect(r.overall).toBe('amber')
+  })
+
+  it('leaves the card alone when the links are there', () => {
+    expect(report(true).checks[1].status).toBe('green')
+  })
+})

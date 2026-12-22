@@ -76,6 +76,22 @@ describe('JoinTrip (signed in)', () => {
     expect(names()).toEqual(['join_trip_via_link', 'redeem_invitation'])
   })
 
+  it('someone already on the trip is told so and gets a button to open it, not "Join"', async () => {
+    answer({ link: () => Promise.resolve(NOT_A_LINK) })
+    supabaseMock.from.mockImplementation(() => {
+      const q: Record<string, unknown> = {}
+      for (const m of ['select', 'eq']) q[m] = () => q
+      q.limit = () => Promise.resolve({ data: [{ user_id: 'u1' }], error: null })
+      return q as never
+    })
+    page()
+    expect(await screen.findByText("You're already on this trip.")).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /join this trip/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open the trip' }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/x'))
+    expect(names()).toEqual([])
+  })
+
   it('joins at once with ?auto=1', async () => {
     answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
     page('/join/abc123?auto=1')

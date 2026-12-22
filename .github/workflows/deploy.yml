@@ -18,7 +18,7 @@ concurrency:
 jobs:
   # Everything that can say "do not ship". `build` waits for this whole job (needs: checks), so a red step here means nothing is
   # uploaded and the live site stays as it was. The steps are the same as ci.yml's `checks` plus the two odd time zones.
-  # Playwright E2E is deliberately NOT run here (browser install, slower, less steady); ci.yml runs it on every push and pull request,
+  # Playwright E2E is deliberately NOT run here (slower, less steady); ci.yml runs it on every push and pull request,
   # master included, and reports it, but a red smoke test does not hold back a deploy.
   checks:
     runs-on: ubuntu-latest

@@ -134,4 +134,4 @@ for (const [migName, tplName, outName] of WAVE1) {
 // api surface: the builder reads the grant lists out of the migration, so it stays its own file and is run from here
 execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })
 // the second release: each has its own builder (the questions one reads the live md5s out of the baseline)
-for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })
+for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux', 'trip-lifecycle']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })

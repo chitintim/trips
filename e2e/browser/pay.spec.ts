@@ -106,6 +106,6 @@ test('the same sheet opens from Profile, on top of it, and saving leaves the pro
   await sheet.getByRole('button', { name: 'Save' }).click()
   await expect.poll(() => mock.writesTo('rpc/set_payment_handles').length).toBe(1)
   await expect(sheet).toHaveCount(0)
-  await expect(page.getByRole('dialog', { name: 'Edit profile' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible()
   expect(mock.writesTo('rest/users')).toHaveLength(0)
 })

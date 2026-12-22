@@ -689,7 +689,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {suggested.length === 0 && !isFrozen && !everythingSettled && (
         <Card>
-          <p className="text-body font-semibold text-[var(--text-primary)]">All settled up</p>
+          <p className="text-body font-semibold text-[var(--text-primary)]">Everyone is all square</p>
           <p className="text-meta text-[var(--text-muted)]">
             {currentSettlements.some((s) => s.status === 'marked_paid')
               ? 'Everything owed has been paid. Some payments are waiting to be confirmed.'

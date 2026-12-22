@@ -154,7 +154,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
   const showRefreshHint = !hintDismissed && isLegacyEmojiOnly(user) && avatarTab === 'emoji'
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Edit profile">
+    <Modal isOpen={isOpen} onClose={handleClose} title="Profile">
       <div className="space-y-6">
         {/* Name and picture save together; everything below opens its own sheet. */}
         <form id="profile-form" onSubmit={handleSubmit} className="space-y-4">

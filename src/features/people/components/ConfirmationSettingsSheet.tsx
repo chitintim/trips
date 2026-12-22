@@ -157,7 +157,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           currency: values.currency,
         })
       )
-      showToast({ type: 'success', message: 'Confirmation settings saved' })
+      showToast({ type: 'success', message: 'Reply tracking saved' })
       clearDraft()
       onClose()
     } catch (err) {

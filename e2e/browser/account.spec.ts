@@ -98,7 +98,7 @@ test('each row opens its own sheet with one filled button at most, and nothing i
     ['Delete my account', 'Delete my account'],
     ['Sign out', 'Sign out?'],
   ]) {
-    await page.getByRole('dialog', { name: 'Edit profile' }).getByRole('button', { name: new RegExp(`^${row}`) }).click()
+    await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: new RegExp(`^${row}`) }).click()
     const sheet = page.getByRole('dialog', { name: new RegExp(`^${title.replace('?', '\\?')}`) })
     await expect(sheet).toBeVisible()
     await page.waitForLoadState('networkidle')
@@ -113,11 +113,11 @@ test('each row opens its own sheet with one filled button at most, and nothing i
 test('signs out from Profile inside a trip, after asking', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await openProfile(page)
-  await page.getByRole('dialog', { name: 'Edit profile' }).getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: 'Sign out' }).click()
   const ask = page.getByRole('dialog', { name: 'Sign out?' })
   await ask.getByRole('button', { name: 'Not now' }).click()
   await expect(ask).toHaveCount(0)
-  await page.getByRole('dialog', { name: 'Edit profile' }).getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: 'Sign out' }).click()
   await ask.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })
@@ -126,7 +126,7 @@ test('signs out from Profile on the dashboard', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await page.goto('/')
   await page.locator('header').getByRole('button').first().click() // the avatar, which opens Profile
-  await page.getByRole('dialog', { name: 'Edit profile' }).getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })

@@ -79,8 +79,9 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
   const handleClose = () => confirmClose(onClose)
 
   const wholeNumber = (text: string) => /^\s*\d+\s*$/.test(text)
-  const missing = !wholeNumber(values.delayHours)
-    ? { text: 'Wait: whole hours, 0 or more.', field: 'chase-delay' }
+  // A part hour is cut off on saving, as it always was; only nothing, words or a negative number is refused.
+  const missing = !(values.delayHours.trim() !== '' && Number(values.delayHours) >= 0)
+    ? { text: 'Wait: a number of hours, 0 or more.', field: 'chase-delay' }
     : !wholeNumber(values.maxReminders) || Number(values.maxReminders) < 1
       ? { text: 'Reminders: a whole number, 1 or more.', field: 'chase-max' }
       : // Only for a number typed now: a larger one already stored must not stop the other settings being saved.

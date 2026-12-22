@@ -1017,7 +1017,7 @@ export const SCREENS: Screen[] = [
     before: (c) => answer(c, 'rpc/get_invitation_admin_details', invitationRows()),
     act: async (c) => {
       await tap(c, 'invitations tab', c.page.getByRole('tab', { name: 'Invitations' }))
-      await expect(c.page.getByText('JAPOW-NEW-1').first()).toBeVisible()
+      await expect(c.page.getByText('JAPOW-NEW-1').filter({ visible: true }).first()).toBeVisible()
     },
   },
 ]

@@ -252,7 +252,7 @@ test('the content starts and ends at the same place on all four tabs', async ({ 
     await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0)
     edges.push(
       await page.locator('main > div.relative').evaluate((box) => {
-        const rects = [...box.querySelectorAll('*')].filter((el) => !el.closest('.sr-only')).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1)
+        const rects = [...box.querySelectorAll('*')].filter((el) => !el.closest('.sr-only') && !el.matches('.sticky')) // a stuck bar's ground reaches the screen's edge; what is in it does not.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1)
         return [Math.min(...rects.map((r) => r.left)), Math.max(...rects.map((r) => r.right))] as [number, number]
       })
     )

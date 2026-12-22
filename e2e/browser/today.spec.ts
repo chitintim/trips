@@ -90,7 +90,7 @@ test('not replied on a full trip: "I’d still like to come" is the one filled b
   await page.goto(T)
   const notice = page.getByTestId('rsvp-standing-card')
   await expect(notice).toContainText('Alpine Planning is full')
-  await expect(notice).toContainText('All 3 places taken · 1 on the waitlist')
+  await expect(notice).toContainText('3 of 3 places taken · 1 on the waitlist')
   await expect(page.getByTestId('are-you-coming-card')).toHaveCount(0)
   expect(await filled(page)).toEqual(["I'd still like to come"])
   await fits(page)

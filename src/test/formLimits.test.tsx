@@ -89,9 +89,8 @@ describe('limits the browser used to hold', () => {
     [/max reminders/i, '11', 'Use 10 reminders or fewer.'],
     [/max reminders/i, '0', 'Reminders: a whole number, 1 or more.'],
     [/max reminders/i, '2.5', 'Reminders: a whole number, 1 or more.'],
-    [/wait before/i, '-1', 'Wait: whole hours, 0 or more.'],
-    [/wait before/i, '1.5', 'Wait: whole hours, 0 or more.'],
-    [/wait before/i, '', 'Wait: whole hours, 0 or more.'],
+    [/wait before/i, '-1', 'Wait: a number of hours, 0 or more.'],
+    [/wait before/i, '', 'Wait: a number of hours, 0 or more.'],
   ])('reminder settings %s = "%s"', (label, value, text) => {
     open(<ChaseSettingsSheet isOpen onClose={vi.fn()} trip={tripRow as unknown as Trip} />)
     type(label, value)

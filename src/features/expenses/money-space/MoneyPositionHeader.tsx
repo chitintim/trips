@@ -130,7 +130,7 @@ export function MoneyPositionHeader({
   // Nothing was ever recorded and there is nobody to pay: no rows about paying.
   const alone = expenses.length + settlements.length + carryovers.length === 0 && !participants.some((p) => p.user_id !== currentUserId)
   // Settle up (statement, past payments, export) is always one tap away: a row wherever the filled button is not.
-  const openRow = !alone && square
+  const openRow = !alone && (square || onRecordPayment === null)
   const line = frozen ? (
     <>
       <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">Expenses can’t be added or changed while people settle up.</span>

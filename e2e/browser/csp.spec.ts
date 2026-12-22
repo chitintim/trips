@@ -141,7 +141,7 @@ for (const tab of ['Health', 'Assistant']) {
     await signIn(page, mock)
     await page.goto('/')
     await page.getByRole('tab', { name: new RegExp(tab) }).click()
-    await expect(page.getByText(tab === 'Health' ? 'Reminder emails' : /Harbour Settled|Alpine Planning/).first()).toBeVisible()
+    await expect(page.getByText(tab === 'Health' ? 'Reminder emails' : /Harbour Settled|Alpine Planning/).filter({ visible: true }).first()).toBeVisible()
     await clean(page, mock, problems, `admin ${tab}`)
   })
 }

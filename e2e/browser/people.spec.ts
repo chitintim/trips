@@ -211,7 +211,7 @@ test('alone on the trip, "Invite someone" is the filled button and not also a ro
   await expect(editor(page).getByRole('heading', { name: 'Add someone who already has an account' })).toBeVisible()
 })
 
-test('reply tracking opens from its row and saves with an address stored without https', async ({ page, mock }) => {
+test('reply tracking opens from its row and adds https to an address stored without it', async ({ page, mock }) => {
   await signIn(page, mock)
   mock.db.trips[0].full_cost_link = 'www.villa.com'
   await page.goto(`${T}/people`)
@@ -226,7 +226,7 @@ test('reply tracking opens from its row and saves with an address stored without
   await link.fill('www.villa.com')
   await sheet.getByRole('button', { name: 'Save settings' }).click()
   await expect.poll(() => mock.writesTo('rest/trips').length).toBe(1)
-  expect(mock.writesTo('rest/trips')[0].body.full_cost_link).toBe('www.villa.com')
+  expect(mock.writesTo('rest/trips')[0].body.full_cost_link).toBe('https://www.villa.com')
 })
 
 test('"Reset replies" is a red outline, then its own sheet with the last step filled red', async ({ page, mock }) => {

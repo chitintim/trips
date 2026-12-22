@@ -117,7 +117,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {s.status === 'marked_paid' && mismatchAmount !== undefined && (
-        <p className="text-meta text-[var(--text-warn)]">
+        <p className="text-body text-[var(--text-warn)]">
           Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatchAmount, currency)} instead of {amount}. This record is
           kept — an organiser should review before confirming.
         </p>

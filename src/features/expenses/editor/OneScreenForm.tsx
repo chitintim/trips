@@ -111,7 +111,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onAmountChange={(v) => onChange({ amount: v })}
         currency={draft.currency}
         onCurrencyChange={(v) => onChange({ currency: v })}
-        onBlur={() => setTouched((t) => ({ ...t, amount: true }))}
+        // Leaving an empty amount says nothing: the error would push the rows down under the finger that is tapping one (the button says it instead).
+        onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
       {lockNote ? (

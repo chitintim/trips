@@ -22,7 +22,7 @@ export function Section({ title, count, action, level = 2, id, className = '', c
       <div className="flex min-h-11 items-center justify-between gap-3">
         <Heading id={headingId} className="min-w-0 break-words text-heading text-[var(--text-primary)]">
           {title}
-          {!!count && <span className="font-normal text-[var(--text-muted)]"> {count}</span>}
+          {!!count && <span className="text-[var(--text-muted)]"> {count}</span>}
         </Heading>
         {action && <div className="shrink-0">{action}</div>}
       </div>

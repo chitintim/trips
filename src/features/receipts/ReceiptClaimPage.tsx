@@ -140,7 +140,7 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
       {editable && r.deadline && (
         <div className="space-y-1">
           <p className="text-body font-semibold text-[var(--text-primary)]">{replyByLine(r.deadline)}</p>
-          {screen === 'open' && <p className="text-meta text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
+          {screen === 'open' && <p className="text-body text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
         </div>
       )}
 

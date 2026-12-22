@@ -107,7 +107,7 @@ export function Dashboard() {
         </div>
 
         {isAdmin && (
-          <div className="border-t border-[var(--border-subtle)]">
+          <div className="border-t border-[var(--border-subtle)] pt-1">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <Tabs value={activeTab} onChange={(v) => setActiveTab(v as AdminTab)}>
                 <Tabs.List>

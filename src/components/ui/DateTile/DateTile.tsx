@@ -20,7 +20,7 @@ export function DateTile({ seed, date, className = '' }: DateTileProps) {
       style={tripHueStyle(seed)}
       className={`flex h-[52px] w-12 shrink-0 flex-col items-center justify-center rounded-control bg-[var(--trip)] text-[var(--on-trip)] ${className}`.trim()}
     >
-      <span className="text-heading font-bold">{Number(day)}</span>
+      <span className="text-heading font-semibold">{Number(day)}</span>
       <span className="text-label font-semibold">{MONTHS[Number(month) - 1]}</span>
     </span>
   )

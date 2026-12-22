@@ -40,7 +40,8 @@ export function OptionCard({ title, meta, kind, selected = false, rank, onClick,
         </span>
         {kind === 'go' && <Icon name="forward" size={20} className="self-center text-[var(--text-muted)]" />}
       </button>
-      {footer && <div className="px-4 pb-3">{footer}</div>}
+      {/* 8px between the card's own button and anything tappable under it. */}
+      {footer && <div className="px-4 pb-3 pt-4">{footer}</div>}
     </div>
   )
 }

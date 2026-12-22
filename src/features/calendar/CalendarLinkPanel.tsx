@@ -102,7 +102,7 @@ export function CalendarLinkPanel({
       {current && !shown && !readOnly && !confirmNew && <p>A new link turns the old one off, so a calendar using the old one stops updating.</p>}
 
       {message && <p role="status" className="font-medium text-[var(--text-primary)]">{message}</p>}
-      <p className="text-meta">
+      <p className="text-body">
         Anyone who has the link can see {what}, so don't share it. Google Calendar can take up to a day to show changes; other calendar apps also check on their own timetable.
       </p>
     </div>

@@ -66,7 +66,7 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
       {columns.claimDeadline && (
         <div>
           <p className="text-body text-[var(--text-primary)]">{replyByLine(columns.claimDeadline)}</p>
-          {response === null && <p className="text-meta text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
+          {response === null && <p className="text-body text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
         </div>
       )}
       {response === 'done' && (

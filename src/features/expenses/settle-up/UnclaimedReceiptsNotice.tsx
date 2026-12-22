@@ -17,7 +17,8 @@ export function UnclaimedReceiptsNotice({ receipts, canManageTrip, className }: 
   return (
     <div id="unclaimed-receipts" className={className}>
       <Banner tone="warn" title={NOTICE_TITLE}>
-        <ul>
+        {/* 8px between two receipts to open. */}
+        <ul className="space-y-2">
           {receipts.map((r) => (
             <li key={r.expenseId}>
               {r.claimCode ? (
@@ -30,7 +31,7 @@ export function UnclaimedReceiptsNotice({ receipts, canManageTrip, className }: 
             </li>
           ))}
         </ul>
-        <p className="text-meta text-[var(--text-secondary)]" role="status">
+        <p className="text-body text-[var(--text-secondary)]" role="status">
           {advice}
         </p>
       </Banner>

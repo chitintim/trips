@@ -18,7 +18,9 @@ export function Disclosure({ title, meta, defaultOpen = false, open, onOpenChang
   const bodyId = useId()
   return (
     <div>
+      {/* A row that opens in place: like any two rows of a list, it may touch its neighbours. */}
       <button
+        data-row=""
         type="button"
         aria-expanded={isOpen}
         aria-controls={isOpen ? bodyId : undefined}

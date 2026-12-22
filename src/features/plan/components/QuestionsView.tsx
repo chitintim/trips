@@ -155,7 +155,7 @@ export function QuestionsView({
           <div className="space-y-3">
             <Card noPadding>
               {row(first)}
-              <div className="px-4 pb-4">
+              <div className="px-4 pb-4 pt-2">
                 {showAnswerAll(needs.length) ? (
                   <Button fullWidth onClick={() => navigate(ANSWER_ALL_SEARCH)}>
                     Answer all ({needs.length})

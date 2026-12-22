@@ -119,7 +119,8 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
             </Button>
           }
         >
-          <Card noPadding>{sorted.map(row)}</Card>
+          {/* 8px under the heading's button. */}
+          <Card noPadding className="mt-2">{sorted.map(row)}</Card>
         </Section>
       )}
 

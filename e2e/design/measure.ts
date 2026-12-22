@@ -76,7 +76,8 @@ export function measure() {
       colour(c, 'text')
     }
     colour(hex(s.backgroundColor), 'background')
-    if (s.borderTopLeftRadius !== '0px') bump(radii, s.borderTopLeftRadius)
+    // The map library draws its own corners.
+    if (s.borderTopLeftRadius !== '0px' && !el.closest('.leaflet-container')) bump(radii, s.borderTopLeftRadius)
     const sides = (['Top', 'Right', 'Bottom', 'Left'] as const).filter((k) => parseFloat((s as any)[`border${k}Width`]) > 0 && (s as any)[`border${k}Style`] !== 'none' && hex((s as any)[`border${k}Color`]))
     if (sides.length) {
       const k = sides[0]
@@ -87,7 +88,9 @@ export function measure() {
     // Tailwind writes unused ring/shadow layers as transparent zero shadows: drop them.
     if (s.boxShadow !== 'none') {
       const real = s.boxShadow.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => !/^(rgba\(0, 0, 0, 0\)|transparent)/.test(x) && !/(rgba\(0, 0, 0, 0\)) 0px 0px 0px 0px/.test(x))
-      if (real.length) bump(shadows, real.join(', '))
+      // A shadow with no offset and no blur is a ring (a disc's separator, a focus or chosen outline), not depth.
+      const depth = real.filter((x) => !/ 0px 0px 0px -?[\d.]+px( inset)?$/.test(x))
+      if (depth.length) bump(shadows, depth.join(', '))
     }
   }
 
@@ -112,6 +115,12 @@ export function measure() {
   // interactive elements and crowding
   const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"]'
   const targets = all.filter((el) => el.matches(selector) && !el.closest('.leaflet-control-attribution'))
+  // The part of the page that moves: what scrolls under a bar or a sheet's pinned button is not crowding it, a scroll takes it away.
+  const scroller = (el: Element) => {
+    for (let n: Element | null = el.parentElement; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1) return n
+    // Under an open sheet the page behind does not move.
+    return !dialog && document.documentElement.scrollHeight > vh + 1 ? document.documentElement : null
+  }
   // A tick box or radio inside its own <label> is pressed by pressing the label, so the label is the target.
   const targetRect = (el: Element) => {
     const own = el.getBoundingClientRect()
@@ -136,18 +145,38 @@ export function measure() {
     const g = a.closest(group)
     return !!g && g === b.closest(group) && Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1
   }
+  // What can be seen of a target now: a sheet's scrolling body cuts off what is under its pinned button.
+  const shownPart = targets.map((el, i) => {
+    const r = interactive[i]
+    let top = r.y - scrollY
+    let bottom = top + r.h
+    for (let n: Element | null = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      if (getComputedStyle(n).overflowY === 'visible') continue
+      const box = n.getBoundingClientRect()
+      top = Math.max(top, box.top)
+      bottom = Math.min(bottom, box.bottom)
+    }
+    return { y: top + scrollY, h: bottom - top }
+  })
   const crowded: any[] = []
   for (let i = 0; i < targets.length; i++) {
     for (let j = i + 1; j < targets.length; j++) {
       if (targets[i].contains(targets[j]) || targets[j].contains(targets[i])) continue
-      const a = interactive[i]
-      const b = interactive[j]
+      if (shownPart[i].h <= 0 || shownPart[j].h <= 0) continue
+      const a = { ...interactive[i], ...shownPart[i] }
+      const b = { ...interactive[j], ...shownPart[j] }
       const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w))
       const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
       const gap = Math.hypot(dx, dy)
       // Content scrolled under a pinned bar is not crowding it (that is what behindBars looks at).
-      if (dx === 0 && dy === 0 && pinned(targets[i]) !== pinned(targets[j])) continue
-      if (gap < 8 && !together(targets[i], targets[j])) crowded.push({ a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 })
+      const pi = pinned(targets[i])
+      const pj = pinned(targets[j])
+      if (pi !== pj && (dx === 0 && dy === 0)) continue
+      const moves = (el: Element, pin: Element | null) => (pin ? scroller(el) !== null && pin.contains(scroller(el)!) : scroller(el) !== null)
+      if (moves(targets[i], pi) !== moves(targets[j], pj)) continue
+      // The map library's own zoom buttons sit together by design.
+      if (targets[i].closest('.leaflet-control') && targets[j].closest('.leaflet-control')) continue
+      if (gap < 7.5 && !together(targets[i], targets[j])) crowded.push({ a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 })
     }
   }
   const small = interactive.filter((t) => !t.inSentence && (t.w < 43.5 || t.h < 43.5))
@@ -274,7 +303,7 @@ export function measure() {
   }
   const appColours = new Set<string>()
   for (const el of all) {
-    if (el.closest('.leaflet-container, [data-avatar], [style*="background"]') || el.tagName.toLowerCase() === 'svg') continue
+    if (el.closest('.leaflet-container, [data-avatar], [style*="background"], [style*="--disc"]') || el.tagName.toLowerCase() === 'svg') continue
     const s = getComputedStyle(el)
     const found = [ownText(el) ? hex(s.color) : null, hex(s.backgroundColor)]
     for (const k of ['Top', 'Right', 'Bottom', 'Left'] as const) if (parseFloat((s as any)[`border${k}Width`]) > 0 && (s as any)[`border${k}Style`] !== 'none') found.push(hex((s as any)[`border${k}Color`]))

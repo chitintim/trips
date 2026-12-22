@@ -291,6 +291,12 @@
 /* Global element defaults                                                */
 /* ====================================================================== */
 
+/* One of the three weights, not the browser's "bolder". */
+strong,
+b {
+  font-weight: 600;
+}
+
 html {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;

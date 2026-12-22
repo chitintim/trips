@@ -6,5 +6,5 @@ import { MEASUREMENTS, SHOTS } from './out'
 export default function setup() {
   for (const dir of [SHOTS, MEASUREMENTS]) fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(path.join(SHOTS, '.index'), { recursive: true })
-  fs.mkdirSync(path.join(MEASUREMENTS, '320'), { recursive: true })
+  for (const folder of ['320', 'dark', 'desktop']) fs.mkdirSync(path.join(MEASUREMENTS, folder), { recursive: true })
 }

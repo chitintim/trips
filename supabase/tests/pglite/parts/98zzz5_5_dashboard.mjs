@@ -1,5 +1,5 @@
 // ======================================================================================================================================
-// DASHBOARD (20261222130000, W3-D): my_dashboard(). Named so it sorts just BEFORE 98zzzz_combined_grants.mjs: that part proves every RPC the app calls exists and is granted, and
+// DASHBOARD (20261222130000, W3-D): my_dashboard(). Named so it sorts BEFORE 98zzz6_combined_grants.mjs: that part proves every RPC the app calls exists and is granted, and
 // the front end calls my_dashboard, so this migration has to be on the shared database by then. The migration only ADDS a function, so it leaves the database valid for the parts after it.
 // Stubs it needs (created here, IF NOT EXISTS): the planning / claims / to-do tables and columns the function reads, and row security on trips as live has it.
 // ======================================================================================================================================

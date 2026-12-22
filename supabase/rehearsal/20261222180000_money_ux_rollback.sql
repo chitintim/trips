@@ -33,7 +33,7 @@ BEGIN
   RAISE EXCEPTION 'Only organizers can record a payment directly' USING ERRCODE = '42501';
 END $function$;
 
--- log_expense_change: the save-expense body (the delete branch keeps splits only)
+-- log_expense_change: the save-expense migration's body (fails open; the delete branch keeps splits only)
 CREATE OR REPLACE FUNCTION public.log_expense_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -47,45 +47,52 @@ DECLARE
   v_before jsonb;
   v_after jsonb;
   v_splits jsonb;
-  v_raw text := nullif(current_setting('app.save_expense_splits', true), '');
+  v_raw text;
 BEGIN
-  -- save_expense hands the old / new splits over in a transaction-local setting; the first row written for that expense in this transaction carries them
-  v_splits := CASE WHEN v_raw IS NULL THEN NULL ELSE v_raw::jsonb END;
+  -- THE WHOLE LOGGING BODY FAILS OPEN: whatever goes wrong in here is reported as a warning and the person's write goes ahead (see the header).
+  BEGIN
+    v_raw := nullif(current_setting('app.save_expense_splits', true), '');
+    -- save_expense hands the old / new splits over in a transaction-local setting; the first row written for that expense in this transaction carries them
+    v_splits := CASE WHEN v_raw IS NULL THEN NULL ELSE v_raw::jsonb END;
 
-  IF TG_OP = 'INSERT' THEN
-    v_after := to_jsonb(NEW) - 'ai_parsed_data';
-    IF v_splits IS NOT NULL THEN
-      v_after := v_after || jsonb_build_object('splits', v_splits -> 'after');
-      PERFORM set_config('app.save_expense_splits', '', true);
+    IF TG_OP = 'INSERT' THEN
+      v_after := to_jsonb(NEW) - 'ai_parsed_data';
+      IF v_splits IS NOT NULL THEN
+        v_after := v_after || jsonb_build_object('splits', v_splits -> 'after');
+        PERFORM set_config('app.save_expense_splits', '', true);
+      END IF;
+      INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'create', NULL, v_after);
+    ELSIF TG_OP = 'UPDATE' THEN
+      v_old := to_jsonb(OLD) - v_skip;
+      v_new := to_jsonb(NEW) - v_skip;
+      SELECT jsonb_object_agg(k, v_old -> k), jsonb_object_agg(k, v_new -> k) INTO v_before, v_after
+        FROM jsonb_object_keys(v_new) AS k WHERE (v_old -> k) IS DISTINCT FROM (v_new -> k);
+      IF v_before IS NULL AND v_splits IS NULL THEN
+        RETURN NEW;   -- only updated_at / status moved (a claim changed the receipt status): nothing worth a history row
+      END IF;
+      IF v_splits IS NOT NULL THEN
+        v_before := coalesce(v_before, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'before');
+        v_after := coalesce(v_after, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'after');
+        PERFORM set_config('app.save_expense_splits', '', true);
+      END IF;
+      INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'update', v_before, v_after);
+    ELSE
+      -- BEFORE DELETE, so the splits are still there. A trip that is being deleted (its row is already gone, this is the cascade) writes nothing; so does a user deleted with their expenses
+      -- only when the trip itself is gone. Otherwise a 'delete' row is written (actor NULL when no person is signed in).
+      IF EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id) THEN
+        SELECT coalesce(jsonb_agg(jsonb_build_object('user_id', s.user_id, 'amount', s.amount, 'split_type', s.split_type, 'percentage', s.percentage, 'shares', s.shares) ORDER BY s.user_id), '[]'::jsonb)
+          INTO v_splits FROM public.expense_splits s WHERE s.expense_id = OLD.id;
+        v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits);
+        INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (OLD.id, OLD.trip_id, auth.uid(), 'delete', v_before, NULL);
+      END IF;
     END IF;
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'create', NULL, v_after);
-    RETURN NEW;
-  ELSIF TG_OP = 'UPDATE' THEN
-    v_old := to_jsonb(OLD) - v_skip;
-    v_new := to_jsonb(NEW) - v_skip;
-    SELECT jsonb_object_agg(k, v_old -> k), jsonb_object_agg(k, v_new -> k) INTO v_before, v_after
-      FROM jsonb_object_keys(v_new) AS k WHERE (v_old -> k) IS DISTINCT FROM (v_new -> k);
-    IF v_before IS NULL AND v_splits IS NULL THEN
-      RETURN NEW;   -- only updated_at / status moved (a claim changed the receipt status): nothing worth a history row
-    END IF;
-    IF v_splits IS NOT NULL THEN
-      v_before := coalesce(v_before, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'before');
-      v_after := coalesce(v_after, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'after');
-      PERFORM set_config('app.save_expense_splits', '', true);
-    END IF;
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'update', v_before, v_after);
-    RETURN NEW;
-  ELSE
-    -- BEFORE DELETE, so the splits are still there. A trip that is being deleted (its row is already gone) writes nothing.
-    IF NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id) THEN
-      RETURN OLD;
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object('user_id', s.user_id, 'amount', s.amount, 'split_type', s.split_type, 'percentage', s.percentage, 'shares', s.shares) ORDER BY s.user_id), '[]'::jsonb)
-      INTO v_splits FROM public.expense_splits s WHERE s.expense_id = OLD.id;
-    v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits);
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (OLD.id, OLD.trip_id, auth.uid(), 'delete', v_before, NULL);
-    RETURN OLD;
-  END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'expense_history not written (% on expenses, expense %, trip %): % [%]; the expense write was NOT blocked',
+      TG_OP, CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END, CASE WHEN TG_OP = 'DELETE' THEN OLD.trip_id ELSE NEW.trip_id END, SQLERRM, SQLSTATE;
+    PERFORM set_config('app.save_expense_splits', '', true);
+  END;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END
 $$;
 

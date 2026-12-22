@@ -79,6 +79,7 @@
     "is_trip_participant",
     "issue_payment_confirm_token",
     "issue_receipt_claim_token",
+    "lapse_expired_waitlist_offers",
     "log_invitation_probe",
     "payment_confirm_rate_hit",
     "receipt_claim_act",

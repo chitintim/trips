@@ -792,12 +792,16 @@ BEGIN
   END IF;
 
   SELECT * INTO v_inv FROM public.invitations i WHERE i.code = v_code FOR UPDATE;
-  IF NOT FOUND OR v_inv.trip_id IS NULL THEN
+  IF NOT FOUND THEN
     PERFORM public.log_invitation_probe(v_code, false, 'join_trip_via_link');
     RAISE EXCEPTION 'This invite link is not valid. Ask an organiser for a new one.' USING ERRCODE = '22023', HINT = 'not_found';
   END IF;
+  -- a single-use code (with or without a trip) is for redeem_invitation: the app tries this function first, then that one
   IF NOT v_inv.multi_use THEN
     RAISE EXCEPTION 'This is a personal invitation code, not a trip link' USING ERRCODE = '22023', HINT = 'not_a_link';
+  END IF;
+  IF v_inv.trip_id IS NULL THEN
+    RAISE EXCEPTION 'This invite link is not valid. Ask an organiser for a new one.' USING ERRCODE = '22023', HINT = 'not_found';
   END IF;
 
   -- someone already on the trip is simply sent to it: no use is counted, nothing is changed

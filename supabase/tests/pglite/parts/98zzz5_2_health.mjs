@@ -1,6 +1,6 @@
 // ======================================================================================================================================
 // ADMIN HEALTH (20261222100000): job_runs, admin_health() (admin only), health_ping() (anon, leaks nothing).
-// Named 98zzzzz so it runs AFTER 98zzzz_combined_grants (that part asserts "only the four sign-up functions are open to anon"; health_ping is the documented fifth, added by this migration).
+// Runs in live apply order, before 98zzz6_combined_grants.mjs (which allows health_ping, the one later function open to anon).
 // Stubs are created inside the part with IF NOT EXISTS (client_errors, fx_rates, ai_usage may not be in the shared base).
 // ======================================================================================================================================
 {

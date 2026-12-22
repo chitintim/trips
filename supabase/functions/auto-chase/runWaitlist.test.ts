@@ -147,3 +147,17 @@ Deno.test('waitlist dry run: it writes nothing and says what it would do', async
   assertEquals(r.waitlist.offers_made, 1)
   assert(r.planned.some((p) => p.kind === 'waitlist_offer'))
 })
+
+Deno.test('waitlist: a live run lapses expired offers through the database rule (it records when), and a dry run does not call it', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = []
+  const record = (fn: string, args: Record<string, unknown>) => { calls.push([fn, args]); return Promise.resolve({ data: 0, error: null }) }
+  const live = world(waitSeed())
+  ;(live.db as unknown as { rpc: typeof record }).rpc = record
+  await live.run()
+  assertEquals(calls.filter((c) => c[0] === 'lapse_expired_waitlist_offers').map((c) => c[1].p_trip_id), [TRIP])
+  calls.length = 0
+  const dry = world(waitSeed(), { mode: 'dry_run' })
+  ;(dry.db as unknown as { rpc: typeof record }).rpc = record
+  await dry.run()
+  assertEquals(calls.filter((c) => c[0] === 'lapse_expired_waitlist_offers'), [])
+})

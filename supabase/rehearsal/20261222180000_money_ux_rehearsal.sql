@@ -108,7 +108,7 @@ BEGIN
   SELECT string_agg(x.t || '.' || x.c, ', ') INTO v_missing FROM (VALUES
       ('settlements', 'trip_id'), ('settlements', 'from_user_id'), ('settlements', 'to_user_id'), ('settlements', 'amount'), ('settlements', 'currency'),
       ('settlements', 'status'), ('settlements', 'payment_method'), ('settlements', 'notes'), ('settlements', 'settled_at'), ('settlements', 'created_by'), ('settlements', 'created_at'),
-      ('expense_history', 'expense_id'), ('expense_history', 'trip_id'), ('expense_history', 'actor'), ('expense_history', 'action'), ('expense_history', 'before'), ('expense_history', 'at'),
+      ('expense_history', 'expense_id'), ('expense_history', 'trip_id'), ('expense_history', 'actor'), ('expense_history', 'action'), ('expense_history', 'before'), ('expense_history', 'at'), ('expense_history', 'seq'),
       ('expenses', 'claims_closed_at'), ('expenses', 'ai_parsed'), ('expense_line_items', 'line_number'), ('expense_item_claims', 'line_item_id'),
       ('activity_feed', 'verb'), ('activity_feed', 'entity'), ('activity_feed', 'metadata')) AS x(t, c)
     WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_schema = 'public' AND k.table_name = x.t AND k.column_name = x.c);
@@ -352,6 +352,9 @@ BEGIN
 
   v_admin := EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin');
   v_org := public.is_trip_organizer(v_row.trip_id, v_uid);
+  IF NOT (v_admin OR public.is_trip_participant(v_row.trip_id, v_uid)) THEN
+    RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_allowed';
+  END IF;
   IF NOT (v_admin OR v_org
           OR (v_row.status = 'marked_paid' AND (v_row.from_user_id = v_uid OR v_row.created_by = v_uid))
           OR (v_row.status = 'confirmed' AND v_row.created_by = v_uid AND v_row.created_at > now() - interval '24 hours')) THEN
@@ -374,7 +377,8 @@ END
 $fn$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 6. log_expense_change: the W1-E body; the DELETE branch now also keeps the receipt's items and claims and every split column
+-- 6. log_expense_change: the wave-1 body (fails OPEN: a logging problem never blocks the person's write; rows ordered by seq); the DELETE branch now also keeps
+--    the receipt's items and claims and every split column, so restore_expense can put it all back.
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.log_expense_change()
 RETURNS trigger
@@ -391,54 +395,60 @@ DECLARE
   v_splits jsonb;
   v_items jsonb;
   v_claims jsonb;
-  v_raw text := nullif(current_setting('app.save_expense_splits', true), '');
+  v_raw text;
 BEGIN
-  -- save_expense hands the old / new splits over in a transaction-local setting; the first row written for that expense in this transaction carries them
-  v_splits := CASE WHEN v_raw IS NULL THEN NULL ELSE v_raw::jsonb END;
+  -- THE WHOLE LOGGING BODY FAILS OPEN: whatever goes wrong in here is reported as a warning and the person's write goes ahead (see the header).
+  BEGIN
+    v_raw := nullif(current_setting('app.save_expense_splits', true), '');
+    -- save_expense hands the old / new splits over in a transaction-local setting; the first row written for that expense in this transaction carries them
+    v_splits := CASE WHEN v_raw IS NULL THEN NULL ELSE v_raw::jsonb END;
 
-  IF TG_OP = 'INSERT' THEN
-    v_after := to_jsonb(NEW) - 'ai_parsed_data';
-    IF v_splits IS NOT NULL THEN
-      v_after := v_after || jsonb_build_object('splits', v_splits -> 'after');
-      PERFORM set_config('app.save_expense_splits', '', true);
+    IF TG_OP = 'INSERT' THEN
+      v_after := to_jsonb(NEW) - 'ai_parsed_data';
+      IF v_splits IS NOT NULL THEN
+        v_after := v_after || jsonb_build_object('splits', v_splits -> 'after');
+        PERFORM set_config('app.save_expense_splits', '', true);
+      END IF;
+      INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'create', NULL, v_after);
+    ELSIF TG_OP = 'UPDATE' THEN
+      v_old := to_jsonb(OLD) - v_skip;
+      v_new := to_jsonb(NEW) - v_skip;
+      SELECT jsonb_object_agg(k, v_old -> k), jsonb_object_agg(k, v_new -> k) INTO v_before, v_after
+        FROM jsonb_object_keys(v_new) AS k WHERE (v_old -> k) IS DISTINCT FROM (v_new -> k);
+      IF v_before IS NULL AND v_splits IS NULL THEN
+        RETURN NEW;   -- only updated_at / status moved (a claim changed the receipt status): nothing worth a history row
+      END IF;
+      IF v_splits IS NOT NULL THEN
+        v_before := coalesce(v_before, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'before');
+        v_after := coalesce(v_after, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'after');
+        PERFORM set_config('app.save_expense_splits', '', true);
+      END IF;
+      INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'update', v_before, v_after);
+    ELSE
+      -- BEFORE DELETE, so the splits (and an itemised receipt's items and claims) are still there. A trip that is being deleted (its row is already gone, this is the
+      -- cascade) writes nothing. Otherwise a 'delete' row is written (actor NULL when no person is signed in); restore_expense reads it back.
+      IF EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id) THEN
+        SELECT coalesce(jsonb_agg(jsonb_build_object('user_id', s.user_id, 'amount', s.amount, 'split_type', s.split_type, 'percentage', s.percentage, 'shares', s.shares,
+                                                     'base_currency_amount', s.base_currency_amount) ORDER BY s.user_id), '[]'::jsonb)
+          INTO v_splits FROM public.expense_splits s WHERE s.expense_id = OLD.id;
+        SELECT coalesce(jsonb_agg(to_jsonb(li) ORDER BY li.line_number, li.id), '[]'::jsonb) INTO v_items FROM public.expense_line_items li WHERE li.expense_id = OLD.id;
+        SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.line_item_id, c.user_id, c.id), '[]'::jsonb) INTO v_claims FROM public.expense_item_claims c WHERE c.expense_id = OLD.id;
+        v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits, 'line_items', v_items, 'claims', v_claims);
+        INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (OLD.id, OLD.trip_id, auth.uid(), 'delete', v_before, NULL);
+      END IF;
     END IF;
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'create', NULL, v_after);
-    RETURN NEW;
-  ELSIF TG_OP = 'UPDATE' THEN
-    v_old := to_jsonb(OLD) - v_skip;
-    v_new := to_jsonb(NEW) - v_skip;
-    SELECT jsonb_object_agg(k, v_old -> k), jsonb_object_agg(k, v_new -> k) INTO v_before, v_after
-      FROM jsonb_object_keys(v_new) AS k WHERE (v_old -> k) IS DISTINCT FROM (v_new -> k);
-    IF v_before IS NULL AND v_splits IS NULL THEN
-      RETURN NEW;   -- only updated_at / status moved (a claim changed the receipt status): nothing worth a history row
-    END IF;
-    IF v_splits IS NOT NULL THEN
-      v_before := coalesce(v_before, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'before');
-      v_after := coalesce(v_after, '{}'::jsonb) || jsonb_build_object('splits', v_splits -> 'after');
-      PERFORM set_config('app.save_expense_splits', '', true);
-    END IF;
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (NEW.id, NEW.trip_id, auth.uid(), 'update', v_before, v_after);
-    RETURN NEW;
-  ELSE
-    -- BEFORE DELETE, so the splits (and an itemised receipt's items and claims) are still there. A trip that is being deleted (its row is already gone) writes nothing.
-    IF NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id) THEN
-      RETURN OLD;
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object('user_id', s.user_id, 'amount', s.amount, 'split_type', s.split_type, 'percentage', s.percentage, 'shares', s.shares,
-                                                 'base_currency_amount', s.base_currency_amount) ORDER BY s.user_id), '[]'::jsonb)
-      INTO v_splits FROM public.expense_splits s WHERE s.expense_id = OLD.id;
-    SELECT coalesce(jsonb_agg(to_jsonb(li) ORDER BY li.line_number, li.id), '[]'::jsonb) INTO v_items FROM public.expense_line_items li WHERE li.expense_id = OLD.id;
-    SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.line_item_id, c.user_id, c.id), '[]'::jsonb) INTO v_claims FROM public.expense_item_claims c WHERE c.expense_id = OLD.id;
-    v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits, 'line_items', v_items, 'claims', v_claims);
-    INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (OLD.id, OLD.trip_id, auth.uid(), 'delete', v_before, NULL);
-    RETURN OLD;
-  END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'expense_history not written (% on expenses, expense %, trip %): % [%]; the expense write was NOT blocked',
+      TG_OP, CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END, CASE WHEN TG_OP = 'DELETE' THEN OLD.trip_id ELSE NEW.trip_id END, SQLERRM, SQLSTATE;
+    PERFORM set_config('app.save_expense_splits', '', true);
+  END;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END
 $$;
-REVOKE ALL ON FUNCTION public.log_expense_change() FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 7. restore_expense: "Undo" for a deleted expense
+-- 7. restore_expense
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restore_expense(p_expense_id uuid)
 RETURNS jsonb
@@ -456,7 +466,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO h FROM public.expense_history x WHERE x.expense_id = p_expense_id AND x.action = 'delete' ORDER BY x.at DESC, x.id DESC LIMIT 1;
+  SELECT * INTO h FROM public.expense_history x WHERE x.expense_id = p_expense_id AND x.action = 'delete' ORDER BY x.seq DESC LIMIT 1;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'There is nothing to restore for this expense' USING ERRCODE = 'P0002', HINT = 'nothing_to_restore';
   END IF;
@@ -467,6 +477,10 @@ BEGIN
   IF NOT (h.actor = v_uid OR (v_before ->> 'paid_by')::uuid = v_uid OR public.is_trip_organizer(v_trip, v_uid)
           OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
     RAISE EXCEPTION 'You cannot restore this expense. Ask the person who paid, or an organizer.' USING ERRCODE = '42501', HINT = 'not_allowed';
+  END IF;
+  -- someone taken off the trip can no longer change its money, whatever they paid or deleted before
+  IF NOT (public.is_trip_participant(v_trip, v_uid) OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
+    RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || v_trip::text, 0));

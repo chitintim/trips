@@ -34,6 +34,10 @@ const suites = {
   rehearsalsaveexpense: () => { process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql'; return path.join(here, 'rehearsal_dry_save_expense.mjs') },
   rehearsalledger: () => { process.env.REH_FILE = '20261221130000_ledger_v2_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql,20261221120000_save_expense.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsaldashboard: () => path.join(here, 'rehearsal_dry_dashboard.mjs'),   // W3-D: my_dashboard() (its own harness: stubs for the planning tables, on top of the time zone migration)
+  // second release (20261222…). The atomic creates, questions, plan apply and people rehearsals are dry-run inside the phase2 suite, on the shared database after their predecessors.
+  rehearsaladminhealth: () => path.join(here, 'rehearsal_dry_admin_health.mjs'),
+  rehearsalreminders: () => { process.env.REH_FILE = '20261222150000_reminders_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql,20261221120000_save_expense.sql'; return path.join(here, 'rehearsal_dry.mjs') },
+  rehearsalmoneyux: () => path.join(here, 'rehearsal_dry_money_ux.mjs'),
   rehearsal4: () => { process.env.REH_FILE = '20261128090000_freeze_and_claims_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
 }
 const want = process.argv[2] ?? 'all'

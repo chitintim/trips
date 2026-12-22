@@ -1,6 +1,6 @@
 // ======================================================================================================================================
 // ATOMIC CREATES (20261222090000): redeem_invitation, create_trip_v2, save_booking, save_question, put_on_plan.
-// Runs after the wave-1 parts and BEFORE 98zzzz_combined_grants (sorted order), because the web app now calls these functions and that part checks every RPC the app calls exists.
+// Runs after the wave-1 parts and BEFORE 98zzz6_combined_grants (sorted order), because the web app now calls these functions and that part checks every RPC the app calls exists.
 // Stubs (created here, only what the shared stubs lack): trips / trip_participants / planning_sections / options columns and the enums the live tables have.
 // ======================================================================================================================================
 {

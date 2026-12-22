@@ -84,6 +84,16 @@ export async function runWaitlist(
   if (tripsWithList.length === 0) return { counts, planned, offers }
   const tripIds = tripsWithList.map((t) => t.id)
 
+  // Offers that ran out are lapsed by the database's own rule first (20261222140000), which also records WHEN, so People shows it and the organiser's
+  // "who is next" puts that person behind those who have not had a turn. Without the function (or in a test client) the loop below clears them as before.
+  if (!dry && typeof (db as { rpc?: unknown }).rpc === 'function') {
+    for (const tripId of tripIds) {
+      const { data, error } = await db.rpc('lapse_expired_waitlist_offers', { p_trip_id: tripId, p_now: now.toISOString() })
+      if (!error && typeof data === 'number') counts.offers_cleared += data
+      else if (error && error.code !== 'PGRST202' && error.code !== '42883') console.warn('[auto-chase] could not lapse expired offers:', error.code ?? '')
+    }
+  }
+
   const queueCols = 'trip_id, user_id, created_at, waitlist_offer_expires_at'
   const queueRows = await readInWithFallback<QueueEntry & { trip_id: string }>(
     db, 'trip_participants', `${queueCols}, waitlisted_at`, queueCols, 'trip_id', tripIds,

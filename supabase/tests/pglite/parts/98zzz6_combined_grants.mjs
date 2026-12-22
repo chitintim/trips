@@ -1,14 +1,10 @@
 // ======================================================================================================================================
-// WAVE 1 COMBINED STATE (integration): the five wave-1 migrations have now been applied in their LIVE order on this one database
-// (B 20261221090000 api surface, then C ai budget, H time zones, E save expense, D ledger v2: the parts above are named so they sort in that order).
-// B's grant lists cannot know the functions the later four create, so each of those migrations ends with its own grants. This part proves the end state.
+// COMBINED STATE (integration): every migration of both releases has now been applied on this one database, in the order they go on live (the parts above are
+// named so they sort that way: wave 1 B, C, H, E, D, then 20261222090000 to 20261222180000). B's grant lists cannot know the functions the later migrations create,
+// so each of those ends with its own grants. This part proves the end state.
 // ======================================================================================================================================
 {
   const ow = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
-  // D (ledger v2) runs last in the live order. Its own part uses a separate database, so apply it here on top of B, C, H and E: its guard block must still pass and its grants must close its own functions.
-  { let m = null
-    try { await jwt(null); await db.exec(fs.readFileSync(M + '20261221130000_ledger_v2.sql', 'utf8')) } catch (e) { m = e.message }
-    ok('combined: the ledger migration applies on top of the API surface, AI budget, time zone and save-expense migrations', m === null, m?.slice(0, 400)) }
   const migB = fs.readFileSync(M + '20261221090000_api_surface_hardening.sql', 'utf8')
   const list = name => { const m = new RegExp(`v_${name} text\\[\\] := ARRAY\\[([^\\]]*)\\]`).exec(migB); return [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]) }
   const anonL = list('anon'), authL = list('auth'), svcL = list('svc'), trigL = list('trig')
@@ -30,7 +26,8 @@
   const scratch = n => /^(scratch|tst_|_t_|test_|h_)/.test(n)
   const real = fns.filter(f => !scratch(f.n))
   eq('combined: no function is open to PUBLIC', real.filter(f => f.pub).map(f => f.n).sort(), [])
-  eq('combined: only the four sign-up functions are open to anon', real.filter(f => f.a).map(f => f.n).sort(), [...anonL].filter(n => real.some(f => f.n === n)).sort())
+  eq('combined: only the four sign-up functions and health_ping are open to anon', real.filter(f => f.a).map(f => f.n).sort(), [...anonL, 'health_ping'].filter(n => real.some(f => f.n === n)).sort())
+  ok('combined: health_ping exists and is open to anon', real.some(f => f.n === 'health_ping' && f.a))
   eq('combined: no trigger function is callable through the API', real.filter(f => f.trig && (f.a || f.u)).map(f => f.n).sort(), [])
   // the functions later migrations created, and where they ended up
   const later = real.filter(f => !listed.has(f.n)).map(f => `${f.n}:${f.a ? 'anon+' : ''}${f.u ? 'auth' : 'no-auth'}${f.s ? '+svc' : ''}`).sort()

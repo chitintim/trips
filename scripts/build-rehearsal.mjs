@@ -4,6 +4,7 @@
 //   2. 20261126090000_receipt_deadline_tokens.sql + rehearsal_phase2.template.sql  -> 20261126090000_receipt_deadline_rehearsal.sql (phase 2; applies ONLY the phase-2 file)
 //   5. 20261130090000_chat_settings.sql + rehearsal_chat_settings.template.sql -> 20261130090000_chat_settings_rehearsal.sql (trip chat switches; applies ONLY that file)
 //   6. 20261201090000_own_travel_and_plans.sql + rehearsal_own_travel.template.sql -> 20261201090000_own_travel_rehearsal.sql (own travel and plans RPCs; applies ONLY that file)
+//   11-18. the second release (apply order 20261222090000 to …180000): the dashboard and reminders rows below, and one stand-alone builder each for the rest, run from the end of this file.
 //   7-10. wave 1 (apply order B, C, H, E, D): api surface (its own builder, called from here because the grant lists are read out of the migration), ai budget, time zones, save expense, ledger v2.
 // ONE command rebuilds every rehearsal. To prove none is stale: run it, then `git diff --exit-code supabase/rehearsal` (the db workflow does exactly that).
 import fs from 'node:fs'
@@ -119,6 +120,7 @@ const WAVE1 = [
   ['20261221120000_save_expense.sql', 'rehearsal_save_expense.template.sql', '20261221120000_save_expense_rehearsal.sql'],
   ['20261221130000_ledger_v2.sql', 'rehearsal_ledger.template.sql', '20261221130000_ledger_v2_rehearsal.sql'],
   ['20261222130000_dashboard_rpc.sql', 'rehearsal_dashboard.template.sql', '20261222130000_dashboard_rpc_rehearsal.sql'],   // W3-D: my_dashboard()
+  ['20261222150000_reminders.sql', 'rehearsal_reminders.template.sql', '20261222150000_reminders_rehearsal.sql'],   // W4-B: reminder engine
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')
@@ -131,3 +133,5 @@ for (const [migName, tplName, outName] of WAVE1) {
 }
 // api surface: the builder reads the grant lists out of the migration, so it stays its own file and is run from here
 execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })
+// the second release: each has its own builder (the questions one reads the live md5s out of the baseline)
+for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })

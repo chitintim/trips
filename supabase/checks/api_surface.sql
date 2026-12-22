@@ -176,8 +176,9 @@ fn AS (
    GROUP BY p.proname
 ),
 strict AS (SELECT coalesce(current_setting('api_surface.expect_all', true), 'on') <> 'off' AS on_)
-SELECT 'anon can execute exactly the four sign-up functions' AS check_name,
-       (SELECT string_agg(proname, ',' ORDER BY proname) FROM fn WHERE a) = 'get_invitation_preview,log_client_error,log_invitation_attempt,validate_invitation_code' AS ok,
+-- health_ping (the uptime check, migration 20261222100000) is the one later addition: allowed once it exists, never required by this file
+SELECT 'anon can execute exactly the four sign-up functions (and health_ping once it exists)' AS check_name,
+       (SELECT string_agg(proname, ',' ORDER BY proname) FROM fn WHERE a AND proname <> 'health_ping') = 'get_invitation_preview,log_client_error,log_invitation_attempt,validate_invitation_code' AS ok,
        (SELECT string_agg(proname, ',' ORDER BY proname) FROM fn WHERE a) AS detail
 UNION ALL
 SELECT 'PUBLIC (everyone) holds no EXECUTE on any function in public', NOT EXISTS (SELECT 1 FROM fn WHERE pub), (SELECT string_agg(proname, ',') FROM fn WHERE pub)
@@ -189,7 +190,7 @@ UNION ALL
 SELECT 'every function on the lists exists (a typo in a list would silently skip it)', NOT EXISTS (SELECT 1 FROM want w, strict WHERE strict.on_ AND NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname = w.name)),
        (SELECT string_agg(w.name, ',') FROM want w, strict WHERE strict.on_ AND NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname = w.name))
 UNION ALL
-SELECT 'a function on no list (made by a later migration) is never open to anon or PUBLIC', NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.a OR fn.pub)), (SELECT string_agg(proname, ',') FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.a OR fn.pub))
+SELECT 'a function on no list (made by a later migration) is never open to anon or PUBLIC', NOT EXISTS (SELECT 1 FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.pub OR (fn.a AND fn.proname <> 'health_ping'))), (SELECT string_agg(proname, ',') FROM fn WHERE fn.proname NOT IN (SELECT name FROM want) AND (fn.pub OR (fn.a AND fn.proname <> 'health_ping')))
 UNION ALL
 SELECT 'info: functions on no list (each later migration grants its own)', true, (SELECT string_agg(proname, ',') FROM fn WHERE fn.proname NOT IN (SELECT name FROM want))
 UNION ALL

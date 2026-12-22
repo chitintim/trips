@@ -4,6 +4,7 @@ import { ErrorState } from './ui/illustrations'
 import { reportError } from '../lib/reportError'
 import { friendlyError } from '../lib/errors/friendlyError'
 import { isSiteReachable } from '../lib/chunkRecovery'
+import { hasUnsavedChanges } from '../lib/unfinishedWork'
 
 export interface ErrorBoundaryProps {
   /**
@@ -69,7 +70,7 @@ function ChunkErrorCard() {
 
   useEffect(() => {
     if (!offline) return
-    const back = () => { void isSiteReachable().then((ok) => { if (ok) window.location.reload() }) }
+    const back = () => { void isSiteReachable().then((ok) => { if (ok && !hasUnsavedChanges()) window.location.reload() }) }
     window.addEventListener('online', back)
     return () => window.removeEventListener('online', back)
   }, [offline])

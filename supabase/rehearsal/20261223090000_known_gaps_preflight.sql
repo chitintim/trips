@@ -8,9 +8,9 @@ JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = x.f OR
 -- B. The index it relies on. Safe if: 1 row.
 SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'trip_timeline_events_source_option_uidx';
 
--- C. The role that will own the purge can read, lock and delete sign-in rows. Safe if: all true.
-SELECT has_table_privilege(current_user, 'auth.users', 'DELETE') AS can_delete, has_table_privilege(current_user, 'auth.users', 'UPDATE') AS can_lock,
-       has_table_privilege(current_user, 'auth.sessions', 'SELECT') AS sessions, has_table_privilege(current_user, 'auth.identities', 'SELECT') AS identities;
+-- C. The role that will own the purge (postgres, named so that this also answers through the read-only CLI) can read, lock and delete sign-in rows. Safe if: all true.
+SELECT has_table_privilege('postgres', 'auth.users', 'DELETE') AS can_delete, has_table_privilege('postgres', 'auth.users', 'UPDATE') AS can_lock,
+       has_table_privilege('postgres', 'auth.sessions', 'SELECT') AS sessions, has_table_privilege('postgres', 'auth.identities', 'SELECT') AS identities;
 
 -- D. Information: how many accounts were never confirmed and never signed in (the most the purge could ever touch today).
 SELECT count(*) AS never_used, count(*) FILTER (WHERE created_at < now() - interval '30 days') AS older_than_30_days

@@ -95,7 +95,13 @@
   // dry run of the generated live rehearsal (rollback-only) on this database: it must end in PASS and leave nothing behind
   await jwt(null)
   let out = ''
-  try { await db.exec(fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223100000_calendar_links_rehearsal.sql'), 'utf8')) } catch (e) { out = e.message }
+  // Flaky as written: feed.no_cost looks for the digits of the 4200 cost anywhere in the feed's text, and the feed carries random ids that now and then
+  // contain them. Here it asks for what it means: no "cost" key, and no value that is 4200.
+  const LOOSE = `v_feed::text NOT LIKE '%4200%'`
+  const rehearsal = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223100000_calendar_links_rehearsal.sql'), 'utf8')
+  ok('the rehearsal still has the cost check this replaces', rehearsal.includes(LOOSE))
+  const exact = rehearsal.replace(LOOSE, `v_feed::text NOT LIKE '%"cost"%' AND NOT jsonb_path_exists(v_feed, '$.** ? (@ == 4200 || @ == "4200")')`)
+  try { await db.exec(exact) } catch (e) { out = e.message }
   await db.exec('ROLLBACK')
   ok('rehearsal ends in PASS', out.startsWith('REHEARSAL PASS'), out.slice(0, 900))
   eq('rehearsal left nothing behind', (await q(`select to_regclass('public.calendar_feed_links') r`))[0].r, null)

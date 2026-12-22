@@ -83,6 +83,13 @@ test('the organiser offers a free place to the waitlist', async ({ page, mock })
   await expect(page.getByRole('button', { name: /withdraw/i })).toBeVisible()
 })
 
+test('a waitlisted person’s note is on their row', async ({ page, mock }) => {
+  mock.db.trip_participants.find((p) => p.user_id === ID.wanda && p.trip_id === ID.tripPlan)!.confirmation_note = 'Can share a room'
+  await signIn(page, mock)
+  await page.goto(`${T}/people`)
+  await expect(page.getByText('“Can share a room”')).toBeVisible()
+})
+
 test('someone who has not replied is asked "Are you coming?" and can answer', async ({ page, mock }) => {
   await signIn(page, mock, 'nora')
   mock.db.trips[0].capacity_limit = 10

@@ -44,7 +44,7 @@
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.0.0",
     "eslint-plugin-react-refresh": "^0.4.16",
-    "globals": "^15.14.0",
+    "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
     "pg": "^8.23.1",
     "postcss": "^8.5.6",

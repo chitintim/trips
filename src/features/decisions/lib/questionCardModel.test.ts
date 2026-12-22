@@ -146,3 +146,18 @@ describe('QuestionCard model: own choice', () => {
     expect(m.counts.answered).toBe(2)
   })
 })
+
+describe('QuestionCard model: the Ideas question', () => {
+  // Add > An idea saved the idea but the card stayed closed behind "Change my answer", so no idea could be seen or liked.
+  const ideas = (options: ReturnType<typeof option>[]) => section('s-ideas', { title: 'Ideas', voting_method: 'approval', metadata: { decision_shape: 'vote', ideas_bucket: true }, options })
+
+  it('shows its list from the start, with no "Needs your answer"', () => {
+    const m = card({ section: ideas([option('i1', 'Night skiing')]) })
+    expect([m.defaultExpanded, m.chip]).toEqual([true, null])
+  })
+
+  it('stays open after this person has liked one', () => {
+    const m = card({ section: ideas([option('i1', 'Night skiing')]), votes: [vote('v1', 'i1', 'sam')] })
+    expect(m.defaultExpanded).toBe(true)
+  })
+})

@@ -13,6 +13,7 @@ import { useQuestionAnswers } from '../lib/useQuestionAnswers'
 import { bookingNoteText } from '../lib/bookingNote'
 import { useActions } from '../../../lib/queries/useActions'
 import { canSuggestOption } from '../lib/suggestOption'
+import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { SuggestOptionRow } from './SuggestionMeta'
 import { CHANGE_ANY_TIME, NO_OPTIONS_NOTE, NO_OPTIONS_ORGANIZER_NOTE } from '../lib/answerCopy'
 import type { CardChip, StripStep } from '../lib/questionCardModel'
@@ -187,7 +188,7 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
             )}
             {card.viewerState !== 'not_applicable' && card.viewerState !== 'no_options' && (
               <Button variant="outline" size="sm" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((v) => !v)}>
-                {expanded ? 'Done' : control.mode === 'own' ? 'Change' : 'Change my answer'}
+                {isIdeasBucket(section) ? (expanded ? 'Hide ideas' : 'Show ideas') : expanded ? 'Done' : control.mode === 'own' ? 'Change' : 'Change my answer'}
               </Button>
             )}
             {canSuggest && <SuggestOptionRow tripId={trip.id} sectionId={section.id} onAdded={() => setExpanded(true)} />}

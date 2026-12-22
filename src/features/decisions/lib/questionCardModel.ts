@@ -101,7 +101,7 @@ export interface QuestionCardModel {
   decided: { optionId: string; title: string } | null
   /** Own choices: "Answers closed" once decided. */
   ownClosedLabel: string | null
-  /** Show the answer control open by default (only when this person still needs to answer). */
+  /** Show the answer control open by default (only when this person still needs to answer, and always for the Ideas question). */
   defaultExpanded: boolean
   /** The answer control is read-only here (Decided / Booked / closed): pass `closed` to AnswerControl. */
   answersClosed: boolean
@@ -219,7 +219,8 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     strip,
     decided,
     ownClosedLabel: own && stage !== 'open' && stage !== 'closed' ? 'Answers closed' : null,
-    defaultExpanded: stage === 'open' && viewerState === 'needs_answer' && owed,
+    // The Ideas question owes nobody an answer, but its list IS the card: shown from the start, or the ideas just added cannot be seen.
+    defaultExpanded: stage === 'open' && ((viewerState === 'needs_answer' && owed) || isIdeasBucket(section)),
     answersClosed: stage !== 'open',
   }
 }

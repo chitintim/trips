@@ -9,6 +9,7 @@ import { Button, Spinner, Skeleton, Modal, useToast } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
 import { AddParticipantModal } from '../components'
 import { ProfileModal } from '../components/ProfileModal'
+import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
 import { signOutAndLeave } from '../lib/signOut'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
@@ -225,6 +226,7 @@ function TripDetailScreen() {
   const [actionsInitialSegment, setActionsInitialSegment] = useState<'actions' | 'bring'>('actions')
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   // Shadow under the header once the page has moved (the trip details scroll away beneath it).
@@ -747,6 +749,14 @@ function TripDetailScreen() {
                       ))}
                       {lifecycleEntries.length > 0 && <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />}
                       <MenuItem
+                        icon="📅"
+                        label="Add to your calendar"
+                        onClick={() => {
+                          setOverflowOpen(false)
+                          setCalendarOpen(true)
+                        }}
+                      />
+                      <MenuItem
                         icon="👤"
                         label="Profile"
                         onClick={() => {
@@ -1023,6 +1033,7 @@ function TripDetailScreen() {
       </SheetKeyScope>
 
       {/* Profile and sign out, reachable from inside a trip. */}
+      <CalendarLinkSheet tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {currentUserRow && (
         <ProfileModal
           isOpen={profileOpen}

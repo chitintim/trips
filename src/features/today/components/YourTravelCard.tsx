@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -7,6 +7,7 @@ import { useTripToday } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { buildTravelCard } from '../lib/travelCardItems'
+import { CalendarLinkSheet } from '../../calendar/CalendarLinkPanel'
 import type { Trip, TripStatus } from '../../../types'
 
 /**
@@ -27,6 +28,7 @@ export function YourTravelCard({
   const { data: events = [] } = useTimeline(trip.id)
 
   const today = useTripToday(trip)
+  const [calendarOpen, setCalendarOpen] = useState(false)
 
   const model = useMemo(
     () =>
@@ -81,6 +83,10 @@ export function YourTravelCard({
             </li>
           ))}
         </ul>
+        <Button size="sm" variant="ghost" onClick={() => setCalendarOpen(true)}>
+          Add to your calendar
+        </Button>
+        <CalendarLinkSheet tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       </Card.Content>
     </Card>
   )

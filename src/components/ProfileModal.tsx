@@ -12,6 +12,7 @@ import { AvatarData, User, UserUpdate } from '../types'
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { ProfileSettings } from '../features/account/components/ProfileSettings'
 import { MyDataSection } from '../features/account/components/MyDataSection'
+import { CalendarLinkPanel } from '../features/calendar/CalendarLinkPanel'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -42,6 +43,7 @@ function isLegacyEmojiOnly(user: User): boolean {
 }
 
 export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalProps) {
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [firstName, setFirstName] = useState(user.first_name || '')
   const [lastName, setLastName] = useState(user.last_name || '')
   const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(
@@ -384,6 +386,14 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
             </span>
           </span>
         </label>
+
+        {/* One private calendar link for every trip (each trip also has its own, in the trip menu) */}
+        <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 space-y-2">
+          <Button type="button" variant="ghost" size="sm" aria-expanded={calendarOpen} onClick={() => setCalendarOpen((v) => !v)}>
+            Calendar link for all your trips
+          </Button>
+          {calendarOpen && <CalendarLinkPanel tripId={null} />}
+        </div>
 
         <HomeScreenHelp />
 

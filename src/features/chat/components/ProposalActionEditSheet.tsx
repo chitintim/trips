@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Modal, SheetForm, Input, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
 
 export interface ProposalActionEditSheetProps {
@@ -50,7 +51,16 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
     [sections]
   )
 
+  // A third decimal typed here is refused; one the suggestion came with, and left alone, is not touched.
+  const moneyKey = type === 'create_option' ? 'price' : 'amount'
+  const hasMoney = ['create_option', 'create_booking_draft', 'create_expense_draft'].includes(type)
+  const missing =
+    hasMoney && values[moneyKey] !== initialValues.current[moneyKey] && moreThanTwoDecimals(values[moneyKey] ?? '')
+      ? { text: 'Use at most 2 decimal places.', field: 'proposal-money' }
+      : null
+
   const handleSave = () => {
+    if (missing) return
     const merged: Record<string, unknown> = { ...(action as Record<string, unknown>) }
     for (const [key, val] of Object.entries(values)) {
       if (val === '') {
@@ -82,7 +92,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit suggested change">
-      <SheetForm onSubmit={handleSave} submitLabel="Save changes">
+      <SheetForm onSubmit={handleSave} submitLabel="Save changes" missing={missing}>
         {type === 'create_option' && (
           <Select
             label="Question"
@@ -120,6 +130,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
         {['create_option', 'create_booking_draft', 'create_expense_draft'].includes(type) && (
           <div className="grid grid-cols-2 gap-3">
             <Input
+              id="proposal-money"
               label={type === 'create_option' ? 'Price' : 'Amount'}
               type="number"
               step="0.01"

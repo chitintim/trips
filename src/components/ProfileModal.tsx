@@ -97,8 +97,15 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
+  const missing = !firstName.trim()
+    ? { text: 'Add your first name.', field: 'profile-first-name' }
+    : !lastName.trim()
+      ? { text: 'Add your last name.', field: 'profile-last-name' }
+      : null
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (missing) return
     setError(null)
     setSuccess(false)
     setLoading(true)
@@ -157,7 +164,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
     <Modal isOpen={isOpen} onClose={handleClose} title="Profile">
       <div className="space-y-6">
         {/* Name and picture save together; everything below opens its own sheet. */}
-        <form id="profile-form" onSubmit={handleSubmit} className="space-y-4">
+        <form id="profile-form" noValidate onSubmit={handleSubmit} className="space-y-4">
           {error && <Banner tone="danger" role="alert">{error}</Banner>}
           {success && <Banner tone="success" role="status">Profile updated</Banner>}
 
@@ -196,6 +203,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           )}
 
           <Input
+            id="profile-first-name"
             label="First name"
             type="text"
             value={firstName}
@@ -205,6 +213,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
             disabled={loading}
           />
           <Input
+            id="profile-last-name"
             label="Last name"
             type="text"
             value={lastName}
@@ -213,7 +222,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
             required
             disabled={loading}
           />
-          <Button type="submit" variant="primary" fullWidth isLoading={loading}>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading} missing={missing}>
             Save changes
           </Button>
         </form>

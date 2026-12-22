@@ -12,6 +12,7 @@ import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
+import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBlockedMessage, cancelStepNeeded, newBookingWantsExpense } from '../lib/bookingFrozen'
@@ -223,21 +224,21 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     void queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
   }
 
+  // What still has to be put right, in the order of the form.
+  const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
+  const missing = !values.title.trim()
+    ? { text: 'Say what you booked.', field: 'booking-title' }
+    : values.amount && !(Number(values.amount) >= 0)
+      ? { text: 'The amount can’t be negative.', field: 'booking-amount' }
+      : // Only for an amount typed now: a stored one must not stop the rest of the booking being saved.
+        values.amount !== seed.amount && moreThanTwoDecimals(values.amount)
+        ? { text: 'Use at most 2 decimal places.', field: 'booking-amount' }
+        : dateProblem
+          ? { text: dateProblem, field: values.bookingDate ? 'booking-end-date' : 'booking-date' }
+          : null
+
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
-    if (!user) return
-    if (!values.title.trim()) {
-      showToast({ type: 'error', message: 'Please enter a booking title' })
-      return
-    }
-    if (values.amount && (amountNumber == null || Number.isNaN(amountNumber))) {
-      showToast({ type: 'error', message: 'Amount must be a number' })
-      return
-    }
-    const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
-    if (dateProblem) {
-      showToast({ type: 'error', message: dateProblem })
-      return
-    }
+    if (!user || missing) return
 
     const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate })
     const title = values.title.trim()
@@ -353,7 +354,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         onSubmit={() => guard.run(() => handleSave())}
         submitLabel={isEditing ? 'Save booking' : 'Track booking'}
         pending={isSaving}
-        missing={values.title.trim() ? null : { text: 'Say what you booked.', field: 'booking-title' }}
+        missing={missing}
         autoFocusSingleField={false}
       >
         <Input
@@ -365,7 +366,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           autoFocus
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Amount paid" type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
+          <Input id="booking-amount" label="Amount paid" type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
           <Input
             label="Currency"
             value={values.currency}
@@ -375,13 +376,14 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         </div>
         <div className="grid grid-cols-2 items-start gap-3">
           <Input
+            id="booking-date"
             label="Date of stay / travel"
             type="date"
             value={values.bookingDate}
             onChange={(e) => updateField('bookingDate', e.target.value)}
             helperText={values.bookingDate ? dateNote(values.bookingDate, trip.start_date, trip.end_date)?.text : undefined}
           />
-          <Input label="End date (optional)" type="date" value={values.endDate ?? ''} onChange={(e) => updateField('endDate', e.target.value)} helperText="Check-out or return day" />
+          <Input id="booking-end-date" label="End date (optional)" type="date" value={values.endDate ?? ''} onChange={(e) => updateField('endDate', e.target.value)} helperText="Check-out or return day" />
         </div>
         <Select
           label="Status"

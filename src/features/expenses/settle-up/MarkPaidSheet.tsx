@@ -85,8 +85,11 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   // another tab) there is nothing left to submit.
   const alreadyMarked = settlement.status !== 'suggested'
 
+  // The picker greys out later days, but a typed one gets through: you cannot have paid on a day that has not happened.
+  const inFuture = date > todayIso()
+
   const handleSave = () => {
-    if (submitting.current || alreadyMarked) return
+    if (submitting.current || alreadyMarked || inFuture) return
     submitting.current = true
     updateStatus.mutate(
       {
@@ -120,7 +123,13 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         submitLabel="Mark as paid"
         pending={updateStatus.isPending}
         submitDisabled={alreadyMarked}
-        missing={method === 'Other' && !customMethod.trim() ? { text: 'Name the method.', field: 'mark-paid-method' } : null}
+        missing={
+          method === 'Other' && !customMethod.trim()
+            ? { text: 'Name the method.', field: 'mark-paid-method' }
+            : inFuture
+              ? { text: 'Pick today or an earlier day.', field: 'mark-paid-date' }
+              : null
+        }
       >
         <p className="text-body text-[var(--text-secondary)]">
           How and when did you pay {toName}? This is kept as your record — {toName} will see it when confirming.
@@ -130,7 +139,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
         {method === 'Other' && <Input id="mark-paid-method" label="Method name" value={customMethod} maxLength={100} placeholder="e.g. Wise" onChange={(e) => setCustomMethod(e.target.value)} />}
 
-        <Input label="Date paid" type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
+        <Input id="mark-paid-date" label="Date paid" type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
 
         <TextArea
           label="Note (optional)"

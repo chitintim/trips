@@ -299,7 +299,14 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         onSubmit={handleSave}
         submitLabel={isEditing ? 'Save changes' : 'Add option'}
         pending={isPending}
-        missing={values.title.trim() ? null : { text: 'Add a title.', field: 'option-title' }}
+        missing={
+          !values.title.trim()
+            ? { text: 'Add a title.', field: 'option-title' }
+            : problem
+              ? // only the nights problem has one box to go to
+                { text: problem, field: problem.startsWith('Nights') ? 'option-nights' : undefined }
+              : null
+        }
         autoFocusSingleField={false}
         extraActions={
           isEditing ? (
@@ -355,6 +362,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
               )}
               {values.basis === 'per_night' && (
                 <Input
+                  id="option-nights"
                   label="Nights"
                   type="number"
                   inputMode="numeric"
@@ -415,7 +423,6 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             ) : (
               <p className="text-meta text-[var(--text-muted)]">No price yet — that’s fine, you can add one later.</p>
             )}
-            {problem && <p className="text-meta text-[var(--text-danger)]">{problem}</p>}
 
             {parentSection && (
               <label className="flex min-h-[44px] cursor-pointer items-start gap-3">

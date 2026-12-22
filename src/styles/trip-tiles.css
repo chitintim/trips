@@ -1,0 +1,67 @@
+/*
+ * The six trip colours: the date tile (components/ui/DateTile) and the category ring, nothing else. Two sets behind one switch, the
+ * data-trip-set attribute on <html> in index.html: "cool" (the default, also without the attribute) or "wide". The numbers are the order trips
+ * are given them (src/lib/tripColour.ts) and do not depend on the set. White words go on every one (--on-trip).
+ *
+ * The rules they keep, and the one exception (terracotta beside the warning colours, light), are in src/styles/contrast.test.ts.
+ * Dark values follow the OS unless :root carries .light or .dark, as in src/index.css. The order of the blocks matters: cool dark comes after
+ * wide light, which is as specific.
+ */
+
+/* Cool family */
+:root {
+  --trip-1: hsl(206 78% 43%); /* sky */
+  --trip-2: hsl(240 78% 18%); /* navy */
+  --trip-3: hsl(266 58% 59%); /* violet */
+  --trip-4: hsl(240 6% 40%); /* slate */
+  --trip-5: hsl(336 84% 18%); /* plum */
+  --trip-6: hsl(330 72% 49%); /* rose */
+}
+
+/* Wider set */
+:root[data-trip-set="wide"] {
+  --trip-1: hsl(206 76% 43%); /* blue */
+  --trip-2: hsl(226 82% 27%); /* navy */
+  --trip-3: hsl(304 42% 50%); /* orchid */
+  --trip-4: hsl(24 70% 42%); /* terracotta */
+  --trip-5: hsl(336 84% 20%); /* plum */
+  --trip-6: hsl(60 82% 26%); /* olive gold */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --trip-1: hsl(204 82% 41%); /* sky */
+    --trip-2: hsl(222 68% 31%); /* navy */
+    --trip-3: hsl(262 48% 58%); /* violet */
+    --trip-4: hsl(238 6% 40%); /* slate */
+    --trip-5: hsl(336 34% 28%); /* plum */
+    --trip-6: hsl(330 54% 50%); /* rose */
+  }
+
+  :root[data-trip-set="wide"]:not(.light) {
+    --trip-1: hsl(206 76% 43%); /* blue */
+    --trip-2: hsl(232 40% 32%); /* navy */
+    --trip-3: hsl(288 34% 52%); /* orchid */
+    --trip-4: hsl(24 60% 43%); /* terracotta */
+    --trip-5: hsl(336 56% 29%); /* plum */
+    --trip-6: hsl(60 64% 27%); /* olive gold */
+  }
+}
+
+:root.dark {
+  --trip-1: hsl(204 82% 41%); /* sky */
+  --trip-2: hsl(222 68% 31%); /* navy */
+  --trip-3: hsl(262 48% 58%); /* violet */
+  --trip-4: hsl(238 6% 40%); /* slate */
+  --trip-5: hsl(336 34% 28%); /* plum */
+  --trip-6: hsl(330 54% 50%); /* rose */
+}
+
+:root.dark[data-trip-set="wide"] {
+  --trip-1: hsl(206 76% 43%); /* blue */
+  --trip-2: hsl(232 40% 32%); /* navy */
+  --trip-3: hsl(288 34% 52%); /* orchid */
+  --trip-4: hsl(24 60% 43%); /* terracotta */
+  --trip-5: hsl(336 56% 29%); /* plum */
+  --trip-6: hsl(60 64% 27%); /* olive gold */
+}

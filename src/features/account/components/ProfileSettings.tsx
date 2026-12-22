@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Select } from '../../../components/ui'
+import { Banner, Select } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, todayInZone } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -16,14 +16,45 @@ function zoneList(current: string | null): string[] {
   return [...new Set([...(current ? [current] : []), deviceZone(), 'Europe/London', 'UTC', ...all])].sort()
 }
 
+const BOX = 'h-6 w-6 shrink-0 accent-[var(--action)]'
+
+/** "Saved", beside the thing that was just saved. */
+function Saved({ show }: { show: boolean }) {
+  return (
+    <span role="status" className="shrink-0 text-meta font-medium text-[var(--text-success)]">
+      {show ? 'Saved' : ''}
+    </span>
+  )
+}
+
 /**
- * Profile: the time zone used for times in emails (automatic from the device unless chosen here), and reminder emails per trip.
- * Saved as soon as they change. Each part hides itself if it cannot be read (for example before the database is updated).
+ * Profile, "Emails and reminders": all reminder emails on or off, the time zone used for times in emails (automatic from the device unless chosen here),
+ * and reminder emails per trip. Saved as soon as they change. The zone and the trips hide themselves if they cannot be read (for example before the
+ * database is updated).
+ *
+ * The one account-wide switch is enforced server-side in auto-chase (users.email_notifications_enabled) and never affects sign-in emails
+ * (confirmation, password reset), which don't go through auto-chase at all.
  */
-export function ProfileSettings({ userId }: { userId: string }) {
+export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: string; emailsOn: boolean; onChanged: () => void }) {
   const queryClient = useQueryClient()
   const setMuted = useSetRemindersMuted()
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
+  const [on, setOn] = useState(emailsOn)
+
+  const chooseEmails = async (next: boolean) => {
+    setError(null)
+    setSaved(null)
+    setOn(next)
+    const { error } = await table('users').update({ email_notifications_enabled: next }).eq('id', userId)
+    if (error) {
+      setOn(!next)
+      setError(friendlyMessage(error))
+      return
+    }
+    setSaved('emails')
+    onChanged()
+  }
 
   const zone = useQuery({
     queryKey: ['profile-zone', userId],
@@ -48,15 +79,17 @@ export function ProfileSettings({ userId }: { userId: string }) {
     },
   })
 
-  const save = async (key: string, write: () => PromiseLike<{ error: unknown }>) => {
+  const save = async (key: string, mark: string, write: () => PromiseLike<{ error: unknown }>) => {
     setError(null)
+    setSaved(null)
     const { error } = await write()
     if (error) setError(friendlyMessage(error))
+    else setSaved(mark)
     await queryClient.invalidateQueries({ queryKey: [key, userId] })
   }
 
   const chooseZone = (value: string) =>
-    save('profile-zone', () =>
+    save('profile-zone', 'zone', () =>
       table('users')
         .update(value ? { time_zone: value, time_zone_manual: true } : { time_zone: deviceZone(), time_zone_manual: false })
         .eq('id', userId)
@@ -65,32 +98,49 @@ export function ProfileSettings({ userId }: { userId: string }) {
   const chosen = zone.data?.time_zone_manual ? (zone.data.time_zone ?? '') : ''
 
   return (
-    <div className="space-y-4">
-      {error && <p role="alert" className="text-sm text-[var(--text-danger-on-soft)]">{error}</p>}
+    <div className="space-y-6">
+      {error && <Banner tone="danger" role="alert">{error}</Banner>}
+      <div className="flex items-start gap-3">
+        <label className="flex min-h-11 flex-1 cursor-pointer items-start gap-3">
+          <input type="checkbox" checked={on} onChange={(e) => void chooseEmails(e.target.checked)} className={BOX} />
+          <span className="min-w-0">
+            <span className="block text-body font-medium text-[var(--text-primary)]">Email notifications</span>
+            <span className="block text-body text-[var(--text-muted)]">
+              Trip reminders and to-do deadline reminders by email. Turning this off stops all of them at once — account emails like sign-in confirmation
+              and password reset are unaffected and always send.
+            </span>
+          </span>
+        </label>
+        <Saved show={saved === 'emails'} />
+      </div>
       {zone.data && (
-        <Select
-          label="Time zone"
-          value={chosen}
-          onChange={(e) => void chooseZone(e.target.value)}
-          helperText="Used for times in emails to you."
-          options={[{ value: '', label: `Automatic (${deviceZone()})` }, ...zoneList(chosen || null).map((z) => ({ value: z, label: z.replace(/_/g, ' ') }))]}
-        />
+        <div className="space-y-1">
+          <Select
+            label="Time zone"
+            value={chosen}
+            onChange={(e) => void chooseZone(e.target.value)}
+            helperText="Used for times in emails to you."
+            options={[{ value: '', label: `Automatic (${deviceZone()})` }, ...zoneList(chosen || null).map((z) => ({ value: z, label: z.replace(/_/g, ' ') }))]}
+          />
+          <Saved show={saved === 'zone'} />
+        </div>
       )}
       {!!trips.data?.length && (
-        <fieldset className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
-          <legend className="px-1 text-sm font-medium text-[var(--text-primary)]">Reminder emails by trip</legend>
-          <ul className="space-y-2">
+        <fieldset>
+          <legend className="text-body font-semibold text-[var(--text-primary)]">Reminder emails by trip</legend>
+          <ul>
             {trips.data.map((t) => (
-              <li key={t.trip_id}>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-[var(--text-primary)]">
+              <li key={t.trip_id} className="flex items-center gap-3">
+                <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 text-body text-[var(--text-primary)]">
                   <input
                     type="checkbox"
-                    className="h-5 w-5 accent-accent-600"
+                    className={BOX}
                     checked={!t.reminders_muted}
-                    onChange={(e) => void save('profile-mutes', () => setMuted(t.trip_id, userId, !e.target.checked))}
+                    onChange={(e) => void save('profile-mutes', t.trip_id, () => setMuted(t.trip_id, userId, !e.target.checked))}
                   />
-                  {t.trips!.name}
+                  <span className="min-w-0 break-words">{t.trips!.name}</span>
                 </label>
+                <Saved show={saved === t.trip_id} />
               </li>
             ))}
           </ul>

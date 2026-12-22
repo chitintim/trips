@@ -1,6 +1,6 @@
 import { deviceZone, formatDateTime as formatInstant } from '../lib/time'
 import { useState } from 'react'
-import { Badge, Button, Input, Modal, useToast } from './ui'
+import { Badge, Banner, Button, Input, Modal, useToast } from './ui'
 import {
   useAdminInvitationAccountAction,
   type InvitationAdminDetail,
@@ -86,40 +86,42 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
       <Modal isOpen={isOpen} onClose={onClose} size="md" title="Manage account">
         <div className="space-y-6">
           <div>
-            <p className="text-lg font-semibold text-[var(--text-primary)]">{detail.account_full_name || 'Unnamed user'}</p>
-            <p className="text-sm text-[var(--text-secondary)]">{detail.account_email}</p>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {badges.map((b) => (
-                <Badge key={b.label} variant={b.variant} size="sm">
-                  {b.label}
-                </Badge>
-              ))}
+            <p className="break-words text-heading text-[var(--text-primary)]">{detail.account_full_name || 'Unnamed user'}</p>
+            <p className="break-words text-body text-[var(--text-secondary)]">{detail.account_email}</p>
+            {/* one badge, the worst first; anything else is said in words beside it */}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge variant={badges[0].variant} size="sm">
+                {badges[0].label}
+              </Badge>
+              {badges.length > 1 && (
+                <span className="text-meta text-[var(--text-secondary)]">{badges.slice(1).map((b) => b.label).join(', ')}</span>
+              )}
             </div>
           </div>
 
-          <dl className="grid grid-cols-3 gap-3 text-sm">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <dt className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Signed up</dt>
-              <dd className="mt-0.5 text-[var(--text-secondary)]">{formatDateTime(detail.account_created_at)}</dd>
+              <dt className="text-meta font-semibold text-[var(--text-muted)]">Signed up</dt>
+              <dd className="text-body text-[var(--text-secondary)]">{formatDateTime(detail.account_created_at)}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Confirmed</dt>
-              <dd className="mt-0.5 text-[var(--text-secondary)]">{formatDateTime(detail.account_email_confirmed_at)}</dd>
+              <dt className="text-meta font-semibold text-[var(--text-muted)]">Confirmed</dt>
+              <dd className="text-body text-[var(--text-secondary)]">{formatDateTime(detail.account_email_confirmed_at)}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Last login</dt>
-              <dd className="mt-0.5 text-[var(--text-secondary)]">{formatDateTime(detail.account_last_sign_in_at)}</dd>
+              <dt className="text-meta font-semibold text-[var(--text-muted)]">Last login</dt>
+              <dd className="text-body text-[var(--text-secondary)]">{formatDateTime(detail.account_last_sign_in_at)}</dd>
             </div>
           </dl>
 
           {actionError && (
-            <div className="rounded-[var(--radius-md)] border border-[var(--border-danger-soft)] bg-[var(--surface-danger-soft)] px-3 py-2 text-sm text-[var(--text-danger-on-soft)] dark:border-danger-800 dark:bg-danger-950 dark:text-danger-300">
+            <Banner tone="danger" role="alert">
               {actionError}
-            </div>
+            </Banner>
           )}
 
           <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">Confirmation</p>
+            <p className="text-body font-semibold text-[var(--text-primary)]">Confirmation</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
@@ -155,7 +157,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
           </div>
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">Full name</p>
+            <p className="text-body font-semibold text-[var(--text-primary)]">Full name</p>
             <div className="flex gap-2">
               <Input
                 value={fullNameDraft}
@@ -176,8 +178,8 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
           </div>
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">Email</p>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="text-body font-semibold text-[var(--text-primary)]">Email</p>
+            <p className="text-body text-[var(--text-secondary)]">
               Changing the email keeps the account and all its trip data intact — it's the same underlying account id,
               just a corrected address. The new address will need to be reconfirmed afterwards (resend or mark
               confirmed).
@@ -210,23 +212,24 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
             </div>
           </div>
 
-          <div className="flex justify-end border-t border-[var(--border-subtle)] pt-4">
-            <Button variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-          </div>
         </div>
       </Modal>
 
       {pendingConfirm && (
-        <Modal isOpen onClose={() => setPendingConfirm(null)} size="sm" title={pendingConfirm.title}>
-          <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">{pendingConfirm.message}</p>
-            <div className="flex justify-end gap-3">
-              <Button variant="ghost" onClick={() => setPendingConfirm(null)} disabled={accountAction.isPending}>
-                Cancel
+        <Modal
+          isOpen
+          onClose={() => setPendingConfirm(null)}
+          size="sm"
+          title={pendingConfirm.title}
+          footer={
+            <div className="flex gap-3">
+              <Button type="button" variant="secondary" fullWidth onClick={() => setPendingConfirm(null)} disabled={accountAction.isPending}>
+                Not now
               </Button>
               <Button
+                type="button"
+                variant="primary"
+                fullWidth
                 onClick={() =>
                   runAction(
                     { action: pendingConfirm.action, email: pendingConfirm.email },
@@ -238,7 +241,9 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
                 Confirm
               </Button>
             </div>
-          </div>
+          }
+        >
+          <p className="break-words text-body text-[var(--text-secondary)]">{pendingConfirm.message}</p>
         </Modal>
       )}
     </>

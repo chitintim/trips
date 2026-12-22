@@ -1,20 +1,19 @@
-import { Badge, Card, Skeleton } from '../../../components/ui'
+import { Badge, Banner, Button, Card, Icon, Skeleton } from '../../../components/ui'
 import { clientErrorGroups, STATUS_WORDS, type HealthCheck, type HealthStatus } from '../lib/health'
 import { useAdminHealth } from '../lib/useAdminHealth'
 
 const BADGE: Record<HealthStatus, 'success' | 'warning' | 'error'> = { green: 'success', amber: 'warning', red: 'error' }
-const BAR: Record<HealthStatus, string> = { green: 'bg-green-500', amber: 'bg-amber-500', red: 'bg-red-500' }
 
 function ErrorList({ check }: { check: HealthCheck }) {
   const groups = clientErrorGroups(check)
   if (groups.length === 0) return null
   return (
-    <ul className="mt-3 space-y-1 text-sm">
+    <ul className="mt-3 space-y-1 text-meta">
       {groups.map((g) => (
         <li key={g.message} className="flex flex-wrap items-baseline gap-x-2 border-t border-[var(--border-subtle)] pt-1">
           <span className="tabular-nums font-medium text-[var(--text-primary)]">{g.count}×</span>
           <span className="break-words text-[var(--text-secondary)]">{g.message}</span>
-          {g.versions.length > 0 && <span className="text-xs text-[var(--text-tertiary)]">version {g.versions.join(', ')}</span>}
+          {g.versions.length > 0 && <span className="text-meta text-[var(--text-muted)]">version {g.versions.join(', ')}</span>}
         </li>
       ))}
     </ul>
@@ -28,7 +27,7 @@ function SchedulerLines({ check }: { check: HealthCheck }) {
   const list = check.details.scheduler
   if (!Array.isArray(list) || list.length === 0) return null
   return (
-    <ul className="mt-3 space-y-1 text-xs text-[var(--text-secondary)]">
+    <ul className="mt-3 space-y-1 text-meta text-[var(--text-secondary)]">
       {list.map((j, i) => {
         const r = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>
         return (
@@ -45,7 +44,7 @@ function AiLine({ check }: { check: HealthCheck }) {
   if (check.key !== 'ai_spend') return null
   const calls = Number(check.details.calls_30d)
   return (
-    <p className="mt-2 text-xs text-[var(--text-secondary)]">
+    <p className="mt-2 text-meta text-[var(--text-secondary)]">
       {Number.isFinite(calls) ? `${calls} call${calls === 1 ? '' : 's'} recorded in the last 30 days.` : ''}
     </p>
   )
@@ -53,17 +52,16 @@ function AiLine({ check }: { check: HealthCheck }) {
 
 function HealthCard({ check }: { check: HealthCheck }) {
   return (
-    <Card className="relative overflow-hidden" data-testid={`health-${check.key}`} data-status={check.status}>
-      <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${BAR[check.status]}`} />
-      <div className="flex items-start justify-between gap-3 pl-2">
-        <h3 className="text-base font-semibold text-[var(--text-primary)]">{check.title}</h3>
-        <Badge variant={BADGE[check.status]} size="sm" dot>
+    <Card data-testid={`health-${check.key}`} data-status={check.status}>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h3>
+        <Badge variant={BADGE[check.status]} size="sm">
           {STATUS_WORDS[check.status]}
         </Badge>
       </div>
-      <div className="pl-2">
-        <p className="mt-1 text-sm text-[var(--text-primary)]">{check.summary}</p>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+      <div>
+        <p className="mt-1 break-words text-body text-[var(--text-primary)]">{check.summary}</p>
+        <p className="mt-1 break-words text-body text-[var(--text-secondary)]">
           <span className="font-medium">What to do: </span>
           {check.todo}
         </p>
@@ -85,24 +83,28 @@ export function AdminHealthTab() {
   if (isLoading) return <Skeleton variant="card" height={160} />
   if (isError || !data) {
     return (
-      <div className="space-y-2 text-sm text-[var(--text-secondary)]">
-        <p>Couldn't load the health report. The database may need its latest update before this tab works.</p>
-        <button type="button" className="text-accent-600 underline" onClick={() => refetch()}>
-          Try again
-        </button>
-      </div>
+      <Banner
+        tone="danger"
+        action={
+          <Button type="button" variant="secondary" size="sm" onClick={() => refetch()}>
+            Try again
+          </Button>
+        }
+      >
+        Couldn't load the health report. The database may need its latest update before this tab works.
+      </Banner>
     )
   }
 
   return (
     <div className="space-y-4" data-testid="admin-health">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-body text-[var(--text-secondary)]">
           {data.overall === 'green' ? 'Everything looks healthy.' : data.overall === 'amber' ? 'A few things are worth a look.' : 'Something needs you.'}
         </p>
-        <button type="button" className="text-sm text-accent-600 underline disabled:opacity-50" onClick={() => refetch()} disabled={isFetching}>
+        <Button type="button" variant="quiet" size="sm" onClick={() => refetch()} disabled={isFetching}>
           {isFetching ? 'Checking…' : 'Check again'}
-        </button>
+        </Button>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         {data.checks.map((c) => (
@@ -118,13 +120,14 @@ export function AdminHealthTabLabel() {
   const { data } = useAdminHealth(true)
   const status = data?.overall
   return (
-    <span className="inline-flex items-center gap-1.5">
-      🩺 Health
+    <span className="inline-flex items-center gap-2">
+      <Icon name="health" size={20} />
+      Health
       {status && status !== 'green' && (
         <span
           role="img"
           aria-label={status === 'red' ? 'Needs attention' : 'Worth a look'}
-          className={`inline-block h-2 w-2 rounded-full ${status === 'red' ? 'bg-red-500' : 'bg-amber-500'}`}
+          className={`inline-block h-2 w-2 rounded-full ${status === 'red' ? 'bg-[var(--danger)]' : 'bg-[var(--text-warn)]'}`}
         />
       )}
     </span>

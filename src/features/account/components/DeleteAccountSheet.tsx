@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Modal, SheetForm, Spinner } from '../../../components/ui'
+import { Banner, Button, Icon, Input, Modal, Row, SheetForm, Skeleton } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { blockerText, checkAccountDeletion, CONFIRM_PHRASE, requestDeletion, type Blocker } from '../lib/accountApi'
 import { leaveAfterDeletion } from '../lib/leaveAfterDeletion'
@@ -32,36 +32,37 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
   return (
     <Modal isOpen onClose={busy ? () => {} : onClose} size="sm" title="Delete my account">
       {check.isPending ? (
-        <div className="flex justify-center py-6">
-          <Spinner />
-        </div>
+        <Skeleton variant="text" lines={4} />
       ) : check.isError ? (
-        <p role="alert" className="text-sm text-[var(--text-danger-on-soft)]">
-          {friendlyMessage(check.error)}
-        </p>
-      ) : blockers.length > 0 ? (
-        <div className="space-y-3 text-sm text-[var(--text-secondary)]">
-          <p className="font-medium text-[var(--text-primary)]">Your account cannot be deleted yet.</p>
-          <ul className="list-disc space-y-2 pl-5">
-            {blockers.map((b, i) => (
-              <li key={i}>{blockerText(b)}</li>
-            ))}
-          </ul>
-          <div className="flex justify-end">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Close
+        <Banner
+          tone="danger"
+          role="alert"
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={() => check.refetch()}>
+              Try again
             </Button>
+          }
+        >
+          {friendlyMessage(check.error)}
+        </Banner>
+      ) : blockers.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-body font-semibold text-[var(--text-primary)]">Your account cannot be deleted yet.</p>
+          <div className="-mx-4">
+            {blockers.map((b, i) => (
+              <Row key={i} leading={<Icon name="blocked" />} title={blockerText(b)} />
+            ))}
           </div>
         </div>
       ) : (
-        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" submitDisabled={!confirmed} pending={busy} onCancel={onClose} autoFocusSingleField={false}>
-          <div className="space-y-3 text-sm text-[var(--text-secondary)]">
+        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" submitDisabled={!confirmed} pending={busy} autoFocusSingleField={false}>
+          <div className="space-y-3 text-body text-[var(--text-secondary)]">
             {check.data.deleted ? (
               <p>Your details have already been removed. This finishes closing your sign-in.</p>
             ) : (
               <>
                 <p className="font-medium text-[var(--text-primary)]">This cannot be undone.</p>
-                <ul className="list-disc space-y-1 pl-5">
+                <ul className="list-disc space-y-1 pl-6">
                   <li>You will not be able to sign in again.</li>
                   <li>Everywhere other people can see you, your name becomes “Deleted member”.</li>
                   <li>Expenses you paid, your shares and payments stay, so nobody’s balance changes. Receipts attached to those expenses stay too, because others need them. Nothing new can be charged to you.</li>
@@ -75,9 +76,9 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
             )}
           </div>
           {failure && (
-            <p role="alert" className="text-sm text-[var(--text-danger-on-soft)]">
+            <Banner tone="danger" role="alert">
               {failure.message}
-            </p>
+            </Banner>
           )}
           <Input label={`Type “${CONFIRM_PHRASE}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
         </SheetForm>

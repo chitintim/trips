@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card } from '../../../components/ui'
+import { Banner, Button, Card, Row, Section } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { requestDeletion } from '../../account/lib/accountApi'
@@ -52,32 +52,32 @@ export function UnfinishedDeletions() {
   }
 
   return (
-    <Card className="mt-6 space-y-3 p-4">
-      <h2 className="text-base font-semibold text-[var(--text-primary)]">Unfinished account deletions</h2>
-      {failure && (
-        <p role="alert" className="text-sm text-[var(--text-danger-on-soft)]">
-          {failure}
-        </p>
-      )}
-      <ul className="space-y-3">
-        {stuck.data.map((d) => (
-          <li key={d.user_id} className="flex items-center justify-between gap-3 text-sm text-[var(--text-primary)]">
-            <span className="min-w-0">
-              {d.name ?? `Account ${d.user_id.slice(0, 8)}`}
-              <span className="block text-[var(--text-muted)]">
-                Asked {formatInstantDay(d.started_at, deviceZone())}
-                {d.failed_step ? `, stopped while ${STOPPED_AT[d.failed_step]}` : ''}.{' '}
-                {d.data_removed_at ? 'The details are removed.' : 'Nothing has been removed; they can try again from Profile.'}
-              </span>
-            </span>
-            {d.data_removed_at && (
-              <Button type="button" variant="secondary" size="sm" isLoading={busy === d.user_id} disabled={busy !== null} onClick={() => finish(d.user_id)} aria-label={`Finish deleting account ${d.user_id.slice(0, 8)}`}>
-                Finish
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <Section title="Unfinished account deletions" className="mt-6">
+      <div className="space-y-3">
+        {failure && (
+          <Banner tone="danger" role="alert">
+            {failure}
+          </Banner>
+        )}
+        <Card noPadding>
+          {stuck.data.map((d) => (
+            <Row
+              key={d.user_id}
+              title={d.name ?? `Account ${d.user_id.slice(0, 8)}`}
+              meta={`Asked ${formatInstantDay(d.started_at, deviceZone())}${d.failed_step ? `, stopped while ${STOPPED_AT[d.failed_step]}` : ''}. ${
+                d.data_removed_at ? 'The details are removed.' : 'Nothing has been removed; they can try again from Profile.'
+              }`}
+              action={
+                d.data_removed_at ? (
+                  <Button type="button" variant="secondary" size="sm" isLoading={busy === d.user_id} disabled={busy !== null} onClick={() => finish(d.user_id)} aria-label={`Finish deleting account ${d.user_id.slice(0, 8)}`}>
+                    Finish
+                  </Button>
+                ) : undefined
+              }
+            />
+          ))}
+        </Card>
+      </div>
+    </Section>
   )
 }

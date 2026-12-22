@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Input, Modal, SheetForm, Skeleton, useToast } from '../../../components/ui'
+import { Banner, Button, Input, Modal, SheetForm, Skeleton, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { deleteRefusal, nameMatches } from '../lib/lifecycle'
 import { useDeleteCheck, useDeleteTrip } from '../lib/useTripLifecycle'
@@ -35,36 +35,43 @@ export function DeleteTripSheet({ tripId, tripName, onClose, onDeleted, onArchiv
     }
   }
 
+  const refused = !check.isLoading && (!data || !!refusal)
+  const offerArchive = refused && !!onArchiveInstead && !!data && data.reason !== 'not_allowed'
+
   return (
-    <Modal isOpen onClose={onClose} size="sm" title="Delete this trip?">
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="sm"
+      title="Delete this trip?"
+      footer={
+        offerArchive ? (
+          <Button type="button" variant="primary" fullWidth onClick={onArchiveInstead}>
+            Archive instead
+          </Button>
+        ) : undefined
+      }
+    >
       {check.isLoading ? (
         <Skeleton variant="text" lines={3} />
       ) : !data || refusal ? (
-        <div className="space-y-4">
-          <p role="alert" className="text-sm text-[var(--text-secondary)]">
-            {refusal ?? friendlyMessage(check.error)}
-          </p>
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-            {onArchiveInstead && data && data.reason !== 'not_allowed' && <Button onClick={onArchiveInstead}>Archive instead</Button>}
-          </div>
-        </div>
+        <p role="alert" className="text-body text-[var(--text-secondary)]">
+          {refusal ?? friendlyMessage(check.error)}
+        </p>
       ) : (
-        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" pending={del.isPending} submitDisabled={!nameMatches(typed, tripName)} onCancel={onClose}>
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-danger-soft)] bg-[var(--surface-danger-soft)] p-3 text-sm text-[var(--text-danger-on-soft)]">
+        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" pending={del.isPending} submitDisabled={!nameMatches(typed, tripName)}>
+          <Banner tone="danger">
             <p>
               This removes {tripName} for everyone: its people, plan, questions, bookings, to-dos, messages, expenses, payments and receipt files. It can’t be undone.
             </p>
             {data.counts && (
-              <p className="mt-1">
+              <p className="mt-2">
                 On it now: {data.counts.people} {data.counts.people === 1 ? 'person' : 'people'}, {data.counts.expenses} {data.counts.expenses === 1 ? 'expense' : 'expenses'},{' '}
                 {data.counts.payments} {data.counts.payments === 1 ? 'payment' : 'payments'}.
               </p>
             )}
-            {override && <p className="mt-1">It has money on it, but everyone on it is a test account or you, so as site admin you may delete it.</p>}
-          </div>
+            {override && <p className="mt-2">It has money on it, but everyone on it is a test account or you, so as site admin you may delete it.</p>}
+          </Banner>
           <Input label={`Type “${tripName}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         </SheetForm>
       )}

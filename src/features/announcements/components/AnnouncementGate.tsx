@@ -51,15 +51,18 @@ export function AnnouncementGate() {
   }
 
   return (
-    <Modal isOpen onClose={handleDismiss} title={announcement.title} size="sm">
-      <div className="space-y-4">
-        <Markdown className="text-sm text-[var(--text-secondary)]">{announcement.body_md}</Markdown>
-        <div className="flex justify-end">
-          <Button onClick={handleDismiss}>
-            Got it{secondsLeft > 0 && secondsLeft <= AUTO_CLOSE_SECONDS ? ` (${secondsLeft})` : ''}
-          </Button>
-        </div>
-      </div>
+    <Modal
+      isOpen
+      onClose={handleDismiss}
+      title={announcement.title}
+      size="sm"
+      footer={
+        <Button type="button" variant="primary" fullWidth onClick={handleDismiss}>
+          Got it{secondsLeft > 0 && secondsLeft <= AUTO_CLOSE_SECONDS ? ` (${secondsLeft})` : ''}
+        </Button>
+      }
+    >
+      <Markdown className="text-body text-[var(--text-secondary)]">{announcement.body_md}</Markdown>
     </Modal>
   )
 }

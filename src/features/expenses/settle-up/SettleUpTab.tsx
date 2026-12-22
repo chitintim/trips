@@ -59,6 +59,7 @@ import { RecordPaymentSheet } from './RecordPaymentSheet'
 import { StatementSheet } from './statement/StatementSheet'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { PayOptions } from './pay/PayOptions'
+import { PayLine, PayText } from './pay/PayText'
 import { handleChangeLine } from './pay/changeLine'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
 import { startPayment, usePendingPayment } from './pay/pendingPayment'
@@ -526,9 +527,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     mine.uk_sort_code && `Bank ${formatSortCode(mine.uk_sort_code)} ${mine.uk_account_number}`,
     mine.fps_id && `FPS ${mine.fps_id}`,
     mine.payme_link && 'PayMe link',
-    ...myPayee.other.rails.map((r) => `${r.label}: ${r.value}`),
+    ...myPayee.other.rails.map((r) => ({ label: r.label, value: r.value })),
     myPayee.other.notes,
-  ].filter(Boolean) as string[]
+  ].filter(Boolean) as (string | { label: string; value: string })[]
   const myChange = handleChangeLine(myPayee, 'You')
 
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
@@ -630,6 +631,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </div>
       )}
 
+      {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
+      {primary === 'record' && (
+        <Button fullWidth onClick={() => setRecordOpen(true)}>
+          Record a payment
+        </Button>
+      )}
+
       {toConfirm.length > 0 && (
         <div className="space-y-3">
           {toConfirm.map((s, i) => (
@@ -719,12 +727,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </p>
       )}
 
-      {primary === 'record' && (
-        <Button fullWidth onClick={() => setRecordOpen(true)}>
-          Record a payment
-        </Button>
-      )}
-
       {showFreeze && (
         <FreezeSection
           canManageTrip={canManageTrip}
@@ -776,8 +778,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             ) : (
               <>
                 {myDetails.map((line, i) => (
-                  <span key={i} className="block break-all">
-                    {line}
+                  <span key={i} className="block break-words">
+                    {typeof line === 'string' ? <PayText text={line} /> : <PayLine label={line.label} value={line.value} />}
                   </span>
                 ))}
                 {myChange && <span className="block">{myChange.text.replace("they'd", "you'd")}</span>}

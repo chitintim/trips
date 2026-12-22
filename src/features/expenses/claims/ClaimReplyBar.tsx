@@ -23,6 +23,12 @@ export interface ClaimReplyBarProps {
   frozen: boolean
   /** The payer's first name, for the "ask <payer> to change that first" message. */
   payerName?: string
+  /** "That's everything" is the filled button: a reply is open and nothing is waiting to be saved. */
+  primary?: boolean
+  /** Given while there are unsaved items: "That's everything" saves them first and sends nothing if that fails. */
+  saveFirst?: () => Promise<boolean>
+  /** The items are being saved. */
+  saving?: boolean
 }
 
 /**
@@ -30,16 +36,22 @@ export interface ClaimReplyBarProps {
  * with Undo. Your own item changes keep your reply; if SOMEONE ELSE changes your items the database deletes it (the screen refetches and shows
  * whatever the server says). The payer is done by definition when they send the receipt, so they get no "That's everything".
  */
-export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName }: ClaimReplyBarProps) {
+export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, primary = false, saveFirst, saving = false }: ClaimReplyBarProps) {
   const { showToast } = useToast()
   const reply = useReplyToReceipt(tripId)
   const closed = !!columns.claimsClosedAt
+  const busy = reply.isPending || saving
   const set = async (value: 'done' | 'not_there' | null) => {
     try {
       await reply.mutateAsync({ expenseId, userId, response: value, deadline: columns.claimDeadline })
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't save your answer", description: describeTableError(err, undefined, payerName) })
     }
+  }
+
+  const done = async () => {
+    if (saveFirst && !(await saveFirst())) return
+    await set('done')
   }
 
   if (closed) {
@@ -83,11 +95,11 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
         <div className="flex flex-wrap gap-2">
           {response === null ? (
             <>
-              <Button variant="secondary" onClick={() => set('done')} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={reply.isPending}>
+              <Button variant={primary ? 'primary' : 'secondary'} onClick={done} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={busy}>
                 That's everything
               </Button>
               {!hasOwnItems && (
-                <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={reply.isPending}>
+                <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={busy}>
                   I wasn't there
                 </Button>
               )}

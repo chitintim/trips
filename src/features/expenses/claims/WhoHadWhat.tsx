@@ -19,7 +19,7 @@ import { useReceiptPeople } from './useReceiptPeople'
 import { shareLineMinor, hasDirectUnitClaims, REPLACES_OWN_ENTRIES_WARNING } from './claimMath'
 import { describeClaimError } from './claimErrors'
 import { leftoverFollowUp } from './leftoverReshare'
-import { LEAVE_IT_FOR_NOW, SORT_OUT_THE_REST, canEditItems, editExpenseUrl, unassignedPrompt } from './claimDone'
+import { LEAVE_IT_FOR_NOW, SORT_OUT_THE_REST, canEditItems, editExpenseUrl, staysWithLine, unassignedPrompt } from './claimDone'
 import { SendToTableSheet } from './SendToTableSheet'
 import { ReceiptTableStatus } from './ReceiptTableStatus'
 import { countToTell, receiptTableSupport, summarizeReplies } from './receiptTable'
@@ -141,6 +141,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [leavePrompt, setLeavePrompt] = useState(false)
+  const doneRef = useRef<HTMLButtonElement>(null)
 
   const localRef = useRef(local)
   const savedRef = useRef(saved)
@@ -274,6 +275,8 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
     const last = undoStack[undoStack.length - 1]
     if (!last) return
     setUndoStack((u) => u.slice(0, -1))
+    // the last Undo takes its own button away: keep the keyboard on the bar
+    if (undoStack.length === 1) doneRef.current?.focus()
     setLocal((prev) => {
       const next = { ...prev }
       if (last.prev === undefined) {
@@ -385,6 +388,9 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                 : 'Everything is assigned'
               : `Unassigned (${unassignedCount} ${unassignedCount === 1 ? 'item' : 'items'} · ${formatMoneyMinor(unassignedMinor, currency)})`}
           </p>
+          {unassignedCount > 0 && !closed && (
+            <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(labelOfUser(expense.paid_by, people, participants), !!user && user.id === expense.paid_by)}</p>
+          )}
           {frozen && <p className="text-meta text-[var(--text-secondary)]">Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
           {closed && !frozen && <p className="text-meta text-[var(--text-secondary)]">This receipt's claims are closed, so nothing here can be changed. Tap Reopen below to change it.</p>}
         </div>
@@ -533,10 +539,12 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
         <div className="mx-auto max-w-lg space-y-1 pb-3">
           <SaveStatus status={status} pending={dirtyLineIds.length} errorMsg={errorMsg} onRetry={() => void flush()} />
           <div className="flex items-center gap-2">
-            <Button variant="quiet" onClick={undo} disabled={undoStack.length === 0 || disabled}>
-              Undo
-            </Button>
-            <Button className="flex-1" onClick={handleDone} isLoading={status === 'saving'}>
+            {undoStack.length > 0 && !disabled && (
+              <Button variant="quiet" onClick={undo}>
+                Undo
+              </Button>
+            )}
+            <Button ref={doneRef} className="flex-1" onClick={handleDone} isLoading={status === 'saving'}>
               {support.canSend && !disabled ? 'Done — send to the table' : 'Done'}
             </Button>
           </div>

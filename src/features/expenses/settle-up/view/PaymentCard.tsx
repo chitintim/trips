@@ -3,7 +3,7 @@
  * what happened, "It hasn't arrived". The `confirm` variant is the card for a payment waiting for the viewer's "Confirm received".
  */
 import type { ReactNode } from 'react'
-import { Badge, Button, Row, UserAvatar } from '../../../../components/ui'
+import { Badge, Banner, Button, Row, UserAvatar } from '../../../../components/ui'
 import { deviceZone, formatInstantDay } from '../../../../lib/time'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
 import { isRecordedByHand } from '../../../../lib/queries/useRecordPayment'
@@ -117,10 +117,10 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {s.status === 'marked_paid' && mismatchAmount !== undefined && (
-        <p className="text-body text-[var(--text-warn)]">
+        <Banner tone="warn">
           Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatchAmount, currency)} instead of {amount}. This record is
           kept — an organiser should review before confirming.
-        </p>
+        </Banner>
       )}
       {!c.archived && fromMe && s.status === 'suggested' && (
         <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>

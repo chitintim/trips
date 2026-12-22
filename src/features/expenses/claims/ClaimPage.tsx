@@ -19,7 +19,7 @@ import { leftoverFollowUp, everythingSharedOut } from './leftoverReshare'
 import type { ClaimRow, LineRow } from './claimMath'
 import { describeMyShare, formatClaimQuantity } from './claimFractions'
 import { labelOfUser, peopleOnReceipt } from './claimPeople'
-import { moneySpaceUrl } from './claimDone'
+import { moneySpaceUrl, staysWithLine } from './claimDone'
 import { ClaimMatrix } from './ClaimMatrix'
 import { WhoHadWhat } from './WhoHadWhat'
 import { resyncSelections } from './claimSelections'
@@ -40,7 +40,8 @@ type View = 'mine' | 'who' | 'overview'
  * fully claimed: a person can always fix their own claim (which re-opens the
  * leftovers); it only locks while balances are frozen.
  */
-// one-primary: "Try again" is the failed screen and "Save" is its own sheet; the page itself has only "Save my items"
+// one-primary: "Try again" is the failed screen and "Save" is its own sheet; on the page, "That's everything" is filled while a reply is open and nothing
+// is unsaved, and "Save my items" is filled otherwise, never both
 export function ClaimPage() {
   const { code } = useParams<{ code: string }>()
   const navigate = useNavigate()
@@ -229,8 +230,8 @@ export function ClaimPage() {
     }
   }
 
-  const handleSave = async () => {
-    if (!user) return
+  const handleSave = async (): Promise<boolean> => {
+    if (!user) return false
     const toSave = changedLineIds
       .filter((id) => (localSelections[id] ?? 0) > 0)
       .map((lineItemId) => {
@@ -243,8 +244,10 @@ export function ClaimPage() {
       await saveClaims.mutateAsync({ expenseId: expense.id, claims: toSave, lineItemIds: changedLineIds })
       showToast({ type: 'success', message: 'Your claims are saved' })
       // set_my_receipt_claims already rebuilds the leftovers on the server
+      return true
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't save your claims", description: describeOwnClaimError(err) })
+      return false
     }
   }
 
@@ -360,6 +363,8 @@ export function ClaimPage() {
   const showSort = canRecord && !isReadOnly && unclaimed > 0
   const hasSummary = fullyClaimed || (!archived && isReadOnly) || showSort || !!shareRow
   const hasTapped = Object.values(localSelections).some((q) => q > 0)
+  // A reply the viewer can still give. While it is open, the filled button is "That's everything" unless there are taps to save first.
+  const replyOpen = showReplyBar && tableSupport.canReply && !isPayer && !isFrozen && myResponse === null
 
   return (
     <div className="min-h-screen bg-[var(--surface-page)] pb-32">
@@ -400,7 +405,7 @@ export function ClaimPage() {
               <div className="space-y-2">
                 <div>
                   <p className="text-body font-semibold text-[var(--text-primary)]">{formatMoneyMinor(unclaimed, currency)} isn't claimed</p>
-                  <p className="text-meta text-[var(--text-secondary)]">Until it is placed, it stays with {payerName === 'You' ? 'you' : payerName}.</p>
+                  <p className="text-meta text-[var(--text-secondary)]">{staysWithLine(payerName, isPayer)}</p>
                 </div>
                 {canLeftovers && (
                   <Button variant="secondary" fullWidth onClick={() => setShowLeftovers(true)}>
@@ -462,6 +467,9 @@ export function ClaimPage() {
                 deadlinePassed={tableSupport.replyClosedReason === 'deadline_passed'}
                 frozen={isFrozen}
                 payerName={isPayer ? undefined : payerName}
+                primary={replyOpen && !isDirty}
+                saveFirst={isDirty ? handleSave : undefined}
+                saving={saveClaims.isPending}
               />
             )}
 
@@ -602,11 +610,13 @@ export function ClaimPage() {
                     <p className="text-meta text-[var(--text-muted)]">Your total</p>
                     <p className="text-body font-semibold tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(myTotalMinor, currency)}</p>
                   </div>
-                  <div className="flex min-w-0 flex-1 justify-end">
-                    <Button onClick={handleSave} isLoading={saveClaims.isPending} missing={isDirty ? null : { text: hasTapped ? 'Nothing new to save.' : 'Tap the items you had first.' }}>
-                      Save my items
-                    </Button>
-                  </div>
+                  {(isDirty || !replyOpen) && (
+                    <div className="flex min-w-0 flex-1 justify-end">
+                      <Button onClick={handleSave} isLoading={saveClaims.isPending} missing={isDirty ? null : { text: hasTapped ? 'Nothing new to save.' : 'Tap the items you had first.' }}>
+                        Save my items
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

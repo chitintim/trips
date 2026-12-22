@@ -6,6 +6,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { formatPaymentDetailsForCopy } from '../paymentDetails'
 import { Banner } from '../../../../components/ui'
 import { CopyButton } from './CopyButton'
+import { PayLine, PayText } from './PayText'
 import { amountText, paymentReference, payOptions, unusableProviders, type PayOption } from './providers'
 import type { Payee } from './usePayees'
 import { handleChangeLine, TRUST_LINE } from './changeLine'
@@ -69,12 +70,16 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
       {hasOther && (
         <div className="space-y-2">
           {rails.map((r, i) => (
-            <p key={i} className="break-all text-meta text-[var(--text-secondary)]">
-              {r.label}: {r.value}
+            <p key={i} className="break-words text-meta text-[var(--text-secondary)]">
+              <PayLine label={r.label} value={r.value} />
             </p>
           ))}
-          {notes && <p className="break-words text-meta text-[var(--text-secondary)]">{notes}</p>}
-          <CopyButton label="Copy" text={formatPaymentDetailsForCopy(payee.other)} />
+          {notes && (
+            <p className="break-words text-meta text-[var(--text-secondary)]">
+              <PayText text={notes} />
+            </p>
+          )}
+          <CopyButton label="Copy details" text={formatPaymentDetailsForCopy(payee.other)} />
         </div>
       )}
 
@@ -86,9 +91,12 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
 
       {canPay && (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className="space-y-2">
+            <p className="break-words text-meta text-[var(--text-secondary)]">
+              <PayLine label="Reference" value={reference} />
+            </p>
             <CopyButton label={`Copy amount ${money}`} text={amountText(amountMinor, currency)} />
-            <CopyButton label={`Copy reference "${reference}"`} text={reference} />
+            <CopyButton label="Copy reference" text={reference} />
           </div>
           <p className="text-meta text-[var(--text-muted)]">These open another app or copy details. {TRUST_LINE}</p>
         </>
@@ -98,27 +106,34 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
 }
 
 function Option({ option, money, payee, onStart }: { option: PayOption; money: string; payee: string; onStart?: (method: string) => void }) {
+  const details = (
+    <p className="break-words text-meta text-[var(--text-secondary)]">
+      <PayText text={`${option.details.join(' · ')}${option.kind === 'link' && !option.amountInLink ? ` · type ${money} yourself` : ''}`} />
+    </p>
+  )
+  if (option.kind === 'copy') {
+    // the button sits under the details it copies
+    return (
+      <div className="space-y-1">
+        {details}
+        <CopyButton label={COPY_LABEL[option.id] ?? 'Copy details'} text={option.copyText ?? ''} onCopy={() => onStart?.(option.name)} />
+      </div>
+    )
+  }
   return (
     <div className="space-y-1">
-      {option.kind === 'link' ? (
-        <a
-          className={LINK_CLASS}
-          href={option.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          referrerPolicy="no-referrer"
-          title={`Opens ${option.name}. ${TRUST_LINE}`}
-          onClick={() => onStart?.(option.name)}
-        >
-          {option.amountInLink ? `Pay ${payee} ${money} with ${option.name}` : `Pay ${payee} with ${option.name}`}
-        </a>
-      ) : (
-        <CopyButton label={COPY_LABEL[option.id] ?? 'Copy'} text={option.copyText ?? ''} onCopy={() => onStart?.(option.name)} />
-      )}
-      <p className="break-all text-meta text-[var(--text-secondary)]">
-        {option.details.join(' · ')}
-        {option.kind === 'link' && !option.amountInLink && ` · type ${money} yourself`}
-      </p>
+      <a
+        className={LINK_CLASS}
+        href={option.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerPolicy="no-referrer"
+        title={`Opens ${option.name}. ${TRUST_LINE}`}
+        onClick={() => onStart?.(option.name)}
+      >
+        {option.amountInLink ? `Pay ${payee} ${money} with ${option.name}` : `Pay ${payee} with ${option.name}`}
+      </a>
+      {details}
     </div>
   )
 }

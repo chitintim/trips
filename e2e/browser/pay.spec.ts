@@ -109,3 +109,58 @@ test('the same sheet opens from Profile, on top of it, and saving leaves the pro
   await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible()
   expect(mock.writesTo('rest/users')).toHaveLength(0)
 })
+
+/** Words (not web addresses or hyphenated ones) drawn over two lines inside the sheet. `numbersOnly` for 320px. */
+const splitWords = (page: Page, numbersOnly: boolean) =>
+  page.getByRole('dialog').evaluate((sheet, onlyNumbers) => {
+    const out: string[] = []
+    const walk = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT)
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      for (const word of (node.textContent ?? '').matchAll(/\S+/g)) {
+        if (word[0].includes('/') || (onlyNumbers ? !/\d/.test(word[0]) : word[0].includes('-') && !/\d/.test(word[0]))) continue
+        const range = document.createRange()
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+        if (lines.size > 1) out.push(word[0])
+      }
+    }
+    return out
+  }, numbersOnly)
+
+const BANK = { rails: [{ label: 'Bank transfer', value: 'Sort 00-00-00 · Acc 00000000 (example)' }] }
+
+for (const width of [390, 320]) {
+  test(`at ${width}px: bank lines break only at spaces, the copy buttons make one column, "Record a payment" is on the first screen`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 844 })
+    giveOliveHandles(mock)
+    for (const id of [ID.olive, ID.pat]) mock.db.users.find((u) => u.id === id)!.payment_details = BANK
+    await settleUp(page, mock)
+    await expect(page.getByTestId('pay-options')).toBeVisible()
+
+    expect(await splitWords(page, width === 320)).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+
+    await expect(page.getByText('Reference: Alpine Planning')).toBeVisible()
+    const boxes = []
+    for (const name of ['Copy bank details', 'Copy details', /^Copy amount £[0-9.]+$/, 'Copy reference']) {
+      boxes.push((await page.getByRole('button', { name, exact: typeof name === 'string' }).boundingBox())!)
+    }
+    expect(new Set(boxes.map((b) => `${Math.round(b.x)} ${Math.round(b.width)}`)).size).toBe(1)
+
+    const record = (await page.getByRole('dialog').getByRole('button', { name: 'Record a payment' }).boundingBox())!
+    expect(record.y + record.height).toBeLessThanOrEqual(844)
+    expect(record.y).toBeLessThan((await page.getByRole('heading', { name: /Suggested payments/ }).boundingBox())!.y)
+  })
+}
+
+test('a payment marked paid before the expenses changed carries a warning notice', async ({ page, mock }) => {
+  mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-8000-000000000501', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 150, status: 'marked_paid' })
+  await signIn(page, mock, 'organiser')
+  await page.goto(`/${ID.tripPlan}/money`)
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
+  const warning = page.getByRole('dialog').getByText('Expenses changed since this was marked paid')
+  await expect(warning).toBeVisible()
+  // drawn as the shared notice: its own tinted box with an icon
+  expect(await warning.evaluate((el) => getComputedStyle(el.closest('.rounded-card.flex')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+})

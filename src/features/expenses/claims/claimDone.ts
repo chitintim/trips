@@ -12,6 +12,11 @@ export interface UnassignedPrompt {
   body: string
 }
 
+/** Who unclaimed money sits with until somebody places it. */
+export function staysWithLine(payerName: string, viewerIsPayer: boolean): string {
+  return `Until it is placed, it stays with ${viewerIsPayer ? 'you' : payerName}.`
+}
+
 /** "1 item (£4.00) isn't assigned yet" plus who it sits with meanwhile; null when nothing is left. */
 export function unassignedPrompt(args: { count: number; minor: number; currency: string; payerName: string; viewerIsPayer: boolean }): UnassignedPrompt | null {
   const { count, minor, currency, payerName, viewerIsPayer } = args

@@ -339,26 +339,19 @@
     ok('a payment waiting to be confirmed blocks', kinds(await check(721)).includes('open_payment'), kinds(await check(721)))
   }
 
-  // ---- DEPENDS ON THE FIX FOR DB REVIEW S1, which lives in 20261223110000_trip_lifecycle.sql (another package).
-  // Live has CHECK (conditional_date >= CURRENT_DATE - 1) on trip_participants, so a member whose conditional date has passed cannot be updated, and deletion's
-  // "leave" step fails with a raw 23514. Strict as soon as the lifecycle migration deals with that column; until then it reports PENDING and asserts the known fault.
+  // ---- DB review S1 (fixed in 20261223110000): live had CHECK (conditional_date >= CURRENT_DATE - 1) on trip_participants, so a member whose conditional date
+  // had passed could not be updated at all, and deletion's "leave" step failed with a raw 23514. The lifecycle migration replaces the constraint by a trigger.
   {
     await addPerson(P(22), 'Cond')
     const S = await mkTrip(8)
     await join(S, P(2), 'organizer'); await join(S, P(22))
     await ownx(`ALTER TABLE trip_participants DROP CONSTRAINT IF EXISTS conditional_date_future`)
+    await jwt(null)
     await own(`update trip_participants set conditional_type='date', conditional_date = current_date - 30 where trip_id=$1 and user_id=$2`, [S, P(22)])
     await ownx(`ALTER TABLE trip_participants ADD CONSTRAINT conditional_date_future CHECK (conditional_date >= CURRENT_DATE - 1) NOT VALID`)
-    const LIFE = M + '20261223110000_trip_lifecycle.sql'
-    const fixed = /conditional_date/.test(fs.readFileSync(LIFE, 'utf8'))
-    if (fixed) { await jwt(null); await db.exec(fs.readFileSync(LIFE, 'utf8')) }
+    await jwt(null); await db.exec(fs.readFileSync(M + '20261223110000_trip_lifecycle.sql', 'utf8'))
     const r = await call('svc', `select delete_account($1,$1) j`, [P(22)])
-    if (fixed) eq('[needs S1 fix] a member with a past conditional date can delete their account', r.r?.j?.ok ?? r.e?.message, true)
-    else {
-      console.log('PENDING [needs S1 fix in 20261223110000] a member with a past conditional date cannot delete their account yet')
-      ok('[S1 not merged] it fails on exactly that constraint, nothing else', !!r.e && r.e.message.includes('conditional_date_future'), r.e?.message ?? r.r)
-    }
-    await ownx(`ALTER TABLE trip_participants DROP CONSTRAINT IF EXISTS conditional_date_future`)
+    eq('a member with a past conditional date can delete their account', r.r?.j?.ok ?? r.e?.message, true)
   }
 
   // ---- test accounts (site admin)

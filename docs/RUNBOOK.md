@@ -333,8 +333,6 @@ After migration 5 and again after migration 7, run `select public.attach_deleted
 
 **Old tabs.** All four behaviour changes (to-dos released on removal; amount changes restricted; itemised total locked; direct trip delete refused) are acceptable for a tab left open for days: none loses data, the two refusals keep the form and say why in words, and no database change was softened.
 
-After migration 5 and again after migration 6, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too; then the "unguarded tables" query in 1.8.1 must return no rows.
-
 Afterwards run `supabase/checks/api_surface.sql` (all rows ok) and `supabase/checks/money_integrity.sql` (only `splits_off_by_rounding` and `itemised_without_claims` rows are expected).
 
 **If saving starts failing on several screens after migration 3**, switch the archive guard off first (seconds, no table lock): `supabase/rehearsal/20261223110000_archive_guard_OFF.sql`, i.e. `UPDATE public.archive_guard_switch SET enabled = false;`. Archived trips become editable; nothing else changes. Then investigate or roll back.

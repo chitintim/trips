@@ -8,6 +8,7 @@
  * - Scanned or typed figures carry their own currency (`draft.figures`). Once the person has chosen another, or a receipt's number stands under another,
  *   nothing is saved or itemised until they have said which is meant (see `pendingFigures`).
  */
+import { moneyToMajor } from '../../../lib/money/parseMoneyInput'
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
@@ -72,7 +73,7 @@ type Figures = ExpenseWizardDraft['figures']
 function figuresWithoutScan(draft: ExpenseWizardDraft): Figures {
   const f = draft.figures
   if (!f?.scanned) return f
-  return f.ask && f.currency !== draft.currency && Number(draft.amount) === f.total ? f : undefined
+  return f.ask && f.currency !== draft.currency && moneyToMajor(draft.amount, draft.currency) === f.total ? f : undefined
 }
 
 /** The person (or a value of the receipt's they asked for) puts another currency on the form: the figures, if any, are now asked about. */
@@ -80,7 +81,7 @@ function chosen(draft: ExpenseWizardDraft, currency: string): Figures {
   const f = draft.figures
   if (!f || currency === draft.currency) return f
   // Leaving the figures' own currency: remember the amount, which is one in that currency.
-  const kept = draft.currency === f.currency ? (Number(draft.amount) > 0 ? draft.amount : undefined) : f.kept
+  const kept = draft.currency === f.currency ? ((moneyToMajor(draft.amount, draft.currency) ?? 0) > 0 ? draft.amount : undefined) : f.kept
   return { ...f, ask: currency !== f.currency, kept }
 }
 
@@ -147,7 +148,7 @@ export function step(state: EditorState, event: EditorEvent): Step {
       // What this receipt's figures are in. Under another currency they are asked about when that currency is the person's choice, or the amount shown
       // is the receipt's own number. (An amount they typed, in the currency the form opened with, stays theirs: the receipt's values are offered.)
       const read = draftFromParsedReceipt(blank, parsed, path).figures
-      const asks = !!read && read.currency !== merged.draft.currency && (session.changed.has('currency') || Number(merged.draft.amount) === read.total)
+      const asks = !!read && read.currency !== merged.draft.currency && (session.changed.has('currency') || moneyToMajor(merged.draft.amount, merged.draft.currency) === read.total)
       const figures: Figures = read ? { ...read, ask: asks } : figuresWithoutScan(current)
       // "Restored your unsaved expense" stays while something restored is still on the form.
       const kept = (before: string, after: string) => before.trim() !== '' && before === after

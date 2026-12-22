@@ -183,7 +183,7 @@ test('a booking: the money deadline comes first, says "Booked", and its optional
   await tools.getByRole('tab', { name: 'Bookings' }).click()
   const rows = tools.locator('[data-row]')
   await expect(rows.first()).toContainText('Villa')
-  await expect(rows.first()).toContainText('Free cancellation until')
+  await expect(rows.first()).toContainText(/Free cancellation until \d+ \w{3} · \d+\s(days?|hours?) left/)
   await expect(rows.first()).toContainText('Booked')
   await rows.filter({ hasText: 'Train passes' }).getByRole('button', { name: /^Train passes/ }).click()
   const editor = dialog(page)

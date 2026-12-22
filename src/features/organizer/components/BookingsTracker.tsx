@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, EmptyState, Row, Section, Skeleton } from '../../../components/ui'
+import { Badge, Button, Card, EmptyState, Row, Section, Skeleton, formatDeadlineLabel } from '../../../components/ui'
 import { useBookings, type Booking } from '../../../lib/queries/useBookings'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { BookingEditorSheet } from './BookingEditorSheet'
@@ -52,7 +52,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
       deadline && left !== null
         ? left <= 0
           ? 'Free cancellation has ended'
-          : `Free cancellation until ${formatDayMonth(deadline, zone)}`
+          : `Free cancellation until ${formatDayMonth(deadline, zone)} · ${formatDeadlineLabel(deadline, 'cancellation')}`
         : null
     const place = booking.place_id ? placesById.get(booking.place_id) : undefined
     const details = bookingDetails(booking, {

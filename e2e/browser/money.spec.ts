@@ -579,8 +579,8 @@ for (const [how, replace] of [
 }
 
 for (const [choice, currency, shown] of [
-  ['JPY, as on the receipt', 'JPY', '¥2,000'],
-  ['GBP', 'GBP', '£2,000.00'],
+  ['Keep it in yen', 'JPY', '¥2,000'],
+  ['The receipt is in pounds: keep the numbers', 'GBP', '£2,000.00'],
 ] as const) {
   test(`a currency changed after the scan is asked about, and "${choice}" saves what the screen shows`, async ({ page, mock }) => {
     readsYen(mock)
@@ -592,20 +592,22 @@ for (const [choice, currency, shown] of [
     await editor(page).getByRole('button', { name: /^Currency: / }).click()
     await editor(page).getByRole('textbox', { name: 'Search currency' }).fill('GBP')
     await editor(page).getByRole('button', { name: /^GBP/ }).last().click()
+    const question = editor(page).getByText('The receipt was read as ¥2,000. You chose pounds.')
+    await expect(question).toBeVisible()
+    // While it stands the main action is tonal, says why, and goes to the question instead of opening or saving anything.
+    await expect(itemise(page)).toHaveAttribute('data-tonal', '')
+    await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/Itemise/)])
     await itemise(page).click()
-    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
-    await expect(sheet.getByText('This receipt was read in JPY, but the expense is in GBP. Which is right?')).toBeVisible()
-    const save = sheet.getByRole('button', { name: 'Save, then who had what' })
-    await expect(save).toHaveAttribute('data-tonal', '')
-    await expect.poll(() => mainButtons(page)).toEqual(['Save, then who had what'])
-    await save.click()
-    await expect(sheet.getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+    await expect(editor(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+    await expect(editor(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers' })).toBeFocused()
     expect(mock.writesTo('rpc/create_itemised_expense')).toHaveLength(0)
 
-    await sheet.getByRole('button', { name: choice, exact: true }).click()
-    await expect(sheet).not.toContainText('Which is right?')
+    await editor(page).getByRole('button', { name: choice, exact: true }).click()
+    await expect(question).toHaveCount(0)
+    await itemise(page).click()
+    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
     await expect(sheet).toContainText(shown)
-    await save.click()
+    await sheet.getByRole('button', { name: 'Save, then who had what' }).click()
     await expect.poll(() => mock.writesTo('rpc/create_itemised_expense').length).toBe(1)
     const body = JSON.stringify(mock.writesTo('rpc/create_itemised_expense')[0].body)
     expect(body).toContain('"amount":2000')

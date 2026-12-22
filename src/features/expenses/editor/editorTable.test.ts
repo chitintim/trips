@@ -120,8 +120,10 @@ function openItems(w: World): World {
     open: itemsInCurrency(held, after.state.draft.currency),
     stored: after.editing ? after.stored : held,
     // Saved items are in the saved expense's currency, whatever the screen calls them.
-    itemsReadIn: after.stored ? after.itemsReadIn : w.editing && w.editing.line_items.length > 0 ? w.editing.currency : draftTotalMinor(held) > 0 ? held.currency : null,
-    confirmed: after.stored ? after.confirmed : false,
+    // Scanned items were read in the receipt's currency, whatever the seed calls them: a seed relabelled unasked must be caught.
+    itemsReadIn: after.stored ? after.itemsReadIn : w.editing && w.editing.line_items.length > 0 ? w.editing.currency : held.fromScan ? receiptOfSession(after)!.currency : draftTotalMinor(held) > 0 ? held.currency : null,
+    // The person's "keep the numbers" stands for this receipt, whether or not the items were stored yet.
+    confirmed: after.confirmed,
   }
 }
 
@@ -146,7 +148,7 @@ const scanned = (shape: ScanShape): Apply =>
     if (w.editing) return null
     const event = scanEvent(w, shape)
     const after = run(w, event)
-    return { ...after, picked: null, scans: w.scans + 1, ids: w.ids + 1 }
+    return { ...after, picked: null, scans: w.scans + 1, ids: w.ids + 1, confirmed: false }
   })
 
 function save(w: World): World | null {
@@ -251,7 +253,7 @@ const EVENTS: Record<string, Apply> = {
     delete mine.currency
     return { ...run(w, { type: 'undoItemise' }), screen: 'form', open: null, mine }
   }),
-  discard: onForm((w) => (w.state.session.showRestored ? { ...run(w, { type: 'discard', blank: { ...BLANK(), clientId: `id-${w.ids + 1}` } }), picked: null, mine: {}, ids: w.ids + 1 } : null)),
+  discard: onForm((w) => (w.state.session.showRestored ? { ...run(w, { type: 'discard', blank: { ...BLANK(), clientId: `id-${w.ids + 1}` } }), picked: null, mine: {}, ids: w.ids + 1, confirmed: false } : null)),
   /** The page is closed and opened again: the drafts come back, what was only known in the sitting does not. */
   reopen: (w) => {
     if (w.editing || w.saved) return null
@@ -380,4 +382,16 @@ describe('the expense editor keeps its rules in every order of events', () => {
     expect(found.slice(0, 20)).toEqual([])
     expect(count.sequences).toBeGreaterThan(50)
   }, 300_000)
+})
+
+describe('named sequences', () => {
+  /** The follow-up to the live fix saved a scanned ¥2,000 as £2,000 after the currency was moved away, items typed, moved again and moved back. */
+  it('moving the currency twice with items typed in between, then back, never turns the scanned ¥2,000 into £2,000 unasked', () => {
+    const w = after(world(), 'scan', 'chooseGBP', 'keepFiguresCurrency', 'itemise', 'typeItem', 'back')
+    for (const path of [['chooseEUR', 'chooseGBP'], ['chooseGBP', 'chooseEUR', 'chooseGBP']]) {
+      const moved = after(w, ...path)
+      expect(EVENTS.save(moved), 'saved while the question stands').toBeNull()
+      expect(after(moved, 'itemise').screen, 'the items open only once answered').toBe('form')
+    }
+  })
 })

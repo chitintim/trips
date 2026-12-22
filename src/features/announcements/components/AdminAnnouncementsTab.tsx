@@ -1,6 +1,6 @@
 import { deviceZone, endOfDayInZone, formatInstantDay } from '../../../lib/time'
 import { useState } from 'react'
-import { Badge, Button, Card, ConfirmDiscardSheet, EmptyState, Icon, Input, Modal, SheetForm, Skeleton, TextArea, useToast } from '../../../components/ui'
+import { ActionRow, Badge, Button, Card, ConfirmDiscardSheet, DataList, EmptyState, Icon, Input, Modal, SheetForm, Skeleton, TextArea, useToast, type DataColumn } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { announcementState, AnnouncementState } from '../lib/visibility'
@@ -33,6 +33,34 @@ interface FormState {
   /** yyyy-MM-dd (native date input). */
   endDate: string
 }
+
+const COLUMNS: DataColumn<AdminAnnouncement>[] = [
+  {
+    key: 'announcement',
+    header: 'Announcement',
+    phone: 'title',
+    cell: (a) => (
+      <div className="wrap-anywhere">
+        <p className="text-body font-medium text-[var(--text-primary)]">{a.title}</p>
+        <p className="text-meta font-normal text-[var(--text-muted)]">{a.body_md}</p>
+      </div>
+    ),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    cell: (a) => {
+      const badge = stateBadge[announcementState(a)]
+      return (
+        <Badge variant={badge.variant} size="sm">
+          {badge.label}
+        </Badge>
+      )
+    },
+  },
+  { key: 'window', header: 'Window', cell: (a) => `${formatDate(a.starts_at)} – ${formatDate(a.ends_at)}` },
+  { key: 'dismissed', header: 'Dismissed by', cell: (a) => a.dismissal_count, numeric: true },
+]
 
 const emptyForm: FormState = { title: '', body_md: '', endDate: '' }
 
@@ -156,57 +184,25 @@ export function AdminAnnouncementsTab() {
           <EmptyState title="No announcements yet" description="Publish one and every user sees it once as a popup while it's active." />
         </Card>
       ) : (
-        <Card noPadding>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
-                <tr>
-                  {['Announcement', 'Status', 'Window', 'Dismissed by', ''].map((h, i) => (
-                    <th
-                      key={i}
-                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {announcements.map((announcement) => {
-                  const state = announcementState(announcement)
-                  const badge = stateBadge[state]
-                  return (
-                    <tr key={announcement.id}>
-                      <td className="min-w-48 max-w-xs px-4 py-3">
-                        <p className="break-words text-body font-medium text-[var(--text-primary)]">{announcement.title}</p>
-                        <p className="break-words text-meta text-[var(--text-muted)]">{announcement.body_md}</p>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Badge variant={badge.variant} size="sm">
-                          {badge.label}
-                        </Badge>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-meta text-[var(--text-secondary)]">
-                        {formatDate(announcement.starts_at)} – {formatDate(announcement.ends_at)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-meta text-[var(--text-secondary)]">
-                        {announcement.dismissal_count}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(announcement)}>
-                          Edit
-                        </Button>
-                        <Button variant="danger-quiet" size="sm" onClick={() => setDeleting(announcement)}>
-                          Delete
-                        </Button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <DataList
+          label="Site announcements"
+          columns={COLUMNS}
+          rows={announcements}
+          rowKey={(a) => a.id}
+          actions={(a) => (
+            <ActionRow
+              danger={
+                <Button variant="danger-quiet" size="sm" onClick={() => setDeleting(a)}>
+                  Delete
+                </Button>
+              }
+            >
+              <Button variant="quiet" size="sm" onClick={() => openEdit(a)}>
+                Edit
+              </Button>
+            </ActionRow>
+          )}
+        />
       )}
 
       <Modal isOpen={formOpen} onClose={() => confirmClose(closeForm)} title={editing ? 'Edit announcement' : 'New announcement'} size="md">

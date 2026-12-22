@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import {
   chatIsOn,
@@ -28,10 +28,18 @@ export function useChatAvailability(tripId: string | undefined) {
   return { availability, chatOn: chatIsOn(availability), isLoading: q.isLoading }
 }
 
+const tripChatKey = (tripId: string) => ['setTripChat', tripId]
+
+/** True while any switch of this trip is being saved, wherever it was tapped. */
+export function useSavingTripChat(tripId: string): boolean {
+  return useIsMutating({ mutationKey: tripChatKey(tripId) }) > 0
+}
+
 /** Organisers (and site admins) change the switches for one trip. The button and the admin table update without a reload. */
 export function useSetTripChatSettings(tripId: string) {
   const qc = useQueryClient()
   return useMutation({
+    mutationKey: tripChatKey(tripId),
     mutationFn: (v: { chat?: TripChatSetting; actions?: TripActionsSetting }) => setTripChatSettings(tripId, v),
     onSuccess: (availability) => {
       qc.setQueryData(queryKeys.chatAvailability(tripId), availability)

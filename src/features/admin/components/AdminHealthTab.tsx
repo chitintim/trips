@@ -12,7 +12,7 @@ function ErrorList({ check }: { check: HealthCheck }) {
       {groups.map((g) => (
         <li key={g.message} className="flex flex-wrap items-baseline gap-x-2 border-t border-[var(--border-subtle)] pt-1">
           <span className="tabular-nums font-medium text-[var(--text-primary)]">{g.count}×</span>
-          <span className="break-words text-[var(--text-secondary)]">{g.message}</span>
+          <span className="min-w-0 wrap-anywhere text-[var(--text-secondary)]">{g.message}</span>
           {g.versions.length > 0 && <span className="text-meta text-[var(--text-muted)]">version {g.versions.join(', ')}</span>}
         </li>
       ))}

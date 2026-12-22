@@ -1,10 +1,47 @@
-import { Banner, Button, Card, Skeleton } from '../../../components/ui'
+import { Banner, Button, Card, DataList, Skeleton, type DataColumn } from '../../../components/ui'
 import { useAiUsage } from '../lib/useAiUsage'
-import { cacheShare, formatUsd, groupByDay, groupByFunction, totalsOf } from '../lib/usageSummary'
+import { cacheShare, formatUsd, groupByDay, groupByFunction, totalsOf, type ActionRow } from '../lib/usageSummary'
 
 const num = (v: number) => v.toLocaleString('en-GB')
-const th = 'px-2 py-1 text-left font-semibold text-[var(--text-secondary)]'
-const td = 'px-2 py-1 tabular-nums'
+type Totals = ReturnType<typeof totalsOf>
+
+const TOTAL_COLUMNS: DataColumn<Totals>[] = [
+  { key: 'calls', header: 'Calls', cell: (r) => num(r.calls), numeric: true },
+  { key: 'input', header: 'Input', cell: (r) => num(r.input_tokens), numeric: true },
+  { key: 'output', header: 'Output', cell: (r) => num(r.output_tokens), numeric: true },
+  { key: 'cacheRead', header: 'Cache read', cell: (r) => num(r.cache_read_tokens), numeric: true },
+  { key: 'cacheWrite', header: 'Cache write', cell: (r) => num(r.cache_write_tokens), numeric: true },
+  { key: 'cost', header: 'Est. cost', cell: (r) => formatUsd(r.cost_usd), numeric: true },
+]
+
+type FunctionRow = ReturnType<typeof groupByFunction>[number]
+type DayRow = ReturnType<typeof groupByDay>[number]
+
+const FUNCTION_COLUMNS: DataColumn<FunctionRow>[] = [
+  {
+    key: 'function',
+    header: 'Function and model',
+    phone: 'title',
+    cell: (r) => (
+      <span className="wrap-anywhere">
+        {r.function_name}
+        <span className="block text-meta font-normal text-[var(--text-muted)]">{r.model}</span>
+      </span>
+    ),
+  },
+  ...(TOTAL_COLUMNS as DataColumn<FunctionRow>[]),
+]
+
+const DAY_COLUMNS: DataColumn<DayRow>[] = [{ key: 'day', header: 'Day', phone: 'title', cell: (r) => r.day }, ...(TOTAL_COLUMNS as DataColumn<DayRow>[])]
+
+const ACTION_COLUMNS: DataColumn<ActionRow>[] = [
+  { key: 'kind', header: 'Kind', phone: 'title', cell: (a) => <span className="wrap-anywhere">{a.kind}</span> },
+  ...(['proposed', 'started', 'done', 'failed', 'dismissed', 'expired', 'edited'] as const).map(
+    (k): DataColumn<ActionRow> => ({ key: k, header: k[0].toUpperCase() + k.slice(1), cell: (a) => num(a[k]), numeric: true }),
+  ),
+]
+
+const heading = 'mb-2 text-body font-semibold text-[var(--text-primary)]'
 
 /**
  * Dashboard -> "AI usage" tab. Rendered only for site admins (the Dashboard
@@ -41,90 +78,20 @@ export function AdminAiUsageTab() {
         </p>
       </Card>
 
-      <section className="overflow-x-auto">
-        <h3 className="mb-2 text-body font-semibold text-[var(--text-primary)]">By function</h3>
-        <table className="w-full text-meta text-[var(--text-primary)]">
-          <thead>
-            <tr>
-              {['Function', 'Model', 'Calls', 'Input', 'Output', 'Cache read', 'Cache write', 'Est. cost'].map((h) => (
-                <th key={h} className={th}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {byFn.map((r) => (
-              <tr key={r.function_name + r.model} className="border-t border-[var(--border-subtle)]">
-                <td className={td}>{r.function_name}</td>
-                <td className={td}>{r.model}</td>
-                <td className={td}>{num(r.calls)}</td>
-                <td className={td}>{num(r.input_tokens)}</td>
-                <td className={td}>{num(r.output_tokens)}</td>
-                <td className={td}>{num(r.cache_read_tokens)}</td>
-                <td className={td}>{num(r.cache_write_tokens)}</td>
-                <td className={td}>{formatUsd(r.cost_usd)}</td>
-              </tr>
-            ))}
-            {byFn.length === 0 && (
-              <tr>
-                <td className={td} colSpan={8}>No calls in this period.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <section>
+        <h3 className={heading}>By function</h3>
+        <DataList label="AI usage by function" columns={FUNCTION_COLUMNS} rows={byFn} rowKey={(r) => r.function_name + r.model} empty="No calls in this period." />
       </section>
 
-      <section className="overflow-x-auto">
-        <h3 className="mb-2 text-body font-semibold text-[var(--text-primary)]">By day</h3>
-        <table className="w-full text-meta text-[var(--text-primary)]">
-          <thead>
-            <tr>
-              {['Day', 'Calls', 'Input', 'Output', 'Cache read', 'Cache write', 'Est. cost'].map((h) => (
-                <th key={h} className={th}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {byDay.map((r) => (
-              <tr key={r.day} className="border-t border-[var(--border-subtle)]">
-                <td className={td}>{r.day}</td>
-                <td className={td}>{num(r.calls)}</td>
-                <td className={td}>{num(r.input_tokens)}</td>
-                <td className={td}>{num(r.output_tokens)}</td>
-                <td className={td}>{num(r.cache_read_tokens)}</td>
-                <td className={td}>{num(r.cache_write_tokens)}</td>
-                <td className={td}>{formatUsd(r.cost_usd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <section>
+        <h3 className={heading}>By day</h3>
+        <DataList label="AI usage by day" columns={DAY_COLUMNS} rows={byDay} rowKey={(r) => r.day} empty="No calls in this period." />
       </section>
 
       {actions.length > 0 && (
-        <section className="overflow-x-auto">
-          <h3 className="mb-2 text-body font-semibold text-[var(--text-primary)]">Assistant actions (errors = failed)</h3>
-          <table className="w-full text-meta text-[var(--text-primary)]">
-            <thead>
-              <tr>
-                {['Kind', 'Proposed', 'Started', 'Done', 'Failed', 'Dismissed', 'Expired', 'Edited'].map((h) => (
-                  <th key={h} className={th}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {actions.map((a) => (
-                <tr key={a.kind} className="border-t border-[var(--border-subtle)]">
-                  <td className={td}>{a.kind}</td>
-                  <td className={td}>{a.proposed}</td>
-                  <td className={td}>{a.started}</td>
-                  <td className={td}>{a.done}</td>
-                  <td className={td}>{a.failed}</td>
-                  <td className={td}>{a.dismissed}</td>
-                  <td className={td}>{a.expired}</td>
-                  <td className={td}>{a.edited}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <section>
+          <h3 className={heading}>Assistant actions (errors = failed)</h3>
+          <DataList label="Assistant actions" columns={ACTION_COLUMNS} rows={actions} rowKey={(a) => a.kind} />
         </section>
       )}
     </div>

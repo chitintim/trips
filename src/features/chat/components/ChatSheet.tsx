@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Chip, IconButton, Modal, Skeleton, TextArea, UserAvatar } from '../../../components/ui'
+import { Banner, Button, Chip, IconButton, Modal, TextArea, UserAvatar } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -25,6 +25,7 @@ import { ChatOffError, ChatQuotaError, isAbortError, streamChatMessage } from '.
 import { statusLine } from '../lib/turnStatus'
 import { useRevealedText } from '../lib/useRevealedText'
 import { ActionCard, type ActionRuntime } from './ActionCard'
+import { LaterSkeleton } from './LaterSkeleton'
 import { LinkCard } from './LinkCard'
 import { ProposalReview } from './ProposalReview'
 import type { Trip } from '../../../types'
@@ -504,7 +505,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
           )}
 
           {isLoading ? (
-            <Skeleton variant="list" lines={4} />
+            <LaterSkeleton />
           ) : !hasThread ? (
             <div className="space-y-1 py-4">
               <p className="break-words text-body font-semibold text-[var(--text-primary)]">Ask anything about {trip.name}</p>

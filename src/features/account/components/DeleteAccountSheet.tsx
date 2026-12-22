@@ -55,7 +55,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
           </div>
         </div>
       ) : (
-        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" submitDisabled={!confirmed} pending={busy} autoFocusSingleField={false}>
+        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" missing={confirmed ? null : { text: 'Type the words above to confirm.', field: 'delete-account-phrase' }} pending={busy} autoFocusSingleField={false}>
           <div className="space-y-3 text-body text-[var(--text-secondary)]">
             {check.data.deleted ? (
               <p>Your details have already been removed. This finishes closing your sign-in.</p>
@@ -80,7 +80,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
               {failure.message}
             </Banner>
           )}
-          <Input label={`Type “${CONFIRM_PHRASE}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          <Input id="delete-account-phrase" label={`Type “${CONFIRM_PHRASE}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
         </SheetForm>
       )}
     </Modal>

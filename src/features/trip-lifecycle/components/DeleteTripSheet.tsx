@@ -59,7 +59,7 @@ export function DeleteTripSheet({ tripId, tripName, onClose, onDeleted, onArchiv
           {refusal ?? friendlyMessage(check.error)}
         </p>
       ) : (
-        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" pending={del.isPending} submitDisabled={!nameMatches(typed, tripName)}>
+        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" pending={del.isPending} missing={nameMatches(typed, tripName) ? null : { text: "Type the trip's name to confirm.", field: 'delete-trip-name' }}>
           <Banner tone="danger">
             <p>
               This removes {tripName} for everyone: its people, plan, questions, bookings, to-dos, messages, expenses, payments and receipt files. It can’t be undone.
@@ -72,7 +72,7 @@ export function DeleteTripSheet({ tripId, tripName, onClose, onDeleted, onArchiv
             )}
             {override && <p className="mt-2">It has money on it, but everyone on it is a test account or you, so as site admin you may delete it.</p>}
           </Banner>
-          <Input label={`Type “${tripName}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          <Input id="delete-trip-name" label={`Type “${tripName}” to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         </SheetForm>
       )}
     </Modal>

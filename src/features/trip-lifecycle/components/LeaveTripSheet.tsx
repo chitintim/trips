@@ -1,11 +1,13 @@
+import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Icon, Modal, Row, Skeleton, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
+import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
-import { blockerSentences, type PersonBalance } from '../lib/lifecycle'
+import { blockerSentences, type LeaveBlocker, type PersonBalance } from '../lib/lifecycle'
 import { useLeaveCheck, useLeaveTrip } from '../lib/useTripLifecycle'
 
 interface Props {
@@ -18,9 +20,19 @@ interface Props {
   onLeft: () => void
 }
 
+/** Where the person goes to clear what is in the way. Money comes first when several things are. */
+function nextStep(tripId: string, blockers: LeaveBlocker[]): { label: string; to: string } | null {
+  const has = (...codes: LeaveBlocker['code'][]) => blockers.some((b) => codes.includes(b.code))
+  if (has('balance', 'open_payment')) return { label: 'Settle up', to: `/${tripId}${SETTLE_UP_LINK}` }
+  if (has('missing_rates')) return { label: 'Open Money', to: `/${tripId}/money` }
+  if (has('last_organiser')) return { label: 'Open People', to: `/${tripId}/people` }
+  return null
+}
+
 /** Leave a trip: says exactly what is in the way, or asks once and does it. */
 export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, participants, onClose, onLeft }: Props) {
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const check = useLeaveCheck(tripId, true)
   const leave = useLeaveTrip(tripId)
   const { data: money } = useExpenses(tripId)
@@ -49,6 +61,11 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   }
 
   const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId) : []
+  const next = blockers.length > 0 ? nextStep(tripId, check.data!.blockers) : null
+  const go = (to: string) => {
+    onClose()
+    navigate(to)
+  }
 
   return (
     <Modal
@@ -66,6 +83,10 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
               Leave trip
             </Button>
           </div>
+        ) : next ? (
+          <Button type="button" variant="primary" fullWidth onClick={() => go(next.to)}>
+            {next.label}
+          </Button>
         ) : undefined
       }
     >

@@ -6,6 +6,14 @@ import { questionPassesKey, useQuestionPasses } from './usePlanning'
 import { claimResponsesKey, useClaimResponses } from './useClaimResponses'
 
 /**
+ * A new topic for every mount. `supabase.channel()` hands back an existing channel of the same name, so a trip left and reopened before the server
+ * had acknowledged the leave got the closing channel and no live updates. These channels only carry database changes, so the name is free to vary.
+ * (The claim screen's channel also carries live selections between phones and must keep its shared name.)
+ */
+let channelSerial = 0
+const channelTopic = (name: string) => `${name}#${++channelSerial}`
+
+/**
  * Tables that affect this trip's cached queries, and the query-key branch
  * to invalidate when a postgres_changes event fires for that table. Tables
  * are filtered server-side by `trip_id=eq.${tripId}` where the column
@@ -169,7 +177,7 @@ export function useTripRealtime(tripId: string | undefined) {
       if (TABLE_TO_KEY[table]) throttle.push(table)
     }
 
-    const channel = supabase.channel(`trip_realtime:${tripId}`)
+    const channel = supabase.channel(channelTopic(`trip_realtime:${tripId}`))
 
     for (const table of DIRECT_TRIP_TABLES) {
       channel.on(
@@ -235,7 +243,7 @@ function useGuardedTableRealtime(tripId: string | undefined, available: boolean,
     let channel: ReturnType<typeof supabase.channel> | null = null
     const throttle = makeThrottledFlush(() => queryClient.invalidateQueries({ queryKey: keyFor(tripId) }))
     try {
-      const ch = supabase.channel(`${channelName}:${tripId}`)
+      const ch = supabase.channel(channelTopic(`${channelName}:${tripId}`))
       channel = ch
       // No trip_id column on these tables: subscribe unfiltered; the flush only invalidates this trip's copy.
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => throttle.push(table))

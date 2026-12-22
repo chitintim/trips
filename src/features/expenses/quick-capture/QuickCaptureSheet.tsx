@@ -9,6 +9,9 @@ import {
   initialQuickCaptureState, chooseScan, backToIdle, startScan, uploaded, uploadFailed, parseSucceeded, parseFailed,
   timedOut, cancel, retry, enterManually, failureActions, readingSubstage, showsEditor, READING_COPY,
   type QuickCaptureState,
+  chooseAgain,
+  originalAttached,
+  startAttachOriginal,
 } from './quickCaptureState'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -117,17 +120,21 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     }
   }
 
-  const runUpload = async (runId: number, file: File) => {
+  const runUpload = async (runId: number, file: File, keepOriginal = false) => {
     if (!user) return
     try {
-      const result = await uploadReceipt(file, user.id)
+      const result = await uploadReceipt(file, user.id, undefined, { keepOriginal })
       if (stateRef.current.runId !== runId) return // cancelled while uploading
+      if (keepOriginal) {
+        update((s) => originalAttached(s, runId, result.path))
+        return
+      }
       update((s) => uploaded(s, runId, result.path))
       await runParse(runId, result.path)
     } catch (err) {
       const retryable = err instanceof ReceiptUploadError ? err.retryable : true
       const message = err instanceof ReceiptUploadError ? err.message : "We couldn't upload the photo. Check your connection and try again."
-      update((s) => uploadFailed(s, runId, { message, retryable }))
+      update((s) => uploadFailed(s, runId, { message, retryable, keepOriginal: err instanceof ReceiptUploadError && err.canKeepOriginal }))
     }
   }
 
@@ -143,6 +150,13 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     if (next.stage !== 'reading') return
     if (next.receiptPath) void runParse(next.runId, next.receiptPath)
     else if (fileRef.current) void runUpload(next.runId, fileRef.current)
+  }
+
+  const handleAttachOriginal = () => {
+    const file = fileRef.current
+    if (!file) return
+    const next = update(startAttachOriginal)
+    if (next.stage === 'reading') void runUpload(next.runId, file, true)
   }
 
   const handleCancel = () => {
@@ -298,6 +312,19 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               >
                 Enter it yourself instead
               </Button>
+              {state.failure.code === 'upload' && (
+                <Button variant="ghost" fullWidth onClick={() => update(chooseAgain)}>
+                  Choose a different photo
+                </Button>
+              )}
+              {state.failure.keepOriginal && (
+                <>
+                  <Button variant="ghost" fullWidth onClick={handleAttachOriginal}>
+                    Attach the original photo
+                  </Button>
+                  <p className="text-center text-xs text-[var(--text-muted)]">It can't be read for you, and some phones and computers can't show it.</p>
+                </>
+              )}
             </div>
           </div>
         )}

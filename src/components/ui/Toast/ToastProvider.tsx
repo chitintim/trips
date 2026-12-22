@@ -58,7 +58,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 message={t.message}
                 description={t.description}
                 duration={t.duration}
-                action={t.action}
+                // An action is used once: the toast goes with the tap, so Undo cannot be tapped twice.
+                action={t.action && { label: t.action.label, onClick: () => { dismiss(t.id); t.action?.onClick() } }}
                 onClose={() => dismiss(t.id)}
               />
             </div>

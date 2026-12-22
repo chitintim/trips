@@ -193,6 +193,66 @@ describe.each(KINDS)('signed out, has an account (%s code)', (kind) => {
   })
 })
 
+// ---- (i) someone with an account, already signed in ----------------------------------------------------------------------
+describe.each(KINDS)('signed in, has an account (%s code)', (kind) => {
+  beforeEach(() => {
+    server.kind = kind
+    server.signedIn = USER
+  })
+
+  it.each([`/join/${CODE}`, `/signup?code=${CODE.toLowerCase()}`])('opening %s offers one tap to join, not a sign-up', async (route) => {
+    app(route)
+    await click(/join this trip as ada/i)
+    await at('/trip-9')
+    expect(rpcNames()).toEqual(accepts(kind))
+    expect(server.uses).toBe(1)
+  })
+})
+
+// ---- (ii b) someone with an account, signed out, who takes the big "Join this trip" button ------------------------------
+describe.each(KINDS)('signed out, has an account, starts at sign-up (%s code)', (kind) => {
+  beforeEach(() => {
+    server.kind = kind
+  })
+  const signInAndJoin = async () => {
+    await screen.findByText('Welcome back')
+    type(/^Email/, EMAIL)
+    type(/^Password/, 'pw-123456')
+    await click('Sign in')
+    await click(/join this trip as ada/i)
+    await at('/trip-9')
+    expect(rpcNames()).toEqual(accepts(kind))
+    expect(server.uses).toBe(1)
+  }
+
+  it('from the verify step (where no code ever arrives), "sign in instead" keeps the invitation', async () => {
+    await signUpToVerifyStep()
+    expect(screen.getByText(/your invitation is kept/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'sign in instead' }))
+    await signInAndJoin()
+  })
+
+  it('the "Sign in" link on the first step keeps it too', async () => {
+    app(`/signup?code=${CODE}`)
+    fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
+    await signInAndJoin()
+  })
+})
+
+it('the login page sends someone without an account back to sign-up with the code', async () => {
+  app(`/join/${CODE}`)
+  fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
+  expect((await screen.findByRole('link', { name: 'Sign up with invitation code' })).getAttribute('href')).toBe(`/signup?code=${CODE}`)
+})
+
+it('someone signed in with a link that no longer works is offered their trips, not a sign-in', async () => {
+  server.signedIn = USER
+  server.tripId = null
+  app(`/join/${CODE}`)
+  expect(await screen.findByRole('button', { name: 'Go to my trips' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+})
+
 // ---- (iii) someone new ----------------------------------------------------------------------------------------------------
 async function signUpToVerifyStep() {
   app(`/signup?code=${CODE}`)

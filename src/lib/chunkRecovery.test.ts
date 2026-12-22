@@ -1,0 +1,35 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isSiteReachable, rearmChunkReload, reloadForNewVersion } from './chunkRecovery'
+
+beforeEach(() => sessionStorage.clear())
+
+describe('reloadForNewVersion', () => {
+  it('reloads once when the server answers', async () => {
+    const reload = vi.fn()
+    await reloadForNewVersion(reload, async () => true)
+    await reloadForNewVersion(reload, async () => true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    rearmChunkReload()
+    await reloadForNewVersion(reload, async () => true)
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+
+  it('never reloads when the server cannot be reached', async () => {
+    const reload = vi.fn()
+    await reloadForNewVersion(reload, async () => false)
+    expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('isSiteReachable', () => {
+  it('is false for a network failure or an offline phone, true for an answer', async () => {
+    expect(await isSiteReachable((async () => new Response('')) as typeof fetch)).toBe(true)
+    expect(await isSiteReachable((async () => { throw new TypeError('Failed to fetch') }) as typeof fetch)).toBe(false)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const fetcher = vi.fn()
+    expect(await isSiteReachable(fetcher as unknown as typeof fetch)).toBe(false)
+    expect(fetcher).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+  })
+})

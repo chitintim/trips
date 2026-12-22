@@ -11,6 +11,7 @@
 import { supabase } from './supabase'
 import { RECEIPT_MAX_PDF_BYTES, RECEIPT_MAX_PDF_BYTES_UNKNOWN_PAGES, RECEIPT_MAX_PDF_MB, RECEIPT_MAX_PDF_PAGES } from './receiptParsing'
 import { readPdfPageCount } from './pdfPages'
+import { heicToJpeg, isHeicFile, withTimeLimit } from './heic'
 
 /** Progress and file details are for the developer's console only: a production console shows nothing about a receipt. */
 const devLog = (...args: unknown[]) => {
@@ -39,42 +40,23 @@ export interface UploadResult {
 }
 
 /**
- * Convert HEIC/HEIF file to JPEG
- * Uses dynamic import so heic-to is only loaded when needed
+ * Convert HEIC/HEIF file to JPEG (see heic.ts). A failure is final and plain; a photo small enough to store as it is can still be attached
+ * unconverted (`canKeepOriginal`), though it cannot be scanned.
  */
 async function convertHeicToJpeg(file: File): Promise<File> {
-  const { isHeic } = await import('heic-to')
-
-  const heic = await isHeic(file)
-  if (!heic) {
-    return file
-  }
-
+  if (!(await isHeicFile(file))) return file
   try {
-    devLog('Converting HEIC to JPEG...', {
-      fileName: file.name,
-      fileType: file.type,
-      fileSize: (file.size / 1024 / 1024).toFixed(2) + 'MB'
-    })
-
-    const { heicTo } = await import('heic-to')
-    const blob = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.8 })
-
-    // Create new File from converted blob
-    const fileName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
-    const convertedFile = new File([blob], fileName, { type: 'image/jpeg' })
-
-    devLog('HEIC conversion successful:', {
-      originalSize: (file.size / 1024 / 1024).toFixed(2) + 'MB',
-      convertedSize: (convertedFile.size / 1024 / 1024).toFixed(2) + 'MB'
-    })
-
-    return convertedFile
-  } catch (error: any) {
+    return await heicToJpeg(file, 0.8)
+  } catch (error) {
     if (import.meta.env.DEV) console.error('HEIC conversion failed:', error)
-
-    // HEIC conversion is required - cannot proceed without it
-    throw new ReceiptUploadError("We couldn't open this photo. Try taking a screenshot of it and choosing that instead.", false)
+    const canKeep = file.size <= MAX_FILE_SIZE_MB * 1024 * 1024
+    throw new ReceiptUploadError(
+      canKeep
+        ? "We couldn't open this photo. Choose a different one (a screenshot of it works), or attach the original as it is."
+        : "We couldn't open this photo. Choose a different one (a screenshot of it works).",
+      false,
+      canKeep,
+    )
   }
 }
 
@@ -104,11 +86,11 @@ async function compressImage(file: File): Promise<File> {
     const options = {
       maxSizeMB: 0.5, // Target 500KB
       maxWidthOrHeight: 1920,
-      useWebWorker: true,
+      useWebWorker: false, // its worker loads the library from a CDN, which the Content-Security-Policy refuses
       fileType: file.type || undefined
     }
 
-    const compressed = await imageCompression(file, options)
+    const compressed = await withTimeLimit(imageCompression(file, options))
     const compressionRatio = ((1 - compressed.size / file.size) * 100).toFixed(0)
 
     devLog(`Compression successful: ${(file.size / 1024 / 1024).toFixed(2)}MB → ${(compressed.size / 1024 / 1024).toFixed(2)}MB (${compressionRatio}% reduction)`)
@@ -153,10 +135,13 @@ export function safeReceiptExtension(file: { name: string; type: string }): stri
  */
 export class ReceiptUploadError extends Error {
   retryable: boolean
-  constructor(message: string, retryable: boolean) {
+  /** True when the same file can still be attached unconverted (`keepOriginal`). */
+  canKeepOriginal: boolean
+  constructor(message: string, retryable: boolean, canKeepOriginal = false) {
     super(message)
     this.name = 'ReceiptUploadError'
     this.retryable = retryable
+    this.canKeepOriginal = canKeepOriginal
   }
 }
 
@@ -211,12 +196,14 @@ export async function checkPdfContents(file: Blob): Promise<ReceiptFileCheck> {
  * @param file - File to upload (will be converted/compressed automatically)
  * @param userId - User ID (for organizing files)
  * @param expenseId - Expense ID (optional, for naming)
+ * @param opts.keepOriginal - Store a HEIC photo as it is, after it could not be converted
  * @returns Upload result with URL and path
  */
 export async function uploadReceipt(
   file: File,
   userId: string,
-  expenseId?: string
+  expenseId?: string,
+  opts: { keepOriginal?: boolean } = {}
 ): Promise<UploadResult> {
   // Validate file
   const check = checkReceiptFile(file)
@@ -225,11 +212,17 @@ export async function uploadReceipt(
   }
 
   try {
-    // Step 1: Convert HEIC to JPEG if needed
-    let processedFile = await convertHeicToJpeg(file)
+    let processedFile: File
+    if (opts.keepOriginal && (await isHeicFile(file))) {
+      // The bucket checks the type, and some phones report none for these.
+      processedFile = new File([file], file.name, { type: file.type || 'image/heic' })
+    } else {
+      // Step 1: Convert HEIC to JPEG if needed
+      processedFile = await convertHeicToJpeg(file)
 
-    // Step 2: Compress image
-    processedFile = await compressImage(processedFile)
+      // Step 2: Compress image
+      processedFile = await compressImage(processedFile)
+    }
 
     // Step 3: Check final size
     const finalSizeMB = processedFile.size / 1024 / 1024
@@ -240,7 +233,7 @@ export async function uploadReceipt(
     // Step 4: Generate unique filename
     const timestamp = Date.now()
     const randomStr = Math.random().toString(36).substring(7)
-    const extension = safeReceiptExtension(processedFile)
+    const extension = opts.keepOriginal && processedFile.type.startsWith('image/hei') ? 'heic' : safeReceiptExtension(processedFile)
     const fileName = expenseId
       ? `${expenseId}_${timestamp}_${randomStr}.${extension}`
       : `receipt_${timestamp}_${randomStr}.${extension}`

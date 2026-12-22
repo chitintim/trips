@@ -42,7 +42,7 @@ describe('RecordPaymentSheet', () => {
     fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '40' } })
     const button = screen.getByRole('button', { name: 'Record that I paid Sam £40.00' })
     expect((button as HTMLButtonElement).disabled).toBe(false)
-    expect(screen.getByText(/Sam will be asked to confirm/)).toBeTruthy()
+    expect(screen.getByText(/email Sam to ask them to confirm/)).toBeTruthy()
     fireEvent.click(button)
     fireEvent.click(button) // a double tap
     await waitFor(() => expect(onClose).toHaveBeenCalled())

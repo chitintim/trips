@@ -135,7 +135,8 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
     }
   }
 
-  const applyOne = async (entry: ParsedActionEntry): Promise<boolean> => {
+  /** `quiet`: part of "Approve all", which says once at the end how it went (a proposal can hold 60 changes). */
+  const applyOne = async (entry: ParsedActionEntry, quiet = false): Promise<boolean> => {
     const action = effectiveAction(entry)
     if (!action || !user) return false
     setStatus(entry.key, 'applying')
@@ -145,7 +146,7 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
       claim = await claimProposalAction(proposal.id, entry.key)
       if (claim === 'already') {
         saveAppliedKey(proposal.id, entry.key)
-        showToast({ type: 'info', message: 'Already done', description: 'This change was already approved, here or on another device.' })
+        if (!quiet) showToast({ type: 'info', message: 'Already done', description: 'This change was already approved, here or on another device.' })
         queryClient.invalidateQueries({ queryKey: queryKeys.proposals(trip.id) })
         return true
       }
@@ -156,14 +157,14 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
       }
       saveAppliedKey(proposal.id, entry.key)
       const desc = describeAction(action, describeCtx)
-      showToast({ type: 'success', message: `${desc.title} — done`, description: desc.summary })
+      if (!quiet) showToast({ type: 'success', message: `${desc.title} — done`, description: desc.summary })
       queryClient.invalidateQueries({ queryKey: queryKeys.trip(trip.id) })
       return true
     } catch (err) {
       // The write did not happen: give the claim back so the card can be tried again.
       if (claim === 'claimed') await releaseProposalAction(proposal.id, entry.key)
       setErrors((prev) => ({ ...prev, [entry.key]: (err as Error).message }))
-      showToast({ type: 'error', message: 'Could not apply change', description: (err as Error).message })
+      if (!quiet) showToast({ type: 'error', message: 'Could not apply change', description: (err as Error).message })
       return false
     }
   }
@@ -184,15 +185,22 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
   const handleApproveAll = async () => {
     setBulkApplying(true)
     const next = { ...statuses }
+    let done = 0
+    let failed = 0
     for (const entry of entries) {
       if (next[entry.key] !== 'pending') continue
       const action = effectiveAction(entry)
       if (!action || action.type === 'delete_request') continue // deletes are never bulk-approved
-      const ok = await applyOne(entry)
+      const ok = await applyOne(entry, true)
+      if (ok) done++
+      else failed++
       next[entry.key] = ok ? 'applied' : 'error'
       setStatuses({ ...next })
     }
     setBulkApplying(false)
+    const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`
+    if (failed > 0) showToast({ type: 'error', message: `${changes(failed)} could not be applied`, description: `${done} applied. The ones that failed are marked below.` })
+    else if (done > 0) showToast({ type: 'success', message: `${changes(done)} applied` })
     await finalizeIfDone(next)
   }
 

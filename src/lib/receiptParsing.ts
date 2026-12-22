@@ -105,11 +105,11 @@ const RECEIPT_ERROR_COPY: Record<ReceiptParseErrorCode, { message: string; retry
 }
 
 /**
- * Client-side ceiling for one scan. The server's own budget is 100 s, so the
+ * Client-side ceiling for one scan. The server's own budget is 135 s, so the
  * client waits a little longer than that before giving up (the server then
  * always gets to answer first when it can).
  */
-export const RECEIPT_SCAN_TIMEOUT_MS = 115_000
+export const RECEIPT_SCAN_TIMEOUT_MS = 145_000
 
 /** Client-only failure codes (never sent by the server). */
 export type ReceiptScanClientCode = 'timeout' | 'network'

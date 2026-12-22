@@ -22,6 +22,7 @@ import {
   type SharePayload,
   type ShareStage,
 } from './shareFlow'
+import { OfflineBanner } from '../components/layout/OfflineBanner'
 
 /**
  * /share route (UX_REDESIGN.md Part 3 "Ambient AI" #1, "Share target"):
@@ -151,6 +152,8 @@ export function SharePage() {
 
   return (
     <div className="max-w-md mx-auto p-4 space-y-4">
+      {/* Reading a shared booking can take a minute: say "Still trying" here too (this page is outside AppShell). */}
+      <OfflineBanner />
       <h1 className="text-xl font-semibold text-[var(--text-primary)]">Add to a trip</h1>
 
       {(stage === 'loading' || (tripsLoading && stage !== 'empty')) && <Skeleton variant="card" height={160} />}

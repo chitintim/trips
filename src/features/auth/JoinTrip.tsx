@@ -133,14 +133,26 @@ export function JoinTrip() {
             <p className="text-sm text-[var(--text-secondary)]">
               The code may have expired or already been used. Ask your organizer for a fresh link.
             </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <Link to="/login">
-                <Button variant="secondary">Sign in</Button>
-              </Link>
-              <Link to="/signup">
-                <Button variant="ghost">I have another code</Button>
-              </Link>
-            </div>
+            {user ? (
+              // A member who reopens a link that is now full, expired or switched off is still on the trip.
+              <>
+                <p className="text-sm text-[var(--text-secondary)]">If you have already joined, the trip is in your list.</p>
+                <div className="flex justify-center pt-2">
+                  <Link to="/">
+                    <Button variant="secondary">Go to my trips</Button>
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-center gap-3 pt-2">
+                <Link to="/login">
+                  <Button variant="secondary">Sign in</Button>
+                </Link>
+                <Link to="/signup">
+                  <Button variant="ghost">I have another code</Button>
+                </Link>
+              </div>
+            )}
           </Card.Content>
         </Card>
       </div>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { isTopModal, registerModal } from './modalStack'
 import { ClearSheetKey } from './SheetKeyScope'
 import { useSheetKey } from './sheetKeyContext'
+import { OfflineBanner } from '../../layout/OfflineBanner'
 
 // ============================================================================
 // TYPES
@@ -341,6 +342,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
                 )}
               </div>
             )}
+
+            {/* The page's banner is behind the sheet and inert, so the sheet says it too: offline, sign-in ended ("Sign in again"), still trying. */}
+            <div className="shrink-0">
+              <OfflineBanner />
+            </div>
 
             <div className="px-5 sm:px-6 py-5 sm:py-6 overflow-y-auto flex-1 min-h-0 scroll-pt-4">
               <ClearSheetKey>{children}</ClearSheetKey>

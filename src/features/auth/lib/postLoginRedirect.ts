@@ -17,3 +17,9 @@ export function resolvePostLoginDestination(state: unknown, fallback = '/'): str
   if (!from?.pathname) return fallback
   return `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
 }
+
+/** The sign-up page, carrying the invitation code when the person came from /join/<CODE>. */
+export function signupPathFor(state: unknown): string {
+  const code = /^\/join\/([^/?#]+)$/.exec(resolvePostLoginDestination(state, '').split(/[?#]/)[0])?.[1]
+  return code ? `/signup?code=${code}` : '/signup'
+}

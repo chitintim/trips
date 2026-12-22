@@ -54,7 +54,7 @@ describe('wording', () => {
     expect(recordButtonLabel(form(), 'GBP', 'Sam', { ok: false, field: 'amount', reason: '', quiet: true })).toBe('Record payment')
   })
   it('says what happens next for each side', () => {
-    expect(recordHint('i_paid', 'Sam')).toContain('asked to confirm')
+    expect(recordHint('i_paid', 'Sam')).toContain("We'll email Sam")
     expect(recordHint('they_paid', 'Sam')).toContain('straight away')
     expect(recordedToast('marked_paid', 'i_paid', 'Sam', false).description).toBe('Waiting for Sam to confirm they received it.')
     expect(recordedToast('confirmed', 'they_paid', 'Sam', false).description).toContain('counted')

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui'
-import { centerCropSquare } from '../lib/avatarUpload'
+import { centerCropSquare, convertHeicToJpegIfNeeded } from '../lib/avatarUpload'
 
 interface AvatarPhotoPickerProps {
   /** Currently-saved photo URL (if any), shown before a new file is picked. */
@@ -28,7 +28,7 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
     setError(null)
     setCropping(true)
     try {
-      const cropped = await centerCropSquare(file)
+      const cropped = await centerCropSquare(await convertHeicToJpegIfNeeded(file))
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev)
         return URL.createObjectURL(cropped)

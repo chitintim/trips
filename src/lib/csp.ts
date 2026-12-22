@@ -7,8 +7,10 @@
  * Every origin below is one the app really talks to (checked by grep in src/): our Supabase project (data, auth, storage, functions,
  * realtime), the two exchange-rate services and the currency list (src/lib/fx, src/lib/currency.ts), OpenStreetMap tiles and place search
  * (Leaflet maps, src/lib/places). `blob:` is for receipt photos and PDFs shown from a downloaded copy (ReceiptLightbox). Inline <script>
- * blocks in index.html are allowed by hash (the build computes them), never by 'unsafe-inline'. Styles keep 'unsafe-inline': React sets style
- * attributes and Leaflet writes inline styles.
+ * blocks in index.html are allowed by hash (the build computes them), never by 'unsafe-inline' or 'unsafe-eval'. style-src keeps 'unsafe-inline'
+ * (there is no narrower style-src-attr, so it covers both): React sets style attributes, and Leaflet and index.html's self-heal write styles.
+ * worker-src needs blob: because the HEIC photo converter (heic.ts) runs its decoder in a worker made from a blob.
+ * A receipt PDF is an <iframe> on a signed Supabase address, hence frame-src; object-src stays 'none' (nothing uses <object> or <embed>).
  */
 export const FALLBACK_SUPABASE_ORIGIN = 'https://vrmhwfrpdaiovulornli.supabase.co'
 
@@ -27,7 +29,7 @@ export function buildCsp(opts: { supabaseOrigin?: string; scriptHashes: readonly
       `'self' blob: data: ${supabase} ${realtime} https://api.frankfurter.app https://open.er-api.com https://cdn.jsdelivr.net https://nominatim.openstreetmap.org`,
     ],
     ['frame-src', `'self' blob: ${supabase}`],
-    ['worker-src', "'self'"],
+    ['worker-src', "'self' blob:"],
     ['manifest-src', "'self'"],
     ['object-src', "'none'"],
     ['base-uri', "'self'"],

@@ -7,23 +7,25 @@
  * accumulating orphaned files.
  */
 import { supabase } from './supabase'
+import { heicToJpeg, isHeicFile, withTimeLimit } from './heic'
 
 const MAX_AVATAR_SIZE_BYTES = 200 * 1024 // 200KB, per spec
 const AVATAR_DIMENSION_PX = 512
 
-/**
- * Convert HEIC/HEIF to JPEG first (iPhone photos), matching
- * `receiptUpload.ts`'s convention -- dynamic import so `heic-to` is only
- * fetched when actually needed.
- */
-async function convertHeicToJpegIfNeeded(file: File): Promise<File> {
-  const { isHeic } = await import('heic-to')
-  if (!(await isHeic(file))) return file
+const UNREADABLE_PHOTO = "We couldn't open this photo. Choose a different one (a screenshot of it works)."
 
-  const { heicTo } = await import('heic-to')
-  const blob = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.9 })
-  const fileName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
-  return new File([blob], fileName, { type: 'image/jpeg' })
+/**
+ * Convert HEIC/HEIF to JPEG first (iPhone photos; see heic.ts). Used by the picker before it crops, because only Safari can draw a HEIC itself.
+ * Fails with a plain message, never hangs.
+ */
+export async function convertHeicToJpegIfNeeded(file: File): Promise<File> {
+  if (!(await isHeicFile(file))) return file
+  try {
+    return await heicToJpeg(file, 0.9)
+  } catch (error) {
+    if (import.meta.env.DEV) console.error('HEIC conversion failed:', error)
+    throw new Error(UNREADABLE_PHOTO)
+  }
 }
 
 /**
@@ -70,12 +72,12 @@ export async function centerCropSquare(file: File, size = AVATAR_DIMENSION_PX): 
  */
 async function compressAvatar(file: File): Promise<File> {
   const { default: imageCompression } = await import('browser-image-compression')
-  return imageCompression(file, {
+  return withTimeLimit(imageCompression(file, {
     maxSizeMB: MAX_AVATAR_SIZE_BYTES / (1024 * 1024),
     maxWidthOrHeight: AVATAR_DIMENSION_PX,
-    useWebWorker: true,
+    useWebWorker: false, // its worker loads the library from a CDN, which the Content-Security-Policy refuses
     fileType: 'image/jpeg',
-  })
+  }))
 }
 
 /**

@@ -49,7 +49,7 @@ export function recordButtonLabel(form: RecordPaymentForm, currency: string, oth
 /** The sentence under the form: what happens next, for whom. */
 export function recordHint(direction: PaymentDirection, otherName: string): string {
   return direction === 'i_paid'
-    ? `${otherName} will be asked to confirm they received it. Until they do, it doesn't change the balances.`
+    ? `We'll email ${otherName} to ask them to confirm they received it. Until they do, it doesn't change the balances.`
     : `This counts straight away: you are saying you received it, which only lowers what ${otherName} owes you.`
 }
 

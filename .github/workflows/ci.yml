@@ -98,12 +98,15 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: E2E smoke
         run: npx playwright test
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
+      # The built app, signed in against a mocked backend (no real server is contacted).
+      - name: E2E browser pass
+        run: npx playwright test -c playwright.browser.config.ts
       - name: Keep the Playwright report when it fails
         if: failure()
         uses: actions/upload-artifact@v4

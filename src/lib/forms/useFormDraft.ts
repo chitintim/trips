@@ -172,6 +172,12 @@ export interface UseFormDraftOptions<T = unknown> {
    */
   enabled?: boolean
   /**
+   * When false, a stored draft is not restored on mount (`initial` wins), but
+   * what the person then does is still saved. Use it when the form opens with
+   * data they have just produced, such as a scan. Default true.
+   */
+  restore?: boolean
+  /**
    * Optional gate: when it returns false for the current values, nothing is
    * written and any stored draft for the key is removed. Use it to keep an
    * untouched form from leaving an "empty" draft behind.
@@ -203,10 +209,11 @@ export function useFormDraft<T>(
   const ttlMs = opts.ttlMs ?? DEFAULT_DRAFT_TTL_MS
   const enabled = opts.enabled ?? true
   ensureDraftOwnerTracking()
+  const restore = opts.restore ?? true
 
   // Lazy-init so restoration only ever runs once, at mount, per key.
   const [{ values, isRestored }, setState] = useState<{ values: T; isRestored: boolean }>(() => {
-    const restored = enabled ? loadDraft<T>(key, ttlMs) : null
+    const restored = enabled && restore ? loadDraft<T>(key, ttlMs) : null
     return restored !== null ? { values: restored, isRestored: true } : { values: initial, isRestored: false }
   })
 

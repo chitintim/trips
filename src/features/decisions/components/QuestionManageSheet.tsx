@@ -459,7 +459,7 @@ function ManageBody({
             <Button variant="secondary" onClick={closeChild} disabled={deleteQuestion.isPending}>
               Keep it
             </Button>
-            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} disabled={!deleteQuestion.deleteAvailable}>
+            <Button variant="danger" onClick={handleDelete} isLoading={deleteQuestion.isPending} missing={deleteQuestion.deleteAvailable ? null : { text: 'Not available yet.' }}>
               Delete question
             </Button>
           </div>

@@ -13,6 +13,7 @@ import { MoneyFilterChips } from './MoneyFilterChips'
 import { ExpenseFeed } from '../expenses-tab/ExpenseFeed'
 import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
 import { SettleUpTab } from '../settle-up/SettleUpTab'
+import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { EMPTY_FILTERS, applyExpenseFilters } from '../expenses-tab/ExpenseFilters'
@@ -131,6 +132,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   return (
     <div className="space-y-4">
+      {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
+      {!settleUpOpen && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
+
       <MoneyPositionHeader
         expenses={expenses}
         settlements={settlements}

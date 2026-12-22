@@ -423,9 +423,6 @@ BEGIN
   IF to_regclass('public.calendar_feed_links') IS NOT NULL THEN
     EXECUTE 'DELETE FROM public.calendar_feed_links WHERE user_id = $1' USING p_user;
   END IF;
-  IF to_regclass('public.payment_handles') IS NOT NULL THEN
-    EXECUTE 'DELETE FROM public.payment_handles WHERE user_id = $1' USING p_user;
-  END IF;
 
   -- invite links they made are switched off
   UPDATE public.invitations SET status = 'expired', revoked_at = now(), revoked_by = p_actor, expires_at = least(coalesce(expires_at, now()), now())
@@ -445,6 +442,11 @@ BEGIN
       avatar_url = NULL, avatar_data = jsonb_build_object('emoji', '👤', 'accessory', NULL, 'bgColor', '#9ca3af'),
       payment_details = NULL, email_notifications_enabled = false, time_zone = NULL, time_zone_manual = false, deleted_at = now()
    WHERE id = p_user;
+
+  -- after the row above on purpose: emptying payment_details fires the payment package's "details changed" trigger, which would put a row straight back
+  IF to_regclass('public.payment_handles') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.payment_handles WHERE user_id = $1' USING p_user;
+  END IF;
 
   INSERT INTO public.account_deletions (user_id, requested_by, actor) VALUES (p_user, CASE WHEN p_actor = p_user THEN 'self' ELSE 'admin' END, p_actor);
 

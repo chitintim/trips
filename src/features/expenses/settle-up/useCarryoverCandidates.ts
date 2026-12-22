@@ -9,6 +9,7 @@
  * computePairwiseBreakdown (the SAME pairwise math the Money position
  * header uses) for consistency.
  */
+import { USER_PUBLIC_COLUMNS } from '../../../lib/queries/userColumns'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
 import { computePairwiseBreakdown } from '../money-space/moneyPosition'
@@ -105,7 +106,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
 
         const { data: expensesData } = await supabase
           .from('expenses')
-          .select('*, payer:paid_by (*), splits:expense_splits(*, user:user_id(*))')
+          .select(`*, payer:paid_by (${USER_PUBLIC_COLUMNS}), splits:expense_splits(*, user:user_id(${USER_PUBLIC_COLUMNS}))`)
           .eq('trip_id', trip.id)
 
         const rawExpenses = (expensesData || []) as unknown as ExpenseWithDetails[]

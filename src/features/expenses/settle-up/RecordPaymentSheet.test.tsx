@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({
+  useTrip: () => ({ data: { name: 'Japow 2027' } }),
   useParticipants: () => ({
     data: [
       { user_id: 'me', active: true, user: { full_name: 'Ada Lovelace' } },

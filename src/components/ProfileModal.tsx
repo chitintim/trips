@@ -13,6 +13,7 @@ import { friendlyMessage } from '../lib/errors/friendlyError'
 import { ProfileSettings } from '../features/account/components/ProfileSettings'
 import { MyDataSection } from '../features/account/components/MyDataSection'
 import { CalendarLinkPanel } from '../features/calendar/CalendarLinkPanel'
+import { PaymentDetailsSheet } from '../features/expenses/settle-up/PaymentDetailsSheet'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -44,6 +45,7 @@ function isLegacyEmojiOnly(user: User): boolean {
 
 export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalProps) {
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [paymentOpen, setPaymentOpen] = useState(false)
   const [firstName, setFirstName] = useState(user.first_name || '')
   const [lastName, setLastName] = useState(user.last_name || '')
   const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(
@@ -395,6 +397,14 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           {calendarOpen && <CalendarLinkPanel tripId={null} />}
         </div>
 
+        <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 space-y-2">
+          <p className="text-sm font-medium text-[var(--text-primary)]">How you'd like to be paid</p>
+          <p className="text-xs text-[var(--text-muted)]">Monzo, PayPal, bank details and more, shown to people on your trips when they owe you.</p>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setPaymentOpen(true)}>
+            Edit payment details
+          </Button>
+        </div>
+
         <HomeScreenHelp />
 
         {/* Buttons */}
@@ -421,6 +431,8 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         <ProfileSettings userId={user.id} />
         <MyDataSection userId={user.id} />
       </div>
+
+      <PaymentDetailsSheet isOpen={paymentOpen} onClose={() => setPaymentOpen(false)} />
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

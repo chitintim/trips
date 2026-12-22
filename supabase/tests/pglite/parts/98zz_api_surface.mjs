@@ -260,7 +260,9 @@
     // T3 (20261223110000_trip_lifecycle.sql)
     'set_trip_archived', 'set_trip_hidden', 'trip_leave_check', 'leave_trip', 'trip_delete_check', 'delete_trip', 'set_user_test_flag',
     // T4 (20261223120000_data_rights.sql)
-    'account_deletion_check', 'delete_account']
+    'account_deletion_check', 'delete_account',
+    // T5 (20261223130000_payment_handles.sql)
+    'set_payment_handles']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

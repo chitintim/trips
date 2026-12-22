@@ -1,100 +1,169 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Button, Input, TextArea, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Modal, Button, Input, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
-import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
-import { parsePaymentDetails, type PaymentRail } from './paymentDetails'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { type PaymentRail } from './paymentDetails'
+import { checkHandleForm, formatSortCode, HANDLE_KEYS, type HandleKey, type PaymentHandles } from './pay/handles'
+import { fetchPayees, PAYEES_KEY, type Payee } from './pay/usePayees'
+import { TRUST_LINE } from './pay/changeLine'
 import type { Json } from '../../../types/database.types'
 
 export interface PaymentDetailsSheetProps {
   isOpen: boolean
   onClose: () => void
-  currentPaymentDetails: unknown
 }
 
-/** Small profile sheet for editing users.payment_details (plan §12: bank/PayNow/Revolut/Wise handle, free text). */
-export function PaymentDetailsSheet({ isOpen, onClose, currentPaymentDetails }: PaymentDetailsSheetProps) {
+const FIELDS: { key: HandleKey; label: string; placeholder: string; inputMode?: 'numeric' | 'email'; hint?: string }[] = [
+  { key: 'monzo', label: 'Monzo.me username', placeholder: 'e.g. samjones' },
+  { key: 'paypal', label: 'PayPal.Me username', placeholder: 'e.g. samjones' },
+  { key: 'revolut', label: 'Revolut Revtag', placeholder: 'e.g. @samj' },
+  { key: 'wise', label: 'Wise email or link', placeholder: 'you@example.com or https://wise.com/pay/…' },
+  { key: 'uk_account_name', label: 'UK bank: name on the account', placeholder: 'e.g. Sam Jones' },
+  { key: 'uk_sort_code', label: 'UK bank: sort code', placeholder: '12-34-56', inputMode: 'numeric' },
+  { key: 'uk_account_number', label: 'UK bank: account number', placeholder: '12345678', inputMode: 'numeric' },
+  { key: 'fps_id', label: 'Hong Kong FPS ID, phone or email', placeholder: 'e.g. 1234567' },
+  { key: 'fps_name', label: 'FPS: name the payer should see', placeholder: 'e.g. Chan Tai Man' },
+  { key: 'payme_link', label: 'PayMe link', placeholder: 'https://payme.hsbc.com.hk/…' },
+]
+
+/** "How you'd like to be paid": structured handles (payment_handles) plus the older free-text methods and note (users.payment_details). Opened from Profile and Settle up. */
+export function PaymentDetailsSheet({ isOpen, onClose }: PaymentDetailsSheetProps) {
   const { user } = useAuth()
+  const userId = user?.id
+  // Read fresh on every opening, so the form never starts from (and then saves back) an old copy.
+  const { data, isError, refetch } = useQuery({
+    queryKey: [PAYEES_KEY, 'mine', userId],
+    queryFn: async () => (await fetchPayees([userId as string]))[userId as string],
+    enabled: isOpen && !!userId,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+
+  if (!isOpen) return null
+  if (data && userId) return <Form userId={userId} saved={data} onClose={onClose} />
+  return (
+    <Modal isOpen onClose={onClose} title="How you'd like to be paid" size="sm">
+      {isError ? (
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--text-secondary)]">Your payment details couldn't be loaded.</p>
+          <Button variant="secondary" fullWidth onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <Skeleton variant="list" lines={4} />
+      )}
+    </Modal>
+  )
+}
+
+function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClose: () => void }) {
   const { showToast } = useToast()
   const queryClient = useQueryClient()
-  const initial = useRef(parsePaymentDetails(currentPaymentDetails))
+  const initial = useRef({
+    fields: { ...saved.handles, ...(saved.handles.uk_sort_code ? { uk_sort_code: formatSortCode(saved.handles.uk_sort_code) } : {}) } as PaymentHandles,
+    rails: saved.other.rails,
+    notes: saved.other.notes ?? '',
+  })
+  const [fields, setFields] = useState<PaymentHandles>(initial.current.fields)
   const [rails, setRails] = useState<PaymentRail[]>(initial.current.rails)
-  const [notes, setNotes] = useState(initial.current.notes ?? '')
+  const [notes, setNotes] = useState(initial.current.notes)
+  const [errors, setErrors] = useState<Partial<Record<HandleKey, string>>>({})
   const [isSaving, setIsSaving] = useState(false)
+  const submitting = useRef(false)
+  const firstError = useRef<HTMLDivElement>(null)
 
-  // Audit finding #5: this sheet is mounted unconditionally by SettleUpTab
-  // (no key remount), so the useRef/useState initializers above only ever
-  // run once, on the FIRST mount -- reopening after a discard showed the
-  // discarded edit again (state never reset), and reopening after a save
-  // computed isDirty against the pre-save baseline (initial.current never
-  // advanced). Re-seed both the editable state and the dirty-comparison
-  // baseline every time isOpen transitions false -> true, reading whatever
-  // currentPaymentDetails is at that moment.
-  const wasOpen = useRef(isOpen)
-  useEffect(() => {
-    if (isOpen && !wasOpen.current) {
-      const seeded = parsePaymentDetails(currentPaymentDetails)
-      initial.current = seeded
-      setRails(seeded.rails)
-      setNotes(seeded.notes ?? '')
-    }
-    wasOpen.current = isOpen
-  }, [isOpen, currentPaymentDetails])
-
-  const isDirty = JSON.stringify(rails) !== JSON.stringify(initial.current.rails) || notes !== (initial.current.notes ?? '')
-  const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
+  const handlesDirty = HANDLE_KEYS.some((k) => (fields[k] ?? '') !== (initial.current.fields[k] ?? ''))
+  const otherDirty = JSON.stringify(rails) !== JSON.stringify(initial.current.rails) || notes !== initial.current.notes
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(handlesDirty || otherDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const updateRail = (index: number, patch: Partial<PaymentRail>) => {
-    setRails((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)))
-  }
+  useEffect(() => {
+    if (Object.keys(errors).length > 0) firstError.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()
+  }, [errors])
 
-  const addRail = () => setRails((prev) => [...prev, { label: '', value: '' }])
-  const removeRail = (index: number) => setRails((prev) => prev.filter((_, i) => i !== index))
+  const updateRail = (index: number, patch: Partial<PaymentRail>) => setRails((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)))
 
   const handleSave = async () => {
-    if (!user) return
+    if (submitting.current) return
+    const check = checkHandleForm(fields)
+    setErrors(check.errors)
+    if (Object.keys(check.errors).length > 0) return
+    submitting.current = true
     setIsSaving(true)
     try {
-      const payload = { rails: rails.filter((r) => r.label.trim() && r.value.trim()), notes: notes.trim() || undefined }
-      const { error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', user.id)
-      if (error) throw error
-      queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user.id) })
+      // Only what changed is written: every write of either tells the people who pay you that your details changed.
+      if (handlesDirty) {
+        const { error } = await supabase.rpc('set_payment_handles' as never, { p_handles: check.handles } as never)
+        if (error) throw error
+      }
+      if (otherDirty) {
+        const payload = { rails: rails.filter((r) => r.label.trim() && r.value.trim()), notes: notes.trim() || undefined }
+        const { error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', userId)
+        if (error) throw error
+      }
+      queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(userId) })
+      queryClient.invalidateQueries({ queryKey: [PAYEES_KEY] })
       showToast({ type: 'success', message: 'Payment details saved' })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save", description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't save", description: friendlyMessage(err) })
     } finally {
+      submitting.current = false
       setIsSaving(false)
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Your payment details" size="sm">
-      <div className="space-y-4">
+    <Modal isOpen onClose={handleClose} title="How you'd like to be paid" size="sm">
+      <div className="space-y-4" ref={firstError}>
         <p className="text-sm text-[var(--text-secondary)]">
-          Shown to people who owe you money, so they know how to pay you back.
+          All optional. Only people on a trip with you can see these, and they are told when you change them. {TRUST_LINE}
         </p>
 
-        {rails.map((rail, i) => (
-          <div key={i} className="flex items-end gap-2">
-            <Input label={i === 0 ? 'Method' : undefined} placeholder="e.g. Revolut" value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} size="sm" />
-            <Input label={i === 0 ? 'Handle / details' : undefined} placeholder="@handle or account" value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} size="sm" />
-            <button type="button" onClick={() => removeRail(i)} className="h-9 px-2 text-[var(--text-muted)] hover:text-danger-600 shrink-0" aria-label="Remove">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+        {FIELDS.map((f) => (
+          <Input
+            key={f.key}
+            label={f.label}
+            placeholder={f.placeholder}
+            inputMode={f.inputMode}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={260}
+            value={fields[f.key] ?? ''}
+            error={errors[f.key]}
+            onChange={(e) => {
+              setFields((prev) => ({ ...prev, [f.key]: e.target.value }))
+              setErrors((prev) => ({ ...prev, [f.key]: undefined }))
+            }}
+          />
         ))}
 
-        <Button variant="secondary" size="sm" onClick={addRail}>+ Add payment method</Button>
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-[var(--text-secondary)]">Other ways to pay you</p>
+          {rails.map((rail, i) => (
+            <div key={i} className="flex items-end gap-2">
+              <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} size="sm" />
+              <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} size="sm" />
+              <button type="button" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))} className="h-11 w-11 text-[var(--text-muted)] hover:text-danger-600 shrink-0" aria-label="Remove">
+                ×
+              </button>
+            </div>
+          ))}
+          <Button variant="secondary" size="sm" onClick={() => setRails((prev) => [...prev, { label: '', value: '' }])}>
+            + Add another way
+          </Button>
+        </div>
 
-        <TextArea label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Please include your name in the transfer reference" />
+        <TextArea label="Anything else (optional)" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Cash is fine" />
 
-        <Button variant="primary" fullWidth onClick={handleSave} isLoading={isSaving}>
+        <Button variant="primary" fullWidth onClick={() => void handleSave()} isLoading={isSaving} disabled={isSaving}>
           Save
         </Button>
       </div>

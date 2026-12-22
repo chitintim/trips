@@ -5,7 +5,7 @@ import { Card, Button, Badge, EmptyState, Skeleton, UserAvatar, useToast, Segmen
 import { AllSettled } from '../../../components/ui/illustrations'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
-import { useParticipants, useAllParticipants, useCurrentUserRow } from '../../../lib/queries/useTrip'
+import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import {
   useSettlements,
@@ -65,7 +65,14 @@ import { RecordPaymentButton } from './RecordPaymentButton'
 import { RemoveRecordedPaymentButton } from './RemoveRecordedPaymentButton'
 import { StatementButton } from './statement/StatementSheet'
 import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
-import { parsePaymentDetails, formatPaymentDetailsForCopy } from './paymentDetails'
+import { PayOptions } from './pay/PayOptions'
+import { handleChangeLine } from './pay/changeLine'
+import { PayReturnPrompt } from './pay/PayReturnPrompt'
+import { startPayment } from './pay/pendingPayment'
+import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
+import { formatSortCode } from './pay/handles'
+import { newExpenseClientId } from '../editor/clientId'
+import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { Trip } from '../../../types'
@@ -104,12 +111,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // wired into computeSuggestedPayments/computeBalances below so a folded
   // debt actually changes what's owed here, not just the success toast.
   const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
-  const { data: currentUserRow, isLoading: currentUserRowLoading } = useCurrentUserRow(user?.id)
   // Audit finding #7: this used to gate on expenses' isLoading alone, so the
   // screen could render its balance-derived cards (which read participants/
-  // settlements/currentUserRow too) with partially-loaded data on a slow
+  // settlements too) with partially-loaded data on a slow
   // connection instead of the skeleton.
-  const isLoading = expensesLoading || participantsLoading || allParticipantsLoading || settlementsLoading || currentUserRowLoading
+  const isLoading = expensesLoading || participantsLoading || allParticipantsLoading || settlementsLoading
 
   useEffect(() => {
     if (!initialConfirmId || isLoading) return
@@ -452,15 +458,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_settlement_summary.csv`, settlementCsv)
   }
 
-  /** Audit finding #6: both payment-details "Copy" buttons called navigator.clipboard.writeText fire-and-forget, so a permission-denied/insecure-context failure just silently did nothing -- mirrors Dashboard.tsx's copyLink pattern. */
-  const copyPaymentDetails = async (details: ReturnType<typeof parsePaymentDetails>) => {
-    try {
-      await navigator.clipboard.writeText(formatPaymentDetailsForCopy(details))
-      showToast({ type: 'success', message: 'Copied to clipboard' })
-    } catch {
-      showToast({ type: 'error', message: "Couldn't copy to clipboard" })
-    }
-  }
+  // Payment details are read only here, and only for me and the people I still owe.
+  const { data: payees, isError: payeesFailed } = usePayees(
+    user
+      ? [user.id, ...currentSettlements.filter((s) => s.from_user_id === user.id && s.status !== 'confirmed').map((s) => s.to_user_id), ...suggested.filter((t) => t.from === user.id).map((t) => t.to)]
+      : []
+  )
 
   const handleFoldInCarryover = async (candidate: (typeof carryoverCandidates)[number]) => {
     if (!user) return
@@ -503,7 +506,39 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     return <Skeleton variant="list" lines={4} />
   }
 
-  const myPaymentDetails = parsePaymentDetails(currentUserRow?.payment_details)
+  const myPayee = user ? payees?.[user.id] ?? EMPTY_PAYEE : EMPTY_PAYEE
+  const mine = myPayee.handles
+  const myDetails = [
+    mine.monzo && `monzo.me/${mine.monzo}`,
+    mine.paypal && `paypal.me/${mine.paypal}`,
+    mine.revolut && `Revolut @${mine.revolut}`,
+    mine.wise && `Wise ${mine.wise}`,
+    mine.uk_sort_code && `Bank ${formatSortCode(mine.uk_sort_code)} ${mine.uk_account_number}`,
+    mine.fps_id && `FPS ${mine.fps_id}`,
+    mine.payme_link && 'PayMe link',
+    ...myPayee.other.rails.map((r) => `${r.label}: ${r.value}`),
+    myPayee.other.notes,
+  ].filter(Boolean) as string[]
+
+  /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
+  const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
+    if (!user) return null
+    if (!payees) return payeesFailed ? <p className="text-xs text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
+    return (
+      <PayOptions
+        payee={payees[toUserId] ?? EMPTY_PAYEE}
+        payeeName={nameById[toUserId] ?? 'them'}
+        amountMinor={amountMinor}
+        currency={currency}
+        tripName={trip.name}
+        canPay={canPay}
+        onStart={(method) =>
+          startPayment({ userId: user.id, tripId: trip.id, settlementId, toUserId, toName: nameById[toUserId] ?? 'them', amountMinor, currency, method, clientId: newExpenseClientId() })
+        }
+      />
+    )
+  }
+  const myChange = handleChangeLine(myPayee, 'You')
 
   return (
     <div className="space-y-5">
@@ -524,6 +559,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />
         {user && <StatementButton trip={trip} userId={user.id} label="My statement" />}
       </div>
+
+      <PayReturnPrompt tripId={trip.id} userId={user?.id} />
 
       {leftPeople.length > 0 && (
         <Card variant="sunken" noPadding className="p-3.5">
@@ -661,11 +698,14 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             Suggested payments {simplify ? `(${suggested.length} min.)` : ''}
           </h3>
           {suggested.map((t, i) => (
-            <div key={i} className="flex items-center justify-between text-sm">
+            <div key={i} className="space-y-2">
+            <div className="flex items-center justify-between text-sm">
               <span className="text-[var(--text-secondary)]">
                 {t.fromName} → {t.toName}
               </span>
               <span className="font-medium tabular-nums">{formatMoney(t.amount, trip.base_currency)}</span>
+            </div>
+            {t.from === user?.id && payPanel(t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, true)}
             </div>
           ))}
           <p className="text-xs text-[var(--text-muted)] pt-1">Freeze balances to turn these into trackable payments.</p>
@@ -691,7 +731,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           const isMePaying = s.from_user_id === user?.id
           const isMeReceiving = s.to_user_id === user?.id
           const recipient = participants.find((p) => p.user_id === s.to_user_id)
-          const recipientDetails = recipient ? parsePaymentDetails(recipient.user.payment_details) : { rails: [] }
           const fromName = nameById[s.from_user_id] ?? 'Someone'
           const toName = nameById[s.to_user_id] ?? 'someone'
           const paidDate = formatInstantDay(s.settled_at, deviceZone(), { year: true })
@@ -818,21 +857,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                 </p>
               )}
 
-              {isMePaying && s.status !== 'confirmed' && recipientDetails.rails.length > 0 && (
-                <div className="pl-9 flex items-center gap-2 flex-wrap">
-                  {recipientDetails.rails.map((r, i) => (
-                    <span key={i} className="text-xs text-[var(--text-secondary)] bg-[var(--surface-sunken)] rounded-[var(--radius-full)] px-2 py-1">
-                      {r.label}: {r.value}
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => copyPaymentDetails(recipientDetails)}
-                    className="text-xs font-medium text-accent-700 dark:text-accent-400"
-                  >
-                    Copy
-                  </button>
-                </div>
+              {isMePaying && s.status !== 'confirmed' && (
+                <div className="pl-9">{payPanel(s.to_user_id, toMinorUnits(Number(s.amount), s.currency ?? trip.base_currency), s.currency ?? trip.base_currency, s.id, s.status === 'suggested')}</div>
               )}
             </Card>
           )
@@ -909,32 +935,24 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       )}
 
       <Card variant="sunken" noPadding className="p-3.5">
-        <p className="text-sm font-medium text-[var(--text-primary)] mb-1">Your payment details</p>
-        {myPaymentDetails.rails.length === 0 ? (
+        <p className="text-sm font-medium text-[var(--text-primary)] mb-1">How you'd like to be paid</p>
+        {!payees ? (
+          <p className="text-sm text-[var(--text-muted)]">{payeesFailed ? "Couldn't load your payment details." : 'Loading…'}</p>
+        ) : myDetails.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">Not set — add your payment methods so people know how to pay you.</p>
         ) : (
           <div className="space-y-1">
-            {myPaymentDetails.rails.map((r, i) => (
-              <p key={i} className="text-sm text-[var(--text-secondary)]">
-                {r.label}: {r.value}
+            {myDetails.map((line, i) => (
+              <p key={i} className="text-sm text-[var(--text-secondary)] break-all">
+                {line}
               </p>
             ))}
-            <button
-              type="button"
-              onClick={() => copyPaymentDetails(myPaymentDetails)}
-              className="text-xs font-medium text-accent-700 dark:text-accent-400 mt-1"
-            >
-              Copy
-            </button>
+            {myChange && <p className="text-xs text-[var(--text-muted)]">{myChange.text.replace("they'd", "you'd")}</p>}
           </div>
         )}
       </Card>
 
-      <PaymentDetailsSheet
-        isOpen={paymentDetailsOpen}
-        onClose={() => setPaymentDetailsOpen(false)}
-        currentPaymentDetails={currentUserRow?.payment_details}
-      />
+      <PaymentDetailsSheet isOpen={paymentDetailsOpen} onClose={() => setPaymentDetailsOpen(false)} />
 
       <SettleAllDialog
         isOpen={settleAllOpen}

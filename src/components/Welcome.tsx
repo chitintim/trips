@@ -1,3 +1,4 @@
+import { USER_PUBLIC_COLUMNS } from '../lib/queries/userColumns'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { AnyAvatarData, User, Trip } from '../types'
@@ -55,7 +56,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
         // Fetch other participants (excluding current user)
         const { data: participantsData } = await supabase
           .from('trip_participants')
-          .select('user:users(*)')
+          .select(`user:users(${USER_PUBLIC_COLUMNS})`)
           .eq('trip_id', tripId)
           .limit(5)
 

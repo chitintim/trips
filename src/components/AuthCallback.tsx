@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
-import { reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
+import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
 import { Button, Spinner } from './ui'
 
 type Status = 'idle' | 'processing' | 'error'
@@ -85,13 +85,20 @@ export function AuthCallback() {
         })
       }
       void (async () => {
+        let next = '/'
         try {
           const signedIn = await waitForUser()
-          if (signedIn) await reconcilePendingSignup(signedIn.id, signedIn.email)
+          if (signedIn && !(await reconcilePendingSignup(signedIn.id, signedIn.email))) {
+            // Still stored means it failed for a passing reason (their own sign-up, nothing used up): the trip's invitation
+            // page offers the join again, rather than leaving them on an empty dashboard with no word about it.
+            const left = readPendingSignup()
+            const theirs = !!left?.email && left.email.toLowerCase() === signedIn.email?.toLowerCase()
+            if (theirs && left?.tripId && left.code) next = `/join/${encodeURIComponent(left.code.toUpperCase())}`
+          }
         } catch (err) {
           reportError(err, 'auth-callback:reconcile-pending-signup')
         }
-        if (!cancelled) navigate('/', { replace: true })
+        if (!cancelled) navigate(next, { replace: true })
       })()
       return () => {
         cancelled = true

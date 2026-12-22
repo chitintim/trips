@@ -418,6 +418,11 @@ export function Signup() {
 
   const handleVerifySignupOtp = async (e: FormEvent) => {
     e.preventDefault()
+    // The emailed code already worked and only finishing failed: it cannot be verified twice, so tapping the main button again means "try again".
+    if (finalizeRetryUserId) {
+      await handleRetryFinalize()
+      return
+    }
     setOtpError(null)
     setLoading(true)
     try {

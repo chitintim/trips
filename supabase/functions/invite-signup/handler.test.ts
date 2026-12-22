@@ -162,3 +162,19 @@ Deno.test('check uses only the ip and code counters', async () => {
   await run({ action: 'check', code: 'abcd1234' })
   assertEquals(calls.rateKeys.length, 2)
 })
+
+Deno.test('an organiser link (multi_use = true) is accepted for check and sign-up, however many have used it, and nothing uses it up here', async () => {
+  const link = { ...INV, multi_use: true, max_uses: null, current_uses: 4 }
+  for (const body of [{ action: 'check', code: 'abcd1234' }, SIGNUP]) {
+    const { run, calls } = setup({ invitation: link })
+    const reply = await (await run(body)).json()
+    assertEquals(reply.status, body.action === 'check' ? 'valid' : 'verify')
+    assertEquals(reply.trip_id, 't1')
+    assertEquals(calls.rpc.some(([f]) => f === 'join_trip_via_link' || f === 'redeem_invitation'), false)
+  }
+})
+
+Deno.test('a code tied to no trip signs up with trip_id null', async () => {
+  const { run } = setup({ invitation: { ...INV, trip_id: null } })
+  assertEquals((await (await run(SIGNUP)).json()).trip_id, null)
+})

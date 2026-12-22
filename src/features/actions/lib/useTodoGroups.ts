@@ -50,7 +50,9 @@ export function useTodoGroups(tripId: string) {
 
   // To-dos wait for the reply to "Are you coming?" (lib/todos/heldTodos). Asked from the trip and its people alone, so the sheet can never
   // show a list, or the word "overdue", before it knows.
-  const holding = !!trip && !!participants && !!user && isHoldingTodos({ trip, participants }, user.id)
+  // Nobody can reply on an archived trip, so nothing there is waiting for a reply.
+  const archived = !!tripWriteState(trip).readOnly
+  const holding = !archived && !!trip && !!participants && !!user && isHoldingTodos({ trip, participants }, user.id)
 
   return {
     holding,
@@ -58,7 +60,7 @@ export function useTodoGroups(tripId: string) {
     groups,
     finished,
     /** Read-only for everyone: the sheet shows the list but changes nothing. */
-    archived: !!tripWriteState(trip).readOnly,
+    archived,
     isParticipant,
     today,
     isLoading: actionsLoading || checklistsLoading || !trip || !participants,

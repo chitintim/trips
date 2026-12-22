@@ -12,3 +12,26 @@ export function sortBookings<T extends Pick<Booking, 'status' | 'cancellation_de
   const rank = (b: T) => (b.status === 'cancelled' ? 2 : deadlineOf(b) === Infinity ? 1 : 0)
   return [...bookings].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? deadlineOf(a) - deadlineOf(b) : 0))
 }
+
+/** The words the editor has for a status. A cancelled booking has a badge instead. */
+const STATUS_WORD: Record<string, string> = { reserved: 'Reserved', paid: 'Paid' }
+
+/** The quiet second line of a booking. `amount`, `date` and `place` arrive ready to show. */
+export function bookingDetails(
+  booking: Pick<Booking, 'status' | 'vendor' | 'confirmation_ref' | 'refundable' | 'expense_id' | 'timeline_event_id'>,
+  shown: { amount?: string | null; date?: string | null; place?: string | null }
+): string {
+  return [
+    STATUS_WORD[booking.status] ?? null,
+    shown.amount,
+    booking.vendor,
+    booking.confirmation_ref ? `ref ${booking.confirmation_ref}` : null,
+    shown.date,
+    booking.refundable ? 'refundable' : null,
+    shown.place,
+    booking.expense_id ? 'Expense linked' : null,
+    booking.timeline_event_id ? 'On the plan' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}

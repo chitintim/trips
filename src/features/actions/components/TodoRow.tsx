@@ -1,7 +1,7 @@
 import { Button, Icon, Row, TickCircle } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { claimLabel, claimedByLabel, doneCountLabel, NO_LONGER_NEEDED, WHO_EVERYONE } from '../lib/todoLabels'
-import { canClaim, canTick, dueChip, isTickOnBehalf, rowDomId } from '../lib/todoModel'
+import { claimLabel, claimedByLabel, doneCountLabel, leftLabel, NO_LONGER_NEEDED, WHO_EVERYONE } from '../lib/todoLabels'
+import { canClaim, canTick, dueChip, isTickOnBehalf, rowDomId, whoIsLeft } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
 import { firstNameIn, shownTitle, tickLabel } from '../lib/todoText'
 
@@ -44,12 +44,22 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
             : claimedByLabel(name, isMine, view.isBring)
           : `${isMine ? 'You' : (name ?? 'Someone')}${view.done ? ' · done' : ''}`
   const meta = view.noLongerNeeded ? NO_LONGER_NEEDED : [who, chip?.label].filter(Boolean).join(' · ')
+  const left = leftLabel(whoIsLeft(view, viewer, holding).map((id) => firstNameIn(participants, id) ?? 'Someone'))
 
   return (
     <Row
       id={rowDomId(view)}
       title={<span className={view.done ? 'text-[var(--text-muted)] line-through' : undefined}>{shownTitle(view.title)}</span>}
-      meta={meta}
+      meta={
+        left ? (
+          <>
+            <span className="block">{meta}</span>
+            <span className="block text-pretty text-[var(--text-muted)]">{left}</span>
+          </>
+        ) : (
+          meta
+        )
+      }
       metaTone={chip?.tone === 'overdue' ? 'danger' : chip?.tone === 'soon' ? 'warn' : 'muted'}
       control={
         tickable ? (
@@ -62,9 +72,12 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
       }
       action={
         canClaim(view, viewer) ? (
-          <Button variant="secondary" size="sm" onClick={onClaim} disabled={busy}>
-            {claimLabel(view.isBring)}
-          </Button>
+          // The row's action sits 8px from the edge, for icons; a button with words lines up with the rest at 16px.
+          <span className="mr-2">
+            <Button variant="secondary" size="sm" onClick={onClaim} disabled={busy}>
+              {claimLabel(view.isBring)}
+            </Button>
+          </span>
         ) : undefined
       }
       onClick={onOpen}

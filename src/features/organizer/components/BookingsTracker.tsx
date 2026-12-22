@@ -6,7 +6,7 @@ import { BookingEditorSheet } from './BookingEditorSheet'
 import { formatMoney } from '../../../lib/money'
 import { formatDayMonth } from '../../../lib/todos/copy'
 import { zoneOfTrip } from '../lib/tripClock'
-import { sortBookings } from '../lib/bookingList'
+import { bookingDetails, sortBookings } from '../lib/bookingList'
 import type { Trip } from '../../../types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -54,17 +54,11 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           : `Free cancellation until ${formatDayMonth(deadline, zone)}, ${formatDeadlineLabel(deadline, 'cancellation')}`
         : null
     const place = booking.place_id ? placesById.get(booking.place_id) : undefined
-    const details = [
-      cancelled ? 'Cancelled' : booking.status === 'paid' ? 'Paid' : null,
-      booking.amount != null ? formatMoney(booking.amount, booking.currency || trip.base_currency || 'GBP', { mode: 'exact' }) : null,
-      booking.vendor,
-      booking.confirmation_ref ? `ref ${booking.confirmation_ref}` : null,
-      booking.booking_date ? formatDayMonth(booking.booking_date) : null,
-      booking.refundable ? 'refundable' : null,
-      place?.name,
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    const details = bookingDetails(booking, {
+      amount: booking.amount != null ? formatMoney(booking.amount, booking.currency || trip.base_currency || 'GBP', { mode: 'exact' }) : null,
+      date: booking.booking_date ? formatDayMonth(booking.booking_date) : null,
+      place: place?.name,
+    })
     return (
       <Row
         key={booking.id}
@@ -79,7 +73,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
             details || undefined
           )
         }
-        trailing={cancelled ? undefined : <Badge variant="success">Booked</Badge>}
+        trailing={cancelled ? <Badge variant="neutral">Cancelled</Badge> : <Badge variant="success">Booked</Badge>}
         aria-haspopup="dialog"
         onClick={() => openEdit(booking)}
       />

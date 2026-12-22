@@ -89,6 +89,11 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       showToast({ type: 'error', message: 'Max reminders must be at least 1' })
       return
     }
+    // Only for a number typed now: a larger one already stored must not stop the other settings being saved.
+    if (maxReminders > 10 && values.maxReminders !== seed.maxReminders) {
+      showToast({ type: 'error', message: 'Max reminders must be 10 or fewer' })
+      return
+    }
     const settings: ChaseSettings = {
       enabled: values.enabled,
       paused: values.paused,
@@ -204,17 +209,15 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
         <div className="grid grid-cols-2 items-end gap-3">
           <Input
             label="Wait before the first reminder (hours)"
-            type="number"
-            min={0}
+            // Not type="number": the browser's own checks would block a save. handleSave checks what is typed.
+            inputMode="numeric"
             value={values.delayHours}
             onChange={(e) => updateField('delayHours', e.target.value)}
             helperText="How long an item stays open before chasing"
           />
           <Input
             label="Max reminders per item"
-            type="number"
-            min={1}
-            max={10}
+            inputMode="numeric"
             value={values.maxReminders}
             onChange={(e) => updateField('maxReminders', e.target.value)}
             helperText="Then it escalates to this board"

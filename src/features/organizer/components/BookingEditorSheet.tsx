@@ -412,8 +412,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           </Disclosure>
           <Disclosure title="Vendor and reference" defaultOpen={filled.reference}>
             <div className="space-y-3 px-4 pb-4">
-              <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="Booking.com" />
-              <Input label="Confirmation ref" value={values.confirmationRef} onChange={(e) => updateField('confirmationRef', e.target.value)} placeholder="ABC123" />
+              <Input label="Vendor" value={values.vendor} onChange={(e) => updateField('vendor', e.target.value)} placeholder="e.g. Booking.com" />
+              <Input label="Confirmation ref" value={values.confirmationRef} onChange={(e) => updateField('confirmationRef', e.target.value)} placeholder="e.g. ABC123" />
             </div>
           </Disclosure>
           <Disclosure title={optionChoices.length > 0 ? 'Place and question' : 'Place'} defaultOpen={filled.links}>

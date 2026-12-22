@@ -43,15 +43,13 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
   const visible = useMemo(() => (onlyNotSent ? listed.filter((n) => emailLogStatus(n).notSent) : listed), [listed, onlyNotSent])
   const notSentCount = useMemo(() => listed.filter((n) => emailLogStatus(n).notSent).length, [listed])
 
+  // Filtered by the words shown, so that two kinds with the same words are one choice.
   const kindOptions = useMemo(() => {
-    const seen = [...new Set(visible.map((n) => n.kind))].sort()
-    return [
-      { value: 'all', label: `All kinds (${visible.length})` },
-      ...seen.map((kind) => ({ value: kind, label: describeNotificationKind(kind).label })),
-    ]
+    const seen = [...new Set([...visible].sort((a, b) => a.kind.localeCompare(b.kind)).map((n) => describeNotificationKind(n.kind).label))]
+    return [{ value: 'all', label: `All kinds (${visible.length})` }, ...seen.map((label) => ({ value: label, label }))]
   }, [visible])
 
-  const filtered = kindFilter === 'all' ? visible : visible.filter((n) => n.kind === kindFilter)
+  const filtered = kindFilter === 'all' ? visible : visible.filter((n) => describeNotificationKind(n.kind).label === kindFilter)
   const zone = zoneOfTrip(trip)
 
   if (rowsLoading || participantsLoading) return <Skeleton variant="list" lines={5} />
@@ -104,7 +102,16 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
             return (
               <Row
                 key={n.id}
-                leading={recipient ? <UserAvatar avatarData={recipient} size="sm" /> : <Icon name={icon} />}
+                leading={
+                  recipient ? (
+                    // Hidden from screen readers: the name is read from the row's title.
+                    <span aria-hidden="true" className="flex">
+                      <UserAvatar avatarData={recipient} alt={recipient.name} size="sm" />
+                    </span>
+                  ) : (
+                    <Icon name={icon} />
+                  )
+                }
                 title={recipient?.name ?? 'A former member'}
                 meta={
                   <>

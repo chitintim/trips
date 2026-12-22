@@ -3,7 +3,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { fromWireAction, ProposedActionJsonSchema, ProposedActionSchema } from './contracts/aiProposal.ts'
 import { fromWireIngest, IngestResultSchema } from './contracts/ingestResult.ts'
-import { fromWireReceipt, ReceiptParseResultJsonSchema, ReceiptParseResultSchema } from './contracts/receiptParseResult.ts'
+import { fromWireReceipt, ReceiptParseResultJsonSchema, ReceiptParseResultSchema, WHOLE_RECEIPT_FIELDS } from './contracts/receiptParseResult.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 
@@ -29,7 +29,25 @@ Deno.test('receipt: blanks become null or absent and the contract accepts the re
   assertEquals(r.line_items[0].discounts[0].reason, null)
   assert(!('label' in r.tax[0]) && !('note' in r.confidence[0]))
   assertEquals([r.overall_confidence, r.expense_category], [null, null])
-  for (const k of ['document_kind', 'overall_confidence', 'expense_category']) assert((ReceiptParseResultJsonSchema.schema.required as readonly string[]).includes(k), k)
+  // Whole-receipt values are NOT schema properties (the schema must not grow past the one proven to compile).
+  for (const k of ['document_kind', 'overall_confidence', 'expense_category']) assert(!(k in ReceiptParseResultJsonSchema.schema.properties), k)
+})
+
+Deno.test('receipt: the whole-receipt entries of the confidence array become contract fields', () => {
+  const confidence = [
+    { field: 'document_kind', confidence: 1, note: 'receipt' },
+    { field: 'overall', confidence: 0.85, note: '' },
+    { field: 'expense_category', confidence: 1, note: 'Food' },
+    { field: 'total', confidence: 0.9, note: '' },
+  ]
+  const r = ReceiptParseResultSchema.parse(fromWireReceipt({ ...wireReceipt, confidence }))
+  assertEquals([r.document_kind, r.overall_confidence, r.expense_category], ['receipt', 0.85, 'food'])
+  assertEquals(r.confidence.map((c) => c.field), ['total'])
+  // A word outside the lists is dropped, not refused: the rest of the scan is good.
+  const odd = ReceiptParseResultSchema.parse(fromWireReceipt({ ...wireReceipt, confidence: [{ field: 'document_kind', confidence: 1, note: 'bill' }, { field: 'expense_category', confidence: 1, note: 'drinks' }] }))
+  assertEquals([odd.document_kind, odd.expense_category, odd.confidence.length], [undefined, null, 0])
+  // Kind left out, but the prompt's not-a-receipt answer: still refused.
+  assertEquals(ReceiptParseResultSchema.parse(fromWireReceipt({ ...wireReceipt, currency: 'XXX', total: 0, line_items: [], confidence: [] })).document_kind, 'not_a_receipt')
 })
 
 Deno.test('receipt: the contract is as strict as before', () => {
@@ -77,5 +95,6 @@ Deno.test('the wire schemas have the same fields as the contracts', () => {
     assert(branch, `no wire branch for ${type}`)
     assertEquals(keys(branch.properties), keys(option.shape), type)
   }
-  assertEquals(keys(ReceiptParseResultJsonSchema.schema.properties), keys(ReceiptParseResultSchema.shape))
+  // Three contract fields about the whole receipt arrive as `confidence` entries (see the test above).
+  assertEquals([...keys(ReceiptParseResultJsonSchema.schema.properties), ...Object.keys(WHOLE_RECEIPT_FIELDS)].sort(), keys(ReceiptParseResultSchema.shape))
 })

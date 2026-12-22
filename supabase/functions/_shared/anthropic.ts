@@ -115,6 +115,8 @@ export interface CallControl {
   deadlineAt?: number
   /** Retries after the first attempt, on retryable failures only. Default 1. */
   maxRetries?: number
+  /** false: a timed-out attempt is not repeated (the caller asks for something shorter instead). Other retries still run. */
+  retryTimeouts?: boolean
   /** Test seam for the backoff sleep. */
   sleep?: (ms: number) => Promise<void>
 }
@@ -332,6 +334,9 @@ export function extractText(resp: Pick<AnthropicResponse, 'content'>): string {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/** How the `detail` of a timed-out call starts. */
+export const TIMEOUT_DETAIL = 'timeout after'
+
 /**
  * Runs `attempt` with a per-attempt timeout signal and the retry policy:
  * `maxRetries` (default 1) more tries on RetryableFailure, 1-2 s jittered
@@ -353,7 +358,9 @@ async function withRetry<T>(opts: CallControl, defaultTimeoutMs: number, attempt
       else if (isTimeoutError(err)) {
         // The request reached the API; the model may have run (and been charged) before we gave up.
         tally?.noteTimeout()
-        failure = new RetryableFailure(new AiCallError('busy', `timeout after ${timeout}ms`, undefined, 504))
+        const timedOut = new AiCallError('busy', `${TIMEOUT_DETAIL} ${timeout}ms`, undefined, 504)
+        if (opts.retryTimeouts === false) throw timedOut
+        failure = new RetryableFailure(timedOut)
       }
       else if (err instanceof TypeError) failure = new RetryableFailure(new AiCallError('busy', 'network error', undefined, 503))
       else throw new AiCallError('unknown', err instanceof Error ? err.name : 'error')

@@ -594,3 +594,16 @@ body {
     min-height: 2.25rem; /* empty iOS date inputs otherwise collapse */
   }
 }
+
+/* Toasts from sm: up sit bottom-right, which is where a large sheet keeps its Save button. While a sheet is open they go to the top middle
+   instead (components/ui/Toast/toastLayout.ts). Unlayered on purpose, so it wins over the utility classes. */
+@media (min-width: 640px) {
+  body:has([aria-modal='true']) .toast-stack {
+    top: 1rem;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    width: min(24rem, calc(100vw - 2rem));
+    transform: translateX(-50%);
+  }
+}

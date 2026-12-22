@@ -1,3 +1,4 @@
+import { APP_URL } from '../support/env'
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed test data */
 /** The money and people flows, end to end against the mock. */
 import type { Page } from '@playwright/test'
@@ -168,7 +169,7 @@ test('invite link: make, copy and switch off', async ({ page, mock }) => {
   await page.getByRole('button', { name: 'Invite' }).filter({ visible: true }).first().click()
   await editor(page).getByRole('button', { name: 'Make an invite link' }).click()
   await editor(page).getByRole('button', { name: 'Copy link' }).click()
-  await expect.poll(() => page.evaluate(() => (window as any).__copied)).toContain('http://localhost:4173/join/LINKCODE1')
+  await expect.poll(() => page.evaluate(() => (window as any).__copied)).toContain(`${APP_URL}/join/LINKCODE1`)
   await editor(page).getByRole('button', { name: 'Switch this link off' }).click()
   const confirm = page.getByRole('button', { name: /^(switch (it )?off|yes)/i })
   if (await confirm.count()) await confirm.last().click()

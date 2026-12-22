@@ -21,19 +21,29 @@ export async function isSiteReachable(fetcher: typeof fetch = (...a) => fetch(..
   }
 }
 
-const CHUNK_RELOAD_KEY = 'chunk-reload-attempted'
+// ONE automatic refresh, whoever notices first. index.html's self-heal (a <script>/<link> of ours failed) and `vite:preloadError` (main.tsx) often
+// fire for the same broken file, so both use these two marks: the window flag while a refresh is on its way, and the time of the last one, which
+// stops a loop when the file is still broken afterwards. Keep the names in step with index.html.
+const REFRESHED_AT_KEY = 'bundle-heal-at'
+const REFRESH_WINDOW_MS = 120_000
+type RefreshWindow = Window & { __tripsRefreshing?: boolean }
 
-/**
- * Reload once to pick up a new deploy, only when the server answers. A sessionStorage flag stops a loop when the deploy is still broken after the
- * reload; it re-arms after a minute (main.tsx), so a tab left open across a later deploy still heals.
- */
+function refreshUnderWayOrRecent(): boolean {
+  if ((window as RefreshWindow).__tripsRefreshing) return true
+  const at = Number(sessionStorage.getItem(REFRESHED_AT_KEY)) || 0
+  return at > 0 && Date.now() - at < REFRESH_WINDOW_MS
+}
+
+/** Reload once to pick up a new deploy, only when the server answers. It re-arms after a minute (main.tsx), so a tab left open across a later deploy still heals. */
 export async function reloadForNewVersion(reload: () => void = () => window.location.reload(), probe: () => Promise<boolean> = isSiteReachable): Promise<void> {
-  if (sessionStorage.getItem(CHUNK_RELOAD_KEY)) return
-  if (!(await probe()) || sessionStorage.getItem(CHUNK_RELOAD_KEY)) return
-  sessionStorage.setItem(CHUNK_RELOAD_KEY, '1')
+  if (refreshUnderWayOrRecent()) return
+  if (!(await probe()) || refreshUnderWayOrRecent()) return
+  ;(window as RefreshWindow).__tripsRefreshing = true
+  sessionStorage.setItem(REFRESHED_AT_KEY, String(Date.now()))
   reload()
 }
 
 export function rearmChunkReload(): void {
-  sessionStorage.removeItem(CHUNK_RELOAD_KEY)
+  ;(window as RefreshWindow).__tripsRefreshing = false
+  sessionStorage.removeItem(REFRESHED_AT_KEY)
 }

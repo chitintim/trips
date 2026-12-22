@@ -26,6 +26,9 @@ export interface ErrorBoundaryProps {
    */
   onError?: (error: Error, info: ErrorInfo) => void
 
+  /** Puts the fallback somewhere it can be seen: a lazily loaded SHEET shows it inside a sheet, not at the foot of the page behind it. */
+  frame?: (fallback: ReactNode) => ReactNode
+
   /** When this changes (the address, say), a shown fallback is cleared, so Back leads out of it. */
   resetKey?: string
 }
@@ -123,40 +126,41 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   render() {
-    if (this.state.error) {
-      if (isChunkLoadError(this.state.error)) return <ChunkErrorCard />
-
-      // A screen that crashed shows plain words and two ways out. The raw error is NOT shown: it was reported above (componentDidCatch) with
-      // its stack, which is where it is read. A data error that reached the boundary (a failed load thrown during render) gets its own wording.
-      const label = this.props.label || 'this part'
-      const friendly = friendlyError(this.state.error)
-      const description =
-        friendly.kind === 'unknown'
-          ? 'Try again. If it keeps happening, reload the page. Nothing you saved has been lost.'
-          : friendly.message
-      return (
-        <Card className="max-w-lg mx-auto">
-          <Card.Content className="py-10">
-            <EmptyState
-              icon={<ErrorState className="w-24 h-24 text-danger-500" />}
-              title={`Couldn't show ${label}`}
-              description={description}
-              action={
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button variant="primary" onClick={this.handleRetry}>
-                    Try again
-                  </Button>
-                  <Button variant="secondary" onClick={() => window.location.reload()}>
-                    Reload
-                  </Button>
-                </div>
-              }
-            />
-          </Card.Content>
-        </Card>
-      )
-    }
-
+    if (this.state.error) return this.props.frame ? this.props.frame(this.fallback(this.state.error)) : this.fallback(this.state.error)
     return this.props.children
+  }
+
+  private fallback(error: Error) {
+    if (isChunkLoadError(error)) return <ChunkErrorCard />
+
+    // A screen that crashed shows plain words and two ways out. The raw error is NOT shown: it was reported above (componentDidCatch) with
+    // its stack, which is where it is read. A data error that reached the boundary (a failed load thrown during render) gets its own wording.
+    const label = this.props.label || 'this part'
+    const friendly = friendlyError(error)
+    const description =
+      friendly.kind === 'unknown'
+        ? 'Try again. If it keeps happening, reload the page. Nothing you saved has been lost.'
+        : friendly.message
+    return (
+      <Card className="max-w-lg mx-auto">
+        <Card.Content className="py-10">
+          <EmptyState
+            icon={<ErrorState className="w-24 h-24 text-danger-500" />}
+            title={`Couldn't show ${label}`}
+            description={description}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="primary" onClick={this.handleRetry}>
+                  Try again
+                </Button>
+                <Button variant="secondary" onClick={() => window.location.reload()}>
+                  Reload
+                </Button>
+              </div>
+            }
+          />
+        </Card.Content>
+      </Card>
+    )
   }
 }

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isSiteReachable, rearmChunkReload, reloadForNewVersion } from './chunkRecovery'
 
-beforeEach(() => sessionStorage.clear())
+beforeEach(() => { rearmChunkReload() })
 
 describe('reloadForNewVersion', () => {
   it('reloads once when the server answers', async () => {
@@ -13,6 +13,16 @@ describe('reloadForNewVersion', () => {
     rearmChunkReload()
     await reloadForNewVersion(reload, async () => true)
     expect(reload).toHaveBeenCalledTimes(2)
+  })
+
+  it('does nothing when index.html has already refreshed, or is refreshing, for the same broken file', async () => {
+    const reload = vi.fn()
+    sessionStorage.setItem('bundle-heal-at', String(Date.now() - 5_000))
+    await reloadForNewVersion(reload, async () => true)
+    rearmChunkReload()
+    ;(window as Window & { __tripsRefreshing?: boolean }).__tripsRefreshing = true
+    await reloadForNewVersion(reload, async () => true)
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('never reloads when the server cannot be reached', async () => {

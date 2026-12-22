@@ -200,8 +200,6 @@ for (const sheet of SHEETS) {
 
 test('on a desktop, the error toast leaves the booking Save button clickable', async ({ page, mock, hasTouch }) => {
   test.skip(hasTouch, 'on phones toasts sit at the top')
-  // DEFECT (low): from the `sm` breakpoint the toast sits bottom-right, over the Save button of a large sheet, until it times out or is dismissed.
-  test.fail()
   const booking = SHEETS.find((s) => s.name === 'booking')!
   const save = await booking.fill(page)
   mock.override({ match: (target, method) => method === 'POST' && target === booking.target, times: 1, abort: true })

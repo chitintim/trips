@@ -43,9 +43,8 @@ window.addEventListener('vite:preloadError', (event) => {
   reportError((event as { payload?: unknown }).payload ?? event, 'preload-error')
   void reloadForNewVersion()
 })
+// A minute after the page started, let both self-heals re-arm, so a later deploy still heals.
 setTimeout(rearmChunkReload, 60_000)
-// The page started: let index.html's own self-heal (one refresh per two minutes) re-arm for a later deploy.
-setTimeout(() => { try { sessionStorage.removeItem('bundle-heal-at') } catch { /* storage blocked */ } }, 30_000)
 
 // Fresh data when a tab or the phone app comes back, and when another tab saved something (see refreshOnReturn.ts).
 installRefreshOnReturn(queryClient)

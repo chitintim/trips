@@ -6,14 +6,11 @@ import { flakyHost } from '../support/flakyHost'
 import { sessionFor } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 
-/**
- * Page loads after a failed piece: it must stop. Two refreshes can be asked for at once (main.tsx on `vite:preloadError` and
- * index.html's self-heal), so up to three loads are allowed; what matters is that the count then stands still.
- */
+/** Page loads after a failed piece: exactly one refresh at most (main.tsx and index.html's self-heal share one mark), and then the count stands still. */
 async function expectLoadsToStop(page: Page, loads: () => number) {
   await page.waitForTimeout(3500)
   const settled = loads()
-  expect(settled, 'the first load and at most two refresh requests').toBeLessThanOrEqual(3)
+  expect(settled, 'the first load and at most one refresh').toBeLessThanOrEqual(2)
   await page.waitForTimeout(2000)
   expect(loads(), 'no reload loop').toBe(settled)
 }
@@ -71,11 +68,7 @@ test('a trip chunk whose connection drops once: recovered by itself, or with one
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible({ timeout: 15_000 })
 })
 
-for (const tap of [false, true]) test(`a trip chunk the server refuses once (503): recovered ${tap ? 'with at most one tap on Reload' : 'without a tap'}`, async ({ browser, mock, browserName, contextOptions }) => {
-  // DEFECT (medium, WebKit): in about 7 runs of 8, after the automatic refresh WebKit does not ask for the failed file again and
-  // the person is left with "A new version was deployed" plus "could not finish loading". Chromium recovers by itself.
-  // fixme, not fail: it recovers by itself now and then, so neither outcome can be asserted.
-  test.fixme(!tap && browserName === 'webkit', 'WebKit often needs a tap on Reload after one refused chunk')
+for (const tap of [false, true]) test(`a trip chunk the server refuses once (503): recovered ${tap ? 'with at most one tap on Reload' : 'without a tap'}`, async ({ browser, mock, contextOptions }) => {
   const host = await flakyHost(/\/assets\/TripDetail-/)
   // Its own context: only the mock backend is intercepted, the app's files come over a real connection.
   const context = await browser.newContext({ ...contextOptions, ...devices['iPhone 13'], defaultBrowserType: undefined, serviceWorkers: 'block' } as BrowserContextOptions)
@@ -93,6 +86,28 @@ for (const tap of [false, true]) test(`a trip chunk the server refuses once (503
       if (await reload.isVisible()) await reload.click()
     }
     await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible({ timeout: 10_000 })
+  } finally {
+    await context.close()
+    host.close()
+  }
+})
+
+test('the assistant chunk refused once (503): Ask works again without reopening the app', async ({ browser, mock, contextOptions }) => {
+  const host = await flakyHost(/\/assets\/ChatSheet-/)
+  const context = await browser.newContext({ ...contextOptions, ...devices['iPhone 13'], defaultBrowserType: undefined, serviceWorkers: 'block' } as BrowserContextOptions)
+  try {
+    await context.route(/supabase\.invalid/, (route) => mock.handle(route))
+    await context.addInitScript(
+      ({ key, value }) => window.localStorage.setItem(key, value),
+      { key: STORAGE_KEY, value: JSON.stringify(sessionFor(mock.user())) }
+    )
+    const page = await context.newPage()
+    await page.goto(`${host.origin}/${ID.tripPlan}`)
+    const ask = page.getByRole('button', { name: 'Ask the assistant' })
+    await ask.click()
+    await page.waitForTimeout(4000) // the automatic refresh
+    if (!(await page.getByRole('dialog').isVisible())) await ask.click()
+    await expect(page.getByRole('dialog').locator('textarea')).toBeVisible({ timeout: 10_000 })
   } finally {
     await context.close()
     host.close()
@@ -125,8 +140,6 @@ test('a sheet chunk that fails once: the page refreshes, stops, and the sheet op
 })
 
 test('a sheet chunk that keeps failing: the reload message is on screen', async ({ page, mock }) => {
-  // DEFECT (medium): after the silent refresh, the second tap puts the "new version" card under the whole page (off screen), not in a sheet.
-  test.fail()
   await signIn(page, mock)
   await page.route('**/assets/ChatSheet-*.js', (route) => route.abort('failed'))
   const loads = countLoads(page)
@@ -139,10 +152,7 @@ test('a sheet chunk that keeps failing: the reload message is on screen', async 
   await expect(page.getByRole('heading', { name: /new version/i })).toBeInViewport({ timeout: 5_000 })
 })
 
-test('opening a not-yet-loaded sheet while offline keeps the app on screen', async ({ page, context, mock, browserName }) => {
-  // DEFECT (medium): the failed import fires vite:preloadError, the app reloads with no network and the browser shows its error page.
-  // (Playwright's WebKit keeps the old page when that reload fails, so it only shows in Chromium here.)
-  test.fail(browserName === 'chromium')
+test('opening a not-yet-loaded sheet while offline keeps the app on screen', async ({ page, context, mock }) => {
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible()
@@ -151,6 +161,10 @@ test('opening a not-yet-loaded sheet while offline keeps the app on screen', asy
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   await page.waitForTimeout(4000)
   await expect(page.getByRole('heading', { name: 'Alpine Planning', includeHidden: true })).toBeAttached({ timeout: 2_000 })
+  // The app says so itself, where it can be seen, and carries on when the connection is back.
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /offline/i })).toBeInViewport()
+  await context.setOffline(false)
+  await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible({ timeout: 15_000 })
 })
 
 /** index.html as an old cached copy would be: it asks for an entry script that the deploy has removed. */

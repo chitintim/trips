@@ -65,6 +65,7 @@ describe('bundle-heal (index.html)', () => {
     return { target: { tagName: tag, src: tag === 'SCRIPT' ? url : '', href: tag === 'LINK' ? url : '' } }
   }
   const fire = (ev: unknown) => listeners.forEach((l) => l(ev))
+  const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 
   beforeEach(() => {
     store = {}
@@ -89,26 +90,45 @@ describe('bundle-heal (index.html)', () => {
     boot()
     fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/index-OLD.js'))
     expect(fetchMock).toHaveBeenCalledWith('https://trips.fontem.ai/ab12', { cache: 'reload', credentials: 'same-origin' })
-    await Promise.resolve(); await Promise.resolve()
+    // the broken file itself is fetched past the cache as well
+    expect(fetchMock).toHaveBeenCalledWith('https://trips.fontem.ai/assets/index-OLD.js', { cache: 'reload', credentials: 'same-origin' })
+    await settle()
     expect(reload).toHaveBeenCalledTimes(1)
-    // and the fall-back timer cannot make it reload twice
-    timers.forEach((t) => t.ms === 3000 && t.fn())
+    // and the give-up timer cannot undo or repeat it
+    timers.forEach((t) => t.ms === 8000 && t.fn())
     expect(reload).toHaveBeenCalledTimes(1)
     expect(store['bundle-heal-at']).toBe(String(clock))
   })
 
-  it('also heals when a stylesheet of ours fails, and reloads even if the refresh fetch fails', async () => {
-    fetchMock.mockImplementation(() => Promise.reject(new Error('offline')))
+  it('also heals when a stylesheet of ours fails', async () => {
     boot()
     fire(failing('LINK', 'https://trips.fontem.ai/assets/index-OLD.css'))
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    await settle()
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reload when the server does not answer: it offers the Reload link', async () => {
+    fetchMock.mockImplementation(() => Promise.reject(new Error('network')))
+    boot()
+    fire(failing('LINK', 'https://trips.fontem.ai/assets/index-OLD.css'))
+    await settle()
+    expect(reload).not.toHaveBeenCalled()
+    expect(document.getElementById('bundle-heal-msg')).not.toBeNull()
+  })
+
+  it('leaves it alone when a refresh is already on its way', () => {
+    boot()
+    fakeWin.__tripsRefreshing = true
+    fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/a.js'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(document.getElementById('bundle-heal-msg')).toBeNull()
   })
 
   it('does not loop: a second failure within two minutes shows a Reload link instead', () => {
     boot()
     fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/a.js'))
     reload.mockClear()
+    fakeWin.__tripsRefreshing = false // the refreshed page
     clock += 60_000
     fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/b.js'))
     expect(reload).not.toHaveBeenCalled()
@@ -123,10 +143,11 @@ describe('bundle-heal (index.html)', () => {
   it('heals again for a later, unrelated deploy (after two minutes)', () => {
     boot()
     fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/a.js'))
+    fakeWin.__tripsRefreshing = false
     clock += 121_000
     fetchMock.mockClear()
     fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/b.js'))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2) // the page and the broken file
   })
 
   it('ignores other sites, other element types and plain window errors', () => {
@@ -148,6 +169,20 @@ describe('bundle-heal (index.html)', () => {
     document.getElementById('root')!.innerHTML = ''
     watchdog.fn()
     expect(document.getElementById('bundle-heal-msg')).not.toBeNull()
+  })
+
+  it('never reloads while offline: a running app stays, an empty page gets the Reload link', () => {
+    fakeWin.navigator = { onLine: false }
+    boot()
+    document.getElementById('root')!.innerHTML = '<main>app</main>'
+    fire(failing('LINK', 'https://trips.fontem.ai/assets/ChatSheet-x.js'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(document.getElementById('bundle-heal-msg')).toBeNull()
+    document.getElementById('root')!.innerHTML = ''
+    fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/index-x.js'))
+    expect(document.getElementById('bundle-heal-msg')).not.toBeNull()
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('tolerates blocked storage', () => {

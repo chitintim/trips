@@ -237,7 +237,7 @@ Fast-forward `master` to the released commit and push (the owner's four uncommit
 - `checks` green (typecheck, `lint:ci` with the wording check, z-index, unit tests in three time zones, contract drift, database suites, Deno tests and type check, build);
 - `build`: the "kept previous releases' assets" line, and `check-retained-assets` passes;
 - `deploy` green; then `/version.json` shows the commit, `/assets/retained.json` lists `b0063db`'s files, a deep link loads, `/unsubscribe` shows "This link is not valid";
-- CI, Database tests green too. The uptime check starts on this push and needs `health_ping` (migration 2). It reports one failure if no reminder heartbeat exists by 11:15 UTC.
+- CI (which now also runs the built-app browser tests, `playwright.browser.config.ts`, on Chromium and WebKit) and Database tests green too. The uptime check starts on this push and needs `health_ping` (migration 2). It reports one failure if no reminder heartbeat exists by 11:15 UTC.
 
 Previous front end (a tab left open): keeps working; it is offered the new version. Rollback: `git revert` the release on `master` and push (the database and functions stay: they accept the old front end).
 

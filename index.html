@@ -53,13 +53,31 @@
           box.appendChild(a);
           (d.body || d.documentElement).appendChild(box);
         }
-        function heal() {
+        function heal(broken) {
+          // Offline, a reload would swap the running app for the browser's "no internet" page. The screen says so itself (ErrorBoundary).
+          if (w.navigator && w.navigator.onLine === false) {
+            var root = d.getElementById('root');
+            if (!root || !root.firstChild) showReload();
+            return;
+          }
+          // One refresh per broken page: main.tsx (lib/chunkRecovery.ts) uses the same two marks.
+          if (w.__tripsRefreshing) return;
           var at = last();
           if (at && now() - at < WINDOW_MS) { showReload(); return; }
           remember();
-          var gone = false;
-          function go() { if (gone) return; gone = true; w.location.reload(); }
-          try { w.fetch(w.location.href, { cache: 'reload', credentials: 'same-origin' }).then(go, go); w.setTimeout(go, 3000); } catch (e) { go(); }
+          w.__tripsRefreshing = true;
+          var done = false;
+          function go() { if (done) return; done = true; w.location.reload(); }
+          // No answer from the server: do NOT reload (that would show the browser's error page); offer the link instead.
+          function stay() { if (done) return; done = true; w.__tripsRefreshing = false; showReload(); }
+          try {
+            var page = w.fetch(w.location.href, { cache: 'reload', credentials: 'same-origin' });
+            // Fetch the broken file again too, past the cache: WebKit keeps the failed answer across a reload and would not ask for it again.
+            var ignore = function() {};
+            var file = broken ? w.fetch(broken, { cache: 'reload', credentials: 'same-origin' }).then(function(r) { return r.arrayBuffer(); }).then(ignore, ignore) : null;
+            page.then(function() { if (file) file.then(go); else go(); }, stay);
+            w.setTimeout(stay, 8000);
+          } catch (e) { stay(); }
         }
         w.addEventListener('error', function(ev) {
           var t = ev && ev.target;
@@ -67,7 +85,7 @@
           if (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
           var url = t.src || t.href || '';
           if (url.indexOf(w.location.origin + '/') !== 0) return;
-          heal();
+          heal(url);
         }, true);
         w.setTimeout(function() {
           var root = d.getElementById('root');

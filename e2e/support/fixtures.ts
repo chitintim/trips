@@ -34,6 +34,8 @@ export const ID = {
 } as const
 
 export const CLAIM_CODE = 'CLAIMABC'
+/** Noon in Tokyo on day 2 of 8 of the trip in `makeDb({ stage: 'during' })`. The test must pin the browser clock here: use `duringTrip` from ./test. */
+export const NOW_DURING = '2027-01-25T03:00:00.000Z'
 export const RECEIPT_PATH = `${ID.olive}/receipt_fixture.pdf`
 
 /** YYYY-MM-DD, `days` from today. */
@@ -160,7 +162,27 @@ function expense(id: string, trip_id: string, paid_by: string, description: stri
   ]
 }
 
-export function makeDb(): Db {
+export function makeDb({ stage = 'before' }: { stage?: 'before' | 'during' } = {}): Db {
+  const db = makeBeforeDb()
+  if (stage === 'during') startTrip(db)
+  return db
+}
+
+/**
+ * "Alpine Planning" under way in Asia/Tokyo, 24 to 31 January 2027: one plan item now, one next, the one to-do due today, no question left open, and the
+ * Izakaya receipt still unclaimed.
+ */
+function startTrip(db: Db) {
+  const trip = db.trips.find((t) => t.id === ID.tripPlan)!
+  Object.assign(trip, { status: 'trip_ongoing', start_date: '2027-01-24', end_date: '2027-01-31', time_zone: 'Asia/Tokyo', confirmation_deadline: '2027-01-10T23:59:00.000Z' })
+  for (const s of db.planning_sections) s.status = 'completed'
+  const item = db.trip_timeline_events[0]
+  const on = (id: string, title: string, start_time: string, end_time: string, sort_order: number) => ({ ...item, id, title, category: 'activity', event_date: '2027-01-25', start_time, end_time, location: 'Niseko', place_id: null, sort_order })
+  db.trip_timeline_events = [on(ID.event, 'Morning on the slopes', '08:30:00', '15:30:00', 0), on(uid(701), 'Onsen', '17:00:00', '18:30:00', 1)]
+  db.trip_actions[0].due_date = '2027-01-25'
+}
+
+function makeBeforeDb(): Db {
   const users = [
     person(ID.olive, 'Olive', 'Organiser', 'admin'),
     person(ID.pat, 'Pat', 'Participant'),

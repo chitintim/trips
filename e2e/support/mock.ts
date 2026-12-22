@@ -205,6 +205,8 @@ export class MockBackend {
   /** Which person the bearer token belongs to. */
   currentUserId: string = ID.olive
   log: string[] = []
+  /** Set when a test pins the browser clock, so new sessions are still valid by it. */
+  clock?: string
 
   user(id = this.currentUserId): Row {
     return this.db.users.find((u) => u.id === id)!
@@ -301,7 +303,9 @@ export class MockBackend {
       if (url.searchParams.get('grant_type') === 'refresh_token') this.refreshCount++
       const who = url.searchParams.get('grant_type') === 'password' ? (this.db.users.find((u) => u.email === body?.email) ?? this.user()) : this.user()
       this.currentUserId = who.id
-      return this.json(route, sessionFor(who, 100 + this.refreshCount))
+      const session = sessionFor(who, 100 + this.refreshCount)
+      if (this.clock) session.expires_at = Math.floor(Date.parse(this.clock) / 1000) + 86_400
+      return this.json(route, session)
     }
     if (path === 'user') return this.json(route, authUser(this.user()))
     if (path === 'logout') {
@@ -558,6 +562,15 @@ export class MockBackend {
         if (!replayed) db.bookings.push({ status: 'booked', currency: 'GBP', ...args.p_booking, id, created_at: now(), updated_at: now() })
         return ok({ id, booking_id: id, created: !replayed, replayed, updated_at: now() })
       }
+      // What Profile, the trip menu and their sheets ask on opening; a test that cares overrides these.
+      case 'calendar_links_list':
+        return ok([])
+      case 'account_deletion_check':
+        return ok({ deleted: false, blockers: [] })
+      case 'trip_leave_check':
+        return ok({ can_leave: true, blockers: [] })
+      case 'trip_delete_check':
+        return ok({ can_delete: true, reason: null, override_available: false, counts: { people: db.trip_participants.filter((p) => p.trip_id === args.p_trip_id).length, expenses: db.expenses.filter((e) => e.trip_id === args.p_trip_id).length, payments: 0 } })
       case 'claim_todo':
         write()
         return ok(null)

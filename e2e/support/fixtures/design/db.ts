@@ -6,6 +6,8 @@
 import type { Db, Row } from '../../fixtures'
 
 export const NOW = '2027-01-08T09:30:00.000Z'
+/** Noon in Hakuba on day 2 of 8: the clock for `makeDesignDb({ stage: 'during' })`. */
+export const NOW_DURING = '2027-01-25T03:00:00.000Z'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
@@ -214,7 +216,41 @@ function line(n: number, expense_id: string, line_number: number, name: string, 
   }
 }
 
-export function makeDesignDb(): Db {
+export function makeDesignDb({ stage = 'before' }: { stage?: 'before' | 'during' } = {}): Db {
+  const db = makeBeforeDb()
+  if (stage === 'during') startTrip(db)
+  return db
+}
+
+/**
+ * Japow under way (in Asia/Tokyo): "First lifts at Happo-one" is now and "Onsen" next (both already on the plan), every question is settled, one to-do is
+ * left, and the summit hut lunch is a receipt that was sent round and that not everybody has claimed.
+ */
+function startTrip(db: Db) {
+  const japow = db.trips.find((t) => t.id === D.japow)!
+  Object.assign(japow, { status: 'trip_ongoing', confirmation_deadline: '2027-01-10T23:59:00.000Z' })
+  for (const s of db.planning_sections) if (s.trip_id === D.japow) s.status = 'completed'
+  db.trip_actions = [
+    {
+      ...db.trip_actions[0],
+      id: uid(1399),
+      title: 'Hand your lift pass photo to the gondola desk',
+      notes: null,
+      assigned_to: null,
+      who_mode: 'everyone',
+      due_date: '2027-01-26',
+      completed_at: null,
+      completed_by: null,
+      created_at: '2027-01-24T10:00:00.000Z',
+    },
+  ]
+  db.trip_action_completions = []
+  db.trip_checklists = []
+  const lunch = db.expenses.find((e) => e.id === D.expPendingClaim)!
+  Object.assign(lunch, { payment_date: '2027-01-24', created_at: '2027-01-24T05:00:00.000Z', updated_at: '2027-01-24T05:00:00.000Z', claims_sent_at: '2027-01-24T05:30:00.000Z', claim_deadline: '2027-01-28T14:59:00.000Z' })
+}
+
+function makeBeforeDb(): Db {
   const users = [
     { ...person(P.olivia, 'Olivia', 'Harrington', '⛷️', 0, 'admin'), payment_details: { rails: [{ label: 'Revolut', value: '@olivia-harrington' }, { label: 'Bank transfer', value: 'Sort 00-00-00 · Acc 00000000 (example)' }] } },
     person(P.marcus, 'Marcus', 'Oyelaran', '🏂', 1),

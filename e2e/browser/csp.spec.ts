@@ -1,8 +1,8 @@
 /** Every screen of the built app, signed in against the mock: no CSP violation, no crash, no console error. */
-import { test, expect, signIn, ID, CLAIM_CODE, type Problems, type Who } from '../support/test'
+import { test, expect, signIn, duringTrip, ID, CLAIM_CODE, type Problems, type Who } from '../support/test'
 import type { Page } from '@playwright/test'
 import type { MockBackend } from '../support/mock'
-import { openDayGroups } from '../support/app'
+import { openDayGroups, openTripMenuItem } from '../support/app'
 
 async function clean(page: Page, mock: MockBackend, problems: Problems, screen: string) {
   // Let late requests and lazy pieces finish before judging.
@@ -40,6 +40,7 @@ const signedIn: Array<[string, Who, string, RegExp]> = [
   ['people', 'organiser', `/${ID.tripPlan}/people`, /Gina/],
   ['settled money', 'participant', `/${ID.tripDone}/money`, /Boat fuel/],
   ['claim page', 'participant', `/claim/${CLAIM_CODE}`, /Yakitori/],
+  ['settle up', 'participant', `/${ID.tripPlan}/money?tab=settle-up`, /Record a payment/],
 ]
 
 for (const [name, who, path, text] of signedIn) {
@@ -52,12 +53,37 @@ for (const [name, who, path, text] of signedIn) {
   })
 }
 
+test('today on the trip', async ({ page, mock, problems }) => {
+  await duringTrip(page, mock)
+  await signIn(page, mock, 'participant')
+  await page.goto(`/${ID.tripPlan}`)
+  await expect(page.getByText(/Day 2 of 8/).first()).toBeVisible()
+  await clean(page, mock, problems, 'on the trip')
+})
+
+test('the trip menu and Profile', async ({ page, mock, problems }) => {
+  await signIn(page, mock)
+  await page.goto(`/${ID.tripPlan}`)
+  await openTripMenuItem(page, 'Profile')
+  await expect(page.getByRole('button', { name: 'Download my data' })).toBeVisible()
+  await clean(page, mock, problems, 'profile')
+})
+
+test('the Add sheet', async ({ page, mock, problems }) => {
+  test.fixme(process.env.REDESIGN !== '1', 'after the redesign merge')
+  await signIn(page, mock)
+  await page.goto(`/${ID.tripPlan}`)
+  await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Add' })).toBeVisible()
+  await clean(page, mock, problems, 'add sheet')
+})
+
 test('plan: days and map, with tiles and marker images', async ({ page, mock, problems }) => {
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}/plan`)
-  await page.getByRole('tab', { name: /^Days/ }).click()
+  await page.getByRole('tab', { name: /^Days/ }).or(page.getByRole('radio', { name: /^Days/ })).click()
   await expect(page.getByText('Fly out').first()).toBeVisible()
-  await page.getByRole('tab', { name: /^Map/ }).click()
+  await page.getByRole('tab', { name: /^Map/ }).or(page.getByRole('radio', { name: /^Map/ })).click()
   await expect(page.locator('.leaflet-container')).toBeVisible()
   await expect(page.locator('img.leaflet-tile').first()).toHaveJSProperty('complete', true)
   // The tile really decoded (a blocked image has width 0).
@@ -72,12 +98,19 @@ test('money: expense detail and the receipt PDF', async ({ page, mock, problems 
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}/money`)
   await openDayGroups(page)
-  await page.getByRole('button', { name: 'Edit' }).first().click()
+  // An Edit button on each card before the redesign; after it the row opens the expense.
+  const edit = page.getByRole('button', { name: 'Edit', exact: true }).first()
+  const row = page.getByRole('button', { name: /Welcome dinner/ }).first()
+  await expect(edit.or(row).first()).toBeVisible()
+  await ((await edit.isVisible()) ? edit : row).click()
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Welcome dinner')
   await clean(page, mock, problems, 'expense detail')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: 'View receipt' }).click()
+  // On the card before the redesign; inside the expense after it.
+  const view = page.getByRole('button', { name: 'View receipt' })
+  if (!(await view.first().isVisible())) await page.getByRole('button', { name: /Izakaya receipt/ }).first().click()
+  await view.first().click()
   const frame = page.locator('iframe').first()
   await expect(frame).toBeAttached()
   await expect(frame).toHaveAttribute('src', /trips-mock\.supabase\.invalid|^blob:/)
@@ -92,7 +125,7 @@ test('money: expense detail and the receipt PDF', async ({ page, mock, problems 
 test('ask sheet, with a streamed answer', async ({ page, mock, problems }) => {
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  await page.getByRole('button', { name: /^Ask( the assistant)?$/ }).click()
   const dialog = page.getByRole('dialog').last()
   await dialog.locator('textarea, input[type="text"]').first().fill('When do we fly?')
   await dialog.getByRole('button', { name: /send/i }).click()

@@ -113,7 +113,6 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
 
 for (const [name, who, path, ready, extra = {}] of screens) {
   test(`${name}: text contrast in dark mode`, async ({ page, mock }) => {
-    test.fixme(!!extra.after && process.env.REDESIGN !== '1', 'after the redesign merge')
     await extra.before?.(page, mock)
     await signIn(page, mock, who)
     // A free place, so someone who has not replied is still asked.

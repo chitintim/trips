@@ -170,7 +170,6 @@ test('Profile opens from the header', async ({ page, mock }) => {
 })
 
 test('sign out from Profile on the dashboard', async ({ page, mock }) => {
-  test.fixme(process.env.REDESIGN !== '1', 'needs D11')
   await signIn(page, mock, 'participant')
   await page.goto('/')
   await page.getByRole('button', { name: 'Profile' }).click()

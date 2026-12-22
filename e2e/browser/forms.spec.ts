@@ -8,7 +8,6 @@ import { openAdd, openAddExpense, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 /** Set by the integrator once every redesign package is in: what needs the new screens runs only then. */
-const REDESIGN = process.env.REDESIGN === '1'
 
 interface Sheet {
   name: string
@@ -49,11 +48,7 @@ const SHEETS: Sheet[] = [
     target: 'rpc/save_question',
     fill: async (page) => {
       await page.goto(`${T}/plan`)
-      if (REDESIGN) await openAdd(page, 'A question for the group')
-      else {
-        await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
-        await dialog(page).getByRole('button', { name: /question|vote|ask the group/i }).first().click()
-      }
+      await openAdd(page, 'A question for the group')
       await dialog(page).getByRole('textbox', { name: /^Question/ }).fill('Where do we eat?')
       await dialog(page).getByRole('textbox', { name: /^Options/ }).fill('Pizza\nCurry')
       return dialog(page).getByRole('button', { name: /^(save|add|ask|post|create)/i }).last()
@@ -169,7 +164,6 @@ test.describe('on a phone', () => {
 
   for (const sheet of SHEETS) {
     test(`${sheet.name}: fields are at least 16px and the save button at least 44px`, async ({ page }) => {
-      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       const save = await sheet.fill(page)
       expect(await smallFields(dialog(page)), 'fields that would make iOS zoom').toEqual([])
       expect(Math.round((await save.boundingBox())!.height), 'save button height').toBeGreaterThanOrEqual(44)
@@ -178,7 +172,6 @@ test.describe('on a phone', () => {
 
   for (const sheet of ALSO_MEASURE) {
     test(`${sheet.name}: fields are at least 16px`, async ({ page }) => {
-      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       await sheet.open(page)
       await expect(dialog(page)).toBeVisible()
       await page.waitForLoadState('networkidle')
@@ -198,10 +191,11 @@ test.describe('on a phone', () => {
 
 for (const sheet of SHEETS) {
   test(`${sheet.name}: a double tap on save sends one write`, async ({ page, mock, hasTouch }) => {
-    test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
     const save = await sheet.fill(page)
     // Hold the answer so the second tap lands while the first save is still running.
     mock.override({ match: (target, method) => method === 'POST' && target === sheet.target, delay: 700 })
+    // A line that loads late (how the payee can be paid) would move the button between measuring it and tapping it.
+    await page.waitForLoadState('networkidle')
     // Two real taps 80 ms apart, at the same spot, as a thumb does it (the trial click waits for the sheet to stop moving).
     await save.click({ trial: true })
     const box = (await save.boundingBox())!
@@ -217,7 +211,6 @@ for (const sheet of SHEETS) {
 
   for (const failure of ['server error', 'dropped connection'] as const) {
     test(`${sheet.name}: a save that fails (${failure}) says so plainly and can be tried again`, async ({ page, mock }) => {
-      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       const save = await sheet.fill(page)
       const match = (target: string, method: string) => method === 'POST' && target === sheet.target
       mock.override(

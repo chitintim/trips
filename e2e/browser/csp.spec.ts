@@ -70,7 +70,6 @@ test('the trip menu and Profile', async ({ page, mock, problems }) => {
 })
 
 test('the Add sheet', async ({ page, mock, problems }) => {
-  test.fixme(process.env.REDESIGN !== '1', 'after the redesign merge')
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}`)
   await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()

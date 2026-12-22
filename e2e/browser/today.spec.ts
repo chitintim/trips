@@ -54,8 +54,8 @@ test('not replied: the question first, the to-dos waiting in one line, and they 
   await fits(page)
 
   await card.getByRole('button', { name: "I'm in" }).click()
+  // From Today, "I'm in" opens straight at what it means.
   const sheet = page.getByRole('dialog').last()
-  await sheet.getByRole('button', { name: 'Next' }).click()
   await sheet.getByRole('checkbox', { name: /I'm in/ }).check()
   await sheet.getByRole('button', { name: "I'm in" }).click()
   await expect(card).toHaveCount(0)

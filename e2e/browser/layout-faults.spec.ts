@@ -51,7 +51,7 @@ test('the Plan view control and the day headings stay below the header', async (
   await signIn(page, mock)
   await page.goto(`${T}/plan`)
   await page.getByRole('button', { name: /^Days/ }).or(page.getByRole('tab', { name: /^Days/ })).or(page.getByRole('radio', { name: /^Days/ })).first().click()
-  await expect(page.getByText('Outing 0')).toBeVisible()
+  await expect(page.getByText('Outing 0', { exact: true })).toBeVisible()
 
   const header = page.locator('[data-trip-header]')
   const bar = page.locator('[data-plan-lens-bar]')
@@ -80,6 +80,7 @@ for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 700 })
     await signIn(page, mock)
     await page.goto(`${T}/plan`)
+    await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
     const trigger = page.getByRole('button', { name: 'View all selections' }).first()
     await trigger.scrollIntoViewIfNeeded()
     const size = await box(trigger)

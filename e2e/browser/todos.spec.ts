@@ -66,7 +66,6 @@ test('make a to-do in the sheet: it says so, "View" finds it, and it is ticked o
 })
 
 test('New to-do from the Add sheet uses the same form', async ({ page, mock }) => {
-  test.fixme(process.env.REDESIGN !== '1', 'needs D1')
   await signIn(page, mock)
   await page.goto(T)
   await openAdd(page, 'To-do')

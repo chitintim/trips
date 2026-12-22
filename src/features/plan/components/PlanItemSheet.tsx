@@ -28,7 +28,7 @@ import { formatMoney } from '../../../lib/money'
 import { OptionEditorSheet } from '../../decisions/components/OptionEditorSheet'
 import { QuestionCard, QuestionManageSheet, DecideSheet, PutOnPlanSheet, MarkBookedSheet } from '../../decisions'
 import { isTripFinished } from '../../../lib/answers/answers'
-import { isDecidedOption } from '../../decisions/lib/resolveDecision'
+import { resolveDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { getDecisionShape } from '../../decisions/lib/decisionShapes'
 import { formatTimeRange, CATEGORY_CONFIG } from '../../timeline/lib/categoryConfig'
 import { planItemEditTarget } from '../lib/planItems'
@@ -117,7 +117,7 @@ export function PlanItemSheet({
   const bookingForPrice = booking && booking.status !== 'cancelled' ? { amount: booking.amount, currency: booking.currency, status: booking.status } : null
   const optionPrice = option
     ? computeOptionPrice(option, trip, headcount, {
-        decided: !!section && isDecidedOption(section, votes ?? [], option.id),
+        decided: !!section && resolveDecidedOptionId(section, votes ?? [], ledgerPeople) === option.id,
         booking: bookingForPrice,
         booked: option.status === 'booked',
         confirmationEnabled: isConfirmationEnabled(trip),
@@ -176,7 +176,7 @@ export function PlanItemSheet({
   // Deleting the option a closed question decided would silently promote the
   // runner-up (the tally fallback), so it is blocked until the decision is reopened.
   const deletingDecidedOption =
-    item.idKind === 'option' && !!item.optionId && !!section && isDecidedOption(section, votes || [], item.optionId)
+    item.idKind === 'option' && !!item.optionId && !!section && resolveDecidedOptionId(section, votes || [], ledgerPeople) === item.optionId
 
   const handleDelete = async () => {
     try {

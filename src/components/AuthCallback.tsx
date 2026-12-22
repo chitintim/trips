@@ -88,7 +88,13 @@ export function AuthCallback() {
         let next = '/'
         try {
           const signedIn = await waitForUser()
-          if (signedIn && !(await reconcilePendingSignup(signedIn.id, signedIn.email))) {
+          // Read before reconciling: a successful finish clears it.
+          const pendingTrip = readPendingSignup()?.tripId
+          const finished = !!signedIn && (await reconcilePendingSignup(signedIn.id, signedIn.email))
+          if (finished) {
+            // Straight into the trip they were invited to, as the in-page sign-up does.
+            if (pendingTrip) next = `/${pendingTrip}`
+          } else if (signedIn) {
             // Still stored means it failed for a passing reason (their own sign-up, nothing used up): the trip's invitation
             // page offers the join again, rather than leaving them on an empty dashboard with no word about it.
             const left = readPendingSignup()

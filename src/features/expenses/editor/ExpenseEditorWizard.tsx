@@ -122,7 +122,7 @@ export function ExpenseEditorWizard({
   const stale = useStaleEditBase(editingExpense, allExpenses)
   const saveBase = stale.base ?? editingExpense
   const staleNoticeEl = stale.notice ? (
-    <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+    <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)]" role="status">
       {stale.notice}
     </div>
   ) : null

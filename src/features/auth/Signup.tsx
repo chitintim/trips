@@ -849,14 +849,14 @@ export function Signup() {
                   type="button"
                   onClick={handleResendCode}
                   disabled={loading || resendWait > 0}
-                  className="font-medium text-accent-700 hover:underline disabled:opacity-60 disabled:no-underline"
+                  className="font-medium text-[var(--text-accent)] hover:underline disabled:opacity-60 disabled:no-underline"
                 >
                   {resendWait > 0 ? `Send the code again (${resendWait}s)` : 'Send the code again'}
                 </button>
                 <p>No email after a minute? Check your spam folder.</p>
                 <p>
                   If you already have an account,{' '}
-                  <Link to="/login" state={signInState} className="font-medium text-accent-700 hover:underline">
+                  <Link to="/login" state={signInState} className="font-medium text-[var(--text-accent)] hover:underline">
                     sign in instead
                   </Link>{' '}
                   — your invitation is kept.

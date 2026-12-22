@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { markUnsaved } from '../unfinishedWork'
 
 // ============================================================================
 // TYPES
@@ -51,7 +52,11 @@ export function useUnsavedChangesGuard(isDirty: boolean): UseUnsavedChangesGuard
     }
 
     window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+    const release = markUnsaved()
+    return () => {
+      release()
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+    }
   }, [isDirty])
 
   const confirmClose = useCallback(

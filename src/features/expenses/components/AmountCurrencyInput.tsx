@@ -88,7 +88,7 @@ export function AmountCurrencyInput({
               type="button"
               disabled={disabled}
               onClick={() => onAmountChange(c.text)}
-              className="px-3 py-1.5 rounded-[var(--radius-full)] text-sm font-medium border border-accent-300 text-accent-700 dark:text-accent-300 bg-accent-50 dark:bg-accent-950 press-scale"
+              className="px-3 py-1.5 rounded-[var(--radius-full)] text-sm font-medium border border-[var(--border-accent-soft)] text-[var(--text-accent-on-soft)] bg-[var(--surface-accent-soft)] press-scale"
             >
               {c.label}
             </button>

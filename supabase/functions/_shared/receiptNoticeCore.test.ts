@@ -464,3 +464,10 @@ Deno.test('rate keys separate reads from writes and never contain more than the 
   assertEquals(rateKey('ip', '1.2.3.4', false), 'receipt:ip:1.2.3.4')
   assertEquals(rateKey('tok', 'abc', true), 'receipt:tok:abc:post')
 })
+
+Deno.test('an archived trip: a tap is refused and a look is closed, both in plain words (never the generic failure)', () => {
+  const state = { ...PEEK, editable: false, closed_reason: 'archived' }
+  const refused = mapActResult({ result: 'refused', reason: 'archived', message: "This receipt isn't open for claims", state }, 'done')
+  assertEquals([refused.body.state, refused.body.reason, refused.body.message], ['refused', 'archived', 'This trip is archived, so this receipt can no longer be changed.'])
+  assertEquals(mapPeekResult(state).body.message, 'This trip is archived, so this receipt can no longer be changed.')
+})

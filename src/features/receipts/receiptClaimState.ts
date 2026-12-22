@@ -128,6 +128,7 @@ export function parseServerReply(body: unknown): ServerReply {
 /** Why a tap was refused, in plain words. The server's own `message` is not shown, so the wording stays ours. */
 export const REFUSED_COPY: Record<string, string> = {
   frozen: "The trip's balances are frozen, so this can't be changed any more.",
+  archived: "This trip is archived, so this can't be changed any more.",
   claims_closed: 'This receipt has been closed.',
   closed: 'This receipt has been closed.',
   deadline_passed: 'The time to reply has passed.',
@@ -189,10 +190,12 @@ export function changeHint(state: PageState): PageState {
   return { ...state, hint: state.hint === 'done' ? 'not_there' : 'done' }
 }
 
-export type ScreenKind = 'frozen' | 'closed' | 'read_only' | 'not_there' | 'done' | 'open'
+export type ScreenKind = 'archived' | 'frozen' | 'closed' | 'read_only' | 'not_there' | 'done' | 'open'
 
 /** Which screen the receipt gets. Closed and frozen win over the person's own answer. */
 export function screenOf(r: ReceiptView): ScreenKind {
+  // archived first: it is the reason the database gives even on a trip that is also frozen
+  if (r.closedReason === 'archived') return 'archived'
   if (r.frozen || r.closedReason === 'frozen') return 'frozen'
   if (r.closedAt || r.closedReason === 'claims_closed' || r.closedReason === 'closed') return 'closed'
   if (!r.editable) return 'read_only'
@@ -227,6 +230,7 @@ export const COPY = {
   closedOn: (day: string) => `Closed on ${day}.`,
   leftoverNote: (amount: string) => `That includes ${amount} from the leftovers that were shared out.`,
   frozenLine: (share: string) => `The trip's balances are frozen, so this can't be changed any more. Your share: ${share}`,
+  archivedLine: (share: string) => `This trip is archived, so this can't be changed any more. Your share: ${share}`,
   readOnly: "You can't change this any more.",
   expired: 'This link has expired. Open the trip to see this receipt there.',
   revoked: 'This link no longer works. Use the latest email you were sent, or open the trip.',

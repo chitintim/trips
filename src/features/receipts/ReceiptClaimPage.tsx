@@ -123,6 +123,11 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
         </p>
       )}
 
+      {screen === 'archived' && (
+        <p className="text-sm text-[var(--text-primary)]" role="status">
+          {COPY.archivedLine(share)}
+        </p>
+      )}
       {screen === 'frozen' && (
         <p className="text-sm text-[var(--text-primary)]" role="status">
           {COPY.frozenLine(share)}

@@ -537,6 +537,7 @@ export type ClaimPageState = 'ok' | 'refused' | 'expired' | 'revoked' | 'invalid
 
 export const REFUSAL_REASONS = [
   'frozen',
+  'archived',
   'claims_closed',
   'deadline_passed',
   'not_open',
@@ -556,6 +557,7 @@ export const REFUSAL_REASONS = [
 /** Plain-language message for each refusal reason / `closed_reason` (the page may show it as is). */
 export const REASON_MESSAGES: Record<string, string> = {
   frozen: 'Balances are frozen for this trip, so this receipt can no longer be changed.',
+  archived: 'This trip is archived, so this receipt can no longer be changed.',
   claims_closed: "The unclaimed items on this receipt have already been shared out. Ask the person who paid if something's wrong.",
   deadline_passed: 'The deadline for this receipt has passed.',
   not_open: "This receipt isn't open for claims yet.",

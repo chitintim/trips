@@ -7,8 +7,8 @@ import type { Todo } from '../../../lib/todos/types'
 import { YourTodosCard } from './YourTodosCard'
 
 const todos = [
-  { id: 'rsvp:t', kind: 'rsvp', title: 'Are you coming to Japan?', actionLabel: 'Answer', link: '?open=rsvp', overdue: false, organiser: false },
-  { id: 'travel:t', kind: 'travel', title: 'Add your travel', actionLabel: 'Add', link: '?open=travel-details', overdue: false, organiser: false },
+  { id: 'rsvp:t', kind: 'rsvp', title: 'Are you coming to Japan?', actionLabel: 'Answer', link: '?open=rsvp', overdue: false, group: 'personal' },
+  { id: 'travel:t', kind: 'travel', title: 'Add your travel', actionLabel: 'Add', link: '?open=travel-details', overdue: false, group: 'personal' },
 ] as unknown as Todo[]
 
 vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos, info: [], isLoading: false, isError: false }) }))
@@ -29,7 +29,7 @@ describe('YourTodosCard and the "Are you coming?" card', () => {
     draw(true)
     expect(screen.queryByText('Are you coming to Japan?')).toBeNull()
     expect(screen.getByText('Add your travel')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('2')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('2 to')
     expect(screen.getByText('Includes your reply, asked at the top of this page.')).toBeTruthy()
   })
 

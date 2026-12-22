@@ -5,7 +5,8 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('../../../components/ui/Toast', async (orig) => ({ ...(await orig<object>()), useToast: () => ({ showToast: vi.fn() }) }))
 vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
-vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: undefined }) }))
+const money = vi.hoisted(() => ({ data: undefined as unknown }))
+vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: money.data }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: [] }) }))
 
 import { resetSupabaseMock, supabaseMock } from '../../../test/supabaseMock'
@@ -17,6 +18,7 @@ import { LeaveTripSheet } from './LeaveTripSheet'
 afterEach(() => {
   cleanup()
   resetSupabaseMock()
+  money.data = undefined
 })
 
 const answer = (by: Record<string, unknown>) => supabaseMock.rpc.mockImplementation(async (fn: string) => ({ data: by[fn] ?? {}, error: null }))
@@ -31,6 +33,26 @@ describe('ArchiveTripSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(calls('set_trip_archived')).toEqual([{ p_trip_id: 't1', p_archived: true }])
+  })
+})
+
+describe('ArchiveTripSheet with money still owed', () => {
+  const who = (id: string, name: string) => ({ user_id: id, user: { id, full_name: name } }) as never
+  const dinner = { id: 'e1', trip_id: 't1', paid_by: 'a', amount: 30, currency: 'GBP', fx_rate: null, splits: [{ user_id: 'a', amount: 15 }, { user_id: 'b', amount: 15 }], line_items: [], claims: [], ai_parsed: false, status: 'confirmed' }
+  const sheet = <ArchiveTripSheet tripId="t1" tripName="Ski" archived={false} onClose={vi.fn()} baseCurrency="GBP" participants={[who('a', 'Ann'), who('b', 'Bob')]} />
+
+  it('says who owes what and that no payment can be recorded until it is unarchived', () => {
+    money.data = { expenses: [dinner], settlements: [] }
+    renderWithProviders(sheet)
+    const warning = screen.getByRole('alert').textContent
+    expect(warning).toContain('Bob owes £15.00')
+    expect(warning).toContain('Ann is owed £15.00')
+    expect(warning).toContain('nobody can record a payment until the trip is unarchived')
+  })
+  it('says nothing when everyone is square', () => {
+    money.data = { expenses: [], settlements: [] }
+    renderWithProviders(sheet)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

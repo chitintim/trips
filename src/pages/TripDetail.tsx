@@ -896,6 +896,7 @@ function TripDetailScreen() {
         baseCurrency={trip.base_currency || 'GBP'}
         userId={user?.id}
         participants={participants}
+        frozen={!!trip.settlement_snapshot}
         onGone={() => navigate('/', { replace: true })}
       />
 

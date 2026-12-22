@@ -43,13 +43,15 @@ interface SheetsProps {
   baseCurrency: string
   userId: string | undefined
   participants: ParticipantWithUser[]
+  /** Balances are frozen (the archive sheet's warning about money still owed). */
+  frozen?: boolean
   /** The person left or deleted the trip: go to the list. */
   onGone: () => void
 }
 
-export function TripLifecycleSheets({ open, setOpen, tripId, tripName, archived, baseCurrency, userId, participants, onGone }: SheetsProps) {
+export function TripLifecycleSheets({ open, setOpen, tripId, tripName, archived, baseCurrency, userId, participants, frozen, onGone }: SheetsProps) {
   const close = () => setOpen(null)
-  if (open === 'archive') return <ArchiveTripSheet tripId={tripId} tripName={tripName} archived={archived} onClose={close} />
+  if (open === 'archive') return <ArchiveTripSheet tripId={tripId} tripName={tripName} archived={archived} baseCurrency={baseCurrency} participants={participants} frozen={frozen} onClose={close} />
   if (open === 'leave' && userId) {
     return <LeaveTripSheet tripId={tripId} tripName={tripName} userId={userId} baseCurrency={baseCurrency} participants={participants} onClose={close} onLeft={onGone} />
   }

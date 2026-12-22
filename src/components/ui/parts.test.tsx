@@ -208,7 +208,7 @@ describe('parts', () => {
   it('Deadline is plain words with a tone', () => {
     const soon = new Date(Date.now() + 30 * 3600_000).toISOString()
     render(<Deadline date={soon} />)
-    const el = screen.getByText('1d left')
+    const el = screen.getByText('1 day left')
     expect(el.className).toContain('--text-warn')
     expect(el.className).not.toContain('border')
   })

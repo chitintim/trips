@@ -294,7 +294,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               }
             }}
             className={`
-              relative w-full bg-[var(--surface-sheet)] text-[var(--text-primary)]
+              relative w-full bg-[var(--surface-sheet)] text-[var(--text-primary)] [--surface-raised:var(--surface-sheet)]
               rounded-t-sheet md:rounded-sheet
               shadow-float
               max-h-[92dvh] md:max-h-[90dvh]

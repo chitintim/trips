@@ -35,6 +35,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | Use | Instead of | Notes |
 |---|---|---|
 | **to-do** | task, action, checklist item, chore | "Your to-dos", "Shared to-dos", "New to-do". The header count says "3 to-dos". |
+| **Full** | Sold out, No space, At capacity | The badge when no place is free. |
+| **places taken** | spots filled, capacity used | "8 of 8 places taken". |
 | **bring list** | packing list, packing & bring-list | Things to bring. |
 | **RSVP words** | | Prompt "Are you coming?"; buttons **I'm in**, **Not sure yet**, **Can't make it**; chips Going, Not sure, Not going, No reply yet, Waitlist. Do not use "Confirmed" for a person's reply. |
 | **Reminders** | chase, auto-chase, nudge (in UI) | "Reminder emails", "Send a reminder". `chase_settings` stays in code. |
@@ -57,6 +59,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 |---|---|---|
 | **expense** | cost (for money spent), bill, spending | "Add expense". "Cost" is only for estimates ("Your cost", "Rough cost"). |
 | **receipt** | | The photo or PDF. "Scan a receipt". |
+| **Just attach it** | Attach without scanning, Skip the AI | Keeps the receipt on the expense without reading it. |
+| **By category and day** | Spending breakdown, Charts | The row on Money. Its second line: "What you paid and owe". |
 | **itemise** / **itemised** | itemize, itemized | "Itemise this receipt", "Itemised expense". |
 | **Who had what** | Claim items, Edit claims, claim yours, tagged | The screen where people say which lines were theirs. Buttons today: "I had some of this too", "Not mine". |
 | **leftovers** | unclaimed, the rest | What nobody claimed. Button: "Share the leftovers". |
@@ -80,6 +84,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **After you reply** | Held, Later, Blocked | Where to-dos wait until you say whether you are coming: "6 to-dos are waiting. They only matter if you're coming." |
 | **Trip menu** | Settings, More, Actions | The sheet behind the header's menu button. |
 | **Reply tracking** | Confirmation settings, RSVP settings | The organiser's settings for who is asked to reply, and by when. |
+| **Reset replies** | Reset confirmations | The organiser's button that asks everyone to reply again. |
 | **Pinned** | Announcement (inside a trip) | A note kept at the top. |
 | **Profile** | Account, My account, Settings (for yourself) | Everything about you. |
 | **Sign out** | Log out, Logout, Sign off | It is in Profile. |
@@ -106,6 +111,9 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 - **Sentence case** for every button, heading, title and menu item: "Save changes", "Add person", not "Save Changes". Proper nouns keep their capitals.
 - **Plus:** an "add" button that is only an icon draws the `add` icon. A button with words has no plus, in the words or beside them ("Add expense", not "+ Add expense").
 - **Close and Cancel:** a sheet has an X. A form's only pinned button is named for what it does ("Save changes", "Add to plan", "Send"); there is no Cancel. The X asks before throwing typing away. An "Are you sure?" step has the action and "Keep it" or "Not now".
+- **Incomplete forms:** the button stays filled, never pale or disabled, with one quiet line under it saying what is missing ("Add an amount.", 45 characters at most).
+- **Button labels:** while something is missing the label is the plain verb ("Add expense", not "Add ¥18,400"): it never promises what a tap will not do.
+- **Destructive buttons:** red words beside other actions, a red outline alone or while something has to be typed, filled red only at the last step; never faded, and Edit and Delete are never neighbours.
 - **Errors:** "Couldn't save the expense. Try again." Say what failed, then what to do. Never "Could not", "Failed to", "Unexpected error", "Something went wrong", "malformed", and never a raw message from the database or the network. Where the reason helps, put it after: "Couldn't save the expense. Check your connection and try again."
 - **Success:** the past tense and the thing ("Expense saved"). No exclamation marks, no "Got it!".
 - **Dashes:** a spaced dash ( – ) in titles, never a spaced hyphen ( - ).

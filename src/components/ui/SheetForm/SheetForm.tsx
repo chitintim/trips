@@ -41,18 +41,21 @@ const FIELD_SELECTOR =
  *  - The last text field gets enterKeyHint="done" and the others "next", unless the field already sets one.
  *  - A sheet with a single field focuses it on open; a sheet with several does not.
  */
-export function SheetForm({
-  onSubmit,
-  submitLabel,
-  pending = false,
-  missing,
-  submitDisabled = false,
-  submitVariant = 'primary',
-  extraActions,
-  autoFocusSingleField = true,
-  className = '',
-  children,
-}: SheetFormProps) {
+export function SheetForm(props: SheetFormProps) {
+  const {
+    onSubmit,
+    submitLabel,
+    pending = false,
+    missing,
+    submitDisabled = false,
+    submitVariant = 'primary',
+    extraActions,
+    autoFocusSingleField = true,
+    className = '',
+    children,
+  } = props
+  // A caller that passes `missing` at all (an `undefined` when complete included) keeps the line's space; one that never does gets a bare button.
+  const buttonMissing = 'missing' in props ? (missing ?? null) : undefined
   const formRef = useRef<HTMLFormElement>(null)
   const runningRef = useRef(false)
   const focusedRef = useRef(false)
@@ -98,7 +101,17 @@ export function SheetForm({
   const actions = (
     <div className="flex flex-col gap-2">
       {/* The button can be drawn outside the <form> (in the sheet's footer), so it names its form. */}
-      <Button ref={submitRef} type="submit" form={formId} fullWidth variant={submitVariant} isLoading={pending} disabled={submitDisabled} missing={missing}>
+      <Button
+        ref={submitRef}
+        type="submit"
+        form={formId}
+        fullWidth
+        // Deleting is only filled red once everything it asks for is there.
+        variant={submitVariant === 'danger' && missing ? 'danger-outline' : submitVariant}
+        isLoading={pending}
+        disabled={submitDisabled}
+        missing={buttonMissing}
+      >
         {submitLabel}
       </Button>
       {extraActions && <div className="flex flex-wrap items-center justify-center gap-2">{extraActions}</div>}
@@ -106,7 +119,8 @@ export function SheetForm({
   )
 
   return (
-    <form ref={formRef} id={formId} onSubmit={handleSubmit} className={`flex flex-col gap-4 ${className}`.trim()}>
+    // noValidate: the browser's own url, min and max checks would block a save without a word of ours.
+    <form ref={formRef} id={formId} noValidate onSubmit={handleSubmit} className={`flex flex-col gap-4 ${className}`.trim()}>
       <div className="space-y-4">{children}</div>
       {footer ? footer.node && createPortal(actions, footer.node) : actions}
     </form>

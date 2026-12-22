@@ -1,6 +1,6 @@
 import { InputHTMLAttributes, forwardRef, useId, useState } from 'react'
 import { inputHints } from './inputHints'
-import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, isDateLikeType } from './inputClasses'
+import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, emptyDateHint, isDateLikeType } from './inputClasses'
 
 // ============================================================================
 // TYPES
@@ -79,8 +79,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const hasError = !!error
     const hasSuccess = success && !hasError
 
+    // A date or time box with nothing in it says "Add a date" in the muted colour. An uncontrolled one is followed by hand.
+    const dateLike = isDateLikeType(props.type)
+    const [typed, setTyped] = useState(String(props.defaultValue ?? ''))
+    const empty = dateLike && String(props.value ?? typed) === ''
+
     const baseStyles = `
-      block
+      ${dateLike ? '' : 'block'}
       w-full
       rounded-control
       border
@@ -96,11 +101,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     // Every size is 48px high with 16px text; `size` is still accepted.
     const sizeStyles = 'h-12 px-3'
     const addonPaddingStyles = { left: 'pl-[40px]', right: 'pr-[48px]' }
-
-    // A date or time box with nothing in it shows its placeholder in the muted colour. An uncontrolled one is followed by hand.
-    const dateLike = isDateLikeType(props.type)
-    const [typed, setTyped] = useState(String(props.defaultValue ?? ''))
-    const empty = dateLike && String(props.value ?? typed) === ''
 
     const stateStyles = hasError ? 'border-[var(--text-danger)]' : hasSuccess ? 'border-[var(--text-success)]' : 'border-[var(--border-control)]'
 
@@ -128,7 +128,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           </label>
         )}
 
-        <div className="relative min-w-0">
+        <div className="group relative min-w-0">
           {leftAddon && (
             <div
               className={`${addonBaseStyles} left-3`}
@@ -150,11 +150,19 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             }
             {...inputHints(props)}
             {...props}
+            data-empty={empty || undefined}
             onChange={(e) => {
               if (dateLike) setTyped(e.target.value)
               props.onChange?.(e)
             }}
           />
+
+          {/* Hidden by CSS on focus, not by state: WebKit does not always send a focus event for a date box, and keeps a sibling's :focus style. */}
+          {empty && (
+            <span aria-hidden="true" data-date-hint="" className={`group-focus-within:hidden pointer-events-none absolute inset-y-0 flex items-center text-body text-[var(--text-muted)] ${leftAddon ? 'left-[41px]' : 'left-[13px]'}`}>
+              {emptyDateHint(props.type)}
+            </span>
+          )}
 
           {rightAddon && (
             <div

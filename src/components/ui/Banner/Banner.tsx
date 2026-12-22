@@ -28,7 +28,7 @@ export function Banner({ tone = 'neutral', title, children, action, onDismiss, r
   return (
     <div role={role} className={`flex items-start gap-3 rounded-card px-4 py-3 ${t.box} ${className}`.trim()}>
       <Icon name={t.icon} className={t.ink} />
-      <div className="min-w-0 flex-1 text-body text-[var(--text-primary)]">
+      <div className="min-w-0 flex-1 text-pretty text-body text-[var(--text-primary)]">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className="break-words">{children}</div>}
         {action && <div className="mt-2">{action}</div>}

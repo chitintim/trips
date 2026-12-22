@@ -52,7 +52,10 @@ export function getDeadlineUrgency(date: string, now: number = Date.now()): 'pas
   return urgency === 'overdue' ? 'passed' : urgency
 }
 
-/** Human "3d left" / "6h left" / "Ended 2d ago" style label. */
+/** A number and its unit, held together by a no-break space: "1 day", "6 hours". */
+const amount = (n: number, unit: string) => `${n}\u00a0${unit}${n === 1 ? '' : 's'}`
+
+/** "5 days left" / "1 hour left" / "Deadline passed · 2 days ago". */
 export function formatDeadlineLabel(date: string, kind: DeadlineProps['kind'] = 'deadline', now: number = Date.now()): string {
   const target = new Date(date).getTime()
   const diffMs = target - now
@@ -62,13 +65,13 @@ export function formatDeadlineLabel(date: string, kind: DeadlineProps['kind'] = 
   const minutes = Math.floor(absMs / (60 * 1000))
 
   if (diffMs <= 0) {
-    if (days >= 1) return `${PASSED_LABEL[kind]} · ${days}d ago`
+    if (days >= 1) return `${PASSED_LABEL[kind]} · ${amount(days, 'day')} ago`
     return PASSED_LABEL[kind]
   }
 
-  if (days >= 1) return `${days}d left`
-  if (hours >= 1) return `${hours}h left`
-  return `${Math.max(minutes, 1)}m left`
+  if (days >= 1) return `${amount(days, 'day')} left`
+  if (hours >= 1) return `${amount(hours, 'hour')} left`
+  return `${amount(Math.max(minutes, 1), 'minute')} left`
 }
 
 // ============================================================================
@@ -88,7 +91,7 @@ const urgencyStyles: Record<ReturnType<typeof getDeadlineUrgency>, string> = {
  */
 export const Deadline = forwardRef<HTMLSpanElement, DeadlineProps>(
   ({ date, kind = 'deadline', compact: _compact, size: _size, className = '', ...props }, ref) => {
-    const now = useNow().getTime() // this ticks on its own, so "3h left" moves and it turns "passed" on time
+    const now = useNow().getTime() // this ticks on its own, so "3 hours left" moves and it turns "passed" on time
     return (
       <span ref={ref} className={`text-meta font-medium ${urgencyStyles[getDeadlineUrgency(date, now)]} ${className}`.trim()} {...props}>
         {formatDeadlineLabel(date, kind, now)}

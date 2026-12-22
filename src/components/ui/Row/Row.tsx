@@ -53,7 +53,7 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
       {leading && <span className="flex shrink-0 items-center text-[var(--text-muted)]">{leading}</span>}
       <span className="min-w-0 flex-1">
         <span className="block break-words text-body font-medium text-[var(--text-primary)]">{title}</span>
-        {meta && <span className={`block break-words text-meta ${TONE[metaTone]}`}>{meta}</span>}
+        {meta && <span className={`block break-words text-pretty text-meta ${TONE[metaTone]}`}>{meta}</span>}
       </span>
       {trailing && <span className="shrink-0 text-right text-body font-medium tabular-nums text-[var(--text-primary)]">{trailing}</span>}
       {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)]" />}
@@ -63,7 +63,7 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
   const target = `${inner} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${opens ? 'hover:bg-[var(--surface-sunken)]' : ''} disabled:cursor-not-allowed disabled:opacity-50`
   const aria = { 'aria-label': label, 'aria-expanded': rest['aria-expanded'], 'aria-haspopup': rest['aria-haspopup'] }
   return (
-    <div id={id} data-row="" data-testid={rest['data-testid']} className={`flex items-center border-t border-[var(--border-subtle)] first:border-t-0 ${className}`.trim()}>
+    <div id={id} data-row="" data-testid={rest['data-testid']} className={`row-line flex items-center ${className}`.trim()}>
       {control && <span className="flex shrink-0 items-center pl-2 pr-1">{control}</span>}
       {to ? (
         <Link to={to} className={target} {...aria}>

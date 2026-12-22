@@ -117,8 +117,8 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
 
   const { values, updateField, setValues, clearDraft } = useFormDraft<TodoFormValues>(`todos-add:${tripId}`, EMPTY_TODO_FORM)
 
-  const { views, groups, finished, isParticipant } = useTodoGroups(tripId)
-  const viewer: Viewer = { userId: user?.id, isOrganizer, isParticipant, finished, whoSupported }
+  const { views, groups, finished, isParticipant, today } = useTodoGroups(tripId)
+  const viewer: Viewer = { userId: user?.id, isOrganizer, isParticipant, finished, today, whoSupported }
 
   // Questions a to-do can be linked to: any open one, plus the one this to-do is already linked to.
   const sectionChoices = useMemo(() => {

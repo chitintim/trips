@@ -1,3 +1,4 @@
+import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Card, Button, Badge, EmptyState, Skeleton, UserAvatar, useToast, SegmentedControl } from '../../../components/ui'
@@ -688,7 +689,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           const recipientDetails = recipient ? parsePaymentDetails(recipient.user.payment_details) : { rails: [] }
           const fromName = nameById[s.from_user_id] ?? 'Someone'
           const toName = nameById[s.to_user_id] ?? 'someone'
-          const paidDate = new Date(s.settled_at).toLocaleDateString()
+          const paidDate = formatInstantDay(s.settled_at, deviceZone(), { year: true })
           const mismatchAmount = pendingMismatchByPair.get(s.id)
           const behalfActions = onBehalfActions(s, { canManageTrip, viewerId: user?.id, receiverName: toName })
           const rec = onBehalfRecords.get(s.id)
@@ -697,7 +698,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             rec,
             rec?.actorId ? nameById[rec.actorId] ?? 'an organizer' : 'an organizer',
             toName,
-            (iso) => new Date(iso).toLocaleDateString()
+            (iso) => formatInstantDay(iso, deviceZone(), { year: true })
           )
 
           const dView = disputeView(
@@ -705,7 +706,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             { viewerId: user?.id, canManageTrip },
             { supported: disputeOn, reAsksUsed: reAsksUsed(activityEntries, s, managerIds), payerName: fromName, receiverName: toName }
           )
-          const noticeLines = paymentNoticeLines(s, noticeInfo.get(s.id), { viewerId: user?.id, canManageTrip }, toName, (iso) => new Date(iso).toLocaleDateString())
+          const noticeLines = paymentNoticeLines(s, noticeInfo.get(s.id), { viewerId: user?.id, canManageTrip }, toName, (iso) => formatInstantDay(iso, deviceZone(), { year: true }))
 
           // Bug #14: a bare status badge told nobody what it meant or whose
           // turn it was next. One caption per status/viewer, mirroring the

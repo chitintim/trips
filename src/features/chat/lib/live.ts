@@ -1,3 +1,4 @@
+import { tripZone } from '../../../lib/time/tripToday'
 import { useMemo } from 'react'
 import { type QueryClient } from '@tanstack/react-query'
 import { isTripFinished } from '../../../lib/answers/answers'
@@ -37,6 +38,7 @@ export function buildLive(i: Inputs): LiveData {
     frozen: !!i.trip.settlement_snapshot,
     finished: isTripFinished(i.trip),
     baseCurrency: i.trip.base_currency,
+    tripZone: tripZone(i.trip),
     canManage: i.canManage,
     todoWho: i.todoWho,
     roster: (i.participants ?? []).map((p) => ({ user_id: p.user_id, name: fullName(p), active: p.active !== false, confirmation_status: p.confirmation_status ?? null })),

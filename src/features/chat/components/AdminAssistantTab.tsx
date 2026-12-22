@@ -1,3 +1,4 @@
+import { deviceZone, formatDay, isYmd, todayInZone } from '../../../lib/time'
 import { useState } from 'react'
 import { Button, Card, Modal, Select, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { effectiveLabel, type ActionsScope, type AdminChatTripRow, type SiteMode, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
@@ -25,7 +26,7 @@ const ACTIONS_OPTIONS = [
 const th = 'px-2 py-1 text-left font-medium text-[var(--text-secondary)]'
 const td = 'px-2 py-1 align-middle'
 
-const formatDate = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-GB') : '')
+const formatDate = (d: string | null) => (d ? formatDay(isYmd(d) ? d : todayInZone(d, deviceZone()), { year: true }) : '')
 const dates = (r: AdminChatTripRow) => (r.startDate || r.endDate ? [formatDate(r.startDate), formatDate(r.endDate)].filter(Boolean).join(' to ') : 'No dates')
 
 function TripRow({ row }: { row: AdminChatTripRow }) {

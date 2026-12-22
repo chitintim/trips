@@ -9,6 +9,8 @@
  *                                  (a normal `planning_sections` row flagged with
  *                                  `metadata.ideas_bucket = true`), created on first use.
  */
+import { tripZone } from '../../../lib/time/tripToday'
+import { fromZonedInput, toInstant } from '../../../lib/time/zones'
 import { IDEAS_BUCKET_KEY, IDEAS_QUESTION_TITLE, isIdeasBucket } from '../../../lib/ideasBucket'
 import { withEventCost } from '../../../lib/cost/yourCost'
 import { buildPricing, validatePricing, emptyPricing, defaultBasisForSection, type PricingFormValues } from '../../decisions/lib/optionPricingForm'
@@ -246,7 +248,12 @@ export function validateQuestion(v: QuestionValues): string | null {
   return null
 }
 
-export function buildSectionInsert(v: QuestionValues): Omit<TablesInsert<'planning_sections'>, 'trip_id'> {
+/** The answer-by field is typed on the TRIP's clock (docs/TIME.md rule 3); a full instant (from the assistant) is kept as it is. */
+function answerByInstant(value: string, zone: string): string | null {
+  return value ? (fromZonedInput(value, zone) ?? toInstant(value)?.toISOString() ?? null) : null
+}
+
+export function buildSectionInsert(v: QuestionValues, zone: string = tripZone(null)): Omit<TablesInsert<'planning_sections'>, 'trip_id'> {
   const metadata: Record<string, unknown> = { decision_shape: v.shape }
   // Legacy columns stay written so the rest of the app reads a normal row: section_type drives the
   // default cost scope, allow_multiple_selections is the old mirror of "Choose any", order_index sorts last-in-first.
@@ -260,7 +267,7 @@ export function buildSectionInsert(v: QuestionValues): Omit<TablesInsert<'planni
     order_index: 0,
     voting_method: v.shape === 'personal' ? 'single' : v.method,
     hide_votes_until_close: v.shape === 'vote' ? v.hideResults : NEW_QUESTION_HIDE_RESULTS_DEFAULT,
-    vote_deadline: v.answerBy ? new Date(v.answerBy).toISOString() : null,
+    vote_deadline: answerByInstant(v.answerBy, zone),
     quorum: null,
   }
 }

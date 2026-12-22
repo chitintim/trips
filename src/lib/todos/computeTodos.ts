@@ -17,6 +17,9 @@
  * Pure: no React, no Supabase. See src/lib/todos/copy.ts for every string and
  * deep link, and src/lib/answers/answers.ts for "has this person answered".
  */
+import { tripToday, tripZone } from '../time/tripToday'
+import { addDays, diffDays, isOverdue } from '../time/ymd'
+import { endOfDayInZone, toInstant } from '../time/zones'
 import { isIdeasBucket } from '../ideasBucket'
 import { effectiveTripStage, tripStageRank } from '../tripStage'
 import { placeAwaitingOffer, rsvpStanding, tripPlaces, type TripPlaces } from '../../features/people/lib/rsvpStanding'
@@ -126,32 +129,26 @@ const DAY_MS = 86_400_000
 const BALANCE_EPSILON = 0.01
 
 // ---------------------------------------------------------------------------
-// Date helpers (local calendar days; trip dates are destination-local)
+// Date helpers. "Today" is the date on the TRIP's calendar (docs/TIME.md rule 4).
 // ---------------------------------------------------------------------------
-
-function localDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function utcDay(dateStr: string): number {
-  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number)
-  return Date.UTC(y, m - 1, d)
-}
 
 /** Whole calendar days from `from` to `to` (negative when `to` is earlier). */
 function dayDiff(from: string, to: string): number {
-  return Math.round((utcDay(to) - utcDay(from)) / DAY_MS)
+  return diffDays(from.slice(0, 10), to.slice(0, 10)) ?? 0
 }
 
 const isDateOnly = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 
-/** Milliseconds used to order by deadline (date-only deadlines count to the end of that day). */
-function dueMs(due: string): number {
-  return isDateOnly(due) ? new Date(`${due}T23:59:59`).getTime() : new Date(due).getTime()
+/** Milliseconds used to order by deadline (date-only deadlines count to the end of that day on the trip's clock). */
+function dueMs(due: string, zone: string): number {
+  const at = isDateOnly(due) ? endOfDayInZone(due, zone) : toInstant(due)
+  return at ? at.getTime() : Number.POSITIVE_INFINITY
 }
 
-function isPast(due: string, now: Date): boolean {
-  return isDateOnly(due) ? due < localDate(now) : new Date(due).getTime() < now.getTime()
+function isPast(due: string, ctx: { now: Date; today: string }): boolean {
+  if (isDateOnly(due)) return isOverdue(due, ctx.today)
+  const at = toInstant(due)
+  return !!at && at.getTime() < ctx.now.getTime()
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +193,7 @@ function buildCtx(snapshot: TripSnapshot, now: Date): Ctx {
   return {
     s,
     now,
-    today: localDate(now),
+    today: tripToday(s.trip, now),
     confirmationEnabled: s.trip.confirmation_enabled === true,
     finished: stage === 'trip_completed',
     stage,
@@ -248,7 +245,7 @@ function finish(ctx: Ctx, userId: string, d: Draft): Todo {
     group: d.group ?? 'personal',
     subtitle: d.subtitle ?? null,
     actionLabel: d.actionLabel ?? TODO_ACTION_LABEL[d.kind],
-    overdue: d.due ? isPast(d.due, ctx.now) : false,
+    overdue: d.due ? isPast(d.due, ctx) : false,
   }
 }
 
@@ -281,7 +278,7 @@ function answerTodos(ctx: Ctx, userId: string): Todo[] {
         kind: 'answer',
         entityId: section.id,
         title: section.title,
-        subtitle: answerSubtitle(shape, counts.answered, counts.total, section.vote_deadline ? closesLabel(section.vote_deadline, ctx.now) : null),
+        subtitle: answerSubtitle(shape, counts.answered, counts.total, section.vote_deadline ? closesLabel(section.vote_deadline, ctx.now, tripZone(ctx.s.trip)) : null),
         actionLabel: answerActionLabel(shape),
         due: section.vote_deadline,
         link: DEEP_LINKS.question(section.id),
@@ -450,7 +447,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
     }
     out.push(...payerReceiptTodos(ctx, userId))
   }
-  return disambiguatePayments(out, settlements)
+  return disambiguatePayments(out, settlements, tripZone(ctx.s.trip))
 }
 
 /**
@@ -459,7 +456,7 @@ function moneyTodos(ctx: Ctx, userId: string): Todo[] {
  * the person must act on separately, so tell them apart with the date / note
  * (or "1 of 2" when even those match) instead of printing the same line twice.
  */
-function disambiguatePayments(todos: Todo[], settlements: ReadonlyArray<SnapshotSettlement>): Todo[] {
+function disambiguatePayments(todos: Todo[], settlements: ReadonlyArray<SnapshotSettlement>, zone: string): Todo[] {
   const byTitle = new Map<string, Todo[]>()
   for (const t of todos) {
     if (t.kind !== 'pay' && t.kind !== 'confirm_payment' && t.kind !== 'respond_payment') continue
@@ -473,7 +470,7 @@ function disambiguatePayments(todos: Todo[], settlements: ReadonlyArray<Snapshot
       const st = rows.get(t.entityId)
       const when = st?.settled_at ?? st?.created_at
       const note = st?.notes?.trim()
-      return [when ? formatDayMonth(when) : '', note ? (note.length > 28 ? `${note.slice(0, 27)}…` : note) : ''].filter(Boolean).join(', ')
+      return [when ? formatDayMonth(when, zone) : '', note ? (note.length > 28 ? `${note.slice(0, 27)}…` : note) : ''].filter(Boolean).join(', ')
     })
     const distinct = stamps.every((x) => x !== '') && new Set(stamps).size === stamps.length
     group.forEach((t, i) => retitled.set(t, distinct ? stamps[i] : [stamps[i], `${i + 1} of ${group.length}`].filter(Boolean).join(', ')))
@@ -732,13 +729,13 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
       })
       continue
     }
-    if (!e.claim_deadline || !isPast(e.claim_deadline, ctx.now)) continue
-    if (ctx.now.getTime() - dueMs(e.claim_deadline) < SORT_OUT_GRACE_HOURS * 3_600_000) continue
+    if (!e.claim_deadline || !isPast(e.claim_deadline, ctx)) continue
+    if (ctx.now.getTime() - dueMs(e.claim_deadline, tripZone(ctx.s.trip)) < SORT_OUT_GRACE_HOURS * 3_600_000) continue
     const waiting = notReplied(ctx, e).length
     if (unassigned <= 0 && waiting === 0) continue
     candidates.push({
       e,
-      sort: dueMs(e.claim_deadline),
+      sort: dueMs(e.claim_deadline, tripZone(ctx.s.trip)),
       draft: {
         kind: 'claim',
         id: `claim:${e.id}:payer`,
@@ -794,7 +791,7 @@ function travelTodos(ctx: Ctx, userId: string, p: SnapshotParticipant): Todo[] {
   }
   if (arrival && departure) return []
 
-  const due = new Date(utcDay(trip.start_date) - 7 * DAY_MS).toISOString().slice(0, 10)
+  const due = addDays(trip.start_date.slice(0, 10), -7)
   return [
     finish(ctx, userId, {
       kind: 'travel',
@@ -866,7 +863,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
   const actionIds = new Set(ctx.s.actions.map((a) => a.id))
 
   for (const section of ctx.s.sections) {
-    const deadlinePassed = !!section.vote_deadline && isPast(section.vote_deadline, ctx.now)
+    const deadlinePassed = !!section.vote_deadline && isPast(section.vote_deadline, ctx)
 
     if (isOwnChoice(section)) {
       // Each person picks for themselves: nothing to decide and nothing to book.
@@ -990,11 +987,11 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
 // ---------------------------------------------------------------------------
 
 /** Personal group before organiser group; within a group: overdue, then due date, then kind order, then title. */
-export function compareTodos(a: Todo, b: Todo): number {
+export function compareTodos(a: Todo, b: Todo, zone: string = tripZone(null)): number {
   if (a.group !== b.group) return a.group === 'personal' ? -1 : 1
   if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
-  const ad = a.due ? dueMs(a.due) : Number.POSITIVE_INFINITY
-  const bd = b.due ? dueMs(b.due) : Number.POSITIVE_INFINITY
+  const ad = a.due ? dueMs(a.due, zone) : Number.POSITIVE_INFINITY
+  const bd = b.due ? dueMs(b.due, zone) : Number.POSITIVE_INFINITY
   if (ad !== bd) return ad < bd ? -1 : 1
   const ak = TODO_KIND_ORDER.indexOf(a.kind)
   const bk = TODO_KIND_ORDER.indexOf(b.kind)
@@ -1022,7 +1019,7 @@ function todosFor(ctx: Ctx, userId: string): Todo[] {
     )
     if (ctx.organiserIds.has(userId)) todos.push(...organiserTodos(ctx, userId))
   }
-  return todos.sort(compareTodos)
+  return todos.sort((a, b) => compareTodos(a, b, tripZone(ctx.s.trip)))
 }
 
 /**
@@ -1146,8 +1143,8 @@ export function computeWaitingOn(snapshot: TripSnapshot, now: Date = new Date(),
   }
   const byItem = [...items.values()].sort((a, b) => {
     if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
-    const ad = a.due ? dueMs(a.due) : Number.POSITIVE_INFINITY
-    const bd = b.due ? dueMs(b.due) : Number.POSITIVE_INFINITY
+    const ad = a.due ? dueMs(a.due, tripZone(snapshot.trip)) : Number.POSITIVE_INFINITY
+    const bd = b.due ? dueMs(b.due, tripZone(snapshot.trip)) : Number.POSITIVE_INFINITY
     if (ad !== bd) return ad < bd ? -1 : 1
     return TODO_KIND_ORDER.indexOf(a.kind) - TODO_KIND_ORDER.indexOf(b.kind)
   })

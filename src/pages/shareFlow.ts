@@ -3,7 +3,7 @@
  * the person is told afterwards. Nothing here sends anything anywhere; the page does that only on a tap.
  */
 import { appPath } from '../lib/appPath'
-import { todayLocal } from '../lib/localDate'
+import { tripToday } from '../lib/time'
 import type { Trip } from '../types'
 
 export const SHARE_CACHE = 'trips-share-target-v1'
@@ -77,8 +77,8 @@ export function startingStage(read: { source: ShareSource } | null): ShareStage 
 }
 
 /** Trips the shared item may be added to: ones the person is on (active) and that have not ended. */
-export function eligibleShareTrips<T extends Pick<Trip, 'end_date'> & { is_member?: boolean }>(trips: T[] | undefined, today: string = todayLocal()): T[] {
-  return (trips ?? []).filter((t) => t.is_member === true && t.end_date.slice(0, 10) >= today)
+export function eligibleShareTrips<T extends Pick<Trip, 'end_date' | 'time_zone'> & { is_member?: boolean }>(trips: T[] | undefined, today?: string): T[] {
+  return (trips ?? []).filter((t) => t.is_member === true && t.end_date.slice(0, 10) >= (today ?? tripToday(t)))
 }
 
 /** What the `ingest` function is given: the first photo, else the link, else the text (a link found in text counts as a link). */

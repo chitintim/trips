@@ -1,3 +1,5 @@
+import { todayLocal } from './time/tripToday'
+import { diffDays } from './time/ymd'
 import { Database } from '../types/database.types'
 
 export type TripStatus = Database['public']['Enums']['trip_status']
@@ -64,21 +66,13 @@ export function getTripStatusLabel(status: TripStatus): string {
  * Get trip timing information based on dates
  * Returns an object with label and badge variant
  */
-export function getTripTiming(startDate: string, endDate: string): {
+export function getTripTiming(startDate: string, endDate: string, today: string = todayLocal()): {
   label: string
   variant: BadgeVariant
 } | null {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0) // Reset to start of day for accurate comparison
-
-  const start = new Date(startDate)
-  start.setHours(0, 0, 0, 0)
-
-  const end = new Date(endDate)
-  end.setHours(23, 59, 59, 999) // Set to end of day
-
+  // `today` is the trip's own date (tripToday); plain YYYY-MM-DD strings compare as dates.
   // Trip is ongoing
-  if (today >= start && today <= end) {
+  if (today >= startDate && today <= endDate) {
     return {
       label: 'Happening Now',
       variant: 'info'
@@ -86,7 +80,7 @@ export function getTripTiming(startDate: string, endDate: string): {
   }
 
   // Trip is completed
-  if (today > end) {
+  if (today > endDate) {
     return {
       label: 'Completed',
       variant: 'neutral'
@@ -94,7 +88,7 @@ export function getTripTiming(startDate: string, endDate: string): {
   }
 
   // Trip is upcoming - calculate days until departure
-  const daysUntil = Math.ceil((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+  const daysUntil = diffDays(today, startDate) ?? 0
 
   if (daysUntil === 0) {
     return {

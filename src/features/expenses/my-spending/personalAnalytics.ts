@@ -4,6 +4,7 @@
  * tab so "my share"/"I paid" figures are consistent everywhere in the app,
  * plus category/day breakdowns specific to this tab's charts.
  */
+import { addDays, diffDays, isYmd } from '../../../lib/time/ymd'
 import { shortDayLabel } from '../../../lib/tripWindow'
 import { fromMinorUnits } from '../../../lib/money'
 import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../lib/balances'
@@ -22,9 +23,7 @@ export interface PersonalOverviewStats {
 }
 
 function tripDurationDaysInclusive(startDate: string, endDate: string): number {
-  const start = new Date(startDate + 'T00:00:00Z').getTime()
-  const end = new Date(endDate + 'T00:00:00Z').getTime()
-  return Math.max(1, Math.round((end - start) / 86_400_000) + 1)
+  return Math.max(1, (diffDays(startDate, endDate) ?? 0) + 1)
 }
 
 export function computePersonalOverview(
@@ -138,10 +137,8 @@ export function computeDayBreakdown(
 ): DayBreakdownEntry[] {
   const byDate = new Map<string, { myMinor: number; tripMinor: number }>()
 
-  const start = new Date(tripStartDate + 'T00:00:00Z')
-  const end = new Date(tripEndDate + 'T00:00:00Z')
-  for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
-    byDate.set(d.toISOString().slice(0, 10), { myMinor: 0, tripMinor: 0 })
+  for (let d = tripStartDate; isYmd(d) && d <= tripEndDate; d = addDays(d, 1)) {
+    byDate.set(d, { myMinor: 0, tripMinor: 0 })
   }
 
   for (const expense of expenses) {

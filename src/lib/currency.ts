@@ -8,6 +8,7 @@
  * - Support for major currencies: GBP, EUR, USD, CHF, JPY, AUD, CAD
  */
 
+import { addDays } from './time/ymd'
 import { supabase } from './supabase'
 import { todayLocal } from './localDate'
 
@@ -83,9 +84,6 @@ async function getDbRate(date: string, from: Currency, to: Currency): Promise<FX
  */
 function getEffectiveDate(date: string): { effectiveDate: string; isProvisional: boolean } {
   const now = new Date()
-  const requestDate = new Date(date + 'T00:00:00')
-  const today = new Date(now)
-  today.setHours(0, 0, 0, 0)
   // The person's own calendar day (not the UTC one, which is still yesterday in Hong Kong until 08:00).
   const todayStr = todayLocal(now)
 
@@ -93,7 +91,7 @@ function getEffectiveDate(date: string): { effectiveDate: string; isProvisional:
   let isProvisional = false
 
   // Future date → use today
-  if (requestDate > today) {
+  if (date > todayStr) {
     effectiveDate = todayStr
     isProvisional = true
   }
@@ -103,9 +101,7 @@ function getEffectiveDate(date: string): { effectiveDate: string; isProvisional:
     const cetTimeStr = now.toLocaleString('en-US', { timeZone: 'Europe/Berlin', hour: 'numeric', hour12: false })
     const cetHour = parseInt(cetTimeStr, 10)
     if (cetHour < 16) {
-      const yesterday = new Date(now)
-      yesterday.setDate(yesterday.getDate() - 1)
-      effectiveDate = todayLocal(yesterday)
+      effectiveDate = addDays(todayStr, -1)
       isProvisional = true
     }
   }

@@ -1,3 +1,4 @@
+import { formatDateRange } from '../../../lib/time'
 import { useMemo } from 'react'
 import { Button, Card, useToast } from '../../../components/ui'
 import { useOptimisticUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
@@ -9,12 +10,6 @@ import type { Trip } from '../../../types'
 
 export interface SetDatesFromWinnerCardProps {
   trip: Trip
-}
-
-function formatRange(start: string, end: string): string {
-  const s = new Date(start + 'T00:00:00')
-  const e = new Date(end + 'T00:00:00')
-  return `${s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
 }
 
 /**
@@ -73,7 +68,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
         entity: { type: 'section', id: section.id, label: TRIP_DATES_SECTION_TITLE },
         metadata: { winner_start: winner.range.start, winner_end: winner.range.end },
       })
-      showToast({ type: 'success', message: 'Trip dates set', description: formatRange(winner.range.start, winner.range.end) })
+      showToast({ type: 'success', message: 'Trip dates set', description: formatDateRange(winner.range.start, winner.range.end) })
     } catch (err) {
       showToast({ type: 'error', message: 'Could not set the trip dates', description: (err as Error).message })
     }
@@ -84,7 +79,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
       <Card.Content className="py-3 space-y-2">
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">🗓️ The dates question has closed</h3>
         <p className="text-sm text-[var(--text-secondary)]">
-          Winning dates: <span className="font-medium text-[var(--text-primary)]">{formatRange(winner.range.start, winner.range.end)}</span>
+          Winning dates: <span className="font-medium text-[var(--text-primary)]">{formatDateRange(winner.range.start, winner.range.end)}</span>
           {winner.votes > 0 ? ` (${winner.votes} ${winner.votes === 1 ? 'answer' : 'answers'})` : ' (no answers yet — earliest candidate)'}
         </p>
         <Button size="sm" onClick={apply} isLoading={updateTrip.isPending || updateSection.isPending}>

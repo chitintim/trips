@@ -1,3 +1,4 @@
+import { zoneTimeLabel } from '../../../../lib/time'
 import { Chip, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import { PRICING_CHOICES } from '../../../decisions/lib/optionPricingForm'
@@ -7,6 +8,8 @@ import { MoreOptions } from './MoreOptions'
 import { TitleField } from './TitleField'
 
 interface QuestionFormProps {
+  /** The trip's clock: the answer-by time is typed on it. */
+  zone: string
   values: QuestionValues
   onChange: (patch: Partial<QuestionValues>) => void
   onTemplate: (title: string) => void
@@ -14,7 +17,7 @@ interface QuestionFormProps {
 }
 
 /** Minimum: the question + at least two options (one per line). */
-export function QuestionForm({ values, onChange, onTemplate, onPullLink }: QuestionFormProps) {
+export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }: QuestionFormProps) {
   const options = parseOptionLines(values.optionsText)
   const isGroup = values.shape === 'vote'
   const basis = PRICING_CHOICES.find((c) => c.basis === values.basis) ?? PRICING_CHOICES[0]
@@ -78,7 +81,7 @@ export function QuestionForm({ values, onChange, onTemplate, onPullLink }: Quest
           </div>
         )}
 
-        <Input label="Answer by (optional)" type="datetime-local" value={values.answerBy} onChange={(e) => onChange({ answerBy: e.target.value })} />
+        <Input label="Answer by (optional)" type="datetime-local" value={values.answerBy} onChange={(e) => onChange({ answerBy: e.target.value })} helperText={`On the trip's clock (${zoneTimeLabel(zone)}).`} />
 
         {isGroup && (
           <label className="flex min-h-[44px] cursor-pointer items-start gap-3">

@@ -1,3 +1,4 @@
+import { deviceZone, formatDateTime } from '../../../lib/time'
 import { useState } from 'react'
 import { Card, Button, Modal, useToast } from '../../../components/ui'
 import { useRemoveDuplicateSettlement } from '../../../lib/queries/useSettlements'
@@ -18,7 +19,7 @@ export interface DuplicatePaymentsNoticeProps {
 const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
 
 function formatDate(iso: string | null | undefined): string {
-  return iso ? new Date(iso).toLocaleString() : 'unknown date'
+  return iso ? formatDateTime(iso, deviceZone()) : 'unknown date'
 }
 
 /**

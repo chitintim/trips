@@ -3,7 +3,7 @@ import { Modal, Button, useToast } from '../../../components/ui'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { confirmationDeadlineDate } from '../lib/rsvpStanding'
-import { todayLocal } from '../../../lib/localDate'
+import { tripZone, useTripToday } from '../../../lib/time'
 import { countDeclined, countResettableConfirmations, describeResetCount } from '../lib/resetConfirmations'
 
 interface ResetConfirmationsSheetProps {
@@ -27,8 +27,9 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
   const list = participants ?? []
   const count = countResettableConfirmations(list, includeDeclined)
   const declined = countDeclined(list)
-  const deadlineDate = confirmationDeadlineDate(trip?.confirmation_deadline)
-  const deadlinePassed = !!deadlineDate && deadlineDate < todayLocal()
+  const deadlineDate = confirmationDeadlineDate(trip?.confirmation_deadline, tripZone(trip))
+  const today = useTripToday(trip)
+  const deadlinePassed = !!deadlineDate && deadlineDate < today
 
   const handleReset = async () => {
     try {

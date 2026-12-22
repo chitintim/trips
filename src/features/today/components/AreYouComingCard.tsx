@@ -2,11 +2,14 @@ import { Button, Card, Deadline } from '../../../components/ui'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT } from '../../people/lib/rsvpLabels'
 import { replyByEnd } from '../../people/lib/replyBy'
+import type { TripZoneSource } from '../../../lib/time'
 
 export interface AreYouComingCardProps {
   tripName: string
   /** The trip's reply-by value, if it has one. */
   deadline: string | null
+  /** For the trip's clock: the reply-by day ends at midnight there. */
+  trip?: TripZoneSource | null
   /** The reply-by day has passed but replies are still open. */
   late: boolean
   /** Opens the answer sheet with this answer chosen. */
@@ -14,7 +17,7 @@ export interface AreYouComingCardProps {
 }
 
 /** First-run card at the very top of Today for someone who has not said whether they are coming: the three answers, nothing else. */
-export function AreYouComingCard({ tripName, deadline, late, onAnswer }: AreYouComingCardProps) {
+export function AreYouComingCard({ tripName, deadline, trip, late, onAnswer }: AreYouComingCardProps) {
   return (
     <Card data-testid="are-you-coming-card">
       <Card.Content className="space-y-3">
@@ -26,7 +29,7 @@ export function AreYouComingCard({ tripName, deadline, late, onAnswer }: AreYouC
           {deadline && (
             <div className="flex items-center gap-2 mt-1">
               <span className="text-sm text-[var(--text-secondary)]">Reply by</span>
-              <Deadline date={replyByEnd(deadline) ?? deadline} kind="deadline" size="sm" />
+              <Deadline date={replyByEnd(deadline, trip) ?? deadline} kind="deadline" size="sm" />
             </div>
           )}
         </div>

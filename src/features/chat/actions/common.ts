@@ -1,4 +1,7 @@
-import { toLocalDateString } from '../../../lib/localDate'
+import { formatDay as formatCalendarDay, formatDeadline as formatDeadlineOnClock } from '../../../lib/time/format'
+import { todayLocal } from '../../../lib/time/tripToday'
+import { addDays, diffDays } from '../../../lib/time/ymd'
+import { deviceZone } from '../../../lib/time/zones'
 import { formatMoneyMinor } from '../../../lib/money'
 import type { LiveData } from './types'
 
@@ -54,40 +57,24 @@ export function personActive(live: LiveData, userId: string): boolean {
   return !!p && p.active && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled'
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-/** "Fri 21 Nov" from YYYY-MM-DD (calendar maths in UTC, so it never shifts a day). */
+/** "Fri 21 Nov" from YYYY-MM-DD; the year is added when it is not the current one. */
 export function formatDay(day: string, now: Date = new Date()): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  if (Number.isNaN(d.getTime())) return day
-  const year = d.getUTCFullYear() === now.getFullYear() ? '' : ` ${d.getUTCFullYear()}`
-  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`
+  return formatCalendarDay(day, { year: day.slice(0, 4) !== todayLocal(now).slice(0, 4) }) || day
 }
 
 /** A visible warning for a date that is probably a mistake: any future date, or more than 60 days ago. */
 export function dayWarning(day: string, now: Date = new Date()): string | null {
-  const d = Date.parse(`${day}T00:00:00Z`)
-  const t = Date.parse(`${toLocalDateString(now)}T00:00:00Z`)
-  if (Number.isNaN(d)) return null
-  if (d > t) return `This date (${formatDay(day, now)}) is in the future. Check it before you confirm.`
-  const ago = Math.round((t - d) / 86_400_000)
+  const ago = diffDays(day, todayLocal(now))
+  if (ago === null) return null
+  if (ago < 0) return `This date (${formatDay(day, now)}) is in the future. Check it before you confirm.`
   return ago > 60 ? `This date (${formatDay(day, now)}) is ${ago} days ago. Check it before you confirm.` : null
 }
 
-export function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
-}
+export { addDays }
 
-/** "Thu 20 Nov, 18:00" style deadline from an ISO time (viewer's clock). */
-export function formatDeadline(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${hh}:${mm}`
+/** "Thu 20 Nov, 18:00" style deadline from an ISO time: the trip's clock, named when the viewer's differs. */
+export function formatDeadline(iso: string, zone: string = deviceZone()): string {
+  return formatDeadlineOnClock(iso, zone) || iso
 }
 
 /** Exact money from integer minor units ("£40.00"). */

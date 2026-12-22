@@ -37,14 +37,14 @@ export async function createHappening(tripId: string, userId: string | undefined
  * an empty question is never left behind and the same call sent twice (`clientId`, made by the form) is one question. Returns the new question's id. Plain
  * function shared by the Add flow and the trip chat; the activity row (`option_added`) and the cache refresh stay with the caller (`invalidateAfterCreateQuestion`).
  */
-export async function createQuestionWithOptions(tripId: string, v: QuestionValues, clientId: string = newClientId()): Promise<{ id: string }> {
+export async function createQuestionWithOptions(tripId: string, v: QuestionValues, clientId: string = newClientId(), zone?: string): Promise<{ id: string }> {
   const sectionId = clientId
   const options = buildQuestionOptionRows(v, sectionId).map((row) => {
     const { section_id: _sectionId, ...rest } = row
     void _sectionId
     return rest as Record<string, unknown>
   })
-  const res = await saveQuestion({ clientId: sectionId, section: { ...buildSectionInsert(v), trip_id: tripId }, options })
+  const res = await saveQuestion({ clientId: sectionId, section: { ...buildSectionInsert(v, zone), trip_id: tripId }, options })
   return { id: res.id }
 }
 
@@ -112,7 +112,7 @@ function pendingIds(tripId: string): { happening: string; question: string } {
  * The three Add saves. New file (not usePlanning.ts) because the existing hooks do not hand back the new
  * row's id, which the toast's "View" link needs. Every failure is thrown to the caller, which shows it.
  */
-export function useAddToPlanSave(tripId: string, userId: string | undefined, asParticipant = false, justMe = false) {
+export function useAddToPlanSave(tripId: string, userId: string | undefined, asParticipant = false, justMe = false, zone?: string) {
   const queryClient = useQueryClient()
   const logActivity = useTripActivityLog(tripId)
   const { data: sections } = useSections(tripId)
@@ -139,7 +139,7 @@ export function useAddToPlanSave(tripId: string, userId: string | undefined, asP
   })
 
   const question = useMutation({
-    mutationFn: (v: QuestionValues): Promise<{ id: string }> => createQuestionWithOptions(tripId, v, ids.question),
+    mutationFn: (v: QuestionValues): Promise<{ id: string }> => createQuestionWithOptions(tripId, v, ids.question, zone),
     onSuccess: (row, v) => {
       fresh('question')
       logActivity({ verb: 'option_added', entity: { type: 'section', id: row.id, label: v.title.trim() } })

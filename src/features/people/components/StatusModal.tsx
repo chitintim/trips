@@ -623,7 +623,7 @@ function StatusModalBody({
                   )}
                   {trip?.confirmation_enabled === true && trip.confirmation_deadline && (
                     <li>
-                      Reply by {formatReplyByDate(trip.confirmation_deadline)}.
+                      Reply by {formatReplyByDate(trip.confirmation_deadline, trip)}.
                     </li>
                   )}
                   {COMMITMENT_TERMS.map((term) => (

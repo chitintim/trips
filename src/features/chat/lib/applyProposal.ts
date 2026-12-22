@@ -2,6 +2,7 @@ import { supabase } from '../../../lib/supabase'
 import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney } from '../../../lib/money'
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { todayLocal } from '../../../lib/localDate'
+import { deviceZone, formatDeadline } from '../../../lib/time'
 import { saveExpense, newExpenseClientId, type SplitRow } from '../../../lib/queries/useExpenses'
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
@@ -162,7 +163,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       const fields = [
         action.title ? `title → "${action.title}"` : null,
         action.description !== undefined ? `description ${action.description ? 'updated' : 'cleared'}` : null,
-        action.vote_deadline !== undefined ? `deadline → ${action.vote_deadline ?? 'cleared'}` : null,
+        action.vote_deadline !== undefined ? `deadline → ${action.vote_deadline ? formatDeadline(action.vote_deadline, deviceZone(), { always: true }) : 'cleared'}` : null,
         action.metadata_patch ? 'details updated' : null,
       ]
         .filter(Boolean)

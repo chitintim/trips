@@ -242,11 +242,11 @@ export interface DueChip {
 }
 
 /** "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. */
-export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean): DueChip | null {
+export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string): DueChip | null {
   if (finished || view.done) return null
   const before = view.deadlineKind === 'before_trip'
   if (!view.due) return before ? { label: 'Before trip', tone: 'plain' } : null
-  const days = daysUntil(view.due)
+  const days = daysUntil(view.due, today)
   const prefix = before ? 'Before trip · ' : ''
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
   if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
@@ -258,6 +258,8 @@ export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | '
 // ---------------------------------------------------------------------------
 
 export interface Viewer {
+  /** Today on the trip's calendar (overdue and days left are counted from it). */
+  today?: string
   userId: string | undefined
   isOrganizer: boolean
   /** An active participant who is still in the trip (not declined/cancelled). */

@@ -21,6 +21,7 @@
 // three tables the service role may write (fx_rates, ai_usage, rate_limits);
 // expense fx fields are system-maintained financial plumbing -- matches v1.
 
+import { todayInZone } from '../_shared/time/zones.ts'
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { addDays, candidateOrFilter, type FxCandidateRow } from './candidates.ts'
@@ -111,7 +112,7 @@ Deno.serve(withHeartbeat('refresh-fx-rates', async (req) => {
     const dryRun = body?.dry_run === true || new URL(req.url).searchParams.get('dry_run') === '1'
 
     const now = new Date()
-    const todayStr = now.toISOString().split('T')[0]
+    const todayStr = todayInZone(now, 'UTC') // the rate source publishes by UTC / ECB day, not by any person's
 
     console.log(`[refresh-fx-rates] Running for date: ${todayStr}${dryRun ? ' (DRY RUN: nothing will be written)' : ''}`)
 

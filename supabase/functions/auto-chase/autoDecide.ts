@@ -3,6 +3,8 @@
 // client in here (same rationale as ./chaseScope.ts), so every rule is
 // unit-testable. index.ts does the I/O and calls these.
 
+import { addDays as shiftDays } from '../_shared/time/ymd.ts'
+import { startOfDayInZone } from '../_shared/time/zones.ts'
 import { isOwnChoice } from '../_shared/answers/answers.ts'
 import { DEEP_LINKS, formatMoney } from '../_shared/todos/copy.ts'
 import { dateDerivedStage, TRIP_STAGE_ORDER, tripStageRank } from '../_shared/todos/deps/tripStage.ts'
@@ -340,11 +342,10 @@ export function decisionRecipients(askedUserIds: string[], actor: string | null)
 // ---------------------------------------------------------------------------
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/
-const DAY_MS = 86400_000
 
 /** 00:00 UTC of a YYYY-MM-DD date, plus `addDays`. */
 function utcBoundary(date: string, addDays: number): number {
-  return Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + addDays * DAY_MS
+  return startOfDayInZone(shiftDays(date.slice(0, 10), addDays), 'UTC')!.getTime()
 }
 
 /**
@@ -374,7 +375,7 @@ export function stageSyncTarget(
   if (!(tripStageRank(derived) > tripStageRank(stored))) return null
   const boundary = derived === 'trip_completed' ? utcBoundary(trip.end_date, 1) : utcBoundary(trip.start_date, 0)
   // Completion only once the day after end_date has begun (UTC).
-  if (derived === 'trip_completed' && Date.parse(`${todayIso.slice(0, 10)}T00:00:00Z`) < boundary) return null
+  if (derived === 'trip_completed' && utcBoundary(todayIso, 0) < boundary) return null
   if (lastHumanStatusChangeAt) {
     const at = Date.parse(lastHumanStatusChangeAt)
     if (!Number.isNaN(at) && at > boundary) return null

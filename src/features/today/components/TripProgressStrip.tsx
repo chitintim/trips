@@ -1,12 +1,6 @@
+import { useTripToday } from '../../../lib/time'
 import { dayNofM, tripProgressFraction } from '../../plan/lib/derivedMilestones'
 import type { Trip } from '../../../types'
-
-function toDateOnly(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
 
 export interface TripProgressStripProps {
   trip: Trip
@@ -20,7 +14,7 @@ export interface TripProgressStripProps {
  * stale render shouldn't show a nonsensical fraction).
  */
 export function TripProgressStrip({ trip }: TripProgressStripProps) {
-  const today = toDateOnly(new Date())
+  const today = useTripToday(trip)
   const dm = dayNofM(today, trip.start_date, trip.end_date)
   const fraction = tripProgressFraction(today, trip.start_date, trip.end_date)
   if (!dm || fraction == null) return null

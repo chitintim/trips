@@ -1,3 +1,4 @@
+import { formatDateRange } from '../../../lib/time'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import { Badge, Card, UserAvatar } from '../../../components/ui'
@@ -22,8 +23,7 @@ export function BriefCover({ trip, statusOverride }: { trip: Trip; statusOverrid
       <h1 className="text-2xl font-semibold">{trip.name}</h1>
       <p className="text-white/90 mt-1">{trip.location}</p>
       <p className="text-white/80 text-sm mt-2">
-        {new Date(trip.start_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} –{' '}
-        {new Date(trip.end_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+        {formatDateRange(trip.start_date, trip.end_date)}
       </p>
     </div>
   )

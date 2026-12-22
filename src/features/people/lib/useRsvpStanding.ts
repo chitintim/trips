@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { effectiveTripStage } from '../../../lib/tripStage'
-import { todayLocal } from '../../../lib/localDate'
+import { tripToday, useTripToday } from '../../../lib/time'
 import type { TripStatus } from '../../../lib/tripStatus'
 import { rsvpStanding, tripPlaces, type RsvpPersonInput, type RsvpStanding, type RsvpTripInput } from './rsvpStanding'
 
@@ -8,6 +8,7 @@ interface StandingTrip extends RsvpTripInput {
   status: TripStatus
   start_date: string
   end_date: string
+  time_zone?: string | null
 }
 
 /**
@@ -21,7 +22,7 @@ export function computeRsvpStandings(
 ): Map<string, RsvpStanding> {
   const stage = effectiveTripStage(trip, now)
   const places = tripPlaces(trip, participants)
-  const today = todayLocal(now)
+  const today = tripToday(trip, now)
   const map = new Map<string, RsvpStanding>()
   for (const person of participants) {
     if (person.active === false) continue
@@ -35,9 +36,12 @@ export function useRsvpStandings(
   trip: StandingTrip | null | undefined,
   participants: ReadonlyArray<RsvpPersonInput> | undefined
 ): Map<string, RsvpStanding> {
+  // Day-granularity tick: replies close and stages move at the trip's midnight, not only when data changes.
+  const today = useTripToday(trip)
   return useMemo(
     () => (trip && participants ? computeRsvpStandings(trip, participants) : new Map<string, RsvpStanding>()),
-    [trip, participants]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [trip, participants, today]
   )
 }
 

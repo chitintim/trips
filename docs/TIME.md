@@ -47,7 +47,7 @@ Old pattern → new: `new Date(trip.start_date).toLocaleDateString(...)` → `fo
 
 ## The lint
 
-`src/lib/time/lintRules.mjs` exports `DATE_LINT_RULES`, selectors for `no-restricted-syntax` that flag `toISOString().slice/split/substring(...)`, `new Date(<a date column>)` and `new Date('YYYY-MM-DD')`. `eslint.config.js` spreads them in as **warnings** until the call-site sweep has landed, then as errors. A line that really needs UTC arithmetic on a pure date (the old mirrors in `tripWindow.ts`, `computeTodos.ts`) should use `addDays` / `diffDays` from here instead of silencing the rule.
+`src/lib/time/lintRules.mjs` exports `DATE_LINT_RULES`, selectors for `no-restricted-syntax` that flag `toISOString().slice/split/substring(...)`, `new Date(<a date column>)` and `new Date('YYYY-MM-DD')`. `eslint.config.js` spreads them in as **errors**. A line that needs day arithmetic on a pure date uses `addDays` / `diffDays` from here instead of silencing the rule.
 
 ## Database
 

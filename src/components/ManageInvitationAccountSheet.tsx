@@ -1,3 +1,4 @@
+import { deviceZone, formatDateTime as formatInstant } from '../lib/time'
 import { useState } from 'react'
 import { Badge, Button, Input, Modal, useToast } from './ui'
 import {
@@ -9,7 +10,7 @@ import { accountStatusBadges } from '../lib/invitationAccountStatus'
 
 function formatDateTime(date: string | null): string {
   if (!date) return '—'
-  return new Date(date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+  return formatInstant(date, deviceZone())
 }
 
 interface PendingConfirm {

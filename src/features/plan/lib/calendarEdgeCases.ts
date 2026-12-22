@@ -5,6 +5,7 @@
  * — no React, no Supabase — so every rule here is unit-testable in
  * isolation.
  */
+import { diffDays } from '../../../lib/time/ymd'
 import type { PlanItem } from './planItems'
 import { optionDateRange, type DateRange } from '../../today/lib/datePoll'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -49,9 +50,7 @@ export function longestCandidateRange(section: Pick<SectionWithOptions, 'options
 }
 
 function daysBetweenInclusive(start: string, end: string): number {
-  const a = new Date(start + 'T00:00:00').getTime()
-  const b = new Date(end + 'T00:00:00').getTime()
-  return Math.round((b - a) / 86_400_000) + 1
+  return (diffDays(start, end) ?? 0) + 1
 }
 
 /** The date range the Plan board should anchor on: the trip's real dates unless dates are pending, in which case the longest date-poll candidate (falling back to the trip's placeholder dates if there is no candidate yet). */

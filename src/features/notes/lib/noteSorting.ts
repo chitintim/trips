@@ -3,6 +3,8 @@
  * "announcements pinned to top" ordering and relative-time display are
  * independently testable without mounting React.
  */
+import { formatDate, formatDateShort } from '../../../lib/time/format'
+import { deviceZone, todayInZone } from '../../../lib/time/zones'
 import type { NoteType, TripNoteWithUser } from '../../../types'
 
 /**
@@ -30,11 +32,8 @@ export function formatRelativeTime(timestamp: string, now: Date = new Date()): s
   if (diffHours < 24) return `${diffHours}h ago`
   if (diffDays < 7) return `${diffDays}d ago`
 
-  return date.toLocaleDateString('en-GB', {
-    month: 'short',
-    day: 'numeric',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
-  })
+  const day = todayInZone(date, deviceZone())
+  return day.slice(0, 4) === todayInZone(now, deviceZone()).slice(0, 4) ? formatDateShort(day) : formatDate(day)
 }
 
 export interface NoteTypeStyle {

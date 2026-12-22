@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { formatDistanceToNow } from 'date-fns'
+import { formatRelative } from '../../../lib/time'
 import { EmptyState, Skeleton, UserAvatar } from '../../../components/ui'
 import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -65,7 +65,7 @@ export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
                 {rendered.text}
               </p>
               <p className="text-xs text-[var(--text-muted)]">
-                {formatDistanceToNow(new Date(entry.created_at), { addSuffix: true })}
+                {formatRelative(entry.created_at)}
               </p>
             </div>
           </li>

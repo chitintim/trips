@@ -4,6 +4,7 @@
  * Enforced by scripts/check-contract-drift.mjs.
  */
 import type { TripStatus } from './tripStatus.ts'
+import { tripToday } from '../../time/tripToday.ts'
 
 /**
  * Trip status: derived, suggested, never nagging (UX_REDESIGN.md Part 2
@@ -34,14 +35,6 @@ export function tripStageRank(status: TripStatus): number {
   return idx === -1 ? 0 : idx
 }
 
-/** YYYY-MM-DD of a Date in LOCAL time (trip dates are destination-local naive). */
-function toDateOnly(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 /**
  * The stage the trip's DATES imply, ignoring the stored status entirely.
  * Compares date-only strings so time-of-day and timezone offsets never
@@ -49,10 +42,11 @@ function toDateOnly(d: Date): string {
  * as ongoing, and completion begins the day AFTER end_date.
  */
 export function dateDerivedStage(
-  trip: { start_date: string; end_date: string },
+  trip: { start_date: string; end_date: string; time_zone?: string | null },
   today: Date | string = new Date()
 ): TripStatus | null {
-  const todayOnly = typeof today === 'string' ? today.slice(0, 10) : toDateOnly(today)
+  // A Date is a moment: the day it names is the one on the TRIP's calendar (docs/TIME.md rule 4). A string is already that day.
+  const todayOnly = typeof today === 'string' ? today.slice(0, 10) : tripToday(trip, today)
   const start = trip.start_date.slice(0, 10)
   const end = trip.end_date.slice(0, 10)
   if (todayOnly > end) return 'trip_completed'
@@ -65,7 +59,7 @@ export function dateDerivedStage(
  * upgraded (never downgraded) by what the dates say.
  */
 export function effectiveTripStage(
-  trip: { status: TripStatus; start_date: string; end_date: string },
+  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null },
   today: Date | string = new Date()
 ): TripStatus {
   const derived = dateDerivedStage(trip, today)

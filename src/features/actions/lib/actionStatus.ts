@@ -1,3 +1,4 @@
+import { tripToday } from '../../../lib/time/tripToday'
 import { daysUntil, deadlineUrgency } from '../../../lib/dates'
 import type { DeadlineUrgency } from '../../../lib/dates'
 import type { Database } from '../../../types/database.types'
@@ -29,6 +30,7 @@ export type ActionWithCompletions = ActionRow & {
 /** Minimal trip shape needed to resolve a "before_trip" deadline. */
 export interface TripForActionStatus {
   start_date?: string | null
+  time_zone?: string | null
 }
 
 /**
@@ -97,7 +99,7 @@ export function resolveDueDate(action: ActionRow, trip: TripForActionStatus | nu
 export function daysUntilDue(action: ActionRow, trip: TripForActionStatus | null | undefined): number | null {
   const dueDate = resolveDueDate(action, trip)
   if (!dueDate) return null
-  return daysUntil(dueDate)
+  return daysUntil(dueDate, tripToday(trip))
 }
 
 /** True iff the action has a resolved due date strictly before today. Due today is not overdue. */

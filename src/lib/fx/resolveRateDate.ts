@@ -1,3 +1,4 @@
+import { addDays, dayOfWeek } from '../time/ymd'
 /**
  * Pure FX rate-date resolution (plan §11).
  *
@@ -22,30 +23,8 @@
  * which is the deterministic, testable part of the rule.
  */
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000
-
-/** Parse a YYYY-MM-DD date-only string into a UTC-midnight epoch, avoiding
- * local-timezone parsing surprises. */
-function parseDateOnly(dateStr: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return Date.UTC(y, m - 1, d)
-}
-
-function formatDateOnly(epochMs: number): string {
-  const d = new Date(epochMs)
-  const y = d.getUTCFullYear()
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(d.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-/** 0 = Sunday ... 6 = Saturday (UTC). */
-function getUtcDayOfWeek(epochMs: number): number {
-  return new Date(epochMs).getUTCDay()
-}
-
-function isWeekend(epochMs: number): boolean {
-  const dow = getUtcDayOfWeek(epochMs)
+function isWeekend(date: string): boolean {
+  const dow = dayOfWeek(date)
   return dow === 0 || dow === 6
 }
 
@@ -63,34 +42,31 @@ export interface ResolveRateDateResult {
  * payment date and "today" (both YYYY-MM-DD date-only strings).
  */
 export function resolveRateDate(paymentDate: string, today: string): ResolveRateDateResult {
-  const paymentMs = parseDateOnly(paymentDate)
-  const todayMs = parseDateOnly(today)
-
-  // Future date -> use today.
-  if (paymentMs > todayMs) {
-    return walkBackFromWeekend(todayMs, 'future_date')
+  // Future date -> use today (YYYY-MM-DD strings compare as dates).
+  if (paymentDate > today) {
+    return walkBackFromWeekend(today, 'future_date')
   }
 
   // Not future: walk back off a weekend if needed.
-  if (isWeekend(paymentMs)) {
-    return walkBackFromWeekend(paymentMs, 'weekend')
+  if (isWeekend(paymentDate)) {
+    return walkBackFromWeekend(paymentDate, 'weekend')
   }
 
   return { resolvedDate: paymentDate, wasAdjusted: false, reason: 'none' }
 }
 
 /**
- * Walk backwards day-by-day from `startMs` until landing on a business day
+ * Walk backwards day-by-day from `start` until landing on a business day
  * (Mon-Fri). Used both for the "future date -> today" case (today itself
  * might be a weekend) and the "weekend payment date" case.
  */
-function walkBackFromWeekend(startMs: number, reason: 'future_date' | 'weekend'): ResolveRateDateResult {
-  let cursor = startMs
+function walkBackFromWeekend(start: string, reason: 'future_date' | 'weekend'): ResolveRateDateResult {
+  let cursor = start
   while (isWeekend(cursor)) {
-    cursor -= MS_PER_DAY
+    cursor = addDays(cursor, -1)
   }
   return {
-    resolvedDate: formatDateOnly(cursor),
+    resolvedDate: cursor,
     wasAdjusted: true,
     reason,
   }

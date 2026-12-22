@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { toInstant, tripToday, useClockKey } from '../time'
 import { useAuth } from '../../hooks/useAuth'
 import { useTrip, useParticipants, useAllParticipants } from './useTrip'
 import { useSections, useVotes, useQuestionPasses } from './usePlanning'
@@ -138,6 +139,25 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
   return { snapshot, isLoading: !snapshot && !isError && !!tripId, isError }
 }
 
+/**
+ * Changes when the answer of the engine can change with no new data: the trip's calendar day turns, or a deadline in the snapshot
+ * (a question's answer-by, a waitlist offer, a receipt's reply-by) passes. Day-granularity on purpose: no re-render every minute.
+ */
+export function todoClockKey(snapshot: TripSnapshot | null, nowMs: number): string {
+  if (!snapshot) return ''
+  const instants = [
+    ...snapshot.sections.map((s) => s.vote_deadline),
+    ...snapshot.participants.map((p) => p.waitlist_offer_expires_at),
+    ...snapshot.expenses.map((e) => e.claim_deadline),
+  ]
+  const passed = instants.filter((v) => !!v && (toInstant(v)?.getTime() ?? Infinity) <= nowMs).length
+  return `${tripToday(snapshot.trip, nowMs)}|${passed}`
+}
+
+function useTodoClock(snapshot: TripSnapshot | null): string {
+  return useClockKey(useCallback((nowMs: number) => todoClockKey(snapshot, nowMs), [snapshot]))
+}
+
 export interface UseTodosResult {
   /** Ordered to-dos for the signed-in user (personal group first, then "For you as organiser"). Empty while loading. */
   todos: Todo[]
@@ -158,11 +178,13 @@ export interface UseTodosResult {
 export function useTodos(tripId: string | undefined): UseTodosResult {
   const { user } = useAuth()
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
+  const clock = useTodoClock(snapshot)
   return useMemo(() => {
     if (!snapshot) return { todos: [], info: [], count: undefined, hasOverdue: false, isLoading, isError, snapshot: null }
     const core = todoSurfaceCore(snapshot, user?.id)
     return { ...core, isLoading, isError, snapshot }
-  }, [snapshot, user, isLoading, isError])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, user, isLoading, isError, clock])
 }
 
 /** Just the count (header pill). `count` is `undefined` while loading. The dashboard trip cards no longer use it: they take the count from `my_dashboard`. */
@@ -181,7 +203,9 @@ export interface UseWaitingOnResult {
 /** The organiser's mirror: who owes what, by person and by item. */
 export function useWaitingOn(tripId: string | undefined): UseWaitingOnResult {
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
-  return useMemo(() => ({ waitingOn: snapshot ? computeWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError])
+  const clock = useTodoClock(snapshot)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => ({ waitingOn: snapshot ? computeWaitingOn(snapshot) : null, isLoading, isError }), [snapshot, isLoading, isError, clock])
 }
 
 export interface TodoCountsByTrip {

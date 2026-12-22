@@ -4,6 +4,7 @@
  * semantic Tailwind v4 scales (accent/success/warn/danger/neutral) rather
  * than one-off hex values, so dark mode keeps working for free.
  */
+import { formatTime as formatClock } from '../../../lib/time/format'
 import type { TimelineEventCategory } from '../../../types'
 
 export interface CategoryStyle {
@@ -76,19 +77,14 @@ export const CATEGORY_OPTIONS: { value: TimelineEventCategory; label: string }[]
   Object.keys(CATEGORY_CONFIG) as TimelineEventCategory[]
 ).map((value) => ({ value, label: `${CATEGORY_CONFIG[value].emoji} ${CATEGORY_CONFIG[value].label}` }))
 
-/** 12h display of a "HH:MM[:SS]" time string, e.g. "14:30" -> "2:30 PM". */
+/** A stored "HH:MM[:SS]" time the app's one way: 24-hour, e.g. "14:30". */
 export function formatTime(time: string | null): string {
-  if (!time) return ''
-  const [h, m] = time.split(':')
-  const hour = parseInt(h, 10)
-  const ampm = hour >= 12 ? 'PM' : 'AM'
-  const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour
-  return `${displayHour}:${m} ${ampm}`
+  return formatClock(time)
 }
 
 /**
- * Human time-range display for an event: "All day", "2:30 PM", or
- * "2:30 PM - 4:00 PM". Overnight events (end_time < start_time, calendar
+ * Human time-range display for an event: "All day", "14:30", or
+ * "14:30 - 16:00". Overnight events (end_time < start_time, calendar
  * edge case #4, UX_REDESIGN.md Part 3) are assumed to continue into the
  * next day rather than treated as a data error, and labeled accordingly —
  * see calendarEdgeCases.ts's `isOvernightEvent` for the pure predicate this

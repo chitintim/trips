@@ -22,6 +22,8 @@ export interface LiveData {
   frozen: boolean
   finished: boolean
   baseCurrency: string
+  /** The trip's clock (deadlines are written on it). */
+  tripZone?: string
   canManage: boolean
   /** The who_mode migration is applied (Anyone to-dos, optional due dates). */
   todoWho: boolean

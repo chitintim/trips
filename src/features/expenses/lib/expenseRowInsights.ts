@@ -23,6 +23,7 @@
  * it must go through base currency (`computeDayGroupSummary`, reusing
  * `computeBalances` for the same conversion the rest of the app trusts).
  */
+import { todayLocal } from '../../../lib/time/tripToday'
 import { toMinorUnits, sumMinorUnits } from '../../../lib/money'
 import { computeBalances, BALANCE_EPSILON_MINOR } from './balances'
 import { isItemizedExpense } from '../types'
@@ -228,9 +229,4 @@ export function isPastDate(date: string, todayDateOnly: string): boolean {
 }
 
 /** Today's date-only string in LOCAL time (trip dates are destination-local naive, see UX_REDESIGN.md Part 3 #8). */
-export function todayDateOnly(now: Date = new Date()): string {
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
+export const todayDateOnly = todayLocal

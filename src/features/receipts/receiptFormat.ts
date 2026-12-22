@@ -1,3 +1,6 @@
+import { formatDay } from '../../lib/time/format'
+import { addDays } from '../../lib/time/ymd'
+import { deviceZone, fromZonedInput, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
 /**
  * Wording and dates shared by the public receipt page (/receipt) and the signed-in screens.
  * ONE RULE for the reader: the deadline is shown on THEIR clock, with the UTC time in brackets (the deadline is a UTC instant: the trip has
@@ -5,12 +8,9 @@
  * day in UTC; the to-dos (src/lib/todos/copy.ts) use the reader's local day too.
  */
 
-const PARTS: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-
 function parts(date: Date, timeZone: string | undefined): { day: string; time: string } {
-  const out: Record<string, string> = {}
-  for (const p of new Intl.DateTimeFormat('en-GB', { ...PARTS, ...(timeZone ? { timeZone } : {}) }).formatToParts(date)) out[p.type] = p.value
-  return { day: `${out.weekday} ${out.day} ${out.month}`, time: `${out.hour}:${out.minute}` }
+  const at = wallClock(date, timeZone ?? deviceZone())
+  return { day: formatDay(at.date), time: at.time }
 }
 
 /**
@@ -52,7 +52,7 @@ const MAX_DAYS_AHEAD = 90
 
 /** 18:00 UTC, `days` days after `now` (the server's default time of day). */
 export function eveningUtc(now: Date, days: number): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days, 18, 0, 0))
+  return wallTimeToInstant(addDays(todayInZone(now, 'UTC'), days), '18:00', 'UTC')!
 }
 
 export type DeadlinePick = { ok: true; iso: string; /** null = let the server choose its default (3 days). */ send: string | null } | { ok: false; error: string }
@@ -60,8 +60,9 @@ export type DeadlinePick = { ok: true; iso: string; /** null = let the server ch
 /** The deadline for a choice. `custom` is the value of a datetime-local input (the device's local time). */
 export function pickDeadline(choice: DeadlineChoice, now: Date, customLocal = ''): DeadlinePick {
   if (choice === 'custom') {
-    const d = new Date(customLocal)
-    if (!customLocal || Number.isNaN(d.getTime())) return { ok: false, error: 'Pick a day and time.' }
+    const at = fromZonedInput(customLocal, deviceZone())
+    const d = new Date(at ?? NaN)
+    if (!at || Number.isNaN(d.getTime())) return { ok: false, error: 'Pick a day and time.' }
     if (d.getTime() <= now.getTime()) return { ok: false, error: 'Pick a time in the future.' }
     if (d.getTime() > now.getTime() + MAX_DAYS_AHEAD * 86_400_000) return { ok: false, error: `Pick a time within ${MAX_DAYS_AHEAD} days.` }
     return { ok: true, iso: d.toISOString(), send: d.toISOString() }

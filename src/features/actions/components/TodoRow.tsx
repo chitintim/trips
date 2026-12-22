@@ -35,7 +35,7 @@ export function TodoRow({ view, participants, viewer, busy = false, confirmingDe
   const isMine = !!viewer.userId && view.assigneeId === viewer.userId
   const tickable = canTick(view, viewer)
   const onBehalf = isTickOnBehalf(view, viewer)
-  const chip = dueChip(view, viewer.finished)
+  const chip = dueChip(view, viewer.finished, viewer.today)
   const showEditDelete = canEditOrDelete(view, viewer)
   const myCheck = view.mode === 'everyone' ? view.doneForViewer : view.done
   const leftNames = view.leftIds.map((id) => nameOf(id) ?? 'Someone')

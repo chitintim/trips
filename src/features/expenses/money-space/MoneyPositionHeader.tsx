@@ -1,3 +1,4 @@
+import { formatDateShort } from '../../../lib/time'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, UserAvatar } from '../../../components/ui'
@@ -46,7 +47,7 @@ const TONE_COLOR = {
 /** Short human date for a ledger entry line ("1 Jul"). */
 function ledgerDateLabel(date: string): string {
   if (!date) return ''
-  return new Date(date + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return formatDateShort(date)
 }
 
 /** What a non-expense ledger entry IS, viewer-relative: sign already encodes direction (+ = the current user paid / is owed more). */

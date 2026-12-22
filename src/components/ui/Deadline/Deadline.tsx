@@ -1,3 +1,4 @@
+import { useNow } from '../../../lib/time'
 import { HTMLAttributes, forwardRef } from 'react'
 import { deadlineUrgency } from '../../../lib/dates'
 
@@ -102,8 +103,9 @@ const urgencyIcon: Record<ReturnType<typeof getDeadlineUrgency>, string> = {
  */
 export const Deadline = forwardRef<HTMLSpanElement, DeadlineProps>(
   ({ date, kind = 'deadline', compact = false, size = 'md', className = '', ...props }, ref) => {
-    const urgency = getDeadlineUrgency(date)
-    const label = formatDeadlineLabel(date, kind)
+    const now = useNow().getTime() // this small chip ticks on its own, so "3h left" moves and it turns "passed" on time
+    const urgency = getDeadlineUrgency(date, now)
+    const label = formatDeadlineLabel(date, kind, now)
     const sizeStyles = size === 'sm' ? 'text-xs px-2 py-0.5 gap-1' : 'text-sm px-2.5 py-1 gap-1.5'
 
     return (

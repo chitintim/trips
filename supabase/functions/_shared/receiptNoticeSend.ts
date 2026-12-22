@@ -7,6 +7,8 @@
  * fails the row is deleted so a retry can send; gate skips write nothing. Personal links carry a secret token: the raw token exists only
  * in the email; the database gets its SHA-256. No token is ever logged.
  */
+import { tripZone } from './time/tripToday.ts'
+import { isValidZone } from './time/zones.ts'
 import type { EmailSender } from './emailSender.ts'
 import { bothOnTrip, claimDedupe, type SupabaseClient, userCanManageTrip } from './paymentNoticeSend.ts'
 import { displayFirstName } from './paymentNoticeCore.ts'
@@ -64,6 +66,7 @@ interface ExpenseRow {
   claims_closed_at: string | null
 }
 interface UserRow {
+  time_zone?: string | null
   id: string
   email: string | null
   full_name: string | null
@@ -71,6 +74,7 @@ interface UserRow {
   email_notifications_enabled: boolean | null
 }
 interface TripRow {
+  time_zone?: string | null
   id: string
   name: string
   base_currency: string | null
@@ -78,7 +82,12 @@ interface TripRow {
   receipt_notices_enabled: boolean | null
 }
 
-const USER_COLS = 'id, email, full_name, first_name, email_notifications_enabled'
+/** The clock a deadline is written in: the recipient's, else the trip's (docs/TIME.md rule 8). */
+function noticeZone(user: { time_zone?: string | null }, trip: { time_zone?: string | null }): string {
+  return isValidZone(user.time_zone) ? user.time_zone : tripZone(trip)
+}
+
+const USER_COLS = 'id, email, full_name, first_name, email_notifications_enabled, time_zone'
 
 /** The columns / functions of migration B do not exist yet: every receipt notice then quietly does nothing. */
 function isMissingColumn(error: { code?: string; message?: string } | null): boolean {
@@ -98,7 +107,7 @@ async function loadContext(admin: SupabaseClient, expenseId: string, userId: str
   const expense = e as ExpenseRow
   const { data: t, error: tErr } = await admin
     .from('trips')
-    .select('id, name, base_currency, settlement_snapshot, receipt_notices_enabled')
+    .select('id, name, base_currency, settlement_snapshot, receipt_notices_enabled, time_zone')
     .eq('id', expense.trip_id)
     .maybeSingle()
   if (tErr) return { ok: false, reason: isMissingColumn(tErr) ? 'not_available' : 'state_failed' }
@@ -363,6 +372,7 @@ export async function sendReceiptTableNotice(
       totalMinor,
       deadlineIso: expense.claim_deadline,
       now,
+      zone: noticeZone(recipient, trip),
       doneUrl: receiptPageUrl(opts.appBaseUrl, issued.token, 'done'),
       changeUrl: receiptPageUrl(opts.appBaseUrl, issued.token),
       notThereUrl: receiptPageUrl(opts.appBaseUrl, issued.token, 'not_there'),
@@ -474,6 +484,7 @@ export async function sendReceiptReminderNotice(
       totalMinor,
       deadlineIso: expense.claim_deadline,
       now,
+      zone: noticeZone(recipient, trip),
       doneUrl: receiptPageUrl(opts.appBaseUrl, issued.token, 'done'),
       changeUrl: receiptPageUrl(opts.appBaseUrl, issued.token),
       notThereUrl: receiptPageUrl(opts.appBaseUrl, issued.token, 'not_there'),

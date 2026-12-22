@@ -82,16 +82,20 @@ const FILE_PAIRS = [
     '../../features/decisions/lib/resolveDecision': './deps/resolveDecision',
     '../../features/decisions/lib/autoDecide': '../decisions/autoDecide',
   }],
-  ['src/lib/tripStage.ts', `${D}/tripStage.ts`, 'todos-deps', { '../types': './tripStatus' }],
+  ['src/lib/tripStage.ts', `${D}/tripStage.ts`, 'todos-deps', { '../types': './tripStatus', './time/tripToday': '../../time/tripToday' }],
   ['src/features/people/lib/inScopePeople.ts', `${D}/inScopePeople.ts`, 'todos-deps', {}],
   ['src/features/people/lib/rsvpStanding.ts', `${D}/rsvpStanding.ts`, 'todos-deps', {
     '../../../lib/tripStatus': './tripStatus',
     '../../../lib/tripStage': './tripStage',
+    '../../../lib/time/replyBy': '../../time/replyBy',
+    '../../../lib/time/tripToday': '../../time/tripToday',
+    '../../../lib/time/ymd': '../../time/ymd',
   }],
   ['src/features/decisions/lib/optionMetadata.ts', `${D}/optionMetadata.ts`, 'todos-deps', { '../../../types/database.types': './json' }],
   ['src/features/decisions/lib/decisionShapes.ts', `${D}/decisionShapes.ts`, 'todos-deps', {
     '../../../lib/money': '../../money/minorUnits',
     '../../../types/database.types': './json',
+    '../../../lib/time/ymd': '../../time/ymd',
   }],
   ['src/features/decisions/lib/voting.ts', `${D}/voting.ts`, 'todos-deps', { '../../../lib/queries/usePlanning': './planningTypes' }],
   ['src/features/decisions/lib/resolveDecision.ts', `${D}/resolveDecision.ts`, 'todos-deps', { '../../../types/database.types': './json' }],
@@ -107,6 +111,8 @@ const FILE_PAIRS = [
   }],
   ['src/features/people/lib/travelDetails.ts', `${D}/travelDetails.ts`, 'todos-deps', {
     '../../../types': './timelineEvent',
+    '../../../lib/time/format': '../../time/format',
+    '../../../lib/time/ymd': '../../time/ymd',
     '../../../types/database.types': './json',
   }],
 ]

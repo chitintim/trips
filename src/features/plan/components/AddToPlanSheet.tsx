@@ -1,3 +1,4 @@
+import { tripZone } from '../../../lib/time'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Modal, Button, useToast, ConfirmDiscardSheet } from '../../../components/ui'
@@ -77,7 +78,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   const { intents, isMember, canSuggestIdea, isLoading: permsLoading } = useAddIntents(trip)
   const ideaOnly = isMember && canSuggestIdea
   const { data: participants } = useParticipants(tripId)
-  const save = useAddToPlanSave(tripId, user?.id, ideaOnly, isMember)
+  const save = useAddToPlanSave(tripId, user?.id, ideaOnly, isMember, tripZone(trip))
 
   const seed = seedState(baseCurrency, defaultDate || trip.start_date, defaultIsVote)
   const { values, setValues, clearDraft } = useFormDraft<AddFormState>(`add-to-plan:v2:${tripId}`, seed)
@@ -215,6 +216,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
           )}
           {intent === 'question' && (
             <QuestionForm
+              zone={tripZone(trip)}
               values={values.question}
               onChange={(p) => patch('question', p)}
               onTemplate={(title) => setValues((prev) => ({ ...prev, question: applyTemplate(prev.question, title) }))}

@@ -1,3 +1,4 @@
+import { useTripToday } from '../../../lib/time'
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
@@ -21,6 +22,7 @@ export function useTodoGroups(tripId: string) {
   const { data: checklists, isLoading: checklistsLoading, isError: checklistsError } = useChecklists(tripId)
   const { data: sections } = useSections(tripId)
   const sectionVoters = useSectionVoters(tripId)
+  const today = useTripToday(trip)
 
   const finished = trip ? isTripFinished(trip) : false
   const myParticipant = (participants ?? []).find((p) => p.user_id === user?.id)
@@ -39,7 +41,8 @@ export function useTodoGroups(tripId: string) {
         closedSectionIds,
         finished,
       }),
-    [actions, checklists, participants, user?.id, trip, sectionVoters, closedSectionIds, finished]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [actions, checklists, participants, user?.id, trip, sectionVoters, closedSectionIds, finished, today]
   )
   const groups = useMemo(() => groupTodos(views, { userId: user?.id, finished, viewerInScope: isParticipant }), [views, user?.id, finished, isParticipant])
 
@@ -48,6 +51,7 @@ export function useTodoGroups(tripId: string) {
     groups,
     finished,
     isParticipant,
+    today,
     isLoading: actionsLoading || checklistsLoading,
     isError: actionsError || checklistsError,
   }

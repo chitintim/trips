@@ -3,6 +3,8 @@
  * propose tool passes first, live reads, content-origin labels and the one
  * store-and-emit step.
  */
+import { formatDay, formatDeadline } from '../../../_shared/time/format.ts'
+import { addDays, diffDays, isYmd } from '../../../_shared/time/ymd.ts'
 import { z } from 'npm:zod@3'
 import { effectiveTripStage } from '../../../_shared/todos/deps/tripStage.ts'
 import { type ChatActionEnvelope, type Json, MAX_ACTIONS_PER_TURN, memoize, refuse, type ToolCtx, type ToolResult } from '../types.ts'
@@ -75,36 +77,24 @@ export function stableStringify(v: unknown): string {
 // Dates (UTC calendar days; the app's trip dates are naive)
 // ---------------------------------------------------------------------------
 
-const DAY_MS = 86_400_000
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 export function isRealDate(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
-  const d = new Date(`${s}T00:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+  return isYmd(s)
 }
 
-export function addDays(s: string, days: number): string {
-  return new Date(new Date(`${s}T00:00:00Z`).getTime() + days * DAY_MS).toISOString().slice(0, 10)
-}
+export { addDays }
 
 export function daysBetween(from: string, to: string): number {
-  return Math.round((new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / DAY_MS)
+  return diffDays(from, to) ?? 0
 }
 
 /** "Fri 21 Nov" (year added when it is not the current year). */
 export function dayLabel(s: string, today: string): string {
-  const d = new Date(`${s}T00:00:00Z`)
-  const base = `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
-  return s.slice(0, 4) === today.slice(0, 4) ? base : `${base} ${s.slice(0, 4)}`
+  return formatDay(s, { year: s.slice(0, 4) !== today.slice(0, 4) })
 }
 
-export function dateTimeLabel(iso: string, today: string): string {
-  const d = new Date(iso)
-  const hh = String(d.getUTCHours()).padStart(2, '0')
-  const mm = String(d.getUTCMinutes()).padStart(2, '0')
-  return `${dayLabel(d.toISOString().slice(0, 10), today)} ${hh}:${mm} UTC`
+/** An instant on the trip's clock, zone always named: "Fri 21 Nov, 18:00 (Tokyo time)". */
+export function dateTimeLabel(iso: string, zone: string, now: Date): string {
+  return formatDeadline(iso, zone, { always: true, now })
 }
 
 // ---------------------------------------------------------------------------
@@ -163,7 +153,7 @@ export function tripState(ctx: ToolCtx): Promise<TripState> {
         confirmation = row.confirmation_enabled ?? confirmation
       }
     } catch { /* keep the snapshot */ }
-    const stage = effectiveTripStage({ status: status as never, start_date: ctx.trip.start_date, end_date: ctx.trip.end_date }, ctx.today)
+    const stage = effectiveTripStage({ status: status as never, start_date: ctx.trip.start_date, end_date: ctx.trip.end_date, time_zone: ctx.trip.time_zone }, ctx.now)
     return { frozen: snapshot != null, finished: stage === 'trip_completed', confirmationEnabled: confirmation === true }
   })
 }

@@ -3,6 +3,8 @@
  * Mirrors addFlow.ts QuestionValues / buildSectionInsert / buildQuestionOptionRows.
  * Executor: createQuestionWithOptions(tripId, values).
  */
+import { fromZonedInput } from '../../../_shared/time/zones.ts'
+import { tripZone } from '../../../_shared/time/tripToday.ts'
 import { z } from 'npm:zod@3'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { CreateQuestionBasis, CreateQuestionParams, CreateQuestionPreview } from './cards.ts'
@@ -82,7 +84,8 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
 
   let answerBy: string | null = null
   if (v.deadline != null) {
-    const t = Date.parse(v.deadline)
+    // A time sent without an offset is read on the trip's clock, not the server's.
+    const t = Date.parse(fromZonedInput(v.deadline, tripZone(ctx.trip)) ?? v.deadline)
     if (Number.isNaN(t)) return refuse('deadline must be an ISO date-time such as 2026-11-20T18:00:00Z, or null.')
     if (t <= ctx.now.getTime()) return refuse('That deadline has already passed.')
     answerBy = new Date(t).toISOString()
@@ -138,7 +141,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     title: v.title,
     shape_label: shape === 'personal' ? 'Own choice: each person orders for themselves' : 'Group choice: everyone answers together',
     method_label: shape === 'personal' ? 'Own order' : METHOD_LABEL[method],
-    deadline_label: answerBy ? dateTimeLabel(answerBy, ctx.today) : null,
+    deadline_label: answerBy ? dateTimeLabel(answerBy, tripZone(ctx.trip), ctx.now) : null,
     options: options.map((o) => ({
       title: o.title,
       note: o.note,

@@ -8,6 +8,10 @@
  * place (proposal 3.3 / 3.4). Components and emails import from here instead
  * of re-typing copy. Pure.
  */
+import { formatDateShort, formatDay } from '../time/format.ts'
+import { tripZone } from '../time/tripToday.ts'
+import { isYmd } from '../time/ymd.ts'
+import { endOfDayInZone, todayInZone, toInstant } from '../time/zones.ts'
 import type { TodoKind } from './types.ts'
 
 // ---------------------------------------------------------------------------
@@ -59,33 +63,23 @@ export function todoHref(tripId: string, todo: { link: string }): string {
 // Formatting helpers (pure, no Intl locale surprises in tests)
 // ---------------------------------------------------------------------------
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** `12 Dec` from a YYYY-MM-DD date or an ISO timestamp (local time for timestamps). */
-export function formatDayMonth(value: string): string {
-  const d = parseDate(value)
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`
-}
-
-function parseDate(value: string): Date {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const [y, m, d] = value.split('-').map(Number)
-    return new Date(y, m - 1, d, 12)
-  }
-  return new Date(value)
+/** `12 Dec` from a YYYY-MM-DD date, or from an ISO timestamp read on the trip's calendar. */
+export function formatDayMonth(value: string, tz: string = tripZone(null)): string {
+  return formatDateShort(isYmd(value) ? value : todayInZone(value, tz))
 }
 
 /**
  * "answer by Fri" when the deadline is within the next 6 days, otherwise
  * "answer by Fri 21 Nov" (answers are still accepted later, so never "closes"). After the deadline: "deadline passed".
+ * The day is the one on the trip's calendar.
  */
-export function closesLabel(deadline: string, now: Date): string {
-  const d = parseDate(deadline)
-  if (d.getTime() < now.getTime()) return 'deadline passed'
-  const days = (d.getTime() - now.getTime()) / 86_400_000
-  const wd = WEEKDAYS[d.getDay()]
-  return days < 6 ? `answer by ${wd}` : `answer by ${wd} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+export function closesLabel(deadline: string, now: Date, tz: string = tripZone(null)): string {
+  const at = toInstant(isYmd(deadline) ? endOfDayInZone(deadline, tz) : deadline)
+  if (!at) return 'deadline passed'
+  if (at.getTime() < now.getTime()) return 'deadline passed'
+  const days = (at.getTime() - now.getTime()) / 86_400_000
+  const full = formatDay(todayInZone(at, tz))
+  return days < 6 ? `answer by ${full.split(' ')[0]}` : `answer by ${full}`
 }
 
 /** `£120`, `£4,698.61`, `¥15,000`: no decimals when the amount is whole. */
@@ -190,8 +184,7 @@ export const CLAIM_FINISH_LABEL = 'Finish'
  * show the local time first and the UTC time in brackets). Only emails and the public page's brackets spell the day in UTC.
  */
 export function formatWeekdayDayMonth(value: string): string {
-  const d = parseDate(value)
-  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+  return formatDay(value.slice(0, 10))
 }
 /** Second line of a claim to-do on a receipt sent to the table: "Dinner at Kumo · Reply by Fri 20 Nov". */
 export const claimSubtitle = (description: string, deadline: string | null) =>

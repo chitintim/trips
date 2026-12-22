@@ -105,6 +105,16 @@ export function useNow(): Date {
   return useMemo(() => new Date(t), [t])
 }
 
+/**
+ * For work that depends on the clock in coarse steps (a day rolling over, a deadline passing): `keyAt(now)` turns the time into a short string and
+ * the component re-renders only when that string changes, never just because a minute went by. Put the returned value in the memo's dependencies.
+ * `keyAt` must be stable (useCallback) and cheap.
+ */
+export function useClockKey(keyAt: (nowMs: number) => string): string {
+  const getSnapshot = useCallback(() => keyAt(sharedClock.getSnapshot()), [keyAt])
+  return useSyncExternalStore(sharedClock.subscribe, getSnapshot, getSnapshot)
+}
+
 /** Today on the TRIP's calendar (YYYY-MM-DD). Re-renders only when that date changes, not every minute. */
 export function useTripToday(trip: TripZoneSource | null | undefined): string {
   const zone = trip?.time_zone ?? null

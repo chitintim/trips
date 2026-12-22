@@ -4,6 +4,7 @@
 // What was wrong: an all-day item (a hotel, "Alice arrives" saved without a time) sorts first on its day and has no start time, so the scan stopped on it as
 // "NEXT" and never looked at the timed items after it: NOW was never shown on any day with an all-day item. All-day and untimed items are not "now" and are
 // not "next" (they have no moment); only timed ones are scanned.
+import { addDays } from '../../../lib/time/ymd'
 import type { PlanItem } from './planItems'
 
 export interface WallClockNow {
@@ -20,18 +21,11 @@ export interface NowNext {
 
 const hhmm = (t: string | null) => (t ?? '').slice(0, 5)
 
-/** The calendar day before `date` (YYYY-MM-DD), by plain arithmetic: no time zone involved. */
-function dayBefore(date: string): string {
-  const [y, m, d] = date.split('-').map(Number)
-  const t = new Date(Date.UTC(y, m - 1, d - 1))
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`
-}
-
 export function pickNowNext(items: ReadonlyArray<PlanItem>, clock: WallClockNow): NowNext {
   const timed = items
     .filter((i) => (i.stage === 'decided' || i.stage === 'booked') && !!i.date && !i.allDay && !!i.startTime)
     .sort((a, b) => (a.date! + hhmm(a.startTime)).localeCompare(b.date! + hhmm(b.startTime)))
-  const yesterday = dayBefore(clock.date)
+  const yesterday = addDays(clock.date, -1)
   const nowTime = clock.time.slice(0, 5)
 
   let now: PlanItem | null = null

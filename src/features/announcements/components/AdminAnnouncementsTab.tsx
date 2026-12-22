@@ -1,3 +1,4 @@
+import { deviceZone, endOfDayInZone, formatInstantDay } from '../../../lib/time'
 import { FormEvent, useState } from 'react'
 import { Badge, Button, Card, EmptyState, Input, Modal, Skeleton, TextArea, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -17,12 +18,12 @@ const stateBadge: Record<AnnouncementState, { variant: 'success' | 'info' | 'neu
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB')
+  return formatInstantDay(iso, deviceZone(), { year: true })
 }
 
 /** timestamptz for the end of the picked day, so an announcement "ending 2 Aug" runs through 2 Aug. */
 function endOfDayIso(dateInput: string): string {
-  return new Date(`${dateInput}T23:59:59`).toISOString()
+  return endOfDayInZone(dateInput, deviceZone())!.toISOString()
 }
 
 interface FormState {

@@ -1,3 +1,4 @@
+import { deviceZone, formatDate, todayInZone } from '../../../lib/time'
 import { HTMLAttributes, useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { UserAvatar, type AvatarProps } from '../Avatar'
@@ -178,7 +179,7 @@ export function SelectionAvatars({
     if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`
     if (diffDays < 7) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`
 
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    return formatDate(todayInZone(date, deviceZone()))
   }
 
   // Sort selections by most recent first

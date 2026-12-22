@@ -14,6 +14,9 @@
  * these switches); Organise with AI covers that job.
  * The handler calls this once per turn; everything else reads that one decision.
  */
+import { addDays, isYmd } from '../_shared/time/ymd.ts'
+import { todayInZone } from '../_shared/time/zones.ts'
+
 export const UPCOMING_GRACE_DAYS = 30
 
 export interface TripDates { start_date?: string | null; end_date?: string | null }
@@ -22,8 +25,7 @@ function dateOnly(v: string | null | undefined): string | null | 'bad' {
   if (v === null) return null
   if (typeof v !== 'string') return 'bad'
   const d = v.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d + 'T00:00:00Z'))) return 'bad'
-  return d
+  return isYmd(d) ? d : 'bad'
 }
 
 /** True when the trip is not long finished (see header). `now` is injectable for tests. */
@@ -34,7 +36,7 @@ export function tripIsUpcoming(trip: TripDates | null | undefined, now: Date = n
   if (end === 'bad' || start === 'bad') return false
   const ref = end ?? start
   if (ref === null) return true
-  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - UPCOMING_GRACE_DAYS)).toISOString().slice(0, 10)
+  const cutoff = addDays(todayInZone(now, 'UTC'), -UPCOMING_GRACE_DAYS) // UTC on purpose: the SQL twin _chat_trip_upcoming counts in UTC
   return ref >= cutoff
 }
 

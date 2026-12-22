@@ -1,3 +1,4 @@
+import { useTripToday } from '../../../lib/time'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -77,6 +78,7 @@ export function PlanItemSheet({
   headcount,
   onNavigateToExpense,
 }: PlanItemSheetProps) {
+  const today = useTripToday(trip)
   const tripId = trip.id
   const { showToast } = useToast()
   const { data: places } = usePlaces(tripId)
@@ -137,7 +139,7 @@ export function PlanItemSheet({
   const decisionIsPersonal = decisionSection ? getDecisionShape(decisionSection.metadata) === 'personal' : false
   const body = sheetBody({ item, section: decisionSection })
   const questionOpen = !!decisionSection && decisionSection.status !== 'completed'
-  const status = planItemStatus(item)
+  const status = planItemStatus(item, today)
   const bookedIds = liveBookedOptionIds(bookings || [])
   const bookedSummary = bookingSummaryText(item.booking)
   // "Put it on the plan" on a still-open vote is the Decide sheet (one step: record the winner and give it a day).

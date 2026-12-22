@@ -9,10 +9,10 @@ import type { SnapshotExpense, SnapshotParticipant, TripSnapshot } from './types
  * (`claims_closed_at`), or the trip is frozen. Receipts never sent, and snapshots from before the migration, behave exactly as before.
  */
 
-const NOW = new Date(2026, 10, 16, 12, 0, 0) // Mon 16 Nov 2026, local noon
-const FUTURE = new Date(2026, 10, 20, 12, 0, 0).toISOString() // Fri 20 Nov
-const PAST = new Date(2026, 10, 15, 12, 0, 0).toISOString()
-const SENT_AT = new Date(2026, 10, 14, 12, 0, 0).toISOString()
+const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0)) // Mon 16 Nov 2026, noon on the trip's clock (London), whatever the machine's zone
+const FUTURE = new Date(Date.UTC(2026, 10, 20, 12, 0, 0)).toISOString() // Fri 20 Nov
+const PAST = new Date(Date.UTC(2026, 10, 15, 12, 0, 0)).toISOString()
+const SENT_AT = new Date(Date.UTC(2026, 10, 14, 12, 0, 0)).toISOString()
 
 const person = (id: string, name: string, over: Partial<SnapshotParticipant> = {}): SnapshotParticipant => ({
   user_id: id,
@@ -40,7 +40,7 @@ const base: SnapshotExpense = {
   ai_parsed: true,
   status: 'pending_allocation',
   participant_ids: null,
-  created_at: new Date(2026, 10, 12, 12, 0, 0).toISOString(), // 4 days before NOW
+  created_at: new Date(Date.UTC(2026, 10, 12, 12, 0, 0)).toISOString(), // 4 days before NOW
   claims: [{ user_id: 'sam', source: 'self', created_by: 'sam', line_item_id: 'l1', quantity_claimed: 1, amount_owed: 30 }],
   line_items: lines,
   allocation_link: { code: 'abc123' },
@@ -231,7 +231,7 @@ describe('the payer', () => {
   })
 
   it('at most 3 receipt to-dos, the oldest deadline first; frozen = none', () => {
-    const many = ['a', 'b', 'c', 'd'].map((n, i) => sent({ id: `e${n}`, description: `Meal ${n}`, claim_deadline: new Date(2026, 10, 10 + i, 12).toISOString() }))
+    const many = ['a', 'b', 'c', 'd'].map((n, i) => sent({ id: `e${n}`, description: `Meal ${n}`, claim_deadline: new Date(Date.UTC(2026, 10, 10 + i, 12)).toISOString() }))
     const s = snap(many)
     expect(ids(s, 'tim')).toEqual(['claim:ea:payer', 'claim:eb:payer', 'claim:ec:payer'])
     const frozen = snap(many, { trip: { ...snap([]).trip, settlement_snapshot: { frozen: true } } })
@@ -262,7 +262,7 @@ describe('the payer', () => {
   })
 
   it('"Sort out the rest" stays however old the receipt is', () => {
-    const old = sent({ claim_deadline: PAST, created_at: new Date(2026, 5, 1).toISOString() })
+    const old = sent({ claim_deadline: PAST, created_at: new Date(Date.UTC(2026, 5, 1)).toISOString() })
     expect(todos(snap([old]), 'tim')[0].title).toContain('Sort out the rest')
   })
 })

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { formatDistanceToNow } from 'date-fns'
+import { formatRelative } from '../../../lib/time'
 import { Badge, Button, Card, Deadline, EmptyState, SegmentedControl, Skeleton, UserAvatar } from '../../../components/ui'
 import { ErrorState } from '../../../components/ui/illustrations'
 import { useAuth } from '../../../hooks/useAuth'
@@ -7,7 +7,7 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useActions } from '../../../lib/queries/useActions'
-import { todayOfTrip } from '../lib/tripClock'
+import { todayOfTrip, zoneOfTrip } from '../lib/tripClock'
 import { useNotifications } from '../../../lib/queries/useNotifications'
 import { useWaitingOn } from '../../../lib/queries/useTodos'
 import { isTripFinished } from '../../../lib/answers/answers'
@@ -103,7 +103,8 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
     () => computeActionGaps(actions ?? [], participants ?? [], todayOfTrip(trip), trip.start_date ?? null),
     [actions, participants, trip]
   )
-  const deadlines = useMemo(() => upcomingCancellationDeadlines(bookings ?? []), [bookings])
+  const zone = zoneOfTrip(trip)
+  const deadlines = useMemo(() => upcomingCancellationDeadlines(bookings ?? [], Date.now(), undefined, zone), [bookings, zone])
   const standings = useRsvpStandings(trip, participants)
   const notAsking = useMemo(
     () =>
@@ -202,7 +203,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
                     {g.kind === 'up_for_grabs'
                       ? `Nobody has picked this up yet: ${g.title}`
                       : `Assigned to someone who is no longer on the trip: ${g.title}`}
-                    {g.due && <span className="text-[var(--text-muted)]">{` · due ${formatDayMonth(g.due)}`}</span>}
+                    {g.due && <span className="text-[var(--text-muted)]">{` · due ${formatDayMonth(g.due, zoneOfTrip(trip))}`}</span>}
                   </span>
                   {g.overdue && (
                     <Badge variant="error" size="sm">
@@ -242,7 +243,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
                       <p className="text-xs text-[var(--text-muted)]">
                         {todoCountLabel(person.count)}
                         {person.overdueCount > 0 && ` · ${person.overdueCount} overdue`}
-                        {reminded && showLastReminded(reminded, tripFinished) && ` · Last reminded ${formatDistanceToNow(new Date(reminded), { addSuffix: true })}`}
+                        {reminded && showLastReminded(reminded, tripFinished) && ` · Last reminded ${formatRelative(reminded).toLowerCase()}`}
                         {isEscalated && ' · needs a personal nudge'}
                       </p>
                     </div>
@@ -293,6 +294,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
         <ul className="space-y-2">
           {waitingOn.byItem.map((item) => (
             <ItemRow
+              zone={zone}
               key={item.id}
               item={item}
               nameOf={nameOf}
@@ -329,6 +331,7 @@ function progressLabel(item: WaitingOnItem): string | null {
 
 function ItemRow({
   item,
+  zone,
   nameOf,
   todoFor,
   canNudge,
@@ -336,6 +339,7 @@ function ItemRow({
   onEdit,
 }: {
   item: WaitingOnItem
+  zone: string
   nameOf: (userId: string) => string
   todoFor: (userId: string) => Todo | undefined
   canNudge: (userId: string, todo: Todo) => boolean
@@ -353,7 +357,7 @@ function ItemRow({
                 {KIND_ICON[item.kind]} {item.title}
               </p>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {[progress, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due)}` : null].filter(Boolean).join(' · ') ||
+                {[progress, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due, zone)}` : null].filter(Boolean).join(' · ') ||
                   (item.userIds.length > 1 ? `${item.userIds.length} people` : '')}
               </p>
             </div>

@@ -3,6 +3,8 @@
  * Keep the code identical; only import specifiers and comments may differ.
  * Enforced by scripts/check-contract-drift.mjs.
  */
+import { diffDays } from '../../time/ymd.ts'
+import { formatDay } from '../../time/format.ts'
 import type { TimelineEvent } from './timelineEvent.ts'
 import type { Json } from './json.ts'
 
@@ -162,21 +164,8 @@ export function travelLegOtherEnd(event: Pick<TimelineEvent, 'metadata'>): {
   }
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-function utcMs(date: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (!m) return null
-  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return Number.isNaN(ms) ? null : ms
-}
-
 function shortDate(date: string): string | null {
-  const ms = utcMs(date)
-  if (ms === null) return null
-  const d = new Date(ms)
-  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
+  return formatDay(date) || null
 }
 
 /** One plain line about the other end of a main leg, or null when there is none. */
@@ -186,10 +175,8 @@ export function travelLegSummary(event: Pick<TimelineEvent, 'metadata' | 'event_
     const day = shortDate(other.setOffDate)
     if (!day) return null
     let text = `Sets off ${day}${other.setOffTime ? ` ${other.setOffTime}` : ''}`
-    const from = utcMs(other.setOffDate)
-    const to = event.event_date ? utcMs(event.event_date) : null
-    if (from !== null && to !== null) {
-      const days = Math.round((to - from) / 86_400_000)
+    const days = event.event_date ? diffDays(other.setOffDate, event.event_date) : null
+    if (days !== null) {
       if (days === 1) text += ' · lands next day'
       else if (days > 1) text += ` · lands ${days} days later`
     }

@@ -8,6 +8,7 @@
  * is only ever stamped on a question's option; a plain timeline event shows no
  * chip until its date has passed (then Done).
  */
+import { todayLocal } from '../../../lib/time/tripToday'
 import { formatMoney } from '../../../lib/money'
 import type { PlanItem, PlanItemBookingInfo, PlanItemEditTarget } from './planItems'
 
@@ -25,11 +26,7 @@ type StatusInput = Pick<PlanItem, 'stage' | 'date' | 'optionId' | 'sectionId'> &
 }
 
 /** Local YYYY-MM-DD (the plan's dates are calendar days, not instants). */
-export function localDateIso(now: Date = new Date()): string {
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
-  return `${now.getFullYear()}-${m}-${d}`
-}
+export const localDateIso = todayLocal
 
 /**
  * The status comes from the question's real state, not from the option's
@@ -37,7 +34,7 @@ export function localDateIso(now: Date = new Date()): string {
  * 'proposal' until it is booked or scheduled); a question nobody decided on a
  * finished trip is Closed, never Open.
  */
-export function planItemStatus(item: StatusInput, today: string = localDateIso(), opts: { tripFinished?: boolean } = {}): ItemStatus | null {
+export function planItemStatus(item: StatusInput, today: string = todayLocal(), opts: { tripFinished?: boolean } = {}): ItemStatus | null {
   if (item.stage === 'idea' || item.stage === 'proposal') {
     if (item.isUnscheduledWinner && item.vote?.sectionStatus === 'completed') return { label: 'Decided', variant: 'success' }
     if (opts.tripFinished) return { label: 'Closed', variant: 'neutral' }

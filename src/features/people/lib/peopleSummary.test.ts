@@ -73,7 +73,7 @@ describe('computeRsvpStandings', () => {
 
 describe('reply-by display', () => {
   it('shows the deadline as the end of its calendar day', () => {
-    expect(replyByEnd('2026-11-18T00:00:00.000Z')).toBe('2026-11-18T23:59:59')
+    expect(replyByEnd('2026-11-18T00:00:00.000Z')).toBe('2026-11-18T23:59:59.999Z') // end of the 18th in London (the trip has no zone)
     expect(replyByEnd(null)).toBeNull()
   })
   it('formats the date from the date part only', () => {

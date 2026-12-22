@@ -66,7 +66,7 @@ describe('formatDayHeader', () => {
   })
 
   it('uses en-GB weekday and date wording', () => {
-    expect(formatDayHeader('2026-07-05', start, end).label).toBe('Sunday 5 Jul')
+    expect(formatDayHeader('2026-07-05', start, end).label).toBe('Sun 5 Jul')
   })
 
   it('labels the first day of the trip as Day 1', () => {

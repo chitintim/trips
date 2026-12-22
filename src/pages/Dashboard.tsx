@@ -1,3 +1,4 @@
+import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { dashboardCapacityLabel } from '../lib/capacityText'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -197,8 +198,9 @@ export function Dashboard() {
 // the legacy Dashboard's sort exactly.
 // ---------------------------------------------------------------------------
 
+/** A date column as it is; a timestamp as the day it was on this device. */
 function formatDate(date: string): string {
-  return new Date(date).toLocaleDateString('en-GB')
+  return formatDay(isYmd(date) ? date : todayInZone(date, deviceZone()), { year: true })
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +275,7 @@ function AdminTripsTab() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {buckets.ordered.map((trip) => {
-                  const timing = getTripTiming(trip.start_date, trip.end_date)
+                  const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
                   return (
                     <tr
                       key={trip.id}
@@ -761,7 +763,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
             />
             <Input
               label="Expiry date"
-              value={new Date(Date.now() + parseInt(values.expiresInDays, 10) * 86400000).toLocaleDateString('en-GB')}
+              value={formatDate(addDays(todayLocal(), parseInt(values.expiresInDays, 10)))}
               disabled
             />
           </div>

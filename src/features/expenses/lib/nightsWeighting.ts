@@ -17,6 +17,7 @@
  * as such, with the trip-date fallback guaranteeing a sane result even
  * when it misses.
  */
+import { ymdToDayNumber } from '../../../lib/time/ymd'
 import type { TimelineEvent } from '../../../types'
 import { isExtraTravelLeg, isMainTravelLeg, travelEventDirection } from '../../people/lib/travelDetails'
 
@@ -32,12 +33,8 @@ const DEPARTURE_RE = /\b(depart(ure|s|ing)?|check[- ]?out|leav(e|es|ing)|flight 
 
 const ARRIVAL_DEPARTURE_CATEGORIES = new Set(['flight', 'transport', 'transfer'])
 
-function parseDateOnly(dateStr: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return Date.UTC(y, m - 1, d)
-}
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000
+/** Whole-day number of a YYYY-MM-DD date (NaN if it is not one). */
+const dayNo = (date: string): number => ymdToDayNumber(date) ?? Number.NaN
 
 /**
  * Finds the best-guess arrival/departure date (YYYY-MM-DD) for a participant
@@ -63,7 +60,7 @@ function findParticipantEventDate(
   // Earliest match for arrival, latest for departure -- callers pass the
   // right matcher, and sorting by event_date covers both by using the
   // matcher's own semantics (arrival: first; departure: last).
-  const sorted = [...candidates].sort((a, b) => parseDateOnly(a.event_date) - parseDateOnly(b.event_date))
+  const sorted = [...candidates].sort((a, b) => dayNo(a.event_date) - dayNo(b.event_date))
   return matcher === ARRIVAL_RE ? sorted[0].event_date : sorted[sorted.length - 1].event_date
 }
 
@@ -81,8 +78,8 @@ export function computeNightsWeights(
   tripStartDate: string,
   tripEndDate: string
 ): NightsWeightResult[] {
-  const tripStartMs = parseDateOnly(tripStartDate)
-  const tripEndMs = parseDateOnly(tripEndDate)
+  const tripStartDay = dayNo(tripStartDate)
+  const tripEndDay = dayNo(tripEndDate)
 
   return participantIds.map((participantId) => {
     const arrivalEventDate = findParticipantEventDate(events, participantId, ARRIVAL_RE)
@@ -90,16 +87,16 @@ export function computeNightsWeights(
 
     const derivedFromEvents = !!arrivalEventDate || !!departureEventDate
 
-    let arrivalMs = arrivalEventDate ? parseDateOnly(arrivalEventDate) : tripStartMs
-    let departureMs = departureEventDate ? parseDateOnly(departureEventDate) : tripEndMs
+    let arrivalDay = arrivalEventDate ? dayNo(arrivalEventDate) : tripStartDay
+    let departureDay = departureEventDate ? dayNo(departureEventDate) : tripEndDay
 
     // Clamp to trip bounds -- an event outside the trip window (bad data,
     // or a pre-trip flight booked a different day) shouldn't produce a
     // nonsensical night count.
-    arrivalMs = Math.min(Math.max(arrivalMs, tripStartMs), tripEndMs)
-    departureMs = Math.min(Math.max(departureMs, tripStartMs), tripEndMs)
+    arrivalDay = Math.min(Math.max(arrivalDay, tripStartDay), tripEndDay)
+    departureDay = Math.min(Math.max(departureDay, tripStartDay), tripEndDay)
 
-    let nights = Math.round((departureMs - arrivalMs) / MS_PER_DAY)
+    let nights = departureDay - arrivalDay
     if (nights < 1) nights = 1
 
     return { participantId, nights, derivedFromEvents }

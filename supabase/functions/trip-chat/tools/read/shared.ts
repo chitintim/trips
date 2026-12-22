@@ -6,6 +6,8 @@
  * questionCardModel / answerCopy, rsvpLabels). Raw enum values must never reach
  * the model or the user; every status goes through a map here.
  */
+import { formatDay } from '../../../_shared/time/format.ts'
+import { tripToday } from '../../../_shared/time/tripToday.ts'
 import { z } from 'npm:zod@3'
 import { memoize, refuse, type ChatTrip, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import { effectiveTripStage } from '../../../_shared/todos/deps/tripStage.ts'
@@ -73,8 +75,8 @@ const STAGE_WORDS: Record<TripStatus, string> = {
 }
 
 /** The trip's stage in the app's words, from the EFFECTIVE stage (stored status upgraded by the dates). */
-export function stageWords(trip: Pick<ChatTrip, 'status' | 'start_date' | 'end_date'>, today: Date | string = new Date()): string {
-  const stage = effectiveTripStage({ status: trip.status as TripStatus, start_date: trip.start_date, end_date: trip.end_date }, today)
+export function stageWords(trip: Pick<ChatTrip, 'status' | 'start_date' | 'end_date' | 'time_zone'>, today: Date | string = new Date()): string {
+  const stage = effectiveTripStage({ status: trip.status as TripStatus, start_date: trip.start_date, end_date: trip.end_date, time_zone: trip.time_zone }, today)
   return STAGE_WORDS[stage] ?? 'Planning'
 }
 
@@ -110,7 +112,7 @@ export function rsvpWords(status: string | null | undefined): string {
  * replied and is no longer being asked. Also returns the trip's places for the roster line.
  */
 export function replyWordsFor(
-  trip: Pick<ChatTrip, 'status' | 'start_date' | 'end_date' | 'confirmation_enabled' | 'confirmation_deadline' | 'capacity_limit'>,
+  trip: Pick<ChatTrip, 'status' | 'start_date' | 'end_date' | 'time_zone' | 'confirmation_enabled' | 'confirmation_deadline' | 'capacity_limit'>,
   people: ReadonlyArray<RsvpPersonInput>,
   now: Date
 ): { words: (userId: string) => string; places: ReturnType<typeof tripPlaces>; repliesClosed: boolean } {
@@ -118,10 +120,11 @@ export function replyWordsFor(
     confirmation_enabled: trip.confirmation_enabled,
     confirmation_deadline: trip.confirmation_deadline,
     capacity_limit: trip.capacity_limit ?? null,
+    time_zone: trip.time_zone,
   }
   const places = tripPlaces(tripInput, people)
-  const stage = effectiveTripStage({ status: trip.status as TripStatus, start_date: trip.start_date, end_date: trip.end_date }, now)
-  const today = now.toISOString().slice(0, 10)
+  const stage = effectiveTripStage({ status: trip.status as TripStatus, start_date: trip.start_date, end_date: trip.end_date, time_zone: trip.time_zone }, now)
+  const today = tripToday(trip, now)
   const standingOf = (p: RsvpPersonInput) => rsvpStanding({ trip: tripInput, stage, person: p, places, today, now })
   const byId = new Map(people.map((p) => [p.user_id, p]))
   const probe = people[0] ? standingOf(people[0]) : null
@@ -321,15 +324,10 @@ export function isDateOnly(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s)
 }
 
-/** "Fri 21 Nov" from YYYY-MM-DD (UTC-safe, no Intl locale surprises). */
-const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "Fri 21 Nov" from YYYY-MM-DD. */
 export function dateWords(value: string | null | undefined): string | null {
   if (!value) return null
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
-  if (!m) return value
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
-  return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`
+  return formatDay(value.slice(0, 10)) || value
 }
 
 export function timeWords(value: string | null | undefined): string | null {

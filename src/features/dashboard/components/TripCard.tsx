@@ -5,7 +5,7 @@ import { StageRail, getTripAccentStyle } from '../../../components/layout'
 import { getTripStatusLabel } from '../../../lib/tripStatus'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
 import { effectiveTripStage } from '../../../lib/tripStage'
-import { diffDays, formatDateRange, tripToday } from '../../../lib/time'
+import { diffDays, formatDateRange, useTripToday } from '../../../lib/time'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 
 interface TripCardProps {
@@ -24,13 +24,13 @@ export function TripCard({ trip }: TripCardProps) {
   const navigate = useNavigate()
   const needsYou = (trip.attention_count ?? 0) > 0
 
+  // "Today" is the trip's own calendar day (src/lib/time), so the countdown is the same for everyone.
+  const today = useTripToday(trip)
+
   // Stage-driven UI runs on the EFFECTIVE stage (date-upgraded, never
   // downgraded) — a trip whose dates have started reads as ongoing even if
   // the organizer hasn't bumped the stored status yet.
-  const stage = effectiveTripStage(trip)
-
-  // "Today" is the trip's own calendar day (src/lib/time), so the countdown is the same for everyone.
-  const today = tripToday(trip as { time_zone?: string | null }) // `time_zone` is in the row; the generated types learn it at the next regeneration
+  const stage = effectiveTripStage(trip, today)
   const isUpcoming = trip.start_date > today
   const isOngoing = stage === 'trip_ongoing'
 
@@ -74,7 +74,7 @@ export function TripCard({ trip }: TripCardProps) {
                 ⏳ {daysToGo === 0 ? 'Today' : `${daysToGo} day${daysToGo === 1 ? '' : 's'} to go`}
               </Badge>
             )}
-            {isUpcoming && trip.confirmation_enabled === true && trip.confirmation_deadline && <Deadline date={replyByEnd(trip.confirmation_deadline) ?? trip.confirmation_deadline} kind="deadline" size="sm" />}
+            {isUpcoming && trip.confirmation_enabled === true && trip.confirmation_deadline && <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />}
             <span className="text-xs text-[var(--text-muted)]">{confirmedCountLabel(trip)}</span>
           </div>
         </Card.Content>

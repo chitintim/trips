@@ -1,3 +1,5 @@
+import { formatDeadline } from '../../../lib/time/format'
+import { tripZone } from '../../../lib/time/tripToday'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { SectionWithOptions, OptionVote } from '../../../lib/queries/usePlanning'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -228,7 +230,8 @@ export function escalatedUserIds(notifications: ReadonlyArray<LogRow>, maxRemind
 export function upcomingCancellationDeadlines(
   bookings: ReadonlyArray<Booking>,
   now: number = Date.now(),
-  windowMs: number = 7 * DAY_MS
+  windowMs: number = 7 * DAY_MS,
+  zone: string = tripZone(null)
 ): Blocker[] {
   const out: Blocker[] = []
   for (const b of bookings) {
@@ -239,7 +242,7 @@ export function upcomingCancellationDeadlines(
       kind: 'booking_cancellation_deadline',
       userId: b.booked_by,
       label: `Free cancellation on "${b.title}" ends soon`,
-      detail: `Cancellation deadline ${new Date(b.cancellation_deadline).toLocaleString()}.`,
+      detail: `Cancellation deadline ${formatDeadline(b.cancellation_deadline, zone, { now })}.`,
       entityId: b.id,
       deadline: b.cancellation_deadline,
       nudgeType: 'expiring_cancellation_window',
@@ -303,7 +306,7 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
     }
   })
 
-  const bookingDeadlines = upcomingCancellationDeadlines(input.bookings, now, bookingDeadlineWindowMs)
+  const bookingDeadlines = upcomingCancellationDeadlines(input.bookings, now, bookingDeadlineWindowMs, tripZone(input.trip))
   const todoCount = waitingOn.totalTodos
   return { people, bookingDeadlines, todoCount, totalCount: todoCount + bookingDeadlines.length }
 }

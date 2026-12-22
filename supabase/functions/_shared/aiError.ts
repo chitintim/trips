@@ -35,7 +35,7 @@ const RECEIPT_MESSAGES: Record<AiErrorCode, string> = {
   rate_limited: "You've reached your daily scan limit. Try again tomorrow, or enter it yourself.",
   busy: 'The scanner is busy right now. Please try again in a minute.',
   refused: "The scanner couldn't process this one. Please enter it yourself.",
-  unknown: 'Something went wrong while scanning. Please try again.',
+  unknown: "Couldn't scan that. Try again.",
 }
 
 /** Plain, user-safe copy per screen and code. `receipt` is the original set and stays the default. */
@@ -48,7 +48,7 @@ export const AI_ERROR_MESSAGES: Record<AiFeature, Record<AiErrorCode, string>> =
     rate_limited: "You've reached today's limit for reading links and photos. Try again tomorrow, or add it by hand.",
     busy: "This is busy right now. Please try again in a minute, or add it by hand.",
     refused: "We couldn't read that one. Please add it by hand.",
-    unknown: 'Something went wrong while reading that. Please try again.',
+    unknown: "Couldn't read that. Try again.",
   },
   nudge: {
     unreadable: "Couldn't draft that message. Please try again.",
@@ -57,7 +57,7 @@ export const AI_ERROR_MESSAGES: Record<AiFeature, Record<AiErrorCode, string>> =
     rate_limited: "You've reached today's limit for drafting messages.",
     busy: 'Drafting is busy right now. Please try again in a minute.',
     refused: "Couldn't draft a message for that one.",
-    unknown: 'Something went wrong while drafting. Please try again.',
+    unknown: "Couldn't draft that. Try again.",
   },
   reorganize: {
     unreadable: "Couldn't read the suggested plan. Please try again.",
@@ -66,7 +66,7 @@ export const AI_ERROR_MESSAGES: Record<AiFeature, Record<AiErrorCode, string>> =
     rate_limited: "You've reached today's limit for tidying the plan. Try again tomorrow.",
     busy: 'The assistant is busy right now. Please try again in a minute.',
     refused: "The assistant couldn't tidy this plan.",
-    unknown: 'Something went wrong while tidying the plan. Please try again.',
+    unknown: "Couldn't tidy up the plan. Try again.",
   },
 }
 

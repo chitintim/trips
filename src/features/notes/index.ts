@@ -10,5 +10,5 @@ export type { NoteCardProps } from './components/NoteCard'
 export { NoteComposer } from './components/NoteComposer'
 export type { NoteComposerProps } from './components/NoteComposer'
 
-export { sortNotesForDisplay, formatRelativeTime, NOTE_TYPE_CONFIG, NOTE_TYPE_OPTIONS, NOTE_CONTENT_MAX_LENGTH } from './lib/noteSorting'
+export { sortNotesForDisplay, formatRelativeTime, NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from './lib/noteSorting'
 export type { NoteTypeStyle } from './lib/noteSorting'

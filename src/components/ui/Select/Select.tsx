@@ -185,7 +185,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         </div>
 
         {hasError && (
-          <p id={errorId} className="mt-1.5 text-sm text-danger-600" role="alert">
+          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}

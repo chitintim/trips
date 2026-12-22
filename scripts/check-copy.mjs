@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Warn-only wording check: finds words in strings people read that docs/GLOSSARY.md retires. It prints warnings and exits 0 (use --strict to exit 1).
+// Wording check: finds words in strings people read that docs/GLOSSARY.md retires. Exits 0 with warnings; --strict (CI, `npm run lint:ci`) exits 1.
 //
 //   node scripts/check-copy.mjs [--strict] [--summary] [dir ...]      (default: src)
 //
@@ -73,7 +73,11 @@ for (const d of dirs) {
       if (t.startsWith('/*')) { if (!t.includes('*/')) inBlock = true; return }
       if (t.startsWith('//') || t.startsWith('*') || /^(import|export \* from|export \{)/.test(t) || /copy-ok/.test(line)) return
       const code = line.replace(/\s\/\/[^'"`]*$/, '') // trailing comment
-      for (const s of stringsOnLine(code)) {
+      if (/^\s*console\.\w+\(/.test(line)) return // developer log, never shown
+      for (const raw of stringsOnLine(code)) {
+        const s = raw.replace(/\$?\{[^}]*\}?/g, '…') // names inside ${…} and {…} are code, not words
+        if (/^(…|[a-z])[^\s]*[-_:/][^\s]*$/.test(s)) continue // a key, id, channel name or URL
+        if (/^\s*[(,]\s*\w+(:| &&)/.test(s)) continue // code that looked like JSX text
         if (!/[A-Za-z]/.test(s) || (/^[a-z0-9_:./#-]+$/.test(s))) continue // a single lower-case token: a key, enum value, class or route
         if (/^[\w-]+\s*(\|\s*[\w-]+\s*)*$/.test(s) && !/[A-Z]/.test(s.slice(1)) && !/\s/.test(s)) continue
         for (const [re, use, section] of RULES) if (re.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use, section })

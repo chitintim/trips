@@ -40,7 +40,7 @@ export const ACTIONS_OFF_MESSAGE = "Changes from the assistant are switched off 
 export const CHAT_RPC_MISSING_MESSAGE = 'Confirming from chat is not switched on yet.'
 
 export function describeChatRpcError(error: DbError | null | undefined): string {
-  if (!error) return 'Something went wrong. Please try again.'
+  if (!error) return "Couldn't do that. Try again."
   if (isMissingObject(error)) return CHAT_RPC_MISSING_MESSAGE
   switch (error.hint) {
     case 'daily_cap':
@@ -64,7 +64,7 @@ export function describeChatRpcError(error: DbError | null | undefined): string 
     case 'not_started':
       return 'This one has not been started yet. Please try again.'
     default:
-      return 'Something went wrong. Please try again.'
+      return "Couldn't do that. Try again."
   }
 }
 

@@ -131,7 +131,7 @@ Deno.test('errorResponse: a custom-status HttpError (e.g. the Admin API failure 
 Deno.test('errorResponse: a plain (non-HttpError) Error is a 500 with a fixed sentence (the detail is logged, never sent)', async () => {
   const res = errorResponse(new Error('boom'))
   assertEquals(res.status, 500)
-  assertEquals((await res.json()).error, 'Something went wrong. Please try again.')
+  assertEquals((await res.json()).error, "Couldn't do that. Try again.")
 })
 
 Deno.test('errorResponse: the 500 rollback-failure path preserves its message so the admin sees it needs a manual DB fix', async () => {

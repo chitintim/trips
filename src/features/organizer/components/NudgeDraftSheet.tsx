@@ -60,7 +60,7 @@ export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetN
       const fallbackMessage = `Hey ${targetName.split(' ')[0]}! ${blocker.detail ?? blocker.label} ${fallbackLink}`
       setMessage(fallbackMessage)
       baselineMessage.current = fallbackMessage
-      setAiNote('No AI draft for this kind of to-do — edit freely.')
+      setAiNote("The assistant can't draft this kind of reminder — edit freely.")
       return
     }
 
@@ -105,12 +105,12 @@ export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetN
       })
       onClose()
     } catch {
-      showToast({ type: 'error', message: 'Could not copy to clipboard', description: 'Select and copy the text manually.' })
+      showToast({ type: 'error', message: "Couldn't copy to clipboard", description: 'Select and copy the text manually.' })
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title={`Nudge ${targetName}`}>
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" title={`Remind ${targetName}`}>
       <div className="space-y-4">
         <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-sm text-[var(--text-secondary)]">
           {blocker.detail ?? blocker.label}

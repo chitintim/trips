@@ -56,7 +56,7 @@ export function useMaterializeMilestone(tripId: string) {
   return useOptimisticMutation<TimelineEvent, TimelineEventInsert, TimelineEvent[]>({
     mutationFn: async (input) => {
       const { row } = await insertIdempotent<TimelineEvent>('trip_timeline_events', { ...input, id: input.id ?? newClientId() }, { returning: 'row' })
-      if (!row) throw new Error('That plan entry could not be read back. Reload the page.')
+      if (!row) throw new Error("That plan entry couldn't be read back. Reload the page.")
       return row
     },
     queryKey: () => queryKeys.timeline(tripId),

@@ -304,7 +304,7 @@ export function Signup() {
     try {
       await finalizeAccount(finalizeRetryUserId)
     } catch {
-      const message = 'An unexpected error occurred. Please try again.'
+      const message = "Couldn't do that. Try again."
       if (step === 'otp-verify') setOtpError(message)
       else setSignupError(message)
     } finally {
@@ -530,7 +530,7 @@ export function Signup() {
           <Card.Footer>
             <p className="text-center text-sm text-[var(--text-secondary)]">
               Already have an account?{' '}
-              <Link to="/login" className="text-accent-700 font-medium hover:underline">
+              <Link to="/login" className="text-[var(--text-accent)] font-medium hover:underline">
                 Sign in
               </Link>
             </p>
@@ -543,7 +543,7 @@ export function Signup() {
           <Card.Content>
             <form onSubmit={handleCreateAccount} className="space-y-5" noValidate>
               {signupError && (
-                <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
                   <p>{signupError}</p>
                   {finalizeRetryUserId && (
                     <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
@@ -568,7 +568,7 @@ export function Signup() {
                   confirmation email never arrived and the invite then read
                   as used/expired with no recovery path. Short and upfront
                   rather than buried in helper text. */}
-              <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-dashed border-accent-300 bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
+              <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-dashed border-[var(--border-accent-soft)] bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
                 <span aria-hidden="true" className="text-base leading-none mt-0.5">✉️</span>
                 <p className="text-sm text-[var(--text-secondary)]">
                   Use an email you can actually check — we’ll send a 6-digit code there to confirm it’s you, and you’ll need it to sign back in later.
@@ -803,7 +803,7 @@ export function Signup() {
           <Card.Content>
             <form onSubmit={handleVerifySignupOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
                   <p>{otpError}</p>
                   {finalizeRetryUserId && (
                     <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>

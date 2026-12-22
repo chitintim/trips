@@ -119,7 +119,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         <EmptyState
           icon={<ErrorState className="w-20 h-20 text-danger-500" />}
           title="Couldn't load this trip's people"
-          description="Something went wrong fetching the roster. Check your connection and try again."
+          description="Couldn't load the roster. Check your connection and try again."
           action={
             <Button
               variant="primary"

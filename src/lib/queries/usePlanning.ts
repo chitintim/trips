@@ -177,7 +177,7 @@ export function useCreateSection(tripId: string) {
     mutationFn: async (input: Omit<PlanningSectionInsert, 'trip_id'>) => {
       // `input.id`: the id the form made when it opened, so a repeat tap or a retry returns the same question
       const { row } = await insertIdempotent<Tables<'planning_sections'>>('planning_sections', { ...input, id: input.id ?? newClientId(), trip_id: tripId }, { returning: 'row' })
-      if (!row) throw new Error('That question could not be read back. Reload the page.')
+      if (!row) throw new Error("That question couldn't be read back. Reload the page.")
       return row
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sections(tripId) }),
@@ -199,7 +199,7 @@ export function useUpdateSection(tripId: string) {
 /** Add an option to a question (organizers). Returns the created row. Plain function shared by the hook and the trip chat. */
 export async function addOptionToQuestion(input: OptionInsert): Promise<Option> {
   const { row } = await insertIdempotent<Option>('options', { ...input, id: input.id ?? newClientId() }, { returning: 'row' })
-  if (!row) throw new Error('That option could not be read back. Reload the page.')
+  if (!row) throw new Error("That option couldn't be read back. Reload the page.")
   return row
 }
 

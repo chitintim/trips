@@ -37,7 +37,7 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
           reset()
           onAdded?.()
         },
-        onError: (err) => showToast({ type: 'error', message: 'Could not add your suggestion', description: err.message }),
+        onError: (err) => showToast({ type: 'error', message: "Couldn't add your suggestion", description: err.message }),
       }
     )
   }
@@ -88,7 +88,7 @@ export function SuggestedMeta({ tripId, optionId, label, canWithdraw, sourceUrl 
           onClick={() =>
             withdraw.mutate(optionId, {
               onSuccess: () => showToast({ type: 'success', message: 'Suggestion withdrawn' }),
-              onError: (err) => showToast({ type: 'error', message: 'Could not withdraw this', description: err.message }),
+              onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw this", description: err.message }),
             })
           }
           className="font-medium text-accent-700 underline-offset-2 hover:underline disabled:opacity-60 dark:text-accent-300"

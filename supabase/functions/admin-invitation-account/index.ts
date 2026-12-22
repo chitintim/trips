@@ -68,7 +68,7 @@ interface ActionResult {
 async function resendConfirmation(admin: SupabaseClient, userId: string): Promise<ActionResult> {
   const { data, error: getError } = await admin.auth.admin.getUserById(userId)
   if (getError || !data?.user?.email) {
-    throw new HttpError(`Could not load account: ${getError?.message ?? 'no email on file'}`, 404)
+    throw new HttpError(`Couldn't load account: ${getError?.message ?? 'no email on file'}`, 404)
   }
   const email = data.user.email
   const { error: resendError } = await admin.auth.resend({ type: 'signup', email })
@@ -85,7 +85,7 @@ async function resendConfirmation(admin: SupabaseClient, userId: string): Promis
 async function updateEmail(admin: SupabaseClient, userId: string, newEmail: string): Promise<ActionResult> {
   const { data: before, error: getError } = await admin.auth.admin.getUserById(userId)
   if (getError || !before?.user) {
-    throw new HttpError(`Could not load account: ${getError?.message ?? 'user not found'}`, 404)
+    throw new HttpError(`Couldn't load account: ${getError?.message ?? 'user not found'}`, 404)
   }
   const oldEmail = before.user.email ?? null
 
@@ -164,14 +164,14 @@ Deno.serve(async (req) => {
     const user = await requireUser(caller)
     const { data: isAdmin, error: adminCheckError } = await caller.rpc('is_admin', { p_user_id: user.id })
     if (adminCheckError) {
-      throw new HttpError(`Could not verify admin status: ${adminCheckError.message}`, 500)
+      throw new HttpError(`Couldn't verify admin status: ${adminCheckError.message}`, 500)
     }
     assertIsAdmin(isAdmin)
 
     const parsed = AdminInvitationAccountRequestSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
       const issue = parsed.error.issues[0]
-      throw new ValidationError(issue ? `${issue.path.join('.') || 'request'}: ${issue.message}` : 'That request could not be read.')
+      throw new ValidationError(issue ? `${issue.path.join('.') || 'request'}: ${issue.message}` : "That request couldn't be read.")
     }
     const request = parsed.data
 

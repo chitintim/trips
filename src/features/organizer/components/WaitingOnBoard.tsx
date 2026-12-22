@@ -130,7 +130,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
       <EmptyState
         icon={<ErrorState className="w-20 h-20 text-danger-500" />}
         title="Couldn't load what people owe"
-        description="Something went wrong fetching this trip. Check your connection and try again."
+        description="Couldn't load this trip. Check your connection and try again."
         action={
           <Button
             variant="primary"
@@ -243,7 +243,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
                         {todoCountLabel(person.count)}
                         {person.overdueCount > 0 && ` · ${person.overdueCount} overdue`}
                         {reminded && showLastReminded(reminded, tripFinished) && ` · Last reminded ${formatDistanceToNow(new Date(reminded), { addSuffix: true })}`}
-                        {isEscalated && ' · needs a personal nudge'}
+                        {isEscalated && ' · needs a personal reminder'}
                       </p>
                     </div>
                   </div>
@@ -272,7 +272,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
                           <button
                             type="button"
                             onClick={() => startNudge(person.userId, todo)}
-                            title={`${todo.subtitle ?? todo.title}: tap to nudge about this`}
+                            title={`${todo.subtitle ?? todo.title}: tap to send a reminder about this`}
                             className="cursor-pointer max-w-full text-left"
                           >
                             {chip}
@@ -371,7 +371,7 @@ function ItemRow({
             </div>
           </div>
           <ul className="flex flex-wrap items-center gap-1.5">
-            <li className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+            <li className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
               {item.unblocks != null && item.userIds.length > 1 ? anyOrganizerLabel(item.userIds.length) : 'Waiting on'}
             </li>
             {item.userIds.map((userId) => {
@@ -383,7 +383,7 @@ function ItemRow({
                     <button
                       type="button"
                       onClick={() => onNudge(userId, todo)}
-                      title={`Nudge ${name} about this`}
+                      title={`Remind ${name} about this`}
                       className="cursor-pointer"
                     >
                       <Badge variant="neutral" size="sm">

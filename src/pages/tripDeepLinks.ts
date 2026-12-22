@@ -191,12 +191,12 @@ export const DEEP_LINK_TOASTS = {
   question: DEEP_LINK_GONE_TOAST,
   noAnswers: "You're all set ✓ Nothing needs your answer.",
   todo: "That to-do isn't on the list any more.",
-  bring: "That packing item isn't on the list any more.",
+  bring: "That bring-list item isn't on the list any more.",
   payment: "That payment isn't there any more.",
   claim: "That receipt isn't there any more.",
   claimClosed: "Claiming isn't open for that receipt.",
   item: "That item isn't on the plan any more.",
-  rsvp: "You're not on this trip's guest list.",
+  rsvp: "You're not on this trip's list of who's coming.",
   /** decide: / book: for a question already decided / option already booked (or book: from a viewer who can't manage the trip). */
   organiserGone: DEEP_LINK_GONE_TOAST,
 } as const

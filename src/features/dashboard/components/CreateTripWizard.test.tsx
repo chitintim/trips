@@ -79,7 +79,7 @@ describe('CreateTripWizard (create)', () => {
     type(/end date/i, '2027-03-05')
     next()
     fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
-    expect(await screen.findByText(/could not create the trip/i)).toBeTruthy()
+    expect(await screen.findByText(/couldn't create the trip/i)).toBeTruthy()
     supabaseMock.rpc.mockResolvedValueOnce({ data: 'whatever', error: null })
     fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
     await waitFor(() => expect(supabaseMock.rpc).toHaveBeenCalledTimes(2))

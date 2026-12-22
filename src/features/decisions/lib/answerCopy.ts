@@ -6,6 +6,7 @@
  */
 import type { PassKind } from '../../../lib/answers/answers'
 import type { AnswerMode } from './answerModel'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 // ---------------------------------------------------------------------------
 // Instructions, selected markers, disabled label
@@ -51,7 +52,7 @@ export const PASSED_SUMMARY: Record<PassKind, string> = {
 
 export const TOAST_SAVED = 'Answer saved'
 export const TOAST_REMOVED = 'Answer removed'
-export const TOAST_FAILED = 'Could not save your answer'
+export const TOAST_FAILED = "Couldn't save your answer"
 
 // ---------------------------------------------------------------------------
 // Why the control is disabled
@@ -72,7 +73,7 @@ export const NO_OPTIONS_ORGANIZER_NOTE = 'No options yet. Open Manage and choose
 
 export const CHANGE_ANY_TIME = 'Change it any time until it’s decided.'
 export const RESULTS_HIDDEN = 'Results show when it’s decided.'
-export const CLOSED_NO_DECISION = 'Closed — no decision recorded'
+export const CLOSED_NO_DECISION = 'Closed with no answer'
 
 // ---------------------------------------------------------------------------
 // Small formatters
@@ -144,5 +145,5 @@ export function describeAnswerError(err: unknown): string {
     return "That option isn't available yet. Please try again in a little while."
   }
   if (/row-level security|permission denied/i.test(raw)) return "You can't answer this question."
-  return raw || 'Your answer could not be saved.'
+  return raw ? friendlyMessage(err) : "Your answer couldn't be saved."
 }

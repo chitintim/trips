@@ -58,7 +58,7 @@ describe('buildYourCostView', () => {
 
   it('organiser rough estimate alone is labelled as that', () => {
     const view = buildYourCostView(run({ sections: [], trip: { ...TRIP, estimated_accommodation_cost: 800 } }))
-    expect(view.headline).toBe("Organizer's rough estimate: ≈£800 each")
+    expect(view.headline).toBe("Organiser's rough estimate: ≈£800 each")
     expect(view.rows).toEqual([])
     expect(view.basis).toBeNull()
   })

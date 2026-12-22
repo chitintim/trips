@@ -112,12 +112,12 @@ export function ManageParticipantSheet({
       showToast({ type: 'success', message: `${name} removed from the trip`, description: 'Their past expenses stay in the ledger. If you add them back they start again with no reply.' })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not remove participant', description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't remove this person", description: err instanceof Error ? err.message : undefined })
     }
   }
 
   return (
-    <Modal isOpen onClose={onClose} size="sm" title="Manage participant">
+    <Modal isOpen onClose={onClose} size="sm" title="Manage person">
       <div className="space-y-5">
         <div className="flex items-center gap-3">
           <UserAvatar avatarData={participant.user} size="md" />
@@ -155,7 +155,7 @@ export function ManageParticipantSheet({
         {!blockingBalance && hasOpenSettlement && (
           <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
             {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested) — let it
-            finish before removing them. If it is only an out-of-date suggestion, an organizer can unfreeze balances
+            finish before removing them. If it is only an out-of-date suggestion, an organiser can unfreeze balances
             on the Settle up tab and freeze again to refresh the suggestions.
           </div>
         )}

@@ -75,7 +75,7 @@ export function ActionCardView(p: ActionCardViewProps) {
             ))}
           </dl>
           {(p.view.warnings ?? []).map((w) => (
-            <p key={w} role="note" data-testid="card-warning" className="mt-2 rounded-[var(--radius-md)] bg-warn-50 px-2 py-1.5 text-sm font-medium text-warn-800 dark:bg-warn-950 dark:text-warn-200">
+            <p key={w} role="note" data-testid="card-warning" className="mt-2 rounded-[var(--radius-md)] bg-[var(--surface-warn-soft)] px-2 py-1.5 text-sm font-medium text-[var(--text-warn-on-soft)] dark:bg-warn-950 dark:text-warn-200">
               {w}
             </p>
           ))}
@@ -88,7 +88,7 @@ export function ActionCardView(p: ActionCardViewProps) {
       )}
 
       {p.phase === 'stale' && p.message && (
-        <p role="status" className="mt-2 rounded-[var(--radius-md)] bg-warn-50 px-2 py-1.5 text-sm text-warn-800 dark:bg-warn-950 dark:text-warn-200">
+        <p role="status" className="mt-2 rounded-[var(--radius-md)] bg-[var(--surface-warn-soft)] px-2 py-1.5 text-sm text-[var(--text-warn-on-soft)] dark:bg-warn-950 dark:text-warn-200">
           This changed: {p.message}
         </p>
       )}

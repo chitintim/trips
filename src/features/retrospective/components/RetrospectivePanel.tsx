@@ -20,7 +20,7 @@ export interface RetrospectivePanelProps {
 
 const RECAP_PROMPT =
   'Write a warm, fun 5-line recap of this trip for the group to look back on. ' +
-  'Use the itinerary and expenses tools to ground it in what actually happened (places, highlights, spending vibe). ' +
+  'Use the plan and expenses tools to ground it in what actually happened (places, highlights, spending vibe). ' +
   'No headings, no bullet points — just a short paragraph. Do not propose any changes.'
 
 /**
@@ -111,14 +111,14 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
             /* cache is best-effort */
           }
         },
-        onError: () => setRecapNote('The AI recap is unavailable right now — the numbers below still tell the story.'),
+        onError: () => setRecapNote("The recap isn't available right now — the numbers below still tell the story."),
       })
     } catch (err) {
       setRecap(null)
       setRecapNote(
         err instanceof ChatQuotaError
           ? CHAT_QUOTA_MESSAGE
-          : 'The AI recap is unavailable right now — the numbers below still tell the story.'
+          : "The recap isn't available right now — the numbers below still tell the story."
       )
     } finally {
       setRecapLoading(false)
@@ -131,7 +131,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       await navigator.clipboard.writeText(buildSummaryText(trip.name, stats, namesById) + (recap ? `\n\n${recap}` : ''))
       showToast({ type: 'success', message: 'Summary copied', description: 'Paste it into the group chat.' })
     } catch {
-      showToast({ type: 'error', message: 'Could not copy to clipboard' })
+      showToast({ type: 'error', message: "Couldn't copy to clipboard" })
     }
   }
 
@@ -148,7 +148,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       <EmptyState
         icon="❌"
         title="Couldn't load this trip's recap"
-        description="Something went wrong fetching this trip. Try again, or check back later."
+        description="Couldn't load this trip. Try again, or check back later."
         action={
           <Button variant="primary" size="sm" onClick={() => refetchTrip()}>
             Try again
@@ -189,7 +189,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
             <p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">✨ {recap}</p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-[var(--text-secondary)]">Want a five-line story of the trip, written from the itinerary and receipts?</p>
+              <p className="text-sm text-[var(--text-secondary)]">Want a five-line story of the trip, written from the plan and receipts?</p>
               <Button size="sm" onClick={generateRecap} isLoading={recapLoading}>
                 ✨ Write the recap
               </Button>

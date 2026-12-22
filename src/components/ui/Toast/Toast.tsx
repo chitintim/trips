@@ -79,7 +79,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
 
     const typeStyles = {
       success: {
-        bg: 'bg-success-50 dark:bg-success-900',
+        bg: 'bg-[var(--surface-success-soft)] dark:bg-success-900',
         border: 'border-success-500',
         text: 'text-success-800 dark:text-success-100',
         icon: (
@@ -89,7 +89,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
         ),
       },
       error: {
-        bg: 'bg-danger-50 dark:bg-danger-900',
+        bg: 'bg-[var(--surface-danger-soft)] dark:bg-danger-900',
         border: 'border-danger-500',
         text: 'text-danger-800 dark:text-danger-100',
         icon: (
@@ -99,7 +99,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
         ),
       },
       warning: {
-        bg: 'bg-warn-50 dark:bg-warn-900',
+        bg: 'bg-[var(--surface-warn-soft)] dark:bg-warn-900',
         border: 'border-warn-500',
         text: 'text-warn-800 dark:text-warn-100',
         icon: (
@@ -109,7 +109,7 @@ export const Toast = forwardRef<HTMLDivElement, ToastProps>(
         ),
       },
       info: {
-        bg: 'bg-accent-50 dark:bg-accent-950',
+        bg: 'bg-[var(--surface-accent-soft)] dark:bg-accent-950',
         border: 'border-accent-500',
         text: 'text-accent-800 dark:text-accent-100',
         icon: (

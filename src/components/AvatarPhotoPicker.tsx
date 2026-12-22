@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui'
 import { centerCropSquare } from '../lib/avatarUpload'
+import { friendlyMessage } from '../lib/errors/friendlyError'
 
 interface AvatarPhotoPickerProps {
   /** Currently-saved photo URL (if any), shown before a new file is picked. */
@@ -35,7 +36,7 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
       })
       onFileReady(cropped)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read that image')
+      setError(friendlyMessage(err))
       onFileReady(null)
     } finally {
       setCropping(false)
@@ -65,7 +66,7 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
         </div>
       </div>
 
-      {error && <p className="text-sm text-danger-600 text-center">{error}</p>}
+      {error && <p className="text-sm text-[var(--text-danger)] text-center">{error}</p>}
 
       <input
         ref={fileInputRef}

@@ -215,8 +215,8 @@ describe('suggest_option / questions / options', () => {
   })
   it('create_question and add_option are organiser-only at re-check', () => {
     const live = liveFixture({ canManage: false })
-    expect(moduleFor('create_question')!.recheck(envelope('create_question', {}), live)).toMatch(/organizers/)
-    expect(moduleFor('add_option')!.recheck(envelope('add_option', { section_id: 'q1' }), live)).toMatch(/organizers/)
+    expect(moduleFor('create_question')!.recheck(envelope('create_question', {}), live)).toMatch(/organisers/)
+    expect(moduleFor('add_option')!.recheck(envelope('add_option', { section_id: 'q1' }), live)).toMatch(/organisers/)
   })
   it('add_option writes the form row for the question, with the note and the next place in the list', async () => {
     const { ctx, deps } = mkCtx()

@@ -154,7 +154,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
       <EmptyState
         icon={<ErrorState className="w-24 h-24 text-danger-500" />}
         title="Couldn't load the map"
-        description="Something went wrong loading this trip's places. Check your connection and try again."
+        description="Couldn't load this trip's places. Check your connection and try again."
         action={
           <Button variant="primary" onClick={() => placesQuery.refetch()}>
             Retry

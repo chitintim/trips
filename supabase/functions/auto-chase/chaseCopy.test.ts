@@ -13,7 +13,7 @@ Deno.test('wording uses the approved vocabulary (question / answer / to-do / Are
   assertStringIncludes(rsvpDescription('Japow 2027', '2026-11-17'), 'Are you coming to Japow 2027?')
   assertStringIncludes(conditionalDateDescription('Japow 2027', '2026-11-16'), 'Are you coming to Japow 2027?')
   assertStringIncludes(waitlistOfferDescription('Japow 2027'), 'A spot opened up on Japow 2027')
-  assertEquals(claimDescription('Dinner at Kumo', 86, 'GBP'), 'Claim your items on Dinner at Kumo (£86)')
+  assertEquals(claimDescription('Dinner at Kumo', 86, 'GBP'), 'Say what you had on Dinner at Kumo (£86)')
   assertEquals(payDescription('Japow', 120, 'GBP'), 'Pay £120 to settle up for "Japow"')
   assertEquals(payDescription('Japow', 120, 'GBP', 'Tim'), 'Pay Tim £120 to settle up for "Japow"')
   assertEquals(confirmPaymentDescription('Japow', 42.5, 'GBP'), 'Confirm you received £42.50 for "Japow"')

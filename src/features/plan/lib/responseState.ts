@@ -52,7 +52,7 @@ export interface QuestionState {
 export const CHIP_NEEDS_ANSWER = 'Needs your answer'
 export const CHIP_ANSWERED = 'Answered ✓'
 export const CHIP_DECIDED = 'Decided'
-export const CHIP_CLOSED_NO_DECISION = 'Closed — no decision'
+export const CHIP_CLOSED_NO_DECISION = 'Closed with no answer'
 
 export function formatAnsweredCount(answered: number, total: number): string {
   return `${answered} of ${total} answered`

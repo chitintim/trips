@@ -1,19 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import { Invitation } from '../../types'
 import { queryKeys } from './queryKeys'
-
-/** Admin invitations list (Dashboard's InvitationsTab). Not trip-scoped, so it lives outside the ['trip', tripId, ...] hierarchy. */
-export function useInvitations() {
-  return useQuery({
-    queryKey: ['invitations'] as const,
-    queryFn: async (): Promise<Invitation[]> => {
-      const { data, error } = await supabase.from('invitations').select('*').order('created_at', { ascending: false })
-      if (error) throw error
-      return data || []
-    },
-  })
-}
 
 /**
  * Create an invitation via the create_invitation RPC — kept as an RPC

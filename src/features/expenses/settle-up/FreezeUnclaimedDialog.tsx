@@ -26,6 +26,7 @@ import {
   type LeftoverChoice,
   type ServerReceiptReport,
 } from './unclaimedReceipts'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface ReceiptCandidate {
   userId: string
@@ -99,7 +100,7 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
         await share.mutateAsync({ expenseId: step.expenseId, mode: step.mode, userId: step.userId, currency: step.currency })
         outcome.done.push(step.expenseId)
       } catch (err) {
-        outcome.failed.push({ expenseId: step.expenseId, message: err instanceof Error ? err.message : 'Failed' })
+        outcome.failed.push({ expenseId: step.expenseId, message: friendlyMessage(err) })
       }
     }
     setRunning(false)

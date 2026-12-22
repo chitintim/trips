@@ -79,7 +79,7 @@ describe('BookingEditorSheet', () => {
     fill(/amount paid/i, '300')
     fill(/^date of stay \/ travel/i, '2027-01-10')
     fireEvent.click(screen.getByRole('button', { name: /track booking/i }))
-    expect(await screen.findByText(/could not save booking/i)).toBeTruthy()
+    expect(await screen.findByText(/couldn't save booking/i)).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
     expect((screen.getByLabelText(/what did you book/i) as HTMLInputElement).value).toBe('Chalet')
     supabaseMock.rpc.mockResolvedValueOnce({ data: RESULT, error: null })

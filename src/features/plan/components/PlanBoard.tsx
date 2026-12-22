@@ -238,7 +238,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
       })
       showToast({ type: 'success', message: `"${milestone.title}" is now a real event` })
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not create this event', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create this event", description: (err as Error).message })
     } finally {
       setMaterializingKeys((prev) => {
         const next = new Set(prev)

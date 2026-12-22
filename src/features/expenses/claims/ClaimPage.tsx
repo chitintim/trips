@@ -149,7 +149,7 @@ export function ClaimPage() {
             <EmptyState
               icon="⚠️"
               title="Couldn't load this claim link"
-              description="Something went wrong. Check your connection and try again."
+              description="Couldn't do that. Check your connection and try again."
               action={
                 <Button variant="primary" onClick={() => refetch()}>
                   Try again
@@ -237,7 +237,7 @@ export function ClaimPage() {
       showToast({ type: 'success', message: 'Your claims are saved' })
       // set_my_receipt_claims already rebuilds the leftovers on the server
     } catch (err) {
-      showToast({ type: 'error', message: 'Failed to save your claims', description: describeOwnClaimError(err) })
+      showToast({ type: 'error', message: "Couldn't save your claims", description: describeOwnClaimError(err) })
     }
   }
 

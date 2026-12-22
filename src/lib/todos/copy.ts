@@ -156,13 +156,13 @@ export const bringTitle = (item: string) => `🎒 Bring: ${item}`
 export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
 export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
 /** Informational line (NOT a to-do): the person owes money but nobody can pay until balances are frozen. */
-export const settleUpInfoText = (amount: string) => `You'll be able to settle up (you owe ${amount}) once the organizer finalizes balances`
+export const settleUpInfoText = (amount: string) => `You'll be able to settle up (you owe ${amount}) once the organiser finalizes balances`
 export const confirmPaymentGroupTitle = (fromName: string) => `Confirm payment from ${fromName}`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`
 /** Detail line of the organiser's freeze item: who is BLOCKED (not who can act). */
 export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can't settle until then`
 /** Heading above the names on a shared organiser item: they CAN do it, none of them individually owes it. */
-export const anyOrganizerLabel = (n: number) => `Any organizer can do this (${n})`
+export const anyOrganizerLabel = (n: number) => `Any organiser can do this (${n})`
 export const freezeBalancesTitle = 'Freeze balances so people can settle'
 export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money, but they cannot pay until you freeze balances'
 /** A flagged payment older than this many days shows its age (organisers see it in Waiting on). */
@@ -172,7 +172,7 @@ export const respondPaymentTitle = (receiverName: string, amount: string, ageDay
 export const confirmPaymentTitle = (fromName: string, amount: string) => `Confirm ${fromName} paid you ${amount}`
 /** Tells two otherwise identical payment lines apart ("Confirm Tim paid you £619.18 (12 Jun)"). */
 export const distinguishedTitle = (title: string, label: string) => `${title} (${label})`
-export const claimTitle = (description: string, amount: string) => `Claim your items on ${description} (${amount})`
+export const claimTitle = (description: string, amount: string) => `Say what you had on ${description} (${amount})`
 /** Claim to-do, receipts sent to the table. The payer (or a manager) put this person down for items: they still have to reply. */
 export const claimPutDownTitle = (payerName: string, amount: string | null, description: string) =>
   amount ? `Check what ${payerName} put you down for — ${amount}` : `Check what ${payerName} put you down for on ${description}`
@@ -256,7 +256,7 @@ export function organiserSummary(waitingPeople: number, toDecide: number, toBook
   if (toDecide > 0) parts.push(`${toDecide} to decide`)
   if (tied > 0) parts.push(`${tied} tied`)
   if (toBook > 0) parts.push(`${toBook} to book`)
-  return `As organizer: ${parts.join(' · ')}`
+  return `As organiser: ${parts.join(' · ')}`
 }
 
-export const ORGANISER_GROUP_HEADING = 'For you as organizer'
+export const ORGANISER_GROUP_HEADING = 'For you as organiser'

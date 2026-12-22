@@ -55,7 +55,7 @@ export function buildRsvpCostLine(
   const amount = trip?.estimated_accommodation_cost
   if (amount != null && Number.isFinite(amount) && amount > 0) {
     const figure = formatRoughEstimate(amount, trip?.accommodation_cost_currency || 'GBP', conversion?.baseCurrency ?? '', conversion?.convertedBase ?? null)
-    return { source: 'organizer', label: 'Rough cost from the organizer:', figure, note: '(an estimate, not a final price).' }
+    return { source: 'organizer', label: 'Rough cost from the organiser:', figure, note: '(an estimate, not a final price).' }
   }
   return null
 }

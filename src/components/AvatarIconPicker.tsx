@@ -50,7 +50,7 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
                   w-full aspect-square rounded-[var(--radius-md)] flex items-center justify-center
                   transition-all duration-150
                   ${isSelected
-                    ? 'bg-accent-100 border-2 border-accent-500 scale-110 dark:bg-accent-950'
+                    ? 'bg-[var(--surface-accent-soft)] border-2 border-accent-500 scale-110 dark:bg-accent-950'
                     : 'bg-[var(--surface-sunken)] border-2 border-transparent hover:border-accent-300 hover:scale-105'
                   }
                   ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
@@ -83,7 +83,7 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
               `}
             >
               <div className="w-8 h-8 rounded-full" style={{ backgroundColor: color.preview }} />
-              <span className="text-[10px] text-[var(--text-secondary)] font-medium">{color.label}</span>
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium">{color.label}</span>
             </button>
           ))}
         </div>

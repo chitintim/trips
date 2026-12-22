@@ -26,7 +26,7 @@ export function OrganiserSummaryCard({ tripId, onOpenConsole }: { tripId: string
             {summary.headline}
           </p>
           <Button size="sm" variant="secondary" onClick={onOpenConsole} className="shrink-0">
-            Open console
+            Organiser tools
           </Button>
         </div>
         {summary.lines.length > 0 && (

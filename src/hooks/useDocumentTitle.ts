@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const APP_NAME = "Tim's Trip Planner"
+const APP_NAME = "Trips"
 
 /**
  * Sets document.title for the lifetime of the calling page. Pass a trip (or

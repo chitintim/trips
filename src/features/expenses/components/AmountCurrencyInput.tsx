@@ -73,7 +73,7 @@ export function AmountCurrencyInput({
             type="button"
             onClick={() => setPickerOpen((o) => !o)}
             disabled={disabled}
-            className="pointer-events-auto font-semibold text-accent-700 dark:text-accent-400 hover:text-accent-900 text-sm px-1.5 py-0.5 rounded-[var(--radius-sm)] hover:bg-accent-50 dark:hover:bg-accent-950"
+            className="pointer-events-auto font-semibold text-[var(--text-accent-on-soft)] dark:text-accent-400 hover:text-accent-900 text-sm px-1.5 py-0.5 rounded-[var(--radius-sm)] hover:bg-accent-50 dark:hover:bg-accent-950"
           >
             {currency} ▾
           </button>
@@ -141,7 +141,7 @@ export function AmountCurrencyInput({
                   setQuery('')
                 }}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-sm)] text-sm text-left transition-colors ${
-                  c.code === currency ? 'bg-accent-50 text-accent-700 dark:bg-accent-950 dark:text-accent-300' : 'hover:bg-[var(--surface-sunken)]'
+                  c.code === currency ? 'bg-[var(--surface-accent-soft)] text-[var(--text-accent-on-soft)] dark:bg-accent-950 dark:text-accent-300' : 'hover:bg-[var(--surface-sunken)]'
                 }`}
               >
                 <span className="font-medium">{c.code}</span>

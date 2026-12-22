@@ -89,7 +89,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
       })
     )
     expect(v.square).toBe(false)
-    expect(v.headline).toBe('Balances changed since they were frozen — ask the organizer to refresh')
+    expect(v.headline).toBe('Balances changed since they were frozen — ask the organiser to refresh')
     expect(v.headline).not.toMatch(/square/)
     expect(v.footnote).toBeNull()
   })

@@ -23,7 +23,7 @@ function OpenTrip({ payment }: { payment: PaymentSummary | null }) {
     </Link>
   ) : (
     <Link to="/" className="inline-block">
-      <Button variant="secondary">Open Tim's Trip Planner</Button>
+      <Button variant="secondary">Open Trips</Button>
     </Link>
   )
 }

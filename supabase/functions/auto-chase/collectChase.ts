@@ -99,7 +99,7 @@ export async function collectUnclaimed({ db, now, appBaseUrl, trip, participants
     for (const uid of targets) {
       if (expenseClaims.some((c) => isSelfMadeClaim(c, uid))) continue
       out.push(makeItem(trip, uid, 'unclaimed_items', 'expense', e.id, claimDescription(e.description, e.amount, e.currency), claimEmailLink(appBaseUrl, trip.id, code), {
-        title: `Claim your items on ${e.description}`,
+        title: `Say what you had on ${e.description}`,
       }))
     }
   }

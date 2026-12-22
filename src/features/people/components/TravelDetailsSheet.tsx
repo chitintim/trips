@@ -439,7 +439,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
         {renderMain('departure')}
 
         {submitted && errors.length > 0 && (
-          <div role="alert" className="text-sm text-danger-600 space-y-1">
+          <div role="alert" className="text-sm text-[var(--text-danger)] space-y-1">
             <p>Check the highlighted fields, then save again.</p>
             {fieldErrors.general.map((g) => (
               <p key={g}>{g}</p>

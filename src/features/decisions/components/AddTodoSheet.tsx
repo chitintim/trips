@@ -66,7 +66,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
       else showToast({ type: 'warning', message: 'To-do added', description: TODO_NOT_LINKED_NOTE })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not add the to-do', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't add the to-do", description: (err as Error).message })
     } finally {
       setLinking(false)
     }

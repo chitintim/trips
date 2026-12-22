@@ -5,6 +5,7 @@ import { Button, Input, Card, Spinner } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validatePassword } from './lib/validation'
 import { resetHashKind, resetLinkView, type ResetHashKind } from './lib/resetLinkState'
+import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 /**
  * "Set a new password". The form shows only for someone who really arrived from a reset email (see
@@ -84,13 +85,13 @@ export function ResetPassword() {
     try {
       const { error } = await supabase.auth.updateUser({ password })
       if (error) {
-        setError(error.message)
+        setError(friendlyMessage(error))
       } else {
         setSuccess(true)
         setTimeout(() => navigate('/'), 2000)
       }
     } catch {
-      setError('An unexpected error occurred')
+      setError("Couldn't do that. Try again.")
     } finally {
       setLoading(false)
     }
@@ -145,7 +146,7 @@ export function ResetPassword() {
         <Card.Content>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {error && (
-              <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+              <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                 {error}
               </div>
             )}

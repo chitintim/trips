@@ -22,7 +22,7 @@ const INSTRUCTION_CHIPS = [
 type Stage = 'form' | 'running' | 'result' | 'quota_limited'
 
 /**
- * "Organize with AI" (UPGRADE_MASTER_PLAN.md §13 build brief, organizer-only):
+ * "Organise with AI" (UPGRADE_MASTER_PLAN.md §13 build brief, organizer-only):
  * an on-demand tidy-up pass over the whole plan — the reorganize-plan edge
  * function reads the trip's current questions/options/timeline, drafts a
  * batch of ProposedActions (matrix -> catalog consolidation, prose-fact
@@ -88,7 +88,7 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
         setStage('quota_limited')
         return
       }
-      showToast({ type: 'error', message: 'Could not reorganize the plan', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't organise the plan", description: (err as Error).message })
       setStage('form')
     }
   }
@@ -96,14 +96,14 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
   const resultProposals = (proposals || []).filter((p) => proposalIds.includes(p.id))
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Organize with AI">
+    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Organise with AI">
       <div className="space-y-4">
         {stage === 'form' && (
           <>
             <p className="text-sm text-[var(--text-secondary)]">
-              Let AI tidy up your plan — turning messy rental/pricing lists into clean order forms, pulling suggested
+              Let the assistant tidy up your plan — turning messy rental/pricing lists into clean order forms, pulling suggested
               days/times/prices out of prose descriptions, and phrasing questions clearly. Nothing changes until you
-              review and approve each suggestion, same as everywhere else in Tim's Trip Planner.
+              review and approve each suggestion, same as everywhere else in Trips.
             </p>
 
             <div>
@@ -135,7 +135,7 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
               <Button variant="ghost" onClick={handleClose}>
                 Cancel
               </Button>
-              <Button onClick={handleRun}>✨ Reorganize with AI</Button>
+              <Button onClick={handleRun}>✨ Organise with AI</Button>
             </div>
           </>
         )}

@@ -28,7 +28,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Base Emoji Selector */}
       <div>
-        <label className="block text-xs font-medium text-gray-700 mb-2">
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
           Face
         </label>
         <div className="grid grid-cols-6 gap-2">
@@ -42,8 +42,8 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
                 w-full aspect-square rounded-lg text-2xl flex items-center justify-center
                 transition-all duration-200
                 ${value.emoji === emoji
-                  ? 'bg-sky-100 border-2 border-sky-500 scale-110'
-                  : 'bg-white border-2 border-gray-200 hover:border-sky-300 hover:scale-105'
+                  ? 'bg-[var(--surface-sunken)] border-2 border-sky-500 scale-110'
+                  : 'bg-[var(--surface-raised)] border-2 border-[var(--border-default)] hover:border-sky-300 hover:scale-105'
                 }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
@@ -56,7 +56,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Accessory Selector */}
       <div>
-        <label className="block text-xs font-medium text-gray-700 mb-2">
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
           Accessory (Optional)
         </label>
         <div className="grid grid-cols-4 gap-2">
@@ -70,14 +70,14 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
                 p-3 rounded-lg text-xl flex flex-col items-center justify-center gap-1
                 transition-all duration-200
                 ${value.accessory === accessory.value
-                  ? 'bg-sky-100 border-2 border-sky-500 scale-105'
-                  : 'bg-white border-2 border-gray-200 hover:border-sky-300 hover:scale-105'
+                  ? 'bg-[var(--surface-sunken)] border-2 border-sky-500 scale-105'
+                  : 'bg-[var(--surface-raised)] border-2 border-[var(--border-default)] hover:border-sky-300 hover:scale-105'
                 }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
             >
               {accessory.emoji || '—'}
-              <span className="text-[10px] text-gray-600 font-medium">
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium">
                 {accessory.label}
               </span>
             </button>
@@ -87,8 +87,8 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
 
       {/* Background Color Selector */}
       <div>
-        <label className="block text-xs font-medium text-gray-700 mb-2">
-          Background Color
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
+          Background colour
         </label>
         <div className="grid grid-cols-4 gap-2">
           {AVATAR_BG_COLORS.map((color) => (
@@ -101,8 +101,8 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
                 p-2 rounded-lg flex flex-col items-center justify-center gap-1.5
                 transition-all duration-200 border-2
                 ${value.bgColor === color.value
-                  ? 'border-gray-900 scale-105'
-                  : 'border-gray-200 hover:border-gray-400 hover:scale-105'
+                  ? 'border-[var(--border-default)] scale-105'
+                  : 'border-[var(--border-default)] hover:border-gray-400 hover:scale-105'
                 }
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
@@ -111,7 +111,7 @@ export function AvatarBuilder({ value, onChange, disabled }: AvatarBuilderProps)
                 className="w-8 h-8 rounded-full"
                 style={{ backgroundColor: color.preview }}
               />
-              <span className="text-[10px] text-gray-600 font-medium">
+              <span className="text-[11px] text-[var(--text-secondary)] font-medium">
                 {color.label}
               </span>
             </button>

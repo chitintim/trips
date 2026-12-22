@@ -81,7 +81,7 @@ test.describe('confirm payment page', () => {
     await page.goto('/trips/confirm-payment')
     await expect(page.getByText('This link is missing its code — open the email again or open the app.')).toBeVisible()
     await expect(page.getByText("This link isn't valid.")).toHaveCount(0)
-    await expect(page.getByRole('link', { name: /Open Tim's Trip Planner/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Open Trips/ })).toBeVisible()
     expect(calls).toHaveLength(0)
   })
 

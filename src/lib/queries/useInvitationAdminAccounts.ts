@@ -92,7 +92,7 @@ export function useAdminInvitationAccountAction() {
         // address) -- never collapse this into a generic message. This is
         // the whole point of the admin panel: the real error is exactly
         // what let the motivating stuck-account case go unexplained.
-        throw new Error((body as { error?: string } | null)?.error || `Admin action failed (HTTP ${response.status})`)
+        throw new Error((body as { error?: string } | null)?.error || `Couldn't do that (HTTP ${response.status})`)
       }
       return body as AdminInvitationAccountResponse
     },

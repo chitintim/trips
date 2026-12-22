@@ -116,7 +116,7 @@ describe('confirm flow', () => {
   })
 
   it('every hint the chat RPCs raise has its own plain message', () => {
-    const generic = 'Something went wrong. Please try again.'
+    const generic = "Couldn't do that. Try again."
     for (const hint of ['actions_off', 'daily_cap', 'not_found', 'forbidden', 'auth', 'not_started', 'bad_input', 'immutable', 'invalid', 'admin_only']) {
       const text = describeChatRpcError({ message: 'raw database text', code: 'P0001', hint })
       expect(text, hint).not.toBe(generic)

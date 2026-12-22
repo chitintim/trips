@@ -38,7 +38,7 @@ function ManageButton({ participant, onManage }: { participant: ParticipantWithU
         e.stopPropagation()
         onManage(participant)
       }}
-      aria-label={`Manage ${personName(participant.user, { fallback: 'participant' })}`}
+      aria-label={`Manage ${personName(participant.user, { fallback: 'this person' })}`}
       className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1.5 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
     >
       <span aria-hidden="true">⋯</span>
@@ -69,7 +69,7 @@ function RowNote({ text }: { text: string }) {
  */
 export function ParticipantList({ participants, currentUserId, onSelect, groupByStatus = true, canManage = false, onManage, standings }: ParticipantListProps) {
   if (participants.length === 0) {
-    return <EmptyState compact icon="👥" title="No participants yet" />
+    return <EmptyState compact icon="👥" title="No one here yet" />
   }
 
   if (!groupByStatus) {

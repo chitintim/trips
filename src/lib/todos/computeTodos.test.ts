@@ -284,7 +284,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     expect(computeTodos(unfrozen, 'chai', NOW)).toEqual([])
     const info = computeInfo(unfrozen, 'sam', NOW)
     expect(info).toHaveLength(1)
-    expect(info[0].text).toBe("You'll be able to settle up (you owe £4,698.61) once the organizer finalizes balances")
+    expect(info[0].text).toBe("You'll be able to settle up (you owe £4,698.61) once the organiser finalizes balances")
     expect(computeInfo(sicily, 'sam', NOW)).toEqual([]) // frozen: it is a real Pay to-do instead
     expect(computeInfo(unfrozen, 'tim', NOW)).toEqual([]) // owes nothing
     const tim = computeTodos(unfrozen, 'tim', NOW)
@@ -422,7 +422,7 @@ describe('claim, travel, waitlist, scope', () => {
     const s = snap({ expenses: [receipt] })
     const sam = computeTodos(s, 'sam', NOW)
     expect(sam.map((t) => t.kind)).toEqual(['claim'])
-    expect(sam[0].title).toBe('Claim your items on Dinner at Kumo (£86)')
+    expect(sam[0].title).toBe('Say what you had on Dinner at Kumo (£86)')
     expect(sam[0].link).toBe('?open=claim:e1')
     expect(kinds(s, 'chai')).toEqual(['rsvp'])
     expect(kinds(s, 'tim')).not.toContain('claim')
@@ -696,7 +696,7 @@ describe('organiser kinds', () => {
       })
       const item = computeWaitingOn(s, NOW).byItem.find((i) => i.kind === 'org_tie')!
       expect(item.userIds.sort()).toEqual(['amy', 'tim'])
-      expect(item.detail).toBe('Any organizer can do this (2)')
+      expect(item.detail).toBe('Any organiser can do this (2)')
       expect(item.shortTitle).toBe('Tie: choose a winner for Where are we staying?')
       expect(computeWaitingOn(s, NOW).byItem.filter((i) => i.kind === 'org_decide')).toHaveLength(0)
     })

@@ -101,8 +101,8 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
       <div
         className={`rounded-[var(--radius-md)] border px-3 py-2.5 text-sm font-medium ${
           reconciliation.isExact
-            ? 'bg-success-50 border-success-200 text-success-700 dark:bg-success-900 dark:border-success-800 dark:text-success-300'
-            : 'bg-warn-50 border-warn-200 text-warn-700 dark:bg-warn-900 dark:border-warn-800 dark:text-warn-300'
+            ? 'bg-[var(--surface-success-soft)] border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] dark:bg-success-900 dark:border-success-800 dark:text-success-300'
+            : 'bg-[var(--surface-warn-soft)] border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] dark:bg-warn-900 dark:border-warn-800 dark:text-warn-300'
         }`}
         role="status"
       >

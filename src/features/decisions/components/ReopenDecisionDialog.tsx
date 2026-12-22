@@ -42,7 +42,7 @@ export function ReopenDecisionDialog({ isOpen, onClose, tripId, section, decided
       showToast({ type: 'success', message: 'Question reopened', description: 'It is open again and existing answers were kept.' })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not reopen the question', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't reopen the question", description: (err as Error).message })
     }
   }
 

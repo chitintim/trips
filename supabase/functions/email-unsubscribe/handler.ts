@@ -35,7 +35,7 @@ function page(html: string, status = 200, extra: Record<string, string> = {}): R
 
 const INVALID = () => page(messagePage('This link is not valid', 'It may have been copied incompletely. You can turn reminder emails off in your profile in the app instead.'), 400)
 const UNAVAILABLE = () => page(messagePage('Not available yet', 'This page is not switched on yet. Please turn reminder emails off in your profile in the app instead.'), 503)
-const BUSY = () => page(messagePage('Something went wrong', 'We could not save that. Please try again in a moment, or use your profile in the app.'), 500)
+const BUSY = () => page(messagePage("Couldn't save that", 'Try again in a moment, or use your profile in the app.'), 500)
 
 async function readAction(req: Request): Promise<'stop' | 'resume' | null> {
   const type = req.headers.get('content-type') ?? ''

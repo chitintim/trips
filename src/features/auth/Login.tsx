@@ -5,6 +5,7 @@ import { Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { resolvePostLoginDestination } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
+import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 // An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
 // address a sign-in code; a password reset email is still sent, and following it confirms the address.
@@ -17,7 +18,7 @@ function signInErrorMessage(error: { message: string; code?: string }): string {
   // "Signups not allowed for otp": no account. "... for this instance": there is one, but it was never confirmed.
   if (/signups not allowed for otp/i.test(error.message)) return NO_ACCOUNT_MESSAGE
   if (error.code === 'signup_disabled' || /signups not allowed for this instance/i.test(error.message)) return NOT_CONFIRMED_MESSAGE
-  return error.message
+  return friendlyMessage(error)
 }
 
 type Mode = 'password' | 'otp'
@@ -72,7 +73,7 @@ export function Login() {
         goToIntendedDestination()
       }
     } catch {
-      setError('An unexpected error occurred')
+      setError("Couldn't do that. Try again.")
     } finally {
       setLoading(false)
     }
@@ -95,7 +96,7 @@ export function Login() {
         setOtpStep('verify')
       }
     } catch {
-      setOtpError('An unexpected error occurred')
+      setOtpError("Couldn't do that. Try again.")
     } finally {
       setOtpLoading(false)
     }
@@ -113,7 +114,7 @@ export function Login() {
         goToIntendedDestination()
       }
     } catch {
-      setOtpError('An unexpected error occurred')
+      setOtpError("Couldn't do that. Try again.")
     } finally {
       setOtpLoading(false)
     }
@@ -190,7 +191,7 @@ export function Login() {
                 error={passwordError ?? undefined}
               />
               <div className="text-right">
-                <Link to="/forgot-password" className="text-sm text-accent-700 hover:underline">
+                <Link to="/forgot-password" className="text-sm text-[var(--text-accent)] hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -280,7 +281,7 @@ export function Login() {
         <Card.Footer>
           <p className="text-center text-sm text-[var(--text-secondary)]">
             Don't have an account?{' '}
-            <Link to="/signup" className="text-accent-700 font-medium hover:underline">
+            <Link to="/signup" className="text-[var(--text-accent)] font-medium hover:underline">
               Sign up with invitation code
             </Link>
           </p>
@@ -288,7 +289,7 @@ export function Login() {
       </Card>
 
       <p className="text-center text-xs text-[var(--text-muted)] mt-6">
-        This app is invitation-only. Contact your organizer for an access code.
+        This app is invitation-only. Contact your organiser for an access code.
       </p>
     </AuthLayout>
   )

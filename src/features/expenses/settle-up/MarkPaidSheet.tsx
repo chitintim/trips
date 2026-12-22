@@ -106,7 +106,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         },
         onError: (err) => {
           submitting.current = false
-          showToast({ type: 'error', message: 'Failed to mark as paid', description: err instanceof Error ? err.message : undefined })
+          showToast({ type: 'error', message: "Couldn't mark as paid", description: err instanceof Error ? err.message : undefined })
         },
       }
     )

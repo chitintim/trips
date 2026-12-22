@@ -8,6 +8,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { supabase } from '../lib/supabase'
 import { signOutAndLeave } from '../lib/signOut'
 import { appPath } from '../lib/appPath'
+import { searchAndPage } from '../features/dashboard/lib/adminPaging'
 import { bucketAndSortTrips, invitationDisplayStatus, type InvitationDisplayStatus } from '../features/dashboard/lib/adminConsole'
 import {
   Badge,
@@ -75,7 +76,7 @@ export function Dashboard() {
         setSigningOut(false)
       }
     } catch (err) {
-      showToast({ type: 'error', message: 'Unexpected error', description: (err as Error)?.message || 'Please try again' })
+      showToast({ type: 'error', message: "Couldn't sign out", description: (err as Error)?.message || 'Please try again' })
       setSigningOut(false)
     }
   }
@@ -108,7 +109,7 @@ export function Dashboard() {
               <div>
                 <h1 className="text-xl font-bold text-[var(--text-primary)]">
                   <span className="sm:hidden">Trips</span>
-                  <span className="hidden sm:inline">Tim's Trip Planner</span>
+                  <span className="hidden sm:inline">Trips</span>
                 </h1>
                 {isAdmin && <span className="text-xs font-medium text-accent-600 dark:text-accent-400">Admin</span>}
               </div>
@@ -339,6 +340,27 @@ function AdminTripsTab() {
   )
 }
 
+/** "No users match" / "21–40 of 45" with Previous and Next, under a searched admin list. */
+function AdminPager({ found, noun, onPage }: { found: { rows: unknown[]; total: number; page: number; pages: number }; noun: string; onPage: (page: number) => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-[var(--text-muted)]" role="status">
+        {found.total === 0 ? `No ${noun} match your search.` : `${found.total} ${noun} · page ${found.page} of ${found.pages}`}
+      </p>
+      {found.pages > 1 && (
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" disabled={found.page <= 1} onClick={() => onPage(found.page - 1)}>
+            Previous
+          </Button>
+          <Button variant="secondary" size="sm" disabled={found.page >= found.pages} onClick={() => onPage(found.page + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Users tab (admin)
 // ---------------------------------------------------------------------------
@@ -366,6 +388,8 @@ function AdminUsersTab() {
   })
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
 
   if (isLoading) {
     return (
@@ -377,6 +401,7 @@ function AdminUsersTab() {
   }
 
   const admins = (users ?? []).filter((u) => u.role === 'admin')
+  const found = searchAndPage(users ?? [], query, (u) => [u.full_name, u.email, u.role], page)
 
   return (
     <div className="space-y-6">
@@ -397,6 +422,17 @@ function AdminUsersTab() {
           </Card.Content>
         </Card>
       ) : (
+        <>
+        <Input
+          type="search"
+          label="Search users"
+          placeholder="Name, email or role"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setPage(1)
+          }}
+        />
         <Card noPadding>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -413,7 +449,7 @@ function AdminUsersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(users ?? []).map((u) => (
+                {found.rows.map((u) => (
                   <tr key={u.id} className="transition-colors hover:bg-[var(--surface-sunken)]">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
@@ -446,6 +482,8 @@ function AdminUsersTab() {
             </table>
           </div>
         </Card>
+        <AdminPager found={found} noun="users" onPage={setPage} />
+        </>
       )}
 
       {selectedUser && <ViewUserTripsModal isOpen onClose={() => setSelectedUser(null)} user={selectedUser} />}
@@ -486,6 +524,8 @@ function AdminInvitationsTab() {
   const [createKey, setCreateKey] = useState(0)
   const [pendingDelete, setPendingDelete] = useState<InvitationAdminDetail | null>(null)
   const [managingUserId, setManagingUserId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
 
   const counts = useMemo(() => {
     const c = { active: 0, pending_verification: 0, completed: 0, expired: 0 }
@@ -494,13 +534,14 @@ function AdminInvitationsTab() {
   }, [invitations])
 
   const managingDetail = (invitations ?? []).find((inv) => inv.account_user_id === managingUserId) ?? null
+  const found = searchAndPage(invitations ?? [], query, (inv) => [inv.code, inv.account_full_name, inv.account_email, INVITATION_BADGE[invitationStatus(inv)].label], page)
 
   const copyLink = async (code: string) => {
     try {
       await navigator.clipboard.writeText(invitationLink(code))
       showToast({ type: 'success', message: 'Invitation link copied' })
     } catch {
-      showToast({ type: 'error', message: 'Could not copy link' })
+      showToast({ type: 'error', message: "Couldn't copy link" })
     }
   }
 
@@ -511,7 +552,7 @@ function AdminInvitationsTab() {
       showToast({ type: 'success', message: 'Invitation deleted' })
       setPendingDelete(null)
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete invitation', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete invitation", description: (err as Error).message })
     }
   }
 
@@ -558,6 +599,17 @@ function AdminInvitationsTab() {
           </Card.Content>
         </Card>
       ) : (
+        <>
+        <Input
+          type="search"
+          label="Search invitations"
+          placeholder="Code, name, email or status"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setPage(1)
+          }}
+        />
         <Card noPadding>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -574,7 +626,7 @@ function AdminInvitationsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {(invitations ?? []).map((invitation) => {
+                {found.rows.map((invitation) => {
                   const status = invitationStatus(invitation)
                   const badge = INVITATION_BADGE[status]
                   return (
@@ -622,7 +674,7 @@ function AdminInvitationsTab() {
                           <Button variant="ghost" size="sm" onClick={() => copyLink(invitation.code)}>
                             Copy link
                           </Button>
-                          <Button variant="ghost" size="sm" className="text-danger-600" onClick={() => setPendingDelete(invitation)}>
+                          <Button variant="ghost" size="sm" className="text-[var(--text-danger)]" onClick={() => setPendingDelete(invitation)}>
                             Delete
                           </Button>
                         </div>
@@ -634,6 +686,8 @@ function AdminInvitationsTab() {
             </table>
           </div>
         </Card>
+        <AdminPager found={found} noun="invitations" onPage={setPage} />
+        </>
       )}
 
       <CreateInvitationSheet key={createKey} isOpen={createOpen} onClose={() => setCreateOpen(false)} trips={trips ?? []} />
@@ -704,7 +758,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
       setCreatedCode((data as { code: string }).code)
       clearDraft()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not create invitation', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create invitation", description: (err as Error).message })
     }
   }
 
@@ -715,7 +769,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
       showToast({ type: 'success', message: 'Invitation link copied' })
       onClose()
     } catch {
-      showToast({ type: 'error', message: 'Could not copy link' })
+      showToast({ type: 'error', message: "Couldn't copy link" })
     }
   }
 

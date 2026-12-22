@@ -37,18 +37,18 @@ export function chipsFor(space: ChatSpace, isOrganizer: boolean): ChatChip[] {
         { label: 'Remind me to…', insert: 'Remind me to ' },
       ]
     case 'plan':
-      // Four chips in every space. Organisers can both make a poll and suggest an idea, so they trade the "leading" question for the second action.
+      // Four chips in every space. Organisers can both ask a question and suggest an idea, so they trade the "leading" question for the second action.
       return isOrganizer
         ? [
             { label: "What's still undecided?" },
-            { label: 'Vote for me…', insert: 'Vote for ' },
-            { label: 'Make a poll', insert: 'Make a poll: ' },
+            { label: 'Answer for me…', insert: 'My answer is ' },
+            { label: 'Ask a question', insert: 'Ask the group: ' },
             { label: 'Suggest an idea', insert: 'Suggest an idea: ' },
           ]
         : [
             { label: "What's still undecided?" },
             { label: "What's leading on the open questions?" },
-            { label: 'Vote for me…', insert: 'Vote for ' },
+            { label: 'Answer for me…', insert: 'My answer is ' },
             { label: 'Suggest an idea', insert: 'Suggest an idea: ' },
           ]
     case 'money':
@@ -57,7 +57,7 @@ export function chipsFor(space: ChatSpace, isOrganizer: boolean): ChatChip[] {
       return [
         { label: "Who hasn't replied?" },
         { label: "Who's arriving when?" },
-        ...(isOrganizer ? [{ label: 'Draft a nudge for people who haven’t answered', insert: 'Draft a nudge for people who haven’t answered' }] : []),
+        ...(isOrganizer ? [{ label: 'Draft a reminder for people who haven’t answered', insert: 'Draft a reminder for people who haven’t answered' }] : []),
       ]
   }
 }

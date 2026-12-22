@@ -144,7 +144,7 @@ export function useSetReceiptNotices(tripId: string) {
       }
       const { data, error } = await client.from('trips').update({ receipt_notices_enabled: enabled }).eq('id', tripId).select('id')
       if (error) throw rpcError(error)
-      if (!data || data.length === 0) throw new Error('Could not save: you may not have permission to change this.')
+      if (!data || data.length === 0) throw new Error("Couldn't save: you may not have permission to change this.")
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })

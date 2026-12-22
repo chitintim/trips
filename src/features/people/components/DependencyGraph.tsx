@@ -129,7 +129,7 @@ export function DependencyGraph({ participants }: DependencyGraphProps) {
   return (
     <div className="space-y-4">
       {keystoneParticipant && keystone && (
-        <div className="flex items-start gap-3 bg-accent-50 border border-accent-200 rounded-[var(--radius-md)] p-3">
+        <div className="flex items-start gap-3 bg-[var(--surface-accent-soft)] border border-[var(--border-accent-soft)] rounded-[var(--radius-md)] p-3">
           <UserAvatar avatarData={keystoneParticipant.user} size="sm" />
           <div className="text-sm">
             <p className="text-accent-900">

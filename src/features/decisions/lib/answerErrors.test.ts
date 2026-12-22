@@ -14,6 +14,6 @@ describe('describeAnswerError (closed questions)', () => {
   })
   it('keeps other messages', () => {
     expect(describeAnswerError(new Error('Something else'))).toBe('Something else')
-    expect(describeAnswerError(null)).toBe('Your answer could not be saved.')
+    expect(describeAnswerError(null)).toBe("Your answer couldn't be saved.")
   })
 })

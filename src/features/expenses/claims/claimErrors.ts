@@ -5,8 +5,8 @@ import { RELOAD_WRITE_MESSAGE, USE_RPC_WRITE_MESSAGE } from '../../../lib/writeR
  * with a SQLSTATE `code` and a short `hint`; the raw message can be technical.
  */
 const BY_HINT: Record<string, string> = {
-  forbidden: 'You can add yourself to an item and keep everyone already on it, or take yourself off it. The payer or an organizer can change anything else.',
-  frozen: 'Balances are frozen. Ask an organizer to unfreeze them before changing who had what.',
+  forbidden: 'You can add yourself to an item and keep everyone already on it, or take yourself off it. The payer or an organiser can change anything else.',
+  frozen: 'Balances are frozen. Ask an organiser to unfreeze them before changing who had what.',
   not_tagged: "Someone you picked isn't on this receipt.",
   not_itemised: "This expense isn't itemised.",
   bad_line: "That item isn't on this receipt any more. Refresh and try again.",
@@ -17,7 +17,7 @@ const BY_HINT: Record<string, string> = {
   claims_closed: "This receipt's claims are closed, so they can't be changed. The person who paid can reopen it.",
 }
 
-export function describeClaimError(err: unknown, fallback = 'Something went wrong. Try again.'): string {
+export function describeClaimError(err: unknown, fallback = "Couldn't do that. Try again."): string {
   if (err && typeof err === 'object') {
     const { hint, code, message } = err as { hint?: unknown; code?: unknown; message?: unknown }
     if (typeof hint === 'string' && BY_HINT[hint]) return BY_HINT[hint]
@@ -33,11 +33,11 @@ export function describeClaimError(err: unknown, fallback = 'Something went wron
  */
 const OWN_BY_HINT: Record<string, string> = {
   forbidden: "You're not on this receipt. Ask the person who paid.",
-  frozen: 'Balances are frozen. An organizer can unfreeze them in Settle up.',
+  frozen: 'Balances are frozen. An organiser can unfreeze them in Settle up.',
   claims_closed: 'The rest of this receipt has already been shared. Ask the person who paid to reopen it.',
   currency_unsupported: "Receipts in this currency can't be split here yet.",
-  bad_input: 'Something went wrong. Reload and try again.',
-  bad_line: 'Something went wrong. Reload and try again.',
+  bad_input: "Couldn't do that. Reload and try again.",
+  bad_line: "Couldn't do that. Reload and try again.",
   table_item: 'Everyone shares this item; the person who paid changes it.',
   fixed_share: 'Your part of this item is a shared share. Change it with the share picker.',
   overclaimed: "There isn't that much of this item left.",

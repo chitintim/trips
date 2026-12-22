@@ -68,7 +68,7 @@ describe('computeQuestionStates', () => {
     const finished = { ...trip, status: 'trip_completed' as const, start_date: '2020-01-01', end_date: '2020-01-05' }
     const s = run({ trip: finished }).get('g')!
     expect(s.state).toBe('closed_no_decision')
-    expect(s.label).toBe('Closed — no decision')
+    expect(s.label).toBe('Closed with no answer')
     expect(s.label).not.toBe('Needs your answer')
   })
 

@@ -94,7 +94,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
           <section aria-labelledby="stmt-payments">
             <h3 id="stmt-payments" className="mb-1 text-sm font-semibold text-[var(--text-primary)]">Payments</h3>
             {statement.payments.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No confirmed payments yet.</p>
+              <p className="text-sm text-[var(--text-muted)]">No received payments yet.</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {statement.payments.map((p) => (

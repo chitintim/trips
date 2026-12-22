@@ -19,6 +19,7 @@ import { claimProposalAction, readAppliedEntries, recordProposalCreated, release
 import { ProposalActionEditSheet } from './ProposalActionEditSheet'
 import type { ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Trip } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 type CardStatus = 'pending' | 'applying' | 'applied' | 'discarded' | 'error'
 
@@ -162,8 +163,8 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
     } catch (err) {
       // The write did not happen: give the claim back so the card can be tried again.
       if (claim === 'claimed') await releaseProposalAction(proposal.id, entry.key)
-      setErrors((prev) => ({ ...prev, [entry.key]: (err as Error).message }))
-      showToast({ type: 'error', message: 'Could not apply change', description: (err as Error).message })
+      setErrors((prev) => ({ ...prev, [entry.key]: friendlyMessage(err) }))
+      showToast({ type: 'error', message: "Couldn't apply change", description: (err as Error).message })
       return false
     }
   }
@@ -257,10 +258,10 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
                     )}
                   </div>
                   <p className="mt-0.5 text-sm text-[var(--text-secondary)] break-words">
-                    {desc?.summary ?? `The AI sent something malformed (${entry.error}). Edit it into shape or discard.`}
+                    {desc?.summary ?? `This suggested change can't be read (${entry.error}). Edit it into shape or discard it.`}
                   </p>
                   {status === 'error' && errors[entry.key] && (
-                    <p className="mt-1 text-xs text-danger-600">{errors[entry.key]}</p>
+                    <p className="mt-1 text-xs text-[var(--text-danger)]">{errors[entry.key]}</p>
                   )}
 
                   {status === 'pending' && (

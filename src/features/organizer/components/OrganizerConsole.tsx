@@ -52,8 +52,8 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
     return (
       <EmptyState
         icon={<ErrorState className="w-20 h-20 text-danger-500" />}
-        title="Couldn't load the organizer console"
-        description="Something went wrong fetching this trip. Check your connection and try again."
+        title="Couldn't load Organiser tools"
+        description="Couldn't load this trip. Check your connection and try again."
         action={
           <Button
             variant="primary"
@@ -74,7 +74,7 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
       <Card variant="flat">
         <Card.Content>
           <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-            The organizer console is only visible to trip organizers.
+            Organiser tools are only visible to trip organisers.
           </p>
         </Card.Content>
       </Card>
@@ -101,7 +101,7 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
         </div>
         <Button variant="ghost" size="sm" onClick={() => setChaseOpen(true)} title="Reminder settings" className="shrink-0">
           ⚙️ Reminders{' '}
-          <span className={chase.enabled && !chase.paused ? 'text-success-600 font-medium' : 'text-[var(--text-muted)]'}>
+          <span className={chase.enabled && !chase.paused ? 'text-[var(--text-success)] font-medium' : 'text-[var(--text-muted)]'}>
             {chase.paused ? 'paused' : chase.enabled ? 'on' : 'off'}
           </span>
         </Button>

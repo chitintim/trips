@@ -23,7 +23,7 @@ export function FxBadge({ currency, baseCurrency, amount, baseCurrencyAmount, fx
   if (currency === baseCurrency) return null
 
   if (fxRate == null || baseCurrencyAmount == null) {
-    return <span className={`text-[11px] font-medium text-danger-600 ${className}`.trim()}>⚠️ missing FX rate</span>
+    return <span className={`text-[11px] font-medium text-[var(--text-danger)] ${className}`.trim()}>⚠️ missing FX rate</span>
   }
 
   return (

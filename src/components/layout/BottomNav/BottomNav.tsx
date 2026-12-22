@@ -127,7 +127,7 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
           </div>
 
           {badge && (
-            <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-4 h-4 px-1 text-[10px] font-bold text-white bg-danger-500 rounded-full">
+            <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-4 h-4 px-1 text-[11px] font-bold text-white bg-danger-500 rounded-full">
               {typeof badge === 'number' ? (badge > 99 ? '99+' : badge) : ''}
             </span>
           )}

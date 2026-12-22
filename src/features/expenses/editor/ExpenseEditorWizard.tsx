@@ -346,7 +346,7 @@ export function ExpenseEditorWizard({
       handleClosed()
     } catch (err) {
       stale.onSaveError(err)
-      showToast({ type: 'error', message: 'Failed to save expense', description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't save expense", description: errorText(err) })
     } finally {
       setIsSaving(false)
     }
@@ -378,7 +378,7 @@ export function ExpenseEditorWizard({
       handleClosed()
     } catch (err) {
       stale.onSaveError(err)
-      showToast({ type: 'error', message: 'Failed to save details', description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't save details", description: errorText(err) })
     } finally {
       setIsSaving(false)
     }
@@ -408,7 +408,7 @@ export function ExpenseEditorWizard({
       setConfirmingDelete(false)
       handleClosed()
     } catch (err) {
-      showToast({ type: 'error', message: 'Failed to delete expense', description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't delete expense", description: errorText(err) })
     }
   }
 
@@ -456,11 +456,11 @@ export function ExpenseEditorWizard({
       params.lineItems,
     )
     if (writeProblem) {
-      showToast({ type: 'error', message: 'Failed to save itemized expense', description: writeProblem })
+      showToast({ type: 'error', message: "Couldn't save itemised expense", description: writeProblem })
       return false
     }
     if (isFrozen(trip)) {
-      showToast({ type: 'error', message: 'Failed to save itemized expense', description: FROZEN_EXPENSES_MESSAGE })
+      showToast({ type: 'error', message: "Couldn't save itemised expense", description: FROZEN_EXPENSES_MESSAGE })
       return false
     }
     setIsSaving(true)
@@ -510,7 +510,7 @@ export function ExpenseEditorWizard({
         }
         showToast({
           type: notice && (!notice.ok || notice.failed > 0) ? 'warning' : 'success',
-          message: 'Itemized expense updated',
+          message: 'Itemised expense updated',
           description: reitemiseNoticeLine(told, notice),
         })
         goToWhoHadWhat = result.code
@@ -523,7 +523,7 @@ export function ExpenseEditorWizard({
           createdBy: user.id,
         })
         logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
-        showToast({ type: 'success', message: 'Itemized expense created' })
+        showToast({ type: 'success', message: 'Itemised expense created' })
         goToWhoHadWhat = code
       }
       clearDraft()
@@ -535,7 +535,7 @@ export function ExpenseEditorWizard({
       return true
     } catch (err) {
       stale.onSaveError(err)
-      showToast({ type: 'error', message: 'Failed to save itemized expense', description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't save itemised expense", description: errorText(err) })
       return false
     } finally {
       setIsSaving(false)
@@ -607,7 +607,7 @@ export function ExpenseEditorWizard({
             void handleSaveDetails()
           }}
         >
-          <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
             🔒 Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
           </div>
           {staleNoticeEl}
@@ -648,7 +648,7 @@ export function ExpenseEditorWizard({
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
         <div className="space-y-4">
-          <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
             🔒 {FROZEN_EXPENSES_MESSAGE}
           </div>
           <Button variant="secondary" fullWidth onClick={onClose}>
@@ -664,8 +664,8 @@ export function ExpenseEditorWizard({
     return (
       <Modal isOpen={isOpen} onClose={onClose} title="Edit expense" size="lg">
         <div className="space-y-4">
-          <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
-            This receipt is closed, so its amount, items, payer and people can't be changed. The person who paid or an organizer can reopen it from Who had what.
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
+            This receipt is closed, so its amount, items, payer and people can't be changed. The person who paid or an organiser can reopen it from Who had what.
           </div>
           {code && (
             <Button
@@ -689,7 +689,7 @@ export function ExpenseEditorWizard({
 
   if (screen === 'itemized') {
     return (
-      <Modal isOpen={isOpen} onClose={requestClose} title="Itemize receipt" size="lg">
+      <Modal isOpen={isOpen} onClose={requestClose} title="Itemise receipt" size="lg">
         <ItemizedEditorScreen
           initialDraft={itemizedSeed}
           noItemsParsedNotice={noItemsParsedNotice}
@@ -731,7 +731,7 @@ export function ExpenseEditorWizard({
   const showChoice = !isEditMode && !!(initialParsedData || parsedReceipt) && choice.show && !itemiseChoiceDismissed
   const reconciliation = initialParsedData?.v2?.reconciliation
   const choiceSlot = showChoice ? (
-    <div className="rounded-[var(--radius-md)] border border-accent-200 bg-accent-50 dark:bg-accent-950 dark:border-accent-800 p-3 space-y-2" role="group" aria-label="How to split this receipt">
+    <div className="rounded-[var(--radius-md)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950 dark:border-accent-800 p-3 space-y-2" role="group" aria-label="How to split this receipt">
       <p className="text-sm text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
       <div className="flex flex-col sm:flex-row gap-2">
         <Button type="button" variant="primary" fullWidth onClick={() => setShowItemized(true)}>
@@ -796,7 +796,7 @@ export function ExpenseEditorWizard({
         onItemizedSwitchBlocked={() =>
           showToast({
             type: 'error',
-            message: "Can't switch off itemized split",
+            message: "Can't switch off itemised split",
             description: `${existingClaimCount} item claim(s) already exist — remove those claims first.`,
           })
         }

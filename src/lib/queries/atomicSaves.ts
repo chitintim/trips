@@ -20,7 +20,7 @@ function isRpcMissingError(err: unknown, fn: string): boolean {
   return text.includes(fn.toLowerCase()) && /(could not find|does not exist|schema cache|not found)/i.test(text)
 }
 
-function toRpcError(err: unknown, fallback = 'Something went wrong'): Error {
+function toRpcError(err: unknown, fallback = "Couldn't do that"): Error {
   if (err instanceof Error) return err
   const { message, hint, code } = (err && typeof err === 'object' ? err : {}) as { message?: unknown; hint?: unknown; code?: unknown }
   const e = new Error(typeof message === 'string' && message ? message : fallback) as Error & { code?: string; hint?: string }

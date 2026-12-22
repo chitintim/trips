@@ -50,7 +50,7 @@ export const NOTICE_EMPTY = "I couldn't put an answer together. Please try again
 export const NOTICE_TOO_LONG = 'That conversation is too long. Start a new chat and try again.'
 export const NOTICE_TURN_LIMIT = 'That was a big question, so I stopped here. Ask me a narrower one and I will pick it up.'
 export const NOTICE_DEADLINE = 'That took longer than I can spend on one message, so I stopped here. Ask me a narrower question and I will pick it up.'
-export const NOTICE_GENERIC = 'Something went wrong. Please try again.'
+export const NOTICE_GENERIC = "Couldn't do that. Try again."
 
 export interface ToolUse {
   id: string

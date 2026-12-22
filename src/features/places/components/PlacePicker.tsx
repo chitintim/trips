@@ -104,7 +104,7 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
       }
       onClose()
     } catch {
-      setError('Could not save this place. Please try again.')
+      setError("Couldn't save this place. Please try again.")
     } finally {
       setSubmitting(false)
     }
@@ -270,7 +270,7 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
           </div>
         )}
 
-        {error && <p className="text-sm text-danger-600">{error}</p>}
+        {error && <p className="text-sm text-[var(--text-danger)]">{error}</p>}
       </div>
     </Modal>
   )

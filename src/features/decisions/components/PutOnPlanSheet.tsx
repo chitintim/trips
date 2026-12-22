@@ -113,7 +113,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       onClose()
     } catch (err) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
-      showToast({ type: 'error', message: 'Could not put this on the plan', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't put this on the plan", description: (err as Error).message })
     } finally {
       setSaving(false)
     }

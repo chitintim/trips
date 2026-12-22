@@ -11,6 +11,7 @@ import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscou
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export type { ItemizedSaveLine } from './itemizedState'
 
@@ -152,7 +153,7 @@ export function ItemizedEditorScreen({
     try {
       await fn()
     } catch (err) {
-      setSaveError(err instanceof Error && err.message ? err.message : "We couldn't save this receipt. Try again.")
+      setSaveError(err instanceof Error && err.message ? friendlyMessage(err) : "We couldn't save this receipt. Try again.")
     }
   }
 
@@ -179,7 +180,7 @@ export function ItemizedEditorScreen({
           }
         } catch (err) {
           // The preview itself was refused (frozen, claims closed, a bad amount): say why instead of a Save tap that does nothing.
-          showToast({ type: 'error', message: 'Could not check this change', description: reitemizeErrorMessage(err as { hint?: string }) })
+          showToast({ type: 'error', message: "Couldn't check this change", description: reitemizeErrorMessage(err as { hint?: string }) })
           return
         } finally {
           setChecking(false)
@@ -203,7 +204,7 @@ export function ItemizedEditorScreen({
   return (
     <div className="space-y-4" ref={rootRef}>
       {noItemsParsedNotice && (
-        <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300">
           ⚠️ No line items were read from this receipt — add them manually below, or go back and re-scan.
         </div>
       )}
@@ -225,7 +226,7 @@ export function ItemizedEditorScreen({
       {mismatch.kind !== 'match' && (
         <div
           role="status"
-          className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300"
+          className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
         >
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -266,10 +267,10 @@ export function ItemizedEditorScreen({
         <h3 id="itemized-who-heading" className="text-sm font-medium text-[var(--text-primary)]">
           Who was at this meal?
         </h3>
-        <p className="text-xs text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to claim items.</p>
+        <p className="text-xs text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
         <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
         {noOneChosen && (
-          <p id="itemized-who-error" role="alert" className="text-xs text-danger-600">
+          <p id="itemized-who-error" role="alert" className="text-xs text-[var(--text-danger)]">
             Choose at least one person.
           </p>
         )}
@@ -278,22 +279,22 @@ export function ItemizedEditorScreen({
       {claimDeadlineSlot != null && <div data-slot="claim-deadline">{claimDeadlineSlot}</div>}
 
       {problems.length > 0 && (
-        <p role="alert" className="text-xs text-danger-600">
+        <p role="alert" className="text-xs text-[var(--text-danger)]">
           Fix the items marked above to save.
         </p>
       )}
       {zeroTotal && (
-        <p role="alert" className="text-xs text-danger-600">
+        <p role="alert" className="text-xs text-[var(--text-danger)]">
           {bigDiscount ?? ZERO_TOTAL_MESSAGE}
         </p>
       )}
       {headerProblems.map((m) => (
-        <p key={m} role="alert" className="text-xs text-danger-600">
+        <p key={m} role="alert" className="text-xs text-[var(--text-danger)]">
           {m}
         </p>
       ))}
       {saveError && (
-        <p role="alert" className="text-sm text-danger-600">
+        <p role="alert" className="text-sm text-[var(--text-danger)]">
           {saveError}
         </p>
       )}

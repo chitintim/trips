@@ -211,14 +211,14 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
         try {
           await shareLeftovers.mutateAsync({ expenseId: expense.id, mode: 'same', currency })
         } catch {
-          showToast({ type: 'info', message: 'The shared leftovers need sharing again', description: 'Open "Sort out the rest" to place what is still unclaimed.' })
+          showToast({ type: 'info', message: 'The shared leftovers need sharing again', description: 'Open "Sort out the rest" to place what is left over.' })
         }
       }
       setErrorMsg(null)
       setStatus('saved')
       ok = true
     } catch (err) {
-      setErrorMsg(describeClaimError(err, 'Could not save'))
+      setErrorMsg(describeClaimError(err, "Couldn't save"))
       setStatus('error')
     } finally {
       inFlight.current = false
@@ -417,7 +417,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
         </div>
       )}
 
-      {frozen && <p className="text-sm text-[var(--text-secondary)]">🔒 Balances are frozen, so this can't be changed. An organizer can unfreeze them.</p>}
+      {frozen && <p className="text-sm text-[var(--text-secondary)]">🔒 Balances are frozen, so this can't be changed. An organiser can unfreeze them.</p>}
       {closed && !frozen && <p className="text-sm text-[var(--text-secondary)]">This receipt's claims are closed, so nothing here can be changed. Tap Reopen above to change it.</p>}
 
       <p className="text-sm text-[var(--text-secondary)]">

@@ -55,7 +55,7 @@ export interface YourCostView {
   defaultOpen: boolean
 }
 
-export const ROUGH_ESTIMATE_LABEL = "Organizer's rough estimate"
+export const ROUGH_ESTIMATE_LABEL = "Organiser's rough estimate"
 
 function linkFor(line: YourCostLine): string | null {
   const l = line.deepLink

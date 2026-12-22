@@ -55,7 +55,7 @@ export interface EmailSender {
 
 /**
  * Sender display name is a PRODUCT decision, enforced here in code: every
- * outgoing email shows BRAND_NAME ("Tim's Trip Planner") regardless of what
+ * outgoing email shows BRAND_NAME ("Trips") regardless of what
  * the RESEND_FROM / BREVO_SENDER_NAME secrets say -- a stale secret set
  * before the branding landed was silently overriding the name (verified in
  * the inbox on 2026-07-19: delivered From carried no "Tim's Trip Planner").

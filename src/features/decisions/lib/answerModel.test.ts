@@ -388,7 +388,7 @@ describe('copy helpers', () => {
     expect(describeAnswerError({ message: 'x', hint: 'voting_closed' })).toBe(expected)
     expect(describeAnswerError(new Error('new row violates row-level security policy'))).toBe("You can't answer this question.")
     expect(describeAnswerError(new Error('relation "public.question_passes" does not exist'))).toMatch(/isn't available yet/)
-    expect(describeAnswerError(null)).toBe('Your answer could not be saved.')
+    expect(describeAnswerError(null)).toBe("Your answer couldn't be saved.")
   })
 })
 

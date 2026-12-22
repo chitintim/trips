@@ -38,7 +38,7 @@ Deno.test('rsvp: only someone who has not answered', async () => {
 })
 
 Deno.test('settlement: it is on this trip, the target is the one who owes it, and it is unpaid; the detail comes from the row', async () => {
-  assertEquals((await ask('unpaid_settlement', reader())).detail, 'They have an unpaid settlement of EUR 12.5.')
+  assertEquals((await ask('unpaid_settlement', reader())).detail, 'They have an unpaid payment of EUR 12.5.')
   await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ trip_id: OTHER })) })))     // another trip
   await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ from_user_id: ME, to_user_id: ANA })) })))        // someone else owes it
   await refuses(ask('unpaid_settlement', reader({ settlement: () => Promise.resolve(st({ status: 'confirmed' })) })))      // already paid
@@ -57,11 +57,11 @@ Deno.test('receipt: on this trip, the target is on it, and items are still uncla
 })
 
 Deno.test('poll: on this trip, still open, and the target has not voted, passed or picked', async () => {
-  assertEquals((await ask('unvoted_poll', reader())).detail, 'Poll "Where to eat?" needs their vote before 2026-12-05.')
+  assertEquals((await ask('unvoted_poll', reader())).detail, 'Question "Where to eat?" needs their answer before 2026-12-05.')
   await refuses(ask('unvoted_poll', reader({ answersBy: () => Promise.resolve(1) })))
   await refuses(ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title: 'x', status: 'completed', vote_deadline: null }) })))
   await refuses(ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: OTHER, title: 'x', status: 'in_progress', vote_deadline: null }) })))
-  assertEquals((await ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title: 'Q', status: 'in_progress', vote_deadline: null }) }))).detail, 'Poll "Q" needs their vote.')
+  assertEquals((await ask('unvoted_poll', reader({ section: () => Promise.resolve({ trip_id: TRIP, title: 'Q', status: 'in_progress', vote_deadline: null }) }))).detail, 'Question "Q" needs their answer.')
 })
 
 Deno.test('booking and won-poll nudges: an id, when given, must belong to this trip', async () => {
@@ -75,7 +75,7 @@ Deno.test('booking and won-poll nudges: an id, when given, must belong to this t
 // ANA is the person being nudged; ME is the other party.
 Deno.test('settlement nudges: the right party and status for each to-do kind, and nothing else', async () => {
   const cases: Array<{ name: string; row: Settlement; accepted: boolean; says?: string }> = [
-    { name: 'pay: payer, suggested', row: st({ from_user_id: ANA, to_user_id: ME, status: 'suggested' }), accepted: true, says: 'unpaid settlement' },
+    { name: 'pay: payer, suggested', row: st({ from_user_id: ANA, to_user_id: ME, status: 'suggested' }), accepted: true, says: 'unpaid payment' },
     { name: 'pay: the receiver is not the one to chase', row: st({ from_user_id: ME, to_user_id: ANA, status: 'suggested' }), accepted: false },
     { name: 'confirm_payment: receiver, marked paid', row: st({ from_user_id: ME, to_user_id: ANA, status: 'marked_paid' }), accepted: true, says: 'not yet confirmed' },
     { name: 'confirm_payment: the payer is not the one to confirm', row: st({ from_user_id: ANA, to_user_id: ME, status: 'marked_paid' }), accepted: false },

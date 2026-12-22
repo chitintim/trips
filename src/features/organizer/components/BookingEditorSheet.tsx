@@ -301,7 +301,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             try {
               await unmarkBooked.mutateAsync({ optionId, cancelBooking: false, reopenQuestion: false })
             } catch (err) {
-              showToast({ type: 'error', message: 'The booking is cancelled, but Booked could not be cleared', description: (err as Error).message })
+              showToast({ type: 'error', message: "The booking is cancelled, but Booked couldn't be cleared", description: (err as Error).message })
             }
             const owner = (sections ?? []).find((sec) => sec.options.some((o) => o.id === optionId))
             if (owner && owner.status === 'completed' && readDecidedOptionId(owner.metadata) === optionId) {
@@ -332,7 +332,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
       if ((err as { hint?: string }).hint === 'stale') afterSaved()
-      showToast({ type: 'error', message: 'Could not save booking', description: describeWriteError(err) })
+      showToast({ type: 'error', message: "Couldn't save booking", description: describeWriteError(err) })
     } finally {
       setSaving(false)
     }
@@ -547,7 +547,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               <input type="checkbox" checked={removeExpense} onChange={(e) => setRemoveExpense(e.target.checked)} className="mt-0.5 w-5 h-5 accent-accent-600" />
               <span className="text-sm text-[var(--text-primary)]">
                 Remove the linked expense
-                <span className="block text-xs text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organizer can do this.</span>
+                <span className="block text-xs text-[var(--text-muted)]">It will leave everyone's balances. Only the payer or an organiser can do this.</span>
               </span>
             </label>
           )}

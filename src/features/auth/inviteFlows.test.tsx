@@ -184,7 +184,7 @@ describe.each(KINDS)('signed out, has an account (%s code)', (kind) => {
     const join = await signInFromInvite()
     server.drop = { fn: spendingFn(kind), after }
     fireEvent.click(join)
-    expect(await screen.findByText(/something went wrong joining/i)).toBeTruthy()
+    expect(await screen.findByText(/couldn't join/i)).toBeTruthy()
     expect(server.uses).toBe(after ? 1 : 0)
     await click(/join this trip/i)
     await at('/trip-9')

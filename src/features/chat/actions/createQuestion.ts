@@ -70,7 +70,7 @@ export const createQuestionModule: ActionModule = {
   },
 
   recheck(_action, live) {
-    if (!live.canManage) return 'Only organizers can ask the group a question.'
+    if (!live.canManage) return 'Only organisers can ask the group a question.'
     if (live.finished) return FINISHED_CARD_MESSAGE
     return null
   },

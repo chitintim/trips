@@ -222,7 +222,7 @@ function Indicator({ row }: { row: AnswerRow }) {
     return (
       <span
         aria-hidden="true"
-        className={`mt-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border-2 px-1 text-[10px] font-semibold ${
+        className={`mt-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border-2 px-1 text-[11px] font-semibold ${
           row.selected ? 'border-accent-600 bg-accent-600 text-white' : 'border-[var(--border-default)] text-transparent'
         }`}
       >
@@ -267,7 +267,7 @@ function GroupRow({ row, mode, hideResults, onPick, price }: { row: AnswerRow; m
       title={row.disabled ? row.disabledReason ?? undefined : undefined}
       onClick={onPick}
       className={`flex min-h-[44px] w-full items-start gap-3 rounded-[var(--radius-lg)] border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${FOCUS_RING} ${
-        row.selected ? 'border-accent-400 bg-accent-50 dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
+        row.selected ? 'border-accent-400 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
       }`}
     >
       <Indicator row={row} />

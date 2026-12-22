@@ -2,7 +2,7 @@ import { supabase } from '../../../lib/supabase'
 
 /** Thrown when the reorganize-plan function returns the 429 rate-limit envelope (5/day/user — a much heavier call than ingest/chat). */
 export class ReorganizeQuotaError extends Error {
-  constructor(message = "You've reached today's reorganize limit (5/day) — try again tomorrow.") {
+  constructor(message = "You've reached today's limit for Organise with AI (5 a day). Try again tomorrow.") {
     super(message)
     this.name = 'ReorganizeQuotaError'
   }
@@ -46,7 +46,7 @@ export async function requestReorganizePlan(request: ReorganizePlanRequest): Pro
   if (response.status === 429) throw new ReorganizeQuotaError()
   const body = await response.json().catch(() => null)
   if (!response.ok || !(body as { success?: boolean } | null)?.success) {
-    throw new Error((body as { error?: string } | null)?.error || `Reorganize failed (HTTP ${response.status})`)
+    throw new Error((body as { error?: string } | null)?.error || `Couldn't organise the plan (HTTP ${response.status})`)
   }
   return body as ReorganizePlanResponse
 }

@@ -16,8 +16,8 @@ export interface TodoPillProps extends Omit<ButtonHTMLAttributes<HTMLButtonEleme
 export function TodoPill({ count, hasOverdue = false, className = '', type = 'button', ...props }: TodoPillProps) {
   if (count <= 0) return null
   const tone = hasOverdue
-    ? 'bg-danger-50 text-danger-700 border-danger-300 hover:bg-danger-100 dark:bg-danger-900/40 dark:text-danger-300 dark:border-danger-800'
-    : 'bg-accent-50 text-accent-700 border-accent-200 hover:bg-accent-100 dark:bg-accent-950 dark:text-accent-300 dark:border-accent-800'
+    ? 'bg-[var(--surface-danger-soft)] text-[var(--text-danger-on-soft)] border-[var(--border-danger-soft)] hover:bg-danger-100 dark:bg-danger-900/40 dark:text-danger-300 dark:border-danger-800'
+    : 'bg-[var(--surface-accent-soft)] text-[var(--text-accent-on-soft)] border-[var(--border-accent-soft)] hover:bg-accent-100 dark:bg-accent-950 dark:text-accent-300 dark:border-accent-800'
   return (
     <button
       type={type}

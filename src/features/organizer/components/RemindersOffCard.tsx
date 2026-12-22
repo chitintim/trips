@@ -47,7 +47,7 @@ export function RemindersOffCard({ trip }: RemindersOffCardProps) {
         description: 'Each person gets at most one email a day, at about 8 am on their own clock.',
       })
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not turn reminders on', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't turn reminders on", description: (err as Error).message })
     }
   }
 

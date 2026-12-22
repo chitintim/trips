@@ -130,7 +130,7 @@ export const COPY = {
   changed: 'This payment has changed since the email was sent. Open the trip to see where it stands.',
   invalid: "This link isn't valid.",
   noToken: 'This link is missing its code — open the email again or open the app.',
-  openApp: "Open Tim's Trip Planner",
+  openApp: "Open Trips",
   askedAgain: (payer: string) => `${payer} says they've sent it — check again.`,
   askedAgainHelp: "We've emailed you a new link, or open the payment in the app.",
   openPayment: 'Open this payment in the app',
@@ -142,7 +142,7 @@ export const COPY = {
   noButton: (p: PaymentSummary) => `Tell ${p.payerName} it hasn't arrived`,
   changeAnswer: 'Change my answer',
   rateLimited: 'Too many attempts. Please wait a few minutes and try again.',
-  error: "Something went wrong. Check your connection and try again.",
+  error: "Couldn't do that. Check your connection and try again.",
   confirmedLine: (payer: string) => `Thanks, you've confirmed it. ${payer} will see it's received.`,
   // True because payment-confirm emails the payer (same gates as the other notices) and the organizers
   // see it in Settle up. Do not change this line without changing both.

@@ -22,7 +22,7 @@ describe('toastWords: technical text never reaches the screen', () => {
     ['Failed to save expense', 'new row violates row-level security policy for table "expenses"', /permission/i],
     ['Failed to add', 'duplicate key value violates unique constraint "x_pkey"', /already exists/i],
     ['Could not load', 'JWT expired', /sign-in has run out/i],
-    ['Could not load', 'TypeError: Cannot read properties of undefined', /something went wrong/i],
+    ['Could not load', 'TypeError: Cannot read properties of undefined', /couldn't do that/i],
   ])('%s + %s', (message, description, words) => {
     const w = toastWords({ type: 'error', message, description })
     expect(w.message).toBe(message)

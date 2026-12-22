@@ -72,7 +72,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
       // both inline (persistent, hard to miss) and as a toast.
       const message = (err as Error).message
       setActionError(message)
-      showToast({ type: 'error', message: 'Action failed', description: message })
+      showToast({ type: 'error', message: "Couldn't do that", description: message })
     } finally {
       setPendingConfirm(null)
     }
@@ -112,7 +112,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
           </dl>
 
           {actionError && (
-            <div className="rounded-[var(--radius-md)] border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700 dark:border-danger-800 dark:bg-danger-950 dark:text-danger-300">
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-danger-soft)] bg-[var(--surface-danger-soft)] px-3 py-2 text-sm text-[var(--text-danger-on-soft)] dark:border-danger-800 dark:bg-danger-950 dark:text-danger-300">
               {actionError}
             </div>
           )}

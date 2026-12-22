@@ -91,24 +91,3 @@ export function minimizeTransactions(people: Person[], epsilon = 0.01): Transact
 
   return transactions
 }
-
-/**
- * Get simplified settlements for the current user
- * Shows what the user needs to pay or receive
- *
- * @param allTransactions - All minimized transactions
- * @param currentUserId - Current user's ID
- * @returns Transactions relevant to the current user
- */
-export function getUserTransactions(
-  allTransactions: Transaction[],
-  currentUserId: string
-): {
-  toPay: Transaction[]
-  toReceive: Transaction[]
-} {
-  return {
-    toPay: allTransactions.filter(t => t.from === currentUserId),
-    toReceive: allTransactions.filter(t => t.to === currentUserId)
-  }
-}

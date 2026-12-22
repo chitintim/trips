@@ -33,6 +33,7 @@ import {
 import { DuplicatePaymentsNotice } from './DuplicatePaymentsNotice'
 import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, FREEZE_BLOCKED_BY_DUPLICATES, UNFREEZE_BLOCKED_BY_DUPLICATES } from './settlementFreeze'
 import { displayNames } from '../claims/claimNames'
+import { askOrganisersLine } from '../../people/lib/peopleSummary'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
@@ -67,6 +68,7 @@ import { parsePaymentDetails, formatPaymentDetailsForCopy } from './paymentDetai
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { Trip } from '../../../types'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface SettleUpTabProps {
   /** `?open=payment:<id>` for the receiver: scroll to that payment and highlight its "Confirm received" row (nothing is confirmed automatically). */
@@ -225,6 +227,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const nameById = Object.fromEntries(people.map((p) => [p.userId, p.left ? `${p.name}${LEFT_TRIP_SUFFIX}` : p.name]))
   // Short names for the freeze dialog (first name; a bit more only when two people share one, same rule as the claim screens).
   const shortNames = useMemo(() => displayNames(people.map((p) => ({ id: p.userId, fullName: p.name }))), [people])
+  // "Ask Sam or Priya": who can freeze or unfreeze, by name.
+  const askOrganisers = askOrganisersLine(
+    participants.filter((p) => p.role === 'organizer' && p.active !== false && p.user_id !== user?.id).map((p) => shortNames.get(p.user_id)?.label ?? '')
+  )
   const shortNameOf = (id: string) => {
     const label = shortNames.get(id)?.label
     return label ? (people.find((p) => p.userId === id)?.left ? `${label}${LEFT_TRIP_SUFFIX}` : label) : (nameById[id] ?? 'Someone')
@@ -268,7 +274,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           : { type: 'warning', message: 'Payment recorded', description: "It couldn't be written to the activity log." }
       )
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not record this payment', description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't record this payment", description: err instanceof Error ? err.message : undefined })
     }
   }
 
@@ -285,11 +291,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           await recordOnBehalf(s, 'confirmed', true)
           outcome.done.push(s.id)
         } catch (err) {
-          outcome.failed.push({ id: s.id, message: err instanceof Error ? err.message : 'Failed' })
+          outcome.failed.push({ id: s.id, message: friendlyMessage(err) })
         }
       }
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not settle the payments', description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't settle the payments", description: err instanceof Error ? err.message : undefined })
       setSettleAllRunning(false)
       return
     }
@@ -335,7 +341,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     await queryClient.refetchQueries({ queryKey: queryKeys.expenses(trip.id), exact: true })
     const fresh = queryClient.getQueryData<{ expenses: ExpenseWithDetails[] }>(queryKeys.expenses(trip.id))?.expenses ?? expenses
     if (findFreezeBlockingReceipts(fresh, trip.base_currency).length > 0) {
-      showToast({ type: 'warning', message: 'Some receipts still have unclaimed items', description: 'Choose what happens to the rest, then try again.' })
+      showToast({ type: 'warning', message: 'Some receipts still have leftovers', description: 'Choose what happens to the rest, then try again.' })
       return
     }
     setUnclaimedDialogOpen(false)
@@ -418,7 +424,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         ])
         showToast({ type: 'info', message: STALE_LEDGER_MESSAGE })
       } else {
-        showToast({ type: 'error', message: 'Failed to freeze balances', description: describeWriteError(err) })
+        showToast({ type: 'error', message: "Couldn't freeze balances", description: describeWriteError(err) })
       }
     } finally {
       setIsFreezing(false)
@@ -430,9 +436,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     setIsUnfreezing(true)
     try {
       await unfreezeSettlements.mutateAsync()
-      showToast({ type: 'info', message: 'Settlement unfrozen — expenses can be edited again' })
+      showToast({ type: 'info', message: 'Balances unfrozen — expenses can be edited again' })
     } catch (err) {
-      showToast({ type: 'error', message: 'Failed to unfreeze balances', description: describeWriteError(err) })
+      showToast({ type: 'error', message: "Couldn't unfreeze balances", description: describeWriteError(err) })
     } finally {
       setIsUnfreezing(false)
     }
@@ -451,7 +457,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       await navigator.clipboard.writeText(formatPaymentDetailsForCopy(details))
       showToast({ type: 'success', message: 'Copied to clipboard' })
     } catch {
-      showToast({ type: 'error', message: 'Could not copy to clipboard' })
+      showToast({ type: 'error', message: "Couldn't copy to clipboard" })
     }
   }
 
@@ -467,7 +473,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         currency: candidate.currency,
         created_by: user.id,
       })
-      showToast({ type: 'success', message: 'Folded into this settlement' })
+      showToast({ type: 'success', message: "Folded into this trip's payments" })
     } catch (err) {
       // Postgres unique violation (23505, surfaced as PostgrestError.code)
       // on the (source_trip_id, from_user_id, to_user_id) unique index
@@ -480,13 +486,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         showToast({
           type: 'info',
           message: 'Already folded',
-          description: 'This balance was already folded into a settlement — refreshing the list.',
+          description: "This balance was already folded into another trip's payments — refreshing the list.",
         })
         queryClient.invalidateQueries({ queryKey: ['carryoverCandidates'] })
       } else {
         showToast({
           type: 'error',
-          message: 'Could not fold in this balance',
+          message: "Couldn't fold in this balance",
           description: err instanceof Error ? err.message : undefined,
         })
       }
@@ -530,7 +536,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {legacySnapshot && !isFrozen && (
         <Card variant="sunken" noPadding className="p-3.5">
-          <p className="text-sm text-[var(--text-secondary)]">A previous settlement was recorded for this trip (legacy).</p>
+          <p className="text-sm text-[var(--text-secondary)]">An earlier payment was recorded for this trip (legacy).</p>
         </Card>
       )}
 
@@ -543,7 +549,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                 Unfreeze
               </Button>
             ) : (
-              <span className="text-xs text-[var(--text-muted)]">Ask an organizer to unfreeze</span>
+              <span className="text-xs text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>
             )}
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
@@ -602,7 +608,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               Freeze balances & suggest payments
             </Button>
           ) : (
-            <p className="text-sm text-center text-[var(--text-muted)] py-2">Ask an organizer to freeze balances</p>
+            <p className="text-sm text-center text-[var(--text-muted)] py-2">{askOrganisers} to freeze balances</p>
           )}
           {freezeBlockedByMissingRates && (
             <p className="text-xs text-center text-[var(--text-muted)]" role="status">
@@ -632,7 +638,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           <AllSettled className="w-20 h-14 text-success-500 shrink-0" />
           <div>
             <p className="text-sm font-semibold text-[var(--text-primary)]">Everything is settled ✓</p>
-            <p className="text-xs text-[var(--text-muted)]">Every payment has been paid and confirmed.</p>
+            <p className="text-xs text-[var(--text-muted)]">Every payment has been paid and received.</p>
           </div>
         </Card>
       )}
@@ -695,7 +701,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           const behalfLabel = onBehalfLabel(
             s,
             rec,
-            rec?.actorId ? nameById[rec.actorId] ?? 'an organizer' : 'an organizer',
+            rec?.actorId ? nameById[rec.actorId] ?? 'an organiser' : 'an organiser',
             toName,
             (iso) => new Date(iso).toLocaleDateString()
           )
@@ -720,7 +726,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               ? `${fromName} marked this paid on ${paidDate}${s.payment_method ? ` via ${s.payment_method}` : ''} — confirm once you've received it.`
               : null
           } else if (s.status === 'confirmed') {
-            caption = 'Confirmed — payment complete.'
+            caption = 'Received — payment complete.'
           }
 
           return (
@@ -763,7 +769,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                               entity: { type: 'settlement', id: s.id, label: `${fromName} → ${toName}` },
                             }),
                           onError: (err) =>
-                            showToast({ type: 'error', message: 'Failed to confirm payment', description: err instanceof Error ? err.message : undefined }),
+                            showToast({ type: 'error', message: "Couldn't confirm payment", description: err instanceof Error ? err.message : undefined }),
                         }
                       )
                     }
@@ -808,7 +814,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                 <p className="text-xs text-warn-700 dark:text-warn-300 pl-9 pt-0.5">
                   ⚠️ Expenses changed since this was marked paid — the current balance suggests{' '}
                   {formatMoney(mismatchAmount, s.currency ?? trip.base_currency)} instead of {formatMoney(s.amount, s.currency ?? trip.base_currency)}.
-                  This record is kept — an organizer should review before confirming.
+                  This record is kept — an organiser should review before confirming.
                 </p>
               )}
 

@@ -32,7 +32,7 @@ export function parseIngestRequest(body: unknown): IngestInput {
   const text = typeof b.text === 'string' && b.text.trim() ? b.text : null
   const url = typeof b.url === 'string' && b.url.trim() ? b.url.trim() : null
   const imageRaw = typeof b.image_base64 === 'string' && b.image_base64 ? b.image_base64 : null
-  if (b.text != null && typeof b.text !== 'string') throw new ValidationError('That text could not be read.')
+  if (b.text != null && typeof b.text !== 'string') throw new ValidationError("That text couldn't be read.")
   if (!text && !url && !imageRaw) throw new ValidationError('Paste some text or a link, or share a photo or PDF.')
   if (text && text.length > MAX_TEXT_CHARS) throw new AiCallError('too_large', `text ${text.length} chars`, `That's too much text to read in one go (the limit is ${MAX_TEXT_CHARS.toLocaleString('en-GB')} characters). Paste a shorter piece.`)
   if (url && url.length > URL_MAX_LENGTH) throw new AiCallError('too_large', `url ${url.length} chars`, 'That link is too long.')

@@ -169,7 +169,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
       onClose()
     } catch (err) {
       if ((err as { hint?: string }).hint === 'stale') void invalidateAfterQuestionChange(queryClient, tripId)
-      showToast({ type: 'error', message: 'Could not save question', description: describeWriteError(err) })
+      showToast({ type: 'error', message: "Couldn't save question", description: describeWriteError(err) })
     } finally {
       setSaving(false)
     }
@@ -201,7 +201,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         </div>
 
         {kindWarning && (
-          <div role="alert" className="space-y-2 rounded-[var(--radius-md)] border border-warning-300 bg-warning-50 p-3 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
+          <div role="alert" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
             <p className="font-medium">Change how people answer?</p>
             <p className="break-words text-xs text-[var(--text-secondary)]">{kindWarning}</p>
             <label className="flex cursor-pointer items-start gap-3">

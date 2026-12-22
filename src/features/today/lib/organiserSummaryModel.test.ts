@@ -48,7 +48,7 @@ describe('organiser summary: who owes what', () => {
     const sum = summaryFor(s, 'tim')
     expect(sum.lines).toEqual(['Salim: pay Chris £105.11'])
     expect(sum.lines.some((l) => l.startsWith('Pay '))).toBe(false)
-    expect(sum.headline).toBe('As organizer: waiting on 1 person')
+    expect(sum.headline).toBe('As organiser: waiting on 1 person')
   })
 
   it('gives each payer their own line', () => {
@@ -71,7 +71,7 @@ describe('organiser summary: money blocked on the freeze', () => {
   it('never says nobody owes anything while the Freeze to-do says people owe money', () => {
     const sum = summaryFor(s, 'tim')
     expect(sum.nothing).toBe(false)
-    expect(sum.headline).toBe("As organizer: 4 people can't settle until you freeze balances")
+    expect(sum.headline).toBe("As organiser: 4 people can't settle until you freeze balances")
     expect(sum.headline).not.toContain('Nobody owes')
   })
 
@@ -79,6 +79,6 @@ describe('organiser summary: money blocked on the freeze', () => {
     const quiet = base({ participants: crew, balances: { tim: 0, a: 0, b: 0, c: 0, d: 0 } })
     const sum = summaryFor(quiet, 'tim')
     expect(sum.nothing).toBe(true)
-    expect(sum.headline).toBe('As organizer: Nobody owes anything right now.')
+    expect(sum.headline).toBe('As organiser: Nobody owes anything right now.')
   })
 })

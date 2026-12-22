@@ -1,6 +1,3 @@
-import { supabase } from '../supabase'
-import type { Tables, TablesInsert } from '../../types/database.types'
-
 /**
  * Nominatim (OpenStreetMap) geocoding — free, keyless, but usage-policy
  * restricted to 1 request/second and requires an identifying User-Agent /
@@ -100,50 +97,4 @@ export async function searchPlace(query: string, opts?: { limit?: number }): Pro
     // fail gracefully so the UI can fall back to manual name-only entry.
     return []
   }
-}
-
-/**
- * Geocode a single best-match location for a name (+ optional address hint
- * to disambiguate, e.g. from a receipt's printed address) and, on success,
- * insert it into `places` so the result is cached and reused by place_id
- * next time. Returns null (never throws) when geocoding finds nothing or
- * the place insert fails — callers should fall back to a name-only place
- * or let the user fix it up later via PlacePicker.
- */
-export async function geocodeAndCreatePlace(
-  tripId: string,
-  name: string,
-  address?: string | null,
-  source: Tables<'places'>['source'] = 'receipt'
-): Promise<Tables<'places'> | null> {
-  if (!name.trim()) return null
-
-  const query = address ? `${name}, ${address}` : name
-  const results = await searchPlace(query, { limit: 1})
-  const best = results[0]
-
-  const insert: TablesInsert<'places'> = best
-    ? {
-        trip_id: tripId,
-        name,
-        lat: best.lat,
-        lng: best.lng,
-        address: address ?? best.address,
-        source,
-      }
-    : {
-        // Geocoding found nothing — still record the place (name-only) so
-        // it shows up in the "places with no coordinates" list and can be
-        // fixed up later via PlacePicker, rather than silently dropping it.
-        trip_id: tripId,
-        name,
-        lat: null,
-        lng: null,
-        address: address ?? null,
-        source,
-      }
-
-  const { data, error } = await supabase.from('places').insert(insert).select().single()
-  if (error) return null
-  return data
 }

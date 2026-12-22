@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useAuth } from '../../hooks/useAuth'
 import { useTrip, useParticipants, useAllParticipants } from './useTrip'
 import { useSections, useVotes, useQuestionPasses } from './usePlanning'
@@ -165,12 +165,6 @@ export function useTodos(tripId: string | undefined): UseTodosResult {
   }, [snapshot, user, isLoading, isError])
 }
 
-/** Just the count (header pill). `count` is `undefined` while loading. The dashboard trip cards no longer use it: they take the count from `my_dashboard`. */
-export function useTodoCount(tripId: string | undefined): { count: number | undefined; hasOverdue: boolean; isLoading: boolean } {
-  const { count, hasOverdue: overdue, isLoading } = useTodos(tripId)
-  return { count, hasOverdue: overdue, isLoading }
-}
-
 export interface UseWaitingOnResult {
   /** null until the snapshot has loaded (never computed from partial data). */
   waitingOn: WaitingOn | null
@@ -193,19 +187,6 @@ export interface TodoCountsByTrip {
   total: number | undefined
   /** True while any trip that has reported is still loading. */
   isLoading: boolean
-}
-
-/**
- * Cross-trip count for the dashboard. Each TripCard already mounts
- * `useTodoCount(trip.id)` (no extra fetching: the cards' own queries are the
- * source); this just collects what they report.
- */
-export function useTodoCountsByTrip(): TodoCountsByTrip {
-  const [reported, setReported] = useState<Record<string, number | undefined>>({})
-  const report = useCallback((tripId: string, count: number | undefined) => {
-    setReported((prev) => (tripId in prev && prev[tripId] === count ? prev : { ...prev, [tripId]: count }))
-  }, [])
-  return useMemo(() => ({ ...summariseCounts(reported), report }), [reported, report])
 }
 
 /** Fold what the trip cards reported into counts/total/isLoading. A still-loading trip is absent from `counts` and makes `total` undefined. */

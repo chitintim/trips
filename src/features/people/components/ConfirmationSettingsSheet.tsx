@@ -165,7 +165,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save settings', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
     }
   }
 
@@ -190,7 +190,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             }`}
           >
             <span
-              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transform transition duration-200 ${
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-[var(--surface-raised)] shadow transform transition duration-200 ${
                 values.confirmationEnabled ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
@@ -257,7 +257,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
               <button
                 type="button"
                 onClick={() => updateField('showPreview', !values.showPreview)}
-                className="mt-1.5 text-xs text-accent-700 hover:underline"
+                className="mt-1.5 text-xs text-[var(--text-accent)] hover:underline"
               >
                 {values.showPreview ? 'Hide preview' : 'Show preview'}
               </button>

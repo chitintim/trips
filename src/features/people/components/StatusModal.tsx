@@ -56,7 +56,7 @@ function rsvpAnswerOptions(hasCapacityLimit: boolean): Array<{ value: RsvpAnswer
     emoji: '✅',
     label: RSVP_BUTTON_LABELS.in,
     description:
-      "The organizer will book for you, and some of it is non-refundable. You're responsible for your share of those costs, even if you drop out later.",
+      "The organiser will book for you, and some of it is non-refundable. You're responsible for your share of those costs, even if you drop out later.",
   },
   {
     value: 'cant-say-yet',
@@ -81,13 +81,13 @@ const WAITING_ON_OPTIONS: Array<{ value: WaitingOnAnswer; label: string; descrip
 ]
 
 const COMMITMENT_TERMS = [
-  'The organizer will book on your behalf. Some bookings are non-refundable.',
+  'The organiser will book on your behalf. Some bookings are non-refundable.',
   "You're responsible for your share of those costs, even if you drop out later.",
-  'You may be let off only if the organizer can cancel, or someone takes your place.',
-  'Travel insurance may cover some cancellations — ask the organizer.',
+  'You may be let off only if the organiser can cancel, or someone takes your place.',
+  'Travel insurance may cover some cancellations — ask the organiser.',
 ]
 
-const BOOKED_COSTS_STAND = 'Costs already booked for you still stand. You stay responsible for your share unless the organizer can cancel or someone takes your place.'
+const BOOKED_COSTS_STAND = 'Costs already booked for you still stand. You stay responsible for your share unless the organiser can cancel or someone takes your place.'
 
 // ============================================================================
 // COMPONENT
@@ -307,8 +307,8 @@ function StatusModalBody({
           )}
           <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-4">
             <p className="text-sm font-semibold text-warn-900 mb-2">Need to back out?</p>
-            <p className="text-sm text-warn-800 mb-3">
-              You can cancel your spot yourself below. The organizer is told either way. {BOOKED_COSTS_STAND}
+            <p className="text-sm text-[var(--text-warn)] mb-3">
+              You can cancel your spot yourself below. The organiser is told either way. {BOOKED_COSTS_STAND}
             </p>
             <Button variant="danger" size="sm" onClick={() => setShowCancelFlow(true)}>
               Can't make it — cancel my spot
@@ -416,7 +416,7 @@ function StatusModalBody({
       setShowCancelFlow(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save your answer', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save your answer", description: (err as Error).message })
     }
   }
 
@@ -551,7 +551,7 @@ function StatusModalBody({
                 </label>
                 {confirmedParticipants.length > 0 && (
                   <div className="mb-3 p-3 bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] rounded-[var(--radius-md)]">
-                    <p className="text-xs font-medium text-success-800 mb-2">Already going:</p>
+                    <p className="text-xs font-medium text-[var(--text-success)] mb-2">Already going:</p>
                     <div className="flex flex-wrap gap-2">
                       {confirmedParticipants.map((p) => (
                         <Badge key={p.user_id} variant="success" size="sm">
@@ -587,10 +587,10 @@ function StatusModalBody({
                             </div>
                             <ConfirmationStatusBadge status={p.confirmation_status || 'pending'} size="sm" />
                           </div>
-                          {isSelected && <span className="text-accent-600 font-bold">✓</span>}
+                          {isSelected && <span className="text-[var(--text-accent)] font-bold">✓</span>}
                         </button>
                         {circular && isSelected && (
-                          <p className="mt-1 ml-3 text-xs text-warn-700">
+                          <p className="mt-1 ml-3 text-xs text-[var(--text-warn)]">
                             {p.user?.full_name || p.user?.email} is also waiting on you — neither of you will be marked Going
                             until one of you decides independently.
                           </p>
@@ -646,8 +646,8 @@ function StatusModalBody({
 
             {status === 'cancelled' && (
               <div className="bg-[var(--surface-danger-soft)] border-2 border-[var(--border-danger-soft)] rounded-[var(--radius-md)] p-4">
-                <h3 className="text-sm font-semibold text-danger-800 mb-1">You're cancelling your spot</h3>
-                <p className="text-sm text-danger-800">
+                <h3 className="text-sm font-semibold text-[var(--text-danger)] mb-1">You're cancelling your spot</h3>
+                <p className="text-sm text-[var(--text-danger)]">
                   {BOOKED_COSTS_STAND} This cannot be undone from here.
                 </p>
               </div>

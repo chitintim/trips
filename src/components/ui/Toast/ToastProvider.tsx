@@ -25,9 +25,7 @@ interface ToastEntry extends ToastOptions {
 /**
  * App-wide toast host. Mount once near the root (App.tsx). Any component
  * can call `useToast().showToast(...)` to surface a transient
- * success/error/warning/info message; `useToastOnError` (see
- * useToastOnError.ts) wraps this for the common "show an error toast when
- * a mutation fails" pattern.
+ * success/error/warning/info message.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastEntry[]>([])

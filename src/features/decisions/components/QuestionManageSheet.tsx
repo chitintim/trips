@@ -232,12 +232,12 @@ function ManageBody({
       showToast({ type: 'success', message: 'Question deleted', description: section.title })
       finishAndClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete the question', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete the question", description: (err as Error).message })
     }
   }
 
   const homeOpen = isOpen && child === null
-  const title = view === 'answers' ? 'Everyone’s answers' : view === 'nudge' ? 'Nudge people' : 'Manage question'
+  const title = view === 'answers' ? 'Everyone’s answers' : view === 'nudge' ? 'Remind people' : 'Manage question'
 
   return (
     <>
@@ -292,7 +292,7 @@ function ManageBody({
               )}
 
               {available.length === 0 ? (
-                <p className="text-sm text-[var(--text-secondary)]">Only organizers can manage a question.</p>
+                <p className="text-sm text-[var(--text-secondary)]">Only organisers can manage a question.</p>
               ) : (
                 <ul className="space-y-2" aria-label="Question actions">
                   {available.map((a) => (
@@ -302,7 +302,7 @@ function ManageBody({
                         onClick={() => run(a)}
                         className={`flex w-full min-w-0 flex-col items-start rounded-[var(--radius-lg)] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 ${
                           a.tone === 'primary'
-                            ? 'border-accent-500 bg-accent-50 dark:bg-accent-950/30'
+                            ? 'border-accent-500 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30'
                             : a.tone === 'danger'
                               ? 'border-[var(--border-default)] hover:border-error-400'
                               : 'border-[var(--border-default)] hover:border-accent-300'
@@ -341,7 +341,7 @@ function ManageBody({
                             setNudgeTarget(p)
                             setChild('nudge_draft')
                           }}
-                          aria-label={`Nudge ${p.name}`}
+                          aria-label={`Remind ${p.name}`}
                         >
                           Nudge
                         </Button>

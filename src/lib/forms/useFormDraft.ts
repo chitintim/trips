@@ -33,10 +33,6 @@ export function setDraftOwner(userId: string | null | undefined): void {
   draftOwner = userId || ANON_DRAFT_OWNER
 }
 
-export function getDraftOwner(): string {
-  return draftOwner
-}
-
 /**
  * Start following the signed-in person (once per page load) and sweep drafts
  * that are past their time-to-live. Safe to call from every hook mount.

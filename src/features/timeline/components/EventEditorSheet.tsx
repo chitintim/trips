@@ -208,7 +208,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         clearDraft()
         onClose()
       } catch (err) {
-        showToast({ type: 'error', message: 'Could not save event', description: myPlanItemErrorMessage(err) })
+        showToast({ type: 'error', message: "Couldn't save event", description: myPlanItemErrorMessage(err) })
       } finally {
         setMemberBusy(false)
       }
@@ -242,7 +242,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save event', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save event", description: (err as Error).message })
     }
   }
 
@@ -258,7 +258,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         clearDraft()
         onClose()
       } catch (err) {
-        showToast({ type: 'error', message: 'Could not delete event', description: myPlanItemErrorMessage(err) })
+        showToast({ type: 'error', message: "Couldn't delete event", description: myPlanItemErrorMessage(err) })
       } finally {
         setMemberBusy(false)
       }
@@ -270,7 +270,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete event', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete event", description: (err as Error).message })
     }
   }
 

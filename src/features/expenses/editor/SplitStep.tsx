@@ -215,7 +215,7 @@ export function SplitStep({
       </div>
 
       {validation && !validation.isValid && (
-        <p className="text-sm text-danger-600" role="alert">
+        <p className="text-sm text-[var(--text-danger)]" role="alert">
           {draft.splitMode === 'percentage'
             ? `Percentages sum to ${validation.sumMajor}%, must equal 100%.`
             : `Splits sum to ${formatMoney(validation.sumMajor, draft.currency)}, must equal ${formatMoney(

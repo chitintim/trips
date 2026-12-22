@@ -25,11 +25,11 @@ export const CHOICE_PERSON = 'Assign to someone…'
 export const CHOICE_PAYER_SELF = "I'll cover it"
 export const APPLY_TO_ALL = 'Apply to all receipts'
 export const APPLY_AND_FREEZE = 'Share leftovers and freeze'
-export const SERVER_REPORT_UNCLAIMED_TITLE = 'Some receipts still have unclaimed items'
+export const SERVER_REPORT_UNCLAIMED_TITLE = 'Some receipts still have leftovers'
 export const SERVER_REPORT_OVERCLAIMED_TITLE = 'Some receipts have more claimed than they are worth'
 export const SERVER_REPORT_UNCLAIMED_INTRO = "This screen may be out of date. Refresh to load the latest claims, then try again."
 export const SERVER_REPORT_OVERCLAIMED_INTRO = 'On these receipts an item has more claimed than it costs, so people would be charged too much. Open each receipt, fix who had what (or share the leftovers again), then refresh and try again.'
-export const SERVER_REFUSED_NOTE = "Balances weren't frozen, because some receipts still have unclaimed items."
+export const SERVER_REFUSED_NOTE = "Balances weren't frozen, because some receipts still have leftovers."
 
 /** "Dinner at X — €48.00 not claimed". */
 export function notClaimedLine(r: Pick<ReceiptClaimStatus, 'description' | 'unclaimedOwnMinor' | 'currency'>): string {

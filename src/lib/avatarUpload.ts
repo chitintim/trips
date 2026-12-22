@@ -38,7 +38,7 @@ export async function centerCropSquare(file: File, size = AVATAR_DIMENSION_PX): 
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image()
       el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error('Could not read image'))
+      el.onerror = () => reject(new Error("Couldn't read image"))
       el.src = objectUrl
     })
 
@@ -54,7 +54,7 @@ export async function centerCropSquare(file: File, size = AVATAR_DIMENSION_PX): 
     ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
 
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
-    if (!blob) throw new Error('Could not encode cropped image')
+    if (!blob) throw new Error("Couldn't encode cropped image")
 
     return new File([blob], 'avatar.jpg', { type: 'image/jpeg' })
   } finally {

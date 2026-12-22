@@ -22,7 +22,7 @@ export function ExpenseFetchErrorState({ label, onRetry }: ExpenseFetchErrorStat
     <EmptyState
       icon={<ErrorState className="w-24 h-24 text-danger-500" />}
       title={`Couldn't load ${label}`}
-      description="Something went wrong fetching this. Check your connection and try again."
+      description="Couldn't load this. Check your connection and try again."
       action={
         <Button variant="primary" onClick={onRetry}>
           Try again

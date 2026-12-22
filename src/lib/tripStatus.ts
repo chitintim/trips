@@ -80,7 +80,7 @@ export function getTripTiming(startDate: string, endDate: string): {
   // Trip is ongoing
   if (today >= start && today <= end) {
     return {
-      label: 'Happening Now',
+      label: 'Happening now',
       variant: 'info'
     }
   }

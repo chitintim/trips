@@ -280,7 +280,7 @@ function ChecklistNudgeCard({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--border-default)] transition-colors"
     >
-      <span className="text-sm text-[var(--text-primary)]">🎒 Check the packing & bring-list</span>
+      <span className="text-sm text-[var(--text-primary)]">🎒 Check the bring list</span>
       <span className="text-sm text-[var(--text-muted)]">To-dos →</span>
     </button>
   )

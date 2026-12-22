@@ -208,7 +208,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
       onSuccess?.()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not update the trip', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip", description: (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -246,7 +246,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
       onClose()
       navigate(`/${tripId}`)
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not create the trip', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create the trip", description: (err as Error).message })
     } finally {
       setSaving(false)
     }

@@ -36,7 +36,7 @@ describe('disputeView', () => {
   })
   it('U2: the confirm text says so when an organizer recorded the payment', () => {
     expect(retractConfirmBody('Tim')).toBe('Tim will be told.')
-    expect(retractConfirmBody('Tim', true)).toContain('An organizer recorded this payment as paid for you')
+    expect(retractConfirmBody('Tim', true)).toContain('An organiser recorded this payment as paid for you')
     expect(retractConfirmBody('Tim', true)).toContain('Tim will be told')
   })
   it('D7: trip creators and site admins who are not on the roster get the same actions as organizers', () => {
@@ -53,7 +53,7 @@ describe('disputeView', () => {
     expect(view(row('marked_paid', 't'), 'payer')).toEqual({ statusLine: "Tim says this hasn't arrived", actions: ['ask_again', 'retract'], helpText: null })
   })
   it('disputed: re-asks used up -> payer is pointed to an organizer, can still retract', () => {
-    expect(view(row('marked_paid', 't'), 'payer', false, MAX_RE_ASKS)).toEqual({ statusLine: "Tim says this hasn't arrived", actions: ['retract'], helpText: 'Ask an organizer to help' })
+    expect(view(row('marked_paid', 't'), 'payer', false, MAX_RE_ASKS)).toEqual({ statusLine: "Tim says this hasn't arrived", actions: ['retract'], helpText: 'Ask an organiser to help' })
   })
   it('disputed: organizer with no re-asks left gets retract only, no help text', () => {
     expect(view(row('marked_paid', 't'), 'org', true, 2)).toEqual({ statusLine: "Tim says this hasn't arrived", actions: ['retract'], helpText: null })

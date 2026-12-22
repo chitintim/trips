@@ -50,7 +50,7 @@ export class ValidationError extends HttpError {
 }
 
 /** The one sentence a person sees for anything we did not expect. The detail goes to the log only. */
-export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
+export const GENERIC_ERROR_MESSAGE = "Couldn't do that. Try again."
 
 /**
  * Known errors (HttpError and its subclasses) keep their status and their plain message. Anything else (a database

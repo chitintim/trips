@@ -130,7 +130,7 @@ export function ViewUserTripsModal({
                     size="sm"
                     onClick={() => handleViewTrip(trip.id)}
                   >
-                    View Trip
+                    View trip
                   </Button>
                 </div>
               </div>

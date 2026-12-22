@@ -13,7 +13,6 @@ export const SUGGEST_NOTE_MAX = 500
 export const SUGGEST_MAX_PER_QUESTION = 5
 
 export const SUGGEST_ENTRY_LABEL = 'Suggest an option'
-export const SUGGEST_IDEA_NOTE = 'Your idea goes in the “Ideas” question, where everyone can say which they like.'
 
 export interface SuggestionValues {
   title: string

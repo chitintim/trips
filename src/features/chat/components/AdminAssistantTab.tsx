@@ -85,7 +85,7 @@ export function AdminAssistantTab() {
   return (
     <div className="space-y-6">
       <Card>
-        <h2 className="text-base font-semibold text-[var(--text-primary)]">Trip assistant</h2>
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Assistant</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
 
         <div className="mt-4 space-y-4">

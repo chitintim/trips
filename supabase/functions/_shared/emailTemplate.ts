@@ -15,7 +15,7 @@
  * digest-shaped content) rather than hand-rolling its own HTML.
  */
 
-export const BRAND_NAME = "Tim's Trip Planner"
+export const BRAND_NAME = 'Trips'
 
 const COLORS = {
   ink: '#1c1917', // near-black text

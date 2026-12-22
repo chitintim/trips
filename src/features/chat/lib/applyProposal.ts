@@ -86,7 +86,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'create_event':
       return {
         icon: '📅',
-        title: 'Add itinerary event',
+        title: 'Add to the plan',
         summary: `"${action.title}" — ${action.event_date}${action.start_time ? `, ${action.start_time}` : ''}${action.location ? ` · ${action.location}` : ''}`,
         target: 'Plan',
         isDelete: false,
@@ -118,7 +118,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'update_event':
       return {
         icon: '✏️',
-        title: 'Update itinerary event',
+        title: 'Update the plan',
         summary: [
           action.title ? `title → "${action.title}"` : null,
           action.event_date ? `date → ${action.event_date}` : null,
@@ -190,7 +190,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       return {
         icon: '🗑️',
         title: `Delete ${action.entity_type.replace(/_/g, ' ')}`,
-        summary: action.reason || 'The AI suggests deleting this — confirm individually.',
+        summary: action.reason || 'The assistant suggests deleting this — confirm individually.',
         target: 'Danger zone',
         isDelete: true,
       }
@@ -257,7 +257,7 @@ function resolveRef(value: string, refs: RefMap): string {
   const key = value.slice(REF_PREFIX.length)
   const resolved = refs.get(key)
   if (!resolved) {
-    throw new Error('This depends on another proposed change above — approve that one first.')
+    throw new Error('This depends on another suggested change above — approve that one first.')
   }
   return resolved
 }

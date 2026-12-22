@@ -251,7 +251,7 @@ export function useUpdateExpense(tripId: string) {
       /** true for itemized expenses and details-only edits, where the splits are not sent */
       skipSplits?: boolean
     }) => {
-      if (!expectedUpdatedAt) throw new Error('This expense could not be checked against the saved copy. Reload the page and try again.')
+      if (!expectedUpdatedAt) throw new Error("This expense couldn't be checked against the saved copy. Reload the page and try again.")
       return saveExpense({ clientId: expenseId, expense, splits: skipSplits ? null : splits ?? null, expectedUpdatedAt })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
@@ -358,7 +358,7 @@ export function useConvertFromItemizedExpense(tripId: string) {
         .limit(1)
       if (claimsCheckError) throw claimsCheckError
       if (existingClaims && existingClaims.length > 0) {
-        throw new Error('Items on this expense have already been claimed — remove those claims before switching off itemized split.')
+        throw new Error('Items on this expense have already been claimed — remove those claims before switching off itemised split.')
       }
 
       const { data: updateRows, error: updateError } = await supabase
@@ -415,7 +415,7 @@ export function isMissingRpc(error: RpcError | null, fn: string): boolean {
   const msg = error.message || ''
   const name = fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const named = new RegExp(`(^|[^\\w])(public\\.)?"?${name}"?\\s*\\(`, 'i')
-  if (error.code === 'PGRST202') return new RegExp(`could not find the function\\s+(public\\.)?"?${name}"?(\\(|\\s|$)`, 'i').test(msg)
+  if (error.code === 'PGRST202') return new RegExp(`could not find the function\\s+(public\\.)?"?${name}"?(\\(|\\s|$)`, 'i').test(msg) // copy-ok: matches raw error text
   if (error.code === '42883') return /^function\s/i.test(msg) && /does not exist/i.test(msg) && named.test(msg)
   return false
 }

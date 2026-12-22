@@ -4,6 +4,7 @@ import { useAskReceiverAgain, useReceiverDisputeReceipt, useRetractPayment } fro
 import { ACTION_LABELS, RETRACT_CONFIRM_TITLE, askedAgainNote, retractConfirmBody, type DisputeAction, type DisputeView } from './paymentDispute'
 import { useRemoveRecordedPayment } from '../../../lib/queries/useRecordPayment'
 import { REMOVE_PAYMENT_TITLE, removePaymentBody, removePaymentErrorMessage } from './recordPaymentLogic'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 interface DisputeActionsProps {
   tripId: string
@@ -35,7 +36,7 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
     setError(null)
     setNote(null)
     if (a === 'retract') return setConfirmRetract(true)
-    const onError = (err: unknown) => setError(err instanceof Error ? err.message : 'Something went wrong')
+    const onError = (err: unknown) => setError(friendlyMessage(err))
     if (a === 'not_arrived') dispute.mutate(settlementId, { onError })
     else
       askAgain.mutate(
@@ -83,7 +84,7 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
                     })
                   : retract.mutate(settlementId, {
                       onSuccess: () => setConfirmRetract(false),
-                      onError: (err) => { setConfirmRetract(false); setError(err instanceof Error ? err.message : 'Something went wrong') },
+                      onError: (err) => { setConfirmRetract(false); setError(friendlyMessage(err)) },
                     })
               }
             >

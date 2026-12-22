@@ -189,7 +189,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
       <div ref={bodyRef}>
         {blockedMessage && (
           <div className="space-y-4">
-            <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300">
+            <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300">
               🔒 {blockedMessage}
             </div>
             <Button variant="secondary" fullWidth onClick={resetAndClose}>
@@ -278,7 +278,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
           <div className="space-y-4">
             <div
               role="alert"
-              className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300"
+              className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
             >
               {state.failure.message}
             </div>

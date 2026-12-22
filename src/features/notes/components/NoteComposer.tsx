@@ -50,10 +50,10 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
         content: values.content.trim(),
       })
       clearDraft()
-      showToast({ type: 'success', message: values.noteType === 'announcement' ? 'Announcement posted' : 'Note posted' })
+      showToast({ type: 'success', message: 'Note posted' })
       onPosted?.()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not post note', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't post note", description: (err as Error).message })
     }
   }
 

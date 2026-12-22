@@ -103,7 +103,7 @@ describe('JoinTrip (signed in)', () => {
     answer({ link: () => Promise.reject(new TypeError('Failed to fetch')) })
     page()
     await join()
-    expect(await screen.findByText(/something went wrong joining/i)).toBeTruthy()
+    expect(await screen.findByText(/couldn't join/i)).toBeTruthy()
     expect(names()).toEqual(['join_trip_via_link'])
     answer({ link: () => Promise.resolve(NOT_A_LINK), redeem: () => Promise.resolve(REDEEMED) })
     await join()

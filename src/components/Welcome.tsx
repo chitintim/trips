@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { AnyAvatarData, User, Trip } from '../types'
 import { Avatar, Button, Card, Spinner, UserAvatar } from './ui'
+import { formatDateRange } from '../lib/time'
 
 interface WelcomeProps {
   firstName: string
@@ -127,7 +128,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, mode, onCont
                 </p>
 
                 {/* Trip Info */}
-                <div className="bg-accent-50 rounded-[var(--radius-lg)] p-4 mb-6">
+                <div className="bg-[var(--surface-accent-soft)] rounded-[var(--radius-lg)] p-4 mb-6">
                   <h2 className="text-xl font-bold text-[var(--text-primary)] mb-1">
                     {trip.name}
                   </h2>
@@ -135,7 +136,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, mode, onCont
                     📍 {trip.location}
                   </p>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {new Date(trip.start_date).toLocaleDateString()} - {new Date(trip.end_date).toLocaleDateString()}
+                    {formatDateRange(trip.start_date, trip.end_date)}
                   </p>
                 </div>
 
@@ -182,7 +183,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, mode, onCont
                 via the code the user typed in, so telling them to "check
                 your inbox" would be pointing at an email that's never coming. */}
             {mode === 'password' && (
-              <div className="bg-accent-50 border border-accent-100 rounded-[var(--radius-md)] p-4 mb-6">
+              <div className="bg-[var(--surface-accent-soft)] border border-[var(--border-accent-soft)] rounded-[var(--radius-md)] p-4 mb-6">
                 <div className="flex items-start gap-3">
                   <span className="text-2xl" aria-hidden="true">📧</span>
                   <div className="text-left flex-1">

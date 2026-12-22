@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Modal, useToast } from '../../../components/ui'
+import { Button, Input, Modal, SheetForm, useToast } from '../../../components/ui'
+import { AmountCurrencyInput } from '../../expenses/components/AmountCurrencyInput'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { useBookings, useMarkBooked, useUnmarkBooked } from '../../../lib/queries/useBookings'
 import { formatMoney } from '../../../lib/money'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
@@ -56,7 +58,13 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
   if (!option) return null
 
   const handleMark = async () => {
-    const form = { optionTitle: option.title, reference, amount, currency }
+    // Read what was typed the way the money field shows it ("12,50" is 12.50), and refuse text that is not an amount.
+    const typed = parseMoneyInput(amount, currency)
+    if (!typed.ok && !typed.empty) {
+      showToast({ type: 'error', message: 'Check the cost', description: typed.reason })
+      return
+    }
+    const form = { optionTitle: option.title, reference, amount: typed.ok ? String(typed.value) : '', currency }
     try {
       const result = await markBooked.mutateAsync({ optionId: option.id, booking: buildMarkBookedBooking(form) })
       showToast({ type: 'success', message: 'Marked booked' })
@@ -83,7 +91,8 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
 
   // Step 2 of Mark booked with an amount: offer to log the expense.
   if (mode === 'mark' && offerBookingId) {
-    const paid = parsePaidAmount(amount)
+    const paidParse = parseMoneyInput(amount, currency)
+    const paid = paidParse.ok ? parsePaidAmount(String(paidParse.value)) : null
     const booking = (bookings ?? []).find((b) => b.id === offerBookingId) ?? null
     return (
       <>
@@ -142,31 +151,26 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Mark booked: "${option.title}"`}>
-      <div className="space-y-4">
+      <SheetForm onSubmit={handleMark} submitLabel="Booked ✓" pending={markBooked.isPending} onCancel={onClose}>
         <p className="text-sm text-[var(--text-secondary)]">Tell the group it is booked. The “Book: …” to-do is ticked off.</p>
         {showDetails ? (
           <div className="space-y-3">
             <Input label="Booking reference (optional)" value={reference} onChange={(e) => setReference(e.target.value)} fullWidth />
-            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
-              <Input label="Cost paid (optional)" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} fullWidth />
-              <Input label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase().slice(0, 3))} fullWidth />
-            </div>
+            <AmountCurrencyInput
+              label="Cost paid (optional)"
+              amount={amount}
+              onAmountChange={setAmount}
+              currency={currency}
+              onCurrencyChange={setCurrency}
+            />
             <p className="text-xs text-[var(--text-muted)]">Entering a cost lets you log it as an expense next.</p>
           </div>
         ) : (
-          <Button variant="ghost" size="sm" onClick={() => setShowDetails(true)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowDetails(true)}>
             Add booking details
           </Button>
         )}
-        <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <Button variant="ghost" onClick={onClose} disabled={markBooked.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={handleMark} isLoading={markBooked.isPending}>
-            Booked ✓
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
     </Modal>
   )
 }

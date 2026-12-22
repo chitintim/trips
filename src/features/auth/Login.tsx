@@ -128,7 +128,7 @@ export function Login() {
           {mode === 'password' && (
             <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
               {error && (
-                <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {error}
                 </div>
               )}
@@ -188,7 +188,7 @@ export function Login() {
           {mode === 'otp' && otpStep === 'request' && (
             <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {otpError}
                 </div>
               )}
@@ -224,7 +224,7 @@ export function Login() {
           {mode === 'otp' && otpStep === 'verify' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                   {otpError}
                 </div>
               )}

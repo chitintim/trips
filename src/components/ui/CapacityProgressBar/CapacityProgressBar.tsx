@@ -79,10 +79,10 @@ export function CapacityProgressBar({
   }
 
   const getBarBgColor = () => {
-    if (!capacityLimit) return 'bg-accent-100'
-    if (confirmedCount >= capacityLimit) return 'bg-danger-100'
-    if (confirmedPercentage >= 80) return 'bg-warn-100'
-    return 'bg-success-100'
+    if (!capacityLimit) return 'bg-[var(--border-accent-soft)]'
+    if (confirmedCount >= capacityLimit) return 'bg-[var(--border-danger-soft)]'
+    if (confirmedPercentage >= 80) return 'bg-[var(--border-warn-soft)]'
+    return 'bg-[var(--border-success-soft)]'
   }
 
   const getPipelineColor = () => {

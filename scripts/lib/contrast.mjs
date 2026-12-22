@@ -1,0 +1,231 @@
+// WCAG contrast checks for the design tokens in src/index.css.
+//
+// The CSS file is the single source of truth: this module reads the token
+// declarations out of it (for the light theme and the dark theme), resolves
+// var() and color-mix() references, and measures every foreground/background
+// pair the app is allowed to use. scripts/check-contrast.mjs runs it from the
+// command line and src/styles/contrast.test.ts runs it under vitest, so a
+// token change that makes text unreadable fails CI.
+
+// ---------------------------------------------------------------- CSS reading
+
+function stripComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+/** Walk the CSS and return flat rules: { media, selectors, decls }. */
+export function parseCss(cssText) {
+  const css = stripComments(cssText)
+  const rules = []
+  const stack = [] // { header, decls }
+  let buf = ''
+  const mediaOf = () => stack.map((s) => s.header).filter((h) => h.startsWith('@media') || h.startsWith('@supports')).join(' ')
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i]
+    if (ch === '{') {
+      stack.push({ header: buf.trim(), decls: {} })
+      buf = ''
+    } else if (ch === '}') {
+      const top = stack.pop()
+      if (buf.trim()) addDecl(top, buf)
+      buf = ''
+      if (top && Object.keys(top.decls).length > 0) {
+        const parentConds = stack.map((s) => s.header)
+        const isAt = top.header.startsWith('@')
+        rules.push({
+          at: isAt ? top.header : '',
+          media: parentConds.filter((h) => h.startsWith('@media')).join(' '),
+          selectors: isAt ? [] : top.header.split(',').map((s) => s.trim()),
+          decls: top.decls,
+        })
+      }
+    } else if (ch === ';') {
+      if (stack.length) addDecl(stack[stack.length - 1], buf)
+      buf = ''
+    } else {
+      buf += ch
+    }
+  }
+  void mediaOf
+  return rules
+}
+
+function addDecl(frame, raw) {
+  const idx = raw.indexOf(':')
+  if (idx < 0) return
+  const name = raw.slice(0, idx).trim()
+  const value = raw.slice(idx + 1).trim()
+  if (name.startsWith('--')) frame.decls[name] = value
+}
+
+const isDarkMedia = (m) => /prefers-color-scheme:\s*dark/.test(m)
+
+/** Variables in effect for a theme ('light' | 'dark'). */
+export function themeVars(rules, theme) {
+  const vars = {}
+  const apply = (decls) => Object.assign(vars, decls)
+  const isBase = (s) => s === ':root' || s === '[data-trip-accent]'
+  for (const r of rules) if (r.at === '@theme') apply(r.decls)
+  for (const r of rules) if (!r.at && !r.media && r.selectors.some(isBase)) apply(r.decls)
+  if (theme === 'light') {
+    for (const r of rules) if (!r.at && !r.media && r.selectors.some((s) => /^:root\.light\b/.test(s))) apply(r.decls)
+  } else {
+    for (const r of rules) {
+      if (!r.at && isDarkMedia(r.media) && r.selectors.some((s) => /:root|\[data-trip-accent\]/.test(s))) apply(r.decls)
+    }
+    for (const r of rules) {
+      if (!r.at && !r.media && r.selectors.some((s) => /^:root\.dark\b/.test(s))) apply(r.decls)
+    }
+  }
+  return vars
+}
+
+// ----------------------------------------------------------------- colour math
+
+export function parseHex(hex) {
+  let h = hex.replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = parseInt(h.slice(0, 6), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+export function toHex([r, g, b]) {
+  return '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
+}
+
+export function hslToRgb(h, s, l) {
+  s /= 100
+  l /= 100
+  const k = (n) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
+  return [f(0) * 255, f(8) * 255, f(4) * 255]
+}
+
+function splitTop(str) {
+  const out = []
+  let depth = 0
+  let cur = ''
+  for (const ch of str) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) {
+      out.push(cur.trim())
+      cur = ''
+    } else cur += ch
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
+
+/** Resolve a CSS colour expression to [r,g,b] using the variable map. */
+export function resolveColor(expr, vars, depth = 0) {
+  if (depth > 20) throw new Error(`Colour reference loop: ${expr}`)
+  const v = expr.trim()
+  if (v.startsWith('#')) return parseHex(v)
+  if (v === 'white') return [255, 255, 255]
+  if (v === 'black') return [0, 0, 0]
+  const hsl = v.match(/^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/)
+  if (hsl) return hslToRgb(Number(hsl[1]), Number(hsl[2]), Number(hsl[3]))
+  const ref = v.match(/^var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)$/)
+  if (ref) {
+    const next = vars[ref[1]] ?? ref[2]
+    if (next === undefined) throw new Error(`Undefined token ${ref[1]}`)
+    return resolveColor(next, vars, depth + 1)
+  }
+  const mix = v.match(/^color-mix\((.*)\)$/)
+  if (mix) {
+    const [space, a, b] = splitTop(mix[1])
+    if (!/in srgb/.test(space)) throw new Error(`Only srgb color-mix is supported: ${expr}`)
+    const parse = (part) => {
+      const m = part.match(/^(.*?)(?:\s+([\d.]+)%)?$/)
+      return { color: m[1].trim(), pct: m[2] === undefined ? undefined : Number(m[2]) }
+    }
+    const A = parse(a)
+    const B = parse(b)
+    let pa = A.pct
+    let pb = B.pct
+    if (pa === undefined && pb === undefined) pa = pb = 50
+    else if (pa === undefined) pa = 100 - pb
+    else if (pb === undefined) pb = 100 - pa
+    const ca = resolveColor(A.color, vars, depth + 1)
+    const cb = resolveColor(B.color, vars, depth + 1)
+    const total = pa + pb
+    return ca.map((c, i) => (c * pa + cb[i] * pb) / total)
+  }
+  throw new Error(`Cannot resolve colour: ${expr}`)
+}
+
+export function luminance([r, g, b]) {
+  const lin = (c) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+export function ratio(fg, bg) {
+  const a = luminance(fg)
+  const b = luminance(bg)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+// ------------------------------------------------------------------- the pairs
+
+const SURFACES = ['--surface-page', '--surface-raised', '--surface-sunken']
+const SOFT = ['--surface-accent-soft', '--surface-warn-soft', '--surface-danger-soft', '--surface-success-soft']
+
+/**
+ * Every foreground/background pair the design system promises is readable.
+ * min: 4.5 for text of any size, 3 for large text (18px+ or 14px bold) and
+ * for UI parts such as icons, borders that carry meaning and focus rings.
+ */
+export function tokenPairs() {
+  const pairs = []
+  const add = (fg, bg, min, why) => pairs.push({ fg, bg, min, why })
+  for (const bg of SURFACES) {
+    add('--text-primary', bg, 4.5, 'body text')
+    add('--text-secondary', bg, 4.5, 'secondary text')
+    add('--text-muted', bg, 4.5, 'muted text')
+    add('--text-accent', bg, 4.5, 'accent links and text')
+    add('--text-danger', bg, 4.5, 'money owed, errors')
+    add('--text-success', bg, 4.5, 'money coming back, success')
+    add('--text-warn', bg, 4.5, 'warning text')
+    if (bg !== '--surface-sunken') add('--color-accent-500', bg, 3, 'focus ring and selected-state outline')
+  }
+  for (const bg of SOFT) {
+    add('--text-on-soft', bg, 4.5, 'text on a tinted card')
+    add('--text-secondary', bg, 4.5, 'secondary text on a tinted card')
+    add('--text-muted', bg, 4.5, 'muted text on a tinted card')
+  }
+  // The dark-mode safety net maps text-<colour>-600..900 onto these tokens, so
+  // each must also be readable on its own tint.
+  add('--text-accent', '--surface-accent-soft', 4.5, 'accent text on its tint')
+  add('--text-warn', '--surface-warn-soft', 4.5, 'warning text on its tint')
+  add('--text-danger', '--surface-danger-soft', 4.5, 'error text on its tint')
+  add('--text-success', '--surface-success-soft', 4.5, 'success text on its tint')
+  add('--text-accent-on-soft', '--surface-accent-soft', 4.5, 'accent text on its tint')
+  add('--text-warn-on-soft', '--surface-warn-soft', 4.5, 'warning text on its tint')
+  add('--text-danger-on-soft', '--surface-danger-soft', 4.5, 'error text on its tint')
+  add('--text-success-on-soft', '--surface-success-soft', 4.5, 'success text on its tint')
+  add('--text-on-accent', '--color-accent-600', 4.5, 'white on a primary button')
+  add('--text-on-accent', '--color-danger-600', 4.5, 'white on a danger button or red badge')
+  add('--text-on-accent', '--color-accent-700', 4.5, 'white on a pressed primary button')
+  return pairs
+}
+
+/** Measure every pair for both themes. Returns { results, failures }. */
+export function evaluate(cssText, overrides = {}) {
+  const rules = parseCss(cssText)
+  const results = []
+  for (const theme of ['light', 'dark']) {
+    const vars = { ...themeVars(rules, theme), ...overrides[theme] }
+    for (const p of tokenPairs()) {
+      const fg = resolveColor(`var(${p.fg})`, vars)
+      const bg = resolveColor(`var(${p.bg})`, vars)
+      const r = ratio(fg, bg)
+      results.push({ theme, ...p, ratio: r, fgHex: toHex(fg), bgHex: toHex(bg), ok: r >= p.min })
+    }
+  }
+  return { results, failures: results.filter((r) => !r.ok) }
+}

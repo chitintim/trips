@@ -3,6 +3,8 @@ export { Button } from './Button'
 export { Input } from './Input'
 export { TextArea } from './TextArea'
 export { Select } from './Select'
+export { SheetForm } from './SheetForm'
+export type { SheetFormProps } from './SheetForm'
 
 // Layout Components
 export { Card } from './Card'

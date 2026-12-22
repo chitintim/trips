@@ -130,24 +130,40 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
           place for you to check before anything is used.
         </p>
 
-        <div className="flex gap-2">
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..." fullWidth autoFocus />
-          <Button onClick={() => handleFetch()} isLoading={loading} disabled={!url.trim()}>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!loading && url.trim()) void handleFetch()
+          }}
+        >
+          <Input
+            type="url"
+            aria-label="Link"
+            enterKeyHint="go"
+            autoComplete="off"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://..."
+            fullWidth
+            autoFocus
+          />
+          <Button type="submit" isLoading={loading} disabled={!url.trim()}>
             Fetch
           </Button>
-        </div>
+        </form>
 
         {error && (
-          <div className="bg-warn-50 border border-warn-200 text-warn-800 rounded-[var(--radius-md)] p-3 text-sm flex items-center justify-between gap-3">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm flex items-center justify-between gap-3">
             <span>{error}</span>
-            <Button size="sm" variant="outline" onClick={handleManualFallback}>
+            <Button type="button" size="sm" variant="outline" onClick={handleManualFallback}>
               Type it in
             </Button>
           </div>
         )}
 
         {nonOptionWarning && (
-          <div className="bg-warn-50 border border-warn-200 text-warn-800 rounded-[var(--radius-md)] p-3 text-sm">
+          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
             {nonOptionWarning}
           </div>
         )}

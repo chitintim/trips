@@ -80,9 +80,9 @@ export function formatDeadlineLabel(date: string, kind: DeadlineProps['kind'] = 
 // ============================================================================
 
 const urgencyStyles: Record<ReturnType<typeof getDeadlineUrgency>, string> = {
-  passed: 'bg-neutral-100 text-neutral-500 border-neutral-200',
-  urgent: 'bg-danger-50 text-danger-700 border-danger-200',
-  soon: 'bg-warn-50 text-warn-700 border-warn-200',
+  passed: 'bg-[var(--surface-sunken)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+  urgent: 'bg-[var(--surface-danger-soft)] text-[var(--text-danger-on-soft)] border-[var(--border-danger-soft)]',
+  soon: 'bg-[var(--surface-warn-soft)] text-[var(--text-warn-on-soft)] border-[var(--border-warn-soft)]',
   normal: 'bg-[var(--surface-sunken)] text-[var(--text-secondary)] border-[var(--border-default)]',
 }
 

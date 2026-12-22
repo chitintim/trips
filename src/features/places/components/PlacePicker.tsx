@@ -178,9 +178,9 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
               <div
                 className={`rounded-[var(--radius-md)] border p-3 text-sm ${
                   linkResult.needsResolution
-                    ? 'border-warn-300 bg-warn-50 text-warn-800'
+                    ? 'border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] text-[var(--text-warn-on-soft)]'
                     : linkResult.lat != null
-                      ? 'border-success-300 bg-success-50 text-success-800'
+                      ? 'border-[var(--border-success-soft)] bg-[var(--surface-success-soft)] text-[var(--text-success-on-soft)]'
                       : 'border-[var(--border-default)] bg-[var(--surface-sunken)] text-[var(--text-secondary)]'
                 }`}
               >

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { Modal, Button, Input, TextArea, Select, useToast } from '../../../components/ui'
+import { Modal, Button, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
+import { MoneyField } from '../../../components/ui/Input/MoneyField'
 import { useCreateOption, useUpdateOption, useDeleteOption, useUpdateSection, useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { computeOptionPrice } from '../../../lib/cost/optionPrice'
@@ -278,8 +279,20 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title={isEditing ? 'Edit option' : 'Add option'}>
-      <div className="space-y-4">
-        <Input label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required autoFocus />
+      <SheetForm
+        onSubmit={handleSave}
+        submitLabel={isEditing ? 'Save changes' : 'Add option'}
+        pending={isPending}
+        onCancel={handleClose}
+        extraActions={
+          isEditing ? (
+            <Button type="button" variant="danger" size="sm" onClick={handleDelete} isLoading={deleteOption.isPending}>
+              Delete
+            </Button>
+          ) : undefined
+        }
+      >
+        <Input label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required />
         <TextArea
           label="Description (optional)"
           value={values.description}
@@ -315,14 +328,11 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
 
             <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               {values.basis !== 'by_group_size' && (
-                <Input
+                <MoneyField
                   label={`${activeChoice.priceLabel} (optional)`}
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
+                  currency={values.currency}
                   value={values.price}
-                  onChange={(e) => updateField('price', e.target.value)}
+                  onValueChange={(v) => updateField('price', v)}
                   placeholder={activeChoice.placeholder}
                 />
               )}
@@ -358,26 +368,26 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                       type="number"
                       inputMode="numeric"
                       min="1"
+                      aria-label="Up to how many people"
                       value={row.maxPeople}
                       onChange={(e) => updateTierRow(i, 'maxPeople', e.target.value)}
                       placeholder="Up to N people"
                       fullWidth
                     />
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
+                    <MoneyField
+                      currency={values.currency}
+                      aria-label="Total price"
                       value={row.total}
-                      onChange={(e) => updateTierRow(i, 'total', e.target.value)}
+                      onValueChange={(v) => updateTierRow(i, 'total', v)}
                       placeholder="Total price"
                       fullWidth
                     />
-                    <Button variant="ghost" size="sm" onClick={() => removeTierRow(i)} aria-label="Remove this row">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => removeTierRow(i)} aria-label="Remove this row">
                       ✕
                     </Button>
                   </div>
                 ))}
-                <Button variant="ghost" size="sm" onClick={addTierRow}>
+                <Button type="button" variant="ghost" size="sm" onClick={addTierRow}>
                   + Add a size
                 </Button>
               </div>
@@ -434,18 +444,18 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
           <div className="space-y-3 p-3 bg-[var(--surface-sunken)] rounded-[var(--radius-md)]">
             <p className="text-sm font-medium text-[var(--text-primary)]">Catalog pricing</p>
             <div className="grid grid-cols-2 gap-3">
-              <Input
+              <MoneyField
                 label="Price per day (optional)"
-                type="number"
+                currency={values.currency}
                 value={values.pricingPerDay}
-                onChange={(e) => updateField('pricingPerDay', e.target.value)}
+                onValueChange={(v) => updateField('pricingPerDay', v)}
                 placeholder="0.00"
               />
-              <Input
+              <MoneyField
                 label="Flat price (optional)"
-                type="number"
+                currency={values.currency}
                 value={values.pricingFlat}
-                onChange={(e) => updateField('pricingFlat', e.target.value)}
+                onValueChange={(v) => updateField('pricingFlat', v)}
                 placeholder="0.00"
                 helperText="Flat overrides per-day when both are set"
               />
@@ -462,50 +472,35 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
               {values.variants.map((row, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <Input value={row.label} onChange={(e) => updateVariantRow(i, 'label', e.target.value)} placeholder="Label" fullWidth />
-                  <Input
-                    type="number"
+                  <MoneyField
+                    currency={values.currency}
+                    aria-label="Price per day"
                     value={row.perDay}
-                    onChange={(e) => updateVariantRow(i, 'perDay', e.target.value)}
+                    onValueChange={(v) => updateVariantRow(i, 'perDay', v)}
                     placeholder="Per day"
                     className="w-24"
                   />
-                  <Input
-                    type="number"
+                  <MoneyField
+                    currency={values.currency}
+                    aria-label="Flat price"
                     value={row.flat}
-                    onChange={(e) => updateVariantRow(i, 'flat', e.target.value)}
+                    onValueChange={(v) => updateVariantRow(i, 'flat', v)}
                     placeholder="Flat"
                     className="w-24"
                   />
-                  <Button variant="ghost" size="sm" onClick={() => removeVariantRow(i)}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => removeVariantRow(i)}>
                     ✕
                   </Button>
                 </div>
               ))}
-              <Button variant="ghost" size="sm" onClick={addVariantRow}>
+              <Button type="button" variant="ghost" size="sm" onClick={addVariantRow}>
                 + Add a variant
               </Button>
             </div>
           </div>
         )}
 
-        <div className="flex justify-between items-center pt-4 border-t border-[var(--border-subtle)]">
-          <div>
-            {isEditing && (
-              <Button variant="danger" size="sm" onClick={handleDelete} isLoading={deleteOption.isPending}>
-                Delete
-              </Button>
-            )}
-          </div>
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={handleClose} disabled={isPending}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave} isLoading={createOption.isPending || updateOption.isPending}>
-              {isEditing ? 'Save changes' : 'Add option'}
-            </Button>
-          </div>
-        </div>
-      </div>
+      </SheetForm>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}

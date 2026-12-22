@@ -197,13 +197,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
     <Modal isOpen={isOpen} onClose={handleClose} title="Edit Profile">
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+          <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
             {error}
           </div>
         )}
 
         {success && (
-          <div className="bg-success-50 border border-success-200 text-success-800 rounded-[var(--radius-md)] p-3 text-sm">
+          <div className="bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
             Profile updated successfully!
           </div>
         )}
@@ -241,13 +241,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           </p>
 
           {emailChangeError && (
-            <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+            <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
               {emailChangeError}
             </div>
           )}
 
           {emailChangeSentTo && (
-            <div className="bg-success-50 border border-success-200 text-success-800 rounded-[var(--radius-md)] p-3 text-sm">
+            <div className="bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
               We've sent a confirmation link to <strong>{emailChangeSentTo}</strong>. Your sign-in email stays{' '}
               <strong>{user.email}</strong> until you click it — if this project also requires confirming from your
               current inbox, check that one too.

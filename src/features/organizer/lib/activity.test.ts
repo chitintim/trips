@@ -3,7 +3,7 @@ import { describeNotificationKind, renderActivity } from './activity'
 
 describe('describeNotificationKind', () => {
   it('returns known labels/icons for auto-chase kinds', () => {
-    expect(describeNotificationKind('overdue_action')).toEqual({ icon: '🚨', label: 'Overdue to-do' })
+    expect(describeNotificationKind('overdue_action')).toEqual({ icon: 'warning', label: 'Overdue to-do' })
     expect(describeNotificationKind('action_due_7d').label).toBe('To-do due in 7 days')
     expect(describeNotificationKind('action_due_1d').label).toBe('To-do due tomorrow')
   })
@@ -24,7 +24,7 @@ describe('describeNotificationKind', () => {
   })
 
   it('falls back to a humanized label for unknown kinds instead of disappearing', () => {
-    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: '✉️', label: 'some future kind' })
+    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: 'mail', label: 'some future kind' })
   })
 
   it('says who was added when someone else adds a person to the trip', () => {

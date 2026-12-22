@@ -61,25 +61,19 @@ export function RemindersOffCard({ trip }: RemindersOffCardProps) {
   }
 
   return (
-    <Card variant="flat" data-testid="reminders-off-card">
-      <Card.Content className="space-y-2">
-        <p className="text-sm font-medium text-[var(--text-primary)]">
-          {paused ? 'Reminders are paused for this trip. Resume?' : 'Reminders are off for this trip. Turn on?'}
-        </p>
-        <p className="text-xs text-[var(--text-muted)]">
-          People get one email a day, at about 8 am on their own clock, listing what they still owe. They can switch it off themselves.
-        </p>
-        <div className="flex gap-2">
-          <Button size="sm" onClick={turnOn} isLoading={updateTrip.isPending}>
-            {paused ? 'Resume' : 'Turn on'}
+    <Card data-testid="reminders-off-card" className="space-y-2">
+      <p className="text-body font-medium text-[var(--text-primary)]">{paused ? 'Reminders are paused for this trip. Resume?' : 'Reminders are off for this trip. Turn on?'}</p>
+      <p className="text-meta text-[var(--text-muted)]">People get one email a day, at about 8 am on their own clock, listing what they still owe. They can switch it off themselves.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={turnOn} isLoading={updateTrip.isPending}>
+          {paused ? 'Resume' : 'Turn on'}
+        </Button>
+        {!paused && (
+          <Button size="sm" variant="quiet" onClick={notNow}>
+            Not now
           </Button>
-          {!paused && (
-            <Button size="sm" variant="ghost" onClick={notNow}>
-              Not now
-            </Button>
-          )}
-        </div>
-      </Card.Content>
+        )}
+      </div>
     </Card>
   )
 }

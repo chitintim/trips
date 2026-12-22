@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { formatRelative } from '../../../lib/time'
-import { Button, EmptyState, Skeleton, UserAvatar } from '../../../components/ui'
+import { Button, Card, EmptyState, Icon, Row, Skeleton } from '../../../components/ui'
 import { ACTIVITY_PAGE, useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { renderActivity } from '../lib/activity'
@@ -15,72 +15,47 @@ export interface ActivityFeedPanelProps {
  */
 export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
   const [limit, setLimit] = useState(ACTIVITY_PAGE)
-  const { data: entries, isLoading, isFetching } = useActivityFeed(tripId, limit)
+  const { data: entries, isLoading, isError, isFetching, refetch } = useActivityFeed(tripId, limit)
   const { data: participants } = useParticipants(tripId)
 
-  const usersById = useMemo(() => {
-    const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
-    for (const p of participants ?? []) {
-      map.set(p.user_id, {
-        name: p.user?.full_name || p.user?.email || 'Someone',
-        avatar_url: p.user?.avatar_url ?? null,
-        avatar_data: p.user?.avatar_data ?? null,
-      })
-    }
-    return map
-  }, [participants])
+  const names = useMemo(() => new Map((participants ?? []).map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'Someone'])), [participants])
 
   if (isLoading) return <Skeleton variant="list" lines={5} />
 
-  if (!entries || entries.length === 0) {
+  if (isError && !entries) {
     return (
       <EmptyState
-        icon="🌱"
-        title="Nothing yet"
-        description="Trip activity — answers, expenses, bookings, approvals — will show up here as it happens."
-        compact
+        title="Couldn't load the activity"
+        description="Check your connection and try again."
+        action={
+          <Button variant="secondary" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        }
       />
     )
   }
 
+  if (!entries || entries.length === 0) {
+    return <EmptyState title="Nothing has happened yet." compact />
+  }
+
   return (
-    <div>
-    <ul className="divide-y divide-[var(--border-subtle)]">
-      {entries.map((entry) => {
-        const actor = entry.actor ? usersById.get(entry.actor) : undefined
-        const actorName = actor?.name ?? (entry.actor ? 'Someone' : 'Trips')
-        const rendered = renderActivity(entry, actorName, (id) => usersById.get(id)?.name)
-        return (
-          <li key={entry.id} className="flex items-start gap-3 py-2.5">
-            {actor ? (
-              <UserAvatar avatarData={actor} size="sm" />
-            ) : (
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-sm" aria-hidden="true">
-                {rendered.icon}
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-[var(--text-primary)]">
-                <span className="mr-1" aria-hidden="true">
-                  {rendered.icon}
-                </span>
-                {rendered.text}
-              </p>
-              <p className="text-xs text-[var(--text-muted)]">
-                {formatRelative(entry.created_at)}
-              </p>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
-    {entries.length >= limit && (
-      <div className="flex justify-center">
-        <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + ACTIVITY_PAGE)} isLoading={isFetching}>
-          Show more
-        </Button>
-      </div>
-    )}
+    <div className="space-y-3">
+      <Card noPadding>
+        {entries.map((entry) => {
+          const actorName = (entry.actor ? names.get(entry.actor) : undefined) ?? (entry.actor ? 'Someone' : 'Trips')
+          const rendered = renderActivity(entry, actorName, (id) => names.get(id))
+          return <Row key={entry.id} leading={<Icon name={rendered.icon} />} title={rendered.text} meta={formatRelative(entry.created_at)} />
+        })}
+      </Card>
+      {entries.length >= limit && (
+        <div className="flex justify-center">
+          <Button size="sm" variant="quiet" onClick={() => setLimit((l) => l + ACTIVITY_PAGE)} isLoading={isFetching}>
+            Show more
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

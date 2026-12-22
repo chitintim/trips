@@ -1,57 +1,40 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, Modal, Skeleton, useToast } from '../../../components/ui'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Banner, Button, Card, Disclosure, EmptyState, Icon, Modal, Section, Skeleton, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
-import {
-  useActions,
-  useClaimAction,
-  useCreateAction,
-  useDeleteAction,
-  useTodoWhoSupport,
-  useToggleActionDone,
-  useUpdateAction,
-} from '../../../lib/queries/useActions'
-import { useSections } from '../../../lib/queries/usePlanning'
-import {
-  shouldLogChecklistCompletion,
-  useChecklists,
-  useClaimChecklistItem,
-  useCreateChecklistItem,
-  useDeleteChecklistItem,
-  useToggleChecklistItem,
-  useUpdateChecklistItem,
-} from '../../../lib/queries/useChecklists'
-import { useFormDraft } from '../../../lib/forms/useFormDraft'
+import { useActions, useClaimAction, useDeleteAction, useTodoWhoSupport, useToggleActionDone } from '../../../lib/queries/useActions'
+import { shouldLogChecklistCompletion, useChecklists, useClaimChecklistItem, useDeleteChecklistItem, useToggleChecklistItem } from '../../../lib/queries/useChecklists'
+import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTripActivityLog } from '../../organizer/lib/activity'
+import { ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useTodoGroups } from '../lib/useTodoGroups'
+import type { SavedTodo } from '../lib/useTodoForm'
 import { TodoRow } from './TodoRow'
+import { TodoDetailSheet } from './TodoDetailSheet'
 import { TodoFormModal } from './TodoFormModal'
 import {
+  AFTER_REPLY_HINT,
+  GRABS_HINT,
   NEW_TODO_LABEL,
+  SECTION_AFTER_REPLY,
   SECTION_DONE,
   SECTION_EVERYONE,
-  GRABS_HINT,
   SECTION_GRABS,
   SECTION_LEFT_OPEN,
   SECTION_OTHERS,
   SECTION_YOURS,
-  YOURS_EMPTY,
+  TODO_ADDED,
   TODOS_EMPTY_BODY,
   TODOS_EMPTY_TITLE,
   TODOS_FINISHED_EMPTY_BODY,
   TODOS_FINISHED_EMPTY_TITLE,
   TODOS_FINISHED_NOTE,
   TODOS_TITLE,
+  YOURS_EMPTY,
 } from '../lib/todoLabels'
-import {
-  EMPTY_TODO_FORM,
-  buildActionColumns,
-  buildChecklistColumns,
-  canCreate,
-  formValuesFor,
-  validateTodoForm,
-} from '../lib/todoModel'
-import type { TodoFormValues, TodoView, Viewer } from '../lib/todoModel'
+import { canCreate, rowDomId, BRING_ROW_ID_PREFIX, ROW_ID_PREFIX } from '../lib/todoModel'
+import type { TodoView, Viewer } from '../lib/todoModel'
 
 export interface ActionsSheetProps {
   isOpen: boolean
@@ -67,67 +50,55 @@ export interface ActionsSheetProps {
   highlightId?: string
 }
 
-const HIGHLIGHT_CLASSES = ['ring-2', 'ring-accent-500']
+const HIGHLIGHT_CLASSES = ['bg-[var(--action-soft)]']
 const HIGHLIGHT_MS = 2200
 const GRABS_SECTION_ID = 'todo-section-grabs'
+/** Cards in a sheet reach out to its edges, so the rows line up with the headings. */
+const LIST = '-mx-4'
 
 /**
  * The To-dos sheet (UX redesign 2.3): trip actions and the bring list as ONE
  * list, grouped by whose job it is.
  *
  *   Yours       assigned or claimed by you, or Everyone and you haven't ticked yours
- *   Everyone    group to-dos you've done (or aren't part of): "x of y done", who's left
+ *               ("After you reply" while you have not answered "Are you coming?")
+ *   Everyone    group to-dos you've done (or aren't part of): "x of y done"
  *   With others named or claimed by someone else
  *   Up for grabs  "Anyone" to-dos nobody has claimed yet (incl. bring items)
- *   Done        collapsed
+ *   Done        folded away
  *
- * Finished trips show the same items read-only as history.
+ * Finished and archived trips show the same items read-only as history.
  */
 export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegment, highlightId }: ActionsSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const { data: participants } = useParticipants(tripId)
   const actionsQuery = useActions(tripId)
   const checklistsQuery = useChecklists(tripId)
-  const { data: sections } = useSections(tripId)
   const whoSupported = useTodoWhoSupport()
   const logActivity = useTripActivityLog(tripId)
 
-  const createAction = useCreateAction(tripId)
-  const updateAction = useUpdateAction(tripId)
   const deleteAction = useDeleteAction(tripId)
   const toggleAction = useToggleActionDone(tripId)
   const claimAction = useClaimAction(tripId)
-  const createItem = useCreateChecklistItem(tripId)
-  const updateItem = useUpdateChecklistItem(tripId)
   const deleteItem = useDeleteChecklistItem(tripId)
   const toggleItem = useToggleChecklistItem(tripId)
   const claimItem = useClaimChecklistItem(tripId)
 
-  const actions = actionsQuery.data
-  const isLoading = actionsQuery.isLoading || checklistsQuery.isLoading
-  const isError = actionsQuery.isError || checklistsQuery.isError
+  const { views, groups, finished, archived, holding, isParticipant, today, isLoading, isError } = useTodoGroups(tripId)
 
   // The sheet is conditionally mounted by its caller, so these initialisers run fresh on every open.
-  const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<TodoView | null>(null)
+  const [form, setForm] = useState<{ editing: TodoView | null } | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
-  const [confirmingDeleteKey, setConfirmingDeleteKey] = useState<string | null>(null)
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set())
 
-  const { values, updateField, setValues, clearDraft } = useFormDraft<TodoFormValues>(`todos-add:${tripId}`, EMPTY_TODO_FORM)
-
-  const { views, groups, finished, archived, isParticipant, today } = useTodoGroups(tripId)
   // An archived trip shows its to-dos exactly as history, like a finished one: nothing can be ticked, claimed, edited or added.
   const viewer: Viewer = { userId: user?.id, isOrganizer, isParticipant, finished: finished || archived, today, whoSupported }
+  const opened = openKey ? views.find((v) => v.key === openKey) : undefined
 
-  // Questions a to-do can be linked to: any open one, plus the one this to-do is already linked to.
-  const sectionChoices = useMemo(() => {
-    const linked = editing?.sectionId
-    return (sections ?? []).filter((s) => s.status !== 'completed' || s.id === linked).map((s) => ({ id: s.id, title: s.title }))
-  }, [sections, editing])
-
-  // `?open=todo:<id>` / `bring:<id>`: expand "Done" if the target is there, then scroll to the row and flash a ring.
+  // `?open=todo:<id>` / `bring:<id>`: expand "Done" if the target is there, then scroll to the row and tint it for a moment.
   const highlightedIsDone = !!highlightId && groups.done.some((v) => v.id === highlightId)
   useEffect(() => {
     if (highlightedIsDone) setShowDone(true)
@@ -139,7 +110,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     let el: HTMLElement | null = null
     const on = setTimeout(() => {
       if (highlightId) {
-        el = document.getElementById(`todo-row-${highlightId}`) ?? document.getElementById(`bring-row-${highlightId}`)
+        el = document.getElementById(`${ROW_ID_PREFIX}${highlightId}`) ?? document.getElementById(`${BRING_ROW_ID_PREFIX}${highlightId}`)
         if (!el) return
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
         el.classList.add(...HIGHLIGHT_CLASSES)
@@ -171,64 +142,12 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     }
   }
 
-  const openForCreate = () => {
-    setEditing(null)
-    setValues(EMPTY_TODO_FORM)
-    setFormOpen(true)
-  }
-
-  const openForEdit = (view: TodoView) => {
-    const row = view.source === 'action' ? (actions ?? []).find((a) => a.id === view.id) : undefined
-    setEditing(view)
-    setValues(formValuesFor(view, row ?? {}))
-    setFormOpen(true)
-  }
-
-  const closeForm = () => {
-    setFormOpen(false)
-    setEditing(null)
-  }
-
-  const handleSave = async () => {
-    if (!user) return
-    const problem = validateTodoForm(values, { whoSupported, editingSource: editing?.source })
-    if (problem) {
-      showToast({ type: 'error', message: problem })
-      return
-    }
-    const bring = editing ? editing.source === 'checklist' : values.bring
-    try {
-      if (bring) {
-        const cols = buildChecklistColumns(values)
-        if (editing) await updateItem.mutateAsync({ id: editing.id, update: cols })
-        else {
-          await createItem.mutateAsync({ ...cols, created_by: user.id })
-          logActivity({ verb: 'checklist_added', entity: { type: 'checklist_item', label: cols.title } })
-        }
-      } else if (editing) {
-        const existing = (actions ?? []).find((a) => a.id === editing.id)
-        await updateAction.mutateAsync({ id: editing.id, update: buildActionColumns(values, existing) })
-      } else {
-        await createAction.mutateAsync({ ...buildActionColumns(values), created_by: user.id })
-      }
-      clearDraft()
-      setValues(EMPTY_TODO_FORM)
-      closeForm()
-    } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save this to-do", description: (err as Error).message })
-    }
-  }
-
   const handleDelete = (view: TodoView) => {
-    if (confirmingDeleteKey !== view.key) {
-      setConfirmingDeleteKey(view.key)
-      return
-    }
     void withBusy(
       view.key,
       async () => {
         await (view.source === 'action' ? deleteAction.mutateAsync(view.id) : deleteItem.mutateAsync(view.id))
-        setConfirmingDeleteKey(null)
+        setOpenKey(null)
       },
       "Couldn't delete this to-do"
     )
@@ -240,7 +159,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     if (view.source === 'action') {
       toggleAction.mutate(
         { actionId: view.id, isGroupAction: view.mode === 'everyone', userId: user.id, done, anyone: view.mode === 'anyone' },
-        { onError, onSuccess: () => done && showToast({ type: 'success', message: 'To-do done ✓' }) }
+        { onError, onSuccess: () => done && showToast({ type: 'success', message: 'To-do done' }) }
       )
       return
     }
@@ -250,7 +169,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         onError,
         onSuccess: () => {
           if (!done) return
-          showToast({ type: 'success', message: 'To-do done ✓' })
+          showToast({ type: 'success', message: 'To-do done' })
           if (shouldLogChecklistCompletion(tripId, view.id, Date.now())) {
             logActivity({ verb: 'checklist_completed', entity: { type: 'checklist_item', id: view.id, label: view.title } })
           }
@@ -271,63 +190,70 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     )
   }
 
-  const renderRows = (list: TodoView[]) => (
-    <ul className="space-y-2">
-      {list.map((view) => (
-        <TodoRow
-          key={view.key}
-          view={view}
-          participants={participants ?? []}
-          viewer={viewer}
-          busy={busyKeys.has(view.key)}
-          confirmingDelete={confirmingDeleteKey === view.key}
-          onTick={(done) => handleTick(view, done)}
-          onClaim={() => handleClaim(view, true)}
-          onUnclaim={() => handleClaim(view, false)}
-          onEdit={() => openForEdit(view)}
-          onDelete={() => handleDelete(view)}
-          onCancelDelete={() => setConfirmingDeleteKey(null)}
-        />
-      ))}
-    </ul>
-  )
+  const handleSaved = ({ id, source, created }: SavedTodo) => {
+    if (!created) return
+    const view = () => {
+      if (!id) return
+      const row = document.getElementById(rowDomId({ source, id }))
+      if (!row) {
+        navigate(`/${tripId}${source === 'checklist' ? DEEP_LINKS.bring(id) : DEEP_LINKS.todo(id)}`)
+        return
+      }
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      row.classList.add(...HIGHLIGHT_CLASSES)
+      setTimeout(() => row.classList.remove(...HIGHLIGHT_CLASSES), HIGHLIGHT_MS)
+    }
+    showToast({ type: 'success', message: TODO_ADDED, action: id ? { label: 'View', onClick: view } : undefined })
+  }
+
+  const rows = (list: TodoView[]) =>
+    list.map((view) => (
+      <TodoRow
+        key={view.key}
+        view={view}
+        participants={participants ?? []}
+        viewer={viewer}
+        holding={holding}
+        busy={busyKeys.has(view.key)}
+        onTick={(done) => handleTick(view, done)}
+        onClaim={() => handleClaim(view, true)}
+        onOpen={() => setOpenKey(view.key)}
+      />
+    ))
 
   const section = (id: string, title: string, list: TodoView[], hint?: string) =>
     list.length === 0 ? null : (
-      <section id={id} aria-label={title} className="space-y-2">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-          {title} <span className="font-normal text-[var(--text-muted)]">· {list.length}</span>
-        </h3>
-        {hint && <p className="text-xs text-[var(--text-muted)]">{hint}</p>}
-        {renderRows(list)}
-      </section>
+      <Section id={id} level={3} title={title} count={list.length}>
+        {hint && <p className="mb-2 text-meta text-[var(--text-muted)]">{hint}</p>}
+        <Card noPadding className={LIST}>
+          {rows(list)}
+        </Card>
+      </Section>
     )
 
   const mayCreate = canCreate(viewer)
   const isEmpty = views.length === 0
+  const newButton = (
+    <Button variant="secondary" fullWidth={!isEmpty} leftIcon={<Icon name="add" size={20} />} onClick={() => setForm({ editing: null })}>
+      {NEW_TODO_LABEL}
+    </Button>
+  )
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="lg" title={TODOS_TITLE}>
-      <div className="space-y-5">
-        {finished && !archived && <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-secondary)]">{TODOS_FINISHED_NOTE}</p>}
-
-        {mayCreate && !isEmpty && (
-          <div className="flex justify-end">
-            <Button size="sm" onClick={openForCreate}>
-              + {NEW_TODO_LABEL}
-            </Button>
-          </div>
-        )}
+      <div className="space-y-6">
+        {archived && <Banner>{ARCHIVED_BANNER}</Banner>}
+        {finished && !archived && <Banner>{TODOS_FINISHED_NOTE}</Banner>}
 
         {isLoading ? (
           <Skeleton variant="list" lines={4} />
         ) : isError ? (
           <EmptyState
             title="Couldn't load the to-dos"
-            description="Couldn't load this trip's to-dos. Check your connection and try again."
+            description="Check your connection and try again."
             action={
               <Button
-                variant="primary"
+                variant="secondary"
                 onClick={() => {
                   void actionsQuery.refetch()
                   void checklistsQuery.refetch()
@@ -339,61 +265,57 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
           />
         ) : isEmpty ? (
           <EmptyState
-            icon="✅"
             title={finished ? TODOS_FINISHED_EMPTY_TITLE : TODOS_EMPTY_TITLE}
             description={finished ? TODOS_FINISHED_EMPTY_BODY : TODOS_EMPTY_BODY}
-            action={
-              mayCreate ? (
-                <Button variant="primary" onClick={openForCreate}>
-                  + {NEW_TODO_LABEL}
-                </Button>
-              ) : undefined
-            }
+            action={mayCreate ? newButton : undefined}
           />
         ) : (
           <>
-            {!finished && groups.yours.length === 0 && (
-              <section aria-label={SECTION_YOURS} className="space-y-1">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{SECTION_YOURS}</h3>
-                <p className="text-xs text-[var(--text-muted)]">{YOURS_EMPTY}</p>
-              </section>
+            {mayCreate && newButton}
+            {!finished && !holding && groups.yours.length === 0 && (
+              <Section level={3} title={SECTION_YOURS}>
+                <p className="text-meta text-[var(--text-muted)]">{YOURS_EMPTY}</p>
+              </Section>
             )}
-            {section('todo-section-yours', SECTION_YOURS, groups.yours)}
+            {section('todo-section-yours', holding ? SECTION_AFTER_REPLY : SECTION_YOURS, groups.yours, holding ? AFTER_REPLY_HINT : undefined)}
             {section('todo-section-everyone', SECTION_EVERYONE, groups.everyone)}
             {section('todo-section-others', SECTION_OTHERS, groups.others)}
             {section(GRABS_SECTION_ID, SECTION_GRABS, groups.upForGrabs, GRABS_HINT)}
             {section('todo-section-left-open', SECTION_LEFT_OPEN, groups.leftOpen)}
 
             {groups.done.length > 0 && (
-              <section id="todo-section-done" aria-label={SECTION_DONE}>
-                <button
-                  type="button"
-                  onClick={() => setShowDone((v) => !v)}
-                  aria-expanded={showDone}
-                  className="text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  {SECTION_DONE} <span className="font-normal text-[var(--text-muted)]">· {groups.done.length}</span> {showDone ? '▾' : '▸'}
-                </button>
-                {showDone && <div className="mt-2">{renderRows(groups.done)}</div>}
-              </section>
+              <Card noPadding className={LIST}>
+                <Disclosure title={`${SECTION_DONE} ${groups.done.length}`} open={showDone} onOpenChange={setShowDone}>
+                  <div className="border-t border-[var(--border-subtle)]">{rows(groups.done)}</div>
+                </Disclosure>
+              </Card>
             )}
           </>
         )}
       </div>
 
-      <TodoFormModal
-        isOpen={formOpen}
-        onClose={closeForm}
-        editingSource={editing ? editing.source : null}
-        values={values}
-        updateField={updateField}
-        setValues={setValues}
-        participants={participants ?? []}
-        sections={sectionChoices}
-        whoSupported={whoSupported}
-        isPending={createAction.isPending || updateAction.isPending || createItem.isPending || updateItem.isPending}
-        onSubmit={handleSave}
-      />
+      {opened && (
+        <TodoDetailSheet
+          key={opened.key}
+          view={opened}
+          participants={participants ?? []}
+          viewer={viewer}
+          holding={holding}
+          busy={busyKeys.has(opened.key)}
+          onClose={() => setOpenKey(null)}
+          onUnclaim={() => {
+            handleClaim(opened, false)
+            setOpenKey(null)
+          }}
+          onEdit={() => {
+            setOpenKey(null)
+            setForm({ editing: opened })
+          }}
+          onDelete={() => handleDelete(opened)}
+        />
+      )}
+
+      {form && <TodoFormModal tripId={tripId} editing={form.editing} onClose={() => setForm(null)} onSaved={handleSaved} />}
     </Modal>
   )
 }

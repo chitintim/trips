@@ -32,6 +32,13 @@ describe('isHoldingTodos', () => {
   })
 })
 
+describe('isHoldingTodos needs only the trip and the people', () => {
+  it('answers without the rest of the snapshot, as the to-dos sheet asks it', () => {
+    const { trip: t, participants } = snap({})
+    expect(isHoldingTodos({ trip: t, participants }, 'me', NOW)).toBe(true)
+  })
+})
+
 describe('splitHeldTodos', () => {
   const todo = (kind: TodoKind, group: Todo['group'] = 'personal') => ({ id: kind, kind, group }) as Todo
   const all = [todo('pay'), todo('rsvp'), todo('answer'), todo('task'), todo('claim'), todo('confirm_payment'), todo('travel'), todo('org_decide', 'organiser')]

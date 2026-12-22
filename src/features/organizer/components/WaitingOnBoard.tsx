@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { formatRelative } from '../../../lib/time'
-import { Badge, Button, Card, Deadline, EmptyState, SegmentedControl, Skeleton, UserAvatar } from '../../../components/ui'
-import { ErrorState } from '../../../components/ui/illustrations'
+import { Badge, Button, Card, EmptyState, Icon, Row, Section, SegmentedControl, Skeleton, UserAvatar, formatDeadlineLabel } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
@@ -11,10 +11,11 @@ import { todayOfTrip, zoneOfTrip } from '../lib/tripClock'
 import { useNotifications } from '../../../lib/queries/useNotifications'
 import { useWaitingOn } from '../../../lib/queries/useTodos'
 import { isTripFinished } from '../../../lib/answers/answers'
-import { WAITING_ON_EMPTY, anyOrganizerLabel, todoCountLabel, formatDayMonth } from '../../../lib/todos/copy'
-import type { Todo, WaitingOnItem } from '../../../lib/todos/types'
+import { WAITING_ON_EMPTY, anyOrganizerLabel, formatDayMonth } from '../../../lib/todos/copy'
+import type { Todo, WaitingOnItem, WaitingOnPerson } from '../../../lib/todos/types'
 import { ActionsSheet } from '../../actions/components/ActionsSheet'
 import { NEW_TODO_LABEL, doneCountLabel } from '../../actions/lib/todoLabels'
+import { shownTitle } from '../../actions/lib/todoText'
 import {
   escalatedUserIds,
   isOrganiserOwn,
@@ -33,22 +34,6 @@ import type { Trip } from '../../../types'
 
 type WaitingView = 'person' | 'item'
 
-const KIND_ICON: Record<Todo['kind'], string> = {
-  rsvp: '📝',
-  answer: '❓',
-  task: '✅',
-  pay: '💸',
-  confirm_payment: '🤝',
-  respond_payment: '💬',
-  claim: '🧾',
-  travel: '✈️',
-  waitlist_offer: '⏳',
-  org_decide: '⚖️',
-  org_tie: '⚖️',
-  org_book: '📌',
-  org_setup: '🚀',
-}
-
 export interface WaitingOnBoardProps {
   trip: Trip
 }
@@ -59,16 +44,55 @@ interface NudgeTarget {
   blocker: Blocker
 }
 
+/** "5 things, 2 overdue" */
+function thingsLabel(count: number, overdue: number): string {
+  return `${count} ${count === 1 ? 'thing' : 'things'}${overdue > 0 ? `, ${overdue} overdue` : ''}`
+}
+
+/** A row that opens what is under it, with the chevron pointing the way. */
+function OpenableRow({ open, onToggle, leading, title, meta, metaTone, badge, children }: {
+  open: boolean
+  onToggle: () => void
+  leading?: ReactNode
+  title: ReactNode
+  meta?: ReactNode
+  metaTone?: 'muted' | 'danger'
+  badge?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+      <Row
+        leading={leading}
+        title={title}
+        meta={meta}
+        metaTone={metaTone}
+        aria-expanded={open}
+        chevron={false}
+        onClick={onToggle}
+        trailing={
+          <span className="flex items-center gap-2">
+            {badge}
+            <Icon name={open ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />
+          </span>
+        }
+      />
+      {open && <div className="border-t border-[var(--border-subtle)]">{children}</div>}
+    </div>
+  )
+}
+
 /**
  * The organiser's mirror of everyone's to-dos (UX redesign 3.6): the same
  * engine as "Your to-dos", run for every person, shown By person or By item.
- * Each person's row is exactly their own to-do list, so this board and the
- * participant's screen cannot disagree. Tasks (formerly the Actions panel)
- * appear as items; "New to-do" opens the To-dos sheet to create or edit one.
+ * Each person's row opens exactly their own to-do list, so this board and the
+ * participant's screen cannot disagree. Tasks appear as items; "New to-do"
+ * opens the To-dos sheet to create or edit one.
  */
 export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
   const tripId = trip.id
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const { canManageTrip } = useTripPermissions(trip)
   const { waitingOn, isLoading } = useWaitingOn(tripId)
   const { data: participants } = useParticipants(tripId)
@@ -79,6 +103,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
   const { data: actions } = useActions(tripId)
 
   const [view, setView] = useState<WaitingView>('person')
+  const [openId, setOpenId] = useState<string | null>(null)
   const [nudge, setNudge] = useState<NudgeTarget | null>(null)
   const [todosOpen, setTodosOpen] = useState(false)
 
@@ -117,27 +142,20 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
     [participants, standings]
   )
 
-  if (isLoading) {
-    return (
-      <div className="space-y-3">
-        <Skeleton variant="card" height={90} />
-        <Skeleton variant="card" height={90} />
-      </div>
-    )
-  }
+  if (isLoading) return <Skeleton variant="list" lines={5} />
 
   if (!waitingOn) {
     return (
       <EmptyState
-        icon={<ErrorState className="w-20 h-20 text-danger-500" />}
-        title="Couldn't load what people owe"
-        description="Couldn't load this trip. Check your connection and try again."
+        title="Couldn't load who you're waiting on"
+        description="Check your connection and try again."
         action={
           <Button
-            variant="primary"
+            variant="secondary"
             onClick={() => {
               refetchTrip()
               refetchParticipants()
+              void queryClient.refetchQueries({ predicate: (q) => q.state.status === 'error' })
             }}
           >
             Try again
@@ -152,160 +170,151 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
   const canNudge = (userId: string, todo: Todo) => canManageTrip && !isOrganiserOwn(todo) && userId !== user?.id
   const nothing = waitingOn.byPerson.length === 0
   const tripFinished = isTripFinished(trip)
+  const mayAdd = canManageTrip && !tripFinished
+  const toggle = (id: string) => setOpenId((current) => (current === id ? null : id))
+
+  const personRow = (person: WaitingOnPerson) => {
+    const info = people.get(person.userId)
+    const reminded = lastReminded.get(person.userId)
+    const first = person.todos.find((t) => canNudge(person.userId, t))
+    const meta = [
+      thingsLabel(person.count, person.overdueCount),
+      reminded && showLastReminded(reminded, tripFinished) ? `Last reminded ${formatRelative(reminded).toLowerCase()}` : null,
+      escalated.has(person.userId) ? 'needs a personal reminder' : null,
+    ]
+    const id = `person:${person.userId}`
+    return (
+      <OpenableRow
+        key={id}
+        open={openId === id}
+        onToggle={() => toggle(id)}
+        leading={<UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} size="md" />}
+        title={info?.name ?? person.name}
+        meta={meta.filter(Boolean).join(' · ')}
+        metaTone={person.overdueCount > 0 ? 'danger' : 'muted'}
+      >
+        <ul>
+          {person.todos.map((todo) => (
+            <li key={todo.id} className="border-b border-[var(--border-subtle)] px-4 py-3 last:border-b-0">
+              <span className="block break-words text-body text-[var(--text-primary)]">{shownTitle(todo.title)}</span>
+              {todo.overdue ? (
+                <span className="block text-meta text-[var(--text-danger)]">Overdue</span>
+              ) : (
+                todo.due && <span className="block text-meta text-[var(--text-muted)]">Due {formatDayMonth(todo.due, zone)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {first && (
+          <div className="px-4 pb-4 pt-2">
+            <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, first)}>
+              Send a reminder
+            </Button>
+          </div>
+        )}
+      </OpenableRow>
+    )
+  }
+
+  const itemRow = (item: WaitingOnItem) => {
+    const progress = progressLabel(item)
+    const meta =
+      [progress, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due, zone)}` : null].filter(Boolean).join(' · ') ||
+      (item.userIds.length > 1 ? `${item.userIds.length} people` : nameOf(item.userIds[0]))
+    return (
+      <OpenableRow
+        key={item.id}
+        open={openId === item.id}
+        onToggle={() => toggle(item.id)}
+        title={shownTitle(item.title)}
+        meta={meta}
+        badge={item.overdue ? <Badge variant="error">Overdue</Badge> : undefined}
+      >
+        <p className="px-4 pt-3 text-meta text-[var(--text-muted)]">
+          {item.unblocks != null && item.userIds.length > 1 ? anyOrganizerLabel(item.userIds.length) : 'Waiting on'}
+        </p>
+        {item.userIds.map((userId) => {
+          const todo = waitingOn.byUser.get(userId)?.find((t) => t.id === item.todoIds[userId])
+          const name = nameOf(userId)
+          const nudgeable = todo && canNudge(userId, todo)
+          return (
+            <Row
+              key={userId}
+              title={name}
+              meta={nudgeable ? 'Send a reminder' : undefined}
+              label={nudgeable ? `Send a reminder to ${name} about this` : undefined}
+              onClick={nudgeable ? () => startNudge(userId, todo) : undefined}
+              chevron={false}
+              trailing={nudgeable ? <Icon name="bell" size={20} className="text-[var(--text-muted)]" /> : undefined}
+            />
+          )
+        })}
+        {item.kind === 'task' && canManageTrip && (
+          <div className="px-4 pb-3 pt-1">
+            <Button variant="secondary" size="sm" onClick={() => setTodosOpen(true)}>
+              Edit to-do
+            </Button>
+          </div>
+        )}
+      </OpenableRow>
+    )
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
-          size="sm"
           value={view}
-          onChange={(v) => setView(v as WaitingView)}
+          onChange={(v) => {
+            setView(v as WaitingView)
+            setOpenId(null)
+          }}
+          className="[&>button]:min-h-11"
           options={[
             { value: 'person', label: 'By person' },
             { value: 'item', label: 'By item' },
           ]}
         />
-        {canManageTrip && !tripFinished && (
-          <Button size="sm" variant="secondary" onClick={() => setTodosOpen(true)} className="shrink-0">
-            + {NEW_TODO_LABEL}
+        {mayAdd && (
+          <Button size="sm" variant="secondary" leftIcon={<Icon name="add" size={20} />} onClick={() => setTodosOpen(true)} className="shrink-0">
+            {NEW_TODO_LABEL}
           </Button>
         )}
       </div>
 
       {deadlines.length > 0 && (
-        <Card variant="flat">
-          <Card.Content>
-            <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">🚨 Cancellation deadlines</h3>
-            <ul className="space-y-2">
-              {deadlines.map((b) => (
-                <li key={`${b.entityId}`} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0 break-words text-[var(--text-primary)]">{b.label}</span>
-                  {b.deadline && (
-                    <span className="shrink-0">
-                      <Deadline date={b.deadline} kind="cancellation" compact />
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Card.Content>
-        </Card>
+        <Section level={3} title="Cancellation deadlines">
+          <Card noPadding>
+            {deadlines.map((b) => (
+              <Row key={b.entityId} title={b.label} meta={b.deadline ? formatDeadlineLabel(b.deadline, 'cancellation') : undefined} metaTone="warn" />
+            ))}
+          </Card>
+        </Section>
       )}
 
       {gaps.length > 0 && (
-        <Card variant="flat">
-          <Card.Content>
-            <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">To-dos with nobody on them</h3>
-            <ul className="space-y-2">
-              {gaps.map((g) => (
-                <li key={g.actionId} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0 break-words text-[var(--text-primary)]">
-                    {g.kind === 'up_for_grabs'
-                      ? `Nobody has picked this up yet: ${g.title}`
-                      : `Assigned to someone who is no longer on the trip: ${g.title}`}
-                    {g.due && <span className="text-[var(--text-muted)]">{` · due ${formatDayMonth(g.due, zoneOfTrip(trip))}`}</span>}
-                  </span>
-                  {g.overdue && (
-                    <Badge variant="error" size="sm">
-                      Overdue
-                    </Badge>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {canManageTrip && !tripFinished && (
-              <Button size="sm" variant="ghost" className="mt-2" onClick={() => setTodosOpen(true)}>
-                Open to-dos
-              </Button>
-            )}
-          </Card.Content>
-        </Card>
+        <Section level={3} title="To-dos with nobody on them">
+          <Card noPadding>
+            {gaps.map((g) => (
+              <Row
+                key={g.actionId}
+                title={g.title}
+                meta={[g.kind === 'up_for_grabs' ? 'Nobody has picked this up yet' : 'Assigned to someone who is no longer on the trip', g.due ? `due ${formatDayMonth(g.due, zone)}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+                trailing={g.overdue ? <Badge variant="error">Overdue</Badge> : undefined}
+                onClick={mayAdd ? () => setTodosOpen(true) : undefined}
+              />
+            ))}
+          </Card>
+        </Section>
       )}
 
-      {nothing && gaps.length === 0 && <EmptyState icon="🎉" title={WAITING_ON_EMPTY} />}
+      {nothing && gaps.length === 0 && <EmptyState title={WAITING_ON_EMPTY} compact />}
 
-      {notAsking && <p className="text-xs text-[var(--text-muted)]">{notAsking}</p>}
+      {!nothing && <Card noPadding>{view === 'person' ? waitingOn.byPerson.map(personRow) : waitingOn.byItem.map(itemRow)}</Card>}
 
-      {!nothing && view === 'person' &&
-        waitingOn.byPerson.map((person) => {
-          const info = people.get(person.userId)
-          const isEscalated = escalated.has(person.userId)
-          const reminded = lastReminded.get(person.userId)
-          const nudgeable = person.todos.filter((t) => canNudge(person.userId, t))
-          return (
-            <Card key={person.userId}>
-              <Card.Content>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} size="md" />
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-[var(--text-primary)]">{info?.name ?? person.name}</p>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {todoCountLabel(person.count)}
-                        {person.overdueCount > 0 && ` · ${person.overdueCount} overdue`}
-                        {reminded && showLastReminded(reminded, tripFinished) && ` · Last reminded ${formatRelative(reminded).toLowerCase()}`}
-                        {isEscalated && ' · needs a personal reminder'}
-                      </p>
-                    </div>
-                  </div>
-                  {nudgeable.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant={isEscalated ? 'primary' : 'secondary'}
-                      onClick={() => startNudge(person.userId, nudgeable[0])}
-                    >
-                      👋 Nudge
-                    </Button>
-                  )}
-                </div>
-
-                {/* Long titles quote question/to-do names; wrap inside the chip. */}
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {person.todos.map((todo) => {
-                    const chip = (
-                      <Badge variant={todo.overdue ? 'error' : 'neutral'} size="md" wrap>
-                        {KIND_ICON[todo.kind]} {todo.title}
-                      </Badge>
-                    )
-                    return (
-                      <li key={todo.id} className="min-w-0 max-w-full">
-                        {canNudge(person.userId, todo) ? (
-                          <button
-                            type="button"
-                            onClick={() => startNudge(person.userId, todo)}
-                            title={`${todo.subtitle ?? todo.title}: tap to send a reminder about this`}
-                            className="cursor-pointer max-w-full text-left"
-                          >
-                            {chip}
-                          </button>
-                        ) : (
-                          chip
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </Card.Content>
-            </Card>
-          )
-        })}
-
-      {!nothing && view === 'item' && (
-        <ul className="space-y-2">
-          {waitingOn.byItem.map((item) => (
-            <ItemRow
-              zone={zone}
-              key={item.id}
-              item={item}
-              nameOf={nameOf}
-              todoFor={(userId) => waitingOn.byUser.get(userId)?.find((t) => t.id === item.todoIds[userId])}
-              canNudge={canNudge}
-              onNudge={startNudge}
-              onEdit={canManageTrip ? () => setTodosOpen(true) : undefined}
-            />
-          ))}
-        </ul>
-      )}
+      {notAsking && <p className="text-meta text-[var(--text-muted)]">{notAsking}</p>}
 
       {nudge && (
         <NudgeDraftSheet
@@ -327,84 +336,4 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
 function progressLabel(item: WaitingOnItem): string | null {
   if (item.done === undefined || item.total === undefined) return null
   return item.kind === 'answer' ? `${item.done} of ${item.total} answered` : doneCountLabel(item.done, item.total)
-}
-
-function ItemRow({
-  item,
-  zone,
-  nameOf,
-  todoFor,
-  canNudge,
-  onNudge,
-  onEdit,
-}: {
-  item: WaitingOnItem
-  zone: string
-  nameOf: (userId: string) => string
-  todoFor: (userId: string) => Todo | undefined
-  canNudge: (userId: string, todo: Todo) => boolean
-  onNudge: (userId: string, todo: Todo) => void
-  onEdit?: () => void
-}) {
-  const progress = progressLabel(item)
-  return (
-    <li>
-      <Card variant="flat">
-        <Card.Content className="space-y-2 py-2.5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="break-words text-sm font-medium text-[var(--text-primary)]">
-                {KIND_ICON[item.kind]} {item.title}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {[progress, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due, zone)}` : null].filter(Boolean).join(' · ') ||
-                  (item.userIds.length > 1 ? `${item.userIds.length} people` : '')}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {item.overdue && (
-                <Badge variant="error" size="sm">
-                  Overdue
-                </Badge>
-              )}
-              {item.kind === 'task' && onEdit && (
-                <Button size="sm" variant="ghost" onClick={onEdit}>
-                  Edit
-                </Button>
-              )}
-            </div>
-          </div>
-          <ul className="flex flex-wrap items-center gap-1.5">
-            <li className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-              {item.unblocks != null && item.userIds.length > 1 ? anyOrganizerLabel(item.userIds.length) : 'Waiting on'}
-            </li>
-            {item.userIds.map((userId) => {
-              const todo = todoFor(userId)
-              const name = nameOf(userId)
-              return (
-                <li key={userId}>
-                  {todo && canNudge(userId, todo) ? (
-                    <button
-                      type="button"
-                      onClick={() => onNudge(userId, todo)}
-                      title={`Remind ${name} about this`}
-                      className="cursor-pointer"
-                    >
-                      <Badge variant="neutral" size="sm">
-                        👋 {name}
-                      </Badge>
-                    </button>
-                  ) : (
-                    <Badge variant="neutral" size="sm">
-                      {name}
-                    </Badge>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </Card.Content>
-      </Card>
-    </li>
-  )
 }

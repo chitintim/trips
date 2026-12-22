@@ -152,7 +152,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   if (isLoading || (lensChoice === null && !questionsReady)) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 p-4">
+      <div className="space-y-4">
         <Skeleton variant="card" height={52} />
         <Card>
           <Skeleton variant="list" lines={5} />
@@ -163,7 +163,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   if (isError) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
+      <div>
         <Banner
           tone="danger"
           role="alert"
@@ -185,7 +185,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const banner = daysBannerText(needsAnswer)?.replace(/\s*\u2192$/, '') ?? null
 
   return (
-    <div className="relative mx-auto max-w-3xl space-y-4 p-4" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
+    <div className="relative space-y-4" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
       <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 bg-[var(--surface-page)] px-4 py-1">
         <SegmentedControl
           fullWidth
@@ -196,6 +196,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
             { value: 'days', label: 'Days' },
             { value: 'map', label: 'Map' },
           ]}
+          // A question waiting for this person is amber, not a plain number (the shared control draws the number in grey).
+          className="[&_[aria-label$=open]]:rounded-badge [&_[aria-label$=open]]:bg-[var(--surface-warn-soft)] [&_[aria-label$=open]]:px-2 [&_[aria-label$=open]]:text-label [&_[aria-label$=open]]:font-semibold [&_[aria-label$=open]]:text-[var(--text-warn)]"
         />
       </div>
 
@@ -212,26 +214,26 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
         />
       )}
       {lens === 'days' && (
-        <div className="space-y-6">
-          <PlanBoard
-            trip={trip}
-            items={items}
-            isOrganizer={isOrganizer}
-            onOpenItem={setSelectedItem}
-            questionsBanner={banner}
-            onOpenQuestions={() => setLens('questions')}
-          />
-          {isOrganizer && !readOnly && (
-            <Button variant="secondary" fullWidth onClick={() => setOrganizeOpen(true)}>
-              Organise with AI
-            </Button>
-          )}
-        </div>
+        <PlanBoard
+          trip={trip}
+          items={items}
+          isOrganizer={isOrganizer}
+          onOpenItem={setSelectedItem}
+          questionsBanner={banner}
+          onOpenQuestions={() => setLens('questions')}
+        />
       )}
       {lens === 'map' && (
         <Suspense fallback={<Skeleton variant="card" height={420} />}>
           <LazyPlanMapLens trip={trip} items={items} isOrganizer={isOrganizer} onOpenItem={setSelectedItem} />
         </Suspense>
+      )}
+
+      {/* After the content of all three views, once. */}
+      {isOrganizer && !readOnly && (
+        <Button variant="secondary" fullWidth className="!mt-6" onClick={() => setOrganizeOpen(true)}>
+          Organise with AI
+        </Button>
       )}
 
       <PlanItemSheet

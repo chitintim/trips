@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Input, OptionCard, PriceTag, Select, SelectionAvatars, useToast } from '../../../components/ui'
 import { useAnswer, useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { formatMoney } from '../../../lib/money'
+import { readableTitle } from '../../../lib/readableTitle'
 import { useOptionPrice } from '../lib/useOptionPrice'
 import { CHANGE_ANY_TIME, HOW_TO_ANSWER, TOAST_FAILED, describeAnswerError, GATE_REASON } from '../lib/answerCopy'
 import { ownRowsToItems, ownTotals, recomputeOwnRow, type AnswerControlModel, type AnswerRow, type OwnRow } from '../lib/answerModel'
 import { useQuestionAnswers } from '../lib/useQuestionAnswers'
 import { canWithdrawSuggestion, suggestedByLabel, suggestedSourceUrl } from '../lib/suggestOption'
 import { SuggestedMeta } from './SuggestionMeta'
+import { TitleLink } from './TitleLink'
 import type { AnswerPlan } from '../lib/answerModel'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
@@ -140,6 +142,14 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
     return <SuggestedMeta tripId={trip.id} optionId={optionId} label={label} canWithdraw={canWithdraw} sourceUrl={suggestedSourceUrl(option)} />
   }
 
+  // An option whose title is only a web address is named in words (answerModel); its link is drawn under it, once.
+  const titleLink = (optionId: string): ReactNode => {
+    const option = optionsById.get(optionId)
+    if (!option || !readableTitle(option.title).href) return null
+    const source = suggestedByLabel(option, participants, viewer.userId) ? suggestedSourceUrl(option) : null
+    return <TitleLink title={option.title} shownUrl={source} />
+  }
+
   const { gate, pass } = control
   const showPass = pass.visible && passesAvailable && !(pass.disabled && !pass.active)
   const instruction = HOW_TO_ANSWER[control.mode]
@@ -161,6 +171,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
           secondary={quiet}
           voters={hideResults ? undefined : voters}
           focusOptionId={focusOptionId}
+          titleLink={titleLink}
           onSave={(rows) => run({ type: 'save_own', items: ownRowsToItems(rows) })}
         />
       ) : (
@@ -168,6 +179,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
           {control.rows.map((row) => {
             const who = voters(row.voterIds)
             const suggested = suggestionMeta(row.optionId)
+            const link = titleLink(row.optionId)
             return (
               <div key={row.optionId} data-option-id={row.optionId} data-focused={focusOptionId === row.optionId ? 'true' : undefined} className={focusOptionId === row.optionId ? FOCUSED : undefined}>
                 <GroupRow
@@ -177,9 +189,10 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
                   onPick={() => run({ type: 'pick', optionId: row.optionId })}
                   price={price(row.optionId)}
                   footer={
-                    who || suggested ? (
+                    who || suggested || link ? (
                       <>
                         {who}
+                        {link}
                         {suggested}
                       </>
                     ) : undefined
@@ -262,6 +275,7 @@ function OwnChoice({
   secondary,
   voters,
   focusOptionId = null,
+  titleLink,
   onSave,
 }: {
   model: AnswerControlModel
@@ -270,6 +284,7 @@ function OwnChoice({
   secondary: boolean
   voters?: (ids: string[]) => ReactNode
   focusOptionId?: string | null
+  titleLink: (optionId: string) => ReactNode
   onSave: (rows: OwnRow[]) => void
 }) {
   const serverRows = model.own?.rows ?? []
@@ -315,6 +330,7 @@ function OwnChoice({
                 {row.description && <span className="block break-words text-meta text-[var(--text-secondary)]">{row.description}</span>}
               </span>
             </label>
+            {titleLink(row.optionId)}
             {voters?.(row.voterIds)}
 
             {row.checked && (

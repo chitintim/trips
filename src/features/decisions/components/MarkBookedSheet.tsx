@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readableTitle } from '../../../lib/readableTitle'
 import { Button, Disclosure, Input, Modal, SheetForm, useToast } from '../../../components/ui'
 import { AmountCurrencyInput } from '../../expenses/components/AmountCurrencyInput'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
@@ -147,7 +148,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
         }
       >
         <div className="space-y-4">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{option.title}</p>
+          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(option.title).text}</p>
           <p className="text-body text-[var(--text-secondary)]">
             This cancels the booking record and takes away Booked. The to-do to book it comes back so someone can rebook. Anything already on the plan or in expenses stays until you remove it.
           </p>
@@ -166,7 +167,7 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="sm" title="Mark booked">
       <SheetForm onSubmit={handleMark} submitLabel="Mark booked" pending={markBooked.isPending}>
-        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{option.title}</p>
+        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(option.title).text}</p>
         <p className="text-body text-[var(--text-secondary)]">Tell the group it is booked. The “Book: …” to-do is ticked off.</p>
         <div className="-mx-4">
           <Disclosure title="Add booking details" open={showDetails} onOpenChange={setShowDetails}>

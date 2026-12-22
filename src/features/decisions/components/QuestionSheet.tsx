@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Badge, Button, Card, Disclosure, Icon, Modal, PriceTag } from '../../../components/ui'
+import { Badge, Button, Disclosure, Icon, Modal, PriceTag } from '../../../components/ui'
 import { useSections, useVotes, useQuestionPasses, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions } from '../../../lib/queries/useActions'
@@ -8,6 +8,13 @@ import { useQuestionAnswers } from '../lib/useQuestionAnswers'
 import { useCanSuggestOption } from '../lib/useCanSuggestOption'
 import { useOptionPrice } from '../lib/useOptionPrice'
 import { bookingNoteText } from '../lib/bookingNote'
+import { CARD_CHIP } from '../lib/questionCardModel'
+import { ANSWER_BY_CLASS } from '../lib/answerByClass'
+import { TitleLink } from './TitleLink'
+import { answerByTone } from '../../plan/lib/questionsModel'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
+import { readableTitle } from '../../../lib/readableTitle'
 import { AnswerControl } from './AnswerControl'
 import { EveryonesAnswers } from './EveryonesAnswers'
 import { SuggestOptionRow } from './SuggestionMeta'
@@ -50,16 +57,26 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
   const decidedOption = card.decided ? section.options.find((o) => o.id === card.decided!.optionId) : undefined
   const price = decidedOption ? priceOf(decidedOption) : null
   const note = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
-  const progress = [card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')
+  const { holding } = useTodos(trip.id)
+  // Nothing is owed while to-dos wait for the reply, or on an archived trip.
+  const owes = !holding && !tripWriteState(trip).readOnly && card.chip?.label === CARD_CHIP.needsAnswer
+  const title = readableTitle(card.title).text
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} size="md" title={card.title}>
+      <Modal isOpen={isOpen} onClose={onClose} size="md" title={title}>
         <div className="space-y-4">
           {section.description && <p className="break-words text-body text-[var(--text-secondary)]">{section.description}</p>}
           <div className="space-y-1">
             {settled && <Badge variant="success">{card.stage === 'booked' ? 'Booked' : 'Decided'}</Badge>}
-            {progress && <p className="text-meta text-[var(--text-muted)]">{progress}</p>}
+            {owes && <Badge variant="warning">{CARD_CHIP.needsAnswer}</Badge>}
+            {(card.counts.label || card.deadline) && (
+              <p className="text-meta text-[var(--text-muted)]">
+                {card.counts.label}
+                {card.counts.label && card.deadline ? ' · ' : ''}
+                {card.deadline && <span className={ANSWER_BY_CLASS[answerByTone(card.deadline, owes)]}>{card.deadline.label}</span>}
+              </p>
+            )}
             {card.autoDecideNote && <p className="text-meta text-[var(--text-muted)]">{card.autoDecideNote}</p>}
             {card.closedNote && <p className="text-meta text-[var(--text-secondary)]">{card.closedNote}</p>}
           </div>
@@ -68,7 +85,8 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
             <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
               <Icon name="check" size={20} />
               <div className="min-w-0 flex-1">
-                <p className="break-words text-body font-medium text-[var(--text-primary)]">{card.decided.title}</p>
+                <p className="break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(card.decided.title).text}</p>
+                <TitleLink title={card.decided.title} />
                 {price && <PriceTag price={price} />}
                 {note && <p className="text-meta text-[var(--text-secondary)]">{note}</p>}
               </div>
@@ -82,9 +100,9 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
 
           {/* For others, as before the redesign: the list (with who has not answered) is for own-choice questions; on a group choice the faces say who chose what. */}
           {control.results.visible && (canManage || control.mode === 'own') && card.viewerState !== 'no_options' && (
-            <Card noPadding className="bg-[var(--surface-sunken)]">
+            <div className="border-y border-[var(--border-subtle)] [&>div>button]:px-0">
               <Disclosure title="Who answered what">
-                <div className="px-4 pb-4">
+                <div className="pb-4">
                   <EveryonesAnswers
                     participantView={!canManage}
                     section={section}
@@ -95,11 +113,11 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
                   />
                 </div>
               </Disclosure>
-            </Card>
+            </div>
           )}
 
           {canManage && (
-            <Button variant="secondary" fullWidth onClick={() => setManaging(true)} aria-label={`Manage question: ${card.title}`}>
+            <Button variant="secondary" fullWidth onClick={() => setManaging(true)} aria-label={`Manage question: ${title}`}>
               Manage
             </Button>
           )}

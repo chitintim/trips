@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Disclosure, EmptyState, Icon, Row, Section, Skeleton } from '../../../components/ui'
-import { QuestionSheet, useQuestionAnswers } from '../../decisions'
+import { ANSWER_BY_CLASS, QuestionSheet, useQuestionAnswers } from '../../decisions'
+import { readableTitle } from '../../../lib/readableTitle'
 import { isTripFinished } from '../../../lib/answers/answers'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { useTodos } from '../../../lib/queries/useTodos'
@@ -231,13 +232,22 @@ function QuestionRow({
   onOpen: () => void
 }) {
   const { card } = useQuestionAnswers(trip, entry.section, { bookedOptionIds })
+  const status = questionStatusLine({ card, needsAnswer, canManage })
   return (
     <Row
       id={`question-${entry.section.id}`}
       data-testid="question-row"
       leading={leading && <Icon name={leading} size={20} />}
-      title={card.title}
-      meta={questionStatusLine({ card, needsAnswer, canManage })}
+      title={readableTitle(card.title).text}
+      meta={
+        status.text || status.deadline ? (
+          <>
+            {status.text}
+            {status.text && status.deadline ? ' · ' : ''}
+            {status.deadline && <span className={ANSWER_BY_CLASS[status.deadline.tone]}>{status.deadline.label}</span>}
+          </>
+        ) : undefined
+      }
       onClick={onOpen}
       aria-haspopup="dialog"
     />

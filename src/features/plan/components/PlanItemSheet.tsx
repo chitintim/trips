@@ -1,10 +1,11 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
+import { readableTitle } from '../../../lib/readableTitle'
 import { useTripToday } from '../../../lib/time'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Badge, Button, Icon, PriceTag, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
+import { Modal, ActionRow, Badge, Button, Icon, PriceTag, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections, useVotes, useDeleteOption } from '../../../lib/queries/usePlanning'
 import { useTimeline, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
@@ -27,7 +28,7 @@ import type { InScopeHeadcount } from '../../people/lib/inScopePeople'
 import { computeOptionPrice } from '../../../lib/cost/optionPrice'
 import { formatMoney } from '../../../lib/money'
 import { OptionEditorSheet } from '../../decisions/components/OptionEditorSheet'
-import { QuestionCard, QuestionManageSheet, DecideSheet, PutOnPlanSheet, MarkBookedSheet } from '../../decisions'
+import { TitleLink, QuestionCard, QuestionManageSheet, DecideSheet, PutOnPlanSheet, MarkBookedSheet } from '../../decisions'
 import { isTripFinished } from '../../../lib/answers/answers'
 import { resolveDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { getDecisionShape } from '../../decisions/lib/decisionShapes'
@@ -224,13 +225,16 @@ export function PlanItemSheet({
   const nameOf = new Map(ledgerPeople.map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'Someone']))
   const going = event ? (event.participant_ids ? event.participant_ids.map((id) => nameOf.get(id) ?? 'Someone').join(', ') : 'Everyone') : null
   const where = place?.name ?? event?.location ?? null
+  const name = readableTitle(item.title).text
   const price = body === 'question' ? null : (optionPrice ?? item.price)
   const editDate = () => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} size="md" title={item.title}>
+      <Modal isOpen={isOpen} onClose={onClose} size="md" title={name}>
         <div className="space-y-4">
+          {/* A question's own card draws its options' links; everything else gets the link here. */}
+          {body !== 'question' && <TitleLink title={item.title} />}
           {status && <Badge variant={status.label === 'Booked' || status.label === 'Decided' ? 'success' : 'neutral'}>{status.label}</Badge>}
 
           <Fact icon="plan" label="When">
@@ -341,7 +345,16 @@ export function PlanItemSheet({
           )}
 
           {(menuActions.length > 0 || ownTravel || (item.expenseId && onNavigateToExpense)) && (
-            <div role="group" aria-label="Actions" className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4">
+            <ActionRow
+              className="border-t border-[var(--border-subtle)] pt-4"
+              danger={
+                menuActions.includes('delete') && (
+                  <Button variant="danger-quiet" onClick={() => runMenuAction('delete')}>
+                    {ACTION_LABEL.delete}
+                  </Button>
+                )
+              }
+            >
               {ownTravel && (
                 <Button
                   variant="secondary"
@@ -358,12 +371,14 @@ export function PlanItemSheet({
                   View linked expense
                 </Button>
               )}
-              {menuActions.map((action) => (
-                <Button key={action} variant={action === 'delete' ? 'danger-quiet' : 'secondary'} onClick={() => runMenuAction(action)}>
-                  {action === 'schedule' && scheduleClosesVote ? 'Decide and put it on the plan' : ACTION_LABEL[action]}
-                </Button>
-              ))}
-            </div>
+              {menuActions
+                .filter((action) => action !== 'delete')
+                .map((action) => (
+                  <Button key={action} variant="secondary" onClick={() => runMenuAction(action)}>
+                    {action === 'schedule' && scheduleClosesVote ? 'Decide and put it on the plan' : ACTION_LABEL[action]}
+                  </Button>
+                ))}
+            </ActionRow>
           )}
         </div>
       </Modal>
@@ -405,7 +420,7 @@ export function PlanItemSheet({
       )}
 
       {confirmingDelete && (
-        <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title={`Delete "${item.title}"?`}>
+        <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title={`Delete "${name}"?`}>
           <div className="space-y-4">
             <p className="text-body text-[var(--text-secondary)]">
               {deletingDecidedOption

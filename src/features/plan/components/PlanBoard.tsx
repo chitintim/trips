@@ -1,4 +1,5 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
+import { readableTitle } from '../../../lib/readableTitle'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Disclosure, EmptyState, Icon, IconButton, Row, useToast } from '../../../components/ui'
@@ -223,7 +224,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         entity: { type: 'timeline_event', label: milestone.title },
         metadata: { derived_key: milestone.derivedKey },
       })
-      showToast({ type: 'success', message: `"${milestone.title}" is now a real event` })
+      showToast({ type: 'success', message: `"${readableTitle(milestone.title).text}" is now a real event` })
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't create this event", description: (err as Error).message })
     } finally {
@@ -344,20 +345,27 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   ) : null
 
   const unplaced = days.notScheduled
+  /** A thing with no day: its name, and its price (the one the sheet shows) on a line under it. */
+  const named = (item: PlanItem) => (
+    <>
+      <span className="block">{readableTitle(item.title).text}</span>
+      {item.price?.headline && <span className="block">{item.price.headline}</span>}
+    </>
+  )
   const unplacedTitle = notScheduledHeading(finished, unplaced.length)
   const placing =
     questionsBanner || unplaced.length > 0 || companionSuggestions.length > 0 || showTravelRow ? (
       <Card noPadding>
         {questionsBanner && <Row leading={<Icon name="question" />} title={questionsBanner} onClick={onOpenQuestions} />}
         {unplaced.length === 1 && (
-          <Row leading={<Icon name="clock" />} title={unplacedTitle} meta={unplaced[0].title} aria-haspopup="dialog" onClick={() => onOpenItem(unplaced[0])} />
+          <Row leading={<Icon name="clock" />} title={unplacedTitle} meta={named(unplaced[0])} aria-haspopup="dialog" onClick={() => onOpenItem(unplaced[0])} />
         )}
         {unplaced.length > 1 && (
           <div className="border-t border-[var(--border-subtle)] first:border-t-0">
             <Disclosure title={unplacedTitle}>
               <div className="border-t border-[var(--border-subtle)]">
                 {unplaced.map((item) => (
-                  <Row key={item.id} title={item.title} aria-haspopup="dialog" onClick={() => onOpenItem(item)} />
+                  <Row key={item.id} title={readableTitle(item.title).text} meta={item.price?.headline} aria-haspopup="dialog" onClick={() => onOpenItem(item)} />
                 ))}
               </div>
             </Disclosure>

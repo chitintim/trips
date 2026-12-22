@@ -154,3 +154,49 @@ test('while to-dos wait for the reply nothing is asked for, and a question can s
   await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
   await expect(dialog(page).getByRole('radio', { name: /Chalet in town/ })).toBeEnabled()
 })
+
+test('a question you owe says so, amber on the count and by the answer-by time; nothing does while to-dos are held', async ({ page, mock }) => {
+  const NOW = new Date('2027-01-07T12:00:00.000Z')
+  mock.clock = NOW.toISOString()
+  await page.clock.setFixedTime(NOW)
+  Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { start_date: '2027-03-01', end_date: '2027-03-08', confirmation_deadline: null })
+  const stay = mock.db.planning_sections.find((s) => s.id === ID.qStay)!
+  const dates = mock.db.planning_sections.find((s) => s.id === ID.qDates)!
+  stay.vote_deadline = '2027-01-09T09:00:00.000Z'
+  dates.vote_deadline = '2027-01-06T09:00:00.000Z'
+  await signIn(page, mock)
+  await openList(page)
+
+  const colour = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+  const token = (name: string) =>
+    page.evaluate((n) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${n})`
+      document.body.append(probe)
+      const value = getComputedStyle(probe).color
+      probe.remove()
+      return value
+    }, name)
+
+  const count = page.getByRole('tab', { name: /^Questions/ }).locator('[aria-label$="open"]')
+  expect(await colour(count)).toBe(await token('--text-warn'))
+  expect(await count.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await colour(rows(page).getByText(/^answer by Sat 9 Jan/))).toBe(await token('--text-warn'))
+  expect(await colour(rows(page).getByText('answer-by time has passed'))).toBe(await token('--text-danger'))
+
+  await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+  await expect(dialog(page).getByText('Needs your answer', { exact: true })).toBeVisible()
+  expect(await colour(dialog(page).getByText(/^answer by Sat 9 Jan/))).toBe(await token('--text-warn'))
+  await dialog(page).getByRole('radio', { name: /Chalet in town/ }).click()
+  await expect(dialog(page).getByText('Needs your answer', { exact: true })).toHaveCount(0)
+  expect(await colour(dialog(page).getByText(/^answer by Sat 9 Jan/))).toBe(await token('--text-muted'))
+})
+
+test('while to-dos wait for the reply there is no badge, no count and no amber', async ({ page, mock }) => {
+  await signIn(page, mock, 'nora')
+  await page.goto(`${T}/plan`)
+  await page.getByRole('tab', { name: /^Questions/ }).click()
+  await expect(page.getByRole('tab', { name: 'Questions' }).locator('[aria-label$="open"]')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+  await expect(dialog(page).getByText('Needs your answer', { exact: true })).toHaveCount(0)
+})

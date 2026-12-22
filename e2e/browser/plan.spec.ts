@@ -205,3 +205,96 @@ test.describe('either side of the trip', () => {
     await expect(page.getByText('Check the date')).toHaveCount(0)
   })
 })
+
+async function lens(page: Page, name: 'Questions' | 'Days' | 'Map') {
+  await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+}
+
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+test('all three views use the shell’s page edge, and no control is under 44px', async ({ page, mock }) => {
+  await signIn(page, mock)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await openDays(page)
+    for (const name of ['Questions', 'Days', 'Map'] as const) {
+      await lens(page, name)
+      const organise = page.getByRole('button', { name: 'Organise with AI' })
+      await expect(organise).toBeVisible()
+      // The organiser's button is the content's full width: 358 on a 390 phone, the same edges as Today.
+      const box = (await organise.boundingBox())!
+      expect([Math.round(box.x), Math.round(box.width)]).toEqual([16, width - 32])
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(await sideways(page)).toBe(0)
+    }
+  }
+})
+
+test('a member is not offered Organise with AI on any view', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  await openDays(page)
+  for (const name of ['Questions', 'Days', 'Map'] as const) {
+    await lens(page, name)
+    await expect(page.getByRole('tab', { name: new RegExp(`^${name}`) })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('button', { name: 'Organise with AI' })).toHaveCount(0)
+  }
+})
+
+test('a row says its kind, a clash hides neither it nor the place, and no time column is empty', async ({ page, mock }) => {
+  const place = mock.db.places[0]
+  addEvent(mock, 1, 'Supper', day(60), { category: 'dining', start_time: '08:30:00', end_time: '10:00:00', place_id: place.id })
+  addEvent(mock, 2, 'Hut shuttle', day(61), { category: 'transfer' })
+  await signIn(page, mock)
+  await openDays(page)
+
+  const supper = page.getByRole('button', { name: /^08:30 Supper/ })
+  await expect(supper.getByText('Clashes with Fly out')).toBeVisible()
+  await expect(supper).toContainText(`Dining · Until 10:00 · ${place.name}`)
+  await expect(page.getByRole('button', { name: /Hut shuttle Transfer/ })).toBeVisible()
+
+  const empty = await page.locator('[data-row] span.w-14').evaluateAll((els) => els.filter((el) => !el.textContent && !el.querySelector('svg')).length)
+  expect(empty).toBe(0)
+})
+
+test('"Make it an event" is words, under the title on a narrow phone, and a day’s plus only opens the Add sheet', async ({ page, mock }) => {
+  await signIn(page, mock)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await openDays(page)
+    const button = page.getByRole('button', { name: 'Make it an event: Arrival day' })
+    await expect(button).toHaveText('Make it an event')
+    const box = (await button.boundingBox())!
+    const title = (await page.getByText('Arrival day', { exact: true }).boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(title.width).toBeGreaterThanOrEqual(80)
+    // On a phone the words would be squeezed beside it, so it sits under them.
+    expect(box.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(await sideways(page)).toBe(0)
+  }
+  const writes = mock.writesTo('rest/trip_timeline_events').length
+  await page.getByRole('button', { name: /^Add to / }).first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  expect(mock.writesTo('rest/trip_timeline_events').length).toBe(writes)
+})
+
+test('a title that is only a web address is read as words, with its link apart', async ({ page, mock }) => {
+  const url = 'https://example.test/night-skiing-goryu'
+  addEvent(mock, 1, url, day(60), { start_time: '18:00:00' })
+  mock.db.planning_sections.push({ ...mock.db.planning_sections[0], id: uid(80), title: 'Ideas', voting_method: 'approval', metadata: { ideas_bucket: true }, order_index: 5 })
+  mock.db.options.push({ ...mock.db.options[0], id: uid(81), section_id: uid(80), title: url, order_index: 0 })
+  await signIn(page, mock)
+  await openDays(page)
+
+  await page.getByRole('button', { name: /^18:00 Night skiing goryu/ }).click()
+  const item = page.getByRole('dialog', { name: 'Night skiing goryu' })
+  await expect(item.getByRole('link', { name: 'example.test' })).toHaveAttribute('href', url)
+  await expect(page.getByText(/https:\/\//)).toHaveCount(0)
+  await item.getByRole('button', { name: 'Close' }).click()
+
+  await lens(page, 'Questions')
+  await page.getByRole('button', { name: /^Ideas/ }).click()
+  const ideas = page.getByRole('dialog', { name: 'Ideas' })
+  await expect(ideas.getByText('Night skiing goryu')).toBeVisible()
+  await expect(ideas.getByRole('link', { name: 'example.test' })).toHaveAttribute('href', url)
+  await expect(page.getByText(/https:\/\//)).toHaveCount(0)
+})

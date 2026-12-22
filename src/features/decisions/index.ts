@@ -43,3 +43,6 @@ export { useQuestionAnswers } from './lib/useQuestionAnswers'
 export { QuestionManageSheet } from './components/QuestionManageSheet'
 export type { QuestionManageSheetProps } from './components/QuestionManageSheet'
 export * from './lib/manageActions'
+
+export { TitleLink } from './components/TitleLink'
+export { ANSWER_BY_CLASS } from './lib/answerByClass'

@@ -1,4 +1,5 @@
 import { Modal, Button, useToast } from '../../../components/ui'
+import { readableTitle } from '../../../lib/readableTitle'
 import { useUpdateSection } from '../../../lib/queries/usePlanning'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { buildReopenUpdate } from '../lib/resolveDecision'
@@ -67,7 +68,7 @@ export function ReopenDecisionDialog({ isOpen, onClose, tripId, section, decided
         {!heading && <p className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</p>}
         {intro && <p className="text-body text-[var(--text-secondary)]">{intro}</p>}
         <p className="text-body text-[var(--text-secondary)]">
-          {decidedTitle ? `"${decidedTitle}" will no longer be the answer. ` : ''}
+          {decidedTitle ? `"${readableTitle(decidedTitle).text}" will no longer be the answer. ` : ''}
           The question opens again and everyone's existing answers are kept.
         </p>
         <p className="text-body text-[var(--text-secondary)]">

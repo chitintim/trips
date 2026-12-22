@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon, Row } from '../../../components/ui'
 import { formatTime } from '../../timeline/lib/categoryConfig'
 import { RowTime } from './RowTime'
+import { kindWord } from '../lib/planRow'
 import {
   formatTravelNameSummary,
   travelMemberDisplayName,
@@ -30,12 +31,15 @@ export function ConsolidatedTravelRow({ group, usersById, onOpenMember, date = n
 
   const verb = group.direction === 'arrival' ? 'arrive' : 'depart'
   const names = formatTravelNameSummary(group.members.map((m) => travelMemberFirstName(m, usersById)))
-  const detail = [`${group.members.length} people`, ...group.flightRefs, ...group.airportCodes].join(' · ')
+  const kinds = new Set(group.members.map((m) => m.item.category))
+  const kind = kinds.size === 1 ? kindWord([...kinds][0]) : null
+  const icon = group.direction === 'arrival' ? 'arrive' : 'depart'
+  const detail = [...(kind ? [kind] : []), `${group.members.length} people`, ...group.flightRefs, ...group.airportCodes].join(' · ')
 
   return (
     <div className="border-t border-[var(--border-subtle)] first:border-t-0">
       <Row
-        leading={<RowTime date={date} time={group.startTime ? formatTime(group.startTime) : null} />}
+        leading={<RowTime date={date} time={group.startTime ? formatTime(group.startTime) : null} icon={icon} />}
         title={`${names} ${verb}`}
         meta={detail}
         trailing={<Icon name={expanded ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />}
@@ -48,9 +52,9 @@ export function ConsolidatedTravelRow({ group, usersById, onOpenMember, date = n
           {group.members.map((member) => (
             <Row
               key={member.item.id}
-              leading={<RowTime time={!member.item.allDay && member.item.startTime ? formatTime(member.item.startTime) : null} />}
+              leading={<RowTime time={!member.item.allDay && member.item.startTime ? formatTime(member.item.startTime) : null} icon={icon} />}
               title={travelMemberDisplayName(member, usersById)}
-              meta={[member.flightRef, member.airportCode].filter(Boolean).join(' · ') || undefined}
+              meta={[kindWord(member.item.category), member.flightRef, member.airportCode].filter(Boolean).join(' · ') || undefined}
               aria-haspopup="dialog"
               onClick={() => onOpenMember(member.item)}
             />

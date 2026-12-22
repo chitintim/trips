@@ -28,6 +28,7 @@
  * person's leftover `selections` as approvals (read-time) and the plan removes
  * them when the person changes their answer, so one tap really changes it.
  */
+import { readableTitle } from '../../../lib/readableTitle'
 import { areVotesVisible } from './voting'
 import { resolveWinner } from './resolveDecision'
 import { inScopeUserIds, inScopeVotes } from './autoDecide'
@@ -459,7 +460,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       )
       if (w.optionId) {
         leaderOptionIds = w.tied ? w.tiedOptionIds : [w.optionId]
-        const titleOf = (id: string) => live.find((o) => o.id === id)?.title ?? ''
+        const titleOf = (id: string) => readableTitle(live.find((o) => o.id === id)?.title ?? '').text
         leaderLabel = w.tied ? `Tied: ${leaderOptionIds.map(titleOf).join(', ')}` : `Leading: ${titleOf(w.optionId)}`
       }
     } else {
@@ -468,7 +469,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       if (top > 0) {
         const tops = counts.filter((c) => c.n === top)
         leaderOptionIds = tops.map((c) => c.o.id)
-        leaderLabel = tops.length > 1 ? `Tied: ${tops.map((c) => c.o.title).join(', ')} (${top} each)` : `Leading: ${tops[0].o.title} (${top})`
+        leaderLabel = tops.length > 1 ? `Tied: ${tops.map((c) => readableTitle(c.o.title).text).join(', ')} (${top} each)` : `Leading: ${readableTitle(tops[0].o.title).text} (${top})`
       }
     }
   }
@@ -514,7 +515,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
     const d = optionDisabled(o)
     return {
       optionId: o.id,
-      title: o.title,
+      title: readableTitle(o.title).text,
       description: o.description ?? null,
       dateLabel: dr ? formatDateSpan(dr.start, dr.end) : null,
       selected,
@@ -544,7 +545,7 @@ export function buildAnswerControlModel(input: BuildControlInput): AnswerControl
       return recomputeOwnRow(
         {
           optionId: o.id,
-          title: o.title,
+          title: readableTitle(o.title).text,
           description: o.description ?? null,
           checked: !!sel,
           variant: item.variant ?? '',

@@ -8,11 +8,13 @@
  * - `questionsEmptyState`: truthful empty copy.
  * - `selectDaysItems`: what the Days lens shows (no open-question options).
  *
- * - `questionStatusLine`: the one line under a question's title in the list.
+ * - `questionStatusLine`: the one line under a question's title in the list, with its answer-by part apart so only that part is coloured.
  *
  * No React, no vote logic: answering is AnswerControl / useAnswer.
  */
 import { selectDaysItems } from './planList'
+import { getDeadlineUrgency } from '../../../components/ui/Deadline/Deadline'
+import { readableTitle } from '../../../lib/readableTitle'
 import {
   buildQuestionCardModel,
   type CardInput,
@@ -135,15 +137,39 @@ export interface StatusLineInput {
   /** The row sits under "Needs your answer": the heading already says so. */
   needsAnswer?: boolean
   canManage?: boolean
+  now?: number
+}
+
+export type AnswerByTone = 'muted' | 'warn' | 'danger'
+
+/** Colour of "answer by ...": only while the viewer still owes the answer. Amber with two days or less left, red once it has passed. */
+export function answerByTone(deadline: { iso: string; passed: boolean }, owes: boolean, now: number = Date.now()): AnswerByTone {
+  if (!owes) return 'muted'
+  if (deadline.passed) return 'danger'
+  return getDeadlineUrgency(deadline.iso, now) === 'urgent' ? 'warn' : 'muted'
+}
+
+export interface StatusLine {
+  /** Everything before the answer-by part ('' when there is nothing). */
+  text: string
+  deadline: { label: string; tone: AnswerByTone } | null
 }
 
 /** One status line under a question's title: what was chosen, or whether you have answered, how many have and by when. */
-export function questionStatusLine({ card, needsAnswer = false, canManage = false }: StatusLineInput): string {
-  if (card.stage === 'decided' || card.stage === 'booked') return card.decided?.title ?? card.ownClosedLabel ?? (card.stage === 'booked' ? 'Booked' : 'Decided')
-  if (card.stage === 'closed') return card.counts.label || 'Nobody answered'
-  if (card.viewerState === 'no_options') return canManage ? 'No options yet. Add some so people can answer.' : 'No options yet.'
+export function questionStatusLine({ card, needsAnswer = false, canManage = false, now }: StatusLineInput): StatusLine {
+  const plain = (text: string): StatusLine => ({ text, deadline: null })
+  if (card.stage === 'decided' || card.stage === 'booked') {
+    const chosen = card.decided ? readableTitle(card.decided.title).text : null
+    return plain(chosen ?? card.ownClosedLabel ?? (card.stage === 'booked' ? 'Booked' : 'Decided'))
+  }
+  if (card.stage === 'closed') return plain(card.counts.label || 'Nobody answered')
+  if (card.viewerState === 'no_options') return plain(canManage ? 'No options yet. Add some so people can answer.' : 'No options yet.')
   const mine = card.viewerState === 'answered' ? 'You’ve answered' : card.viewerState === 'needs_answer' && !needsAnswer ? 'Not answered yet' : ''
-  return [mine, card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')
+  return {
+    text: [mine, card.counts.label].filter(Boolean).join(' · '),
+    // A row under "Needs your answer" is one the viewer owes; nothing is owed while to-dos are held, so nothing is coloured then.
+    deadline: card.deadline ? { label: card.deadline.label, tone: answerByTone(card.deadline, needsAnswer, now) } : null,
+  }
 }
 
 export interface QuestionsEmptyState {

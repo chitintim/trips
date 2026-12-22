@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Button, Input, TextArea, SegmentedControl, useToast, ConfirmDiscardSheet } from '../../../components/ui'
-import { useCreateSection, useQuestionPasses, useUpdateSection, useVotes } from '../../../lib/queries/usePlanning'
+import { invalidateAfterQuestionChange, useQuestionPasses, useVotes } from '../../../lib/queries/usePlanning'
+import { useQueryClient } from '@tanstack/react-query'
+import { saveQuestion } from '../../../lib/queries/atomicSaves'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
+import { fromZonedInput, toZonedInput, tripZone, zoneTimeLabel } from '../../../lib/time'
+import { describeWriteError } from '../../../lib/writeRefusals'
 import { answersFor } from '../../../lib/answers/answers'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
@@ -35,7 +41,7 @@ const EMPTY_VALUES: SectionFormValues = {
   quorum: '',
 }
 
-function fromSection(section: SectionWithOptions | null): SectionFormValues {
+function fromSection(section: SectionWithOptions | null, tz: string): SectionFormValues {
   if (!section) return EMPTY_VALUES
   return {
     title: section.title,
@@ -44,7 +50,8 @@ function fromSection(section: SectionWithOptions | null): SectionFormValues {
     votingMethod: (section.voting_method as VotingMethod) || 'single',
     hideVotesUntilClose: section.hide_votes_until_close,
     hideOwnChoiceAnswers: ownChoiceAnswersHidden(section.metadata),
-    voteDeadline: section.vote_deadline ? section.vote_deadline.slice(0, 16) : '',
+    // shown on the trip's clock, the same clock it is saved on: it used to show the UTC time and save it back as local, moving it on every save (BUG-PLAN-01)
+    voteDeadline: toZonedInput(section.vote_deadline, tz),
     quorum: section.quorum?.toString() || '',
   }
 }
@@ -57,8 +64,14 @@ interface SectionEditorSheetProps {
 }
 
 export function SectionEditorSheet({ isOpen, onClose, tripId, section }: SectionEditorSheetProps) {
-  const createSection = useCreateSection(tripId)
-  const updateSection = useUpdateSection(tripId)
+  const queryClient = useQueryClient()
+  const { data: tripRow } = useTrip(tripId)
+  // database.types.ts does not carry trips.time_zone until the coordinator regenerates it after the live apply
+  const tz = tripZone(tripRow as unknown as { time_zone?: string | null } | null)
+  const guard = useSubmitGuard()
+  const [saving, setSaving] = useState(false)
+  // Made when the sheet opens, kept across retries: a double tap or a retry makes one question
+  const [newId, setNewId] = useState(newClientId)
   const { showToast } = useToast()
 
   const isEditing = !!section
@@ -71,11 +84,14 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
   })
 
   useEffect(() => {
-    if (isOpen) setValues(fromSection(section))
+    if (isOpen) {
+      setValues(fromSection(section, tz))
+      setNewId(newClientId())
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, section?.id])
 
-  const seed = fromSection(section)
+  const seed = fromSection(section, tz)
 
   // Changing the kind or the way people answer once answers exist: warn, and
   // require an explicit tick before saving. Old answers are never deleted.
@@ -131,28 +147,31 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
       }),
       voting_method: values.votingMethod,
       hide_votes_until_close: values.hideVotesUntilClose,
-      vote_deadline: values.voteDeadline ? new Date(values.voteDeadline).toISOString() : null,
+      // Written only when the person changed it (or on a new question): saving the sheet for another reason leaves the deadline exactly as it was.
+      ...(!isEditing || values.voteDeadline !== seed.voteDeadline ? { vote_deadline: values.voteDeadline ? fromZonedInput(values.voteDeadline, tz) : null } : {}),
       quorum: values.quorum ? parseInt(values.quorum, 10) : null,
     }
 
+    setSaving(true)
     try {
       if (isEditing) {
-        await updateSection.mutateAsync({ id: section!.id, update })
+        await saveQuestion({ clientId: section!.id, section: update, expectedUpdatedAt: section!.updated_at })
         showToast({ type: 'success', message: 'Question settings updated' })
       } else {
-        await createSection.mutateAsync({
-          ...update,
-          section_type: 'activities',
-          status: 'not_started',
-          allow_multiple_selections: false,
-          order_index: 0,
+        await saveQuestion({
+          clientId: newId,
+          section: { ...update, trip_id: tripId, section_type: 'activities', status: 'not_started', allow_multiple_selections: false, order_index: 0 },
         })
         showToast({ type: 'success', message: 'Question created' })
       }
+      void invalidateAfterQuestionChange(queryClient, tripId)
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save question', description: (err as Error).message })
+      if ((err as { hint?: string }).hint === 'stale') void invalidateAfterQuestionChange(queryClient, tripId)
+      showToast({ type: 'error', message: 'Could not save question', description: describeWriteError(err) })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -215,6 +234,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 type="datetime-local"
                 value={values.voteDeadline}
                 onChange={(e) => updateField('voteDeadline', e.target.value)}
+                helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
               />
               <Input
                 label="Quorum (optional)"
@@ -249,7 +269,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
               type="datetime-local"
               value={values.voteDeadline}
               onChange={(e) => updateField('voteDeadline', e.target.value)}
-              helperText="Shown to the group as when answers close."
+              helperText={`Shown to the group as when answers close. On the trip's clock (${zoneTimeLabel(tz)}).`}
             />
             <label className="flex items-start gap-3 cursor-pointer">
               <input
@@ -269,10 +289,10 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         )}
 
         <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
-          <Button variant="outline" onClick={handleClose} disabled={createSection.isPending || updateSection.isPending}>
+          <Button variant="outline" onClick={handleClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleSave} isLoading={createSection.isPending || updateSection.isPending} disabled={!!kindWarning && !ackKindChange}>
+          <Button onClick={() => void guard.run(handleSave)} isLoading={saving} disabled={!!kindWarning && !ackKindChange}>
             {isEditing ? 'Save' : 'Create question'}
           </Button>
         </div>

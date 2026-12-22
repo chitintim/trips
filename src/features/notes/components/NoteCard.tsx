@@ -1,6 +1,7 @@
 import { Card, Markdown, UserAvatar } from '../../../components/ui'
 import { NOTE_TYPE_CONFIG, formatRelativeTime } from '../lib/noteSorting'
 import type { TripNoteWithUser } from '../../../types'
+import { isOptimisticId } from '../../../lib/queries/insertIdempotent'
 
 export interface NoteCardProps {
   note: TripNoteWithUser
@@ -16,6 +17,8 @@ export interface NoteCardProps {
 export function NoteCard({ note, canDelete, onDelete }: NoteCardProps) {
   const config = NOTE_TYPE_CONFIG[note.note_type]
   const isAnnouncement = note.note_type === 'announcement'
+  // A note that is still being saved has a placeholder id; it cannot be deleted until the real row is there.
+  const saving = isOptimisticId(note.id)
 
   return (
     <Card variant={isAnnouncement ? 'default' : 'flat'} className={isAnnouncement ? 'border-warn-300' : undefined}>
@@ -35,9 +38,10 @@ export function NoteCard({ note, canDelete, onDelete }: NoteCardProps) {
             <button
               type="button"
               onClick={() => onDelete(note)}
-              className="shrink-0 rounded px-2 py-1 text-xs text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-950"
+              disabled={saving}
+              className="shrink-0 rounded px-2 py-1 text-xs text-danger-600 hover:bg-danger-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-danger-950"
             >
-              Delete
+              {saving ? 'Saving…' : 'Delete'}
             </button>
           )}
         </div>

@@ -3,6 +3,8 @@ import { supabase } from '../supabase'
 import { TripNoteWithUser, TripNoteInsert, User } from '../../types'
 import { queryKeys } from './queryKeys'
 import { useOptimisticMutation } from './makeOptimisticMutation'
+import { deleteChecked, insertIdempotent } from './insertIdempotent'
+import { newClientId } from '../submitGuard'
 
 /** Trip notes + author, matching TripNotesSection.tsx's select shape. */
 export function useNotes(tripId: string | undefined) {
@@ -43,8 +45,7 @@ export function useCreateNote(tripId: string) {
   const queryClient = useQueryClient()
   return useOptimisticMutation<void, Omit<TripNoteInsert, 'trip_id'>, TripNoteWithUser[]>({
     mutationFn: async (input) => {
-      const { error } = await supabase.from('trip_notes').insert({ ...input, trip_id: tripId })
-      if (error) throw error
+      await insertIdempotent('trip_notes', { ...input, id: input.id ?? newClientId(), trip_id: tripId })
     },
     queryKey: () => queryKeys.notes(tripId),
     updater: (notes, input) => {
@@ -68,8 +69,7 @@ export function useDeleteNote(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (noteId: string) => {
-      const { error } = await supabase.from('trip_notes').delete().eq('id', noteId)
-      if (error) throw error
+      await deleteChecked('trip_notes', noteId, "You can't delete this note, or it is already gone.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notes(tripId) }),
   })

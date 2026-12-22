@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
+import { insertIdempotent } from '../../../lib/queries/insertIdempotent'
+import { saveQuestion } from '../../../lib/queries/atomicSaves'
+import { newClientId } from '../../../lib/submitGuard'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { throwIfError } from '../../../lib/queries/assertRowsAffected'
 import { useSections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -19,34 +22,30 @@ import {
 } from './addFlow'
 import { saveMyPlanItem } from './myPlanItems'
 
-/** Create a happening (timeline event). Plain function; the hook adds the activity row and cache refresh. */
-export async function createHappening(tripId: string, userId: string | undefined, v: HappeningValues): Promise<{ id: string }> {
+/**
+ * Create a happening (timeline event). Plain function; the hook adds the activity row and cache refresh.
+ * `clientId` is the id the form made: the same call sent twice (a double tap, a retry) is one plan entry (W2-E).
+ */
+export async function createHappening(tripId: string, userId: string | undefined, v: HappeningValues, clientId: string = newClientId()): Promise<{ id: string }> {
   if (!userId) throw new Error('You need to be signed in.')
-  const { data, error } = await supabase.from('trip_timeline_events').insert(buildEventInsert(v, tripId, userId)).select('id').single()
-  throwIfError(error)
-  return { id: data!.id }
+  const { id } = await insertIdempotent('trip_timeline_events', { ...buildEventInsert(v, tripId, userId), id: clientId })
+  return { id }
 }
 
 /**
- * Create a question with its options (organizers). If the options cannot be stored the empty question is
- * removed again. Returns the new question's id. Plain function shared by the Add flow and the trip chat; the
- * activity row (`option_added`) and the cache refresh stay with the caller (`invalidateAfterCreateQuestion`).
+ * Create a question with its options (organizers), in ONE all-or-nothing call (`save_question`, W2-E): the question and every option are saved together, so
+ * an empty question is never left behind and the same call sent twice (`clientId`, made by the form) is one question. Returns the new question's id. Plain
+ * function shared by the Add flow and the trip chat; the activity row (`option_added`) and the cache refresh stay with the caller (`invalidateAfterCreateQuestion`).
  */
-export async function createQuestionWithOptions(tripId: string, v: QuestionValues): Promise<{ id: string }> {
-  const { data: section, error } = await supabase
-    .from('planning_sections')
-    .insert({ ...buildSectionInsert(v), trip_id: tripId })
-    .select('id')
-    .single()
-  throwIfError(error)
-  const sectionId = section!.id
-  const { error: optionsError } = await supabase.from('options').insert(buildQuestionOptionRows(v, sectionId))
-  if (optionsError) {
-    // Never leave an empty question behind.
-    await supabase.from('planning_sections').delete().eq('id', sectionId)
-    throwIfError(optionsError)
-  }
-  return { id: sectionId }
+export async function createQuestionWithOptions(tripId: string, v: QuestionValues, clientId: string = newClientId()): Promise<{ id: string }> {
+  const sectionId = clientId
+  const options = buildQuestionOptionRows(v, sectionId).map((row) => {
+    const { section_id: _sectionId, ...rest } = row
+    void _sectionId
+    return rest as Record<string, unknown>
+  })
+  const res = await saveQuestion({ clientId: sectionId, section: { ...buildSectionInsert(v), trip_id: tripId }, options })
+  return { id: res.id }
 }
 
 /**
@@ -98,6 +97,17 @@ export function invalidateAfterCreateQuestion(queryClient: QueryClient, tripId: 
 }
 export const invalidateAfterAddIdea = invalidateAfterCreateQuestion
 
+const pending = new Map<string, { happening: string; question: string }>()
+/** The ids of the next happening and the next question for a trip (a plain map, not a React ref, so the plain functions and the hook share one rule). */
+function pendingIds(tripId: string): { happening: string; question: string } {
+  let ids = pending.get(tripId)
+  if (!ids) {
+    ids = { happening: newClientId(), question: newClientId() }
+    pending.set(tripId, ids)
+  }
+  return ids
+}
+
 /**
  * The three Add saves. New file (not usePlanning.ts) because the existing hooks do not hand back the new
  * row's id, which the toast's "View" link needs. Every failure is thrown to the caller, which shows it.
@@ -107,14 +117,21 @@ export function useAddToPlanSave(tripId: string, userId: string | undefined, asP
   const logActivity = useTripActivityLog(tripId)
   const { data: sections } = useSections(tripId)
 
+  // One id per form attempt (see insertIdempotent / save_question): kept until a save succeeds, so a retry after a failure or a lost reply cannot make a second one.
+  const ids = pendingIds(tripId)
+  const fresh = (k: 'happening' | 'question') => {
+    ids[k] = newClientId()
+  }
+
   const happening = useMutation({
     // Members add a "just me" plan through the RPC (RLS refuses their direct insert); organisers insert directly.
     mutationFn: async (v: HappeningValues): Promise<{ id: string }> => {
-      if (!justMe) return createHappening(tripId, userId, v)
+      if (!justMe) return createHappening(tripId, userId, v, ids.happening)
       const res = await saveMyPlanItem(tripId, null, buildMyPlanItemInput(v))
       return { id: res.id as string }
     },
     onSuccess: (_row, v) => {
+      fresh('happening')
       // The RPC writes no activity row, so members' own plans are not logged here either.
       if (!justMe) logActivity({ verb: 'event_added', entity: { type: 'timeline_event', label: v.title.trim() } })
       return invalidateAfterCreateHappening(queryClient, tripId)
@@ -122,8 +139,9 @@ export function useAddToPlanSave(tripId: string, userId: string | undefined, asP
   })
 
   const question = useMutation({
-    mutationFn: (v: QuestionValues): Promise<{ id: string }> => createQuestionWithOptions(tripId, v),
+    mutationFn: (v: QuestionValues): Promise<{ id: string }> => createQuestionWithOptions(tripId, v, ids.question),
     onSuccess: (row, v) => {
+      fresh('question')
       logActivity({ verb: 'option_added', entity: { type: 'section', id: row.id, label: v.title.trim() } })
       return invalidateAfterCreateQuestion(queryClient, tripId)
     },

@@ -4,22 +4,23 @@ import { supabase } from '../../../lib/supabase'
 import { Modal, Button, Input, TextArea, Select, useToast, ConfirmDiscardSheet, Chip } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCreateBooking, useUpdateBooking, useCancelBookingFollowUps, useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
+import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
 import { queryKeys } from '../../../lib/queries/queryKeys'
-import { useCreateExpense, type SplitRow } from '../../../lib/queries/useExpenses'
+import { saveBooking } from '../../../lib/queries/atomicSaves'
+import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
+import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
+import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
+import { buildBookingColumns, buildBookingEvent, buildLinkedExpense } from '../lib/bookingSave'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBlockedMessage, cancelStepNeeded, newBookingWantsExpense } from '../lib/bookingFrozen'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { inScopePeople } from '../../people/lib/inScopePeople'
 import { useAuth } from '../../../hooks/useAuth'
-import { largestRemainderDistribute, toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { PlacePicker, PlaceChip } from '../../places'
 import { ReopenDecisionDialog } from '../../decisions/components/ReopenDecisionDialog'
 import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import { useTripActivityLog } from '../lib/activity'
-import { deadlineFieldValue, deadlineToSave } from '../lib/bookingDeadline'
-import { deviceZone } from '../../../lib/time/zones'
 import type { Trip } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 
@@ -60,7 +61,7 @@ const EMPTY = (baseCurrency: string): BookingFormValues => ({
   createExpense: true,
 })
 
-function fromBooking(booking: Booking | null, baseCurrency: string): BookingFormValues {
+function fromBooking(booking: Booking | null, baseCurrency: string, tz: string): BookingFormValues {
   if (!booking) return EMPTY(baseCurrency)
   return {
     title: booking.title,
@@ -69,7 +70,8 @@ function fromBooking(booking: Booking | null, baseCurrency: string): BookingForm
     amount: booking.amount != null ? String(booking.amount) : '',
     currency: booking.currency ?? baseCurrency,
     bookingDate: booking.booking_date ?? '',
-    cancellationDeadline: deadlineFieldValue(booking.cancellation_deadline, deviceZone()),
+    // shown on the trip's clock, the same clock it is saved on (it used to show the UTC time and save it back as local, moving it on every save)
+    cancellationDeadline: toZonedInput(booking.cancellation_deadline, tz),
     refundable: booking.refundable ?? false,
     status: booking.status,
     notes: booking.notes ?? '',
@@ -114,12 +116,15 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const isFrozen = !!trip.settlement_snapshot
 
   const queryClient = useQueryClient()
-  const createBooking = useCreateBooking(tripId)
-  const updateBooking = useUpdateBooking(tripId)
-  const createExpense = useCreateExpense(tripId)
+  const guard = useSubmitGuard()
+  // database.types.ts does not carry trips.time_zone until the coordinator regenerates it after the live apply
+  const tz = tripZone(trip as unknown as { time_zone?: string | null })
+  const [saving, setSaving] = useState(false)
+  // Made when the sheet opens and kept across retries: a second tap or a retry after a dropped connection sends the SAME ids, so the booking, its plan entry
+  // and its expense can only ever be made once (save_booking answers a repeat with "replayed").
+  const [ids, setIds] = useState(() => ({ event: newClientId(), expense: newClientId(), booking: newClientId() }))
   const { data: participants } = useParticipants(tripId)
   const logActivity = useTripActivityLog(tripId)
-  const cancelFollowUps = useCancelBookingFollowUps(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
   const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
@@ -158,7 +163,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   useEffect(() => {
     if (isOpen) {
-      const seeded = fromBooking(booking, baseCurrency)
+      const seeded = fromBooking(booking, baseCurrency, tz)
+      setIds({ event: newClientId(), expense: newClientId(), booking: newClientId() })
       setValues(!booking && initialOptionId ? { ...seeded, optionId: initialOptionId } : seeded)
       setPickedPlace(null)
       setLogExpense(initialLogExpense)
@@ -166,46 +172,43 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, initialOptionId])
 
-  const seed = fromBooking(booking, baseCurrency)
+  const seed = fromBooking(booking, baseCurrency, tz)
   const isDirty = JSON.stringify(values) !== JSON.stringify(seed)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const isSaving = createBooking.isPending || updateBooking.isPending || createExpense.isPending || cancelFollowUps.isPending || unmarkBooked.isPending
+  const isSaving = saving || unmarkBooked.isPending
   const amountNumber = values.amount ? parseFloat(values.amount) : null
   const canCreateExpense = amountNumber != null && !Number.isNaN(amountNumber) && amountNumber > 0
   const canCreateEvent = !!values.bookingDate
   const canLogExpenseOnEdit = isEditing && !booking!.expense_id && canCreateExpense && !isFrozen && values.status !== 'cancelled'
   const cancelling = isEditing && values.status === 'cancelled' && booking!.status !== 'cancelled'
 
-  /** Creates the expense for a booking: paid by you, split equally among everyone who is in. Returns its id. */
-  const createLinkedExpense = async (e: { description: string; amount: number; currency: string; date: string; placeId: string | null; vendor: string | null }): Promise<string> => {
+  /** The expense that goes with the booking: paid by you, split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
+  const buildExpense = async (amount: number, currency: string, title: string, vendor: string | null) => {
     // Same in-scope rule as new-expense defaults, cost per person and vote counts.
     const activeIds = inScopePeople(participants ?? [], trip.confirmation_enabled === true).map((p) => p.user_id)
-    const splitUserIds = activeIds.length > 0 ? activeIds : [user!.id]
-    const totalMinor = toMinorUnits(e.amount, e.currency)
-    const shares = largestRemainderDistribute(totalMinor, splitUserIds.map(() => 1))
-    const splits: SplitRow[] = splitUserIds.map((userId, i) => ({
-      user_id: userId,
-      amount: fromMinorUnits(shares[i], e.currency),
-      split_type: 'equal',
-    }))
-    const expense = await createExpense.mutateAsync({
-      expense: {
-        description: e.description,
-        amount: e.amount,
-        currency: e.currency,
-        paid_by: user!.id,
-        payment_date: e.date || new Date().toISOString().slice(0, 10),
-        category: 'other' as const,
-        participant_ids: splitUserIds,
-        place_id: e.placeId,
-        vendor_name: e.vendor,
-      },
-      splits,
+    const date = values.bookingDate || todayLocal()
+    const fx = await resolveExpenseFxFields({ amountMajor: amount, currency, baseCurrency, paymentDate: date })
+    if (fx.lookupFailed) return null
+    return buildLinkedExpense({
+      id: ids.expense,
+      description: title,
+      amount,
+      currency,
+      date,
+      placeId: values.placeId,
+      vendor,
+      paidBy: user!.id,
+      splitUserIds: activeIds,
+      fx: currency === baseCurrency ? null : fx,
     })
-    logActivity({ verb: 'expense_added', entity: { type: 'expense', id: expense.id, label: e.description } })
-    return expense.id
+  }
+
+  const afterSaved = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.bookings(tripId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
   }
 
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
@@ -219,20 +222,10 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       return
     }
 
-    const bookingFields = {
-      title: values.title.trim(),
-      vendor: values.vendor.trim() || null,
-      confirmation_ref: values.confirmationRef.trim() || null,
-      amount: canCreateExpense ? amountNumber : values.amount ? amountNumber : null,
-      currency: values.currency || baseCurrency,
-      booking_date: values.bookingDate || null,
-      cancellation_deadline: deadlineToSave(values.cancellationDeadline, booking?.cancellation_deadline, deviceZone()),
-      refundable: values.refundable,
-      status: values.status,
-      notes: values.notes.trim() || null,
-      place_id: values.placeId,
-      option_id: values.optionId || null,
-    }
+    const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline })
+    const title = values.title.trim()
+    const vendor = values.vendor.trim() || null
+    const currency = values.currency || baseCurrency
 
     // Frozen balances: a save that needs an expense write stops before anything is written (a booking with no expense, or a cancelled
     // booking whose expense is still counted, would be a half-finished save). The sheet already hides those options; this also catches a
@@ -263,29 +256,32 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       return
     }
 
+    setSaving(true)
     try {
+      // ONE call: the booking, the plan entry, the expense and the links are saved together or not at all.
+      let expense: Awaited<ReturnType<typeof buildExpense>> = null
+      if (wantsExpense && amountNumber != null) {
+        expense = await buildExpense(amountNumber, currency, title, vendor)
+        if (!expense) {
+          showToast({ type: 'error', message: 'Nothing was saved', description: FX_LOOKUP_MESSAGE })
+          return
+        }
+      }
+      const wantsEvent = !isEditing && values.createEvent && canCreateEvent
+      const result = await saveBooking({
+        clientId: isEditing ? booking!.id : ids.booking,
+        booking: bookingFields,
+        event: wantsEvent ? buildBookingEvent(ids.event, values, pickedPlace?.name ?? null) : null,
+        expense,
+        expectedUpdatedAt: isEditing ? booking!.updated_at : null,
+        options: followUps && (followUps.removeExpense || followUps.removeEvent) ? { remove_expense: followUps.removeExpense, remove_event: followUps.removeEvent } : null,
+      })
+      afterSaved()
+
       if (isEditing) {
-        await updateBooking.mutateAsync({ id: booking!.id, update: bookingFields })
-        if (followUps && (followUps.removeExpense || followUps.removeEvent)) {
-          await cancelFollowUps.mutateAsync({
-            bookingId: booking!.id,
-            removeExpenseId: followUps.removeExpense ? booking!.expense_id : null,
-            removeEventId: followUps.removeEvent ? booking!.timeline_event_id : null,
-          })
-        }
-        if (logExpense && canLogExpenseOnEdit && amountNumber != null) {
-          const expenseId = await createLinkedExpense({
-            description: bookingFields.title,
-            amount: amountNumber,
-            currency: values.currency || baseCurrency,
-            date: values.bookingDate,
-            placeId: values.placeId,
-            vendor: bookingFields.vendor,
-          })
-          await updateBooking.mutateAsync({ id: booking!.id, update: { expense_id: expenseId } })
-        }
-        logActivity({ verb: 'booking_updated', entity: { type: 'booking', id: booking!.id, label: bookingFields.title } })
-        showToast({ type: 'success', message: logExpense && canLogExpenseOnEdit ? 'Booking updated and expense logged' : 'Booking updated' })
+        logActivity({ verb: 'booking_updated', entity: { type: 'booking', id: booking!.id, label: title } })
+        if (expense) logActivity({ verb: 'expense_added', entity: { type: 'expense', id: expense.id, label: title } })
+        showToast({ type: 'success', message: expense ? 'Booking updated and expense logged' : 'Booking updated' })
 
         // Cancelled the booking of a booked option: clear Booked and bring the "Book: ..." to-do
         // back ("Booking cancelled - needs rebooking"), then offer to reopen the question.
@@ -300,70 +296,24 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             }
             const owner = (sections ?? []).find((sec) => sec.options.some((o) => o.id === optionId))
             if (owner && owner.status === 'completed' && readDecidedOptionId(owner.metadata) === optionId) {
-              setReopenOffer({ sectionId: owner.id, optionTitle: owner.options.find((o) => o.id === optionId)?.title ?? bookingFields.title })
+              setReopenOffer({ sectionId: owner.id, optionTitle: owner.options.find((o) => o.id === optionId)?.title ?? title })
               setReopenOpen(true)
             }
           }
         }
       } else {
-        const created = await createBooking.mutateAsync({ ...bookingFields, booked_by: user.id })
-
-        // ---- Linked creation: timeline event ---------------------------
-        let timelineEventId: string | null = null
-        if (values.createEvent && canCreateEvent) {
-          const { data: eventRow, error: eventError } = await supabase
-            .from('trip_timeline_events')
-            .insert({
-              trip_id: tripId,
-              created_by: user.id,
-              title: bookingFields.title,
-              event_date: values.bookingDate,
-              location: pickedPlace?.name ?? null,
-              place_id: values.placeId,
-              description: bookingFields.vendor ? `Booked with ${bookingFields.vendor}` : null,
-            })
-            .select()
-            .single()
-          if (eventError) throw eventError
-          timelineEventId = eventRow.id
-          queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) })
-          logActivity({ verb: 'event_added', entity: { type: 'timeline_event', id: eventRow.id, label: bookingFields.title } })
-        }
-
-        // ---- Linked creation: expense draft ----------------------------
-        let expenseId: string | null = null
-        if (newBookingWantsExpense({ createExpense: values.createExpense, canCreateExpense, frozen: isFrozen }) && amountNumber != null) {
-          expenseId = await createLinkedExpense({
-            description: bookingFields.title,
-            amount: amountNumber,
-            currency: values.currency || baseCurrency,
-            date: values.bookingDate,
-            placeId: values.placeId,
-            vendor: bookingFields.vendor,
-          })
-        }
-
-        // Back-link the booking to whatever got created alongside it.
-        if (timelineEventId || expenseId) {
-          await updateBooking.mutateAsync({
-            id: created.id,
-            update: {
-              ...(timelineEventId ? { timeline_event_id: timelineEventId } : {}),
-              ...(expenseId ? { expense_id: expenseId } : {}),
-            },
-          })
-        }
-
-        logActivity({ verb: 'booking_added', entity: { type: 'booking', id: created.id, label: bookingFields.title } })
+        if (result.timeline_event_id) logActivity({ verb: 'event_added', entity: { type: 'timeline_event', id: result.timeline_event_id, label: title } })
+        if (result.expense_id) logActivity({ verb: 'expense_added', entity: { type: 'expense', id: result.expense_id, label: title } })
+        logActivity({ verb: 'booking_added', entity: { type: 'booking', id: result.id, label: title } })
         showToast({
           type: 'success',
           message: 'Booking tracked',
           description:
-            timelineEventId && expenseId
+            result.timeline_event_id && result.expense_id
               ? 'Added to the plan and expense created too.'
-              : timelineEventId
+              : result.timeline_event_id
                 ? 'Added to the plan too.'
-                : expenseId
+                : result.expense_id
                   ? 'Expense created too.'
                   : undefined,
         })
@@ -372,7 +322,10 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       onClose()
     } catch (err) {
       refreshAfterRefusal(queryClient, tripId, err)
+      if ((err as { hint?: string }).hint === 'stale') afterSaved()
       showToast({ type: 'error', message: 'Could not save booking', description: describeWriteError(err) })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -424,6 +377,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           <Input
             label="Free cancellation until"
             type="datetime-local"
+            helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
             value={values.cancellationDeadline}
             onChange={(e) => updateField('cancellationDeadline', e.target.value)}
           />
@@ -543,7 +497,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
             Cancel
           </Button>
-          <Button onClick={() => handleSave()} isLoading={isSaving}>
+          <Button onClick={() => void guard.run(() => handleSave())} isLoading={isSaving}>
             {isEditing ? 'Save booking' : 'Track booking'}
           </Button>
         </div>
@@ -596,7 +550,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             <Button
               isLoading={isSaving}
               onClick={async () => {
-                await handleSave({ removeExpense, removeEvent })
+                await guard.run(() => handleSave({ removeExpense, removeEvent }))
                 setCancelStep(false)
               }}
             >

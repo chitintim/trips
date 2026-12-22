@@ -12,6 +12,8 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 vi.mock('./makeOptimisticMutation', () => ({ useOptimisticMutation: (opts: unknown) => opts }))
 vi.mock('./useTrip', () => ({ useParticipants: vi.fn(), useTrip: vi.fn() }))
+// every create carries an id the form made; pinned so the hook's request and the plain function's request can be compared
+vi.mock('../submitGuard', async (orig) => ({ ...(await orig<typeof import('../submitGuard')>()), newClientId: () => '00000000-0000-4000-8000-0000000000aa' }))
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../../features/organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 vi.mock('../fx/resolveExpenseFxFields', async (orig) => ({
@@ -133,7 +135,7 @@ describe('to-dos', () => {
     const input = { title: 'Book ferry', created_by: 'u1', assigned_to: null }
     await sameRequests(() => hookFn(useCreateAction)(input), () => createTodo('trip-1', input))
     expect(await createTodo('trip-1', input)).toEqual(single)
-    expect(calls.find((c) => c.path.endsWith('.insert'))?.args[0]).toEqual({ trip_id: 'trip-1', ...input })
+    expect(calls.find((c) => c.path.endsWith('.insert'))?.args[0]).toEqual({ trip_id: 'trip-1', ...input, id: '00000000-0000-4000-8000-0000000000aa' })
   })
 })
 
@@ -174,15 +176,22 @@ describe('suggestions and options', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await sameRequests(() => hookFn(useCreateOption)(input), () => addOptionToQuestion(input as any))
   })
-  it('createQuestionWithOptions inserts the question then its options, and removes an empty question on failure', async () => {
+  it('createQuestionWithOptions saves the question and its options in ONE call (save_question), with the id the form made', async () => {
     const hook = useAddToPlanSave('trip-1', 'u1') as unknown as { question: { mutationFn: (v: unknown) => Promise<unknown> } }
     const values = { ...emptyQuestion('GBP'), title: 'Where to eat?', optionsText: 'A\nB' }
+    rpcData = { id: '00000000-0000-4000-8000-0000000000aa', created: true, replayed: false, option_ids: [] }
     await sameRequests(() => hook.question.mutationFn(values), () => createQuestionWithOptions('trip-1', values))
-    expect(calls.map((c) => c.path)).toEqual(expect.arrayContaining(['from(planning_sections).insert', 'from(options).insert']))
+    expect(calls.map((c) => c.path)).toEqual(['rpc(save_question)'])
+    const args = calls[0].args[0] as { p_section: Record<string, unknown>; p_options: Array<Record<string, unknown>>; p_client_id: string }
+    expect(args.p_client_id).toBe('00000000-0000-4000-8000-0000000000aa')
+    expect(args.p_section).toMatchObject({ trip_id: 'trip-1', title: 'Where to eat?' })
+    expect(args.p_options.map((o) => o.title)).toEqual(['A', 'B'])
+    expect(args.p_options.every((o) => !('section_id' in o))).toBe(true)
+    // all or nothing: a refusal is an error and nothing else is written (there is no second write to undo)
     calls = []
-    failAt = 'options.insert'
-    await expect(createQuestionWithOptions('trip-1', values)).rejects.toBeTruthy()
-    expect(calls.some((c) => c.path.startsWith('from(planning_sections).delete'))).toBe(true)
+    rpcError = { message: 'Only an organiser can add a question.', code: 'P0001', hint: 'not_organizer' }
+    await expect(createQuestionWithOptions('trip-1', values)).rejects.toMatchObject({ hint: 'not_organizer' })
+    expect(calls.map((c) => c.path)).toEqual(['rpc(save_question)'])
   })
 })
 

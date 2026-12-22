@@ -242,7 +242,9 @@
   // a name on none of the migration's lists is fine only if a later migration made it and granted it itself: it exists in the database and has the grant it needs (nothing else can be checked here)
   const existsFn = async (name, role) => (await owner(`select bool_and(has_function_privilege($2, p.oid, 'EXECUTE')) x, count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
   // (names that a LATER wave-1 migration creates do not exist yet when this part runs, because this part runs first, in live order; 98zzzz_combined_grants.mjs checks them once all five are applied)
-  const LATER_WAVE1 = ['save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard']
+  const LATER_WAVE1 = ['save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard',
+    // W2-E (20261222090000_atomic_creates.sql): created after all of wave 1; 98zzz5_atomic_creates.mjs tests them and 98zzzz_combined_grants.mjs checks their grants
+    'redeem_invitation', 'create_trip_v2', 'save_booking', 'save_question', 'put_on_plan']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

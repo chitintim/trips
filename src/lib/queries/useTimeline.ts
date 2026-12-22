@@ -4,6 +4,8 @@ import { TimelineEvent, TimelineEventInsert, TimelineEventUpdate } from '../../t
 import { queryKeys } from './queryKeys'
 import { fetchAll } from './fetchAll'
 import { useOptimisticMutation } from './makeOptimisticMutation'
+import { deleteChecked, insertIdempotent, updateChecked } from './insertIdempotent'
+import { newClientId } from '../submitGuard'
 
 /** Trip timeline events, ordered exactly as PlanBoard's List lens expects (date, start_time, sort_order). */
 export function useTimeline(tripId: string | undefined) {
@@ -29,9 +31,9 @@ export function useTimeline(tripId: string | undefined) {
 export function useCreateTimelineEvent(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    // The id is made when the form opens and passed in `input.id`; when a caller has none, one is made here (still safe against a repeat INSIDE this call).
     mutationFn: async (input: TimelineEventInsert) => {
-      const { error } = await supabase.from('trip_timeline_events').insert(input)
-      if (error) throw error
+      await insertIdempotent('trip_timeline_events', { ...input, id: input.id ?? newClientId() })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) }),
   })
@@ -53,9 +55,9 @@ export function useCreateTimelineEvent(tripId: string) {
 export function useMaterializeMilestone(tripId: string) {
   return useOptimisticMutation<TimelineEvent, TimelineEventInsert, TimelineEvent[]>({
     mutationFn: async (input) => {
-      const { data, error } = await supabase.from('trip_timeline_events').insert(input).select().single()
-      if (error) throw error
-      return data
+      const { row } = await insertIdempotent<TimelineEvent>('trip_timeline_events', { ...input, id: input.id ?? newClientId() }, { returning: 'row' })
+      if (!row) throw new Error('That plan entry could not be read back. Reload the page.')
+      return row
     },
     queryKey: () => queryKeys.timeline(tripId),
     updater: (events, input) => {
@@ -88,11 +90,7 @@ export function useUpdateTimelineEvent(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, update }: { id: string; update: TimelineEventUpdate }) => {
-      const { error } = await supabase
-        .from('trip_timeline_events')
-        .update({ ...update, updated_at: new Date().toISOString() })
-        .eq('id', id)
-      if (error) throw error
+      await updateChecked('trip_timeline_events', id, { ...update, updated_at: new Date().toISOString() }, "You don't have permission to change this plan entry, or it no longer exists.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) }),
   })
@@ -103,8 +101,7 @@ export function useDeleteTimelineEvent(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('trip_timeline_events').delete().eq('id', id)
-      if (error) throw error
+      await deleteChecked('trip_timeline_events', id, "You don't have permission to remove this plan entry, or it is already gone.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) }),
   })

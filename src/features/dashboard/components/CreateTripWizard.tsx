@@ -3,13 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { Modal, Button, Input, SegmentedControl, Select, Stepper, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useCreateTrip, useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
-import { supabase } from '../../../lib/supabase'
-import { useQueryClient } from '@tanstack/react-query'
-import { queryKeys } from '../../../lib/queries/queryKeys'
-import { mergeChaseSettingsJson, TRIP_DATES_SECTION_TITLE } from '../../today'
+import { TRIP_DATES_SECTION_TITLE } from '../../today'
 import { ROUGH_COST_LABEL } from '../../people/lib/roughCost'
 import { CURRENCY_LIST } from '../../expenses/lib/currencyList'
-import type { Json } from '../../../types/database.types'
+import { deviceZone, formatDateRange, tripToday } from '../../../lib/time'
+import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
+import { basicsBlockedReason, changedTripColumns, datesBlockedReason, movesBackwards, stageChoiceFor, STAGE_CHOICES, zoneOptions } from '../lib/tripWizard'
+import type { TripUpdate } from '../../../types'
 import type { Trip, TripStatus } from '../../../types'
 
 type StepKey = 'basics' | 'dates' | 'extras'
@@ -44,29 +44,24 @@ const STEPS = [
 
 const CURRENCY_OPTIONS = CURRENCY_LIST.slice(0, 12).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))
 
-const STATUS_OPTIONS: { value: TripStatus; label: string }[] = [
-  { value: 'gathering_interest', label: "💭 Who's coming - Seeing who might be interested" },
-  { value: 'confirming_participants', label: "✋ Who's coming - Getting replies" },
-  { value: 'booking_details', label: '🔄 Planning - Flights, transport, etc.' },
-  { value: 'booked_awaiting_departure', label: '✅ Ready to go - All set, awaiting departure' },
-  { value: 'trip_ongoing', label: '🎿 On the trip - Currently happening' },
-  { value: 'trip_completed', label: '🏁 Finished - All done' },
-]
+const NOT_SET_ZONE = { value: '', label: 'Not set (shown as UK time)' }
 
 /**
  * Trip creation AND edit wizard (UX_REDESIGN Part 2 "Trip creation → guided
  * setup"; edit mode added to retire the legacy CreateTripModal fields-dump
- * — UPGRADE_MASTER_PLAN.md §5 Form & Flow Standard). Three steps: (1) name
- * + location, (2) dates — fixed pickers, or (create-only) "let the group
- * vote" which creates a 'Trip dates' date-poll section and flags
- * chase_settings.dates_pending — (3) stage/visibility/cost extras. New
- * trips always start gathering_interest; editing an existing trip exposes
- * its stage instead of the cost band (matching what the retired modal let
- * organizers/admins change).
+ * — UPGRADE_MASTER_PLAN.md §5 Form & Flow Standard). Creating takes three
+ * steps: (1) name + location, (2) dates and the trip's time zone — fixed
+ * pickers, or "let the group vote" which makes a 'Trip dates' question — and
+ * (3) visibility and a rough cost. The whole create is ONE call
+ * (`create_trip_v2`, W2-E) with an id made when the wizard opens, so a double
+ * tap or a retry cannot leave a half-made trip or a second one. New trips
+ * start at "Who's coming". EDITING is a single page: every field at once,
+ * only the columns that changed are saved, and moving the stage back past
+ * where the dates put the trip needs a tick.
  */
 export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }: CreateTripWizardProps) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const guard = useSubmitGuard()
   const createTrip = useCreateTrip()
   const updateTrip = useUpdateTrip(editTrip?.id ?? '')
   const { showToast } = useToast()
@@ -86,14 +81,21 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   const [costCurrency, setCostCurrency] = useState('GBP')
   const [isPublic, setIsPublic] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Made when the wizard opens and kept across retries (see the header): the trip can only be made once.
+  const [clientId, setClientId] = useState(newClientId)
+  const [timeZone, setTimeZone] = useState(() => deviceZone())
+  const [ackBackwards, setAckBackwards] = useState(false)
+  // database.types.ts does not carry trips.time_zone until the coordinator regenerates it after the live apply
+  const editTz = editTrip ? ((editTrip as unknown as { time_zone?: string | null }).time_zone ?? '') : ''
 
   const isDirty = editTrip
     ? name !== editTrip.name ||
       location !== editTrip.location ||
       startDate !== editTrip.start_date ||
       endDate !== editTrip.end_date ||
-      status !== editTrip.status ||
-      isPublic !== editTrip.is_public
+      stageChoiceFor(status) !== stageChoiceFor(editTrip.status) ||
+      isPublic !== editTrip.is_public ||
+      timeZone !== editTz
     : !!(name || location || startDate || endDate || candidates.some((c) => c.start || c.end) || estimatedCost)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !saving)
 
@@ -105,8 +107,9 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
       setDatesMode('fixed')
       setStartDate(editTrip.start_date)
       setEndDate(editTrip.end_date)
-      setStatus(editTrip.status)
+      setStatus(stageChoiceFor(editTrip.status))
       setIsPublic(editTrip.is_public)
+      setTimeZone(editTz)
     } else {
       setName('')
       setLocation('')
@@ -115,7 +118,10 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
       setEndDate('')
       setStatus('gathering_interest')
       setIsPublic(false)
+      setTimeZone(deviceZone())
     }
+    setClientId(newClientId())
+    setAckBackwards(false)
     setCandidates([
       { start: '', end: '' },
       { start: '', end: '' },
@@ -148,50 +154,56 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   const validRange = (r: CandidateRange) => r.start && r.end && r.end >= r.start
   const completeCandidates = candidates.filter(validRange)
 
-  const canLeaveBasics = name.trim().length > 0 && location.trim().length > 0
-  const canLeaveDates =
-    editTrip || datesMode === 'fixed'
-      ? !!(startDate && endDate && endDate >= startDate)
-      : completeCandidates.length >= 2
+  const basicsReason = basicsBlockedReason(name, location)
+  const datesReason = datesBlockedReason({ mode: editTrip ? 'fixed' : datesMode, start: startDate, end: endDate, candidates })
+  const canLeaveBasics = basicsReason === null
+  const canLeaveDates = datesReason === null
 
   const goNext = () => {
     if (step === 'basics') {
-      if (!canLeaveBasics) {
-        showToast({ type: 'error', message: 'Give the trip a name and a location' })
+      if (basicsReason) {
+        showToast({ type: 'error', message: basicsReason })
         return
       }
       setStep('dates')
     } else if (step === 'dates') {
-      if (!canLeaveDates) {
-        showToast({
-          type: 'error',
-          message: !editTrip && datesMode === 'vote' ? 'Add at least two complete date options' : 'Pick valid start and end dates',
-        })
+      if (datesReason) {
+        showToast({ type: 'error', message: datesReason })
         return
       }
       setStep('extras')
     }
   }
 
-  const formatRangeTitle = (r: CandidateRange) => {
-    const s = new Date(r.start + 'T00:00:00')
-    const e = new Date(r.end + 'T00:00:00')
-    const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
-    return `${s.toLocaleDateString('en-GB', opts)} – ${e.toLocaleDateString('en-GB', opts)} ${e.getFullYear()}`
-  }
+  // Editing: would the stage picked go back past where the dates put the trip? Then a tick is needed first.
+  const backwards = !!editTrip && movesBackwards(status, editTrip, tripToday(editTrip as unknown as { time_zone?: string | null }))
+  const zones = zoneOptions(new Date(), [timeZone, editTz])
+  const zoneChoices = editTrip && editTz === '' ? [NOT_SET_ZONE, ...zones] : zones
+  const editReason = editTrip ? basicsReason ?? datesReason ?? (backwards && !ackBackwards ? 'Tick the box to move the trip back a stage, or pick a later stage.' : null) : null
 
   const handleSaveEdit = async () => {
-    if (!editTrip || !canLeaveBasics || !canLeaveDates) return
+    if (!editTrip) return
+    if (editReason) {
+      showToast({ type: 'error', message: editReason })
+      return
+    }
+    // Only what the person changed: the stage the daily job moved on, and dates someone else just set, are not written back over.
+    const changed = changedTripColumns(editTrip as unknown as Parameters<typeof changedTripColumns>[0], {
+      name,
+      location,
+      startDate,
+      endDate,
+      status,
+      isPublic,
+      timeZone,
+    })
+    if (Object.keys(changed).length === 0) {
+      onClose()
+      return
+    }
     setSaving(true)
     try {
-      await updateTrip.mutateAsync({
-        name: name.trim(),
-        location: location.trim(),
-        start_date: startDate,
-        end_date: endDate,
-        status,
-        is_public: isPublic,
-      })
+      await updateTrip.mutateAsync(changed as TripUpdate)
       showToast({ type: 'success', message: 'Trip updated' })
       onSuccess?.()
       onClose()
@@ -210,62 +222,24 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
       const sorted = [...completeCandidates].sort((a, b) => a.start.localeCompare(b.start))
       const tripStart = datesMode === 'fixed' ? startDate : sorted[0].start
       const tripEnd = datesMode === 'fixed' ? endDate : sorted[0].end
+      const cost = parseFloat(estimatedCost)
 
+      // ONE call: the trip, its organiser and (for "let the group choose") the dates question with its options. Sent again with the same id, it is the same trip.
       const tripId = await createTrip.mutateAsync({
-        name: name.trim(),
-        location: location.trim(),
-        start_date: tripStart,
-        end_date: tripEnd,
-        status: 'gathering_interest',
-        is_public: isPublic,
+        clientId,
+        trip: {
+          name: name.trim(),
+          location: location.trim(),
+          start_date: tripStart,
+          end_date: tripEnd,
+          status: 'gathering_interest',
+          is_public: isPublic,
+          time_zone: timeZone || null,
+          ...(!Number.isNaN(cost) && cost > 0 ? { estimated_accommodation_cost: cost, accommodation_cost_currency: costCurrency } : {}),
+        },
+        datePoll: datesMode === 'vote' ? { ranges: sorted.map((r) => ({ start: r.start, end: r.end, title: formatDateRange(r.start, r.end) })) } : null,
       })
 
-      // Optional cost band + the date poll, applied after creation.
-      const tripPatch: Record<string, Json | null> = {}
-      const cost = parseFloat(estimatedCost)
-      if (!Number.isNaN(cost) && cost > 0) {
-        tripPatch.estimated_accommodation_cost = cost
-        tripPatch.accommodation_cost_currency = costCurrency
-      }
-
-      if (datesMode === 'vote') {
-        const { data: section, error: sectionError } = await supabase
-          .from('planning_sections')
-          .insert({
-            trip_id: tripId,
-            title: TRIP_DATES_SECTION_TITLE,
-            description: 'When should we go? Answer with the dates that work for you.',
-            section_type: 'activities',
-            status: 'in_progress',
-            voting_method: 'single',
-            order_index: 0,
-          })
-          .select()
-          .single()
-        if (sectionError) throw sectionError
-
-        const { error: optionsError } = await supabase.from('options').insert(
-          sorted.map((r, i) => ({
-            section_id: section.id,
-            title: formatRangeTitle(r),
-            order_index: i,
-            metadata: { date_range: { start: r.start, end: r.end } } as Json,
-          }))
-        )
-        if (optionsError) throw optionsError
-
-        tripPatch.chase_settings = mergeChaseSettingsJson(null, {
-          dates_pending: true,
-          dates_section_id: section.id,
-        })
-      }
-
-      if (Object.keys(tripPatch).length > 0) {
-        const { error: patchError } = await supabase.from('trips').update(tripPatch).eq('id', tripId)
-        if (patchError) throw patchError
-      }
-
-      queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
       showToast({ type: 'success', message: 'Trip created', description: datesMode === 'vote' ? 'The dates question is live.' : undefined })
       onSuccess?.()
       reset()
@@ -278,14 +252,84 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
     }
   }
 
-  const handleSubmit = editTrip ? handleSaveEdit : handleCreate
+  // The guard runs one save at a time: a second tap while the first is running does nothing (the id above covers a retry after it finished or failed)
+  const handleSubmit = () => void guard.run(editTrip ? handleSaveEdit : handleCreate)
 
   const updateCandidate = (index: number, patch: Partial<CandidateRange>) => {
     setCandidates((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)))
   }
 
+  const zoneSelect = (
+    <Select
+      label="Time zone of the trip"
+      value={timeZone}
+      onChange={(e) => setTimeZone(e.target.value)}
+      options={zoneChoices}
+      helperText="Answer-by times, reminders and the plan use this clock. Pick the place you are going to."
+    />
+  )
+
+  const publicToggle = (
+    <label className="flex items-start gap-3 cursor-pointer">
+      <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="mt-1 w-5 h-5 accent-accent-600" />
+      <span className="text-sm text-[var(--text-primary)]">Make this trip publicly visible (anyone with an account can see and ask to join)</span>
+    </label>
+  )
+
+  /** Why a button is off, said under it (never a silently dead button). */
+  const reasonNote = (id: string, reason: string | null) =>
+    reason ? (
+      <p id={id} role="status" className="text-right text-xs text-[var(--text-muted)]">
+        {reason}
+      </p>
+    ) : null
+
+  if (editTrip) {
+    const stageHint = STAGE_CHOICES.find((c) => c.value === status)?.hint
+    return (
+      <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit trip">
+        <div className="space-y-4">
+          <Input label="Trip name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+          <Input label="Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+            <Input label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+          </div>
+          {zoneSelect}
+          <Select
+            label="Trip stage"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as TripStatus)
+              setAckBackwards(false)
+            }}
+            options={STAGE_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+            helperText={stageHint}
+          />
+          {backwards && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-warning-300 bg-warning-50 p-3 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
+              <input type="checkbox" checked={ackBackwards} onChange={(e) => setAckBackwards(e.target.checked)} className="mt-0.5 h-5 w-5 accent-accent-600" />
+              <span>The dates already put this trip further along than that. Tick to move it back anyway.</span>
+            </label>
+          )}
+          {publicToggle}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="ghost" onClick={handleClose} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit} isLoading={saving} disabled={!!editReason} aria-describedby={editReason ? 'wizard-reason' : undefined}>
+              Save changes
+            </Button>
+          </div>
+          {reasonNote('wizard-reason', editReason)}
+        </div>
+        <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+      </Modal>
+    )
+  }
+
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title={editTrip ? 'Edit trip' : 'Create a new trip'}>
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Create a new trip">
       <div className="space-y-5">
         <Stepper steps={STEPS} current={step} size="sm" />
 
@@ -297,28 +341,27 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
               <Button variant="ghost" onClick={handleClose}>
                 Cancel
               </Button>
-              <Button onClick={goNext} disabled={!canLeaveBasics}>
+              <Button onClick={goNext} disabled={!canLeaveBasics} aria-describedby={basicsReason ? 'wizard-reason' : undefined}>
                 Next
               </Button>
             </div>
+            {reasonNote('wizard-reason', basicsReason)}
           </div>
         )}
 
         {step === 'dates' && (
           <div className="space-y-4">
-            {!editTrip && (
-              <SegmentedControl
-                fullWidth
-                value={datesMode}
-                onChange={setDatesMode}
-                options={[
-                  { value: 'fixed', label: 'We know the dates' },
-                  { value: 'vote', label: 'Let the group choose' },
-                ]}
-              />
-            )}
+            <SegmentedControl
+              fullWidth
+              value={datesMode}
+              onChange={setDatesMode}
+              options={[
+                { value: 'fixed', label: 'We know the dates' },
+                { value: 'vote', label: 'Let the group choose' },
+              ]}
+            />
 
-            {editTrip || datesMode === 'fixed' ? (
+            {datesMode === 'fixed' ? (
               <div className="grid grid-cols-2 gap-3">
                 <Input label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
                 <Input label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
@@ -326,8 +369,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             ) : (
               <div className="space-y-3">
                 <p className="text-sm text-[var(--text-secondary)]">
-                  Add candidate date ranges — a "{TRIP_DATES_SECTION_TITLE}" question goes up for the group, and you set the
-                  final dates from the winner.
+                  Add the date choices — a "{TRIP_DATES_SECTION_TITLE}" question goes up for the group, and you set the final dates from the winner.
                 </p>
                 {candidates.map((c, i) => (
                   <div key={i} className="flex items-end gap-2">
@@ -350,58 +392,34 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
               </div>
             )}
 
+            {zoneSelect}
+
             <div className="flex justify-between gap-3 pt-2">
               <Button variant="ghost" onClick={() => setStep('basics')}>
                 Back
               </Button>
-              <Button onClick={goNext} disabled={!canLeaveDates}>
+              <Button onClick={goNext} disabled={!canLeaveDates} aria-describedby={datesReason ? 'wizard-reason' : undefined}>
                 Next
               </Button>
             </div>
+            {reasonNote('wizard-reason', datesReason)}
           </div>
         )}
 
         {step === 'extras' && (
           <div className="space-y-4">
-            {editTrip ? (
-              <Select
-                label="Trip stage"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as TripStatus)}
-                options={STATUS_OPTIONS}
-                helperText="Set the current stage of this trip"
-              />
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label={ROUGH_COST_LABEL}
-                  type="number"
-                  min="0"
-                  value={estimatedCost}
-                  onChange={(e) => setEstimatedCost(e.target.value)}
-                  placeholder="450"
-                />
-                <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
-              </div>
-            )}
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={(e) => setIsPublic(e.target.checked)}
-                className="mt-1 w-5 h-5 accent-accent-600"
-              />
-              <span className="text-sm text-[var(--text-primary)]">
-                Make this trip publicly visible (anyone with an account can see and ask to join)
-              </span>
-            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="450" />
+              <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
+            </div>
+            {publicToggle}
 
             <div className="flex justify-between gap-3 pt-2">
               <Button variant="ghost" onClick={() => setStep('dates')} disabled={saving}>
                 Back
               </Button>
               <Button onClick={handleSubmit} isLoading={saving}>
-                {editTrip ? 'Save changes' : 'Create trip'}
+                Create trip
               </Button>
             </div>
           </div>

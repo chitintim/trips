@@ -19,6 +19,8 @@ import { sharedRead } from './sharedRead'
 import { USER_PUBLIC_COLUMNS } from './userColumns'
 import { useTripActivityLog } from '../../features/organizer/lib/activity'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
+import { insertIdempotent } from './insertIdempotent'
+import { newClientId } from '../submitGuard'
 import type { InvalidatingClient } from './mutationUndo'
 import { useTrip, useParticipants, type ParticipantWithUser } from './useTrip'
 import { isTripFinished, type PassKind } from '../answers/answers'
@@ -173,13 +175,10 @@ export function useCreateSection(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: Omit<PlanningSectionInsert, 'trip_id'>) => {
-      const { data, error } = await supabase
-        .from('planning_sections')
-        .insert({ ...input, trip_id: tripId })
-        .select()
-        .single()
-      throwIfError(error)
-      return data
+      // `input.id`: the id the form made when it opened, so a repeat tap or a retry returns the same question
+      const { row } = await insertIdempotent<Tables<'planning_sections'>>('planning_sections', { ...input, id: input.id ?? newClientId(), trip_id: tripId }, { returning: 'row' })
+      if (!row) throw new Error('That question could not be read back. Reload the page.')
+      return row
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sections(tripId) }),
   })
@@ -199,9 +198,9 @@ export function useUpdateSection(tripId: string) {
 
 /** Add an option to a question (organizers). Returns the created row. Plain function shared by the hook and the trip chat. */
 export async function addOptionToQuestion(input: OptionInsert): Promise<Option> {
-  const { data, error } = await supabase.from('options').insert(input).select().single()
-  throwIfError(error)
-  return data
+  const { row } = await insertIdempotent<Option>('options', { ...input, id: input.id ?? newClientId() }, { returning: 'row' })
+  if (!row) throw new Error('That option could not be read back. Reload the page.')
+  return row
 }
 
 /** Refresh what a question or option write changes. Same call the hooks make. */

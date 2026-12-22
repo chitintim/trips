@@ -8,6 +8,7 @@ import { callRpc } from '../callRpc'
 import { fetchAll } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { isRpcMissingError } from './useDecide'
+import { createTripV2, type DatePollInput, type TripFields } from './atomicSaves'
 
 export interface ParticipantWithUser extends TripParticipant {
   user: User
@@ -208,29 +209,14 @@ export function useCurrentUserRow(userId: string | undefined) {
   })
 }
 
-/** Create a new trip (uses the RPC that also inserts the organizer participant row). */
+/**
+ * Create a new trip: the trip, its organiser and (optionally) the "Trip dates" question with its options in ONE all-or-nothing call (`create_trip_v2`, W2-E).
+ * `clientId` is the trip id the form made when it opened: the same call sent twice (a double tap, a retry) answers with the same trip and makes no second one.
+ */
 export function useCreateTrip() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: {
-      name: string
-      location: string
-      start_date: string
-      end_date: string
-      status: Trip['status']
-      is_public?: boolean
-    }) => {
-      const { data, error } = await supabase.rpc('create_trip_with_participant', {
-        p_name: input.name,
-        p_location: input.location,
-        p_start_date: input.start_date,
-        p_end_date: input.end_date,
-        p_status: input.status,
-        p_is_public: input.is_public,
-      })
-      throwIfError(error)
-      return data as string // new trip id
-    },
+    mutationFn: async (input: { clientId: string; trip: TripFields; datePoll?: DatePollInput | null }) => createTripV2(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.trips() })
     },

@@ -65,9 +65,12 @@ describe('PayOptions', () => {
     expect(paypal.getAttribute('rel')).toBe('noopener noreferrer')
     expect(paypal.getAttribute('target')).toBe('_blank')
     expect(screen.getByRole('link', { name: 'Pay Sam with Monzo' }).getAttribute('href')).toBe('https://monzo.me/samj')
-    expect(screen.getByText(/type £52.00 yourself/)).toBeTruthy()
+    // the lines are drawn in parts (so a number never splits): read each line whole
+    const lines = screen.getByTestId('pay-options').textContent
+    expect(lines).toContain('type £52.00 yourself')
     expect(screen.getByText(/Trips never sees or moves your money/)).toBeTruthy()
-    expect(screen.getByText('PayNow: 999')).toBeTruthy()
+    expect(lines).toContain('PayNow: 999')
+    expect(lines).toContain('Reference: Japow 2027')
     expect(screen.getByText(/^Sam added how they'd like to be paid on .*Nov/)).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })

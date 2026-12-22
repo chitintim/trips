@@ -20,6 +20,7 @@ export function CopyButton({ text, label, onCopy }: CopyButtonProps) {
       type="button"
       variant="secondary"
       size="sm"
+      fullWidth
       onClick={() => {
         onCopy?.()
         void copyText(text).then((ok) => {

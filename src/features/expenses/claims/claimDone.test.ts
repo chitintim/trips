@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditItems, editExpenseUrl, moneySpaceUrl, unassignedPrompt } from './claimDone'
+import { canEditItems, editExpenseUrl, moneySpaceUrl, staysWithLine, unassignedPrompt } from './claimDone'
 
 describe('unassignedPrompt', () => {
   it('asks plainly about one item and says who it sits with', () => {
@@ -14,6 +14,13 @@ describe('unassignedPrompt', () => {
   })
   it('nothing to ask when everything is assigned', () => {
     expect(unassignedPrompt({ count: 0, minor: 0, currency: 'GBP', payerName: 'Sam', viewerIsPayer: true })).toBeNull()
+  })
+})
+
+describe('staysWithLine', () => {
+  it('names the payer, or says "you" to the payer', () => {
+    expect(staysWithLine('Marcus', false)).toBe('Until it is placed, it stays with Marcus.')
+    expect(staysWithLine('Marcus', true)).toBe('Until it is placed, it stays with you.')
   })
 })
 

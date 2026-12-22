@@ -14,6 +14,8 @@ interface ParticipantListProps {
   /** Organiser/admin viewing this list: shows "more" on each row (remove from trip, etc). */
   canManage?: boolean
   onManage?: (participant: ParticipantWithUser) => void
+  /** Your own row opens your reply (grouped view only; nobody can change anybody else's). */
+  onSelect?: (participant: ParticipantWithUser) => void
   /** Standing per user id (see useRsvpStandings). When given, lapsed rows say "Trip full" / "Replies closed". */
   standings?: ReadonlyMap<string, RsvpStanding>
   /** The waitlist group, which sits after "No reply yet" (WaitlistPanel draws it; this list leaves those people out). */
@@ -25,7 +27,7 @@ interface ParticipantListProps {
 /**
  * Everybody on the trip, once: Going, Not sure, No reply yet, the waitlist, then Not going folded away. The heading says the reply, so no row repeats it.
  */
-export function ParticipantList({ participants, currentUserId, groupByStatus = true, canManage = false, onManage, standings, waitlist, today }: ParticipantListProps) {
+export function ParticipantList({ participants, currentUserId, groupByStatus = true, canManage = false, onManage, onSelect, standings, waitlist, today }: ParticipantListProps) {
   if (participants.length === 0 && !waitlist) {
     return <EmptyState compact title="No one here yet" />
   }
@@ -42,7 +44,8 @@ export function ParticipantList({ participants, currentUserId, groupByStatus = t
     ].filter(Boolean)
     const note = groupByStatus ? p.confirmation_note?.trim() : null
     const lines = [first.join(' · '), note ? `“${note}”` : ''].filter(Boolean)
-    return <PersonRow key={p.user_id} participant={p} isSelf={p.user_id === currentUserId} lines={lines} onManage={manage} />
+    const isSelf = p.user_id === currentUserId
+    return <PersonRow key={p.user_id} participant={p} isSelf={isSelf} lines={lines} onManage={manage} onSelect={isSelf && groupByStatus ? onSelect : undefined} />
   }
 
   if (!groupByStatus) {

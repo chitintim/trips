@@ -143,18 +143,15 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     () => deriveMilestones({ trip, bookings: bookings || [], events: events || [] }),
     [trip, bookings, events]
   )
-  // Only what comes from a booking gets a row: "Arrival day" and "Departure day" only repeat the headings. A booking whose own item is already
-  // on that day is not said twice.
-  const { milestonesByDate, bookingRows } = useMemo(() => {
-    const placed = new Set(shown.filter((i) => i.bookingId).map((i) => `${i.bookingId}|${i.date}`))
-    const rows = milestones.filter((m) => m.sourceBookingId && !placed.has(`${m.sourceBookingId}|${m.date}`))
+  // Every derived row shows on its day: "Arrival day", "Departure day", stays and flights from bookings.
+  const milestonesByDate = useMemo(() => {
     const map = new Map<string, DerivedMilestone[]>()
-    for (const m of rows) map.set(m.date, [...(map.get(m.date) ?? []), m])
-    return { milestonesByDate: map, bookingRows: rows }
-  }, [milestones, shown])
+    for (const m of milestones) map.set(m.date, [...(map.get(m.date) ?? []), m])
+    return map
+  }, [milestones])
   const dayDates = useMemo(
-    () => boardDays([...shown.filter((i) => i.date).map((i) => i.date as string), ...bookingRows.map((m) => m.date)], trip.start_date, trip.end_date),
-    [shown, bookingRows, trip.start_date, trip.end_date]
+    () => boardDays([...shown.filter((i) => i.date).map((i) => i.date as string), ...milestones.map((m) => m.date)], trip.start_date, trip.end_date),
+    [shown, milestones, trip.start_date, trip.end_date]
   )
 
   // Companion suggestions (UX_REDESIGN.md Part 3 "Ambient AI" #3): a
@@ -380,7 +377,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       </Card>
     ) : null
 
-  const empty = shown.length === 0 && unplaced.length === 0 && bookingRows.length === 0
+  const empty = shown.length === 0 && unplaced.length === 0 && milestones.length === 0
   const pastCount = pastBlocks.length + (onTrip && before.some(hasContent) ? 1 : 0)
 
   return (

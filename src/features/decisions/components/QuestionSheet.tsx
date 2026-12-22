@@ -80,7 +80,8 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
 
           {canSuggest && <SuggestOptionRow tripId={trip.id} sectionId={section.id} />}
 
-          {control.results.visible && card.viewerState !== 'no_options' && (
+          {/* For others, as before the redesign: the list (with who has not answered) is for own-choice questions; on a group choice the faces say who chose what. */}
+          {control.results.visible && (canManage || control.mode === 'own') && card.viewerState !== 'no_options' && (
             <Card noPadding className="bg-[var(--surface-sunken)]">
               <Disclosure title="Who answered what">
                 <div className="px-4 pb-4">

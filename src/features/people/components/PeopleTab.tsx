@@ -255,6 +255,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         today={tripToday(trip)}
         canManage={!!manage}
         onManage={manage}
+        onSelect={readOnly || !confirmationEnabled ? undefined : (p) => openStatus(p)}
         waitlist={
           showWaitlist ? (
             <WaitlistPanel

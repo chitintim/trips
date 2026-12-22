@@ -10,10 +10,12 @@ interface PersonRowProps {
   tone?: RowTone
   /** Given where the viewer may manage people: draws "more" on the right. */
   onManage?: (participant: ParticipantWithUser) => void
+  /** Your own row: tapping it opens your reply. */
+  onSelect?: (participant: ParticipantWithUser) => void
 }
 
 /** One person in the list: avatar, the name in full, one second line, and "more" for organisers. */
-export function PersonRow({ participant, isSelf, lines = [], tone, onManage }: PersonRowProps) {
+export function PersonRow({ participant, isSelf, lines = [], tone, onManage, onSelect }: PersonRowProps) {
   return (
     <Row
       leading={<UserAvatar avatarData={participant.user} size="md" />}
@@ -33,6 +35,9 @@ export function PersonRow({ participant, isSelf, lines = [], tone, onManage }: P
           : undefined
       }
       metaTone={tone}
+      onClick={onSelect ? () => onSelect(participant) : undefined}
+      aria-haspopup={onSelect ? 'dialog' : undefined}
+      chevron={false}
       action={
         onManage && <IconButton icon="more" label={`Manage ${personName(participant.user, { fallback: 'this person' })}`} onClick={() => onManage(participant)} />
       }

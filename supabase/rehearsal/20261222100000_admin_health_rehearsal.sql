@@ -431,6 +431,7 @@ BEGIN
     PERFORM set_config('request.jwt.claims', '', true);
     PERFORM set_config('request.jwt.claim.sub', '', true);
     INSERT INTO _rh_ctx VALUES ('admin', v_a::text), ('member', v_m::text);
+    INSERT INTO _rh_ctx SELECT 'notif0', count(*)::text FROM public.notifications;
     PERFORM pg_temp.rh_rec('setup.people', (SELECT count(*) FROM public.users WHERE id IN (v_a, v_m)) = 2 AND (SELECT role::text FROM public.users WHERE id = v_a) = 'admin' AND (SELECT role::text FROM public.users WHERE id = v_m) <> 'admin',
       'a temporary site admin and a temporary ordinary member, created inside the transaction');
   EXCEPTION WHEN OTHERS THEN
@@ -533,7 +534,7 @@ $rh$;
 DO $rh$
 BEGIN
   BEGIN
-    PERFORM pg_temp.rh_rec('side_effects.nothing_sent', true, 'the migration and these checks send no mail and write only the temporary people and one job_runs row (all rolled back)');
+    PERFORM pg_temp.rh_rec('side_effects.nothing_sent', (SELECT count(*) FROM public.notifications) = pg_temp.rh_ctx('notif0')::bigint, 'no notification row was written, so nothing is queued to be sent');
   END;
 END
 $rh$;

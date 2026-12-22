@@ -95,7 +95,10 @@
   // dry run of the generated live rehearsal (rollback-only) on this database: it must end in PASS and leave nothing behind
   await jwt(null)
   let out = ''
-  try { await db.exec(fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223100000_calendar_links_rehearsal.sql'), 'utf8')) } catch (e) { out = e.message }
+  // The feed carries random ids, so a search of its text for the digits of the 4200 cost now and then matched one of them. The check asks for a "cost" key or a value that is 4200.
+  const rehearsal = fs.readFileSync(path.join(ROOT, 'supabase/rehearsal/20261223100000_calendar_links_rehearsal.sql'), 'utf8')
+  ok('the rehearsal does not search the feed text for the digits of the cost', !rehearsal.includes('v_feed::text') && rehearsal.includes(`jsonb_path_exists(v_feed, '$.**.cost')`))
+  try { await db.exec(rehearsal) } catch (e) { out = e.message }
   await db.exec('ROLLBACK')
   ok('rehearsal ends in PASS', out.startsWith('REHEARSAL PASS'), out.slice(0, 900))
   eq('rehearsal left nothing behind', (await q(`select to_regclass('public.calendar_feed_links') r`))[0].r, null)

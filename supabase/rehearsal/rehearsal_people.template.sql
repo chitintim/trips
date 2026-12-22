@@ -181,8 +181,9 @@ BEGIN
       AND (SELECT (pg_temp.rh_call(v_org, 'authenticated', format('select public.set_participant_role(%L, %L, %L)', v_trip, v_org, 'participant'), true) ->> 'ok')::boolean), 'an organiser makes someone else an organiser, and may then step down themselves');
     -- who can be added: names only, never someone who shares no trip
     PERFORM pg_temp.rh_call(a, 'authenticated', format('select public.set_participant_role(%L, %L, %L)', v_trip, v_org, 'organizer'), true);
-    SELECT (pg_temp.rh_call(v_org, 'authenticated', format('select jsonb_build_object(%L, count(*), %L, bool_or(to_jsonb(x) ? %L)) from public.list_addable_people(%L) x', 'n', 'has_email', 'email', v_trip)) -> 'r' ->> 'has_email')::boolean INTO v_n;
-    PERFORM pg_temp.rh_rec('add.names_only', v_n IS NOT TRUE AND (SELECT (pg_temp.rh_call(d, 'authenticated', format('select count(*) from public.list_addable_people(%L)', v_trip)) ->> 'hint') = 'not_organizer'), 'the list of people who can be added carries no email; a plain member cannot ask for it');
+    SELECT coalesce((x.r ->> 'ok')::boolean AND (x.r -> 'r' ->> 'n')::int > 0 AND (x.r -> 'r' ->> 'has_email') = 'false', false) INTO v_n
+      FROM (SELECT pg_temp.rh_call(v_org, 'authenticated', format('select jsonb_build_object(%L, count(*), %L, bool_or(to_jsonb(x) ? %L)) from public.list_addable_people(%L) x', 'n', 'has_email', 'email', v_trip)) AS r) x;
+    PERFORM pg_temp.rh_rec('add.names_only', v_n AND (SELECT (pg_temp.rh_call(d, 'authenticated', format('select count(*) from public.list_addable_people(%L)', v_trip)) ->> 'hint') = 'not_organizer'), 'the list of people who can be added carries no email; a plain member cannot ask for it');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('people', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;

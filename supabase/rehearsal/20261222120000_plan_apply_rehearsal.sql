@@ -629,8 +629,9 @@ BEGIN
     -- another trip cannot point at this option (and so can never block it)
     SELECT t.id INTO v_other FROM public.trips t WHERE t.id <> v_trip ORDER BY t.id LIMIT 1;
     IF v_other IS NULL THEN
-      PERFORM pg_temp.rh_rec('index.other_trip_refused', true, 'skipped: there is only one trip to test with (the dry run on the harness covers it)');
-    ELSE
+      INSERT INTO public.trips (name, location, start_date, end_date, created_by) VALUES ('REHEARSAL other trip', 'nowhere', current_date, current_date, v_org2) RETURNING id INTO v_other;
+    END IF;
+    IF true THEN
       BEGIN
         INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_other, current_date, 'Rehearsal cross', v_opt, v_org2);
         v_ok := true;

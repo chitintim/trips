@@ -968,7 +968,7 @@ BEGIN
     v_out := v_out || jsonb_build_object('recorded_before_anything', (v_r ->> 'ok') = 'true' AND EXISTS (SELECT 1 FROM public.account_deletions WHERE user_id = a AND data_removed_at IS NULL));
     v_r := public.delete_account(a, a);
     SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.user_id), '[]')::text INTO v_after FROM public.trip_ledger_minor(v_trip) l;
-    v_out := v_out || jsonb_build_object('deleted', (v_r ->> 'ok') = 'true', 'balances_unchanged', v_before = v_after,
+    v_out := v_out || jsonb_build_object('deleted', (v_r ->> 'ok') = 'true', 'balances_unchanged', v_before <> '[]' AND v_before = v_after,
       'anonymous', EXISTS (SELECT 1 FROM public.users WHERE id = a AND full_name = 'Deleted member' AND deleted_at IS NOT NULL),
       'data_step_recorded', EXISTS (SELECT 1 FROM public.account_deletions WHERE user_id = a AND data_removed_at IS NOT NULL AND finished_at IS NULL));
 
@@ -1032,7 +1032,10 @@ BEGIN
     v_msg := SQLSTATE || ' ' || left(SQLERRM, 200);
     v_out := v_out || jsonb_build_object('error', v_msg);
   END;
-  v_fail := v_msg IS NOT NULL OR v_out::text LIKE '%false%';
+  -- every recorded check must be exactly true (a NULL is a failure), and all 17 must have run; the words in an error message are never searched
+  v_fail := v_msg IS NOT NULL
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_out) o, jsonb_each(o.value) kv WHERE kv.value IS DISTINCT FROM 'true'::jsonb)
+    OR (SELECT count(*) FROM jsonb_array_elements(v_out) o, jsonb_each(o.value)) <> 17;
   RAISE EXCEPTION 'REHEARSAL % %', CASE WHEN v_fail THEN 'FAIL' ELSE 'PASS' END, v_out::text;
 END
 $rh$;

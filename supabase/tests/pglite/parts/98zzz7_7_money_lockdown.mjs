@@ -254,7 +254,7 @@
     ok('a payment is recorded', !rec.e, rec.e?.message)
     const pid = rec.r.j.id
     eq('a bystander cannot confirm', hint(await rpc(4, 'set_payment_status', [pid, 'marked_paid', 'confirmed', {}])), 'not_allowed')
-    ok('the payer cannot confirm their own', !!(await rpc(3, 'set_payment_status', [pid, 'marked_paid', 'confirmed', {}])).e)
+    ok('the payer cannot confirm their own', /^Payer may only mark/.test((await rpc(3, 'set_payment_status', [pid, 'marked_paid', 'confirmed', {}])).e?.message ?? ''))
     const d = await rpc(2, 'dispute_payment', [pid])
     ok('the receiver says it has not arrived', !d.e && d.r.j.changed === true && !!d.r.j.payment.receipt_disputed_at, d.e?.message)
     eq('... twice', (await rpc(2, 'dispute_payment', [pid])).r?.j.changed, false)
@@ -319,7 +319,7 @@
     }
     ok('the trip creator (not on the roster) can still add a question', !(await call(11, `insert into planning_sections(trip_id,title,section_type) values ($1,'by creator','activities')`, [TL])).e)
     await run(`INSERT INTO trip_participants(trip_id,user_id,role,active) VALUES ('${TL}','${U(11)}','organizer',false)`)
-    ok('... but not once taken off the trip', !!(await call(11, `insert into planning_sections(trip_id,title,section_type) values ($1,'by removed creator','activities')`, [TL])).e)
+    ok('... but not once taken off the trip', /row-level security/.test((await call(11, `insert into planning_sections(trip_id,title,section_type) values ($1,'by removed creator','activities')`, [TL])).e?.message ?? ''))
     await run(`DELETE FROM trip_participants WHERE trip_id='${TL}' AND user_id='${U(11)}'`)
     const del = async sql => (await as(28, sql + ' returning 1')).rows.length
     eq('the removed person cannot delete their old comment, choice, reaction or vote', [await del(`delete from comments where id='${tid(62)}'`), await del(`delete from selections where id='${tid(63)}'`), await del(`delete from reactions where id='${tid(64)}'`), await del(`delete from option_votes where id='${tid(65)}'`)], [0, 0, 0, 0])

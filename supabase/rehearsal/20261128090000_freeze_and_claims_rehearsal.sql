@@ -820,8 +820,9 @@ BEGIN
   -- the service key and the definer RPCs are not clients
   BEGIN
     PERFORM pg_temp.rh_svc();
-    UPDATE public.expenses SET amount = amount WHERE id = v_e;
-    PERFORM pg_temp.rh_rec('frozen.allowed: service role write', true, 'ok');
+    UPDATE public.expenses SET amount = amount + 0.01 WHERE id = v_e;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    PERFORM pg_temp.rh_rec('frozen.allowed: service role write', v_n = 1, 'rows=' || v_n);
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('frozen.allowed: service role write', false, 'ERROR ' || SQLSTATE || ' ' || SQLERRM);
   END;
@@ -852,9 +853,10 @@ BEGIN
     PERFORM pg_temp.rh_jwt(v_a);
     SET LOCAL ROLE authenticated;
     PERFORM public.unfreeze_settlements(v_trip);
-    UPDATE public.expenses SET amount = amount WHERE id = v_e;
+    UPDATE public.expenses SET amount = amount + 0.01 WHERE id = v_e;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
     RESET ROLE;
-    PERFORM pg_temp.rh_rec('frozen.allowed: unfreeze', (SELECT settlement_snapshot IS NULL FROM public.trips WHERE id = v_trip), 'unfreeze_settlements by the organiser works; the expense is editable again');
+    PERFORM pg_temp.rh_rec('frozen.allowed: unfreeze', v_n = 1 AND (SELECT settlement_snapshot IS NULL FROM public.trips WHERE id = v_trip), 'unfreeze_settlements by the organiser works; the expense is editable again');
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     PERFORM pg_temp.rh_rec('frozen.allowed: unfreeze', false, 'ERROR ' || SQLSTATE || ' ' || SQLERRM);

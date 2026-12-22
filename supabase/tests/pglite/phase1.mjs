@@ -371,7 +371,7 @@ let LEG
   eq('per person totals', per.map(x => [x.u, x.a]), [[U(21), 46], [U(22), 46], [U(23), 46], [U(24), 46], [U(25), 47], [U(26), 47], [U(27), 28], [U(28), 6]])
   eq('sum(amount_owed) = expense amount', (await db.query(`select sum(amount_owed)::float s from expense_item_claims where expense_id=$1`, [LB.id])).rows[0].s, 312)
   const lrows = (await claimRows(LB.id)).filter(x => x.la > 0)
-  ok('leftover parts exist; rows made only for them: created_by caller, source leftover', lrows.length > 0 && lrows.filter(x => x.s === 'leftover').every(x => x.cb === U(2) && x.lq === x.q && x.la === x.a))
+  ok('leftover parts exist; rows made only for them: created_by caller, source leftover', lrows.some(x => x.s === 'leftover') && lrows.filter(x => x.s === 'leftover').every(x => x.cb === U(2) && x.lq === x.q && x.la === x.a))
   ok('pure-leftover rows only for people with no row on that line', lrows.filter(x => x.s === 'leftover').every(x => !(x.u >= U(21) && x.u <= U(27) && x.l === LB.lines[0])))
   eq('status allocated', (await db.query(`select status from expenses where id=$1`, [LB.id])).rows[0].status, 'allocated')
   const act = (await db.query(`select metadata, entity from activity_feed where verb='receipt_leftovers_shared' and entity->>'id'=$1`, [LB.id])).rows
@@ -757,8 +757,10 @@ let WK
   eq('the receipt shows as having unclaimed value again (freeze guard sees it)', (await db.query(`select unclaimed_minor::int u from _trip_unclaimed_receipts($1)`, [T])).rows.some(r => r.u === cents(bobLeft)), true)
   // a client UPDATE of a row carrying a leftover part keeps it
   const carol = (await claimRows(OC.id)).find(r => r.u === U(4) && r.la > 0)
+  const carolParts = async () => (await claimRows(OC.id)).filter(r => r.u === U(4)).map(r => [r.lq, r.la])
+  const partsBefore = await carolParts()
   await asC(async () => { await as(4, `update expense_item_claims set confirmed=true, leftover_amount=0, leftover_quantity=0 where expense_id=$1 and user_id=$2`, [OC.id, U(4)]) })
-  eq('a client UPDATE cannot clear (or raise) the leftover part', (await claimRows(OC.id)).filter(r => r.u === U(4)).map(r => [r.lq, r.la]), (await claimRows(OC.id)).filter(r => r.u === U(4)).map(r => [r.lq, r.la]))
+  eq('a client UPDATE cannot clear (or raise) the leftover part', await carolParts(), partsBefore)
   ok('...Carol still has her leftover parts', (await claimRows(OC.id)).filter(r => r.u === U(4)).every(r => r.la > 0 && r.lq >= 0) && carol.la > 0)
   // payer puts it right
   const fix = await SHARE(2, OC.id, 'same')

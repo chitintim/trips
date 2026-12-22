@@ -247,7 +247,7 @@ BEGIN
     v_r := pg_temp.rh_call(v_a, 'authenticated', format('select public.save_question(%L::jsonb, %L::jsonb, %L::uuid, null)', v_section, v_opts, v_q));
     PERFORM pg_temp.rh_rec('q.replay', (v_r ->> 'ok')::boolean AND (v_r -> 'r' ->> 'replayed')::boolean AND (SELECT count(*) FROM public.planning_sections WHERE id = v_q) = 1 AND (SELECT count(*) FROM public.options WHERE section_id = v_q) = 2, 'the same call again: still one question and two options');
     v_r := pg_temp.rh_call(v_a, 'authenticated', format('select public.save_question(%L::jsonb, ''[{"title":"ok"},{"title":" "}]''::jsonb, gen_random_uuid(), null)', v_section));
-    PERFORM pg_temp.rh_rec('q.all_or_nothing', NOT (v_r ->> 'ok')::boolean AND (SELECT count(*) FROM public.planning_sections WHERE trip_id = v_t) = 1, 'an option with no title refuses the whole save: no empty question is left');
+    PERFORM pg_temp.rh_rec('q.all_or_nothing', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'bad_question' AND (SELECT count(*) FROM public.planning_sections WHERE trip_id = v_t) = 1, 'an option with no title refuses the whole save: no empty question is left');
     v_r := pg_temp.rh_call(v_b, 'authenticated', format('select public.save_question(%L::jsonb, null, gen_random_uuid(), null)', v_section));
     PERFORM pg_temp.rh_rec('q.not_organiser', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'not_organizer', 'a person who is not an organiser cannot add a question');
     v_event := '{"title":"Pizza","event_date":"2027-06-03","start_time":"19:00","category":"dining"}';
@@ -268,7 +268,7 @@ BEGIN
   IF pg_temp.rh_ctx('notif0') IS NULL THEN PERFORM pg_temp.rh_rec('side_effects', false, 'no baseline (setup did not run)'); RETURN; END IF;
   PERFORM pg_temp.rh_rec('side_effects.no_messages', (SELECT count(*) FROM public.notifications) = pg_temp.rh_ctx('notif0')::integer AND (SELECT count(*) FROM public.activity_feed) = pg_temp.rh_ctx('act0')::integer,
     'no notification and no activity row was written (nothing sends mail)');
-  PERFORM pg_temp.rh_rec('side_effects.test_trip_untouched', coalesce((SELECT md5(t::text) FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'), 'none') = pg_temp.rh_ctx('trip0')
+  PERFORM pg_temp.rh_rec('side_effects.test_trip_untouched', pg_temp.rh_ctx('trip0') <> 'none' AND coalesce((SELECT md5(t::text) FROM public.trips t WHERE t.id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'), 'none') = pg_temp.rh_ctx('trip0')
     AND (SELECT count(*) FROM public.trip_participants WHERE trip_id = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4') = pg_temp.rh_ctx('tp0')::integer, 'the live test trip and its people are exactly as they were');
 END
 $rh$;

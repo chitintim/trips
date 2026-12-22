@@ -40,7 +40,7 @@ $f$;
 CREATE FUNCTION pg_temp.good(p_step text, p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN PERFORM pg_temp.rh_rec(p_step, (p ->> 'ok')::boolean, p::text); RETURN p -> 'r'; END $f$;
 CREATE FUNCTION pg_temp.bad(p_step text, p jsonb, p_hint text) RETURNS void LANGUAGE sql AS $f$
-  SELECT pg_temp.rh_rec(p_step, NOT (p ->> 'ok')::boolean AND (p_hint IS NULL OR p ->> 'hint' = p_hint), p::text)
+  SELECT pg_temp.rh_rec(p_step, NOT (p ->> 'ok')::boolean AND CASE WHEN p_hint IS NULL THEN p ->> 'code' = '42501' ELSE p ->> 'hint' = p_hint END, p::text)
 $f$;
 CREATE FUNCTION pg_temp.stamp(p_id uuid) RETURNS timestamptz LANGUAGE sql STABLE AS $f$ SELECT updated_at FROM public.expenses WHERE id = p_id $f$;
 
@@ -1762,7 +1762,9 @@ BEGIN
   j := pg_temp.good('pay.record', pg_temp.rh_call(b, format('select public.record_payment(%L::uuid, %L::uuid, 5, NULL, %L::uuid)', t, p, gen_random_uuid())));
   v_pay := (j ->> 'id')::uuid;
   PERFORM pg_temp.good('pay.dispute', pg_temp.rh_call(p, format('select public.dispute_payment(%L::uuid)', v_pay)));
-  PERFORM pg_temp.bad('pay.payer_cannot_confirm', pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')), NULL);
+  j := pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed'));
+  PERFORM pg_temp.rh_rec('pay.payer_cannot_confirm', NOT (j ->> 'ok')::boolean AND j ->> 'code' = 'P0001' AND starts_with(j ->> 'msg', 'Payer may only mark')
+    AND (SELECT status::text = 'marked_paid' FROM public.settlements WHERE id = v_pay), j::text);
   PERFORM pg_temp.good('pay.confirm', pg_temp.rh_call(p, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')));
   -- the same payment again: a screen that asks first is refused and nothing is written; a tab open on today's front end (nine named arguments) is not asked and writes, as today
   PERFORM pg_temp.bad('pay.asked_first', pg_temp.rh_call(b, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true, p_ask_duplicate => true)', t, p, gen_random_uuid(), b, 'Cash')), 'possible_duplicate');
@@ -1797,7 +1799,8 @@ BEGIN
   IF NOT v_locked THEN
     SELECT count(*) INTO v_n FROM public.client_direct_writes;
     PERFORM pg_temp.good('partA.old_tab_still_writes', pg_temp.rh_call(b, format('update public.expenses set description = %L where id = %L', 'Old tab', pg_temp.u('e1'))));
-    PERFORM pg_temp.rh_rec('partA.counted', (SELECT count(*) > v_n FROM public.client_direct_writes));
+    PERFORM pg_temp.rh_rec('partA.counted', (SELECT count(*) > v_n FROM public.client_direct_writes)
+      AND (SELECT description FROM public.expenses WHERE id = pg_temp.u('e1')) = 'Old tab');
     RETURN;
   END IF;
   FOREACH v_tab IN ARRAY ARRAY['expenses', 'expense_splits', 'expense_line_items', 'expense_item_claims', 'expense_allocation_links', 'settlements', 'settlement_carryovers'] LOOP

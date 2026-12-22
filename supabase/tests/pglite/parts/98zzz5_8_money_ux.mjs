@@ -91,7 +91,7 @@
     eq('the receiver confirms a hand-recorded payment as any other', c.r?.status, 'confirmed')
     eq('now the ledger counts it once: U3 is square, U2 is still owed 10 by U4', [await net(TA, 3), await net(TA, 2)], [0, 1000])
     const d = await call(3, `update settlements set status='suggested' where id=$1 returning id`, [paidId])
-    ok('a confirmed hand-recorded payment cannot be sent back to suggested', !!d.e)
+    eq('a confirmed hand-recorded payment cannot be sent back to suggested', d.e?.hint, 'recorded_payment')
   }
 
   // ---- the payee records ("Sam paid me")
@@ -132,7 +132,7 @@
     const go = await REC(3, TA, 2, 5, cid(20), { over: true })
     ok('"record it anyway" records it', !go.e && go.r.j.status === 'marked_paid', go.e?.message)
     // TB: U3 owes 10.00; the cap is 11.00
-    eq('a pound over (10% of 10) is fine: 11.00', (await REC(3, TB, 2, 11, cid(21))).e?.hint, undefined)
+    eq('a pound over (10% of 10) is fine: 11.00', (await REC(3, TB, 2, 11, cid(21))).e?.message, undefined)
     await ow(`delete from settlements where trip_id=$1`, [TB])
     eq('one penny more than 11.00 is warned', hint(await REC(3, TB, 2, 11.01, cid(22))), 'over_debt')
     ok('a payment already sent and waiting counts: after 6.00 the cap is 4.40', !(await REC(3, TB, 2, 6, cid(23))).e && hint(await REC(3, TB, 2, 4.41, cid(24))) === 'over_debt')

@@ -189,7 +189,7 @@ BEGIN
         UPDATE public.trips SET settlement_snapshot = '{"transactions":[]}' WHERE id = v_trip;
       EXCEPTION WHEN OTHERS THEN
         v_skip := true;
-        PERFORM pg_temp.rh_rec('frozen.organiser_can_set', true, 'SKIPPED: the database would not let this script freeze the test trip (' || SQLSTATE || '); the frozen case is covered by the pglite suite');
+        PERFORM pg_temp.rh_rec('frozen.organiser_can_set', false, 'NOT CHECKED: the database would not let this script freeze the test trip (' || SQLSTATE || ')');
       END;
     END IF;
     IF NOT v_skip THEN

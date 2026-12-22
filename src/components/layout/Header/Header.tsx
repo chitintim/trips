@@ -116,9 +116,9 @@ export const HeaderNavItem = forwardRef<HTMLAnchorElement, HeaderNavItemProps>(
         ref={ref}
         href={href}
         className={`
-          text-sm font-medium transition-colors
+          text-body font-medium transition-colors
           ${isActive
-            ? 'text-accent-600 dark:text-accent-400'
+            ? 'text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }
           ${className}

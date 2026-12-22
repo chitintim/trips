@@ -1,6 +1,8 @@
 import { HTMLAttributes, ReactNode } from 'react'
 import { BottomNav } from '../BottomNav'
+import { countText, countTone } from '../countBadge'
 import { OfflineBanner } from '../OfflineBanner'
+import { Button, Icon } from '../../ui'
 
 // ============================================================================
 // TYPES
@@ -12,43 +14,23 @@ export interface AppShellTabItem {
   label: string
   isActive?: boolean
   onClick?: () => void
-  href?: string
-  badge?: boolean | number
+  /** A number on the tab; nothing is drawn for 0 or undefined. */
+  count?: number
+  /** The count is red. */
+  overdue?: boolean
+  /** Read out instead of the label (the count in words). */
+  ariaLabel?: string
 }
 
 export interface AppShellProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
-  /**
-   * Up to 4 primary navigation tabs. Rendered as a bottom tab bar on
-   * mobile and — when `sidebarTabs` is omitted — as the left sidebar on
-   * >=md screens too.
-   */
+  /** The four tabs: two each side of the Add slot on a phone, and the top of the sidebar from 768px. */
   tabs: AppShellTabItem[]
-
-  /**
-   * Full tab list for the desktop sidebar, when it should show more entries
-   * than fit the mobile bottom bar's 4 slots (plan §5: "desktop sidebar
-   * shows all tabs"). Falls back to `tabs` when omitted.
-   */
-  sidebarTabs?: AppShellTabItem[]
-
-  /**
-   * Centered raised "+" quick-capture action shown between the tabs on
-   * mobile (and as a sidebar button on desktop). Omit to hide it.
-   */
-  onQuickAdd?: () => void
-  quickAddIcon?: ReactNode
-  quickAddLabel?: string
-
-  /**
-   * Optional header/brand content rendered above the sidebar on desktop
-   * and nowhere on mobile (mobile header is handled by the page itself,
-   * e.g. TripDetail's own slim Header).
-   */
+  /** Entries only the desktop sidebar has room for (Organiser tools). */
+  sidebarExtras?: AppShellTabItem[]
+  /** Opens the Add sheet. Omit when there is nothing to add: the slot stays empty. */
+  onAdd?: () => void
+  /** Above the sidebar's tabs on desktop; nowhere on a phone, where the page draws its own header. */
   sidebarHeader?: ReactNode
-
-  /**
-   * Page content
-   */
   children: ReactNode
 }
 
@@ -56,63 +38,45 @@ export interface AppShellProps extends Omit<HTMLAttributes<HTMLDivElement>, 'tit
 // COMPONENT
 // ============================================================================
 
-/**
- * App shell: fixed bottom tab bar (4 slots + centered FAB) on mobile,
- * switching to a left sidebar at md:. Pages render inside `children`
- * unchanged — this component only supplies the chrome around them.
- */
-export function AppShell({
-  tabs,
-  sidebarTabs,
-  onQuickAdd,
-  quickAddIcon,
-  quickAddLabel = 'Quick add',
-  sidebarHeader,
-  children,
-  className = '',
-  ...props
-}: AppShellProps) {
-  const firstHalf = tabs.slice(0, Math.ceil(tabs.length / 2))
-  const secondHalf = tabs.slice(Math.ceil(tabs.length / 2))
-  const desktopTabs = sidebarTabs ?? tabs
+/** The frame of a trip: a bottom bar on a phone, a sidebar from 768px. Pages render inside `children` unchanged. */
+export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, children, className = '', ...props }: AppShellProps) {
+  const half = Math.ceil(tabs.length / 2)
+  const item = (tab: AppShellTabItem) => (
+    <BottomNav.Item
+      key={tab.key}
+      icon={tab.icon}
+      label={tab.label}
+      isActive={tab.isActive}
+      count={tab.count}
+      overdue={tab.overdue}
+      aria-label={tab.ariaLabel}
+      onClick={tab.onClick}
+    />
+  )
 
   return (
     <div className={`min-h-screen bg-[var(--surface-page)] md:flex ${className}`.trim()} {...props}>
-      {/* Desktop sidebar — app chrome (UX_REDESIGN.md "Systemic layering" §1):
-          explicit z-sticky so nothing in tab content can ever stack above it. */}
-      <aside className="hidden md:flex md:flex-col md:w-60 lg:w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface-raised)] sticky top-0 z-sticky h-screen">
-        {sidebarHeader && (
-          <div className="px-5 py-5 border-b border-[var(--border-subtle)]">
-            {sidebarHeader}
-          </div>
-        )}
+      {/* App chrome: z-sticky so nothing in tab content can stack above it. */}
+      <aside className="sticky top-0 z-sticky hidden h-screen shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface-bar)] md:flex md:w-60 md:flex-col lg:w-64">
+        {sidebarHeader && <div className="border-b border-[var(--border-subtle)] px-3 py-3">{sidebarHeader}</div>}
 
-        <nav aria-label="Trip sections" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {desktopTabs.map((tab) => (
+        <nav aria-label="Trip sections" className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
+          {[...tabs, ...sidebarExtras].map((tab) => (
             <SidebarLink key={tab.key} tab={tab} />
           ))}
         </nav>
 
-        {onQuickAdd && (
+        {onAdd && (
           <div className="px-3 pb-4">
-            <button
-              type="button"
-              onClick={onQuickAdd}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] bg-accent-600 hover:bg-accent-700 text-white font-medium text-sm h-11 transition-colors"
-            >
-              {quickAddIcon ?? (
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                </svg>
-              )}
-              {quickAddLabel}
-            </button>
+            <Button variant="secondary" fullWidth leftIcon={<Icon name="add" size={20} />} aria-haspopup="dialog" onClick={onAdd}>
+              Add
+            </Button>
           </div>
         )}
       </aside>
 
-      {/* Main content */}
-      <div className="flex-1 min-w-0 pb-tabbar-safe md:pb-0">
+      {/* The bar's height is kept free here, so no page needs bottom padding of its own. */}
+      <div className="min-w-0 flex-1 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom))] md:pb-0">
         <OfflineBanner />
         {/* The page's one main landmark; also where focus lands when a sheet closes and its opener is gone. */}
         <main tabIndex={-1} className="outline-none">
@@ -120,38 +84,11 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Mobile bottom tab bar */}
       <BottomNav>
-        {firstHalf.map((tab) => (
-          <BottomNav.Item
-            key={tab.key}
-            icon={tab.icon}
-            label={tab.label}
-            isActive={tab.isActive}
-            onClick={tab.onClick}
-            href={tab.href}
-            badge={tab.badge}
-          />
-        ))}
-
-        {/* Always five slots, so the four tabs never shift: with no action the middle is an empty placeholder. */}
-        {onQuickAdd ? (
-          <BottomNav.Fab icon={quickAddIcon} label={quickAddLabel} onClick={onQuickAdd} />
-        ) : (
-          <BottomNav.Placeholder />
-        )}
-
-        {secondHalf.map((tab) => (
-          <BottomNav.Item
-            key={tab.key}
-            icon={tab.icon}
-            label={tab.label}
-            isActive={tab.isActive}
-            onClick={tab.onClick}
-            href={tab.href}
-            badge={tab.badge}
-          />
-        ))}
+        {tabs.slice(0, half).map(item)}
+        {/* Always five slots, so the four tabs never shift. */}
+        {onAdd ? <BottomNav.Add onClick={onAdd} /> : <BottomNav.Placeholder />}
+        {tabs.slice(half).map(item)}
       </BottomNav>
     </div>
   )
@@ -164,38 +101,23 @@ AppShell.displayName = 'AppShell'
 // ============================================================================
 
 function SidebarLink({ tab }: { tab: AppShellTabItem }) {
-  const baseStyles = `
-    flex items-center gap-3 w-full px-3 py-2.5 rounded-[var(--radius-md)]
-    text-sm font-medium transition-colors duration-150
-    ${tab.isActive
-      ? 'bg-[var(--surface-accent-soft)] text-[var(--text-accent-on-soft)] dark:bg-accent-950 dark:text-accent-300'
-      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)]'
-    }
-  `.trim().replace(/\s+/g, ' ')
-
-  const content = (
-    <>
-      <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center">{tab.icon}</span>
-      <span className="flex-1 text-left truncate">{tab.label}</span>
-      {!!tab.badge && (
-        <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-danger-500 text-white text-[11px] font-bold leading-none">
-          {typeof tab.badge === 'number' ? (tab.badge > 99 ? '99+' : tab.badge) : ''}
+  return (
+    <button
+      type="button"
+      onClick={tab.onClick}
+      aria-label={tab.ariaLabel}
+      aria-current={tab.isActive ? 'page' : undefined}
+      className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-body focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${
+        tab.isActive ? 'bg-[var(--surface-sunken)] font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)]'
+      }`}
+    >
+      {tab.icon}
+      <span className="min-w-0 flex-1 break-words text-left">{tab.label}</span>
+      {!!tab.count && (
+        <span aria-hidden="true" data-count="" className={`h-5 min-w-5 rounded-full px-1 text-center text-label font-bold leading-5 ${countTone(!!tab.overdue)}`}>
+          {countText(tab.count)}
         </span>
       )}
-    </>
-  )
-
-  if (tab.href) {
-    return (
-      <a href={tab.href} className={baseStyles} aria-current={tab.isActive ? 'page' : undefined}>
-        {content}
-      </a>
-    )
-  }
-
-  return (
-    <button type="button" onClick={tab.onClick} className={baseStyles} aria-current={tab.isActive ? 'page' : undefined}>
-      {content}
     </button>
   )
 }

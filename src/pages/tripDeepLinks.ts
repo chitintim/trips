@@ -191,7 +191,7 @@ export const DEEP_LINK_GONE_TOAST = "That's no longer available."
 
 export const DEEP_LINK_TOASTS = {
   question: DEEP_LINK_GONE_TOAST,
-  noAnswers: "You're all set ✓ Nothing needs your answer.",
+  noAnswers: "You're all set. Nothing needs your answer.",
   todo: "That to-do isn't on the list any more.",
   bring: "That bring-list item isn't on the list any more.",
   payment: "That payment isn't there any more.",

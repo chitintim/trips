@@ -19,6 +19,7 @@ const trip = {
   capacity_limit: null,
 }
 
+const participantRows = vi.hoisted(() => ({ data: [] as unknown[] }))
 const tripQuery = vi.hoisted(() => ({ state: { data: null as unknown, isLoading: false, isError: false, error: null as unknown } }))
 const refetchTrip = vi.hoisted(() => vi.fn())
 
@@ -26,42 +27,45 @@ vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: false, isLoading: false }) }))
 vi.mock('../lib/queries/useTrip', () => ({
   useTrip: () => ({ ...tripQuery.state, refetch: refetchTrip }),
-  useParticipants: () => ({ data: [], isLoading: false }),
+  useParticipants: () => ({ data: participantRows.data, isLoading: false }),
   useCurrentUserRow: () => ({ data: { id: 'u1', full_name: 'Tim' } }),
 }))
 vi.mock('../lib/queries/useTripRealtime', () => ({ useTripRealtime: () => undefined }))
 vi.mock('../lib/queries/useTodos', () => ({
-  useTodos: () => ({ todos: [], holding: false, held: [], allTodos: [], info: [], count: 0, hasOverdue: false, isLoading: false, isError: false, snapshot: null }),
+  useTodos: () => ({ todos: [], holding: false, held: [], allTodos: [], info: [], ...todosState, isLoading: false, isError: false, snapshot: null }),
 }))
 vi.mock('../lib/queries/usePlanning', () => ({ useSections: () => ({ data: [] }) }))
 vi.mock('../lib/queries/useTimeline', () => ({ useTimeline: () => ({ data: [] }) }))
 vi.mock('../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: undefined }) }))
 vi.mock('../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: [] }) }))
-vi.mock('../features/plan/lib/useAddToPlanSave', () => ({ useAddIntents: () => ({ intents: [] }) }))
+const todosState = vi.hoisted(() => ({ count: 0, hasOverdue: false }))
+const addState = vi.hoisted(() => ({ intents: [] as string[] }))
+vi.mock('../features/plan/lib/useAddToPlanSave', () => ({ useAddIntents: () => ({ intents: addState.intents, isMember: true }) }))
 vi.mock('../features/chat/lib/useChatSettings', () => ({
   useChatAvailability: () => ({ chatOn: false, availability: null, isLoading: false }),
 }))
-vi.mock('../lib/signOut', () => ({ signOutAndLeave: vi.fn(async () => ({ error: null })) }))
 
-vi.mock('../features/today', () => ({ todayTabConfig: { label: 'Today', icon: '☀️', Component: () => <div>Today screen</div> } }))
+vi.mock('../features/today', () => ({ todayTabConfig: { label: 'Today', Component: () => <div>Today screen</div> } }))
 vi.mock('../features/plan', () => ({
-  planTabConfig: { label: 'Plan', icon: '🗓️', Component: () => <div>Plan screen</div> },
-  AddToPlanSheet: () => null,
+  planTabConfig: { label: 'Plan', Component: () => <div>Plan screen</div> },
+  AddToPlanSheet: ({ isOpen, initialIntent }: { isOpen: boolean; initialIntent?: string }) => (isOpen ? <div>plan form: {initialIntent}</div> : null),
   AnswerFlow: () => null,
 }))
 vi.mock('../features/people', () => ({
-  peopleTabConfig: { label: 'People', icon: '👥', Component: () => <div>People screen</div> },
+  peopleTabConfig: { label: 'People', Component: () => <div>People screen</div> },
   StatusModal: () => null,
   TravelDetailsSheet: () => null,
 }))
 vi.mock('../features/expenses', () => ({ MoneySpace: () => <div>Money screen</div>, QuickCaptureSheet: () => null }))
 vi.mock('../features/expenses/settle-up/MarkPaidSheet', () => ({ MarkPaidSheet: () => null }))
-vi.mock('../features/expenses/quick-capture/addExpenseEntry', () => ({ ADD_EXPENSE_LABEL: 'Add expense', ADD_EXPENSE_NAV_ICON: '＋' }))
 vi.mock('../features/decisions', () => ({ QuestionManageSheet: () => null }))
 vi.mock('../features/timeline', () => ({ OPEN_QUICK_CAPTURE_EVENT: 'open-quick-capture' }))
 vi.mock('../features/organizer', () => ({ OrganizerConsole: () => null }))
 vi.mock('../features/retrospective', () => ({ retroConfig: { Component: () => null } }))
-vi.mock('../features/chat', () => ({ chatEntryConfig: { icon: '✨', label: 'Ask' }, LazyChatSheet: () => null }))
+vi.mock('../features/chat', () => ({ LazyChatSheet: () => null }))
+vi.mock('../features/notes', () => ({ NoteComposer: () => <div>note form</div> }))
+vi.mock('../features/people/components/ConfirmationSettingsSheet', () => ({ ConfirmationSettingsSheet: () => null }))
+vi.mock('../features/calendar/CalendarLinkPanel', () => ({ CalendarLinkSheet: () => null }))
 vi.mock('../features/chat/components/AssistantTripSettings', () => ({ AssistantTripSettings: () => null }))
 vi.mock('../features/dashboard', () => ({ CreateTripWizard: () => null }))
 vi.mock('../components', () => ({ AddParticipantModal: () => null }))
@@ -74,6 +78,11 @@ vi.mock('../components/ProfileModal', () => ({
 }))
 // The to-dos sheet: a real Modal, so the `?sheet=todos` name and reopening are exercised.
 vi.mock('../features/actions', () => ({
+  NewTodoSheet: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => (
+    <Modal isOpen={isOpen} onClose={onClose} title="New to-do">
+      new to-do form
+    </Modal>
+  ),
   ActionsSheet: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => (
     <Modal isOpen={isOpen} onClose={onClose} title="Trip to-dos">
       to-do list
@@ -109,6 +118,10 @@ const back = async () => {
 
 beforeEach(() => {
   tripQuery.state = { data: trip, isLoading: false, isError: false, error: null }
+  participantRows.data = []
+  todosState.count = 0
+  todosState.hasOverdue = false
+  addState.intents = []
   refetchTrip.mockReset()
 })
 afterEach(() => resetModalStackForTests())
@@ -145,7 +158,7 @@ describe('trip address and Back', () => {
     await settle()
     expect(screen.getByText('Money screen')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Trip menu' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Profile/ }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Trip menu' })).getByRole('button', { name: /Profile/ }))
     await settle()
     expect(screen.getByRole('dialog', { name: 'Your profile' })).toBeTruthy()
 
@@ -211,24 +224,71 @@ describe('landmarks, titles and the bottom bar', () => {
     expect(document.title.startsWith('Money · Alps week')).toBe(true)
   })
 
-  it('keeps five slots with an empty middle on Today, and a labelled button on Money', async () => {
+  it('keeps five slots with an empty middle when there is nothing to add', async () => {
     mount('/t1')
     await settle()
     const nav = screen.getAllByRole('navigation', { name: 'Trip sections' })[1]
-    expect(nav.querySelector('[aria-hidden="true"].flex-1')).toBeTruthy()
-    expect(within(nav).queryByText('Your to-dos')).toBeNull()
-    fireEvent.click(within(nav).getByRole('button', { name: /Money/ }))
-    await settle()
-    const add = within(nav).getByRole('button', { name: /Add expense/ })
-    expect(add.textContent).toContain('Add expense')
+    expect(nav.querySelector('[data-nav-placeholder]')).toBeTruthy()
+    expect(within(nav).queryByRole('button', { name: 'Add' })).toBeNull()
   })
 
-  it('offers Profile and Sign out from the trip menu', async () => {
+  it('has the same Add on every tab, and Back closes its sheet', async () => {
+    participantRows.data = [{ user_id: 'u1', active: true, confirmation_status: 'confirmed', role: 'participant', user: { full_name: 'Sam' } }]
+    mount('/t1')
+    await settle()
+    const nav = screen.getAllByRole('navigation', { name: 'Trip sections' })[1]
+    for (const name of ['Today', 'Plan', 'Money', 'People']) {
+      fireEvent.click(within(nav).getByRole('button', { name }))
+      await settle()
+      fireEvent.click(within(nav).getByRole('button', { name: 'Add' }))
+      await settle()
+      const sheet = screen.getByRole('dialog', { name: 'Add' })
+      expect(within(sheet).getAllByRole('button').map((b) => b.textContent).filter(Boolean).map((t) => t!.slice(0, 4))).toEqual(['Expe', 'To-d', 'Note'])
+      await back()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+  })
+
+  it('a row of the Add sheet closes it and opens the real form', async () => {
+    participantRows.data = [{ user_id: 'u1', active: true, confirmation_status: 'confirmed', role: 'participant', user: { full_name: 'Sam' } }]
+    addState.intents = ['idea']
+    mount('/t1')
+    await settle()
+    const nav = screen.getAllByRole('navigation', { name: 'Trip sections' })[1]
+    const pick = async (row: RegExp) => {
+      fireEvent.click(within(nav).getByRole('button', { name: 'Add' }))
+      await settle()
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Add' })).getByRole('button', { name: row }))
+      await settle()
+    }
+    await pick(/^To-do/)
+    expect(screen.getByRole('dialog', { name: 'New to-do' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Add' })).toBeNull()
+    await back()
+    await pick(/^An idea/)
+    expect(screen.getByText('plan form: idea')).toBeTruthy()
+    await pick(/^Note/)
+    expect(screen.getByText('note form')).toBeTruthy()
+  })
+
+  it('puts the to-do count on Today and reads it out', async () => {
+    todosState.count = 9
+    todosState.hasOverdue = true
+    mount('/t1/money')
+    await settle()
+    const nav = screen.getAllByRole('navigation', { name: 'Trip sections' })[1]
+    const today = within(nav).getByRole('button', { name: 'Today, 9 to-dos, some overdue' })
+    expect(today.querySelector('[data-count]')!.textContent).toBe('9')
+    expect(today.querySelector('[data-count]')!.className).toContain('--danger')
+  })
+
+  it('offers Profile but not Sign out from the trip menu', async () => {
     mount('/t1')
     await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Trip menu' }))
-    expect(screen.getByRole('menuitem', { name: /Profile/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /Sign out/ })).toBeTruthy()
+    const menu = screen.getByRole('dialog', { name: 'Trip menu' })
+    expect(within(menu).getByRole('button', { name: /Profile/ })).toBeTruthy()
+    expect(within(menu).queryByRole('button', { name: /Sign out/ })).toBeNull()
   })
 })
 

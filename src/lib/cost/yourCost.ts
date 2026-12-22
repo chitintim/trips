@@ -67,7 +67,7 @@ import {
   readOrderItemMetadata,
 } from '../../features/decisions/lib/decisionShapes'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
-import { inScopeVotes } from '../../features/decisions/lib/autoDecide'
+import { inScopeUserIds, inScopeVotes } from '../../features/decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../features/people/lib/inScopePeople'
 import { computeBalances } from '../../features/expenses/lib/balances'
 import { isTripFinished } from '../answers/answers'
@@ -474,6 +474,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   const hc = typeof input.headcount === 'number' ? { count: input.headcount, isEstimate: false } : input.headcount
   const votes = input.votes ?? []
   const countedVotes = input.participants ? inScopeVotes(votes, input.participants) : votes
+  const inScope = input.participants ? inScopeUserIds(input.participants) : null
   const events = input.events ?? []
   const bookings = input.bookings ?? []
   const expenses = input.expenses ?? []
@@ -500,8 +501,9 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   /** People who chose this option (votes + selections): the headcount an opt-in total divides by. Never below 1. */
   const optedInCount = (o: CostOptionInput): number => {
     const ids = new Set<string>()
-    for (const v of votes) if (v.option_id === o.id) ids.add(v.user_id)
-    for (const sel of o.selections ?? []) ids.add(sel.user_id)
+    for (const v of countedVotes) if (v.option_id === o.id) ids.add(v.user_id)
+    // only people who still count: someone who dropped out does not share the cost
+    for (const sel of o.selections ?? []) if (!inScope || inScope.has(sel.user_id)) ids.add(sel.user_id)
     if (userId && iAnswered(o)) ids.add(userId)
     return Math.max(ids.size, 1)
   }

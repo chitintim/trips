@@ -273,7 +273,7 @@ Rollback of anything found: the layer it belongs to (section 2), front end first
 2. Then turn open sign-up OFF (section 9), last. Previous front end: its sign-up page stops working ("Signups are currently disabled"), which is why it goes last. Rollback: switch it back on.
 3. On a real phone: a HEIC photo twice (receipt and avatar), a receipt PDF, the back gesture with sheets and a half-typed form, airplane mode then open a trip, lock for an hour and unlock, the Android share target.
 4. Set the time zone of each upcoming trip (Trip settings); Japow 2027 is `Asia/Tokyo`.
-5. Paste the three sign-in, sign-up and password reset email templates (section 10).
+5. Paste the three sign-in, sign-up and password reset email templates (section 11).
 6. Delete the two synthetic receipt PDFs in the `receipts` bucket when convenient.
 
 Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `node scripts/check-live-drift.mjs --live`, and refresh old tabs before reading anything into odd behaviour.

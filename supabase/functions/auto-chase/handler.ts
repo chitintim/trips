@@ -131,7 +131,8 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
     planned.push(...reminders.planned)
 
     // 4. receipts
-    const receipts = forcedDry ? { skipped_reason: 'dry_run_requested' } : await runReceipts(db, sender, now, opts)
+    const receiptRun = await runReceipts(db, sender, now, opts, { planned, planOnly: forcedDry })
+    const receipts = forcedDry ? { skipped_reason: 'dry_run_requested' } : receiptRun
 
     const result: RunResult = {
       success: true,

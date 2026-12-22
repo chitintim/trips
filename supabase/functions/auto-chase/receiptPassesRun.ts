@@ -40,7 +40,17 @@ export interface ReceiptPassSummary {
 export const RECEIPT_SELECT =
   'id, trip_id, paid_by, description, currency, claims_sent_at, claims_closed_at, claim_deadline, trips!inner(name, base_currency, settlement_snapshot, receipt_notices_enabled, chase_settings)'
 
-export async function runReceiptPasses(admin: AdminClient, now: Date, senders: ReceiptNoticeSenders | null): Promise<ReceiptPassSummary> {
+/** One receipt reminder that a run which sends nothing would have sent. */
+export interface PlannedReceiptReminder { userId: string; tripId: string; description: string }
+
+export interface ReceiptPassOptions {
+  /** Called (only when there are no senders) for each reminder that would go out, so a dry run can list it. */
+  onPlanned?: (r: PlannedReceiptReminder) => void
+  /** Only work out the plan: apply no deadline and send no result notice. */
+  planOnly?: boolean
+}
+
+export async function runReceiptPasses(admin: AdminClient, now: Date, senders: ReceiptNoticeSenders | null, options: ReceiptPassOptions = {}): Promise<ReceiptPassSummary> {
   const s: ReceiptPassSummary = {
     receipt_senders_available: !!senders, receipts_considered: 0, reminder_receipts: 0, reminders_sent: 0,
     apply_candidates: 0, applied: 0, apply_skipped: 0, result_receipts: 0, result_notices_sent: 0, errors: 0, rpc_missing: false, skipped_reason: null,
@@ -60,7 +70,7 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
     s.receipts_considered = rows.length
 
     // ---- receipt reminders ----
-    const reminders = senders ? selectReminderCandidates(rows, now) : []
+    const reminders = senders || options.onPlanned ? selectReminderCandidates(rows, now) : []
     s.reminder_receipts = reminders.length
     for (const r of reminders) {
       try {
@@ -87,7 +97,17 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
           const { data: mutedRows, error: mErr } = await admin.from('trip_participants').select('user_id').eq('trip_id', r.trip_id).eq('reminders_muted', true).in('user_id', who)
           if (!mErr) for (const m of (mutedRows ?? []) as Array<{ user_id: string }>) muted.add(m.user_id)
         }
-        for (const userId of who.filter((u) => !muted.has(u))) {
+        const toRemind = who.filter((u) => !muted.has(u))
+        if (!senders) {
+          // Planning only. The sender itself checks the person's own opt-out, so the plan must too.
+          if (toRemind.length === 0) continue
+          const { data: off, error: oErr } = await admin.from('users').select('id').eq('email_notifications_enabled', false).in('id', toRemind)
+          if (oErr) throw oErr
+          const optedOut = new Set(((off ?? []) as Array<{ id: string }>).map((x) => x.id))
+          for (const userId of toRemind) if (!optedOut.has(userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
+          continue
+        }
+        for (const userId of toRemind) {
           const out = await senders!.sendReceiptReminderNotice({ admin, expenseId: r.id, userId, deadline: r.claim_deadline! })
           if (out && out.sent) s.reminders_sent++
         }
@@ -96,6 +116,8 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
         console.warn('[auto-chase] receipt reminder failed for', r.id, e instanceof Error ? e.message : e)
       }
     }
+
+    if (options.planOnly) return s
 
     // ---- apply deadlines (no provider needed, quiet hours never apply: the rule applies whether or not anyone is emailed) ----
     const due = selectApplyCandidates(rows, now)

@@ -146,6 +146,16 @@ Deno.test('runner: reminders go to tagged non-responders only; trip reminder swi
   assertEquals(f.rpcCalls.includes('apply_receipt_deadline:e1'), false)
 })
 
+Deno.test('runner: with no senders a dry run lists the reminders it would send; plan-only applies nothing', async () => {
+  const f = fakeAdmin({ rows: [row({ claim_deadline: hrs(5) }), row({ id: 'e2', claim_deadline: hrs(-1) })], tagged: ['payer', 'a', 'b'], responded: ['b'], apply: () => ({ data: { applied: true } }) })
+  const planned: string[] = []
+  const sum = await runReceiptPasses(f.admin, now, null, { onPlanned: (r) => planned.push(`${r.userId}:${r.tripId}`), planOnly: true })
+  assertEquals(planned, ['a:t1'])
+  assertEquals(sum.reminders_sent, 0)
+  assertEquals(sum.applied, 0)
+  assertEquals(f.rpcCalls, ['_receipt_tagged:e1'])
+})
+
 const closedRow = (o: Partial<ReceiptRow> & { trip?: Record<string, unknown> } = {}) => row({ claim_deadline: hrs(-2), claims_closed_at: hrs(-1), ...o })
 const claims = [
   { user_id: 'a', leftover_amount: 4, amount_owed: 14 }, { user_id: 'z', leftover_amount: 0, amount_owed: 9 },

@@ -1,6 +1,9 @@
+import { Fragment } from 'react'
 import { Badge, Row } from '../../../components/ui'
 import { formatTime } from '../../timeline/lib/categoryConfig'
 import { RowTime } from './RowTime'
+import { kindIcon, planRowLines } from '../lib/planRow'
+import { readableTitle } from '../../../lib/readableTitle'
 import type { PlanItem } from '../lib/planItems'
 import type { Tables } from '../../../types/database.types'
 import type { Trip } from '../../../types'
@@ -31,25 +34,33 @@ export interface PlanItemCardProps {
   date?: string | null
 }
 
-function clashText(titles: readonly string[]): string {
-  if (titles.length === 0) return 'Clashes with something else'
-  if (titles.length === 1) return `Clashes with ${titles[0]}`
-  return `Clashes with ${titles[0]} and ${titles.length - 1} more`
-}
-
 /** One thing on the plan: its time on the left, its title, one second line, and "Booked" if it is. A tap opens it. */
 export function PlanItemCard({ item, place, onOpen, checkDate = false, subline = null, timeClash = false, clashesWith = [], where = null, date = null }: PlanItemCardProps) {
   const cancelled = !!item.booking?.cancelled
   const start = !item.allDay && item.startTime ? formatTime(item.startTime) : null
   const end = start && item.endTime ? `Until ${formatTime(item.endTime)}${item.endTime < item.startTime! ? ' next day' : ''}` : null
-  const details = [checkDate ? 'Check the date' : null, end, subline, place?.name ?? where].filter(Boolean).join(' · ')
-  const meta = cancelled ? 'Booking cancelled, needs rebooking' : timeClash ? clashText(clashesWith) : details
+  const { warning, facts } = planRowLines({ category: item.category, cancelled, timeClash, clashesWith, checkDate, end, subline, where: place?.name ?? where })
   return (
     <Row
-      leading={<RowTime date={date} month={checkDate} time={start ?? (item.allDay ? 'All day' : null)} />}
-      title={item.title}
-      meta={meta || undefined}
-      metaTone={cancelled ? 'danger' : timeClash || checkDate ? 'warn' : 'muted'}
+      leading={<RowTime date={date} month={checkDate} time={start ?? (item.allDay ? 'All day' : null)} icon={kindIcon(item.category, item.sectionType)} />}
+      title={readableTitle(item.title).text}
+      meta={
+        warning || facts.length > 0 ? (
+          <>
+            {warning && <span className={`block ${warning.tone === 'danger' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>{warning.text}</span>}
+            {facts.length > 0 && (
+              <span className="block">
+                {facts.map((fact, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ' · '}
+                    <span className={fact.warn ? 'text-[var(--text-warn)]' : undefined}>{fact.text}</span>
+                  </Fragment>
+                ))}
+              </span>
+            )}
+          </>
+        ) : undefined
+      }
       trailing={item.stage === 'booked' && !cancelled ? <Badge variant="success">Booked</Badge> : undefined}
       chevron={false}
       aria-haspopup="dialog"

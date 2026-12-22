@@ -5,6 +5,8 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { areResultsVisible } from '../lib/answerModel'
 import { sectionHasMatrixLayout } from '../lib/optionMetadata'
 import { formatMoney } from '../../../lib/money'
+import { formatDay } from '../../../lib/time/format'
+import { readableTitle } from '../../../lib/readableTitle'
 import { ordinal, RESULTS_HIDDEN } from '../lib/answerCopy'
 import { buildAnswersText, buildEveryonesAnswers, groupTotalText, linePriceText, type PersonAnswerRow } from '../lib/everyonesAnswers'
 import { MatrixView } from './MatrixView'
@@ -26,8 +28,8 @@ export interface EveryonesAnswersProps {
 
 function lineDates(start: string | null, end: string | null): string {
   if (!start && !end) return ''
-  if (!end || start === end) return start ?? ''
-  return `${start} – ${end}`
+  if (!start || !end || start === end) return formatDay(start ?? end)
+  return `${formatDay(start)} – ${formatDay(end)}`
 }
 
 function NameList({ names }: { names: string[] }) {
@@ -109,7 +111,7 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
                   return (
                     <li key={o.optionId} className="min-w-0 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
                       <div className="flex items-start justify-between gap-3">
-                        <span className="min-w-0 break-words text-body font-medium text-[var(--text-primary)]">{o.title}</span>
+                        <span className="min-w-0 break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(o.title).text}</span>
                         <span className="shrink-0 text-meta text-[var(--text-muted)]">{o.count === 1 ? '1 person' : `${o.count} people`}</span>
                       </div>
                       {names.length > 0 && (
@@ -144,7 +146,7 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
                       data.itemTotals.map((t) => (
                         <div key={t.optionId} className="flex items-center justify-between gap-3 text-body">
                           <span className="min-w-0 break-words text-[var(--text-secondary)]">
-                            {t.title} ({t.quantity})
+                            {readableTitle(t.title).text} ({t.quantity})
                           </span>
                           <span className="shrink-0 font-medium text-[var(--text-primary)]">{t.priced ? formatMoney(t.total, t.currency) : 'No price set'}</span>
                         </div>
@@ -199,7 +201,7 @@ function PersonLines({ person, showMoney = true }: { person: PersonAnswerRow; sh
           {person.lines.map((l, i) => (
             <li key={`${l.optionId}-${i}`} className="flex items-start justify-between gap-3 text-body text-[var(--text-secondary)]">
               <span className="min-w-0 break-words">
-                {l.optionTitle}
+                {readableTitle(l.optionTitle).text}
                 {l.variant ? ` (${l.variant})` : ''}
                 {l.quantity > 1 ? ` x${l.quantity}` : ''}
                 {lineDates(l.startDate, l.endDate) ? ` · ${lineDates(l.startDate, l.endDate)}` : ''}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { readableTitle } from '../../../lib/readableTitle'
 import { offerable } from '../../../lib/deletedMember'
 import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast } from '../../../components/ui'
@@ -84,7 +85,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
 
   const tie = useMemo(() => resolveTieInfo(section, sectionVotes), [section, sectionVotes])
   const leaderId = tie.pickedOptionId
-  const tiedTitles = tie.tiedOptionIds.map((id) => activeOptions.find((o) => o.id === id)?.title).filter((t): t is string => !!t)
+  const tiedTitles = tie.tiedOptionIds.map((id) => activeOptions.find((o) => o.id === id)?.title).filter((t): t is string => !!t).map((t) => readableTitle(t).text)
 
   // Everything below is "the viewer's override, else the default"; overrides clear on every open.
   const [pickId, setPickId] = useState<string | null>(null)
@@ -121,7 +122,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
       const toast = decideToastMessage({
         own,
         sectionTitle: section.title,
-        optionTitle: selected?.title ?? null,
+        optionTitle: selected ? readableTitle(selected.title).text : null,
         planDate: putOnPlan ? date : null,
         result,
       })
@@ -167,7 +168,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
       title="Decide"
       footer={
         <Button fullWidth onClick={handleConfirm} isLoading={decide.isPending} missing={blocker ? { text: blocker } : null}>
-          {selected ? `Decide: ${selected.title}` : 'Decide'}
+          {selected ? `Decide: ${readableTitle(selected.title).text}` : 'Decide'}
         </Button>
       }
     >
@@ -195,7 +196,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
                 kind="one"
                 selected={selectedId === option.id}
                 onClick={() => setPickId(option.id)}
-                title={option.title}
+                title={readableTitle(option.title).text}
                 meta={[`${score} ${unit}${score === 1 ? '' : 's'}`, standing].filter(Boolean).join(' · ')}
                 footer={
                   voters.length > 0 ? (

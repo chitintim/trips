@@ -14,6 +14,9 @@ import { bookingNoteText } from '../lib/bookingNote'
 import { useActions } from '../../../lib/queries/useActions'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { SuggestOptionRow } from './SuggestionMeta'
+import { TitleLink } from './TitleLink'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { readableTitle } from '../../../lib/readableTitle'
 import { CHANGE_ANY_TIME, NO_OPTIONS_NOTE, NO_OPTIONS_ORGANIZER_NOTE } from '../lib/answerCopy'
 import type { CardChip, StripStep } from '../lib/questionCardModel'
 
@@ -105,6 +108,10 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
   const { data: actions } = useActions(trip.id)
   const computedBookingNote = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
   const readOnly = !!tripWriteState(trip).readOnly
+  // While to-dos wait for the reply nothing is asked for.
+  const { holding } = useTodos(trip.id)
+  const chip = holding && card.chip?.tone === 'warning' ? null : card.chip
+  const title = readableTitle(card.title).text
   const canSuggest = useCanSuggestOption(trip, section, viewer, !!onManage)
   const [expanded, setExpanded] = useState(defaultExpanded ?? card.defaultExpanded)
   const [showAll, setShowAll] = useState(false)
@@ -124,15 +131,15 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
       <header className="space-y-1">
         <div className="flex items-start justify-between gap-2">
           <h3 id={titleId} className="min-w-0 flex-1 break-words text-body font-semibold text-[var(--text-primary)]">
-            {card.title}
+            {title}
           </h3>
           {onManage && (
-            <Button variant="secondary" size="sm" className="shrink-0" onClick={onManage} aria-label={`Manage question: ${card.title}`}>
+            <Button variant="secondary" size="sm" className="shrink-0" onClick={onManage} aria-label={`Manage question: ${title}`}>
               Manage
             </Button>
           )}
         </div>
-        {card.chip && <Badge variant={TONE_TO_BADGE[card.chip.tone]}>{card.chip.label}</Badge>}
+        {chip && <Badge variant={TONE_TO_BADGE[chip.tone]}>{chip.label}</Badge>}
         <p className="text-meta text-[var(--text-muted)]">{card.subtitle}</p>
         {card.autoDecideNote && <p className="text-meta text-[var(--text-muted)]">{card.autoDecideNote}</p>}
         {card.closedNote && <p className="text-meta text-[var(--text-secondary)]">{card.closedNote}</p>}
@@ -182,7 +189,8 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
               <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
                 <Icon name="check" size={20} />
                 <div className="min-w-0 flex-1">
-                  <span className="block break-words text-body font-medium text-[var(--text-primary)]">{card.decided.title}</span>
+                  <span className="block break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(card.decided.title).text}</span>
+                  <TitleLink title={card.decided.title} />
                   {decidedPrice}
                 </div>
               </div>

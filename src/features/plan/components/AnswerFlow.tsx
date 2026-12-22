@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Button } from '../../../components/ui'
+import { Modal, Button, ProgressBar } from '../../../components/ui'
+import { readableTitle } from '../../../lib/readableTitle'
 import { AnswerControl, HOW_TO_ANSWER, useQuestionAnswers, type AnswerMode } from '../../decisions'
 import { freezeFlowIds, resolveFlowSteps, progressLabel, canAdvance, summariseFlow, type StepRecord } from '../lib/answerFlow'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -153,13 +154,12 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
             </Button>
           )}
         </div>
-        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]" role="presentation">
-          <div className="h-full rounded-full bg-[var(--action)] transition-all" style={{ width: `${Math.round(fraction * 100)}%` }} />
-        </div>
+        {/* The words above say the same, so the line is for the eye. */}
+        <ProgressBar size="sm" value={Math.round(fraction * 100)} aria-hidden="true" />
       </div>
 
       <div className="space-y-1">
-        <h3 className="break-words text-heading text-[var(--text-primary)]">{section.title}</h3>
+        <h3 className="break-words text-heading text-[var(--text-primary)]">{readableTitle(section.title).text}</h3>
         {section.description && <p className="break-words text-body text-[var(--text-secondary)]">{section.description}</p>}
         {info && <p className="text-meta text-[var(--text-muted)]">{info}</p>}
       </div>

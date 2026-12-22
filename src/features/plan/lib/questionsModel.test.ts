@@ -136,6 +136,13 @@ describe('selectMapItems', () => {
 })
 
 describe('questionStatusLine', () => {
+  const line = (input: Parameters<typeof questionStatusLine>[0]) => {
+    const { text, deadline } = questionStatusLine(input)
+    return [text, deadline?.label].filter(Boolean).join(' · ')
+  }
+  const NOW = Date.parse('2027-01-07T12:00:00.000Z')
+  const by = (iso: string, passed = false) => ({ iso, label: passed ? 'answer-by time has passed' : 'answer by Sat 9 Jan', passed })
+
   const card = (over: Partial<Parameters<typeof questionStatusLine>[0]['card']> = {}): Parameters<typeof questionStatusLine>[0]['card'] => ({
     stage: 'open',
     viewerState: 'needs_answer',
@@ -146,14 +153,25 @@ describe('questionStatusLine', () => {
     ...over,
   })
   it('says how far along an open question is, and whether you have answered', () => {
-    expect(questionStatusLine({ card: card(), needsAnswer: true })).toBe('5 of 12 answered')
-    expect(questionStatusLine({ card: card() })).toBe('Not answered yet · 5 of 12 answered')
-    expect(questionStatusLine({ card: card({ viewerState: 'answered', deadline: { iso: 'x', label: 'answer by Sat 9 Jan', passed: false } }) })).toBe('You’ve answered · 5 of 12 answered · answer by Sat 9 Jan')
+    expect(line({ card: card(), needsAnswer: true })).toBe('5 of 12 answered')
+    expect(line({ card: card() })).toBe('Not answered yet · 5 of 12 answered')
+    expect(line({ card: card({ viewerState: 'answered', deadline: { iso: 'x', label: 'answer by Sat 9 Jan', passed: false } }) })).toBe('You’ve answered · 5 of 12 answered · answer by Sat 9 Jan')
   })
   it('names what was decided, and says when there is nothing to answer', () => {
-    expect(questionStatusLine({ card: card({ stage: 'decided', decided: { optionId: 'o', title: 'Villa Shirakaba' } }) })).toBe('Villa Shirakaba')
-    expect(questionStatusLine({ card: card({ stage: 'booked', ownClosedLabel: 'Answers closed' }) })).toBe('Answers closed')
-    expect(questionStatusLine({ card: card({ stage: 'closed', counts: { answered: 0, total: 12, label: '' } }) })).toBe('Nobody answered')
-    expect(questionStatusLine({ card: card({ viewerState: 'no_options' }), canManage: true })).toBe('No options yet. Add some so people can answer.')
+    expect(line({ card: card({ stage: 'decided', decided: { optionId: 'o', title: 'Villa Shirakaba' } }) })).toBe('Villa Shirakaba')
+    expect(line({ card: card({ stage: 'booked', ownClosedLabel: 'Answers closed' }) })).toBe('Answers closed')
+    expect(line({ card: card({ stage: 'closed', counts: { answered: 0, total: 12, label: '' } }) })).toBe('Nobody answered')
+    expect(line({ card: card({ viewerState: 'no_options' }), canManage: true })).toBe('No options yet. Add some so people can answer.')
+  })
+
+  it.each([
+    ['five days left', by('2027-01-12T12:00:00.000Z'), true, 'muted'],
+    ['two days left', by('2027-01-09T11:00:00.000Z'), true, 'warn'],
+    ['passed', by('2027-01-06T12:00:00.000Z', true), true, 'danger'],
+    ['two days left, not owed', by('2027-01-09T11:00:00.000Z'), false, 'muted'],
+    ['passed, not owed', by('2027-01-06T12:00:00.000Z', true), false, 'muted'],
+  ])('colours the answer-by part: %s', (_name, deadline, owes, tone) => {
+    const viewerState = owes ? 'needs_answer' : 'answered'
+    expect(questionStatusLine({ card: card({ viewerState, deadline }), needsAnswer: owes, now: NOW }).deadline).toEqual({ label: deadline.label, tone })
   })
 })

@@ -1,5 +1,6 @@
 import { Icon, IconButton, Row } from '../../../components/ui'
 import type { CompanionSuggestion } from '../lib/companions'
+import { readableTitle } from '../../../lib/readableTitle'
 
 export interface CompanionSuggestionCardProps {
   suggestion: CompanionSuggestion
@@ -15,11 +16,11 @@ export function CompanionSuggestionCard({ suggestion, onAccept, onDismiss }: Com
   return (
     <Row
       leading={<Icon name={suggestion.kind === 'suggest_transfer' ? 'bus' : 'bed'} />}
-      title={suggestion.title}
+      title={readableTitle(suggestion.title).text}
       meta={suggestion.description}
       aria-haspopup="dialog"
       onClick={() => onAccept(suggestion)}
-      action={<IconButton icon="close" label={`Dismiss: ${suggestion.title}`} onClick={() => onDismiss(suggestion)} />}
+      action={<IconButton icon="close" label={`Dismiss: ${readableTitle(suggestion.title).text}`} onClick={() => onDismiss(suggestion)} />}
     />
   )
 }

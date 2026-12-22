@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { readableTitle } from '../../../lib/readableTitle'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import type { LatLngBoundsExpression, LatLngTuple } from 'leaflet'
 import { Banner, Button, Card, Disclosure, EmptyState, Row, Skeleton } from '../../../components/ui'
@@ -186,11 +187,11 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
                   key={item.id}
                   position={[place.lat!, place.lng!]}
                   icon={iconDivIcon(markup[icon], color, { size: isSolid ? 32 : 28, hollow: !isSolid })}
-                  title={item.title}
+                  title={readableTitle(item.title).text}
                   eventHandlers={{ click: () => onOpenItem(item) }}
                 >
                   <Popup>
-                    {item.title}
+                    {readableTitle(item.title).text}
                     {!isSolid && ' (proposed)'}
                     {outside && <span className="block text-[var(--text-muted)]">{outside}</span>}
                   </Popup>

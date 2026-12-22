@@ -1,4 +1,5 @@
 import { SelectionAvatars } from '../../../components/ui'
+import { readableTitle } from '../../../lib/readableTitle'
 import { formatMoney } from '../../../lib/money'
 import type { OptionWithSelections } from '../../../lib/queries/usePlanning'
 import { readOptionMetadata, getMatrixAxes } from '../lib/optionMetadata'
@@ -75,7 +76,7 @@ export function MatrixView({ options, currency = 'GBP' }: MatrixViewProps) {
                   return (
                     <td key={col} className="border-t border-[var(--border-subtle)] p-1">
                       <div className="rounded-control border border-[var(--border-default)] bg-[var(--surface-raised)] p-2 text-center">
-                        <div className="sr-only">{option.title}</div>
+                        <div className="sr-only">{readableTitle(option.title).text}</div>
                         {option.price != null && (
                           <div className="text-body font-semibold text-[var(--text-primary)]">
                             {formatMoney(option.price, option.currency || currency || 'GBP')}
@@ -101,7 +102,7 @@ export function MatrixView({ options, currency = 'GBP' }: MatrixViewProps) {
 
       {optOut && (
         <div className="flex min-w-0 items-center justify-between gap-3 rounded-control border border-[var(--border-default)] bg-[var(--surface-raised)] p-3">
-          <span className="min-w-0 break-words text-body font-medium text-[var(--text-primary)]">{optOut.title}</span>
+          <span className="min-w-0 break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(optOut.title).text}</span>
           <span className="shrink-0 text-meta text-[var(--text-secondary)]">
             {optOut.selections.length === 1 ? '1 person' : `${optOut.selections.length} people`}
           </span>

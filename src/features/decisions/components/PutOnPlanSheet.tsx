@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readableTitle } from '../../../lib/readableTitle'
 import { Button, Modal, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useQueryClient } from '@tanstack/react-query'
@@ -110,7 +111,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
         return
       }
       if (result.created) logActivity({ verb: 'event_added', entity: { type: 'timeline_event', id: result.id, label: target.title } })
-      showToast({ type: 'success', message: `"${target.title}" is on the plan for ${shortDate(date)}` })
+      showToast({ type: 'success', message: `"${readableTitle(target.title).text}" is on the plan for ${shortDate(date)}` })
       onClose()
     } catch (err) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
@@ -134,7 +135,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
         }
       >
         <div className="space-y-2">
-          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{target.title}</p>
+          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(target.title).text}</p>
           <p className="text-body text-[var(--text-secondary)]">{entry ? `It's on ${shortDate(entry.event_date)}. ` : ''}Nothing was added twice.</p>
         </div>
       </Modal>
@@ -154,7 +155,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       }
     >
       <div className="space-y-4">
-        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{target.title}</p>
+        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(target.title).text}</p>
         <p className="text-body text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
         <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
       </div>

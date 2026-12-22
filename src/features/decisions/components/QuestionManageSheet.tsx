@@ -1,4 +1,5 @@
 import { formatDay } from '../../../lib/time'
+import { readableTitle } from '../../../lib/readableTitle'
 import { offerable } from '../../../lib/deletedMember'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Card, Icon, Modal, Row, useToast } from '../../../components/ui'
@@ -252,7 +253,7 @@ function ManageBody({
             <h3 className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</h3>
             <Badge variant={stageTone}>{stageLabel}</Badge>
             <p className="text-meta text-[var(--text-muted)]">{[card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')}</p>
-            {decidedOption && <p className="break-words text-body font-medium text-[var(--text-primary)]">{decidedOption.title}</p>}
+            {decidedOption && <p className="break-words text-body font-medium text-[var(--text-primary)]">{readableTitle(decidedOption.title).text}</p>}
             {card.stage !== 'open' && shape === 'own' && card.ownClosedLabel && <p className="text-body font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>}
           </header>
 
@@ -306,11 +307,11 @@ function ManageBody({
                   <ul aria-label="Options">
                     {liveOptions.map((o) => (
                       <li key={o.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-2 first:border-t-0">
-                        <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{o.title}</span>
+                        <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{readableTitle(o.title).text}</span>
                         <Button
                           size="sm"
                           variant="secondary"
-                          aria-label={`Edit or delete ${o.title}`}
+                          aria-label={`Edit or delete ${readableTitle(o.title).text}`}
                           onClick={() => {
                             setEditOptionId(o.id)
                             setChild('edit_option')

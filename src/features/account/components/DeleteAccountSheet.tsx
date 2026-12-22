@@ -24,6 +24,8 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
       return
     }
     setFailure(result)
+    // part of it may have happened: ask again, so the sheet says where things stand
+    await check.refetch()
     setBusy(false)
   }
 
@@ -61,8 +63,10 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
                 <p className="font-medium text-[var(--text-primary)]">This cannot be undone.</p>
                 <ul className="list-disc space-y-1 pl-5">
                   <li>You will not be able to sign in again.</li>
-                  <li>Everywhere other people can see you, your name becomes “Former member”.</li>
-                  <li>Expenses you paid, your shares and payments stay, so nobody’s balance changes. Receipts attached to those expenses stay too, because others need them.</li>
+                  <li>Everywhere other people can see you, your name becomes “Deleted member”.</li>
+                  <li>Expenses you paid, your shares and payments stay, so nobody’s balance changes. Receipts attached to those expenses stay too, because others need them. Nothing new can be charged to you.</li>
+                  <li>Comments and notes you wrote on trips stay, under that name.</li>
+                  <li>You leave every trip that has not finished. Where you are the only organiser and others are on it, make someone else an organiser first, or archive or delete the trip.</li>
                   <li>Your assistant chats, payment details, picture, other uploaded receipts, reminder settings and your own travel entries are deleted.</li>
                   <li>Your answers to open questions are removed, your to-dos are released and invite links you made are switched off.</li>
                 </ul>

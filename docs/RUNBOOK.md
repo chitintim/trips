@@ -299,7 +299,7 @@ Archive / leave / delete a trip, data download and account deletion, calendar li
 
 1. Live is the second release plus its hotfix (`f755f5b`): the front end's `/version.json` and the last deployed `auto-chase` agree with that. Note the build ids you see.
 2. `git merge-base --is-ancestor f755f5b <released commit>` succeeds.
-3. Run every pre-flight, `supabase/rehearsal/202612230*_preflight.sql` and `…202612231[0-5]*_preflight.sql`. Expected today: all safe, except that the data-rights one answers `a_missing = 2` until `20261223110000` is in (it needs that migration).
+3. Run every pre-flight, `supabase/rehearsal/202612230*_preflight.sql` and `…202612231[0-5]*_preflight.sql`. Expected today: all safe, except that the data-rights one answers `a_missing = 2` until `20261223110000` is in (it needs that migration); its group B expects `1, 0, 1, 0`.
 4. Record the current function versions (`list_edge_functions`) for rollback.
 
 #### (2) Database: six migrations, in this order
@@ -311,9 +311,11 @@ For each: pre-flight, then the rehearsal (must answer `REHEARSAL PASS` and chang
 | 1 | `20261223090000_known_gaps` | "Put on the plan" and "Decide" at the same moment; a conditional-reply deadlock; a by-hand purge of never-confirmed sign-ups; the Health money card | Health tab, **Money adds up is green** and says how many old expenses are off by rounding only | Nothing, except the card |
 | 2 | `20261223100000_calendar_links` | `calendar_feed_links`, four functions, `trip_actions.updated_at` | `select has_function_privilege('anon','public.calendar_feed(text)','EXECUTE'), has_function_privilege('authenticated','public.calendar_feed(text)','EXECUTE');` both false | Nothing |
 | 3 | `20261223110000_trip_lifecycle` | Archive, hide, leave, delete; `users.is_test`; the app can no longer delete a trip row directly; `my_dashboard` and `join_trip_via_link` replaced | `select count(*) from pg_trigger where tgname='aa_guard_archived_trip';` is 31; `select has_table_privilege('authenticated','public.trips','DELETE');` false | Nothing: no old screen deletes a trip, and nothing can be archived yet |
-| 4 | `20261223120000_data_rights` (needs 3) | Account deletion and time-zone choice. **`public.users` stops cascading from `auth.users`**; a delete trigger on `auth.users` takes over | `select count(*) from pg_constraint where conname='users_id_fkey';` is 0; `select count(*) from pg_trigger where tgname='on_auth_user_deleted';` is 1 | Nothing. In the Supabase dashboard, deleting a user who has money records or a trip others are on is now refused |
+| 4 | `20261223120000_data_rights` (needs 3) | Account deletion and time-zone choice (details: **1.8.1**). The sign-in tables are not touched; one guard trigger is added to every public table | the queries in 1.8.1, "Checks after applying" | Nothing. In the Supabase dashboard, deleting a user who has money records or a trip others are on is now refused |
 | 5 | `20261223130000_payment_handles` | `payment_handles`, its functions, a "details changed" trigger on `users.payment_details` | `select has_table_privilege('anon','public.payment_handles','SELECT');` false | Nothing; saving free-text payment details works as before |
 | 6 | `20261223150000_money_rpcs` (part A) | Money functions; `save_expense` and the receipt functions replaced; direct writes are counted, not refused | `select obj_description('public.delete_expense(uuid)'::regprocedure,'pg_proc');` shows `money rpcs since …` | Saving works. One new rule: only the payer, whoever added the expense or an organiser can change its amount, currency, rate or payer; anyone else gets a refusal on save |
+
+After migration 5 and again after migration 6, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too; then the "unguarded tables" query in 1.8.1 must return no rows.
 
 Afterwards run `supabase/checks/api_surface.sql` (all rows ok) and `supabase/checks/money_integrity.sql` (only `splits_off_by_rounding` and `itemised_without_claims` rows are expected).
 
@@ -330,7 +332,7 @@ None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do)
 | Order | Function | Flag | Check straight after |
 |---|---|---|---|
 | 1 | `trip-calendar` (**new, public**) | `--no-verify-jwt` | a made-up link answers 404 |
-| 2 | `delete-account` (**new**, signed in) | | no token: 401 |
+| 2 | `delete-account` (**new**, signed in) | | no token: 401. Signed in, with a wrong phrase (deletes nothing): `await call('delete-account', { action: 'delete_me', confirm: 'no' })` answers 422 |
 | 3 | `payment-notice` | | no token: 401 |
 | 4 | `payment-confirm` | `--no-verify-jwt` | bad token: 400 |
 | 5 | `receipt-notice` | | no token: 401 |
@@ -413,16 +415,47 @@ At least **7 days** after the new front end. After it, signed-in people cannot w
 
 #### (8) Rollback
 
-Roll back the layer that broke. Front end: push the previous commit; redeploy the previous `trip-chat` at the same time. Functions: redeploy the previous version; `functions delete trip-calendar` / `delete-account` for the new ones. Database, newest first, and **only after the front end is back** for 6 and 5: `…150000_money_rpcs_rollback` (after part B's rollback if B was applied), `…130000_payment_handles_rollback` (saved payment details are lost), `…120000_data_rights_rollback` (accounts already deleted stay deleted; **roll this back before 3**), `…110000_trip_lifecycle_rollback` (archived trips become ordinary; then re-run `20261222140000` and `20261222130000` to restore `join_trip_via_link` and `my_dashboard`), `…100000_calendar_links_rollback` (every link stops), `…090000_known_gaps_rollback`.
+Roll back the layer that broke. Front end: push the previous commit; redeploy the previous `trip-chat` at the same time. Functions: redeploy the previous version; `functions delete trip-calendar` / `delete-account` for the new ones. Database, newest first, and **only after the front end is back** for 6 and 5: `…150000_money_rpcs_rollback` (after part B's rollback if B was applied), `…130000_payment_handles_rollback` (saved payment details are lost), `…120000_data_rights_rollback` (see 1.8.1, "Rollback"; **roll this back before 3**), `…110000_trip_lifecycle_rollback` (archived trips become ordinary; then re-run `20261222140000` and `20261222130000` to restore `join_trip_via_link` and `my_dashboard`), `…100000_calendar_links_rollback` (every link stops), `…090000_known_gaps_rollback`.
 
 #### (9) Only the owner can do these
 
 1. Subscribe to a calendar link for real in Apple Calendar and in Google Calendar, and look at a timed entry, a stay and a flight. (Google may take hours to refresh.)
 2. One small real payment per provider link you use (`docs/PAYMENT_LINKS.md`: Monzo's amount format and Revolut, Wise, PayMe links are unverified).
-3. One real account deletion with a spare account: mark it "Mark as test" (Admin, Users), then Admin, "Test accounts", Remove; `select requested_by, at from public.account_deletions order by at desc limit 1;` shows `admin`. Also delete one spare account from its own Profile.
+3. Account deletion with a spare account (1.8.1, "Test on a throwaway account"). Until that has passed, nobody else should delete an account.
 4. Paste the three sign-in email templates (section 11), if not done.
 5. Japow 2027: one traveller's arrival is entered as 00:45 on 23 January. It may mean 00:45 on the 24th. Ask them, and correct it on the People tab if so.
 
+### 1.8.1 Account deletion and data download (`20261223120000_data_rights`, `delete-account`)
+
+**What it does.** `public.users` keeps its foreign key to the sign-in table exactly as before, and nothing is created, altered or dropped there. Deleting an account: the function records it in `account_deletions`, the database anonymises the profile in one transaction (it becomes "Deleted member"; money history unchanged), files are removed, and Auth's **soft delete** (`deleteUser(id, true)`) keeps the sign-in row while it hashes the address, clears the password and ends the sessions. The same address can then sign up again as a new account. Supabase's own auth audit log may still hold the old address. An access token issued before the deletion lives for up to an hour: every write made with it is refused; reading what the account could already see is not.
+
+**Apply.** As 1.2, after migration 3. It takes a brief lock on every public table (`lock_timeout` 5 s: if it times out, nothing is changed; try again), so keep to a quiet hour, not between :55 and :10. Run the pre-flight first and write down group D. The rehearsal must answer `REHEARSAL PASS`.
+
+**Checks after applying** (read only; again after every deletion):
+```sql
+select (select count(*) from public.users u where not exists (select 1 from auth.users a where a.id = u.id)) as profiles_without_login, -- same as the pre-flight
+       (select count(*) from auth.users a where not exists (select 1 from public.users u where u.id = a.id)) as logins_without_profile,  -- same as the pre-flight
+       (select count(*) from pg_constraint where conname = 'users_id_fkey' and confdeltype = 'c' and convalidated) as key_kept,           -- 1
+       (select count(*) from pg_policies where schemaname = 'public' and tablename = 'users' and cmd = 'INSERT') as profile_insert,       -- 0
+       (select count(*) from public.account_deletions where finished_at is null) as unfinished;                                           -- 0
+-- unguarded tables: no rows
+select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+   and not exists (select 1 from pg_trigger g where g.tgrelid = c.oid and g.tgname = 'aa_refuse_deleted_account');
+```
+
+**A deletion that stopped half way** shows on the admin Dashboard under "Unfinished account deletions". "Finish" is offered once the details are removed; before that nothing is gone, and the person tries again from Profile (Profile also tells them).
+
+**Test on a throwaway account** (after functions and front end are out).
+*Only the owner:* make a spare account with an address you can read (the sign-in code goes to it), and for step 5 read the second code.
+*Agent, in the owner's signed-in pages:*
+1. Add the spare account to the test trip `17c173d4-…`. As the owner, add an expense of £2 split between the two; signed in as the spare account, record paying the owner £1 and confirm it as the owner (only the owner is emailed, plus the spare address).
+2. Note the trip's balances. As the spare account: Profile, "Download my data" (a file arrives), then "Delete my account", type the phrase. Expect the sign-in screen.
+3. Run the checks above, and `select requested_by, data_removed_at is not null d, files_removed_at is not null f, finished_at is not null done, failed_step from public.account_deletions order by started_at desc limit 1;` expects `self, true, true, true, null`.
+4. `select a.deleted_at is not null soft, a.email not like '%@%' hashed, u.full_name, u.email like 'deleted-%' tombstone from auth.users a join public.users u using (id) where a.deleted_at is not null;` expects `true, true, Deleted member, true`. Balances are as noted; the expense shows "Deleted member"; adding a new expense that includes them is refused.
+*Only the owner:* 5. Sign up again with the same address: it is a new, empty account. 6. Dashboard, Authentication, Users: "Delete user" on the deleted one must fail.
+If step 3 or 4 differs, Auth did not behave as its source says: stop, turn the function off (`functions delete delete-account`) and report.
+
+**Rollback.** `functions delete delete-account` (or put back the previous version) first; finish any half-done deletion; then `…120000_data_rights_rollback.sql` and delete the `schema_migrations` row. Nothing in the sign-in tables needs undoing. It removes the functions, the guards and the storage policies, puts back the receipt "tagged" rule and the profile INSERT policy, and **keeps** the columns, the records, the anonymised rows, the hard-delete guard on `public.users` and the line that stops a hashed address being copied onto a deleted profile. Deleted accounts stay deleted.
 
 ---
 
@@ -728,7 +761,7 @@ Body:
 
 **Archive, leave and delete a trip.** An archived trip is read-only (trigger `aa_guard_archived_trip` on each trip table) and no function emails about it or runs the assistant, the link reader or a receipt scan for it; confirming a payment already marked as paid still works. `set_trip_archived(trip, false)` undoes it. `delete_trip` is the only way the app deletes a trip; its receipt files wait in `storage_cleanup_queue` until the hourly `auto-chase` run removes them (rows stuck at 24 attempts need a look). A trip whose every person is a test account (or you) can be deleted from Admin, Trips, money and all.
 
-**Accounts.** A deleted account stays as a "Former member" row (`users.deleted_at`) so money history is untouched; its calendar links and payment details are removed. If a deletion stopped half way (the person saw "press delete again"), pressing it again finishes it; to find any: `select id from public.users u where deleted_at is not null and exists (select 1 from auth.users a where a.id = u.id);` then delete those sign-in accounts in the dashboard. No cron, no email.
+**Accounts.** A deleted account stays as a "Deleted member" row (`users.deleted_at`) so money history is untouched and nothing new can be charged to it; its calendar links and payment details are removed. A deletion that stopped half way shows on the admin Dashboard ("Unfinished account deletions") and in the person's Profile; never finish one by deleting the user in the Supabase dashboard (it is refused). Details, checks and rollback: 1.8.1. No cron, no email.
 
 **Calendar links.** The link is a secret in the address (calendar apps cannot send it any other way). The app keeps only its fingerprint, but Supabase's request logs show function addresses: treat access to those logs as access to the calendars. Switch off: `functions delete trip-calendar`, or `UPDATE calendar_feed_links SET revoked_at = now() WHERE revoked_at IS NULL;`.
 

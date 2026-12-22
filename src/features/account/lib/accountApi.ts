@@ -12,10 +12,15 @@ export interface Blocker {
   trip_name?: string
   amount_minor?: number
   currency?: string
+  /** The trip is archived, so nothing on it can be settled until an organiser unarchives it. */
+  archived?: boolean
 }
 
 export interface DeletionCheck {
+  /** The details are already gone; only the sign-in is still to be closed. */
   deleted: boolean
+  /** A deletion was started and has not finished. */
+  in_progress?: boolean
   blockers: Blocker[]
 }
 
@@ -27,7 +32,7 @@ export async function checkAccountDeletion(): Promise<DeletionCheck> {
 
 export type DeletionResult = { ok: true } | { ok: false; message: string; blockers: Blocker[] }
 
-export async function requestDeletion(request: { action: 'delete_me' } | { action: 'remove_test_account'; userId: string }): Promise<DeletionResult> {
+export async function requestDeletion(request: { action: 'delete_me' } | { action: 'remove_test_account' | 'resume_deletion'; userId: string }): Promise<DeletionResult> {
   const { data, error } = await supabase.functions.invoke('delete-account', { body: { ...request, confirm: CONFIRM_PHRASE } })
   if (!error && data?.success) return { ok: true }
   // a non-2xx answer arrives as an error whose context is the response
@@ -47,14 +52,16 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
       const currency = b.currency ?? 'GBP'
       const money = formatMoneyExact(fromMinorUnits(Math.abs(minor), currency), currency)
       const verb = minor < 0 ? (you ? 'You still owe' : 'They still owe') : you ? 'You are still owed' : 'They are still owed'
-      return `${verb} ${money} on ${trip}. Settle up first, or ask an organiser.`
+      return b.archived ? `${verb} ${money} on ${trip}, which is archived. Ask an organiser to unarchive it, then settle up.` : `${verb} ${money} on ${trip}. Settle up first, or ask an organiser.`
     }
     case 'balance_unknown':
       return `An expense on ${trip} has no exchange rate yet, so ${you ? 'your' : 'their'} balance is not known. Ask an organiser to fix it first.`
     case 'last_organiser':
-      return `${you ? 'You are' : 'They are'} the only organiser of ${trip}. Make someone else an organiser first.`
+      return `${you ? 'You are' : 'They are'} the only organiser of ${trip}. Make someone else an organiser first, or archive or delete the trip.`
     case 'open_receipt':
       return `A shared receipt on ${trip} is waiting for ${you ? 'your' : 'their'} items. Answer it first.`
+    case 'open_payment':
+      return `A payment on ${trip} is marked as paid and still has to be confirmed. Get it confirmed first.`
     case 'only_admin':
       return `${you ? 'You are' : 'They are'} the only site admin, so this account cannot be deleted.`
     case 'admin_role':

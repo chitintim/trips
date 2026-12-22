@@ -1,8 +1,8 @@
-// delete-account: a signed-in person deletes their own account, or the site admin removes a test account.
+// delete-account: a signed-in person deletes their own account, or the site admin removes a test account or finishes a half-done deletion.
 //
 // The database does the anonymising (delete_account, service role only, one transaction, preconditions re-checked there). This function exists because the
-// sign-in account can only be removed through the Auth admin API, and uploaded files only through the Storage API. The service-role client is used for exactly
-// those three things; WHO is acting comes from the caller's own token, never from the request. Order and failure handling: handler.ts.
+// sign-in account can only be closed through the Auth admin API, and uploaded files only through the Storage API. The service-role client is used for exactly
+// those things; WHO is acting comes from the caller's own token, never from the request. Order and failure handling: handler.ts.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { handleCorsPreflight } from '../_shared/cors.ts'
@@ -18,6 +18,20 @@ function deps(admin: SupabaseClient, caller: SupabaseClient): DeleteDeps {
       const { data, error } = await caller.rpc('is_admin', { p_user_id: userId })
       if (error) throw new Error(`is_admin: ${error.message}`)
       return data === true
+    },
+    async begin(target, actor) {
+      const { data, error } = await admin.rpc('begin_account_deletion', { p_user: target, p_actor: actor })
+      if (error) throw new Error(`begin_account_deletion: ${error.message}`)
+      return data as RunResult
+    },
+    async note(target, step, ok) {
+      const { error } = await admin.rpc('note_account_deletion', { p_user: target, p_step: step, p_ok: ok })
+      if (error) throw new Error(`note_account_deletion: ${error.message}`)
+    },
+    async dataRemoved(target) {
+      const { data, error } = await admin.from('account_deletions').select('data_removed_at').eq('user_id', target).maybeSingle()
+      if (error) throw new Error(`account_deletions: ${error.message}`)
+      return data?.data_removed_at != null
     },
     async runDelete(target, actor) {
       const { data, error } = await admin.rpc('delete_account', { p_user: target, p_actor: actor })
@@ -39,8 +53,9 @@ function deps(admin: SupabaseClient, caller: SupabaseClient): DeleteDeps {
         if (error) throw new Error(`remove ${bucket}: ${error.message}`)
       }
     },
-    async deleteAuthUser(userId) {
-      const { error } = await admin.auth.admin.deleteUser(userId)
+    async closeSignIn(userId) {
+      // true = SOFT delete: the sign-in row stays (never a hard delete: that would cascade into the profile)
+      const { error } = await admin.auth.admin.deleteUser(userId, true)
       // already gone (a retry after a lost reply) is success
       if (error && error.status !== 404) throw new Error(`deleteUser: ${error.message}`)
     },

@@ -31,17 +31,19 @@ test('downloads a file of my own data, with no other person’s email', async ({
 
 test('says why the account cannot be deleted, then deletes once nothing is in the way', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
-  mock.override({ match: (t) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [{ kind: 'balance', trip_name: 'Alpine Planning', amount_minor: -1500, currency: 'GBP' }] }, times: 1 })
+  // one object, so the answer can change once the block has been dealt with (both Profile and the sheet ask)
+  const check = { match: (t: string) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [{ kind: 'balance', trip_name: 'Alpine Planning', amount_minor: -1500, currency: 'GBP' }] as object[] } }
+  mock.override(check)
   await openProfile(page)
   await page.getByRole('button', { name: 'Delete my account' }).click()
   await expect(page.getByText('You still owe £15.00 on Alpine Planning.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Close', exact: true }).last().click()
 
-  mock.override({ match: (t) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [] } })
+  check.body = { deleted: false, blockers: [] }
   mock.override({ match: (t) => t === 'functions/delete-account', body: { success: true } })
   await page.getByRole('button', { name: 'Delete my account' }).click()
   const sheet = page.getByRole('dialog').last()
-  await expect(sheet.getByText('Former member', { exact: false })).toBeVisible()
+  await expect(sheet.getByText('your name becomes “Deleted member”', { exact: false })).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Delete my account' })).toBeDisabled()
   await sheet.getByRole('textbox').fill('delete my account')
   await sheet.getByRole('button', { name: 'Delete my account' }).click()
@@ -49,4 +51,18 @@ test('says why the account cannot be deleted, then deletes once nothing is in th
   const calls = mock.writesTo('functions/delete-account')
   expect(calls).toHaveLength(1)
   expect(calls[0].body).toEqual({ action: 'delete_me', confirm: 'delete my account' })
+})
+
+test('a deletion that stopped half way is shown in Profile and can be finished', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  mock.override({ match: (t) => t === 'rpc/account_deletion_check', body: { deleted: true, in_progress: true, blockers: [] } })
+  mock.override({ match: (t) => t === 'functions/delete-account', body: { success: true } })
+  await openProfile(page)
+  await expect(page.getByText('Your account deletion did not finish.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Finish deleting' }).click()
+  const sheet = page.getByRole('dialog').last()
+  await sheet.getByRole('textbox').fill('delete my account')
+  await sheet.getByRole('button', { name: 'Delete my account' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(mock.writesTo('functions/delete-account')).toHaveLength(1)
 })

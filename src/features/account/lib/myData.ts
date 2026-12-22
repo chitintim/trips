@@ -51,6 +51,8 @@ export interface MyTrip {
   your_reply: string | null
   your_reply_note: string | null
   reminders_off_for_this_trip: boolean
+  /** A "coming if…" reply: what kind, and the date if it has one. */
+  your_reply_condition: { type: string; date: string | null } | null
   still_on_the_trip: boolean
   /** Null when you are no longer on the trip (its money is no longer visible to you). */
   your_money: { you_paid: number; your_share: number; balance: number; balance_means: string } | null
@@ -67,10 +69,14 @@ export interface MyData {
   travel_and_plans: Row[]
   notes_and_comments: Row[]
   assistant_chat: Row[]
+  /** Text you gave the assistant to turn into plans, and the change cards it made for you. */
+  assistant_drafts: Row[]
+  assistant_cards: Row[]
   reminders_sent_to_you: Row[]
   /** That you have a calendar link and when it was last read. The link itself is a secret the app does not keep, so it is never in the file. */
   calendar_links: { for: string; made_at: string | null; last_read_at: string | null }[]
   your_receipt_files: { file: string; link: string | null; link_expires_after_days: number }[]
+  your_picture_files: { file: string; link: string }[]
 }
 
 const pick = (row: Row, keys: string[]): Row => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]))
@@ -181,6 +187,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
       your_reply: m.confirmation_status ?? null,
       your_reply_note: m.confirmation_note ?? null,
       reminders_off_for_this_trip: !!m.reminders_muted,
+      your_reply_condition: m.conditional_type && m.conditional_type !== 'none' ? { type: m.conditional_type, date: m.conditional_date ?? null } : null,
       still_on_the_trip: active,
       your_money: money?.money ?? null,
       expenses: money?.expenses ?? [],
@@ -188,7 +195,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     })
   }
 
-  const [votes, selections, passes, completions, actions, checklists, plans, notes, comments, chat, reminders] = await Promise.all([
+  const [votes, selections, passes, completions, actions, checklists, plans, notes, comments, chat, reminders, drafts, cards] = await Promise.all([
     all(() => table('option_votes').select('rank, created_at, options(title, planning_sections(title))').eq('user_id', me).order('id')),
     all(() => table('selections').select('selected_at, options(title, planning_sections(title))').eq('user_id', me).order('id')),
     all(() => table('question_passes').select('kind, created_at, section_id').eq('user_id', me).order('section_id')),
@@ -200,6 +207,9 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     all(() => table('comments').select('content, created_at').eq('user_id', me).order('id')),
     all(() => table('trip_chat_messages').select('role, content, created_at').or(`thread_user_id.eq.${me},user_id.eq.${me}`).order('created_at').order('id')),
     all(() => table('notifications').select('kind, title, sent_at, channel').eq('user_id', me).order('sent_at').order('id')),
+    all(() => table('ai_proposals').select('source_text, status, created_at').eq('created_by', me).order('id')),
+    // not the card's contents: those can name other people
+    all(() => table('chat_actions').select('kind, status, created_at').eq('user_id', me).order('id')),
   ])
 
   // structured payment details arrive with their own migration; before it there is nothing to read
@@ -215,6 +225,12 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   const signed = paths.length ? await supabase.storage.from('receipts').createSignedUrls(paths, RECEIPT_LINK_SECONDS) : { data: [], error: null }
   if (signed.error) throw signed.error
   const links = new Map((signed.data ?? []).map((s) => [s.path, s.signedUrl || null]))
+
+  const pictures = await supabase.storage.from('avatars').list(me, { limit: 1000 })
+  if (pictures.error) throw pictures.error
+  const pictureFiles = (pictures.data ?? [])
+    .filter((f) => f.id !== null)
+    .map((f) => ({ file: f.name, link: supabase.storage.from('avatars').getPublicUrl(`${me}/${f.name}`).data.publicUrl }))
 
   const answer = (kind: string, r: Row): Row => ({ kind, question: r.options?.planning_sections?.title ?? null, answer: r.options?.title ?? null, rank: r.rank ?? null, when: r.created_at ?? r.selected_at ?? null })
   return {
@@ -236,6 +252,8 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     travel_and_plans: plans.map((p) => pick(p, ['event_date', 'start_time', 'end_time', 'title', 'description', 'category', 'location'])),
     notes_and_comments: [...notes.map((n) => ({ kind: n.note_type, text: n.content, when: n.created_at })), ...comments.map((c) => ({ kind: 'comment', text: c.content, when: c.created_at }))],
     assistant_chat: chat.map((c) => pick(c, ['role', 'content', 'created_at'])),
+    assistant_drafts: drafts.map((d) => pick(d, ['source_text', 'status', 'created_at'])),
+    assistant_cards: cards.map((c) => pick(c, ['kind', 'status', 'created_at'])),
     reminders_sent_to_you: reminders.map((n) => pick(n, ['kind', 'title', 'sent_at', 'channel'])),
     calendar_links: (calendarLinks.data ?? []).map((l) => ({
       for: l.trip_id ? (tripName.get(l.trip_id) ?? 'a trip') : 'all your trips',
@@ -243,6 +261,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
       last_read_at: l.last_fetched_at ?? null,
     })),
     your_receipt_files: paths.map((p) => ({ file: p.slice(p.indexOf('/') + 1), link: links.get(p) ?? null, link_expires_after_days: RECEIPT_LINK_SECONDS / 86400 })),
+    your_picture_files: pictureFiles,
   }
 }
 

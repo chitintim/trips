@@ -1,3 +1,4 @@
+import { formatDay } from '../../../lib/time'
 import type { TimelineEvent } from '../../../types'
 import { isOwnTravelRow } from './myTravel'
 
@@ -19,4 +20,10 @@ export function decideTravelSeed(draft: { basedOn: string } | null, liveFingerpr
   if (!draft) return 'live'
   if (draft.basedOn !== liveFingerprint) return 'live'
   return draftDiffersFromLive ? 'draft' : 'live'
+}
+
+/** A time in the small hours is easy to file under the wrong day (a landing "late on the 23rd" at 00:45 is on the 24th): say which day it means. */
+export function justAfterMidnight(date: string, time: string): string | null {
+  if (!date || !time || time >= '04:00') return null
+  return `${time.slice(0, 5)} is just after midnight at the start of ${formatDay(date)}. If you mean late that night, pick the next day.`
 }

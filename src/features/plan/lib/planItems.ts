@@ -53,7 +53,7 @@ import type { Booking } from '../../../lib/queries/useBookings'
 import type { TimelineEvent } from '../../../types'
 import { readOptionMetadata } from '../../decisions/lib/optionMetadata'
 import { type VotingMethod } from '../../decisions/lib/voting'
-import { chooseBookings, planOptions, type PlanItemStage } from './planList'
+import { chooseBookings, planOptions, shownEventCategory, type PlanItemStage } from './planList'
 import { inScopeVotes } from '../../decisions/lib/autoDecide'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import { computeOptionPrice, type OptionPrice, type PriceTrip } from '../../../lib/cost/optionPrice'
@@ -207,7 +207,7 @@ export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItems
       endTime: event.end_time,
       allDay: event.all_day ?? false,
       placeId: event.place_id,
-      category: event.category,
+      category: shownEventCategory(event),
       optionId: event.source_option_id,
       eventId: event.id,
       bookingId: booking?.id ?? null,

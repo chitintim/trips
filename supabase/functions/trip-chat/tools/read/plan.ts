@@ -3,7 +3,7 @@
  * code as the screen (_shared/plan/planList.ts, mirrored from the app); this file only words them.
  */
 import type { ToolModule } from '../types.ts'
-import { deriveMilestones, planDays } from '../../../_shared/plan/planList.ts'
+import { deriveMilestones, planDays, shownEventCategory } from '../../../_shared/plan/planList.ts'
 import { inScopeVotes } from '../../../_shared/decisions/autoDecide.ts'
 import { S, bookingStatusWords, dateArg, dateWords, eventCategoryWords, failed, loadData, moneyExact, nameOf, readTool, timeWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
@@ -45,7 +45,7 @@ export const getPlanTool: ToolModule = readTool({
       const row: Record<string, unknown> = {
         title: wrap(item.title),
         day: dateWords(item.date),
-        category: e ? eventCategoryWords(e.category) : 'Booked',
+        category: e ? eventCategoryWords(shownEventCategory(e as never)) : 'Booked',
       }
       // Same wording as the Plan screen for a day before or after the trip (a normal part of the plan, not an error).
       const outside = item.date ? dateNote(item.date.slice(0, 10), data.trip.start_date, data.trip.end_date) : null

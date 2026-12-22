@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { composePlanItems, groupPlanItemsByDate } from './planItems'
 import { selectDaysItems } from './questionsModel'
 import { outUserIds, withoutOutTravel } from './travelGrouping'
-import { planDays } from './planList'
+import { planDays, shownEventCategory } from './planList'
 import { inScopeVotes } from '../../decisions/lib/autoDecide'
 
 const event = (id: string, title: string, date: string, time: string | null, extra: Record<string, unknown> = {}) => ({
@@ -55,5 +55,15 @@ describe('the Plan screen and get_plan list the same things', () => {
   it('and in "Not scheduled yet"', () => {
     expect(shape(tool.notScheduled)).toEqual(shape(screen.notScheduled))
     expect(tool.notScheduled.map((i) => i.id)).toEqual(['o-win'])
+  })
+})
+
+describe('a train typed into the "Flight or train" box is not shown as a flight', () => {
+  const travelEvent = (title: string) => ({ title, category: 'flight', metadata: { travel_details: true } })
+  it('goes by the title, for travel journeys only', () => {
+    expect(shownEventCategory(travelEvent('Shinkansen to Nagano'))).toBe('transport')
+    expect(shownEventCategory(travelEvent('Florence arrives'))).toBe('flight')
+    expect(shownEventCategory(travelEvent('Flight then train to Nagano'))).toBe('flight')
+    expect(shownEventCategory({ title: 'Train museum', category: 'flight', metadata: null })).toBe('flight')
   })
 })

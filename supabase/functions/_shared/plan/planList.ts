@@ -310,6 +310,19 @@ export function planOptions<S extends PlanSectionInput<PlanOptionInput>>(input: 
   return out
 }
 
+const RAIL_OR_ROAD = /\b(shinkansen|train|rail|bus|coach|ferry|tram|metro|taxi|uber)\b/i
+const AIR = /\b(flight|flights|fly|plane|airport)\b/i
+
+/**
+ * The kind to show for an event. A travel journey is stored as a flight whenever its "Flight or train" box was filled in, so a journey
+ * whose title plainly says rail or road ("Shinkansen to Nagano") is shown as transport.
+ */
+export function shownEventCategory(event: { category?: string | null; title: string; metadata: Json | null }): string | null {
+  const category = event.category ?? null
+  if (category !== 'flight' || !isTravelDetailsEvent(event)) return category
+  return RAIL_OR_ROAD.test(event.title) && !AIR.test(event.title) ? 'transport' : category
+}
+
 // ---------------------------------------------------------------------------
 // What the Days list shows
 // ---------------------------------------------------------------------------

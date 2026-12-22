@@ -60,7 +60,7 @@ export const createQuestionModule: ActionModule = {
     ]
     const hasNotes = params.options.some((o) => o.note?.trim())
     return {
-      icon: '❓',
+      icon: 'question',
       title: 'Ask the group a question',
       rows,
       line: `Ask "${params.title.trim()}"`,

@@ -23,7 +23,7 @@ export const addOptionModule: ActionModule = {
     const params = p(action)
     const q = live.sections.find((s) => s.id === params.section_id)
     return {
-      icon: '➕',
+      icon: 'add',
       title: 'Add an option',
       rows: [
         { label: 'Question', value: q?.title ?? 'a question' },

@@ -111,7 +111,7 @@ export const addExpenseModule: ActionModule = {
     const dup = isObj(action.preview.possible_duplicate)
     const notes = [...(dup ? ['This looks like one that is already added. Check the expenses before you confirm.'] : []), ...(params.currency !== live.baseCurrency ? [`Converted to ${live.baseCurrency} at the rate on ${formatDay(params.payment_date, now)} when you confirm.`] : [])]
     return {
-      icon: '💷',
+      icon: 'receipt',
       title: 'Add an expense',
       rows,
       line: `Add expense "${params.description.trim()}" ${money(params.amount_minor, params.currency)}`,

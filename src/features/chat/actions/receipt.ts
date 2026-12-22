@@ -87,7 +87,7 @@ export const claimItemsModule: ActionModule = {
     const total = e && action.status === 'proposed' ? money(totalMinor(e, params, live.userId), e.currency) : null
     const deadline = e ? columns(e).claim_deadline : null
     return {
-      icon: '🧾',
+      icon: 'receipt',
       title: 'Say what you had',
       rows: [
         { label: 'Receipt', value: title, quoted: true },
@@ -175,7 +175,7 @@ export const notThereModule: ActionModule = {
     const title = titleOf(e, action.preview)
     const deadline = e ? columns(e).claim_deadline : null
     return {
-      icon: '🧾',
+      icon: 'receipt',
       title: 'Say you weren’t there',
       rows: [
         { label: 'Receipt', value: title, quoted: true },

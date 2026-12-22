@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Modal, Button, Input, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, SheetForm, Input, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { ProposedActionSchema, type ProposedAction } from '../../../shared/contracts/aiProposal'
@@ -82,7 +82,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit suggested change">
-      <div className="space-y-4">
+      <SheetForm onSubmit={handleSave} submitLabel="Save changes">
         {type === 'create_option' && (
           <Select
             label="Question"
@@ -148,14 +148,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
         {type === 'create_expense_draft' && (
           <Input label="Payment date" type="date" value={values.payment_date ?? ''} onChange={set('payment_date')} />
         )}
-
-        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <Button variant="ghost" onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSave}>Save changes</Button>
-        </div>
-      </div>
+      </SheetForm>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

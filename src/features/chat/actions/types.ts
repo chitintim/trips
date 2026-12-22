@@ -10,6 +10,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import type { ChatDeps } from './deps'
+import type { IconName } from '../../../components/ui'
 
 /** One person on the trip as the cards need them. */
 export interface LivePerson {
@@ -66,7 +67,7 @@ export interface CardRow {
 }
 
 export interface CardView {
-  icon: string
+  icon?: IconName
   title: string
   rows: CardRow[]
   /** One-line summary for the compact tap card. */

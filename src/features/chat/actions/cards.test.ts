@@ -63,7 +63,7 @@ describe('cards are built from the structured action and live data only', () => 
     const me = render(envelope('add_todo', todoParams({ person_id: ME }), { requires: 'tap' }))
     expect(me).toContain('Add to-do "Book the ferry"')
     expect(me).not.toContain('For You') // compact row, no fact table
-    expect(me).toContain('Confirm')
+    expect(me).toContain('Add to-do')
   })
   it('tick_todo names the to-do from the live list, not from the action', () => {
     const t = render(withProse(envelope('tick_todo', { source: 'action', id: 'a1', op: 'tick', user_id: ME, is_group_action: false, anyone: false, done: true, claim: null }, { requires: 'tap' })))
@@ -126,10 +126,24 @@ describe('cards are built from the structured action and live data only', () => 
     expect(raw).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*Add to-do/s)
   })
   it('done shows Undo (when allowed), failed shows the red line, expired/dismissed explain themselves', () => {
-    expect(render(envelope('tick_todo', { source: 'action', id: 'a1', op: 'tick', user_id: ME, is_group_action: false, anyone: false, done: true, claim: null }, { requires: 'tap' }), 'done')).toMatch(/Done ✓.*Undo/)
+    expect(render(envelope('tick_todo', { source: 'action', id: 'a1', op: 'tick', user_id: ME, is_group_action: false, anyone: false, done: true, claim: null }, { requires: 'tap' }), 'done')).toMatch(/Done.*Undo/)
     expect(render(envelope('add_todo', todoParams()), 'failed', liveFixture(), 'Balances are frozen.')).toContain('Balances are frozen.')
     expect(render(envelope('add_todo', todoParams()), 'expired')).toContain('expired')
     expect(render(envelope('add_todo', todoParams()), 'dismissed')).toContain('Nothing was changed')
+  })
+})
+
+describe('one filled button', () => {
+  const draw = (primary: boolean) => {
+    const a = envelope('add_todo', todoParams())
+    const view = moduleFor(a.kind)!.view(a, liveFixture())
+    const none = () => undefined
+    return renderToStaticMarkup(createElement(ActionCardView, { view, tier: 'review', phase: 'proposed', message: null, doneText: null, invalid: false, showUndo: false, undoing: false, undone: false, onConfirm: none, onDismiss: none, onUndo: none, primary }))
+  }
+  it('is on the newest open card only: an older one is outlined', () => {
+    expect(draw(true)).toContain('bg-[var(--action)]')
+    expect(draw(false)).not.toContain('bg-[var(--action)]')
+    expect(text(draw(false))).toContain('Add to-do')
   })
 })
 

@@ -5,6 +5,7 @@
  * field for it, but nothing ever consumed it, so it was removed).
  */
 import type { ComponentType } from 'react'
+import type { IconName } from '../../components/ui'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import type { RetrospectivePanelProps } from './components/RetrospectivePanel'
 
@@ -21,11 +22,11 @@ export type { TripStats, CategoryTotal, PersonTotal, DayTotal, Superlatives } fr
 export const retroConfig: {
   tabId: 'retro'
   label: string
-  icon: string
+  icon: IconName
   Component: ComponentType<RetrospectivePanelProps>
 } = {
   tabId: 'retro',
   label: 'Recap',
-  icon: '🎉',
+  icon: 'trophy',
   Component: lazyWithRetry(() => import('./components/RetrospectivePanel').then((m) => ({ default: m.RetrospectivePanel }))),
 }

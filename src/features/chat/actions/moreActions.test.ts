@@ -217,7 +217,7 @@ describe('edit my to-do', () => {
   const basis = { title: 'Book the ferry', due_date: '2026-11-20', before_trip: false }
 
   it('saves the edit form’s columns once, keeping the notes, and Undo puts the old date back', async () => {
-    expect(text('edit_todo', params, data())).toContain('→')
+    expect(text('edit_todo', params, data())).toContain('(was ')
     const { ctx, d } = mkCtx(data())
     const out = await confirmAction(envelope('edit_todo', params, { basis }), { rpc: rpc(), ctx })
     expect(out.kind).toBe('done')

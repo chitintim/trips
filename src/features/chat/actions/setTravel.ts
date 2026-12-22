@@ -127,7 +127,7 @@ export const setTravelModule: ActionModule = {
     const replaces = label(pv, 'replaces_label')
     const note = pv.date_check === true ? label(pv, 'date_note') : null
     return {
-      icon: '✈️',
+      icon: 'plane',
       title: replacing ? 'Change your travel' : 'Add your travel',
       rows: [
         { label: 'Journey', value: journey },

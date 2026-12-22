@@ -24,7 +24,7 @@ export function AssistantTripSettings({ tripId, isOpen, onClose }: { tripId: str
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="md" title="Assistant">
       {!a || !a.canManage ? (
-        <Skeleton variant="card" height={120} />
+        <Skeleton variant="list" lines={2} />
       ) : (
         (() => {
           const state = tripControlState(a)
@@ -34,34 +34,34 @@ export function AssistantTripSettings({ tripId, isOpen, onClose }: { tripId: str
           const actionsValue = a.canForceOn || lockedOn ? a.trip.actions : a.trip.actions === 'off' ? 'off' : 'inherit'
           const actionsOptions = [
             ...(a.canForceOn ? FORCE : ON_OFF).filter((o) => actionsChoices(a).includes(o.value as TripActionsSetting)).map((o) => ({ ...o, disabled: !!state.actionsDisabledReason || save.isPending })),
-            ...(lockedOn ? [{ value: 'on', label: 'On (set by a site admin)', disabled: true }] : []),
+            ...(lockedOn ? [{ value: 'on', label: 'Forced on', disabled: true }] : []),
           ]
           return (
-            <div className="space-y-5">
-              <p className="text-sm text-[var(--text-secondary)]">Right now: {effectiveLabel(a.chat, a.actions)}.</p>
+            <div className="space-y-6">
+              <p className="text-body text-[var(--text-secondary)]">Right now: {effectiveLabel(a.chat, a.actions)}.</p>
               <div>
-                <p className="mb-1 text-sm font-medium text-[var(--text-primary)]">Assistant on this trip</p>
+                <p className="mb-1 text-meta font-semibold text-[var(--text-primary)]">Assistant on this trip</p>
                 <SegmentedControl
+                  fullWidth
                   aria-label="Assistant on this trip"
                   options={ON_OFF.map((o) => ({ ...o, disabled: !!state.chatDisabledReason || save.isPending }))}
                   value={chatValue}
                   onChange={(v) => change({ chat: v as TripChatSetting })}
                 />
-                {state.chatDisabledReason && <p className="mt-1 text-xs text-[var(--text-muted)]">{state.chatDisabledReason}</p>}
+                {state.chatDisabledReason && <p className="mt-1 text-meta text-[var(--text-muted)]">{state.chatDisabledReason}</p>}
               </div>
               <div>
-                <p className="mb-1 text-sm font-medium text-[var(--text-primary)]">Let it make changes with confirm cards</p>
+                <p className="mb-1 text-meta font-semibold text-[var(--text-primary)]">Let it suggest changes for people to confirm</p>
                 <SegmentedControl
+                  fullWidth
                   aria-label="Let it make changes with confirm cards"
                   options={actionsOptions}
                   value={actionsValue}
                   onChange={(v) => change({ actions: v as TripActionsSetting })}
                 />
-                {state.actionsDisabledReason ? (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">{state.actionsDisabledReason}</p>
-                ) : (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">Nothing changes until someone taps Confirm.</p>
-                )}
+                <p className="mt-1 text-meta text-[var(--text-muted)]">
+                  {state.actionsDisabledReason || (lockedOn ? 'A site admin has switched changes on. Nothing changes until someone approves it.' : 'Nothing changes until someone approves it.')}
+                </p>
               </div>
             </div>
           )

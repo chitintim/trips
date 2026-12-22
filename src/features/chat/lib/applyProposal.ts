@@ -1,4 +1,5 @@
 import { countOf } from '../../../lib/plural'
+import type { IconName } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney } from '../../../lib/money'
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
@@ -57,7 +58,7 @@ export function parseProposalActions(rawActions: Json): ParsedActionEntry[] {
 // ---------------------------------------------------------------------------
 
 export interface ActionDescription {
-  icon: string
+  icon: IconName
   /** e.g. "Add itinerary event". */
   title: string
   /** e.g. `"Dinner at Kumo" — Sat 14 Mar, 19:00`. */
@@ -87,7 +88,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
   switch (action.type) {
     case 'create_event':
       return {
-        icon: '📅',
+        icon: 'plan',
         title: 'Add to the plan',
         summary: `"${action.title}" — ${action.event_date}${action.start_time ? `, ${action.start_time}` : ''}${action.location ? ` · ${action.location}` : ''}`,
         target: 'Plan',
@@ -95,7 +96,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'create_option':
       return {
-        icon: '💡',
+        icon: 'idea',
         title: 'Add option',
         summary: `"${action.title}"${action.price != null ? ` — ${action.currency ? formatMoney(action.price, action.currency) : action.price}` : ''}`,
         target: 'Plan',
@@ -103,7 +104,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'create_booking_draft':
       return {
-        icon: '🧾',
+        icon: 'ticket',
         title: 'Track booking',
         summary: `"${action.title}"${action.vendor ? ` via ${action.vendor}` : ''}${action.amount != null ? ` — ${action.currency ? formatMoney(action.amount, action.currency) : action.amount}` : ''}`,
         target: 'Bookings',
@@ -111,7 +112,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'create_expense_draft':
       return {
-        icon: '💰',
+        icon: 'receipt',
         title: 'Add expense',
         summary: `"${action.description}" — ${formatMoney(action.amount, action.currency, { mode: 'exact' })}${action.participant_ids?.length ? ` · ${countOf(action.participant_ids.length, 'person', 'people')}` : ''}`,
         target: 'Expenses',
@@ -119,13 +120,13 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       }
     case 'update_event':
       return {
-        icon: '✏️',
+        icon: 'edit',
         title: 'Update the plan',
         summary: [
-          action.title ? `title → "${action.title}"` : null,
-          action.event_date ? `date → ${action.event_date}` : null,
-          action.start_time !== undefined ? `time → ${action.start_time ?? 'cleared'}` : null,
-          action.location !== undefined ? `location → ${action.location ?? 'cleared'}` : null,
+          action.title ? `title: "${action.title}"` : null,
+          action.event_date ? `date: ${action.event_date}` : null,
+          action.start_time !== undefined ? `time: ${action.start_time ?? 'cleared'}` : null,
+          action.location !== undefined ? `location: ${action.location ?? 'cleared'}` : null,
         ]
           .filter(Boolean)
           .join(', ') || 'No field changes',
@@ -135,15 +136,15 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'update_option': {
       const target = ctx.optionTitles?.get(action.option_id)
       const fields = [
-        action.title ? `title → "${action.title}"` : null,
-        action.price !== undefined ? `price → ${action.price != null ? `${action.currency ?? ''} ${action.price}`.trim() : 'cleared'}` : null,
+        action.title ? `title: "${action.title}"` : null,
+        action.price !== undefined ? `price: ${action.price != null ? `${action.currency ?? ''} ${action.price}`.trim() : 'cleared'}` : null,
         action.description !== undefined ? `description ${action.description ? 'updated' : 'cleared'}` : null,
         action.metadata_patch ? 'details updated' : null,
       ]
         .filter(Boolean)
         .join(', ') || 'no field changes'
       return {
-        icon: '✏️',
+        icon: 'edit',
         title: 'Update option',
         summary: `"${target ?? action.title ?? 'Option'}" — ${fields}`,
         target: 'Plan',
@@ -152,7 +153,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     }
     case 'create_section': {
       return {
-        icon: '❔',
+        icon: 'question',
         title: 'New question',
         summary: `"${action.title}" (${action.decision_shape === 'personal' ? 'Own choice' : 'Group choice'})`,
         target: 'Plan',
@@ -162,15 +163,15 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'update_section': {
       const target = ctx.sectionTitles?.get(action.section_id)
       const fields = [
-        action.title ? `title → "${action.title}"` : null,
+        action.title ? `title: "${action.title}"` : null,
         action.description !== undefined ? `description ${action.description ? 'updated' : 'cleared'}` : null,
-        action.vote_deadline !== undefined ? `deadline → ${action.vote_deadline ? formatDeadline(action.vote_deadline, deviceZone(), { always: true }) : 'cleared'}` : null,
+        action.vote_deadline !== undefined ? `deadline: ${action.vote_deadline ? formatDeadline(action.vote_deadline, deviceZone(), { always: true }) : 'cleared'}` : null,
         action.metadata_patch ? 'details updated' : null,
       ]
         .filter(Boolean)
         .join(', ') || 'no field changes'
       return {
-        icon: '✏️',
+        icon: 'edit',
         title: 'Update question',
         summary: `"${target ?? action.title ?? 'Question'}" — ${fields}`,
         target: 'Plan',
@@ -181,16 +182,16 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       const optionTitle = ctx.optionTitles?.get(action.option_id)
       const sectionTitle = ctx.sectionTitles?.get(action.to_section_id)
       return {
-        icon: '➡️',
+        icon: 'swap',
         title: 'Move option',
-        summary: `${optionTitle ? `"${optionTitle}"` : 'Option'} → ${sectionTitle ? `"${sectionTitle}"` : 'another question'}`,
+        summary: `${optionTitle ? `"${optionTitle}"` : 'Option'} to ${sectionTitle ? `"${sectionTitle}"` : 'another question'}`,
         target: 'Plan',
         isDelete: false,
       }
     }
     case 'delete_request':
       return {
-        icon: '🗑️',
+        icon: 'delete',
         title: `Delete ${action.entity_type.replace(/_/g, ' ')}`,
         summary: action.reason || 'The assistant suggests deleting this — confirm individually.',
         target: 'Danger zone',

@@ -61,7 +61,7 @@ export const rsvpModule: ActionModule = {
       if (current === 'conditional') notes.push('This replaces what you said you were waiting on.')
     }
     return {
-      icon: '🙋',
+      icon: 'person',
       title: 'Are you coming?',
       rows: [
         { label: 'Your reply', value: ANSWER[params.answer] },

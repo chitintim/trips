@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Banner, Button, Card, Disclosure, EmptyState, Icon, Modal, Section, Skeleton, useToast } from '../../../components/ui'
+import { Banner, Button, Card, Disclosure, EmptyState, Icon, Modal, Row, Section, Skeleton, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions, useClaimAction, useDeleteAction, useTodoWhoSupport, useToggleActionDone } from '../../../lib/queries/useActions'
@@ -9,6 +9,8 @@ import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useTodoGroups } from '../lib/useTodoGroups'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { TODO_ICON, todoTitle } from '../../today/lib/todoRows'
 import type { SavedTodo } from '../lib/useTodoForm'
 import { TodoRow } from './TodoRow'
 import { TodoDetailSheet } from './TodoDetailSheet'
@@ -55,6 +57,28 @@ const HIGHLIGHT_MS = 2200
 const GRABS_SECTION_ID = 'todo-section-grabs'
 /** Cards in a sheet reach out to its edges, so the rows line up with the headings. */
 const LIST = '-mx-4'
+
+/**
+ * "After you reply": everything that waits for the reply, the same number Today says is waiting. The shared to-dos are drawn as usual
+ * (`children`); the questions and travel details that wait with them have no to-do of their own, so each is a row that opens it.
+ */
+function AfterReplySection({ tripId, shared, children }: { tripId: string; shared: number; children: ReactNode }) {
+  const navigate = useNavigate()
+  const { held } = useTodos(tripId)
+  const elsewhere = held.filter((t) => t.kind === 'answer' || t.kind === 'travel')
+  if (shared + elsewhere.length === 0) return null
+  return (
+    <Section id="todo-section-yours" level={3} title={SECTION_AFTER_REPLY} count={shared + elsewhere.length}>
+      <p className="mb-2 text-meta text-[var(--text-muted)]">{AFTER_REPLY_HINT}</p>
+      <Card noPadding className={LIST}>
+        {elsewhere.map((t) => (
+          <Row key={t.id} leading={<Icon name={TODO_ICON[t.kind]} />} title={todoTitle(t)} meta={t.subtitle ?? undefined} onClick={() => navigate(`/${tripId}${t.link}`)} />
+        ))}
+        {children}
+      </Card>
+    </Section>
+  )
+}
 
 /**
  * The To-dos sheet (UX redesign 2.3): trip actions and the bring list as ONE
@@ -277,7 +301,13 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
                 <p className="text-meta text-[var(--text-muted)]">{YOURS_EMPTY}</p>
               </Section>
             )}
-            {section('todo-section-yours', holding ? SECTION_AFTER_REPLY : SECTION_YOURS, groups.yours, holding ? AFTER_REPLY_HINT : undefined)}
+            {holding && !finished && !archived ? (
+              <AfterReplySection tripId={tripId} shared={groups.yours.length}>
+                {rows(groups.yours)}
+              </AfterReplySection>
+            ) : (
+              section('todo-section-yours', holding ? SECTION_AFTER_REPLY : SECTION_YOURS, groups.yours, holding ? AFTER_REPLY_HINT : undefined)
+            )}
             {section('todo-section-everyone', SECTION_EVERYONE, groups.everyone)}
             {section('todo-section-others', SECTION_OTHERS, groups.others)}
             {section(GRABS_SECTION_ID, SECTION_GRABS, groups.upForGrabs, GRABS_HINT)}

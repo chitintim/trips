@@ -1,0 +1,52 @@
+/**
+ * One to-do count: the number on the Today tab and what Today shows ("Your to-dos" plus the to-do rows under "Organising") come from
+ * the same selector (useTodos) and must agree; so must "N to-dos are waiting" and the sheet's "After you reply". Your trips shows
+ * "Needs you" (yes or no, from the database), not a number.
+ */
+import { test, expect } from '../support/test'
+import { openScreen } from '../design/prepare'
+import { SCREENS } from '../design/screens'
+
+test.describe('the to-do count', () => {
+  test.use({ locale: 'en-GB', timezoneId: 'Europe/London', contextOptions: { reducedMotion: 'reduce' }, serviceWorkers: 'block' })
+
+  // 10/11: Today in planning, organiser and participant. 18/19: the same on the trip.
+  for (const nn of [10, 11, 18, 19]) {
+    const screen = SCREENS.find((s) => s.nn === nn)!
+    test(`${screen.viewer}, ${screen.state}: tab, Today and sheet agree`, async ({ page, mock }) => {
+      await openScreen(page, mock, screen)
+      const tab = page.locator('nav, aside').getByRole('button', { name: /^Today/ }).filter({ visible: true }).first()
+      // The count shows once it has loaded; every one of these people has something to do.
+      await expect(tab).toHaveAttribute('aria-label', /, \d+ to-dos?/)
+      const badge = Number((await tab.getAttribute('aria-label'))!.match(/, (\d+) to-dos?/)![1])
+
+      const main = page.locator('#root main')
+      const part = async (name: RegExp) => {
+        const heading = main.getByRole('heading', { name })
+        return (await heading.count()) ? Number((await heading.first().textContent())!.match(/\d+/)?.[0] ?? 0) : 0
+      }
+      await expect.poll(async () => (await part(/^Your to-dos/)) + (await part(/^Organising/)), { message: 'what Today shows adds up to the tab' }).toBe(badge)
+
+      // The sheet is the shared to-dos only (questions and payments live on their own screens), so "Yours" is part of the number, never more.
+      await page.goto(`${screen.url}?open=todos-all`)
+      const sheet = page.getByRole('dialog').last()
+      await expect(sheet).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      const headings = await sheet.getByRole('heading', { level: 3 }).allTextContents()
+      expect(Number(headings.find((h) => h.startsWith('Yours'))?.match(/\d+\s*$/)?.[0] ?? 0), headings.join(' | ')).toBeLessThanOrEqual(badge)
+    })
+  }
+
+  test('somebody who has not replied: the sheet holds as many as Today says are waiting, and the tab counts the rest', async ({ page, mock }) => {
+    const screen = SCREENS.find((s) => s.nn === 49)!
+    await openScreen(page, mock, screen)
+    const sheet = page.getByRole('dialog').last()
+    const headings = await sheet.getByRole('heading', { level: 3 }).allTextContents()
+    const held = Number(headings.find((h) => h.startsWith('After you reply'))?.match(/\d+\s*$/)?.[0] ?? 0)
+    expect(held, headings.join(' | ')).toBeGreaterThan(0)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(page.locator('#root main').getByRole('button', { name: new RegExp(`^${held} to-dos? (is|are) waiting`) })).toBeVisible()
+    // What waits is not counted on the tab: a full trip asks for no reply and nothing is owed.
+    await expect(page.locator('nav, aside').getByRole('button', { name: 'Today', exact: true }).filter({ visible: true }).first()).toBeVisible()
+  })
+})

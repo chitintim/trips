@@ -168,7 +168,7 @@ function SidebarLink({ tab }: { tab: AppShellTabItem }) {
     flex items-center gap-3 w-full px-3 py-2.5 rounded-[var(--radius-md)]
     text-sm font-medium transition-colors duration-150
     ${tab.isActive
-      ? 'bg-accent-50 text-accent-700 dark:bg-accent-950 dark:text-accent-300'
+      ? 'bg-[var(--surface-accent-soft)] text-[var(--text-accent-on-soft)] dark:bg-accent-950 dark:text-accent-300'
       : 'text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)]'
     }
   `.trim().replace(/\s+/g, ' ')

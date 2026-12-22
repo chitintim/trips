@@ -50,8 +50,8 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
       <EmptyState
         compact
         icon="🧾"
-        title="No one's tagged on this expense"
-        description="Tag participants on the expense itself before claims can be matched against them."
+        title="No one is on this expense yet"
+        description="Add people to the expense itself before claims can be matched against them."
       />
     )
   }
@@ -74,7 +74,7 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
                 <th key={p.user_id} className="px-2 py-2 font-medium text-[var(--text-secondary)]">
                   <div className="flex flex-col items-center gap-1">
                     <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
-                    <span className="text-[10px] max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? p.user.email}>
+                    <span className="text-[11px] max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? p.user.email}>
                       {headerLabels.get(p.user_id)?.label ?? p.user.full_name?.split(' ')[0] ?? p.user.email}
                     </span>
                   </div>

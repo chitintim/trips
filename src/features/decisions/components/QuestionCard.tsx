@@ -77,7 +77,7 @@ function LifecycleStrip({ steps }: { steps: StripStep[] }) {
       {steps.map((step, i) => (
         <li key={step.key} aria-current={step.state === 'current' ? 'step' : undefined} className="flex items-center gap-1.5">
           {i > 0 && <span aria-hidden="true" className={`h-px w-5 ${step.state === 'todo' ? 'bg-[var(--border-default)]' : 'bg-accent-500'}`} />}
-          <span aria-hidden="true" className={step.state === 'todo' ? 'text-[var(--text-muted)]' : 'text-accent-600'}>
+          <span aria-hidden="true" className={step.state === 'todo' ? 'text-[var(--text-muted)]' : 'text-[var(--text-accent)]'}>
             {step.state === 'todo' ? '○' : '●'}
           </span>
           <span className={step.state === 'current' ? 'font-semibold text-[var(--text-primary)]' : step.state === 'todo' ? 'text-[var(--text-muted)]' : ''}>{step.label}</span>

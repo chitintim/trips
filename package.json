@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 115",
+    "lint:ci": "eslint . --max-warnings 115 && node scripts/check-copy.mjs --strict",
     "preview": "vite preview",
     "test": "TZ=UTC vitest run",
     "test:db": "node supabase/tests/pglite/run.mjs all"

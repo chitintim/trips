@@ -76,7 +76,7 @@ export function StageRail({ status, compact = false, className = '', ...props }:
               />
               {!compact && (
                 <span
-                  className={`text-[10px] font-medium leading-none whitespace-nowrap hidden sm:block ${
+                  className={`text-[11px] font-medium leading-none whitespace-nowrap hidden sm:block ${
                     isCurrent ? 'text-accent-700 dark:text-accent-300' : 'text-[var(--text-muted)]'
                   }`}
                 >

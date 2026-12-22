@@ -110,7 +110,7 @@ export function TodoRow({ view, participants, viewer, busy = false, confirmingDe
         {confirmingDelete && (
           <div className="flex items-center gap-2 pt-1 text-xs">
             <span className="text-[var(--text-secondary)]">Delete this to-do?</span>
-            <Button variant="ghost" size="sm" onClick={onDelete} disabled={busy} className="text-danger-600 hover:text-danger-700">
+            <Button variant="ghost" size="sm" onClick={onDelete} disabled={busy} className="text-[var(--text-danger)] hover:text-danger-700">
               Delete
             </Button>
             <Button variant="ghost" size="sm" onClick={onCancelDelete}>
@@ -136,7 +136,7 @@ export function TodoRow({ view, participants, viewer, busy = false, confirmingDe
             <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit "${view.title}"`}>
               Edit
             </Button>
-            <Button variant="ghost" size="sm" onClick={onDelete} aria-label={`Delete "${view.title}"`} className="text-danger-600 hover:text-danger-700">
+            <Button variant="ghost" size="sm" onClick={onDelete} aria-label={`Delete "${view.title}"`} className="text-[var(--text-danger)] hover:text-danger-700">
               ✕
             </Button>
           </>

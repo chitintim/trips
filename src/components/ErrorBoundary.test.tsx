@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 describe('ErrorBoundary', () => {
   it('shows plain words, never the raw error, and reports the raw error with its context', () => {
     render(<ErrorBoundary label="Expenses"><Boom message="Cannot read properties of undefined (reading 'map')" /></ErrorBoundary>)
-    expect(screen.getByText(/something went wrong showing expenses/i)).toBeTruthy()
+    expect(screen.getByText(/couldn't show expenses/i)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Cannot read properties|undefined/)
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()

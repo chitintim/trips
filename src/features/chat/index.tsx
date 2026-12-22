@@ -27,7 +27,7 @@ const LazyChatSheetChunk = lazyWithRetry(() =>
 // this one is a belt-and-suspenders inner boundary, not a replacement.
 export function LazyChatSheet(props: ChatSheetProps) {
   return (
-    <ErrorBoundary label="Ask AI">
+    <ErrorBoundary label="Assistant">
       <Suspense
         // While the chunk downloads on a cold first open, show the same
         // modal shell the sheet will render into (Modal is portal-rendered

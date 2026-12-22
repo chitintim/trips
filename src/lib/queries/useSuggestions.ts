@@ -48,7 +48,7 @@ export async function suggestOption(tripId: string, input: SuggestInput): Promis
   })
   if (error) {
     if (isRpcMissingError(error, 'suggest_option')) throw new Error('Suggestions are not switched on for this trip yet.')
-    throw toRpcError(error, 'Could not add your suggestion')
+    throw toRpcError(error, "Couldn't add your suggestion")
   }
   return data as unknown as SuggestResult
 }
@@ -73,7 +73,7 @@ export function useWithdrawSuggestion(tripId: string) {
       const { data, error } = await supabase.rpc('withdraw_suggestion', { p_option_id: optionId })
       if (error) {
         if (isRpcMissingError(error, 'withdraw_suggestion')) throw new Error('Suggestions are not switched on for this trip yet.')
-        throw toRpcError(error, 'Could not withdraw your suggestion')
+        throw toRpcError(error, "Couldn't withdraw your suggestion")
       }
       return data as unknown as { option_id: string; section_id: string }
     },

@@ -12,7 +12,7 @@ export const RETRACT_CONFIRM_TITLE = 'This undoes "marked as paid".'
 /** `onBehalf`: an organizer recorded this payment as paid for the payer (so undoing it corrects THEIR entry). */
 export const retractConfirmBody = (receiverName: string, onBehalf = false) =>
   onBehalf
-    ? `An organizer recorded this payment as paid for you. Undoing it puts it back to unpaid, and ${receiverName} will be told.`
+    ? `An organiser recorded this payment as paid for you. Undoing it puts it back to unpaid, and ${receiverName} will be told.`
     : `${receiverName} will be told.`
 
 /** Settle up: shown (and Freeze / Unfreeze paused) while any payment is flagged "hasn't arrived". */
@@ -31,8 +31,7 @@ export const DISPUTED_PAYMENT_PAUSE = 'A payment is in question — sort that ou
 export function disputedPayments<T extends { status: string; receipt_disputed_at?: string | null }>(rows: ReadonlyArray<T>): T[] {
   return rows.filter((r) => r.status === 'marked_paid' && !!r.receipt_disputed_at)
 }
-export const DISPUTE_NUDGE_DAYS = 3
-export const ASK_ORGANIZER_TEXT = 'Ask an organizer to help'
+export const ASK_ORGANIZER_TEXT = 'Ask an organiser to help'
 export const askedAgainNote = (receiverName: string) => `We've asked ${receiverName} to check again`
 
 type Row = Pick<Settlement, 'id' | 'status' | 'from_user_id' | 'to_user_id'> & { receipt_disputed_at?: string | null }

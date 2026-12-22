@@ -161,8 +161,8 @@ export function PlanItemCard({
     <div
       className={`w-full rounded-[var(--radius-lg)] border p-3 transition-colors ${
         isSolid
-          ? 'border-[var(--border-default)] bg-[var(--surface-raised)] hover:border-accent-300'
-          : 'border-accent-300 bg-accent-50 dark:bg-accent-950/30 hover:border-accent-400'
+          ? 'border-[var(--border-default)] bg-[var(--surface-raised)] hover:border-[var(--border-accent-soft)]'
+          : 'border-accent-300 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 hover:border-accent-400'
       }`}
     >
       <div className="flex items-start justify-between gap-2">

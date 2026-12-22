@@ -183,7 +183,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
         finish('Idea added', { type: 'question', id: row.questionId })
       }
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save this', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save this", description: (err as Error).message })
     }
   }
 

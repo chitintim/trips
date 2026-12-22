@@ -51,10 +51,10 @@ interface Parts {
   name: string
 }
 
-export const FALLBACK_MESSAGE = 'Something went wrong. Try again, and if it keeps happening, reload the page.'
+export const FALLBACK_MESSAGE = "Couldn't do that. Try again, and if it keeps happening, reload the page."
 
 // Anchored: a plain sentence of ours that merely contains "failed to fetch" (say, "Failed to fetch the exchange rate") is not a dropped connection.
-const OFFLINE_RE = /^\s*(typeerror:\s*)?(failed to fetch|load failed|networkerror when attempting to fetch resource\.?|network request failed|network error|fetch failed|failed to send a request to the edge function|err_internet_disconnected|err_network_changed)\s*$/i
+const OFFLINE_RE = /^\s*(typeerror:\s*)?(failed to fetch|load failed|networkerror when attempting to fetch resource\.?|network request failed|network error|fetch failed|failed to send a request to the edge function|err_internet_disconnected|err_network_changed)\s*$/i // copy-ok: matches raw error text
 const TIMEOUT_RE = /timed out|timeout|the operation was aborted|signal is aborted|aborterror|request took too long/i
 const JWT_RE = /jwt expired|invalid jwt|jwt (is )?(malformed|invalid)|invalid claim|auth session missing|refresh_token_not_found|invalid refresh token|session (has )?expired|not authenticated/i
 const RLS_RE = /row[- ]level security|permission denied|not allowed to|new row violates/i
@@ -68,11 +68,11 @@ const TECHNICAL_RE = new RegExp(
     'PGRST\\d+', 'SQLSTATE', 'violates (foreign key|unique|check|not-null)', 'relation "', 'column "', 'function public\\.',
     'row[- ]level security', 'duplicate key', 'permission denied', '\\bjwt\\b', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError',
     '\\bundefined\\b', '\\bnull\\b', 'is not a function', 'cannot read', 'unexpected token', 'unexpected end of', 'JSON',
-    'failed to fetch', 'load failed', 'networkerror', 'network request failed', 'AbortError', 'TimeoutError', 'signal is aborted',
+    'failed to fetch', 'load failed', 'networkerror', 'network request failed', 'AbortError', 'TimeoutError', 'signal is aborted', // copy-ok: matches raw error text
     'HTTP \\d{3}', 'status code', 'non-2xx', '\\bat \\S+ \\(', 'syntax error', 'schema cache', 'ECONN', 'ERR_[A-Z_]+', 'Edge Function',
     'FunctionsHttpError', 'FunctionsFetchError', 'FunctionsRelayError', 'AuthApiError', 'AuthRetryableFetchError', 'AuthSessionMissingError',
     'auth session missing', 'refresh_token', 'violates', 'constraint', '\\bpg_', 'supabase', 'postgres', 'invalid input syntax', 'out of range',
-    'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout',
+    'stack', 'object Object', 'invalid input value for enum', 'could not (serialize|obtain lock)', 'deadlock', 'statement timeout', // copy-ok: matches raw error text
   ].join('|'),
   'i',
 )
@@ -237,13 +237,13 @@ export function friendlyError(err: unknown): FriendlyError {
 
   // 9. Our side.
   if ((p.status !== null && p.status >= 500) || /^(PGRST0|XX|53|57|58|08)/.test(p.code) || p.name === 'FunctionsRelayError') {
-    return make('server', 'Something went wrong on our side.', 'Try again in a minute. If it keeps happening, tell an organiser.', true, technical)
+    return make('server', "Couldn't do that because of a problem on our side.", 'Try again in a minute. If it keeps happening, tell an organiser.', true, technical)
   }
 
   // 10. A message written for people (our SQL raises, edge functions and screens use plain sentences): keep it.
   if (msg && !looksTechnical(msg)) return make(p.code === 'P0001' ? 'refused' : 'unknown', msg, '', false, technical)
 
-  return make('unknown', 'Something went wrong.', 'Try again, and if it keeps happening, reload the page.', false, technical)
+  return make('unknown', "Couldn't do that.", 'Try again, and if it keeps happening, reload the page.', false, technical)
 }
 
 /** The sentence-plus-next-step for a failure, as one string. */

@@ -48,7 +48,7 @@ export function NowNextCard({ trip }: NowNextCardProps) {
               href={googleMapsDirectionsUrl(place)}
               target="_blank"
               rel="noreferrer"
-              className="text-sm text-accent-700 hover:underline"
+              className="text-sm text-[var(--text-accent)] hover:underline"
             >
               Directions →
             </a>

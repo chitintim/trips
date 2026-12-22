@@ -65,7 +65,7 @@ export function PaymentDetailsSheet({ isOpen, onClose, currentPaymentDetails }: 
       showToast({ type: 'success', message: 'Payment details saved' })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Failed to save', description: err instanceof Error ? err.message : undefined })
+      showToast({ type: 'error', message: "Couldn't save", description: err instanceof Error ? err.message : undefined })
     } finally {
       setIsSaving(false)
     }

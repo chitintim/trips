@@ -70,7 +70,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
       })
       showToast({ type: 'success', message: 'Trip dates set', description: formatDateRange(winner.range.start, winner.range.end) })
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not set the trip dates', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't set the trip dates", description: (err as Error).message })
     }
   }
 
@@ -80,7 +80,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">🗓️ The dates question has closed</h3>
         <p className="text-sm text-[var(--text-secondary)]">
           Winning dates: <span className="font-medium text-[var(--text-primary)]">{formatDateRange(winner.range.start, winner.range.end)}</span>
-          {winner.votes > 0 ? ` (${winner.votes} ${winner.votes === 1 ? 'answer' : 'answers'})` : ' (no answers yet — earliest candidate)'}
+          {winner.votes > 0 ? ` (${winner.votes} ${winner.votes === 1 ? 'answer' : 'answers'})` : ' (no answers yet — earliest date choice)'}
         </p>
         <Button size="sm" onClick={apply} isLoading={updateTrip.isPending || updateSection.isPending}>
           Set trip dates from winner

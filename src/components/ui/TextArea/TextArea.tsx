@@ -132,7 +132,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             <span
               className={`text-sm ${
                 maxLength && currentLength > maxLength * 0.9
-                  ? 'text-warn-600'
+                  ? 'text-[var(--text-warn)]'
                   : 'text-[var(--text-muted)]'
               }`}
             >
@@ -142,7 +142,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         )}
 
         {hasError && (
-          <p id={errorId} className="mt-1.5 text-sm text-danger-600" role="alert">
+          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}

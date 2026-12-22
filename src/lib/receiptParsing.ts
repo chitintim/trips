@@ -101,7 +101,7 @@ const RECEIPT_ERROR_COPY: Record<ReceiptParseErrorCode, { message: string; retry
   },
   busy: { message: 'The scanner is busy right now. Please try again in a minute.', retryable: true },
   refused: { message: "The scanner couldn't process this one. Please enter it yourself.", retryable: false },
-  unknown: { message: 'Something went wrong while scanning. Please try again.', retryable: true },
+  unknown: { message: "Couldn't scan that. Try again.", retryable: true },
 }
 
 /**
@@ -188,7 +188,7 @@ export async function parseReceipt(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}))
-    throw buildReceiptParseError(errorData, response.status, `Failed to parse receipt (HTTP ${response.status})`)
+    throw buildReceiptParseError(errorData, response.status, `Couldn't parse receipt (HTTP ${response.status})`)
   }
 
   const result = await response.json()

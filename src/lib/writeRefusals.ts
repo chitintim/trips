@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { queryKeys } from './queries/queryKeys'
 
 export const FROZEN_WRITE_MESSAGE =
-  "Balances are frozen while people settle up, so expenses can't be added or changed. An organizer can unfreeze them in Settle up."
+  "Balances are frozen while people settle up, so expenses can't be added or changed. An organiser can unfreeze them in Settle up."
 export const RELOAD_WRITE_MESSAGE = 'This copy of the app is out of date. Reload the page, then try again.'
 export const USE_RPC_WRITE_MESSAGE = 'Freeze and unfreeze balances from Settle up. If you are already there, reload the app and try again.'
 

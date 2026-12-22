@@ -81,7 +81,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit proposed change">
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit suggested change">
       <div className="space-y-4">
         {type === 'create_option' && (
           <Select
@@ -89,7 +89,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
             value={values.section_id ?? ''}
             onChange={set('section_id')}
             options={[{ value: '', label: 'Pick a question…', disabled: true }, ...sectionOptions]}
-            helperText="Which decision this option belongs to"
+            helperText="Which question this option belongs to"
           />
         )}
 

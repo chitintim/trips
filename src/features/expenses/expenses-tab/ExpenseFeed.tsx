@@ -148,7 +148,7 @@ export function ExpenseFeed({
                   {dayHeaderLabel(date, tripStartDate, tripEndDate)}
                   {expensePart && <> · {expensePart}</>}
                   {paymentPart && <> · 💸 {paymentPart}</>}
-                  {summary.hasMissingRate && <span className="text-danger-600 normal-case font-normal"> · missing FX rate</span>}
+                  {summary.hasMissingRate && <span className="text-[var(--text-danger)] normal-case font-normal"> · missing FX rate</span>}
                 </span>
                 <span className="text-[var(--text-muted)] text-[11px] shrink-0" aria-hidden="true">
                   {expanded ? '▲' : '▼'}

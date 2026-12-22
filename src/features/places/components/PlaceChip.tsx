@@ -63,7 +63,7 @@ export function PlaceChip({ place, compact = false, className = '' }: PlaceChipP
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-accent-700 hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
+          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-accent-on-soft)] hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
           title="Open in Google Maps"
         >
           🗺️{!compact && <span>Maps</span>}
@@ -73,7 +73,7 @@ export function PlaceChip({ place, compact = false, className = '' }: PlaceChipP
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-accent-700 hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
+          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-accent-on-soft)] hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
           title="Get directions"
         >
           🧭{!compact && <span>Directions</span>}

@@ -24,16 +24,6 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: 'Other',
 }
 
-/** Tailwind background color classes, matching v1's CategoryBreakdown palette. */
-export const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
-  accommodation: 'bg-blue-500',
-  transport: 'bg-amber-500',
-  food: 'bg-orange-500',
-  activities: 'bg-emerald-500',
-  equipment: 'bg-purple-500',
-  other: 'bg-gray-500',
-}
-
 /** Hex equivalents of CATEGORY_COLORS for hand-rolled SVG charts (donut/bars), which can't use Tailwind classes. */
 export const CATEGORY_HEX: Record<ExpenseCategory, string> = {
   accommodation: '#3b82f6',

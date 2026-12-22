@@ -58,7 +58,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         setConfirming(null)
       },
       onError: (err) =>
-        showToast({ type: 'error', message: 'Could not remove the duplicate', description: err instanceof Error ? err.message : undefined }),
+        showToast({ type: 'error', message: "Couldn't remove the duplicate", description: err instanceof Error ? err.message : undefined }),
     })
   }
 
@@ -68,8 +68,8 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">These look like the same payment recorded twice</h3>
         <p className="text-xs text-[var(--text-muted)] mt-0.5">
           {canRemove
-            ? 'Nothing is changed automatically. If it really is a repeat, an organizer can remove one of the two. Freezing is paused until this is sorted out.'
-            : 'Nothing is changed automatically. An organizer can remove one if it is a repeat. Freezing is paused until then.'}
+            ? 'Nothing is changed automatically. If it really is a repeat, an organiser can remove one of the two. Freezing is paused until this is sorted out.'
+            : 'Nothing is changed automatically. An organiser can remove one if it is a repeat. Freezing is paused until then.'}
         </p>
       </div>
 

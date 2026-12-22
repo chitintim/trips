@@ -5,7 +5,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 - **Spelling is British** in everything people read: organiser, itemised, organise, cancelled, colour, favourite.
 - **Code identifiers do not change.** The database enum stays `organizer`, files stay `organizer/...`, `Itemized` in a type name stays. Only the words on screen change. (`organiserSummaryModel` style names are fine either way.)
 - The product model ([PRODUCT_MODEL.md](PRODUCT_MODEL.md)) explains how these things behave; this page only fixes the words.
-- `scripts/check-copy.mjs` (warn-only, wired into CI later) looks for the "replaces" words in strings. If a word in the right column is correct in a particular sentence (for example "poll" in a quote from a person), say so in a comment on that line.
+- `scripts/check-copy.mjs` (run by `npm run lint:ci`, so a hit fails CI) looks for the "replaces" words in strings. If a word in the right column is correct in a particular sentence (for example "poll" in a quote from a person), end that line with `// copy-ok` and say why.
 
 ## People and roles
 
@@ -78,7 +78,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 
 | Use | Instead of | Notes |
 |---|---|---|
-| **Trips** | Tim's Trip Planner, Trip Planner | The product name in the header, manifest, page title and public pages. (Recorded decision: one short name that does not read oddly to friends. Change this one row if the owner prefers another.) |
+| **Trips** | Tim's Trip Planner, Trip Planner (in the app) | The app: header, manifest and home-screen name, page title and public pages. |
+| **Tim's Trip Planner** | Trips (in email) | EMAIL only: the sender name and the header and footer brand line (`BRAND_NAME` in `supabase/functions/_shared/emailTemplate.ts`). The owner's decision; `scripts/check-copy.mjs` checks both names. |
 
 ## Style rules
 

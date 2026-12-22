@@ -30,7 +30,7 @@ export interface VerifiedNudge {
   detail: string
 }
 
-const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to nudge."
+const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to remind them about."
 
 export async function verifyNudge(
   reader: NudgeReader,
@@ -51,7 +51,7 @@ export async function verifyNudge(
       const s = await reader.settlement(entityId)
       if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
       const money = `${s.currency ?? ''} ${s.amount}`.trim()
-      if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid settlement of ${money}.` }
+      if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
       if (s.status === 'marked_paid' && s.from_user_id === targetUserId && s.receipt_disputed_at) return { detail: `They marked a payment of ${money} as paid, and the person it went to says it has not arrived.` }
       throw new ValidationError(NOT_WAITING)
@@ -68,14 +68,14 @@ export async function verifyNudge(
       const s = await reader.section(entityId)
       if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
       if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
-      return { detail: `Poll "${s.title}" needs their vote${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
+      return { detail: `Question "${s.title}" needs their answer${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
     }
     case 'unbooked_won_poll': {
       if (entityId) {
         const s = await reader.section(entityId)
         if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
       }
-      return { detail: 'A poll they are involved in has a winning option that still needs booking.' }
+      return { detail: 'A question they are involved in has a winning option that still needs booking.' }
     }
     case 'expiring_cancellation_window': {
       if (entityId) {

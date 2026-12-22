@@ -4,8 +4,6 @@ import { addDays, diffDays } from '../../../lib/time/ymd'
 import { deviceZone } from '../../../lib/time/zones'
 import { formatMoneyMinor } from '../../../lib/money'
 import type { LiveData } from './types'
-
-export const isStr = (v: unknown): v is string => typeof v === 'string'
 export const isNonEmptyStr = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
 export const isStrOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
 export const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
@@ -94,7 +92,7 @@ export function joinWords(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
 
-export const FROZEN_CARD_MESSAGE = "Balances are frozen, so expenses can't be added. Ask an organizer to unfreeze them."
+export const FROZEN_CARD_MESSAGE = "Balances are frozen, so expenses can't be added. Ask an organiser to unfreeze them."
 export const FINISHED_CARD_MESSAGE = 'This trip has finished, so this can no longer be added.'
 
 const SOURCE_WORD: Record<string, string> = { todo: 'to-do', option: 'option', expense: 'expense' }

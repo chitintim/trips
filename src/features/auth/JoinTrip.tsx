@@ -90,7 +90,7 @@ export function JoinTrip() {
         const { tripId } = await acceptInvitation(code)
         navigate(tripId ? `/${tripId}` : '/', { replace: true })
       } catch (err) {
-        setJoinError(err instanceof InvitationRefused ? err.message : 'Something went wrong joining this trip. Please try again.')
+        setJoinError(err instanceof InvitationRefused ? err.message : "Couldn't join this trip. Try again.")
       } finally {
         setJoining(false)
       }
@@ -131,7 +131,7 @@ export function JoinTrip() {
             <JoinCover className="w-32 h-24 mx-auto text-[var(--text-muted)]" />
             <h1 className="text-lg font-semibold text-[var(--text-primary)]">This invitation link isn't valid</h1>
             <p className="text-sm text-[var(--text-secondary)]">
-              The code may have expired or already been used. Ask your organizer for a fresh link.
+              The code may have expired or already been used. Ask your organiser for a fresh link.
             </p>
             {user ? (
               // A member who reopens a link that is now full, expired or switched off is still on the trip.
@@ -202,7 +202,7 @@ export function JoinTrip() {
             </div>
 
             {joinError && (
-              <div role="alert" className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+              <div role="alert" className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                 {joinError}
               </div>
             )}
@@ -221,7 +221,7 @@ export function JoinTrip() {
                   <Link
                     to="/login"
                     state={{ from: { pathname: `/join/${code.toUpperCase()}` } }}
-                    className="text-accent-700 hover:underline"
+                    className="text-[var(--text-accent)] hover:underline"
                   >
                     Sign in
                   </Link>{' '}

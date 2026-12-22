@@ -113,7 +113,7 @@ export function useUpdateSettlementStatus(tripId: string) {
       const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlementId).maybeSingle()
       if (readError) throw readError
       if (current && current.status === status) return current
-      throw new Error("This settlement couldn't be updated — it may have changed, or you don't have permission.")
+      throw new Error("This payment couldn't be updated — it may have changed, or you don't have permission.")
     },
     queryKey: () => queryKeys.settlements(tripId),
     updater: (settlements, { settlementId, status, payment_method, notes, settled_at }) =>
@@ -195,7 +195,7 @@ export function useFreezeSettlements(tripId: string) {
         p_suggestions: vars.suggestions as unknown as Json,
         p_known_paid_ids: vars.knownPaidIds,
       })
-      if (error) throw toRpcError(error, 'Could not freeze the balances')
+      if (error) throw toRpcError(error, "Couldn't freeze the balances")
       const r = (data ?? {}) as { inserted?: number; deleted_suggested?: number; skipped_duplicates?: number }
       return { inserted: r.inserted ?? 0, deletedSuggested: r.deleted_suggested ?? 0, skippedDuplicates: r.skipped_duplicates ?? 0 }
     },
@@ -209,7 +209,7 @@ export function useUnfreezeSettlements(tripId: string) {
   return useMutation({
     mutationFn: async (): Promise<void> => {
       const { error } = await supabase.rpc('unfreeze_settlements', { p_trip_id: tripId })
-      if (error) throw toRpcError(error, 'Could not unfreeze the balances')
+      if (error) throw toRpcError(error, "Couldn't unfreeze the balances")
     },
     onSettled: () => invalidateSettlementState(queryClient, tripId),
   })
@@ -221,7 +221,7 @@ export function useRemoveDuplicateSettlement(tripId: string) {
   return useMutation({
     mutationFn: async (settlementId: string): Promise<void> => {
       const { error } = await supabase.rpc('remove_duplicate_settlement', { p_settlement_id: settlementId })
-      if (error) throw toRpcError(error, 'Could not remove the duplicate')
+      if (error) throw toRpcError(error, "Couldn't remove the duplicate")
     },
     onSettled: () => invalidateSettlementState(queryClient, tripId),
   })
@@ -265,7 +265,7 @@ export function useSettleOnBehalf(tripId: string) {
         .eq('status', from)
         .select()
         .maybeSingle()
-      if (error) throw toRpcError(error, 'Could not record this payment')
+      if (error) throw toRpcError(error, "Couldn't record this payment")
       if (!data) {
         const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlement.id).maybeSingle()
         if (readError) throw readError
@@ -331,7 +331,7 @@ export function useReceiverDisputeReceipt(tripId: string) {
       const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlementId).maybeSingle()
       if (readError) throw readError
       if (current && current.status === 'marked_paid' && current.receipt_disputed_at) return current // already said
-      throw new Error('This payment has changed, so it could not be updated. Reload to see where it stands.')
+      throw new Error("This payment has changed, so it couldn't be updated. Reload to see where it stands.")
     },
     onSettled: () => invalidateSettlementState(queryClient, tripId),
   })
@@ -342,11 +342,11 @@ export function useReceiverDisputeReceipt(tripId: string) {
  * (reask_limit, not_disputed, wrong_state, capped), 502 when our side failed, 403 when it is not theirs to do.
  */
 export function askAgainErrorMessage(status: number | null | undefined, reason: string | null | undefined, receiverName: string): string {
-  if (reason === 'reask_limit') return "You've already asked twice — ask an organizer to help"
+  if (reason === 'reask_limit') return "You've already asked twice — ask an organiser to help"
   if (reason === 'not_disputed') return `${receiverName} has already replied, so there is nothing to ask again. Reload to see where it stands.`
   if (reason === 'wrong_state') return 'This payment has changed since you opened it. Reload to see where it stands.'
-  if (reason === 'capped') return `We can't send another email to ${receiverName} right now. Ask an organizer to help.`
-  if (status === 403) return "You can't ask again for this payment. Ask an organizer to help."
+  if (reason === 'capped') return `We can't send another email to ${receiverName} right now. Ask an organiser to help.`
+  if (status === 403) return "You can't ask again for this payment. Ask an organiser to help."
   if (status === 404) return "Asking again isn't available yet."
   return "Couldn't ask again. Check your connection and try again."
 }

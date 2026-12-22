@@ -18,7 +18,7 @@ import { itemizedWriteProblem, type ItemizedSaveLine } from '../itemized/itemize
 
 const MESSAGES: Record<string, string> = {
   forbidden: 'Only the person who paid, or a trip organiser, can change the items on this receipt.',
-  frozen: "Balances are frozen while people settle up, so this receipt can't be changed. An organizer can unfreeze them in Settle up.",
+  frozen: "Balances are frozen while people settle up, so this receipt can't be changed. An organiser can unfreeze them in Settle up.",
   currency_unsupported: "Itemising isn't available in this currency yet.",
   bad_line: "One of the items has an amount we can't save. Check the quantities and prices.",
   claims_closed: "This receipt's claims are closed, so its items can't be changed. Reopen it first.",

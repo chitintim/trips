@@ -413,10 +413,10 @@ describe('organiser lifecycle fixtures (decide / tie / book / close answers)', (
     const s = FIXTURES.deadlineTie
     const summary = buildOrganiserSummary(computeWaitingOn(s, NOW), 'tim', todoSurfaceCore(s, 'tim', NOW).todos)
     expect(summary.headline).toContain('1 tied')
-    expect(summary.lines[0]).toBe('Tie: choose a winner for Where to stay — any organizer can do this (1)')
+    expect(summary.lines[0]).toBe('Tie: choose a winner for Where to stay — any organiser can do this (1)')
     const leader = buildOrganiserSummary(computeWaitingOn(FIXTURES.deadlineLeader, NOW), 'tim', todoSurfaceCore(FIXTURES.deadlineLeader, 'tim', NOW).todos)
     expect(leader.headline).toContain('1 to decide')
-    expect(leader.lines[0]).toBe('Decide: Where to stay — any organizer can do this (1)')
+    expect(leader.lines[0]).toBe('Decide: Where to stay — any organiser can do this (1)')
   })
 
   it('decided by anyone (or the auto-decide job) clears the Decide / Tie to-do on every surface', () => {

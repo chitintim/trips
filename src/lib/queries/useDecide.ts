@@ -74,7 +74,7 @@ export function isRpcMissingError(err: unknown, fn: string): boolean {
 }
 
 /** A real Error carrying the server's message (supabase-js errors are plain objects). */
-export function toRpcError(err: unknown, fallback = 'Something went wrong'): Error {
+export function toRpcError(err: unknown, fallback = "Couldn't do that"): Error {
   if (err instanceof Error) return err
   if (err && typeof err === 'object') {
     const { message, hint, code, details } = err as { message?: unknown; hint?: unknown; code?: unknown; details?: unknown }
@@ -311,7 +311,7 @@ export function useDecideQuestion(tripId: string) {
         if (!user) throw new Error('Not signed in')
         return decideQuestionFallback(tripId, user.id, input)
       }
-      throw toRpcError(error, 'Could not decide this question')
+      throw toRpcError(error, "Couldn't decide this question")
     },
     onSuccess: () => invalidateDecisionKeys(queryClient, tripId),
   })

@@ -4,7 +4,7 @@ import type { NudgeDraftRequest, NudgeDraftResponse } from '../../../shared/cont
 
 /** Thrown when the nudge-draft function returns the 429 rate-limit envelope. */
 export class NudgeQuotaError extends Error {
-  constructor(message = 'Daily AI quota reached — try again tomorrow, or write the nudge yourself below.') {
+  constructor(message = 'Daily assistant limit reached. Try again tomorrow, or write the reminder yourself below.') {
     super(message)
     this.name = 'NudgeQuotaError'
   }
@@ -35,7 +35,7 @@ export async function requestNudgeDraft(request: NudgeDraftRequest): Promise<Nud
   if (response.status === 429) throw new NudgeQuotaError()
   const body = await response.json().catch(() => null)
   if (!response.ok) {
-    throw new Error((body as { error?: string } | null)?.error || `Nudge draft failed (HTTP ${response.status})`)
+    throw new Error((body as { error?: string } | null)?.error || `Couldn't draft the reminder (HTTP ${response.status})`)
   }
   return body as NudgeDraftResponse
 }

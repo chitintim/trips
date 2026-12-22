@@ -72,7 +72,7 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
     } catch (err) {
       showToast({
         type: 'error',
-        message: 'Could not copy to clipboard',
+        message: "Couldn't copy to clipboard",
         description: (err as Error).message,
       })
     }
@@ -89,7 +89,7 @@ export function EveryonesAnswers({ section, participants, votes, passes, fallbac
       {hidden && (
         <p className="text-xs text-[var(--text-muted)]">
           {RESULTS_HIDDEN}
-          {participantView ? '' : ' Only organizers can see this until then.'}
+          {participantView ? '' : ' Only organisers can see this until then.'}
         </p>
       )}
       {lockedForViewer ? null : (

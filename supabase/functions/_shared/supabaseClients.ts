@@ -65,7 +65,7 @@ export async function requireTripParticipant(client: SupabaseClient, tripId: str
   })
   if (error) {
     console.error('[requireTripParticipant] RPC error:', error)
-    throw new Error('Failed to verify trip membership')
+    throw new Error("Couldn't check that you're on this trip")
   }
   if (!isParticipant) {
     throw new ForbiddenError("You're not part of this trip.")

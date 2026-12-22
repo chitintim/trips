@@ -15,6 +15,8 @@
  * digest-shaped content) rather than hand-rolling its own HTML.
  */
 
+// The SENDER and brand name of every email. The installed app is called "Trips"; email keeps the longer name (the owner's decision, docs/GLOSSARY.md,
+// "App"). scripts/check-copy.mjs fails CI if this changes.
 export const BRAND_NAME = "Tim's Trip Planner"
 
 const COLORS = {

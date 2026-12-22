@@ -130,7 +130,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
       })
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: own ? 'Could not close this question' : 'Could not decide this question', description: (err as Error).message })
+      showToast({ type: 'error', message: own ? "Couldn't close this question" : "Couldn't decide this question", description: (err as Error).message })
     }
   }
 
@@ -160,7 +160,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
         <p className="text-sm text-[var(--text-secondary)]">Choose the winner. This closes the question and shows everyone the results.</p>
 
         {tie.tied && (
-          <div role="status" className="rounded-[var(--radius-md)] border border-warning-300 bg-warning-50 p-2.5 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
+          <div role="status" className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-2.5 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
             <p className="font-medium">Tied</p>
             <p className="mt-0.5 break-words text-xs text-[var(--text-secondary)]">
               {tiedTitles.join(', ')} are level. Choose the winner below; nothing is picked for you.
@@ -183,7 +183,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
                 aria-checked={isSelected}
                 onClick={() => setPickId(option.id)}
                 className={`flex w-full min-w-0 items-start gap-3 rounded-[var(--radius-lg)] border p-3 text-left transition-colors ${
-                  isSelected ? 'border-accent-500 bg-accent-50 dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
+                  isSelected ? 'border-accent-500 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
                 }`}
               >
                 <span

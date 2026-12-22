@@ -11,7 +11,7 @@ describe('expectedPriorStatus', () => {
 
 describe('askAgainErrorMessage (D2: the UI shows the truth)', () => {
   it('the limit has its own plain sentence', () => {
-    expect(askAgainErrorMessage(409, 'reask_limit', 'Tim')).toBe("You've already asked twice — ask an organizer to help")
+    expect(askAgainErrorMessage(409, 'reask_limit', 'Tim')).toBe("You've already asked twice — ask an organiser to help")
   })
   it('other refusals say what changed', () => {
     expect(askAgainErrorMessage(409, 'not_disputed', 'Tim')).toContain('Tim has already replied')

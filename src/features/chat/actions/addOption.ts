@@ -39,7 +39,7 @@ export const addOptionModule: ActionModule = {
 
   recheck(action, live) {
     const params = p(action)
-    if (!live.canManage) return 'Only organizers can add options to a question.'
+    if (!live.canManage) return 'Only organisers can add options to a question.'
     if (live.finished) return FINISHED_CARD_MESSAGE
     const q = live.sections.find((s) => s.id === params.section_id)
     if (!q) return 'That question is no longer there.'

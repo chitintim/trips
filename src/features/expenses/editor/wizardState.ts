@@ -80,13 +80,6 @@ export function withDefaultPayer(draft: ExpenseWizardDraft, userId: string | und
   return draft.paidBy || !userId ? draft : { ...draft, paidBy: userId }
 }
 
-export const WIZARD_STEPS = [
-  { key: 'details', label: 'Details' },
-  { key: 'payer', label: 'Payer' },
-  { key: 'split', label: 'Split' },
-  { key: 'review', label: 'Review' },
-] as const
-
 
 /**
  * Who a saved expense is for, as the editor starts out. A stored list wins. A

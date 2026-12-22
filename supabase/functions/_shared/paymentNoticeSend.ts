@@ -299,7 +299,7 @@ export async function sendPaidNotice(
 
 async function actorName(admin: SupabaseClient, userId: string): Promise<string> {
   const { data } = await admin.from('users').select('first_name, full_name').eq('id', userId).maybeSingle()
-  return displayFirstName(data as { first_name: string | null; full_name: string | null } | null, 'An organizer')
+  return displayFirstName(data as { first_name: string | null; full_name: string | null } | null, 'An organiser')
 }
 
 /** The payer's "X confirmed your £Y" email. The caller has verified the receiver confirmed it themself. */

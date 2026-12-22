@@ -18,7 +18,7 @@
 // re-exported here for convenience/discoverability alongside components.
 export { parseGoogleMapsLink } from '../../lib/places/parseGoogleMapsLink'
 export type { ParsedGoogleMapsLink } from '../../lib/places/parseGoogleMapsLink'
-export { searchPlace, geocodeAndCreatePlace } from '../../lib/places/geocode'
+export { searchPlace } from '../../lib/places/geocode'
 export type { GeocodeResult, NominatimResult } from '../../lib/places/geocode'
 
 export { PlaceChip, googleMapsPlaceUrl, googleMapsDirectionsUrl } from './components/PlaceChip'
@@ -48,9 +48,4 @@ export type { PlaceMapThumbProps } from './components/PlaceMapThumb'
 export {
   DAY_COLORS,
   colorForDayIndex,
-  timelineCategoryEmoji,
-  OPTION_MARKER_COLOR,
-  OPTION_MARKER_EMOJI,
-  EXPENSE_MARKER_COLOR,
-  EXPENSE_MARKER_EMOJI,
 } from './lib/mapMarkers'

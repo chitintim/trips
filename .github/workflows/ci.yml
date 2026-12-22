@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc -b
-      - name: Lint (whole repo)
+      - name: Lint (whole repo) and wording check
         run: npm run lint:ci
       - name: z-index layering check
         run: node scripts/check-zindex.mjs

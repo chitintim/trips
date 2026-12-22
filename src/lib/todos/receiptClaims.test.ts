@@ -82,7 +82,7 @@ describe('claim to-do on a receipt sent to the table', () => {
     const s = snap([sent()])
     for (const uid of ['chai', 'ana']) {
       const [t] = todos(s, uid)
-      expect(t).toMatchObject({ kind: 'claim', title: 'Claim your items on Dinner at Kumo (£50)', due: FUTURE, link: '?open=claim:e1', overdue: false, actionLabel: 'Claim' })
+      expect(t).toMatchObject({ kind: 'claim', title: 'Say what you had on Dinner at Kumo (£50)', due: FUTURE, link: '?open=claim:e1', overdue: false, actionLabel: 'Claim' })
       expect(t.subtitle).toBe(`Dinner at Kumo · Reply by ${formatWeekdayDayMonth(FUTURE)}`)
     }
     expect(formatWeekdayDayMonth(FUTURE)).toBe('Fri 20 Nov')
@@ -157,7 +157,7 @@ describe('receipts never sent keep today\'s behaviour', () => {
   it('claim to-do: no deadline, clears on the first self-made claim, payer exempt, link needed', () => {
     const s = snap([never()])
     const [t] = todos(s, 'chai')
-    expect(t).toMatchObject({ kind: 'claim', title: 'Claim your items on Dinner at Kumo (£50)', due: null, subtitle: null })
+    expect(t).toMatchObject({ kind: 'claim', title: 'Say what you had on Dinner at Kumo (£50)', due: null, subtitle: null })
     expect(kinds(s, 'sam')).toEqual([]) // Sam claimed
     expect(kinds(snap([never({ allocation_link: null })]), 'chai')).toEqual([])
     expect(kinds(snap([never({ status: 'allocated' })]), 'chai')).toEqual([])
@@ -173,7 +173,7 @@ describe('pre-migration snapshot (columns and table absent) is identical to toda
     const old = { ...base }
     delete (old as Partial<SnapshotExpense>).line_items
     const s = snap([old])
-    expect(todos(s, 'chai')).toMatchObject([{ kind: 'claim', due: null, title: 'Claim your items on Dinner at Kumo (£50)' }])
+    expect(todos(s, 'chai')).toMatchObject([{ kind: 'claim', due: null, title: 'Say what you had on Dinner at Kumo (£50)' }])
     expect(kinds(s, 'sam')).toEqual([])
     expect(kinds(s, 'tim')).toEqual([])
     // with lines and unassigned items, still nothing for the payer: the columns do not exist

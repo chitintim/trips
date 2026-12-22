@@ -160,12 +160,12 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         <button
           type="button"
           onClick={() => setSettleUpOpen(true)}
-          className="w-full text-left rounded-[var(--radius-lg)] border border-accent-300 bg-accent-50 dark:bg-accent-950/30 p-4 press-scale hover:border-accent-400 transition-colors"
+          className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 p-4 press-scale hover:border-accent-400 transition-colors"
         >
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-accent-800 dark:text-accent-300">
-                {isFrozen ? '🔒 Balances are frozen — settlement in progress' : '🏁 Trip complete — settle up'}
+                {isFrozen ? '🔒 Balances are frozen — settling up is under way' : '🏁 Trip complete — settle up'}
               </p>
               <p className="text-xs text-accent-700 dark:text-accent-400 mt-0.5">
                 {isFrozen ? 'Review suggested payments and mark them paid.' : 'Wrap up who owes what before everyone forgets.'}
@@ -214,7 +214,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
       <RecordPaymentSheet isOpen={recordOpen} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
 
       {/* My spending — pushed from the position header's "see my breakdown" (plan §4 #5), not a tab. */}
-      <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="My spending">
+      <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="What you paid and owe">
         <MySpendingTab trip={trip} />
       </Modal>
     </div>

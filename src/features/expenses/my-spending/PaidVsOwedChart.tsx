@@ -32,7 +32,7 @@ function BarRow({ label, value, max, color, currency }: { label: string; value: 
   const percent = max > 0 ? Math.min(100, (value / max) * 100) : 0
   return (
     <div className="flex items-center gap-2">
-      <span className="text-[10px] text-[var(--text-muted)] w-9 shrink-0">{label}</span>
+      <span className="text-[11px] text-[var(--text-muted)] w-9 shrink-0">{label}</span>
       {/* Audit finding #10: siblings (DayByDayBarChart/CategoryDonutChart) both label their SVGs -- these per-row bars didn't. */}
       <svg
         viewBox="0 0 100 8"

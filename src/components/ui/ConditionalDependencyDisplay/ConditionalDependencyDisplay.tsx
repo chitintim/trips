@@ -119,7 +119,7 @@ export function ConditionalDependencyDisplay({
         <div className="flex-1">
           <div className={`${sizeClasses[size]} text-[var(--text-secondary)]`}>
             {datePassed ? (
-              <span className="text-danger-600 font-medium">Date passed: {formattedDate}</span>
+              <span className="text-[var(--text-danger)] font-medium">Date passed: {formattedDate}</span>
             ) : (
               <span>Will confirm by <span className="font-medium">{formattedDate}</span></span>
             )}
@@ -154,7 +154,7 @@ export function ConditionalDependencyDisplay({
         <div className="flex-1">
           <div className={`${sizeClasses[size]} text-[var(--text-secondary)] mb-1.5`}>
             {allUsersConfirmed ? (
-              <span className="text-success-600 font-medium">Everyone they depend on is going</span>
+              <span className="text-[var(--text-success)] font-medium">Everyone they depend on is going</span>
             ) : (
               <span>Waiting to hear from:</span>
             )}
@@ -198,7 +198,7 @@ export function ConditionalDependencyDisplay({
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>
               </div>
-              <span className="text-success-600 font-medium">Conditions met - ready to confirm!</span>
+              <span className="text-[var(--text-success)] font-medium">Conditions met - ready to confirm!</span>
             </>
           ) : (
             <>
@@ -207,7 +207,7 @@ export function ConditionalDependencyDisplay({
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
                 </svg>
               </div>
-              <span className="text-warn-600 font-medium">Waiting for conditions to be met</span>
+              <span className="text-[var(--text-warn)] font-medium">Waiting for conditions to be met</span>
             </>
           )}
         </div>
@@ -230,7 +230,7 @@ export function ConditionalDependencyDisplay({
 
       {/* Explanation for 'both' type */}
       {conditionalType === 'both' && !compact && (
-        <div className={`${sizeClasses[size]} text-[var(--text-muted)] italic border-l-2 border-gray-300 pl-3`}>
+        <div className={`${sizeClasses[size]} text-[var(--text-muted)] italic border-l-2 border-[var(--border-default)] pl-3`}>
           Will confirm when either the date arrives or all required users confirm
         </div>
       )}

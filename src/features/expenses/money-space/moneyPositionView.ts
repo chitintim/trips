@@ -72,8 +72,8 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     if (eq.unclaimed && eq.unclaimed.pendingInShare > 0) {
       rows.push({ key: 'share-pending', label: 'includes receipts not claimed yet, counted as yours', amount: money(eq.unclaimed.pendingInShare), sign: '' })
     }
-    if (eq.sentConfirmed > 0) rows.push({ key: 'sent', label: 'Payments you sent (confirmed)', amount: money(eq.sentConfirmed), sign: '+' })
-    if (eq.receivedConfirmed > 0) rows.push({ key: 'received', label: 'Payments you received (confirmed)', amount: money(eq.receivedConfirmed), sign: '−' })
+    if (eq.sentConfirmed > 0) rows.push({ key: 'sent', label: 'Payments you sent (received)', amount: money(eq.sentConfirmed), sign: '+' })
+    if (eq.receivedConfirmed > 0) rows.push({ key: 'received', label: 'Payments to you (received)', amount: money(eq.receivedConfirmed), sign: '−' })
 
     for (const c of eq.carriedOver) {
       rows.push({
@@ -88,7 +88,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     const hasWaiting = eq.sentWaiting > 0 || eq.receivedWaiting > 0
     if (eq.kind === 'owe') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you owed' : 'So far you owe', amount: money(eq.ledgerAmount), sign: '=', strong: true })
     else if (eq.kind === 'owed') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you were owed' : "So far you're owed", amount: money(eq.ledgerAmount), sign: '=', strong: true })
-    else rows.push({ key: 'ledger', label: 'Square on confirmed payments', amount: null, sign: '=', strong: true })
+    else rows.push({ key: 'ledger', label: 'Square on received payments', amount: null, sign: '=', strong: true })
   }
 
   const waitingOn = eq.sentPayments.filter((p) => p.status === 'marked_paid').map((p) => p.counterpartyName)

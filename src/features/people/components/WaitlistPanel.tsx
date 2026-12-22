@@ -51,7 +51,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
             {entry.hasActiveOffer && entry.participant.waitlist_offer_expires_at && (
               <Deadline date={entry.participant.waitlist_offer_expires_at} kind="offer" size="sm" />
             )}
-            {entry.offerExpired && <span className="text-xs text-danger-600">Their last offer ran out unclaimed</span>}
+            {entry.offerExpired && <span className="text-xs text-[var(--text-danger)]">Their last offer ran out without an answer</span>}
           </div>
           {isOrganizer && (
             <>

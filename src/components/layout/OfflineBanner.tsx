@@ -33,9 +33,9 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="flex items-center gap-2 bg-warn-50 dark:bg-warn-950 border-b border-warn-200 dark:border-warn-800 px-4 py-2 text-sm text-warn-800 dark:text-warn-300"
+      className="flex items-center gap-2 bg-[var(--surface-warn-soft)] dark:bg-warn-950 border-b border-[var(--border-warn-soft)] dark:border-warn-800 px-4 py-2 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
     >
-      <Offline className="w-8 h-6 shrink-0 text-warn-600" />
+      <Offline className="w-8 h-6 shrink-0 text-[var(--text-warn)]" />
       <span className="flex-1">{text}</span>
       {showSignIn && (
         <a

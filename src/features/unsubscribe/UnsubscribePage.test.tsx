@@ -55,8 +55,8 @@ describe('UnsubscribePage', () => {
   it.each([
     [{ status: 400, body: { ok: false, state: 'invalid' } }, 'This link is not valid.'],
     [{ status: 503, body: { ok: false, state: 'unavailable' } }, 'This page is not switched on yet.'],
-    [{ status: 500, body: { ok: false, state: 'error' } }, 'We could not save that. Please try again.'],
-    ['network' as const, 'We could not save that. Please try again.'],
+    [{ status: 500, body: { ok: false, state: 'error' } }, "Couldn't save that. Try again."],
+    ['network' as const, "Couldn't save that. Try again."],
   ])('%j', async (r, title) => {
     replies = [r, r]
     open()

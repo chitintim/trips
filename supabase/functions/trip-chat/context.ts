@@ -125,7 +125,7 @@ export async function loadHistory(
   if (clearedAt) q = q.gt('created_at', clearedAt)
   const res = await q.order('created_at', { ascending: false }).limit(HISTORY_MAX_ROWS)
   if (res.error) {
-    if (!isMissingSchemaError(res.error)) throw new Error('Could not load the chat')
+    if (!isMissingSchemaError(res.error)) throw new Error("Couldn't load the chat")
     const legacy = await client.from('trip_chat_messages').select('role, content, user_id').eq('trip_id', tripId).order('created_at', { ascending: false }).limit(30)
     const rows = ((legacy.data ?? []) as HistoryRow[]).reverse()
     return {

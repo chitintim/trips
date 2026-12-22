@@ -38,8 +38,8 @@ export interface MoneyPositionHeaderProps {
 
 const TONE_EMOJI = { owed: '💰', owe: '⚠️', waiting: '⏳', settled: '✅' } as const
 const TONE_COLOR = {
-  owe: 'text-danger-600',
-  owed: 'text-success-600',
+  owe: 'text-[var(--text-danger)]',
+  owed: 'text-[var(--text-success)]',
   waiting: 'text-[var(--text-primary)]',
   settled: 'text-[var(--text-primary)]',
 } as const
@@ -149,7 +149,7 @@ export function MoneyPositionHeader({
                 e.preventDefault()
                 ;(onSeeDuplicates ?? onSettleUp)()
               }}
-              className="mt-0.5 block text-sm font-medium text-warning-700 underline"
+              className="mt-0.5 block text-sm font-medium text-[var(--text-warn)] underline"
             >
               {view.settleHint}
             </a>
@@ -264,11 +264,11 @@ export function MoneyPositionHeader({
                 >
                   <UserAvatar avatarData={person?.user} size="xs" alt={personName} />
                   <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">{personName}</span>
-                  <span className={`text-sm font-medium tabular-nums ${theyOweMe ? 'text-success-600' : 'text-danger-600'}`}>
+                  <span className={`text-sm font-medium tabular-nums ${theyOweMe ? 'text-[var(--text-success)]' : 'text-[var(--text-danger)]'}`}>
                     {theyOweMe ? 'owes you ' : 'you owe '}
                     {formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}
                   </span>
-                  <span className="text-[var(--text-muted)] text-[10px] shrink-0" aria-hidden="true">
+                  <span className="text-[var(--text-muted)] text-[11px] shrink-0" aria-hidden="true">
                     {isOpen ? '▲' : '▼'}
                   </span>
                 </button>
@@ -281,17 +281,17 @@ export function MoneyPositionHeader({
                         <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">
                           {entry.kind === 'expense' ? entry.label : <>💸 {ledgerEntryLabel(entry, personName)}</>}
                           {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
-                          {entry.pending && <span className="text-warning-600"> · pending</span>}
+                          {entry.pending && <span className="text-[var(--text-warn)]"> · pending</span>}
                         </span>
                         <span
-                          className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-success-600' : 'text-danger-600'}`}
+                          className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-danger)]'}`}
                         >
                           {entry.amountMinor >= 0 ? '+' : '−'}
                           {formatMoneyMinor(Math.abs(entry.amountMinor), baseCurrency)}
                         </span>
                       </div>
                     ))}
-                    <p className="pt-0.5 text-[10px] text-[var(--text-muted)]">
+                    <p className="pt-0.5 text-[11px] text-[var(--text-muted)]">
                       + raises what {personName} owes you · − lowers it{ledger.some((e) => e.pending) ? ' · pending payments not counted yet' : ''}
                     </p>
                   </div>

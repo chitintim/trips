@@ -70,23 +70,6 @@ export function maxClaimableQuantity(summary: LineClaimSummary): number {
   return summary.available + summary.myClaimed
 }
 
-/**
- * A user's owed amount for a given claimed quantity on a line, pro-rated
- * from unit price (no tax/service proration here -- that's applied
- * afterwards via distributeAdjustmentsAcrossClaimants). Routed through the
- * money lib (integer minor units) rather than raw float division/
- * multiplication + a hardcoded *100/100 round, which silently broke for
- * zero-decimal currencies (JPY: 100 minor units, not 1) and 3-decimal ones
- * (BHD/KWD/JOD/OMR: 1000 minor units) -- both real trip base currencies
- * this app supports (see src/lib/money/currencyExponent.ts).
- */
-export function amountOwedForQuantity(lineItem: ExpenseLineItem, quantity: number, currency: string): number {
-  if (lineItem.quantity <= 0) return 0
-  const totalMinor = toMinorUnits(lineItem.total_amount, currency)
-  const owedMinor = roundHalfAwayFromZero((totalMinor / lineItem.quantity) * quantity)
-  return fromMinorUnits(owedMinor, currency)
-}
-
 export interface OverallClaimProgress {
   totalItems: number
   claimedItems: number
@@ -264,15 +247,15 @@ export function sharePickProblem(args: {
 }): string | null {
   const { fullPower, me, pick, existing, lineSharedByAll, othersSplitUnequal } = args
   if (fullPower) return pick.length === 0 ? 'Pick at least one person.' : null
-  if (lineSharedByAll) return 'This item is shared by everyone at the table. The payer or an organizer can change it.'
+  if (lineSharedByAll) return 'This item is shared by everyone at the table. The payer or an organiser can change it.'
   const onLine = new Set(existing)
   const others = existing.filter((id) => id !== me)
   const picked = new Set(pick)
   const sameSet = (a: Set<string>, b: string[]) => a.size === new Set(b).size && b.every((x) => a.has(x))
   const adding = sameSet(picked, [...existing, me])
   const removing = onLine.has(me) && !picked.has(me) && sameSet(picked, others)
-  if (!adding && !removing) return 'You can add yourself to this item or take yourself off it. The payer or an organizer can change who else is on it.'
-  if (others.length > 0 && othersSplitUnequal) return 'Someone claimed part of this item on their own. The payer or an organizer can change it.'
+  if (!adding && !removing) return 'You can add yourself to this item or take yourself off it. The payer or an organiser can change who else is on it.'
+  if (others.length > 0 && othersSplitUnequal) return 'Someone claimed part of this item on their own. The payer or an organiser can change it.'
   return null
 }
 

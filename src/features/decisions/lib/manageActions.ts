@@ -72,7 +72,7 @@ export const MANAGE_COPY = {
   decideNowHint: 'Record the outcome after the fact.',
   answers: 'See everyone’s answers',
   answersHint: 'Who answered what, and who has not answered yet.',
-  nudge: 'Nudge people who haven’t answered',
+  nudge: 'Remind people who haven’t answered',
   settings: 'Question settings',
   settingsHint: 'Title, kind, how people answer, answer-by date and when results show.',
   addOption: 'Add option',

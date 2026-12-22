@@ -76,7 +76,7 @@ export function useTrips() {
       if (!error && Array.isArray(data)) return data.map(tripFromDashboardRow)
       // The function is not in the database yet (this page shipped first): read the way it used to, without the "needs you" count.
       if (error && isRpcMissingError(error, 'my_dashboard')) return legacyTrips()
-      throw new Error(error?.message ?? 'Could not load your trips')
+      throw new Error(error?.message ?? "Couldn't load your trips")
     },
   })
 }
@@ -230,7 +230,7 @@ export function useUpdateTrip(tripId: string) {
     mutationFn: async (update: TripUpdate) => {
       const { data, error } = await supabase.from('trips').update(update).eq('id', tripId).select('id')
       throwIfError(error)
-      assertRowsAffected(data, 'Could not save: you may not have permission to edit this trip.')
+      assertRowsAffected(data, "Couldn't save: you may not have permission to edit this trip.")
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
@@ -256,7 +256,7 @@ export function useOptimisticUpdateTrip(tripId: string) {
     mutationFn: async (update) => {
       const { data, error } = await supabase.from('trips').update(update).eq('id', tripId).select('id')
       throwIfError(error)
-      assertRowsAffected(data, 'Could not save: you may not have permission to edit this trip.')
+      assertRowsAffected(data, "Couldn't save: you may not have permission to edit this trip.")
     },
     queryKey: () => queryKeys.tripDetail(tripId),
     updater: (trip, update) => (trip ? { ...trip, ...update } : null),

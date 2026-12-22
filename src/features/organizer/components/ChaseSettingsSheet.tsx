@@ -124,7 +124,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save settings', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
     }
   }
 
@@ -159,7 +159,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
             <span className="block text-sm font-medium text-[var(--text-primary)]">Remind people by email</span>
             <span className="block text-xs text-[var(--text-muted)] mt-0.5">
               Each person gets at most one email a day, at about 8 am on their own clock, with a link to exactly what they still owe:
-              unanswered questions, unclaimed receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown nudges.
+              unanswered questions, leftover receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown reminders.
               On for new trips. People can switch these emails off themselves in their profile or from the link in the email.
               To-do deadline reminders are separate, see below.
             </span>
@@ -203,7 +203,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
 
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label="Wait before first chase (hours)"
+            label="Wait before the first reminder (hours)"
             type="number"
             min={0}
             value={values.delayHours}
@@ -261,7 +261,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
         </p>
 
         <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-          <span className="block text-sm font-medium text-[var(--text-primary)]">AI autonomy</span>
+          <span className="block text-sm font-medium text-[var(--text-primary)]">What the assistant may do on its own</span>
           <div className="space-y-2">
             <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
               <input
@@ -274,7 +274,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
               <span>
                 <span className="block text-sm font-medium text-[var(--text-primary)]">Always ask first (default)</span>
                 <span className="block text-xs text-[var(--text-muted)] mt-0.5">
-                  Every AI suggestion — from paste/photo, chat, or a shared link — waits for someone to review and approve it.
+                  Every suggested change — from paste/photo, chat, or a shared link — waits for someone to review and approve it.
                 </span>
               </span>
             </label>

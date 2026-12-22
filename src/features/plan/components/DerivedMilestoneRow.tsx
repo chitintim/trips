@@ -47,7 +47,7 @@ export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing,
               {milestone.subtitle && <span className="text-xs"> · {milestone.subtitle}</span>}
             </p>
             <span
-              className="shrink-0 text-[10px] font-medium uppercase tracking-wide opacity-60 cursor-help"
+              className="shrink-0 text-[11px] font-medium uppercase tracking-wide opacity-60 cursor-help"
               title={MATERIALIZE_HINT}
             >
               Auto

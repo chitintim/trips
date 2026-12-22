@@ -87,7 +87,7 @@ export function QuestionsView({
       <EmptyState
         icon={<ErrorState className="w-24 h-24 text-danger-500" />}
         title="Couldn't load the questions"
-        description="Something went wrong. Check your connection and try again."
+        description="Couldn't do that. Check your connection and try again."
         action={
           <Button variant="primary" onClick={refetch}>
             Retry
@@ -147,7 +147,7 @@ export function QuestionsView({
       {showAnswerAll(groups.needsAnswerCount) && (
         <Link
           to={ANSWER_ALL_SEARCH}
-          className="block w-full rounded-[var(--radius-xl)] border border-accent-300 bg-accent-50 dark:bg-accent-950/30 p-4 hover:border-accent-400 transition-colors"
+          className="block w-full rounded-[var(--radius-xl)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 p-4 hover:border-accent-400 transition-colors"
         >
           <span className="text-base font-semibold text-[var(--text-primary)]">Answer all ({groups.needsAnswerCount})</span>
           <span className="block mt-0.5 text-sm text-accent-700 dark:text-accent-400">One question at a time →</span>

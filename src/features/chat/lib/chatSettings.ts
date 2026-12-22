@@ -111,7 +111,7 @@ export async function fetchChatAvailability(tripId: string, rpc: RpcFn = default
 
 async function callOrThrow(rpc: RpcFn, name: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await rpc(name, args)
-  if (error) throw new Error(error.message || 'Could not save that. Please try again.')
+  if (error) throw new Error(error.message || "Couldn't save that. Please try again.")
   return data
 }
 
@@ -121,20 +121,20 @@ async function callOrThrow(rpc: RpcFn, name: string, args: Record<string, unknow
  */
 export async function setTripChatSettings(tripId: string, change: { chat?: TripChatSetting; actions?: TripActionsSetting }, rpc: RpcFn = defaultRpc): Promise<ChatAvailability> {
   const parsed = parseAvailability(await callOrThrow(rpc, 'set_trip_chat_settings', { p_trip_id: tripId, p_chat: change.chat ?? null, p_actions: change.actions ?? null }))
-  if (!parsed) throw new Error('Could not save that. Please try again.')
+  if (!parsed) throw new Error("Couldn't save that. Please try again.")
   return parsed
 }
 
 export async function fetchAdminChatSettings(rpc: RpcFn = defaultRpc): Promise<AdminChatSettings> {
   const parsed = parseAdminSettings(await callOrThrow(rpc, 'admin_get_chat_settings', {}))
-  if (!parsed) throw new Error('Could not load the assistant settings.')
+  if (!parsed) throw new Error("Couldn't load the assistant settings.")
   return parsed
 }
 
 /** Only the changed field is sent (NULL = unchanged on the server). */
 export async function setAdminChatSettings(change: { mode?: SiteMode; actionsScope?: ActionsScope }, rpc: RpcFn = defaultRpc): Promise<AdminChatSettings> {
   const parsed = parseAdminSettings(await callOrThrow(rpc, 'admin_set_chat_settings', { p_mode: change.mode ?? null, p_actions_scope: change.actionsScope ?? null }))
-  if (!parsed) throw new Error('Could not save that. Please try again.')
+  if (!parsed) throw new Error("Couldn't save that. Please try again.")
   return parsed
 }
 

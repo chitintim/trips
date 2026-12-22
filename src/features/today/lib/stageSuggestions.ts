@@ -61,8 +61,8 @@ export function computeStageSuggestion(input: StageSuggestionInput): StageSugges
     return {
       key: 'advance-gathering_interest-confirming_participants',
       to: 'confirming_participants',
-      title: 'Start confirming participants',
-      detail: 'RSVPs are enabled — move to "confirming participants" so the group knows commitments are being collected.',
+      title: "Start asking who's coming",
+      detail: "RSVPs are on — move to “Who's coming” so the group knows replies are being collected.",
       kind: 'advance',
     }
   }

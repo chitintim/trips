@@ -270,20 +270,6 @@ export async function uploadReceipt(
   }
 }
 
-/**
- * Delete receipt from Supabase Storage
- */
-export async function deleteReceipt(path: string): Promise<void> {
-  const { error } = await supabase.storage
-    .from('receipts')
-    .remove([path])
-
-  if (error) {
-    if (import.meta.env.DEV) console.error('Delete error:', error)
-    throw new Error(`Failed to delete receipt: ${error.message}`)
-  }
-}
-
 const SIGNED_URL_TTL_SECONDS = 3600 // 1 hour expiry
 // Cache slightly shorter than the actual expiry so a signed URL is never
 // handed out from cache moments before Supabase itself would reject it.
@@ -309,7 +295,7 @@ export async function getReceiptUrl(path: string): Promise<string> {
 
   if (error) {
     if (import.meta.env.DEV) console.error('Error creating signed URL:', error)
-    throw new Error('Failed to get receipt URL')
+    throw new Error("Couldn't get receipt URL")
   }
 
   signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + SIGNED_URL_CACHE_TTL_MS })

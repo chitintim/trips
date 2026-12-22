@@ -224,13 +224,13 @@ const TABLE_ERROR_BY_HINT: Record<string, string> = {
   bad_input: "That answer wasn't understood. Try again.",
   bad_deadline: 'Pick a time in the future, within 90 days.',
   not_sent: "This receipt hasn't been sent to the table yet.",
-  forbidden: 'Only the person who paid or an organizer can do this.',
+  forbidden: 'Only the person who paid or an organiser can do this.',
   not_found: "This receipt can't be found any more.",
   not_itemised: "This expense isn't split by item.",
   auth: 'Please sign in again.',
 }
 
-export function describeTableError(err: unknown, fallback = 'Something went wrong. Try again.', payerName?: string): string {
+export function describeTableError(err: unknown, fallback = "Couldn't do that. Try again.", payerName?: string): string {
   const hint = err && typeof err === 'object' ? (err as { hint?: unknown }).hint : null
   if (hint === 'has_leftovers' && payerName) return `You were chosen to cover the leftovers on this receipt. Ask ${payerName} to change that first.`
   if (typeof hint === 'string' && TABLE_ERROR_BY_HINT[hint]) return TABLE_ERROR_BY_HINT[hint]
@@ -247,9 +247,6 @@ export const STATUS_COPY = {
   resend: 'Tell people what changed',
   reopen: 'Reopen',
 } as const
-
-/** Quick extension choices (days). The new deadline keeps 18:00 UTC. */
-export const EXTEND_DAYS = [1, 3, 7] as const
 
 /** What `receipt-notice` answered, as the sheet needs it. `status` null = the request never got an answer. */
 export function sendOutcomeFrom(status: number | null, body: unknown): SendOutcome {

@@ -97,7 +97,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
     >
       {props.topSlot}
       {props.duplicateNote && (
-        <div className="rounded-[var(--radius-md)] border border-warn-200 bg-warn-50 dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-warn-700 dark:text-warn-300" role="status">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
           {props.duplicateNote}
         </div>
       )}
@@ -127,7 +127,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         required
       />
       {errors.vendor && (
-        <p role="alert" className="-mt-3 text-xs text-danger-600">
+        <p role="alert" className="-mt-3 text-xs text-[var(--text-danger)]">
           {errors.vendor}
         </p>
       )}
@@ -186,7 +186,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
               <p className="block text-sm font-medium text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
               {errors.people && (
-                <p className="text-sm text-danger-600 mt-1" role="alert">
+                <p className="text-sm text-[var(--text-danger)] mt-1" role="alert">
                   {errors.people}
                 </p>
               )}
@@ -213,7 +213,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       </div>
 
       {(errors.split || errors.people) && open !== 'split' && (
-        <p className="text-sm text-danger-600" role="alert">
+        <p className="text-sm text-[var(--text-danger)]" role="alert">
           {errors.split ?? errors.people}{' '}
           <button type="button" className="underline" onClick={() => setOpen('split')}>
             Fix it

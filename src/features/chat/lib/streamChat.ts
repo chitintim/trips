@@ -24,7 +24,7 @@ export interface ChatStreamCallbacks {
   onError: (error: string) => void
 }
 
-export const CHAT_FALLBACK_ERROR = 'Something went wrong. Please try again.'
+export const CHAT_FALLBACK_ERROR = "Couldn't do that. Try again."
 export const CHAT_CUT_OFF = 'That answer got cut off — try again.'
 export const CHAT_STALLED = 'This is taking longer than usual. Try again.'
 export const CHAT_STILL_WORKING = 'The assistant is still working on that one. Give it a moment, then try again.'
@@ -114,7 +114,7 @@ export function parseStreamEvent(data: string): StreamEvent | null {
         ...(e.replayed === true ? { replayed: true } : {}),
       }
     case 'error':
-      return { type: 'error', error: typeof e.error === 'string' && e.error ? e.error : 'Something went wrong' }
+      return { type: 'error', error: typeof e.error === 'string' && e.error ? e.error : "Couldn't do that. Try again." }
     default:
       return null
   }

@@ -77,7 +77,7 @@ export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
           )}
 
           {effectiveRate == null && !loadingRate && (
-            <p className="text-sm text-danger-600" role="alert">
+            <p className="text-sm text-[var(--text-danger)]" role="alert">
               Couldn't fetch an FX rate automatically. Enter one manually below (e.g. "my card charged X").
             </p>
           )}

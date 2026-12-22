@@ -51,12 +51,12 @@ Deno.serve(async (req) => {
     userId = user.id
 
     const parsed = NudgeDraftRequestSchema.safeParse(await req.json().catch(() => null))
-    if (!parsed.success) throw new ValidationError('That request could not be read.')
+    if (!parsed.success) throw new ValidationError("That request couldn't be read.")
     const request = parsed.data
 
     await requireTripParticipant(supabaseClient, request.trip_id, user.id)
     // Nudging someone is an organiser's job (the screen is the organiser console); a plain participant calling this directly is refused.
-    if (!(await isTripOrganizer(supabaseClient, request.trip_id, user.id))) throw new ForbiddenError('Only organisers can draft nudges.')
+    if (!(await isTripOrganizer(supabaseClient, request.trip_id, user.id))) throw new ForbiddenError('Only organisers can draft reminders.')
 
     // The target and the thing being nudged about are checked BEFORE a token or any money is spent. Reads use the service client (votes of
     // another person are hidden from an organiser by row-level security); each read is by id and then compared with this trip.

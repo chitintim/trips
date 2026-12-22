@@ -214,7 +214,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
       setValues(EMPTY_TODO_FORM)
       closeForm()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save this to-do', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save this to-do", description: (err as Error).message })
     }
   }
 
@@ -229,13 +229,13 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         await (view.source === 'action' ? deleteAction.mutateAsync(view.id) : deleteItem.mutateAsync(view.id))
         setConfirmingDeleteKey(null)
       },
-      'Could not delete this to-do'
+      "Couldn't delete this to-do"
     )
   }
 
   const handleTick = (view: TodoView, done: boolean) => {
     if (!user) return
-    const onError = (err: unknown) => showToast({ type: 'error', message: 'Could not update this to-do', description: (err as Error).message })
+    const onError = (err: unknown) => showToast({ type: 'error', message: "Couldn't update this to-do", description: (err as Error).message })
     if (view.source === 'action') {
       toggleAction.mutate(
         { actionId: view.id, isGroupAction: view.mode === 'everyone', userId: user.id, done, anyone: view.mode === 'anyone' },
@@ -266,7 +266,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         view.source === 'action'
           ? claimAction.mutateAsync({ id: view.id, userId: user.id, claim })
           : claimItem.mutateAsync({ id: view.id, userId: user.id, claim }),
-      claim ? "Could not take this one" : 'Could not give this one back'
+      claim ? "Couldn't take this one" : "Couldn't give this one back"
     )
   }
 
@@ -323,7 +323,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         ) : isError ? (
           <EmptyState
             title="Couldn't load the to-dos"
-            description="Something went wrong fetching this trip's to-dos. Check your connection and try again."
+            description="Couldn't load this trip's to-dos. Check your connection and try again."
             action={
               <Button
                 variant="primary"

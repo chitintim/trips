@@ -44,11 +44,11 @@ const table: Array<[string, unknown, ErrorKind, RegExp]> = [
   ['postgrest schema cache', pg('PGRST002', 'Could not query the database for the schema cache. Retrying.'), 'server', /on our side/i],
   ['502', { status: 502, message: 'Bad gateway' }, 'server', /on our side/i],
   ['edge plain message', { status: 422, body: { success: false, error: "We couldn't read this receipt. Try a clearer, flatter photo." }, message: 'Edge Function returned a non-2xx status code' }, 'unknown', /clearer, flatter photo/i],
-  ['js bug', new TypeError("Cannot read properties of undefined (reading 'map')"), 'unknown', /something went wrong/i],
-  ['unexpected json', new SyntaxError('Unexpected token < in JSON at position 0'), 'unknown', /something went wrong/i],
+  ['js bug', new TypeError("Cannot read properties of undefined (reading 'map')"), 'unknown', /couldn't do that/i],
+  ['unexpected json', new SyntaxError('Unexpected token < in JSON at position 0'), 'unknown', /couldn't do that/i],
   ['plain string', 'Enter an amount first.', 'unknown', /enter an amount first/i],
-  ['empty', undefined, 'unknown', /something went wrong/i],
-  ['object with nothing', {}, 'unknown', /something went wrong/i],
+  ['empty', undefined, 'unknown', /couldn't do that/i],
+  ['object with nothing', {}, 'unknown', /couldn't do that/i],
 ]
 
 describe('friendlyError', () => {

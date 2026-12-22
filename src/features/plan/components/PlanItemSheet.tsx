@@ -200,7 +200,7 @@ export function PlanItemSheet({
       setConfirmingDelete(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete', description: ownJustMe ? myPlanItemErrorMessage(err) : (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete", description: ownJustMe ? myPlanItemErrorMessage(err) : (err as Error).message })
     }
   }
 
@@ -418,7 +418,7 @@ export function PlanItemSheet({
           <div className="space-y-4">
             {deletingDecidedOption ? (
               <p className="text-sm text-[var(--text-secondary)]">
-                This option is the group's recorded decision. Reopen the decision first, then delete it, otherwise the runner-up would silently become the decision.
+                This option is what the group decided. Reopen the question first, then delete it, otherwise the runner-up would silently become the answer.
               </p>
             ) : (
               <p className="text-sm text-[var(--text-secondary)]">This can't be undone.</p>

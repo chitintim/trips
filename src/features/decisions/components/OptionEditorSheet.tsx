@@ -246,7 +246,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         showToast({ type: 'success', message: 'Option added' })
       }
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not save option', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't save option", description: (err as Error).message })
       return
     }
 
@@ -285,7 +285,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
       clearDraft()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete option', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete option", description: (err as Error).message })
     }
   }
 
@@ -324,7 +324,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                 <label
                   key={choice.basis}
                   className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 ${
-                    values.basis === choice.basis ? 'border-accent-500 bg-accent-50' : 'border-[var(--border-subtle)]'
+                    values.basis === choice.basis ? 'border-accent-500 bg-[var(--surface-accent-soft)]' : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   <input
@@ -416,7 +416,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             ) : (
               <p className="text-xs text-[var(--text-muted)]">No price yet — that’s fine, you can add one later.</p>
             )}
-            {problem && <p className="text-xs text-danger-600">{problem}</p>}
+            {problem && <p className="text-xs text-[var(--text-danger)]">{problem}</p>}
 
             {parentSection && (
               <label className="flex min-h-[44px] cursor-pointer items-start gap-3">

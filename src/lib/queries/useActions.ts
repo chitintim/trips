@@ -91,7 +91,7 @@ export async function createTodo(tripId: string, input: Omit<TablesInsert<'trip_
   // section metadata) have its id.
   // `input.id` is the id the form made when it opened; a repeat of the same id returns the row that is already there.
   const { row } = await insertIdempotent<Tables<'trip_actions'>>('trip_actions', { ...input, id: input.id ?? newClientId(), trip_id: tripId }, { returning: 'row' })
-  if (!row) throw new Error('That to-do could not be read back. Reload the page.')
+  if (!row) throw new Error("That to-do couldn't be read back. Reload the page.")
   return row
 }
 
@@ -116,7 +116,7 @@ export function useUpdateAction(tripId: string) {
     mutationFn: async ({ id, update }: { id: string; update: TablesUpdate<'trip_actions'> }) => {
       const { data, error } = await supabase.from('trip_actions').update(update).eq('id', id).select('id')
       throwIfError(error)
-      assertRowsAffected(data, "You don't have permission to edit this action, or it no longer exists.")
+      assertRowsAffected(data, "You don't have permission to edit this to-do, or it no longer exists.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) }),
   })
@@ -129,7 +129,7 @@ export function useDeleteAction(tripId: string) {
     mutationFn: async (id: string) => {
       const { data, error } = await supabase.from('trip_actions').delete().eq('id', id).select('id')
       throwIfError(error)
-      assertRowsAffected(data, "You don't have permission to delete this action, or it no longer exists.")
+      assertRowsAffected(data, "You don't have permission to delete this to-do, or it no longer exists.")
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) }),
   })
@@ -196,7 +196,7 @@ export async function toggleTodo(
     .eq('id', actionId)
     .select('id')
   throwIfError(error)
-  assertRowsAffected(data, "You don't have permission to update this action, or it no longer exists.")
+  assertRowsAffected(data, "You don't have permission to update this to-do, or it no longer exists.")
   return { undo }
 }
 

@@ -88,7 +88,7 @@ export function SharePage() {
     try {
       const { data, error: invokeError } = await supabase.functions.invoke('ingest', { body: buildIngestBody(payload, tripId) })
       if (invokeError) throw invokeError
-      if (!data?.success) throw new Error(data?.error || 'Could not process what you shared')
+      if (!data?.success) throw new Error(data?.error || "Couldn't process what you shared")
 
       const result = data.result as IngestResult
       if (result.classification === 'option') {
@@ -162,7 +162,7 @@ export function SharePage() {
         <EmptyState
           icon="📤"
           title="Nothing was shared"
-          description="Share a link, photo, or text into Tim's Trip Planner from another app, or use Paste a link or Add expense inside a trip instead."
+          description="Share a link, photo, or text into Trips from another app, or use Paste a link or Add expense inside a trip instead."
           action={
             <Button variant="secondary" onClick={() => navigate('/')}>
               Back to your trips
@@ -232,7 +232,7 @@ export function SharePage() {
               {shareOutcomeCopy(outcome).icon}
             </p>
             <p className="text-sm text-[var(--text-secondary)]">{shareOutcomeCopy(outcome).text}</p>
-            {outcome === 'option' && link && <p className="text-xs text-accent-700 break-all">{link}</p>}
+            {outcome === 'option' && link && <p className="text-xs text-[var(--text-accent)] break-all">{link}</p>}
             {outcome === 'option' && link && typeof navigator !== 'undefined' && navigator.clipboard && (
               <Button
                 variant="secondary"
@@ -251,7 +251,7 @@ export function SharePage() {
       {stage === 'error' && (
         <Card>
           <Card.Content className="space-y-3">
-            <p className="text-sm text-danger-600">{error}</p>
+            <p className="text-sm text-[var(--text-danger)]">{error}</p>
             <div className="flex gap-2">
               {payload && (
                 <Button onClick={() => setStage('pick_trip')}>Try again</Button>
@@ -324,7 +324,7 @@ function SharePreview({ payload }: { payload: SharePayload }) {
       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Shared with you</p>
       {payload.title && <p className="text-sm font-medium text-[var(--text-primary)]">{payload.title}</p>}
       {payload.text && <p className="text-sm text-[var(--text-secondary)] break-words">{payload.text}</p>}
-      {payload.url && <p className="text-sm text-accent-700 break-all">{payload.url}</p>}
+      {payload.url && <p className="text-sm text-[var(--text-accent)] break-all">{payload.url}</p>}
       {payload.images.length > 0 && (
         <p className="text-xs text-[var(--text-muted)]">📷 {payload.images.length} image{payload.images.length === 1 ? '' : 's'} shared</p>
       )}

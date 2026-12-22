@@ -30,7 +30,7 @@ export function summaryLine(item: WaitingOnItem, others: ReadonlyArray<string>, 
   // Questions already name their own scope ("3 of 9 answered"); everything else needs a "who".
   if (item.kind === 'answer') return `${item.title}${progress}`
   // A shared organiser item (freeze): any one of them can do it; they don't each owe it.
-  if (item.unblocks != null && others.length > 1) return `Any organizer: ${lowerFirst(item.title)}${progress}`
+  if (item.unblocks != null && others.length > 1) return `Any organiser: ${lowerFirst(item.title)}${progress}`
   const who = others.length <= 2 ? others.map(nameOf).join(' & ') : `${others.length} people`
   return `${who}: ${lowerFirst(item.title)}${progress}`
 }
@@ -73,8 +73,8 @@ export function buildOrganiserSummary(
 
   const nothing = people === 0 && toDecide === 0 && tied === 0 && toBook === 0 && blocked === 0
   let headline: string
-  if (nothing) headline = `As organizer: ${WAITING_ON_EMPTY}`
-  else if (people === 0 && toDecide === 0 && tied === 0 && toBook === 0) headline = `As organizer: ${blockedMoneyText(blocked)}`
+  if (nothing) headline = `As organiser: ${WAITING_ON_EMPTY}`
+  else if (people === 0 && toDecide === 0 && tied === 0 && toBook === 0) headline = `As organiser: ${blockedMoneyText(blocked)}`
   else headline = blocked > 0 ? `${organiserSummary(people, toDecide, toBook, tied)} · ${blockedMoneyText(blocked)}` : organiserSummary(people, toDecide, toBook, tied)
   return { headline, lines, nothing }
 }

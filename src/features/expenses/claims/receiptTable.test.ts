@@ -157,6 +157,6 @@ describe('sending', () => {
     expect(describeTableError({ hint: 'payer_not_there' })).toContain("can't say you weren't there")
     expect(describeTableError({ hint: 'has_claims' })).toContain('take them off')
     expect(describeTableError({ hint: 'closed' })).toContain('closed')
-    expect(describeTableError(new Error('x'))).toBe('Something went wrong. Try again.')
+    expect(describeTableError(new Error('x'))).toBe("Couldn't do that. Try again.")
   })
 })

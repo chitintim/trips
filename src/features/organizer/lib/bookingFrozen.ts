@@ -6,7 +6,7 @@
  */
 import { FROZEN_WRITE_MESSAGE } from '../../../lib/writeRefusals'
 
-export const BOOKING_FROZEN_NOTE = "Balances are frozen, so expenses can't be added or removed. An organizer can unfreeze them in Settle up."
+export const BOOKING_FROZEN_NOTE = "Balances are frozen, so expenses can't be added or removed. An organiser can unfreeze them in Settle up."
 
 /** The message to show instead of saving, or null when the save may go ahead. */
 export function bookingExpenseBlockedMessage(args: { frozen: boolean; wantsExpense: boolean; removesExpense: boolean }): string | null {

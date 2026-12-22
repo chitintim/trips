@@ -57,7 +57,7 @@ export function useUpdateConfirmationStatus(tripId: string) {
         .eq('trip_id', input.tripId)
         .eq('user_id', input.userId)
       throwIfError(error)
-      assertCountAffected(count, "Your status could not be saved: you may no longer be on this trip.")
+      assertCountAffected(count, "Your status couldn't be saved: you may no longer be on this trip.")
       // Read back what the database really stored: the capacity trigger can turn "I'm in" into "on the waitlist".
       const { data: stored } = await supabase
         .from('trip_participants')

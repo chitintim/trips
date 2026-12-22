@@ -78,7 +78,7 @@ export type PositionHeadlineKind =
   | 'settled'
   | 'stale' // frozen: suggested payments from you still exist but the live ledger no longer matches them
 
-export const STALE_BALANCES_NOTE = 'Balances changed since they were frozen — ask the organizer to refresh'
+export const STALE_BALANCES_NOTE = 'Balances changed since they were frozen — ask the organiser to refresh'
 
 /** A debt or credit brought in from another trip (settlement_carryovers). */
 export interface CarriedOver {

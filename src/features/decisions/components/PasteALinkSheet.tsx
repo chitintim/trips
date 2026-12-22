@@ -72,7 +72,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
       })
 
       if (invokeError) throw invokeError
-      if (!data?.success) throw new Error(data?.error || 'Extraction failed')
+      if (!data?.success) throw new Error(data?.error || "Couldn't read that link")
 
       const result = data.result as IngestResult
       if (result.classification === 'option') {

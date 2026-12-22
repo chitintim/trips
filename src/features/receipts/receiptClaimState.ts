@@ -234,7 +234,7 @@ export const COPY = {
   noToken: 'This link is missing its code — open the email again or open the app.',
   unavailable: "This isn't available yet. Open the trip to see this receipt there.",
   rateLimited: 'Too many attempts. Please wait a few minutes and try again.',
-  error: 'Something went wrong. Check your connection and try again.',
+  error: "Couldn't do that. Check your connection and try again.",
   openApp: 'Open in the app',
-  openAppGeneric: "Open Tim's Trip Planner",
+  openAppGeneric: "Open Trips",
 } as const

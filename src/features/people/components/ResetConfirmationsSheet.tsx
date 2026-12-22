@@ -38,7 +38,7 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
       setIncludeDeclined(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not reset confirmations', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't reset confirmations", description: (err as Error).message })
     }
   }
 

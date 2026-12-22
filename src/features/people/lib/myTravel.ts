@@ -64,7 +64,7 @@ const MSG = {
   home: 'Getting home must be on or up to 3 days after leaving.',
   homeMissing: 'Add the day you get home, or clear it.',
   tooMany: 'You can have one arrival, one departure and up to 3 extra journeys each way.',
-  shape: "Those travel details don't look right. Check them and try again.",
+  shape: "Your travel doesn't look right. Check it and try again.",
   generic: "Couldn't save your travel. Check your connection and try again.",
 } as const
 

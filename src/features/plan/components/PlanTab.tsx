@@ -130,9 +130,9 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       )
       const failed = results.filter((r) => r.status === 'rejected').length
       if (failed === results.length) {
-        showToast({ type: 'error', message: 'Could not set up the questions', description: 'Check your connection and try again.' })
+        showToast({ type: 'error', message: "Couldn't set up the questions", description: 'Check your connection and try again.' })
       } else if (failed > 0) {
-        showToast({ type: 'error', message: `${failed} of ${results.length} questions could not be set up`, description: 'The others are there. Tap "Set up these questions" again for the rest.' })
+        showToast({ type: 'error', message: `${failed} of ${results.length} questions couldn't be set up`, description: 'The others are there. Tap "Set up these questions" again for the rest.' })
       }
     } finally {
       setCreatingStarters(false)
@@ -160,7 +160,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
         <EmptyState
           icon={<ErrorState className="w-24 h-24 text-danger-500" />}
           title="Couldn't load the plan"
-          description="Something went wrong fetching this trip's plan. Check your connection and try again."
+          description="Couldn't load this trip's plan. Check your connection and try again."
           action={
             <Button variant="primary" onClick={() => refetch()}>
               Retry
@@ -211,7 +211,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
             <button
               type="button"
               onClick={() => setLens('questions')}
-              className="w-full text-left rounded-[var(--radius-lg)] border border-accent-300 bg-accent-50 dark:bg-accent-950/30 px-3 py-2 text-sm font-medium text-accent-700 dark:text-accent-400"
+              className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 px-3 py-2 text-sm font-medium text-[var(--text-accent-on-soft)] dark:text-accent-400"
             >
               {banner}
             </button>

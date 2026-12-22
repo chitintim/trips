@@ -40,7 +40,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
       showToast({ type: 'success', message: 'Note deleted' })
       setPendingDelete(null)
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not delete note', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't delete note", description: (err as Error).message })
     }
   }
 
@@ -53,7 +53,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
         onClick={() => setExpandedOld(true)}
         className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--border-default)] transition-colors"
       >
-        <span className="text-sm text-[var(--text-primary)]">📣 Announcements from the trip{count > 0 ? ` (${count})` : ''}</span>
+        <span className="text-sm text-[var(--text-primary)]">📣 Notes from the trip{count > 0 ? ` (${count})` : ''}</span>
         <span className="text-sm text-[var(--text-muted)]">Show</span>
       </button>
     )
@@ -87,8 +87,8 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
         <EmptyState
           compact
           icon="⚠️"
-          title="Couldn't load announcements"
-          description="Something went wrong fetching this trip's notes."
+          title="Couldn't load notes"
+          description="Couldn't load this trip's notes."
           action={
             <Button size="sm" variant="secondary" onClick={() => refetch()}>
               Try again
@@ -98,7 +98,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
       ) : sorted.length === 0 && !composerOpen ? (
         <p className="text-sm text-[var(--text-muted)]">
           Nothing posted yet.{' '}
-          <button className="text-accent-700 hover:underline" onClick={() => setComposerOpen(true)}>
+          <button className="text-[var(--text-accent)] hover:underline" onClick={() => setComposerOpen(true)}>
             Share an update with the group →
           </button>
         </p>

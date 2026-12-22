@@ -28,7 +28,7 @@ describe('toRpcError', () => {
   })
   it('falls back to a generic message', () => {
     expect(toRpcError({}, 'Nope').message).toBe('Nope')
-    expect(toRpcError('weird').message).toBe('Something went wrong')
+    expect(toRpcError('weird').message).toBe("Couldn't do that")
   })
 })
 

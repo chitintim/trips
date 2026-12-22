@@ -137,6 +137,6 @@ describe('item 5: rough estimate wording', () => {
   })
   it('Today headline uses the same helper', () => {
     const model = buildYourCost({ ...base, trip: { start_date: '2027-03-01', end_date: '2027-03-09', status: 'booking_details', base_currency: 'GBP', estimated_accommodation_cost: 246795, accommodation_cost_currency: 'JPY' }, userId: ME, sections: [], fxRates: { JPY: 1139.19 / 246795 } })
-    expect(buildYourCostView(model).headline).toBe("Organizer's rough estimate: ≈¥246,795 each (about £1,139)")
+    expect(buildYourCostView(model).headline).toBe("Organiser's rough estimate: ≈¥246,795 each (about £1,139)")
   })
 })

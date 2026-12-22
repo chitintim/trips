@@ -8,6 +8,7 @@
  */
 import type { Json } from '../../../types/database.types'
 import { buildDecisionMetadata } from './closeDecision'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export interface AddTodoDeps<A extends { id: string }> {
   createAction: () => Promise<A>
@@ -26,7 +27,7 @@ export async function addTodoAndLink<A extends { id: string }>(deps: AddTodoDeps
     await deps.writeMetadata(buildDecisionMetadata(current, { followup_action_id: action.id }))
     return { action, linked: true }
   } catch (err) {
-    return { action, linked: false, linkError: err instanceof Error ? err.message : 'Could not link it to the question.' }
+    return { action, linked: false, linkError: err instanceof Error ? friendlyMessage(err) : "Couldn't link it to the question." }
   }
 }
 

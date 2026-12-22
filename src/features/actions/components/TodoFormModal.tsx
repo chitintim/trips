@@ -81,7 +81,7 @@ export function TodoFormModal({ isOpen, onClose, editingSource, values, updateFi
               ? 'Each person ticks it off for themselves.'
               : values.mode === 'anyone'
                 ? 'The first person to say "I\'ll do it" owns it, and it moves to their list.'
-                : 'Only they (or an organizer) can tick it off.'
+                : 'Only they (or an organiser) can tick it off.'
           }
         />
         {!bring && (
@@ -130,8 +130,8 @@ export function TodoFormModal({ isOpen, onClose, editingSource, values, updateFi
 
         {!bring && hasDeadline && (
           <p className="text-xs text-[var(--text-muted)]">
-            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once overdue. The organizer can turn this off for the whole trip in
-            Auto-chase settings.
+            With a due date, reminder emails go to whoever it is for: 7 days before, 1 day before, and once overdue. The organiser can turn this off for the whole trip in
+            Reminder settings.
           </p>
         )}
 

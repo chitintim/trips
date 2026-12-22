@@ -18,7 +18,7 @@ export function isClaimTodoMissing(error: RpcErrorLike | null | undefined): bool
   if (!error) return false
   if (error.code === 'PGRST202' || error.code === '42883') return true
   const text = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase()
-  return text.includes('claim_todo') && (text.includes('could not find') || text.includes('does not exist'))
+  return text.includes('claim_todo') && (text.includes('could not find') || text.includes('does not exist')) // copy-ok: matches raw error text
 }
 
 /** A friendly message for an error raised by `claim_todo`. Rule violations carry a safe server message. */

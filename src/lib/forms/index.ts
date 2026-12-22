@@ -5,7 +5,6 @@ export {
   clearDraft,
   purgeExpiredDrafts,
   setDraftOwner,
-  getDraftOwner,
   ANON_DRAFT_OWNER,
   DEFAULT_DRAFT_TTL_MS,
 } from './useFormDraft'

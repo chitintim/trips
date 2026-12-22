@@ -9,9 +9,9 @@ const CHAT_ERROR_TEXT: Record<AiErrorCode, string> = {
   busy: 'The assistant is busy right now. Please try again in a minute.',
   refused: "The assistant couldn't help with that one.",
   too_large: 'That conversation is too long. Start a new chat and try again.',
-  unreadable: 'Something went wrong. Please try again.',
-  unsupported_type: 'Something went wrong. Please try again.',
-  unknown: 'Something went wrong. Please try again.',
+  unreadable: "Couldn't do that. Try again.",
+  unsupported_type: "Couldn't do that. Try again.",
+  unknown: "Couldn't do that. Try again.",
 }
 
 export function chatStreamErrorPayload(err: unknown): { type: 'error'; error: string; code: AiErrorCode } {

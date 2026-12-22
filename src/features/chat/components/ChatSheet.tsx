@@ -4,6 +4,7 @@ import { Button, Chip, Modal, Skeleton, TextArea, UserAvatar } from '../../../co
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { queryKeys } from '../../../lib/queries/queryKeys'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useChatMessages, type ChatMessage } from '../../../lib/queries/useChat'
 import { useProposals } from '../../../lib/queries/useProposals'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -297,7 +298,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
       } else if (err instanceof ChatQuotaError) {
         setNotice(`⏳ ${err.message}`)
         if (err.code === 'spend_limit') failed = false // retrying cannot help until usage ages out
-      } else setNotice((err as Error).message)
+      } else setNotice(friendlyMessage(err))
     } finally {
       if (failed) setRetry({ text: trimmed, turnId })
       // The turn is over however it ended: the status line goes now, not after the refetch below.
@@ -330,7 +331,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
         void queryClient.invalidateQueries({ queryKey: chatThreadKey(tripId, user?.id ?? '') })
       }
     } catch (err) {
-      setNotice((err as Error).message)
+      setNotice(friendlyMessage(err))
     }
   }
 
@@ -396,7 +397,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
 
   if (chatOff) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="lg" title="Trip assistant">
+      <Modal isOpen={isOpen} onClose={onClose} size="lg" title="Assistant">
         <p className="py-6 text-center text-sm text-[var(--text-secondary)]" role="status">
           {CHAT_OFF_MESSAGE}
         </p>
@@ -405,7 +406,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg" title={threadsLive ? 'Trip assistant' : `Ask about ${trip.name}`}>
+    <Modal isOpen={isOpen} onClose={onClose} size="lg" title={threadsLive ? 'Assistant' : `Ask about ${trip.name}`}>
       <div className="flex h-[65vh] flex-col">
         <div className="flex items-center justify-between gap-2 pb-2">
           <p className="min-w-0 truncate text-xs text-[var(--text-muted)]">{threadsLive ? 'Only you see this chat' : 'Ask about plans, money and who is coming'}</p>
@@ -441,7 +442,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
                 ✨
               </p>
               <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">Ask anything about {trip.name}</p>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">Or ask me to do things: add a to-do, record your vote, log an expense. You confirm before anything changes.</p>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">Or ask me to do things: add a to-do, record your answer, log an expense. You confirm before anything changes.</p>
             </div>
           ) : (
             <>
@@ -476,7 +477,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
           ))}
 
           {notice && !(retry && turnsWithMessage.has(retry.turnId)) && (
-            <div className="rounded-[var(--radius-md)] bg-warn-50 px-3 py-2 text-sm text-warn-800 dark:bg-warn-950 dark:text-warn-200" role="alert">
+            <div className="rounded-[var(--radius-md)] bg-[var(--surface-warn-soft)] px-3 py-2 text-sm text-[var(--text-warn-on-soft)] dark:bg-warn-950 dark:text-warn-200" role="alert">
               <p>{notice}</p>
               {retry && !sending && !turnsWithMessage.has(retry.turnId) && (
                 <Button size="md" variant="secondary" className="mt-2" onClick={() => void send(retry.text, retry.turnId)}>

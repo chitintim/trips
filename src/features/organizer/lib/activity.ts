@@ -128,17 +128,17 @@ const VERB_TEMPLATES: Record<ActivityVerb, VerbTemplate> = {
   booking_updated: { icon: '🧾', phrase: (e) => `updated the booking details${e ? ` for "${e}"` : ''}` },
   event_added: { icon: '📅', phrase: (e) => `added${e ? ` "${e}"` : ' something'} to the plan` },
   event_updated: { icon: '📅', phrase: (e) => `updated${e ? ` "${e}"` : ' something'} on the plan` },
-  proposal_applied: { icon: '✨', phrase: (e) => `approved AI-proposed changes${e ? ` (${e})` : ''}` },
+  proposal_applied: { icon: '✨', phrase: (e) => `approved suggested changes${e ? ` (${e})` : ''}` },
   checklist_added: { icon: '📋', phrase: (e) => `added${e ? ` "${e}"` : ' an item'} to the to-dos` },
   checklist_completed: { icon: '✅', phrase: (e) => `marked${e ? ` "${e}"` : ' a to-do'} done` },
-  nudge_drafted: { icon: '👋', phrase: (e) => `nudged${e ? ` ${e}` : ' someone'}` },
-  chase_settings_updated: { icon: '⚙️', phrase: () => 'updated auto-chase settings' },
+  nudge_drafted: { icon: '👋', phrase: (e) => `drafted a reminder${e ? ` to ${e}` : ''}` },
+  chase_settings_updated: { icon: '⚙️', phrase: () => 'updated the reminder settings' },
   status_changed: { icon: '🚦', phrase: (e) => `moved the trip${e ? ` to "${e}"` : ' forward'}` },
   participant_joined: { icon: '🎉', phrase: (e) => `joined the trip${e ? ` as ${e}` : ''}` },
   milestone_materialized: { icon: '📌', phrase: (e) => `put${e ? ` "${e}"` : ' a date-based milestone'} on the plan` },
   // Rendered by renderActivity (needs the row's metadata); this is only the fallback when the metadata is missing.
   receipt_table_share_changed: { icon: '🧾', phrase: (e) => `share of a receipt item${e ? ` on ${e}` : ''} changed` },
-  proposal_auto_applied: { icon: '⚡', phrase: (e) => `auto-applied${e ? ` "${e}"` : ' an AI suggestion'} from their own upload` },
+  proposal_auto_applied: { icon: '⚡', phrase: (e) => `auto-applied${e ? ` "${e}"` : ' a suggested change'} from their own upload` },
 }
 
 export interface RenderedActivity {

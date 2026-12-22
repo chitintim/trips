@@ -50,9 +50,4 @@ export const NOTE_TYPE_CONFIG: Record<NoteType, NoteTypeStyle> = {
   info: { label: 'Info', icon: 'ℹ️', badgeClassName: 'bg-success-100 text-success-800 dark:bg-success-950 dark:text-success-300' },
 }
 
-export const NOTE_TYPE_OPTIONS: { value: NoteType; label: string }[] = (Object.keys(NOTE_TYPE_CONFIG) as NoteType[]).map((value) => ({
-  value,
-  label: `${NOTE_TYPE_CONFIG[value].icon} ${NOTE_TYPE_CONFIG[value].label}`,
-}))
-
 export const NOTE_CONTENT_MAX_LENGTH = 1000

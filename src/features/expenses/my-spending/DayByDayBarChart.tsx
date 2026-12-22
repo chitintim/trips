@@ -59,7 +59,7 @@ export function DayByDayBarChart({ entries, currency }: DayByDayBarChartProps) {
         })}
         <line x1="0" y1={chartHeight} x2="100" y2={chartHeight} stroke="var(--border-subtle, #e5e7eb)" strokeWidth="0.5" />
       </svg>
-      <div className="flex text-[10px] text-[var(--text-muted)] mt-1">
+      <div className="flex text-[11px] text-[var(--text-muted)] mt-1">
         {entries.map((entry, i) => (
           <span key={entry.date} style={{ width: `${barWidth}%` }} className="text-center truncate" title={entry.label} aria-label={entry.label}>
             {i === 0 || i === entries.length - 1 || entries.length <= 10 || !entry.label.startsWith('Day') ? tickFor(entry.label) : ''}

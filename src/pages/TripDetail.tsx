@@ -578,7 +578,7 @@ function TripDetailScreen() {
       ? [
           {
             key: 'console',
-            label: 'Organise',
+            label: 'Organiser tools',
             icon: (
               <span className="text-lg leading-none" aria-hidden="true">
                 🎛️
@@ -645,7 +645,7 @@ function TripDetailScreen() {
                     type="button"
                     onClick={() => setChatOpen(true)}
                     className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 rounded-[var(--radius-md)] transition-colors"
-                    aria-label="Ask the trip assistant"
+                    aria-label="Ask the assistant"
                   >
                     <span aria-hidden="true">{chatEntryConfig.icon}</span>
                     <span>{chatEntryConfig.label}</span>
@@ -674,7 +674,7 @@ function TripDetailScreen() {
                         <>
                           <MenuItem
                             icon="🎛️"
-                            label="Organise"
+                            label="Organiser tools"
                             onClick={() => {
                               setOverflowOpen(false)
                               setConsoleOpen(true)
@@ -847,8 +847,8 @@ function TripDetailScreen() {
       {/* Organizer Console — a full-screen sheet now, launched from Today's
           blockers strip, the header overflow and the desktop sidebar. */}
       {isOrganizer && consoleOpen && (
-        <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organiser console" historyKey="console">
-          <ErrorBoundary label="Console">
+        <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organiser tools" historyKey="console">
+          <ErrorBoundary label="Organiser tools">
             <OrganizerConsole tripId={trip.id} initialView="waiting" />
           </ErrorBoundary>
         </Modal>

@@ -23,7 +23,7 @@ const KIND_EMOJI: Record<CompanionSuggestion['kind'], string> = {
  */
 export function CompanionSuggestionCard({ suggestion, onAccept, onDismiss }: CompanionSuggestionCardProps) {
   return (
-    <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-accent-300 bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
+    <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-accent-soft)] bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
       <span aria-hidden="true" className="text-lg">
         {KIND_EMOJI[suggestion.kind]}
       </span>

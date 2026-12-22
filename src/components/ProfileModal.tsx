@@ -8,6 +8,7 @@ import { useUnsavedChangesGuard } from '../lib/forms'
 import { processAndUploadAvatar } from '../lib/avatarUpload'
 import { resolveAvatar, type AvatarIconName } from './ui/Avatar'
 import { AvatarData, User, UserUpdate } from '../types'
+import { friendlyMessage } from '../lib/errors/friendlyError'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -138,7 +139,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         .eq('id', user.id)
 
       if (updateError) {
-        setError(updateError.message)
+        setError(friendlyMessage(updateError))
         return
       }
 
@@ -151,7 +152,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         setSuccess(false)
       }, 1500)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An unexpected error occurred')
+      setError(friendlyMessage(err))
     } finally {
       setLoading(false)
     }
@@ -179,13 +180,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       // "email_address_invalid") rather than a generic message.
       const { error } = await supabase.auth.updateUser({ email: trimmed })
       if (error) {
-        setEmailChangeError(error.message)
+        setEmailChangeError(friendlyMessage(error))
         return
       }
       setEmailChangeSentTo(trimmed)
       setNewEmail('')
     } catch (err) {
-      setEmailChangeError(err instanceof Error ? err.message : 'An unexpected error occurred')
+      setEmailChangeError(friendlyMessage(err))
     } finally {
       setEmailChangeLoading(false)
     }
@@ -194,7 +195,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
   const showRefreshHint = !hintDismissed && isLegacyEmojiOnly(user) && avatarTab === 'emoji'
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Edit Profile">
+    <Modal isOpen={isOpen} onClose={handleClose} title="Edit profile">
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
           <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
@@ -204,13 +205,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
 
         {success && (
           <div className="bg-[var(--surface-success-soft)] border border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
-            Profile updated successfully!
+            Profile updated
           </div>
         )}
 
         {/* First Name */}
         <Input
-          label="First Name"
+          label="First name"
           type="text"
           value={firstName}
           onChange={(e) => setFirstName(e.target.value)}
@@ -221,7 +222,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
 
         {/* Last Name */}
         <Input
-          label="Last Name"
+          label="Last name"
           type="text"
           value={lastName}
           onChange={(e) => setLastName(e.target.value)}
@@ -231,7 +232,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         />
 
         {/* Email address -- deliberately its own mini-form, separate from
-            Save Changes below: it goes through Supabase Auth (a confirmation
+            Save changes below: it goes through Supabase Auth (a confirmation
             link, not an immediate write), so it needs its own pending/error
             state and must never be retried by an unrelated name/avatar save. */}
         <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
@@ -292,7 +293,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         {/* Avatar editor */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <label className="block text-sm font-medium text-[var(--text-secondary)]">Your Avatar</label>
+            <label className="block text-sm font-medium text-[var(--text-secondary)]">Your avatar</label>
             <SegmentedControl
               size="sm"
               value={avatarTab}
@@ -358,7 +359,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
 
         {/* Notifications -- a single opt-out toggle (rather than separate
             switches per email kind): trips.chase_settings already lets an
-            organizer split "bundled chase" from "action reminders" per trip,
+            organizer split "bundled reminders" from "action reminders" per trip,
             but at the account level one clear switch is enough. Saved
             together with name/avatar below; enforced server-side in
             auto-chase (users.email_notifications_enabled), never affects
@@ -375,7 +376,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           <span>
             <span className="block text-sm font-medium text-[var(--text-primary)]">Email notifications</span>
             <span className="block text-xs text-[var(--text-muted)] mt-0.5">
-              Trip reminders, chase emails, and action deadline nudges. Turning this off stops all of them at once —
+              Trip reminders and to-do deadline reminders by email. Turning this off stops all of them at once —
               account emails like sign-in confirmation and password reset are unaffected and always send.
             </span>
           </span>
@@ -396,7 +397,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
             variant="primary"
             isLoading={loading}
           >
-            Save Changes
+            Save changes
           </Button>
         </div>
       </form>

@@ -78,7 +78,7 @@ describe('QuestionCard model: four states', () => {
 
   it('Finished trip, never decided: muted, no chip, no strip, no controls', () => {
     const m = card({ section: rankedStay, trip: { ...trip, status: 'trip_completed' } })
-    expect(m).toMatchObject({ stage: 'closed', muted: true, chip: null, strip: null, closedNote: 'Closed — no decision recorded', answersClosed: true })
+    expect(m).toMatchObject({ stage: 'closed', muted: true, chip: null, strip: null, closedNote: 'Closed with no answer', answersClosed: true })
   })
 
   it('someone who is not coming gets no chip', () => {

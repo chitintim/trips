@@ -51,7 +51,7 @@ describe('groupQuestions', () => {
     expect(g.open).toHaveLength(0)
     expect(g.closed.map((e) => e.stage)).toEqual(['closed'])
     expect(g.booked).toHaveLength(0)
-    expect(GROUP_HEADINGS.closed).toBe('Closed \u2014 no decision')
+    expect(GROUP_HEADINGS.closed).toBe('Closed with no answer')
     expect(g.needsAnswerCount).toBe(0)
   })
 })

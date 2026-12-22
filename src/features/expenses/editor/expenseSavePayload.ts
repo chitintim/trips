@@ -90,7 +90,7 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
 /** Header row saved for an itemised expense (line items + claims carry the split). */
 export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, totalMajor: number, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
   return {
-    description: draft.description.trim() || draft.vendorName || 'Itemized receipt',
+    description: draft.description.trim() || draft.vendorName || 'Itemised receipt',
     amount: totalMajor,
     currency: draft.currency,
     category: draft.category as ExpenseWithDetails['category'],

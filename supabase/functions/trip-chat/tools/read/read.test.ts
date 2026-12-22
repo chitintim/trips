@@ -233,7 +233,7 @@ Deno.test('a person who is out gets money tools only; the rest answer with a pla
 
 Deno.test('to-dos for a person who is out contain only money items (the engine\'s own scope)', async () => {
   const c = content(await call('get_my_todos', {}, makeCtx(baseDb(), 'ben')))
-  for (const t of [...c.todos, ...c.for_you_as_organiser]) assert(['Pay someone', 'Confirm a payment you received', 'Reply about a payment', 'Claim your items on a receipt'].includes(t.what), t.what)
+  for (const t of [...c.todos, ...c.for_you_as_organiser]) assert(['Pay someone', 'Confirm a payment you received', 'Reply about a payment', 'Say what you had on a receipt'].includes(t.what), t.what)
 })
 
 // ---------------------------------------------------------------------------

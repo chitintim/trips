@@ -167,7 +167,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
               </>
             ) : (
               <p className="text-[var(--text-secondary)] mb-8">
-                Your account has been created successfully!
+                Your account has been created.
               </p>
             )}
 

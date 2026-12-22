@@ -54,7 +54,7 @@ export function StageSuggestionCard({ trip, effectiveStage }: StageSuggestionCar
       })
       showToast({ type: 'success', message: `Trip is now "${getTripStatusLabel(suggestion.to)}"` })
     } catch (err) {
-      showToast({ type: 'error', message: 'Could not update the trip status', description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip status", description: (err as Error).message })
     }
   }
 

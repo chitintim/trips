@@ -125,12 +125,12 @@ const ACTION_LABELS: Record<ProposedAction['type'], string> = {
 }
 
 function summarize(actions: ProposedAction[], proposalCount: number, droppedCount: number): string {
-  if (actions.length === 0) return 'Nothing to reorganize — this plan already looks well organized.'
+  if (actions.length === 0) return 'Nothing to tidy up — this plan already looks well organised.'
   const counts = new Map<string, number>()
   for (const a of actions) counts.set(a.type, (counts.get(a.type) ?? 0) + 1)
   const parts = Array.from(counts.entries()).map(([type, n]) => `${n} ${ACTION_LABELS[type as ProposedAction['type']]}${n === 1 ? '' : 's'}`)
   const base = `${actions.length} suggested change${actions.length === 1 ? '' : 's'} across ${proposalCount} proposal${proposalCount === 1 ? '' : 's'} (${parts.join(', ')})`
-  return droppedCount > 0 ? `${base} — ${droppedCount} malformed suggestion${droppedCount === 1 ? '' : 's'} skipped` : base
+  return droppedCount > 0 ? `${base} — ${droppedCount} unreadable suggestion${droppedCount === 1 ? '' : 's'} skipped` : base
 }
 
 Deno.serve(async (req) => {
@@ -153,7 +153,7 @@ Deno.serve(async (req) => {
 
     await requireTripParticipant(supabaseClient, tripId, user.id)
     const organizer = await isTripOrganizer(supabaseClient, tripId, user.id)
-    if (!organizer) throw new ForbiddenError('Only the trip organizer can reorganize the plan')
+    if (!organizer) throw new ForbiddenError('Only the trip organiser can use Organise with AI')
 
     await consumeRateLimit(supabaseClient, RATE_LIMITS.reorganize)
     tokenConsumed = true

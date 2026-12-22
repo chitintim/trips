@@ -167,7 +167,7 @@ function ChoiceButton({ selected, onClick, title, detail }: { selected: boolean;
       aria-checked={selected}
       onClick={onClick}
       className={`w-full min-h-11 text-left rounded-[var(--radius-md)] border px-3 py-2.5 ${
-        selected ? 'border-accent-600 bg-accent-50 dark:bg-accent-900/20' : 'border-[var(--border-default)] bg-[var(--surface-raised)]'
+        selected ? 'border-accent-600 bg-[var(--surface-accent-soft)] dark:bg-accent-900/20' : 'border-[var(--border-default)] bg-[var(--surface-raised)]'
       }`}
     >
       <span className="block font-medium text-[var(--text-primary)]">{title}</span>

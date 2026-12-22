@@ -21,7 +21,7 @@ function words(state: UnsubscribeState): { title: string; detail?: string } {
     case 'unavailable':
       return { title: 'This page is not switched on yet.', detail: 'Please turn reminder emails off in your profile.' }
     case 'error':
-      return { title: 'We could not save that. Please try again.' }
+      return { title: "Couldn't save that. Try again." }
     case 'loading':
       return { title: '' }
   }
@@ -63,7 +63,7 @@ export function UnsubscribePage() {
               {state.kind === 'error' && (
                 <Button fullWidth variant="secondary" onClick={() => void send(state.retry)}>Try again</Button>
               )}
-              <Link to="/" className="inline-block text-sm text-[var(--text-secondary)] underline">Open Tim's Trip Planner</Link>
+              <Link to="/" className="inline-block text-sm text-[var(--text-secondary)] underline">Open Trips</Link>
             </>
           )}
         </Card.Content>

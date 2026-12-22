@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { Button, Input, Card } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validateEmail } from './lib/validation'
+import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 export function ForgotPassword() {
   const { resetPassword } = useAuth()
@@ -25,12 +26,12 @@ export function ForgotPassword() {
     try {
       const { error } = await resetPassword(email)
       if (error) {
-        setError(error.message)
+        setError(friendlyMessage(error))
       } else {
         setSuccess(true)
       }
     } catch {
-      setError('An unexpected error occurred')
+      setError("Couldn't do that. Try again.")
     } finally {
       setLoading(false)
     }
@@ -66,7 +67,7 @@ export function ForgotPassword() {
         <Card.Content>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {error && (
-              <div className="bg-danger-50 border border-danger-200 text-danger-800 rounded-[var(--radius-md)] p-3 text-sm">
+              <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
                 {error}
               </div>
             )}
@@ -92,7 +93,7 @@ export function ForgotPassword() {
         <Card.Footer>
           <p className="text-center text-sm text-[var(--text-secondary)]">
             Remember your password?{' '}
-            <Link to="/login" className="text-accent-700 font-medium hover:underline">
+            <Link to="/login" className="text-[var(--text-accent)] font-medium hover:underline">
               Sign in
             </Link>
           </p>

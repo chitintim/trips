@@ -39,6 +39,7 @@ import { restoreExpense, restoreRefusalMessage } from '../../../lib/queries/useE
 import { ExpenseHistoryNote } from './ExpenseHistoryNote'
 import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type SendOutcome } from '../claims/receiptTable'
 import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
+import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
@@ -116,6 +117,7 @@ export function ExpenseEditorWizard({
   const deleteExpense = useDeleteExpense(trip.id)
   const logActivity = useTripActivityLog(trip.id)
   const { isTripOrganizer, isSiteAdmin } = useTripPermissions(trip)
+  const moneyLocked = useMoneyLock(editingExpense, { userId: user?.id, isTripOrganizer, isSiteAdmin })
   /** One save at a time: a double tap (two clicks before the screen re-renders) can never start two saves. */
   const saveGuard = useRef(createSubmitGuard()).current
   /** After a `stale` refusal the form re-bases on the freshly loaded expense (keeping what was typed) so Save can work again. */
@@ -840,6 +842,7 @@ export function ExpenseEditorWizard({
         baseCurrency={trip.base_currency}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
+        moneyLockedNote={moneyLocked ? MONEY_LOCKED_NOTE : undefined}
         isEdit={isEditMode}
         isSaving={isSaving}
         onSubmit={() => void handleSubmit()}

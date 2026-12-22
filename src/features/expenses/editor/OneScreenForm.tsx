@@ -35,6 +35,8 @@ export interface OneScreenFormProps {
   currentUserId: string
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
+  /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
+  moneyLockedNote?: string
 }
 
 /**
@@ -50,6 +52,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [categoryPicked, setCategoryPicked] = useState(isEdit)
 
   const { errors, canSubmit } = validateForm(draft, touched)
+  const lockNote = props.moneyLockedNote ?? props.amountLockedNote
   const payer = participants.find((p) => p.user_id === draft.paidBy)
   const payerName = draft.paidBy === currentUserId ? 'you' : payer?.user.full_name || payer?.user.email || 'someone else'
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
@@ -103,7 +106,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       )}
 
       <AmountCurrencyInput
-        disabled={!!props.amountLockedNote}
+        disabled={!!lockNote}
         amount={draft.amount}
         onAmountChange={(v) => onChange({ amount: v })}
         currency={draft.currency}
@@ -111,8 +114,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
-      {props.amountLockedNote ? (
-        <p className="-mt-3 text-xs text-[var(--text-muted)]">{props.amountLockedNote}</p>
+      {lockNote ? (
+        <p className="-mt-3 text-xs text-[var(--text-muted)]">{lockNote}</p>
       ) : (
         <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} />
       )}
@@ -157,17 +160,19 @@ export function OneScreenForm(props: OneScreenFormProps) {
           'Paid by',
           payerName,
           <div role="radiogroup" aria-label="Who paid?" className="flex flex-wrap gap-2">
+            {props.moneyLockedNote && <p className="w-full text-xs text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
             {participants.map((p) => (
               <button
                 key={p.user_id}
                 type="button"
                 role="radio"
                 aria-checked={draft.paidBy === p.user_id}
+                disabled={!!props.moneyLockedNote}
                 onClick={() => {
                   onChange({ paidBy: p.user_id })
                   setOpen(null)
                 }}
-                className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-[var(--radius-full)] border text-sm ${
+                className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-[var(--radius-full)] border text-sm disabled:opacity-60 ${
                   draft.paidBy === p.user_id ? 'border-accent-500 ring-2 ring-accent-500' : 'border-[var(--border-default)]'
                 }`}
               >

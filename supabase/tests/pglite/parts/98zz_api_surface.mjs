@@ -254,7 +254,7 @@
     // W5-B (20261222180000_money_ux.sql)
     'record_payment', 'delete_recorded_payment', 'restore_expense',
     // T7 (20261223150000_money_rpcs.sql): 98zzz7_7_money_lockdown.mjs
-    'create_itemised_expense', 'ensure_claim_link', 'convert_to_plain_expense', 'delete_expense', 'set_payment_status', 'dispute_payment', 'add_settlement_carryover',
+    'create_itemised_expense', 'ensure_claim_link', '_expense_may_change_payer', 'convert_to_plain_expense', 'delete_expense', 'set_payment_status', 'dispute_payment', 'add_settlement_carryover',
     // W2-F (20261222100000_admin_health.sql)
     'admin_health',
     // T3 (20261223110000_trip_lifecycle.sql)

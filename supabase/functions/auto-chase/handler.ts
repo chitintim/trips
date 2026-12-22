@@ -17,6 +17,7 @@
 //
 // Test entrypoint: POST {"test_digest": {"trip_id", "user_id", "to_email"}} (testDigest.ts).
 import { handleCorsPreflight } from '../_shared/cors.ts'
+import { isCronCaller, safeEqual } from '../_shared/cronAuth.ts'
 import { errorResponse, jsonResponse, UnauthorizedError } from '../_shared/errors.ts'
 import { type EmailSender, getEmailSender } from '../_shared/emailSender.ts'
 import { appBaseUrl } from '../_shared/appUrl.ts'
@@ -56,25 +57,11 @@ export function productionDeps(): HandlerDeps {
   }
 }
 
-/** Compare two secrets without leaking, through timing, how much of one matched. */
-export function safeEqual(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a)
-  const y = new TextEncoder().encode(b)
-  let diff = x.length ^ y.length
-  const n = Math.max(x.length, y.length)
-  for (let i = 0; i < n; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0)
-  return diff === 0
-}
+export { safeEqual }
 
-/** Cron / service role only: the service key as the bearer, or the x-cron-secret header matching app_secrets.auto_chase_cron_secret. */
+/** Cron / service role only (_shared/cronAuth.ts): the service key as the bearer, or the x-cron-secret header matching app_secrets.auto_chase_cron_secret. */
 export async function authorise(req: Request, deps: HandlerDeps): Promise<void> {
-  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
-  if (token && deps.serviceRoleKey && safeEqual(token, deps.serviceRoleKey)) return
-  const cronSecret = req.headers.get('x-cron-secret')
-  if (cronSecret) {
-    const { data } = await deps.db.from('app_secrets').select('value').eq('name', 'auto_chase_cron_secret').maybeSingle()
-    if (data?.value && safeEqual(String(data.value), cronSecret)) return
-  }
+  if (await isCronCaller(req, { db: deps.db, serviceRoleKey: deps.serviceRoleKey, secretName: 'auto_chase_cron_secret' })) return
   throw new UnauthorizedError('auto-chase is cron/service-role only')
 }
 

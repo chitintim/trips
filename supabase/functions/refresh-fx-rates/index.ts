@@ -14,8 +14,8 @@
 // open.er-api.com (for non-ECB currencies; latest-only). All fetched rates
 // are cached in fx_rates so each pair/date hits the API once ever.
 //
-// Cron contract unchanged: same function name, same daily schedule
-// (16:30 UTC, after ECB ~16:00 CET publish), service-role invocation.
+// Cron contract: same function name, same weekday schedule (16:30 UTC, after ECB ~16:00 CET publish). The job authenticates with the x-cron-secret
+// header (_shared/cronAuth.ts); supabase/rehearsal/20261222150000_reminders_cron_cutover.sql puts it on the job.
 //
 // Service-role use is sanctioned here (plan §16): fx_rates is one of the
 // three tables the service role may write (fx_rates, ai_usage, rate_limits);
@@ -27,6 +27,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { addDays, candidateOrFilter, type FxCandidateRow } from './candidates.ts'
 import { refreshExpenseRates, type RateResult } from './refresh.ts'
 import { withHeartbeat } from '../_shared/heartbeat.ts'
+import { isCronCaller } from '../_shared/cronAuth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -86,25 +87,19 @@ Deno.serve(withHeartbeat('refresh-fx-rates', async (req) => {
   }
 
   try {
-    // Cron-only: require the service-role key as the bearer token, mirroring
-    // auto-chase's gate. Without this, any caller holding a valid JWT (e.g.
-    // any logged-in app user, since this function has no explicit
-    // verify_jwt config block) could invoke a full cross-trip fx-recompute
-    // job on demand. This is a service-role batch job with no end-user
-    // caller, so no user JWT should ever be accepted here.
-    const authHeader = req.headers.get('Authorization') ?? ''
-    const token = authHeader.replace(/^Bearer\s+/i, '')
-    if (!token || token !== Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) {
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    )
+
+    // Cron or operator only (_shared/cronAuth.ts, the same rule as auto-chase): the service-role key, or the x-cron-secret header matching
+    // app_secrets.refresh_fx_rates_cron_secret. A signed-in user's JWT, or the public anon key, is not enough: this re-rates expenses across all trips.
+    if (!(await isCronCaller(req, { db: supabaseAdmin, serviceRoleKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? null, secretName: 'refresh_fx_rates_cron_secret' }))) {
       return new Response(
         JSON.stringify({ success: false, error: 'refresh-fx-rates is cron/service-role only' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
-
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    )
 
     // Dry run: {"dry_run": true} in the body (or ?dry_run=1). Looks up and labels every rate as a real run would and reports what it WOULD change,
     // but writes nothing: no rate applied to an expense and no row added to fx_rates. Use it for the first run after release.

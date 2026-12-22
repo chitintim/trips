@@ -180,6 +180,8 @@ DECLARE
   v_last_ok timestamptz;
   v_cron_bad text;
   v_cron jsonb := '[]'::jsonb;
+  v_queued timestamptz;
+  v_unfinished boolean;
   v_day timestamptz := date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   v_month timestamptz := date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   v_spend_day numeric;
@@ -207,33 +209,44 @@ BEGIN
         WHERE j.active
       $q$ INTO v_cron;
       SELECT string_agg(x ->> 'job', ', ') INTO v_cron_bad FROM jsonb_array_elements(v_cron) x WHERE x ->> 'status' IS NOT NULL AND x ->> 'status' <> 'succeeded';
+      -- "succeeded" to the scheduler only means the request was QUEUED. The newest one that has had 15 minutes to finish:
+      EXECUTE $q$
+        SELECT max(d.start_time) FROM cron.job j JOIN cron.job_run_details d ON d.jobid = j.jobid
+        WHERE j.jobname = 'auto-chase-daily' AND d.status = 'succeeded' AND d.start_time < now() - interval '15 minutes'
+      $q$ INTO v_queued;
     EXCEPTION WHEN OTHERS THEN
       v_cron := '[]'::jsonb;
     END;
   END IF;
+  -- Did the function actually run and finish (its own heartbeat row) since that request was queued?
+  v_unfinished := v_queued IS NOT NULL AND (v_last.id IS NULL OR v_last.finished_at < v_queued);
   IF v_last.id IS NULL THEN
     v_status := 'amber';
-    v_summary := 'No daily reminder run has been recorded yet.';
-    v_todo := 'Normal until the next daily run after the auto-chase function is redeployed with the heartbeat. If it stays like this for more than a day after that, open Supabase, Edge Functions, auto-chase, Logs.';
+    v_summary := 'No reminder run has been recorded yet.' || CASE WHEN v_unfinished THEN ' The scheduler sent a request ' || public._health_ago(v_queued) || ', but the function did not record a finished run.' ELSE '' END;
+    v_todo := 'Normal until the next run after the auto-chase function is redeployed with the heartbeat. If it stays like this for more than a day after that, open Supabase, Edge Functions, auto-chase, Logs.';
   ELSIF v_last_ok IS NULL OR v_last_ok < now() - interval '26 hours' THEN
     v_status := 'red';
-    v_summary := 'The daily reminder run has not worked for more than a day. Last good run: ' || public._health_ago(v_last_ok) || '.';
+    v_summary := 'The reminder run has not worked for more than a day. Last good run: ' || public._health_ago(v_last_ok) || '.' || CASE WHEN v_unfinished THEN ' The scheduler is still sending requests, but the function is not finishing them.' ELSE '' END;
     v_todo := 'Open Supabase, Edge Functions, auto-chase, Logs and read the newest error. Then run the function once by hand (docs/RUNBOOK.md, Daily run). Until it works nobody is sent reminders.';
   ELSIF NOT v_last.ok THEN
     v_status := 'red';
-    v_summary := 'The latest daily reminder run failed ' || public._health_ago(v_last.finished_at) || '.';
+    v_summary := 'The latest reminder run failed ' || public._health_ago(v_last.finished_at) || '.';
     v_todo := 'Open Supabase, Edge Functions, auto-chase, Logs and read the newest error.';
+  ELSIF v_unfinished THEN
+    v_status := 'amber';
+    v_summary := 'The scheduler sent the reminder request ' || public._health_ago(v_queued) || ', but the function did not record a finished run. Last good run: ' || public._health_ago(v_last_ok) || '.';
+    v_todo := 'The scheduler only queues the request. Open Supabase, Edge Functions, auto-chase, Logs: a refused (401) or timed-out call shows there (docs/RUNBOOK.md, section 4).';
   ELSIF v_cron_bad IS NOT NULL THEN
     v_status := 'amber';
-    v_summary := 'The daily run worked ' || public._health_ago(v_last_ok) || ', but the scheduler reported a problem with: ' || v_cron_bad || '.';
+    v_summary := 'The reminder run worked ' || public._health_ago(v_last_ok) || ', but the scheduler reported a problem with: ' || v_cron_bad || '.';
     v_todo := 'Open Supabase, Database, Cron jobs and read the latest message for that job.';
   ELSE
     v_status := 'green';
-    v_summary := 'The daily run worked ' || public._health_ago(v_last_ok) || '. It looked at ' || coalesce(v_last.counts ->> 'scanned_trips', '0') || ' trips and sent ' || coalesce(v_last.counts ->> 'emails_sent', '0') || ' emails.';
+    v_summary := 'The reminder run finished ' || public._health_ago(v_last_ok) || '. It looked at ' || coalesce(v_last.counts ->> 'scanned_trips', '0') || ' trips and sent ' || coalesce(v_last.counts ->> 'emails_sent', '0') || ' emails.';
     v_todo := 'Nothing to do.';
   END IF;
-  v_checks := v_checks || public._health_check('daily_run', 'Daily reminders', v_status, v_summary, v_todo,
-    jsonb_build_object('last_ok_at', v_last_ok, 'last_run_at', v_last.finished_at, 'last_run_ok', v_last.ok, 'last_error', left(v_last.error, 300), 'counts', coalesce(v_last.counts, '{}'::jsonb), 'scheduler', v_cron));
+  v_checks := v_checks || public._health_check('daily_run', 'Reminders', v_status, v_summary, v_todo,
+    jsonb_build_object('last_ok_at', v_last_ok, 'last_run_at', v_last.finished_at, 'last_run_ok', v_last.ok, 'last_error', left(v_last.error, 300), 'last_queued_at', v_queued, 'counts', coalesce(v_last.counts, '{}'::jsonb), 'scheduler', v_cron));
 
   -- 2. things that went wrong in people's browsers (last 24 hours) ------------------------------------------------------
   SELECT count(*) INTO v_n FROM public.client_errors WHERE created_at >= now() - interval '24 hours';
@@ -269,12 +282,13 @@ BEGIN
   v_checks := v_checks || public._health_check('emails', 'Reminder emails', v_status, v_summary, v_todo, jsonb_build_object('by_channel_24h', v_json));
 
   -- 4. exchange rates -------------------------------------------------------------------------------------------------------
+  -- Measured on the rates actually STORED, never on the job: the scheduler reports "succeeded" for a call the function refused.
   SELECT max(fetched_at) INTO v_fx FROM public.fx_rates;
   SELECT * INTO v_last FROM public.job_runs WHERE job = 'refresh-fx-rates' ORDER BY finished_at DESC LIMIT 1;
   IF v_fx IS NULL THEN
     v_status := 'red'; v_summary := 'There are no exchange rates saved at all.'; v_todo := 'Run the refresh-fx-rates function once by hand (Supabase, Edge Functions, refresh-fx-rates, Test).';
-  ELSIF v_fx < now() - interval '7 days' THEN
-    v_status := 'red'; v_summary := 'Exchange rates were last refreshed ' || public._health_ago(v_fx) || '.'; v_todo := 'Open Supabase, Edge Functions, refresh-fx-rates, Logs. Foreign-currency expenses keep their old rate until this works.';
+  ELSIF v_fx < now() - interval '5 days' THEN
+    v_status := 'red'; v_summary := 'No exchange rate has been saved since ' || public._health_ago(v_fx) || '.'; v_todo := 'Open Supabase, Edge Functions, refresh-fx-rates, Logs. A 401 means the scheduled job is not sending its secret (docs/RUNBOOK.md, section 4): the scheduler still says it succeeded. Foreign-currency expenses keep their old rate until this works.';
   ELSIF v_fx < now() - interval '4 days' OR (v_last.id IS NOT NULL AND (NOT v_last.ok OR coalesce((v_last.counts ->> 'failed')::int, 0) > 0)) THEN
     v_status := 'amber'; v_summary := 'Exchange rates were last refreshed ' || public._health_ago(v_fx) || CASE WHEN v_last.id IS NOT NULL AND (NOT v_last.ok OR coalesce((v_last.counts ->> 'failed')::int, 0) > 0) THEN ', and the latest run had problems.' ELSE '.' END;
     v_todo := 'The refresh runs on weekdays, so a weekend gap is normal. Otherwise open Supabase, Edge Functions, refresh-fx-rates, Logs.';

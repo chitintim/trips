@@ -49,7 +49,7 @@ BEGIN
       AND (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('claim_proposal_action', 'release_proposal_action', 'record_proposal_created', '_assert_proposal_editor')) = 0
       AND NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'trip_timeline_events_source_option_uidx'),
       'no columns, no functions, no index yet');
-    PERFORM pg_temp.rh_rec('pre.no_duplicates', NOT EXISTS (SELECT 1 FROM public.trip_timeline_events WHERE source_option_id IS NOT NULL GROUP BY source_option_id HAVING count(*) > 1), 'no decided option has two plan events (the index can be built)');
+    PERFORM pg_temp.rh_rec('pre.no_duplicates', NOT EXISTS (SELECT 1 FROM public.trip_timeline_events WHERE source_option_id IS NOT NULL GROUP BY trip_id, source_option_id HAVING count(*) > 1), 'no decided option has two plan events (the index can be built)');
     INSERT INTO _rh_ctx VALUES ('trip', v_trip::text),
       ('notif0', (SELECT count(*) FROM public.notifications)::text), ('act0', (SELECT count(*) FROM public.activity_feed)::text),
       ('policies0', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')::text), ('props0', (SELECT count(*) FROM public.ai_proposals)::text);
@@ -103,8 +103,10 @@ BEGIN
     PERFORM pg_temp.rh_rec('struct.function_privileges', v_bad = '', CASE WHEN v_bad = '' THEN 'the three RPCs: signed-in people + service role, never anon; the helper: service role only' ELSE 'wrong: ' || v_bad END);
     PERFORM pg_temp.rh_rec('struct.definer', (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('claim_proposal_action', 'release_proposal_action', 'record_proposal_created') AND p.prosecdef AND p.provolatile = 'v' AND p.proconfig::text LIKE '%search_path%') = 3,
       'SECURITY DEFINER, VOLATILE, pinned search_path');
-    PERFORM pg_temp.rh_rec('struct.index', (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'trip_timeline_events' AND indexname = 'trip_timeline_events_source_option_uidx' AND indexdef ILIKE '%UNIQUE%' AND indexdef ILIKE '%WHERE%source_option_id IS NOT NULL%') = 1,
-      'a partial unique index on trip_timeline_events (source_option_id)');
+    PERFORM pg_temp.rh_rec('struct.index', (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'trip_timeline_events' AND indexname = 'trip_timeline_events_source_option_uidx' AND indexdef ILIKE '%UNIQUE%(trip_id, source_option_id)%' AND indexdef ILIKE '%WHERE%source_option_id IS NOT NULL%') = 1,
+      'a partial unique index on trip_timeline_events (trip_id, source_option_id)');
+    PERFORM pg_temp.rh_rec('struct.trip_guard', EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.trip_timeline_events'::regclass AND tgname = 'guard_timeline_source_option')
+      AND NOT has_function_privilege('authenticated', 'public.guard_timeline_source_option()', 'EXECUTE'), 'a plan event may only point at an option of its own trip');
     PERFORM pg_temp.rh_rec('struct.policies_unchanged', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')::text = pg_temp.rh_ctx('policies0'), 'no policy was added or dropped');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('struct', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
@@ -152,22 +154,33 @@ $rh$;
 -- ===== 3. one plan event per decided option, and the check-out date =============================================================================================
 DO $rh$
 DECLARE
-  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_org2 uuid := nullif(pg_temp.rh_ctx('org2'), '')::uuid; v_opt uuid; v_ok boolean; v_code text; v_end date;
+  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_org2 uuid := nullif(pg_temp.rh_ctx('org2'), '')::uuid; v_opt uuid; v_sec uuid; v_other uuid; v_ok boolean; v_code text; v_end date;
 BEGIN
   IF v_org2 IS NULL THEN PERFORM pg_temp.rh_rec('index.skipped', false, 'no temporary people (setup failed)'); RETURN; END IF;
   BEGIN
-    SELECT o.id INTO v_opt FROM public.options o WHERE NOT EXISTS (SELECT 1 FROM public.trip_timeline_events e WHERE e.source_option_id = o.id) ORDER BY o.id LIMIT 1;
-    IF v_opt IS NULL THEN
-      PERFORM pg_temp.rh_rec('index.one_event_per_option', true, 'skipped: the database has no option without an event to test with (the dry run on the harness covers it)');
+    -- a question and an option on the test trip, made here (nothing on live is relied on)
+    INSERT INTO public.planning_sections (trip_id, section_type, title) VALUES (v_trip, 'accommodation', 'REHEARSAL plan question') RETURNING id INTO v_sec;
+    INSERT INTO public.options (section_id, title) VALUES (v_sec, 'Rehearsal option') RETURNING id INTO v_opt;
+    INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_trip, current_date, 'Rehearsal one', v_opt, v_org2);
+    BEGIN
+      INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_trip, current_date, 'Rehearsal two', v_opt, v_org2);
+      v_ok := true;
+    EXCEPTION WHEN unique_violation THEN
+      v_ok := false; v_code := SQLSTATE;
+    END;
+    PERFORM pg_temp.rh_rec('index.one_event_per_option', NOT v_ok AND v_code = '23505' AND (SELECT count(*) FROM public.trip_timeline_events WHERE source_option_id = v_opt) = 1, 'a second event for the same option is refused (23505)');
+    -- another trip cannot point at this option (and so can never block it)
+    SELECT t.id INTO v_other FROM public.trips t WHERE t.id <> v_trip ORDER BY t.id LIMIT 1;
+    IF v_other IS NULL THEN
+      PERFORM pg_temp.rh_rec('index.other_trip_refused', true, 'skipped: there is only one trip to test with (the dry run on the harness covers it)');
     ELSE
-      INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_trip, current_date, 'Rehearsal one', v_opt, v_org2);
       BEGIN
-        INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_trip, current_date, 'Rehearsal two', v_opt, v_org2);
+        INSERT INTO public.trip_timeline_events (trip_id, event_date, title, source_option_id, created_by) VALUES (v_other, current_date, 'Rehearsal cross', v_opt, v_org2);
         v_ok := true;
-      EXCEPTION WHEN unique_violation THEN
-        v_ok := false; v_code := SQLSTATE;
+      EXCEPTION WHEN check_violation THEN
+        v_ok := false;
       END;
-      PERFORM pg_temp.rh_rec('index.one_event_per_option', NOT v_ok AND v_code = '23505' AND (SELECT count(*) FROM public.trip_timeline_events WHERE source_option_id = v_opt) = 1, 'a second event for the same option is refused (23505)');
+      PERFORM pg_temp.rh_rec('index.other_trip_refused', NOT v_ok, 'an event on another trip cannot point at this trip''s option');
     END IF;
     INSERT INTO public.trip_timeline_events (trip_id, event_date, title, created_by) VALUES (v_trip, current_date, 'Rehearsal free one', v_org2), (v_trip, current_date, 'Rehearsal free two', v_org2);
     PERFORM pg_temp.rh_rec('index.free_events_unlimited', true, 'events with no source option are not limited');

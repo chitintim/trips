@@ -7,6 +7,7 @@
 -- extra keys (line_items, claims) and are simply ignored. To remove the columns as well (only if nothing needs the record), run the commented lines at the end.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 DROP TRIGGER IF EXISTS trigger_guard_recorded_payment ON public.settlements;
 DROP FUNCTION IF EXISTS public.guard_recorded_payment();
@@ -95,6 +96,24 @@ BEGIN
   RETURN NEW;
 END
 $$;
+
+-- _expense_may_change_payer: the save-expense migration's body, and its grants and _expense_creator's as they were
+CREATE OR REPLACE FUNCTION public._expense_may_change_payer(p_expense_id uuid, p_uid uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT p_uid IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.expenses e
+     WHERE e.id = p_expense_id
+       AND (e.paid_by = p_uid
+            OR public._expense_creator(e.id) = p_uid
+            OR public.is_trip_organizer(e.trip_id, p_uid)
+            OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role::text = 'admin')))
+$$;
+GRANT EXECUTE ON FUNCTION public._expense_creator(uuid) TO authenticated, service_role;
 
 -- grants restated (CREATE OR REPLACE keeps ACLs, but say it)
 REVOKE ALL ON FUNCTION public.guard_settlement_insert() FROM PUBLIC, anon, authenticated;

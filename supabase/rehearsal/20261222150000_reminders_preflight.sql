@@ -1,5 +1,5 @@
 -- PRE-FLIGHT for 20261222150000_reminders.sql. READ-ONLY: paste into the Supabase SQL editor (or `supabase db query --remote=<ref> --read-only`); nothing is written.
--- Safe to apply when: A shows all zeros (after the apply: a = 3, b = 1, c = 2, d = 0 wrong types), B shows 1 and 'jsonb', C shows no default yet, E shows no rows over 100.
+-- Safe to apply when: A shows all zeros (after the apply: a = 3, b = 1, c = 2, d = 0 wrong types), B shows 1 and 'jsonb', C shows no default (and stays so after the apply: only the cut-over sets one), E shows no rows over 100.
 
 -- A. Nothing of this migration is there yet
 SELECT
@@ -13,7 +13,7 @@ SELECT
   (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.notifications'::regclass AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (dedupe_key)') AS b_dedupe_unique,
   (SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'trips' AND column_name = 'chase_settings') AS b_chase_settings_type;
 
--- C. trips.chase_settings today (expected: no default; the migration sets one for NEW trips only)
+-- C. trips.chase_settings today (expected: no default, before AND after the migration; the cut-over file sets one once the new engine is live)
 SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'trips' AND column_name = 'chase_settings';
 
 -- D. How the trips are set today (the new default does not change these): reminders on / off / unset

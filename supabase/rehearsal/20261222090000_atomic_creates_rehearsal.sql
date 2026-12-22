@@ -65,6 +65,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261222090000_atomic_creates.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- Atomic, repeat-safe saves beyond expenses (W2-E, "Atomic writes and idempotency").
 --
@@ -105,7 +106,7 @@ SET LOCAL lock_timeout = '5s';
 --   DROP TRIGGER IF EXISTS zz_row_version ON public.expenses; DROP TRIGGER IF EXISTS zz_row_version ON public.bookings; DROP TRIGGER IF EXISTS zz_row_version ON public.planning_sections;
 --   DROP FUNCTION IF EXISTS public._bump_row_version();
 --
--- RE-RUNNABLE: CREATE OR REPLACE. Safe to paste inside begin; ... commit;.
+-- RE-RUNNABLE: CREATE OR REPLACE, but ONLY until 20261222120000 / 20261222140000 are applied; after that this file refuses (they replace two of its functions). Safe to paste inside begin; ... commit;.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Pre-flight: fail LOUDLY if the live state is not what this migration was written for
@@ -141,6 +142,12 @@ BEGIN
   END IF;
   IF to_regprocedure('auth.uid()') IS NULL THEN
     RAISE EXCEPTION 'atomic creates migration: auth.uid() is missing';
+  END IF;
+  -- NEVER run this file again once 20261222120000 or 20261222140000 are applied: CREATE OR REPLACE would put back the older save_booking (no end date: the new app's bookings
+  -- would be refused) and the older redeem_invitation (it accepts invite links that were switched off). Refused here, before anything is replaced.
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+        AND ((p.proname = 'save_booking' AND p.prosrc ~ '\mend_date\M') OR (p.proname = 'redeem_invitation' AND p.prosrc ~ '\mmulti_use\M'))) THEN
+    RAISE EXCEPTION 'atomic creates migration: a later migration (20261222120000 plan_apply or 20261222140000 people) has already replaced save_booking or redeem_invitation; running this file again would undo it';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (
         (p.proname = 'redeem_invitation' AND p.oid <> coalesce(to_regprocedure('public.redeem_invitation(text)')::oid, 0::oid))
@@ -557,6 +564,11 @@ BEGIN
     VALUES (v_event_id, v_trip, v_ev.event_date, v_ev.start_time, v_ev.end_time, v_ev.all_day, btrim(v_ev.title), v_ev.description, coalesce(v_ev.category, 'other'::public.timeline_event_category),
             v_ev.location, v_ev.participant_ids, coalesce(v_ev.metadata, '{}'::jsonb), coalesce(v_ev.sort_order, 0), v_uid, v_ev.place_id)
     ON CONFLICT (id) DO NOTHING;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    -- an id that is already a plan entry of ANOTHER trip must not end up linked to this booking
+    IF v_n = 0 AND NOT EXISTS (SELECT 1 FROM public.trip_timeline_events t WHERE t.id = v_event_id AND t.trip_id = v_trip) THEN
+      RAISE EXCEPTION 'The plan entry for this booking could not be added. Reload the page and try again.' USING ERRCODE = 'P0001', HINT = 'exists';
+    END IF;
   END IF;
 
   -- ---- the expense, through the same function the expense editor uses (frozen trip, split sum, payer and member rules all apply; any refusal rolls the whole booking back)

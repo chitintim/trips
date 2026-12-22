@@ -4,7 +4,9 @@
 -- invitations.multi_use / revoked_at / revoked_by, and the invite links already made (they behave as ordinary invitations; a link no longer counts uses).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
+DROP TRIGGER IF EXISTS revoke_links_of_former_organiser ON public.trip_participants;
 DROP TRIGGER IF EXISTS guard_last_organiser_delete ON public.trip_participants;
 DROP TRIGGER IF EXISTS guard_last_organiser ON public.trip_participants;
 DROP TRIGGER IF EXISTS guard_participant_waitlist_columns ON public.trip_participants;
@@ -80,6 +82,8 @@ DROP FUNCTION IF EXISTS public.guard_link_invitation_update();
 DROP FUNCTION IF EXISTS public.guard_last_organiser();
 DROP FUNCTION IF EXISTS public.guard_participant_waitlist_columns();
 DROP FUNCTION IF EXISTS public._capacity_check(uuid, uuid, timestamptz);
+DROP FUNCTION IF EXISTS public.revoke_links_of_former_organiser();
+DROP FUNCTION IF EXISTS public._assert_active_manager(uuid, uuid);
 DROP TABLE IF EXISTS public.invitation_redemptions;
 GRANT DELETE ON public.trip_participants TO authenticated;
 COMMIT;

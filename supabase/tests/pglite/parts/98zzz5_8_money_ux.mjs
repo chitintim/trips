@@ -250,6 +250,69 @@
     await call(1, `delete from expenses where id=$1`, [E2])
     await ow(`update expense_history set before = jsonb_set(before, '{paid_by}', '"99999999-9999-4999-8999-999999999999"') where expense_id=$1 and action='delete'`, [E2])
     eq('a payer who no longer exists is refused plainly', hint(await RESTORE(1, E2)), 'person_gone')
+
+    // H2: a delete made by the system (SQL editor, service role) records no actor; NULL must not read as "yes"
+    const E3 = eid(6)
+    await dinner(TC, E3)
+    await ow(`delete from expenses where id=$1`, [E3])
+    eq('system delete: the history row has no actor', (await ow1(`select actor from expense_history where expense_id=$1 and action='delete'`, [E3])).actor, null)
+    eq('system delete: a bystander (not payer, not organiser) cannot restore it', hint(await RESTORE(4, E3)), 'not_allowed')
+    eq('... nor can an outsider', hint(await RESTORE(9, E3)), 'not_allowed')
+    eq('... nothing came back', (await ow1(`select count(*)::int n from expenses where id=$1`, [E3])).n, 0)
+    // M1: somebody on it is removed after the delete: refused with a plain message, for the payer, a split person and an organiser alike
+    await ow(`update trip_participants set active=false where trip_id=$1 and user_id=$2`, [TC, U(3)])
+    const gone = await RESTORE(1, E3)
+    eq('a removed person in the split: refused (person_gone)', hint(gone), 'person_gone')
+    ok('... saying why in plain words', /no longer on the trip/.test(gone.e?.message ?? ''), gone.e?.message)
+    eq('... nothing came back, nobody owes anything new', [(await ow1(`select count(*)::int n from expenses where id=$1`, [E3])).n, (await ow1(`select count(*)::int n from expense_splits where expense_id=$1`, [E3])).n], [0, 0])
+    await ow(`update trip_participants set active=true where trip_id=$1 and user_id=$2`, [TC, U(3)])
+    await ow(`update trip_participants set active=false where trip_id=$1 and user_id=$2`, [TC, U(2)])
+    eq('a removed payer: refused', hint(await RESTORE(1, E3)), 'person_gone')
+    await ow(`update trip_participants set active=true where trip_id=$1 and user_id=$2`, [TC, U(2)])
+    eq('everyone back on the trip: it restores', (await RESTORE(1, E3)).r?.j.restored, true)
+
+    // L4: the claim-page answers and the booking's link back come back too
+    const E4 = eid(7), BK = eid(70)
+    await ow(`insert into expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values ($1,$2,$3,30,'GBP','Booked receipt',true,'pending_allocation')`, [E4, TC, U(2)])
+    await ow(`insert into expense_line_items(id,expense_id,name_original,quantity,unit_price,subtotal,total_amount,line_number) values ($1,$2,'Room',1,30,30,30,1)`, ['95f00000-0000-0000-0000-000000000011', E4])
+    await ow(`insert into expense_item_claims(line_item_id,user_id,expense_id,quantity_claimed,amount_owed) values ($1,$2,$3,1,30)`, ['95f00000-0000-0000-0000-000000000011', U(3), E4])
+    await ow(`insert into expense_claim_responses(expense_id,user_id,response) values ($1,$2,'done')`, [E4, U(3)])
+    await ow(`insert into bookings(id,trip_id,title,expense_id,booked_by) values ($1,$2,'Hotel',$3,$4)`, [BK, TC, E4, U(1)])
+    await call(1, `delete from expenses where id=$1`, [E4])
+    eq('deleting it unlinks the booking', (await ow1(`select expense_id from bookings where id=$1`, [BK])).expense_id, null)
+    eq('restore', (await RESTORE(1, E4)).r?.j.restored, true)
+    eq('the booking points at the expense again', (await ow1(`select expense_id::text e from bookings where id=$1`, [BK])).e, E4)
+    eq('and the answer on the claim page is back', (await ow(`select response from expense_claim_responses where expense_id=$1`, [E4])).map(x => x.response), ['done'])
+    // a booking that has been given another expense meanwhile is left alone
+    await call(1, `delete from expenses where id=$1`, [E4])
+    await ow(`update bookings set expense_id=$2 where id=$1`, [BK, E3])
+    eq('restore again', (await RESTORE(1, E4)).r?.j.restored, true)
+    eq('a booking re-linked meanwhile keeps its new expense', (await ow1(`select expense_id::text e from bookings where id=$1`, [BK])).e, E3)
+  }
+
+  // ---- L5: record_payment never rounds silently and says the truth about big amounts (settlements.amount is numeric(10,2) on live)
+  {
+    await ow(`alter table settlements alter column amount type numeric(10,2)`)
+    const big = await REC(3, TA, 2, 100000000, cid(60), { over: true })
+    eq('100,000,000 is refused as too large', [hint(big), /too large/.test(big.e?.message ?? '')], ['amount', true])
+    ok('99,999,999.99 is accepted', !(await REC(3, TA, 2, 99999999.99, cid(61), { over: true })).e)
+    await ow(`delete from settlements where client_id=$1`, [cid(61)])
+    await ow(`update trips set base_currency='KWD' where id=$1`, [TA])
+    const fine = await REC(3, TA, 2, 1.125, cid(62), { over: true })
+    eq('a 3-decimal amount is refused rather than rounded', [hint(fine), (await ow1(`select count(*)::int n from settlements where client_id=$1`, [cid(62)])).n], ['amount', 0])
+    await ow(`update trips set base_currency='GBP' where id=$1`, [TA])
+  }
+
+  // ---- the creator of an expense is not readable by id (wave-1 helpers narrowed)
+  {
+    eq('_expense_creator is for the service and definer functions only', await privs('_expense_creator(uuid)'), { a: false, u: false, s: true, p: false })
+    await fails('a signed-in person cannot ask who added an expense', 3, `select _expense_creator($1)`, [eid(3)], { code: '42501' })
+    eq('asking _expense_may_change_payer about yourself still works', (await call(2, `select _expense_may_change_payer($1,$2) c`, [eid(3), U(2)])).r.c, true)
+    eq('... asking about somebody else answers no (it gave the same information away)', (await call(3, `select _expense_may_change_payer($1,$2) c`, [eid(3), U(2)])).r.c, false)
+    const sv = await call(1, `select save_expense($1::jsonb, null, $2::uuid, (select updated_at from expenses where id=$2::uuid)) j`, [JSON.stringify({ trip_id: TC, paid_by: U(3), amount: 30, currency: 'GBP', description: 'Dinner' }), eid(3)])
+    ok('save_expense still lets an organiser change who paid', !sv.e, sv.e?.message)
+    const direct = await call(4, `update expenses set paid_by=$2 where id=$1 returning id`, [eid(3), U(4)])
+    ok('a bystander still cannot change who paid by a direct write', !!direct.e || !direct.r, direct.r)
   }
 
 }

@@ -8,15 +8,15 @@ SELECT
     'public.log_invitation_probe(text,boolean,text)', 'public.guard_participant_self_update()', 'public.guard_participant_delete()', 'public.enforce_capacity_limit()', 'public.get_confirmed_count(uuid)']) s
     WHERE to_regprocedure(s) IS NULL) AS b_missing;
 
--- B. Nothing of this migration is there yet (Safe before the apply: all four are 0; after it the first two are 5 and 1 and the function count is 16)
+-- B. Nothing of this migration is there yet (Safe before the apply: all four are 0; after it they are 5, 1, 17 functions and 5 triggers)
 SELECT
   (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'trip_participants' AND column_name IN ('waitlisted_at', 'waitlist_offer_lapsed_at'))
      OR (table_name = 'invitations' AND column_name IN ('multi_use', 'revoked_at', 'revoked_by')))) AS b_new_columns,
   (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = 'invitation_redemptions') AS b_redemption_table,
   (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('_capacity_check', 'guard_participant_waitlist_columns', 'guard_last_organiser', 'guard_link_invitation_update', 'offer_waitlist_place',
      'withdraw_waitlist_offer', 'lapse_expired_waitlist_offers', 'next_waitlist_candidate', 'set_participant_role', 'list_addable_people', 'add_trip_participant', 'create_trip_invitation', 'revoke_invitation',
-     'list_trip_invitations', 'join_trip_via_link')) AS b_new_functions,
-  (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('guard_last_organiser', 'guard_last_organiser_delete', 'guard_participant_waitlist_columns', 'guard_link_invitation_update')) AS b_new_triggers;
+     'list_trip_invitations', 'join_trip_via_link', '_assert_active_manager', 'revoke_links_of_former_organiser')) AS b_new_functions,
+  (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('guard_last_organiser', 'guard_last_organiser_delete', 'guard_participant_waitlist_columns', 'guard_link_invitation_update', 'revoke_links_of_former_organiser')) AS b_new_triggers;
 
 -- C. The capacity trigger is the one the migration replaces: one trigger, on INSERT and UPDATE OF confirmation_status (Safe: one row, and its definition does not yet mention "active")
 SELECT t.tgname, pg_get_triggerdef(t.oid) AS definition

@@ -6,7 +6,7 @@ The reminder engine is the `auto-chase` function. It runs **every hour**, on the
 
 - **One email a day at most**, about 08:00 on **their own clock** (`users.time_zone`, the zone the app reports from their device; if unknown, the zone of the trip the email is about; if that is not set either, UK time). The first hourly run at or after 08:00 sends it; nothing goes out after 20:00 their time (it waits for the next morning).
 - The email bundles everything open for that person across all their trips, one section per trip. Times in it are written on their clock with the zone named ("Fri 12 Dec, 17:00 (HK time)"); calendar dates (a to-do's due date, a reply-by day) are just dates.
-- Every email says why they got it and has a **Stop all reminder emails** link (one click; also the `List-Unsubscribe` header) and, per trip, **Stop emails from this trip**.
+- Every email says why they got it and has a **Stop all reminder emails** link and, per trip, **Stop emails from this trip**. The links open the app's `/unsubscribe` page, which asks before it changes anything and can turn the emails back on; mail programs' one-click unsubscribe uses the `List-Unsubscribe` header.
 - A waitlist offer is its own email (see below). Receipt and payment emails are separate, immediate emails and unchanged.
 
 ## Who can switch what off
@@ -16,11 +16,11 @@ The reminder engine is the `auto-chase` function. It runs **every hour**, on the
 | Person: reminder emails off | their profile, or the unsubscribe link | everything below, including a waitlist offer's email (the offer itself stays) and receipt reminders |
 | Person: mute one trip | the unsubscribe link in that trip's section | the daily email and receipt reminders for that trip |
 | Trip: **Pause every reminder email** (`chase_settings.paused`) | organiser settings | the daily email, the to-do reminders and receipt reminders |
-| Trip: reminders (`enabled`) | organiser settings | the daily email's bundled reminders. On for trips created from 22 Dec 2026; **off for older trips until an organiser turns it on** (they see a "Reminders are off for this trip. Turn on?" card) |
+| Trip: reminders (`enabled`) | organiser settings | the daily email's bundled reminders. On for trips created after the cut-over switches the column default on (runbook 1.7, step 11); **off for older trips until an organiser turns it on** (they see a "Reminders are off for this trip. Turn on?" card) |
 | Trip: to-do reminders (`action_reminders`) | organiser settings | the to-do deadline ladder. On unless switched off, on every trip |
 | Trip: receipt notices (`receipt_notices_enabled`) | trip settings | the reminder before a receipt's claim deadline |
 | Trip: quiet hours | organiser settings | holds that trip's items for people whose own clock is inside the window |
-| Whole system | `reminder_engine_config.mode` | `off`, `dry_run` or `live` (below) |
+| Whole system | `reminder_engine_config.mode` | `off`, `dry_run`, `digest_preview` or `live` (below) |
 
 Always sent, whatever the trip switches say, because they answer something a person just did: receipts you send to the table, payment emails, the receipt result notice, and a waitlist offer. Only the person's own switch stops those.
 
@@ -29,8 +29,11 @@ Always sent, whatever the trip switches say, because they answer something a per
 `reminder_engine_config.mode`, read at the start of every run:
 
 - `live`: sends.
-- `dry_run` (the default, and what a missing table or row means): does everything except send. No email, no claim rows, no waitlist writes. It records what **would** have been sent in `reminder_run_log.plan` (user ids, trip ids, kinds, subject lines, local time; never an address). It still does the things the daily job always did without email: moves a trip's stage when its dates say so, decides questions at their deadline, applies receipt deadlines. The result emails for receipts closed meanwhile are sent after going live (they stay recoverable for 7 days).
+- `digest_preview` (for the release window only): as `live`, but the daily email is only planned, except "We have an answer". Waitlist offers, receipt reminders and receipt results are sent.
+- `dry_run` (the default, and what a missing table or row means): no email, no claim rows, no waitlist writes; only the housekeeping the old daily job did (moves a trip's stage when its dates say so, decides questions at their deadline, applies receipt deadlines). It records what **would** have been sent in `reminder_run_log.plan` (user ids, trip ids, kinds, subject lines, local time; never an address). The result emails for receipts closed meanwhile are sent after going live (they stay recoverable for 7 days).
 - `off`: does nothing at all (also stops those three).
+
+A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode.
 
 `update public.reminder_engine_config set mode = 'off';` is the kill switch. Also: `select cron.alter_job((select jobid from cron.job where jobname = 'auto-chase-daily'), active := false);`. All the statements, in order, are in `supabase/rehearsal/20261222150000_reminders_cron_cutover.sql`.
 

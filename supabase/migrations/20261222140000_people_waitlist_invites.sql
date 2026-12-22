@@ -1,4 +1,5 @@
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- People, places and invitations (package W4-A): one database rule for "who gets a place", real waitlist order, organiser invite links, roles and removal.
 --
@@ -29,6 +30,10 @@ SET LOCAL lock_timeout = '5s';
 --      never for someone an organiser removed, never past the use limit. A link is an ordinary invitations row with multi_use = true, used_by stays empty so every existing check
 --      (validate_invitation_code, get_invitation_preview, the sign-up page) keeps treating it as a valid code until it expires, is revoked or is used up (both then end its life by setting expires_at).
 --      A trigger stops the OLD single-use calls (mark_invitation_used / assign_user_to_trip) from burning a multi-use link.
+--   7a. WHO MAY MANAGE. All the functions above need an ACTIVE organiser of the trip or a site admin (_assert_active_manager). The older helper assert_can_manage_trip also lets the trip's creator
+--      in after they were removed or stepped down; it is left as it is for the functions that already use it, but nothing here does.
+--   7b. LINKS BELONG TO THE PERSON WHO MADE THEM. When someone is removed from a trip or stops being an organiser, the invite links they made for it are switched off (they hold the code and could
+--      pass it to a second account). Other organisers' links keep working. A site admin's links are not touched: an admin can manage every trip without being on it.
 --
 --   8. WHO COUNTS. get_confirmed_count now counts only active people, like the trigger and the screens.
 --
@@ -278,8 +283,7 @@ AS $$
 DECLARE
   v_uid uuid := auth.uid();
 BEGIN
-  IF v_uid IS NULL OR public.is_admin(v_uid) OR public.is_trip_organizer(OLD.trip_id, v_uid)
-     OR EXISTS (SELECT 1 FROM public.trips t WHERE t.id = OLD.trip_id AND t.created_by = v_uid) THEN
+  IF v_uid IS NULL OR coalesce(public.is_admin(v_uid), false) OR coalesce(public.is_trip_organizer(OLD.trip_id, v_uid), false) THEN
     RETURN NEW;
   END IF;
   IF NEW.waitlisted_at IS DISTINCT FROM OLD.waitlisted_at OR NEW.waitlist_offer_lapsed_at IS DISTINCT FROM OLD.waitlist_offer_lapsed_at THEN
@@ -342,6 +346,48 @@ CREATE TRIGGER guard_last_organiser_delete
 REVOKE DELETE ON public.trip_participants FROM authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- 4b. Who may manage people and links, and what happens to a former organiser's links
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._assert_active_manager(p_trip_id uuid, p_uid uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+BEGIN
+  IF p_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (coalesce(public.is_admin(p_uid), false) OR coalesce(public.is_trip_organizer(p_trip_id, p_uid), false)) THEN
+    RAISE EXCEPTION 'Only trip organizers and admins can do this' USING ERRCODE = '42501', HINT = 'not_organizer';
+  END IF;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.revoke_links_of_former_organiser()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+BEGIN
+  IF NOT coalesce(public.is_admin(OLD.user_id), false) THEN
+    UPDATE public.invitations
+    SET revoked_at = now(), revoked_by = coalesce(auth.uid(), OLD.user_id), expires_at = now() - interval '1 second', status = 'expired'::public.invitation_status
+    WHERE trip_id = OLD.trip_id AND created_by = OLD.user_id AND multi_use AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now());
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+DROP TRIGGER IF EXISTS revoke_links_of_former_organiser ON public.trip_participants;
+CREATE TRIGGER revoke_links_of_former_organiser
+  AFTER UPDATE OF role, active ON public.trip_participants
+  FOR EACH ROW
+  WHEN (OLD.active IS TRUE AND (NEW.active IS NOT TRUE OR (OLD.role = 'organizer'::public.participant_role AND NEW.role IS DISTINCT FROM OLD.role)))
+  EXECUTE FUNCTION public.revoke_links_of_former_organiser();
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- 5. Offers and the queue
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.offer_waitlist_place(p_trip_id uuid, p_user_id uuid, p_hours integer DEFAULT 48)
@@ -362,11 +408,13 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF p_hours IS NULL OR p_hours < 1 OR p_hours > 168 THEN
     RAISE EXCEPTION 'An offer can last between 1 hour and 7 days' USING ERRCODE = '22023', HINT = 'bad_hours';
   END IF;
 
+  -- the person's row first, then the trip: the same order a self-confirmation takes them in (row, then trip in the capacity trigger), so the two cannot deadlock
+  PERFORM 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_user_id FOR NO KEY UPDATE;
   SELECT t.confirmation_enabled, t.capacity_limit INTO v_enabled, v_cap FROM public.trips t WHERE t.id = p_trip_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Trip not found' USING ERRCODE = 'P0002', HINT = 'not_found';
@@ -413,7 +461,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   UPDATE public.trip_participants SET waitlist_offer_expires_at = NULL, updated_at = now()
   WHERE trip_id = p_trip_id AND user_id = p_user_id AND confirmation_status = 'waitlist';
 END
@@ -457,7 +505,7 @@ DECLARE
   v_next uuid;
 BEGIN
   IF auth.uid() IS NOT NULL AND auth.role() IS DISTINCT FROM 'service_role' THEN
-    PERFORM public.assert_can_manage_trip(p_trip_id, auth.uid());
+    PERFORM public._assert_active_manager(p_trip_id, auth.uid());
   END IF;
   SELECT t.confirmation_enabled, t.capacity_limit INTO v_enabled, v_cap FROM public.trips t WHERE t.id = p_trip_id;
   IF NOT coalesce(v_enabled, false) OR v_cap IS NULL OR v_cap <= 0 THEN
@@ -493,7 +541,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF p_role IS NULL OR p_role NOT IN ('organizer', 'participant') THEN
     RAISE EXCEPTION 'A role is either organiser or participant' USING ERRCODE = '22023', HINT = 'bad_role';
   END IF;
@@ -521,7 +569,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   RETURN QUERY
   SELECT u.id, u.full_name, u.first_name, u.last_name, u.avatar_url, u.avatar_data,
          EXISTS (SELECT 1 FROM public.trip_participants r WHERE r.trip_id = p_trip_id AND r.user_id = u.id AND NOT r.active)
@@ -551,7 +599,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF NOT EXISTS (SELECT 1 FROM public.list_addable_people(p_trip_id) a WHERE a.id = p_user_id) THEN
     RAISE EXCEPTION 'That person cannot be added from here. Send them an invite link instead.' USING ERRCODE = '42501', HINT = 'not_addable';
   END IF;
@@ -604,7 +652,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF NOT EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id) THEN
     RAISE EXCEPTION 'Trip not found' USING ERRCODE = 'P0002', HINT = 'not_found';
   END IF;
@@ -648,7 +696,7 @@ BEGIN
       RAISE EXCEPTION 'Only trip organizers and admins can do this' USING ERRCODE = '42501', HINT = 'not_organizer';
     END IF;
   ELSE
-    PERFORM public.assert_can_manage_trip(v_trip, v_uid);
+    PERFORM public._assert_active_manager(v_trip, v_uid);
   END IF;
   UPDATE public.invitations
   SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, v_uid), expires_at = least(coalesce(expires_at, now()), now() - interval '1 second'), status = 'expired'::public.invitation_status
@@ -669,7 +717,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
-  PERFORM public.assert_can_manage_trip(p_trip_id, v_uid);
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
   RETURN QUERY
   SELECT i.id, i.code, i.created_by, coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.first_name), ''), 'An organiser'), i.created_at, i.expires_at, i.max_uses, i.current_uses, i.revoked_at, i.multi_use,
          CASE
@@ -864,7 +912,7 @@ DECLARE
     'public.add_trip_participant(uuid,uuid)', 'public.create_trip_invitation(uuid,integer,integer)', 'public.revoke_invitation(uuid)', 'public.list_trip_invitations(uuid)',
     'public.join_trip_via_link(text,uuid)', 'public.next_waitlist_candidate(uuid,timestamptz)'];
   v_svc text[] := ARRAY['public.lapse_expired_waitlist_offers(uuid,timestamptz)', 'public.join_trip_via_link(text,uuid)', 'public.next_waitlist_candidate(uuid,timestamptz)'];
-  v_none text[] := ARRAY['public._capacity_check(uuid,uuid,timestamptz)', 'public.enforce_capacity_limit()', 'public.guard_participant_waitlist_columns()', 'public.guard_last_organiser()', 'public.guard_link_invitation_update()'];
+  v_none text[] := ARRAY['public._capacity_check(uuid,uuid,timestamptz)', 'public.enforce_capacity_limit()', 'public.guard_participant_waitlist_columns()', 'public.guard_last_organiser()', 'public.guard_link_invitation_update()', 'public.revoke_links_of_former_organiser()', 'public._assert_active_manager(uuid,uuid)'];
   s text;
 BEGIN
   FOREACH s IN ARRAY (v_auth || v_svc || v_none) LOOP

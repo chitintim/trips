@@ -14,7 +14,9 @@ UNION ALL SELECT '_trip_frozen_raw(uuid)', to_regprocedure('public._trip_frozen_
 UNION ALL SELECT 'is_trip_organizer(uuid,uuid)', to_regprocedure('public.is_trip_organizer(uuid,uuid)') IS NOT NULL
 UNION ALL SELECT 'is_trip_participant(uuid,uuid)', to_regprocedure('public.is_trip_participant(uuid,uuid)') IS NOT NULL
 UNION ALL SELECT '_settlement_can_manage(uuid,uuid)', to_regprocedure('public._settlement_can_manage(uuid,uuid)') IS NOT NULL
-UNION ALL SELECT 'currency_exponent(text)', to_regprocedure('public.currency_exponent(text)') IS NOT NULL;
+UNION ALL SELECT 'currency_exponent(text)', to_regprocedure('public.currency_exponent(text)') IS NOT NULL
+UNION ALL SELECT '_expense_creator(uuid)', to_regprocedure('public._expense_creator(uuid)') IS NOT NULL
+UNION ALL SELECT '_expense_may_change_payer(uuid,uuid)', to_regprocedure('public._expense_may_change_payer(uuid,uuid)') IS NOT NULL;
 
 -- 3. Payments not in their trip's currency (record_payment only writes the trip currency; old rows stay and the ledger ignores them). Safe if: count 0 (a non-zero count is not a blocker, just known).
 SELECT count(*) AS payments_in_other_currency

@@ -131,6 +131,16 @@
     eq('a plain-string key (written by hand) counts as claimed', (await call(CREATOR, `select claim_proposal_action($1, 'old-key') j`, [P])).r?.j, false)
   }
 
+  // ---- as large as the functions make them: 60 actions, keys of 128 characters (the contract's limits), all claimed and kept
+  {
+    const P = await newProposal()
+    const keys = Array.from({ length: 60 }, (_, i) => String(i).padStart(128, 'k'))
+    let claimed = 0
+    for (const k of keys) if ((await call(CREATOR, `select claim_proposal_action($1, $2) j`, [P, k])).r?.j === true) claimed++
+    eq('60 actions with 128-character keys are all claimed and stored', [claimed, (await keysOf(P)).length], [60, 60])
+    await fails('a 129-character key is refused', CREATOR, `select claim_proposal_action($1, $2) j`, [P, 'k'.repeat(129)], { code: '22023', hint: 'bad_key' })
+  }
+
   // ---- the unique index: one plan event per decided option
   {
     const ins = (n, opt) => call(null, `insert into trip_timeline_events(trip_id, event_date, title, source_option_id, created_by) values ($1,'2027-01-12',$2,$3,$4) returning id`, [TP, 'E' + n, opt, U(ORG)])
@@ -142,6 +152,16 @@
     ok('a different option is fine', !(await ins(5, OPT1)).e)
     const upd = await call(null, `update trip_timeline_events set title='Renamed' where source_option_id=$1 returning title`, [OPT2])
     ok('editing the event is fine', !upd.e && upd.r?.title === 'Renamed')
+    // M3: another trip can neither point at this trip's option nor block it (TQ is another trip)
+    const SEC = '95000000-0000-0000-0000-0000000005ec', OPT3 = '95000000-0000-0000-0000-000000000003'
+    await db.query(`insert into planning_sections(id, trip_id, title, section_type) values ($1,$2,'M3 question','accommodation') on conflict do nothing`, [SEC, TP])
+    await db.query(`insert into options(id, section_id, title) values ($1,$2,'M3 option') on conflict do nothing`, [OPT3, SEC])
+    const cross = await call(null, `insert into trip_timeline_events(trip_id, event_date, title, source_option_id, created_by) values ($1,'2027-01-12','Squat',$2,$3) returning id`, [TQ, OPT3, U(ORG)])
+    eq('an event on another trip cannot point at this option', [cross.e?.code, cross.e?.hint], ['23514', 'wrong_trip'])
+    ok('... so the option\'s own trip is never blocked', !(await ins(6, OPT3)).e)
+    const moved = await call(null, `update trip_timeline_events set trip_id=$1 where source_option_id=$2 returning id`, [TQ, OPT3])
+    eq('... and an event cannot be moved to another trip with its option', moved.e?.hint, 'wrong_trip')
+    eq('the index is per trip', /\(trip_id, source_option_id\)/.test((await q1p(`select indexdef d from pg_indexes where indexname='trip_timeline_events_source_option_uidx'`)).d), true)
     await db.query(`delete from trip_timeline_events where trip_id=$1`, [TP])
   }
 
@@ -168,6 +188,22 @@
     await fails('save_booking: an end_date before booking_date is refused', ORG, `select save_booking($1::jsonb, null, null, $2::uuid) j`,
       [JSON.stringify({ trip_id: TP, title: 'Hotel', booking_date: '2027-01-12', end_date: '2027-01-11' }), bad], { code: '22023', hint: 'bad_booking' })
     await db.query(`delete from bookings where trip_id=$1`, [TP])
+    // L6 for the replaced save_booking
+    await jwt(null); await db.query(`insert into trips(id,name,created_by) values ($1,'Third trip',$2) on conflict do nothing`, ['95000000-0000-0000-0000-00000000a0a1', U(1)])
+    await db.query(`insert into trip_timeline_events(id, trip_id, event_date, title, created_by) values ($1,$2,'2027-01-10','Theirs',$3)`, ['95000000-0000-0000-0000-0000000000f9', '95000000-0000-0000-0000-00000000a0a1', U(ORG)])
+    const foreign = await call(ORG, `select save_booking($1::jsonb, $2::jsonb, null, $3::uuid) j`, [JSON.stringify({ trip_id: TP, title: 'Ours' }), JSON.stringify({ id: '95000000-0000-0000-0000-0000000000f9', title: 'Ours', event_date: '2027-01-10' }), bk])
+    eq('save_booking: a plan entry id of another trip is refused', foreign.e?.hint, 'exists')
+    await jwt(null); await db.query(`delete from trip_timeline_events where id=$1`, ['95000000-0000-0000-0000-0000000000f9'])
+  }
+
+  // ---- L3: running 090000 again now would undo this migration's save_booking: it refuses and changes nothing
+  {
+    const body = async () => (await q1p(`select md5(prosrc) m from pg_proc where proname='save_booking'`)).m
+    const was = await body()
+    let msg = null
+    try { await jwt(null); await db.exec(fs.readFileSync(M + '20261222090000_atomic_creates.sql', 'utf8')) } catch (e) { msg = e.message }
+    ok('re-running 090000 after plan_apply is refused', !!msg && /would undo it/.test(msg), msg)
+    eq('... and save_booking is untouched', await body(), was)
   }
 
   // ---- shape and grants
@@ -187,7 +223,7 @@
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true) on conflict do nothing`, [TT, U(10), U(2)])
     // back to the pre-migration state for the dry run (the rehearsal applies the migration itself)
     await db.exec(`DROP FUNCTION claim_proposal_action(uuid, text); DROP FUNCTION release_proposal_action(uuid, text); DROP FUNCTION record_proposal_created(uuid, text, uuid); DROP FUNCTION _assert_proposal_editor(uuid);
-      DROP INDEX trip_timeline_events_source_option_uidx; ALTER TABLE ai_proposals DROP COLUMN applied_keys; ALTER TABLE bookings DROP COLUMN end_date`)
+      DROP INDEX trip_timeline_events_source_option_uidx; DROP TRIGGER guard_timeline_source_option ON trip_timeline_events; DROP FUNCTION guard_timeline_source_option(); ALTER TABLE ai_proposals DROP COLUMN applied_keys; ALTER TABLE bookings DROP COLUMN end_date`)
     const snap = async () => JSON.stringify([
       (await qap(`select (select count(*) from ai_proposals) p, (select count(*) from trip_timeline_events) e, (select count(*) from bookings) b, (select count(*) from activity_feed) a, (select count(*) from notifications) n, (select count(*) from trip_participants) tp, (select count(*) from users) u`))[0],
       (await qap(`select count(*)::int n, md5(string_agg(proname||pg_get_function_identity_arguments(oid)||md5(prosrc), ',' order by proname, oid::text)) m from pg_proc where pronamespace='public'::regnamespace`))[0],

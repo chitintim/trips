@@ -114,12 +114,12 @@ BEGIN
       OR (table_name = 'invitations' AND column_name IN ('multi_use', 'revoked_at', 'revoked_by')))) = 5 AND to_regclass('public.invitation_redemptions') IS NOT NULL, 'waitlisted_at, waitlist_offer_lapsed_at, multi_use, revoked_at, revoked_by, and the redemption table');
     FOR r IN SELECT * FROM (VALUES ('public.offer_waitlist_place(uuid,uuid,integer)', true), ('public.join_trip_via_link(text,uuid)', true), ('public.create_trip_invitation(uuid,integer,integer)', true),
         ('public.list_addable_people(uuid)', true), ('public.set_participant_role(uuid,uuid,text)', true), ('public.lapse_expired_waitlist_offers(uuid,timestamptz)', false), ('public._capacity_check(uuid,uuid,timestamptz)', false),
-        ('public.enforce_capacity_limit()', false)) AS x(f, want_auth) LOOP
+        ('public.enforce_capacity_limit()', false), ('public._assert_active_manager(uuid,uuid)', false), ('public.revoke_links_of_former_organiser()', false)) AS x(f, want_auth) LOOP
       IF has_function_privilege('anon', r.f, 'EXECUTE') OR has_function_privilege('authenticated', r.f, 'EXECUTE') IS DISTINCT FROM r.want_auth OR has_function_privilege('service_role', r.f, 'EXECUTE') IS DISTINCT FROM true THEN v_bad := v_bad || r.f || ' '; END IF;
     END LOOP;
     PERFORM pg_temp.rh_rec('struct.function_privileges', v_bad = '', CASE WHEN v_bad = '' THEN 'app functions: signed-in people + service role, never anon; engine and trigger functions: service role only' ELSE 'wrong: ' || v_bad END);
-    PERFORM pg_temp.rh_rec('struct.triggers', (SELECT count(*) FROM pg_trigger g WHERE NOT g.tgisinternal AND g.tgname IN ('trigger_enforce_capacity', 'guard_last_organiser', 'guard_last_organiser_delete', 'guard_participant_waitlist_columns', 'guard_link_invitation_update')) = 5
-      AND has_table_privilege('authenticated', 'public.trip_participants', 'DELETE') = false, 'the capacity trigger and four guards exist; signed-in people can no longer delete participant rows');
+    PERFORM pg_temp.rh_rec('struct.triggers', (SELECT count(*) FROM pg_trigger g WHERE NOT g.tgisinternal AND g.tgname IN ('trigger_enforce_capacity', 'guard_last_organiser', 'guard_last_organiser_delete', 'guard_participant_waitlist_columns', 'guard_link_invitation_update', 'revoke_links_of_former_organiser')) = 6
+      AND has_table_privilege('authenticated', 'public.trip_participants', 'DELETE') = false, 'the capacity trigger, four guards and the link switch-off exist; signed-in people can no longer delete participant rows');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('struct', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;
@@ -216,6 +216,15 @@ BEGIN
     PERFORM pg_temp.rh_call(v_org, 'authenticated', format('select public.revoke_invitation(%L)', v_id), true);
     PERFORM pg_temp.rh_rec('link.revoked', (SELECT pg_temp.rh_call(g, 'authenticated', format('select public.join_trip_via_link(%L)', v_code)) ->> 'hint') = 'revoked' AND (SELECT count(*) FROM public.get_invitation_preview(v_code)) = 0, 'a switched-off link is refused and no longer previews');
     PERFORM pg_temp.rh_rec('link.list', (SELECT (pg_temp.rh_call(v_org, 'authenticated', format('select jsonb_build_object(%L, count(*)) from public.list_trip_invitations(%L)', 'n', v_trip)) -> 'r' ->> 'n')::int >= 2), 'the organiser sees the links made for the trip');
+    -- a second organiser makes a link and is then taken off the trip: their link is switched off and they can no longer make or see links
+    PERFORM pg_temp.rh_call(v_org, 'authenticated', format('select public.set_participant_role(%L, %L, %L)', v_trip, d, 'organizer'), true);
+    v_link := pg_temp.rh_call(d, 'authenticated', format('select to_jsonb(x) from public.create_trip_invitation(%L, 5, 14) x', v_trip));
+    v_code := v_link -> 'r' ->> 'code'; v_id := (v_link -> 'r' ->> 'invitation_id')::uuid;
+    PERFORM pg_temp.rh_call(v_org, 'authenticated', format('update public.trip_participants set active = false where trip_id = %L and user_id = %L', v_trip, d));
+    PERFORM pg_temp.rh_rec('link.off_with_its_maker', v_id IS NOT NULL AND (SELECT revoked_at IS NOT NULL FROM public.invitations WHERE id = v_id)
+      AND (SELECT pg_temp.rh_call(g, 'authenticated', format('select public.join_trip_via_link(%L)', v_code)) ->> 'hint') = 'revoked', 'removing an organiser switches off the links they made');
+    PERFORM pg_temp.rh_rec('link.removed_organiser_locked_out', (SELECT pg_temp.rh_call(d, 'authenticated', format('select to_jsonb(x) from public.create_trip_invitation(%L, 2, 14) x', v_trip)) ->> 'hint') = 'not_organizer'
+      AND (SELECT pg_temp.rh_call(d, 'authenticated', format('select count(*) from public.list_trip_invitations(%L)', v_trip)) ->> 'hint') = 'not_organizer', 'a removed organiser cannot make or list links');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('link', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;

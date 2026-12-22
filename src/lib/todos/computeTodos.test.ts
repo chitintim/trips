@@ -1052,3 +1052,14 @@ describe('place free for the waitlist', () => {
     expect(w.byItem.find((i) => i.id === `org_setup:trip1:offer_place`)?.title).toBe(OFFER_TITLE)
   })
 })
+
+describe('an archived trip', () => {
+  it('asks nothing of anybody but confirming a payment already marked as paid', () => {
+    const base = snap()
+    const archived = { ...base, trip: { ...base.trip, archived_at: '2027-01-01T00:00:00Z' } } as TripSnapshot
+    for (const p of base.participants) {
+      expect(computeTodos(archived, p.user_id).every((t) => t.kind === 'confirm_payment')).toBe(true)
+    }
+    expect(computeWaitingOn(archived).byPerson.every((w) => w.todos.every((t) => t.kind === 'confirm_payment'))).toBe(true)
+  })
+})

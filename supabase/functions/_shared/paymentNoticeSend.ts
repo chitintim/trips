@@ -19,6 +19,7 @@ export interface SupabaseClient {
   from(table: string): Query
   rpc(fn: string, args: Record<string, unknown>): Query
 }
+import { tripIsArchived } from './tripArchived.ts'
 import type { EmailSender } from './emailSender.ts'
 import {
   CONFIRMED_NOTICE_KIND,
@@ -88,6 +89,7 @@ async function loadContext(admin: SupabaseClient, settlementId: string) {
     .maybeSingle()
   if (!s) return null
   const settlement = s as SettlementRow
+  if (await tripIsArchived(admin, settlement.trip_id)) return null // an archived trip sends nothing
   const [{ data: trip }, { data: users }] = await Promise.all([
     admin.from('trips').select('id, name, base_currency, settlement_snapshot').eq('id', settlement.trip_id).maybeSingle(),
     admin.from('users').select(USER_COLS).in('id', [settlement.from_user_id, settlement.to_user_id]),

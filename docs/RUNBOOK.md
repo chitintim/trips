@@ -645,3 +645,13 @@ Body:
 ```
 
 **Check:** ask for each one for your own address (sign-in code; "Forgot password"; for "Confirm signup", step 3 of section 9) and see that the code or button is there.
+
+## Archive, leave and delete a trip (20261223110000)
+
+Order: run `supabase/rehearsal/20261223110000_trip_lifecycle_preflight.sql`, then the rehearsal (ends in `REHEARSAL PASS`), apply the migration, deploy `auto-chase`, `payment-notice`, `payment-confirm`, `receipt-notice`, `nudge-draft` and `trip-chat`, then push the front end.
+
+- An archived trip is read-only (trigger `aa_guard_archived_trip` on each trip table) and no function emails about it. `set_trip_archived(trip, false)` undoes it.
+- `delete_trip` is the only way the app deletes a trip. Receipt files of a deleted trip wait in `storage_cleanup_queue` until the hourly `auto-chase` run removes them (`done_at`); rows stuck at 24 attempts need a look.
+- Test accounts: Admin, Users, "Mark as test". A trip whose every person is a test account (or you) can then be deleted from Admin, Trips, money and all.
+- For account deletion: `leave_all_trips(user)` (service role, or the person themself) takes someone off every trip that allows it and lists the rest with the reason.
+- Rollback: `supabase/rehearsal/20261223110000_trip_lifecycle_rollback.sql`.

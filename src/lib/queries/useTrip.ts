@@ -26,6 +26,8 @@ export interface TripWithCount extends Trip {
   is_member?: boolean
   /** The signed-in person's role on this trip when they are an active participant, else null. */
   my_role?: 'organizer' | 'participant' | null
+  /** This person put the (finished) trip away from their own list (`my_dashboard`). */
+  hidden?: boolean
   /** People on the roster who have not answered yet (`my_dashboard`). */
   invited_count?: number
   /**
@@ -46,6 +48,8 @@ export interface DashboardRow {
   participant_count: number
   capacity: number | null
   attention: number
+  /** Added by 20261223110000; absent before it. */
+  hidden?: boolean
 }
 
 export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
@@ -57,6 +61,7 @@ export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
     is_member: row.is_member,
     my_role: row.my_role,
     attention_count: row.attention,
+    ...(row.hidden && { hidden: true }),
   }
 }
 

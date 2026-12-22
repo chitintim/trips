@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+
+vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
+vi.mock('../../../components/ui/Toast', async (orig) => ({ ...(await orig<object>()), useToast: () => ({ showToast: vi.fn() }) }))
+vi.mock('../../../lib/reportError', () => ({ reportError: vi.fn() }))
+vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: undefined }) }))
+vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlementCarryovers: () => ({ data: [] }) }))
+
+import { resetSupabaseMock, supabaseMock } from '../../../test/supabaseMock'
+import { renderWithProviders } from '../../../test/renderWithProviders'
+import { ArchiveTripSheet } from './ArchiveTripSheet'
+import { DeleteTripSheet } from './DeleteTripSheet'
+import { LeaveTripSheet } from './LeaveTripSheet'
+
+afterEach(() => {
+  cleanup()
+  resetSupabaseMock()
+})
+
+const answer = (by: Record<string, unknown>) => supabaseMock.rpc.mockImplementation(async (fn: string) => ({ data: by[fn] ?? {}, error: null }))
+const calls = (fn: string) => supabaseMock.rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1])
+
+describe('ArchiveTripSheet', () => {
+  it('says what archiving does and archives once', async () => {
+    answer({})
+    const onClose = vi.fn()
+    renderWithProviders(<ArchiveTripSheet tripId="t1" tripName="Ski" archived={false} onClose={onClose} />)
+    expect(screen.getByText(/No reminder emails are sent/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(calls('set_trip_archived')).toEqual([{ p_trip_id: 't1', p_archived: true }])
+  })
+})
+
+describe('LeaveTripSheet', () => {
+  const props = { tripId: 't1', tripName: 'Ski', userId: 'me', baseCurrency: 'GBP', participants: [], onClose: vi.fn() }
+  it('shows what is in the way and offers no leave button', async () => {
+    answer({ trip_leave_check: { can_leave: false, blockers: [{ code: 'last_organiser' }] } })
+    renderWithProviders(<LeaveTripSheet {...props} onLeft={vi.fn()} />)
+    expect(await screen.findByText(/You’re the only organiser/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Leave trip' })).toBeNull()
+  })
+  it('leaves after one confirm', async () => {
+    answer({ trip_leave_check: { can_leave: true, blockers: [] }, leave_trip: { left: true } })
+    const onLeft = vi.fn()
+    renderWithProviders(<LeaveTripSheet {...props} onLeft={onLeft} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave trip' }))
+    await waitFor(() => expect(onLeft).toHaveBeenCalled())
+    expect(calls('leave_trip')).toEqual([{ p_trip_id: 't1' }])
+  })
+})
+
+describe('DeleteTripSheet', () => {
+  it('will not delete until the name is typed', async () => {
+    answer({ trip_delete_check: { can_delete: true, reason: null, override_available: false, counts: { people: 1, expenses: 0, payments: 0 } } })
+    const onDeleted = vi.fn()
+    renderWithProviders(<DeleteTripSheet tripId="t1" tripName="Ski" onClose={vi.fn()} onDeleted={onDeleted} />)
+    const button = (await screen.findByRole('button', { name: 'Delete for ever' })) as HTMLButtonElement
+    expect(screen.getByText(/can’t be undone/)).toBeTruthy()
+    expect(button.disabled).toBe(true)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ski' } })
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
+    expect(calls('delete_trip')).toEqual([{ p_trip_id: 't1', p_confirm_name: 'ski', p_test_override: false }])
+  })
+  it('says why and offers archiving instead', async () => {
+    answer({ trip_delete_check: { can_delete: false, reason: 'has_money', override_available: false } })
+    const archive = vi.fn()
+    renderWithProviders(<DeleteTripSheet tripId="t1" tripName="Ski" onClose={vi.fn()} onDeleted={vi.fn()} onArchiveInstead={archive} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive instead' }))
+    expect(archive).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Delete for ever' })).toBeNull()
+  })
+})

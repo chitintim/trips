@@ -256,7 +256,9 @@
     // T7 (20261223150000_money_rpcs.sql): 98zzz5_95_money_lockdown.mjs
     'create_itemised_expense', 'ensure_claim_link', 'convert_to_plain_expense', 'delete_expense', 'set_payment_status', 'dispute_payment', 'add_settlement_carryover',
     // W2-F (20261222100000_admin_health.sql)
-    'admin_health']
+    'admin_health',
+    // T3 (20261223110000_trip_lifecycle.sql)
+    'set_trip_archived', 'set_trip_hidden', 'trip_leave_check', 'leave_trip', 'trip_delete_check', 'delete_trip', 'set_user_test_flag']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

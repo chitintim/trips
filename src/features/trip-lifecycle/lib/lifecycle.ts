@@ -1,0 +1,101 @@
+/**
+ * Archive, hide, leave and delete (supabase/migrations/20261223110000_trip_lifecycle.sql). The database decides what is allowed; this file only reads the
+ * columns the generated types do not know yet and puts the database's answers into plain words.
+ */
+import { minimizeTransactions } from '../../../lib/debtMinimization'
+import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
+import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+
+export function isArchived(trip: object | null | undefined): boolean {
+  return !!(trip as { archived_at?: string | null } | null | undefined)?.archived_at
+}
+
+export function isHiddenByMe(participant: object | null | undefined): boolean {
+  return !!(participant as { hidden_at?: string | null } | null | undefined)?.hidden_at
+}
+
+export interface LeaveBlocker {
+  code: 'not_member' | 'last_organiser' | 'open_payment' | 'missing_rates' | 'balance'
+  direction?: 'pay' | 'receive'
+  other_name?: string
+  amount?: number | string
+  currency?: string
+  status?: string
+  /** balance: minor units of the trip currency, positive = owed to the person */
+  net_minor?: number | string
+}
+
+export interface LeaveCheck {
+  can_leave: boolean
+  blockers: LeaveBlocker[]
+}
+
+export interface DeleteCheck {
+  can_delete: boolean
+  reason: 'not_allowed' | 'carried_balance' | 'has_money' | null
+  /** A site admin may delete anyway: everyone on the trip is a test account or the admin. */
+  override_available: boolean
+  name?: string
+  counts?: { people: number; expenses: number; payments: number }
+}
+
+export interface PersonBalance {
+  userId: string
+  name: string
+  netBalanceMinor: number
+}
+
+/** One sentence per thing in the way. `balances` (everyone's, in the trip currency) lets a balance name who to pay. */
+export function blockerSentences(blockers: LeaveBlocker[], balances: PersonBalance[] | null, userId: string): string[] {
+  return blockers.flatMap((b) => {
+    switch (b.code) {
+      case 'not_member':
+        return ['You are not on this trip.']
+      case 'last_organiser':
+        return ['You’re the only organiser. Make someone else an organiser first (People tab).']
+      case 'missing_rates':
+        return ['Some expenses you are part of have no exchange rate yet, so your balance isn’t known. Add the rates first.']
+      case 'open_payment': {
+        const money = formatMoneyMinor(toMinorUnits(Number(b.amount), b.currency as string), b.currency as string)
+        const who = b.other_name ?? 'someone'
+        if (b.direction === 'receive') {
+          return [b.status === 'marked_paid' ? `${who} says they paid you ${money}. Confirm it first.` : `${who} is due to pay you ${money}. Settle up first.`]
+        }
+        return [b.status === 'marked_paid' ? `${who} hasn’t confirmed your ${money} payment yet.` : `You still owe ${who} ${money}. Settle up first.`]
+      }
+      case 'balance': {
+        const currency = b.currency as string
+        const net = Number(b.net_minor)
+        const named = balances
+          ? minimizeTransactions(
+              balances.map((p) => ({ userId: p.userId, name: p.name, netBalance: fromMinorUnits(p.netBalanceMinor, currency) })),
+              fromMinorUnits(1, currency),
+            ).filter((t) => (net < 0 ? t.from === userId : t.to === userId))
+          : []
+        if (named.length === 0) {
+          const money = formatMoneyMinor(Math.abs(net), currency)
+          return [net < 0 ? `You still owe ${money}. Settle up first.` : `You are still owed ${money}. Settle up first.`]
+        }
+        return named.map((t) => {
+          const money = formatMoneyMinor(toMinorUnits(t.amount, currency), currency)
+          return net < 0 ? `You still owe ${t.toName} ${money}. Settle up first.` : `${t.fromName} still owes you ${money}. Settle up first.`
+        })
+      }
+      default:
+        return []
+    }
+  })
+}
+
+/** Why a trip cannot be deleted, or null when it can (with or without the admin's override). */
+export function deleteRefusal(check: DeleteCheck): string | null {
+  if (check.can_delete || check.override_available) return null
+  if (check.reason === 'carried_balance') return 'A balance from this trip has been carried into another trip, so it can’t be deleted. Archive it instead.'
+  if (check.reason === 'has_money') return 'This trip has expenses or payments on it and other people have been part of it, so it can’t be deleted. Archive it instead: nothing is lost and it sends no more emails.'
+  return 'Only the person who made this trip, while they organise it, or a site admin can delete it.'
+}
+
+/** The name must be typed again (spaces around it and capitals do not matter, as in the database). */
+export function nameMatches(typed: string, name: string): boolean {
+  return typed.trim().toLowerCase() === name.trim().toLowerCase() && typed.trim() !== ''
+}

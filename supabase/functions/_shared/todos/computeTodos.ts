@@ -1010,6 +1010,12 @@ export function compareTodos(a: Todo, b: Todo, zone: string = tripZone(null)): n
 // ---------------------------------------------------------------------------
 
 function todosFor(ctx: Ctx, userId: string): Todo[] {
+  // An archived trip asks nothing of anybody, except confirming a payment already marked as paid (the one thing still allowed there).
+  if ((ctx.s.trip as { archived_at?: string | null }).archived_at) return allTodosFor(ctx, userId).filter((t) => t.kind === 'confirm_payment')
+  return allTodosFor(ctx, userId)
+}
+
+function allTodosFor(ctx: Ctx, userId: string): Todo[] {
   const p = ctx.byUser.get(userId)
   if (!p) return []
   const moneyOnly = ctx.finished || isOut(p)

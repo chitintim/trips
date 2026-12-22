@@ -6,6 +6,7 @@ import { getTripStatusLabel } from '../../../lib/tripStatus'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
 import { effectiveTripStage } from '../../../lib/tripStage'
 import { diffDays, formatDateRange, useTripToday } from '../../../lib/time'
+import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 
 interface TripCardProps {
@@ -49,6 +50,11 @@ export function TripCard({ trip }: TripCardProps) {
               <h3 className="font-semibold text-[var(--text-primary)] truncate">{trip.name}</h3>
               <p className="text-sm text-[var(--text-secondary)] truncate">{trip.location}</p>
             </div>
+            {isArchived(trip) && (
+              <Badge variant="neutral" size="sm">
+                Archived
+              </Badge>
+            )}
             {needsYou && (
               <Badge variant="warning" size="sm" dot>
                 Needs you

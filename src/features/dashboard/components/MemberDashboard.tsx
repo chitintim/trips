@@ -5,6 +5,8 @@ import { useTrips } from '../../../lib/queries/useTrip'
 import { TripCard } from './TripCard'
 import { CreateTripWizard } from './CreateTripWizard'
 import { LandingRedirectPrompt } from './LandingRedirectPrompt'
+import { PutAwayTrips } from './PutAwayTrips'
+import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import { isMyTrip, orderDashboardTrips } from '../lib/landing'
 import { tripToday, useClockKey } from '../../../lib/time'
 
@@ -26,12 +28,16 @@ export function MemberDashboard() {
   // Re-sorts when any listed trip's own date turns (midnight there), not every minute.
   const dayKey = useClockKey(useCallback((nowMs: number) => (trips ?? []).map((t) => tripToday(t, nowMs)).join(), [trips]))
 
-  const { myTrips, publicTrips } = useMemo(() => {
-    if (!trips || !user) return { myTrips: [], publicTrips: [] }
+  const { myTrips, publicTrips, archivedTrips, hiddenTrips } = useMemo(() => {
+    if (!trips || !user) return { myTrips: [], publicTrips: [], archivedTrips: [], hiddenTrips: [] }
+    const mine = trips.filter((t) => isMyTrip(t, user.id))
     return {
-      myTrips: trips.filter((t) => isMyTrip(t, user.id)),
+      // Archived and hidden trips are out of the main list, each in its own section below (hidden wins).
+      myTrips: mine.filter((t) => !t.hidden && !isArchived(t)),
+      archivedTrips: mine.filter((t) => !t.hidden && isArchived(t)),
+      hiddenTrips: mine.filter((t) => t.hidden),
       publicTrips: trips
-        .filter((t) => !isMyTrip(t, user.id) && t.start_date >= tripToday(t))
+        .filter((t) => !isMyTrip(t, user.id) && !isArchived(t) && t.start_date >= tripToday(t))
         .sort((a, b) => a.start_date.localeCompare(b.start_date)),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,6 +118,9 @@ export function MemberDashboard() {
           </div>
         )}
       </div>
+
+      <PutAwayTrips title="Archived" trips={archivedTrips} />
+      <PutAwayTrips title="Hidden from your list" trips={hiddenTrips} unhide />
 
       {publicTrips.length > 0 && (
         <div>

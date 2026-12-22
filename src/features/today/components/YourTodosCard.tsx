@@ -81,7 +81,7 @@ export function YourTodosCard({ tripId, onOpenAll, askedAbove = false }: { tripI
     ? allTodosRowLabel({
         openCount: sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups),
         mine: todos.length,
-        canCreate: canCreate({ userId: user?.id, isOrganizer: false, isParticipant: sheet.isParticipant, finished: sheet.finished, whoSupported: false }),
+        canCreate: canCreate({ userId: user?.id, isOrganizer: false, isParticipant: sheet.isParticipant, finished: sheet.finished || sheet.archived, whoSupported: false }),
         finished: sheet.finished,
       })
     : null

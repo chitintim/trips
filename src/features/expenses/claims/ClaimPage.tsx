@@ -1,3 +1,4 @@
+import { tripWriteState, ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Card, Button, Badge, Spinner, EmptyState, Modal, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
@@ -51,6 +52,7 @@ export function ClaimPage() {
   const { data: trip } = useTrip(resolution?.tripId)
   const { canManageTrip } = useTripPermissions(trip)
   const isFrozen = !!trip?.settlement_snapshot
+  const archived = !!tripWriteState(trip).readOnly
   const responses = useClaimResponses(resolution?.tripId)
   const saveClaims = useSetMyReceiptClaims()
   const setClaims = useSetReceiptClaims()
@@ -165,7 +167,8 @@ export function ClaimPage() {
   const { expense, lineItems, claims } = resolution
   const currency = expense.currency
   const isPayer = user?.id === expense.paid_by
-  const canRecord = isPayer || canManageTrip
+  // An archived trip offers nobody anything to change: no Who had what, no leftovers, no link to share.
+  const canRecord = !archived && (isPayer || canManageTrip)
   const canWho = canRecord
   const canLeftovers = canRecord
   // The one shared "who is on this receipt" rule (RSVP switch and "I wasn't there" replies included).
@@ -177,7 +180,7 @@ export function ClaimPage() {
   const isTagged = !!user && people.some((p) => p.id === user.id)
   // Payer and managers have full power (they pick anyone). A tagged person can only toggle THEMSELVES on an item
   // ("I had some of this too" / "Not mine"), within the server's rules (sharePickProblem).
-  const canSharePick = canRecord || isTagged
+  const canSharePick = !archived && (canRecord || isTagged)
   const activeView: View = view === 'who' && !canWho ? 'mine' : view === 'overview' && !canRecord ? 'mine' : view
   const overallProgress = summarizeOverallProgress(lineItems, claims)
   const unclaimed = unclaimedMinor(lineItems, claims, currency)
@@ -187,9 +190,9 @@ export function ClaimPage() {
   // Frozen balances lock the page. So does a CLOSED receipt (leftovers shared): its claims are final for everyone, the payer included, until
   // the payer reopens it. A fully claimed receipt otherwise stays open so a person can still fix their own claim.
   const isClosed = tableSupport.phase === 'closed'
-  const isReadOnly = isFrozen || isClosed
+  const isReadOnly = archived || isFrozen || isClosed
   const myResponse = (responses.rows.find((r) => r.expense_id === expense.id && r.user_id === user?.id)?.response ?? null) as 'done' | 'not_there' | null
-  const showReplyBar = !!tableSupport.columns && (tableSupport.phase === 'open' || tableSupport.phase === 'closed') && (isTagged || isPayer)
+  const showReplyBar = !archived && !!tableSupport.columns && (tableSupport.phase === 'open' || tableSupport.phase === 'closed') && (isTagged || isPayer)
 
   const otherRowsOnLine = (lineId: string) => (claimsByLine.get(lineId) ?? []).filter((c) => !(c.user_id === user?.id && isStepperClaim(c)))
   const myAmount = (li: LineRow, qty: number) => claimAmount(li, qty, otherRowsOnLine(li.id), currency)
@@ -370,8 +373,15 @@ export function ClaimPage() {
 
         {overallProgress.isFullyAllocated && unclaimed === 0 && <Badge variant="success">✓ Fully claimed</Badge>}
 
-        {isFrozen && <Badge variant="neutral">🔒 Claiming is locked while balances are frozen</Badge>}
-        {!isFrozen && isClosed && (
+        {archived && (
+          <Card noPadding className="p-3">
+            <p className="text-sm text-[var(--text-primary)]" role="status">
+              {ARCHIVED_BANNER}
+            </p>
+          </Card>
+        )}
+        {!archived && isFrozen && <Badge variant="neutral">🔒 Claiming is locked while balances are frozen</Badge>}
+        {!archived && !isFrozen && isClosed && (
           <Card noPadding className="p-3">
             <p className="text-sm text-[var(--text-primary)]" role="status">
               This receipt's claims are closed, so nothing can be changed.{' '}

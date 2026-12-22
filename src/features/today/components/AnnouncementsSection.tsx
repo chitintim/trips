@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo, useState } from 'react'
 import { Button, EmptyState, Modal, Skeleton, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -25,6 +26,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
   const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
   const deleteNote = useDeleteNote(trip.id)
 
+  const readOnly = !!tripWriteState(trip).readOnly
   const [composerOpen, setComposerOpen] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [expandedOld, setExpandedOld] = useState(false)
@@ -63,7 +65,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
     <section aria-label="Announcements" className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-[var(--text-muted)] uppercase tracking-wide">Announcements</h2>
-        {!composerOpen && (
+        {!composerOpen && !readOnly && (
           <Button size="sm" variant="ghost" onClick={() => setComposerOpen(true)}>
             + Post
           </Button>
@@ -98,9 +100,11 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
       ) : sorted.length === 0 && !composerOpen ? (
         <p className="text-sm text-[var(--text-muted)]">
           Nothing posted yet.{' '}
-          <button className="text-[var(--text-accent)] hover:underline" onClick={() => setComposerOpen(true)}>
-            Share an update with the group →
-          </button>
+          {!readOnly && (
+            <button className="text-[var(--text-accent)] hover:underline" onClick={() => setComposerOpen(true)}>
+              Share an update with the group →
+            </button>
+          )}
         </p>
       ) : (
         <div className="space-y-2">
@@ -108,7 +112,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
             <NoteCard
               key={note.id}
               note={note}
-              canDelete={user?.id === note.user_id || isOrganizer}
+              canDelete={!readOnly && (user?.id === note.user_id || isOrganizer)}
               onDelete={setPendingDelete}
             />
           ))}

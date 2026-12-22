@@ -68,7 +68,8 @@ export function MarkBookedSheet({ isOpen, onClose, trip, option, mode }: MarkBoo
     try {
       const result = await markBooked.mutateAsync({ optionId: option.id, booking: buildMarkBookedBooking(form) })
       showToast({ type: 'success', message: 'Marked booked' })
-      if (shouldOfferExpense(form, result.booking_id)) setOfferBookingId(result.booking_id)
+      // Frozen balances take no new expense, so none is offered.
+      if (shouldOfferExpense(form, result.booking_id) && !trip.settlement_snapshot) setOfferBookingId(result.booking_id)
       else onClose()
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't mark this booked", description: (err as Error).message })

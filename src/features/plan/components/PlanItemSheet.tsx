@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useTripToday } from '../../../lib/time'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { Suspense, useState } from 'react'
@@ -153,11 +154,14 @@ export function PlanItemSheet({
   // server-side). The one exception is a member's own "just me" item, which they edit and delete through
   // save_my_plan_item (EventEditorSheet and handleDelete below), never by writing the table.
   const viewerId = viewer?.id ?? ''
-  const ownJustMe = !isOrganizer && !!event && !!viewerId && isMyPlanItem(event, viewerId)
+  const readOnly = !!tripWriteState(trip).readOnly
+  const ownJustMe = !readOnly && !isOrganizer && !!event && !!viewerId && isMyPlanItem(event, viewerId)
   // A travel row belongs to its traveller's travel sheet; the generic editor cannot edit its journey fields.
   const ownTravel =
-    !!event && !!viewerId && isTravelDetailsEvent(event) && !event.source_option_id && event.participant_ids?.length === 1 && event.participant_ids[0] === viewerId
-  const menuActions: ItemMenuAction[] = ownJustMe
+    !readOnly && !!event && !!viewerId && isTravelDetailsEvent(event) && !event.source_option_id && event.participant_ids?.length === 1 && event.participant_ids[0] === viewerId
+  const menuActions: ItemMenuAction[] = readOnly
+    ? []
+    : ownJustMe
     ? ['edit_event', 'delete']
     : itemMenuActions({ isOrganizer, editTarget, hasBooking: !!booking, canSchedule, canMarkBooked }).filter((a) => !(ownTravel && a === 'edit_event'))
   const canEditDate = ownJustMe || (!ownTravel && menuActions.some((a) => a === 'edit_event' || a === 'edit_option'))

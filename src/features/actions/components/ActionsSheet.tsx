@@ -117,8 +117,9 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
 
   const { values, updateField, setValues, clearDraft } = useFormDraft<TodoFormValues>(`todos-add:${tripId}`, EMPTY_TODO_FORM)
 
-  const { views, groups, finished, isParticipant, today } = useTodoGroups(tripId)
-  const viewer: Viewer = { userId: user?.id, isOrganizer, isParticipant, finished, today, whoSupported }
+  const { views, groups, finished, archived, isParticipant, today } = useTodoGroups(tripId)
+  // An archived trip shows its to-dos exactly as history, like a finished one: nothing can be ticked, claimed, edited or added.
+  const viewer: Viewer = { userId: user?.id, isOrganizer, isParticipant, finished: finished || archived, today, whoSupported }
 
   // Questions a to-do can be linked to: any open one, plus the one this to-do is already linked to.
   const sectionChoices = useMemo(() => {
@@ -308,7 +309,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="lg" title={TODOS_TITLE}>
       <div className="space-y-5">
-        {finished && <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-secondary)]">{TODOS_FINISHED_NOTE}</p>}
+        {finished && !archived && <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-secondary)]">{TODOS_FINISHED_NOTE}</p>}
 
         {mayCreate && !isEmpty && (
           <div className="flex justify-end">

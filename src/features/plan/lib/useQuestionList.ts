@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -41,7 +42,9 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
   const passes = passesQuery.available ? passesQuery.passes : undefined
   const userId = user?.id ?? null
 
-  const groups = useMemo(
+  // Nobody is asked anything on an archived trip.
+  const readOnly = !!tripWriteState(trip).readOnly
+  const grouped = useMemo(
     () =>
       groupQuestions({
         sections,
@@ -55,6 +58,7 @@ export function useQuestionList(trip: Trip): UseQuestionListResult {
       }),
     [sections, userId, votes, passes, participants, trip, bookedOptionIds, canManageTrip]
   )
+  const groups = useMemo(() => (readOnly ? { ...grouped, needsAnswerCount: 0 } : grouped), [grouped, readOnly])
 
   return {
     sections,

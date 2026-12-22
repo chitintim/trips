@@ -59,4 +59,16 @@ describe('DeleteAccountSheet', () => {
     expect(await screen.findByText('Press delete again to finish.')).toBeTruthy()
     expect(button().disabled).toBe(false)
   })
+
+  it('leaves when the server says this device is no longer signed in (the reply to a finished deletion was lost)', async () => {
+    answers({ deleted: false, blockers: [] })
+    const context = new Response(JSON.stringify({ success: false, error: 'Sign in again.' }), { status: 401 })
+    supabaseMock.functions.invoke.mockResolvedValue({ data: null, error: { context } })
+    const left = vi.fn(async () => {})
+    renderWithProviders(<DeleteAccountSheet onClose={() => {}} onDeleted={left} />)
+    await screen.findByLabelText(/to confirm/)
+    type('delete my account')
+    fireEvent.click(button())
+    await waitFor(() => expect(left).toHaveBeenCalledTimes(1))
+  })
 })

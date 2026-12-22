@@ -1,3 +1,4 @@
+import { friendlyMessage } from '../lib/errors/friendlyError'
 import { formatDateRange, useTripToday } from '../lib/time'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
@@ -64,7 +65,7 @@ import { AssistantTripSettings } from '../features/chat/components/AssistantTrip
 import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
 import { ADD_EXPENSE_LABEL, ADD_EXPENSE_NAV_ICON } from '../features/expenses/quick-capture/addExpenseEntry'
 import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
-import { TripLifecycleSheets, lifecycleMenu, isArchived, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
+import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
 
 /**
  * v2.1 navigation (UX_REDESIGN.md): four spaces only — Today · Plan ·
@@ -119,6 +120,9 @@ const DEEP_LINK_UNKNOWN_TOAST = "That link didn't open anything."
  * Back steps back through the tabs you visited and only then leaves the trip. Open sheets add their own entries (see
  * components/ui/Modal/modalStack.ts), so Back closes the top sheet first. `?open=` links still work as one-shot links.
  */
+/** The sheets a link can open that exist only to write something. */
+const WRITE_SHEETS: ReadonlySet<string> = new Set(['rsvp', 'answer', 'travel-details', 'add-participant', 'add-to-plan', 'mark-paid', 'manage-question'])
+
 export function TripDetail() {
   const { tripId } = useParams<{ tripId: string }>()
   return <TripDetailScreen key={tripId} />
@@ -205,8 +209,9 @@ function TripDetailScreen() {
 
   const myParticipant = participants.find((p) => p.user_id === user?.id) || null
   const { canManageTrip: isOrganizer, isSiteAdmin } = useTripPermissions(trip)
-  // Archived = read-only for everyone (the database refuses the writes); no Add, no assistant.
-  const archived = isArchived(trip)
+  // Archived = read-only for everyone, frozen balances = no new expenses (the database refuses the writes): one rule, tripWriteState.
+  const write = tripWriteState(trip, { isSiteAdmin, isTripOrganizer: myParticipant?.role === 'organizer' })
+  const archived = write.archived
   const [lifecycleSheet, setLifecycleSheet] = useState<LifecycleSheet | null>(null)
   const setHidden = useSetTripHidden()
   // The Add entry shows whenever the Add menu would offer something (organisers: everything; members who are coming: their own plans and ideas).
@@ -342,6 +347,12 @@ function TripDetailScreen() {
   }, [trip, snapshot, timelineData, user?.id, isOrganizer, myParticipant, participants.length, todos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
+    // A link to a form that writes must not open it on an archived trip: say why instead.
+    if (write.readOnly && plan.open && WRITE_SHEETS.has(plan.open.sheet)) {
+      goSpace(plan.space, { replace: openFromAddress.current })
+      showToast({ type: 'info', message: ARCHIVED_REFUSAL })
+      return
+    }
     // `?open=ask` opens the assistant over the current space instead of switching to Today.
     // A link that lands from the address replaces the entry; a link tapped inside the app (an assistant card) is a step you can Back out of.
     if (plan.open?.sheet !== 'ask') goSpace(plan.space, { replace: openFromAddress.current })
@@ -523,6 +534,10 @@ function TripDetailScreen() {
   }
 
   const openQuickCapture = () => {
+    if (write.moneyLocked) {
+      showToast({ type: 'info', message: write.moneyLocked === 'frozen' ? FROZEN_REFUSAL : ARCHIVED_REFUSAL })
+      return
+    }
     setQuickCaptureOpenCount((c) => c + 1)
     setQuickCaptureOpen(true)
   }
@@ -553,7 +568,7 @@ function TripDetailScreen() {
               },
             }
       case 'money':
-        return { icon: ADD_EXPENSE_NAV_ICON, label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
+        return write.moneyLocked ? null : { icon: ADD_EXPENSE_NAV_ICON, label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
       case 'people':
         return isOrganizer ? { icon: '✉️', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
       case 'today':
@@ -577,7 +592,7 @@ function TripDetailScreen() {
       await setHidden.mutateAsync({ tripId: trip.id, hidden })
       showToast({ type: 'success', message: hidden ? 'Hidden from your list' : 'Back in your list' })
     } catch (err) {
-      showToast({ type: 'error', message: (err as { message?: string }).message ?? "Couldn't do that" })
+      showToast({ type: 'error', message: friendlyMessage(err) })
     }
   }
 
@@ -811,8 +826,13 @@ function TripDetailScreen() {
         </>
 
         {archived && (
-          <div role="status" className="border-b border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-4 py-2 text-center text-sm text-[var(--text-warn-on-soft)]">
-            This trip is archived. You can read it, but nothing can be changed and it sends no reminders.
+          <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-4 py-2 text-center text-sm text-[var(--text-warn-on-soft)]">
+            <span>{ARCHIVED_BANNER}</span>
+            {write.canUnarchive && (
+              <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setLifecycleSheet('archive')}>
+                Unarchive
+              </Button>
+            )}
           </div>
         )}
 
@@ -1033,7 +1053,7 @@ function TripDetailScreen() {
       </SheetKeyScope>
 
       {/* Profile and sign out, reachable from inside a trip. */}
-      <CalendarLinkSheet tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+      <CalendarLinkSheet readOnly={archived} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {currentUserRow && (
         <ProfileModal
           isOpen={profileOpen}

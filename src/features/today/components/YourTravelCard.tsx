@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card } from '../../../components/ui'
@@ -45,7 +46,8 @@ export function YourTravelCard({
     [events, user?.id, trip.start_date, trip.end_date, today, effectiveStage, isComing],
   )
 
-  if (model.kind === 'none') return null
+  const readOnly = !!tripWriteState(trip).readOnly
+  if (model.kind === 'none' || (readOnly && model.kind === 'empty')) return null
   const openTravel = () => navigate({ search: DEEP_LINKS.travelDetails() })
 
   if (model.kind === 'empty') {
@@ -71,9 +73,11 @@ export function YourTravelCard({
       <Card.Content className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">Your travel</h3>
-          <Button size="sm" variant="secondary" onClick={openTravel}>
-            Edit travel
-          </Button>
+          {!readOnly && (
+            <Button size="sm" variant="secondary" onClick={openTravel}>
+              Edit travel
+            </Button>
+          )}
         </div>
         <ul className="space-y-1">
           {model.rows.map((row) => (
@@ -86,7 +90,7 @@ export function YourTravelCard({
         <Button size="sm" variant="ghost" onClick={() => setCalendarOpen(true)}>
           Add to your calendar
         </Button>
-        <CalendarLinkSheet tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
+        <CalendarLinkSheet readOnly={readOnly} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       </Card.Content>
     </Card>
   )

@@ -25,7 +25,7 @@ export async function checkAccountDeletion(): Promise<DeletionCheck> {
   return data
 }
 
-export type DeletionResult = { ok: true } | { ok: false; message: string; blockers: Blocker[] }
+export type DeletionResult = { ok: true } | { ok: false; message: string; blockers: Blocker[]; signedOut?: boolean }
 
 export async function requestDeletion(request: { action: 'delete_me' } | { action: 'remove_test_account'; userId: string }): Promise<DeletionResult> {
   const { data, error } = await supabase.functions.invoke('delete-account', { body: { ...request, confirm: CONFIRM_PHRASE } })
@@ -34,7 +34,13 @@ export async function requestDeletion(request: { action: 'delete_me' } | { actio
   let body: { error?: string; blockers?: Blocker[] } | null = data ?? null
   const context = (error as { context?: unknown } | null)?.context
   if (context instanceof Response) body = await context.json().catch(() => null)
-  return { ok: false, message: body?.error || "We couldn't delete the account. Check your connection and try again.", blockers: body?.blockers ?? [] }
+  return {
+    ok: false,
+    message: body?.error || "We couldn't delete the account. Check your connection and try again.",
+    blockers: body?.blockers ?? [],
+    // 401: this device is no longer signed in, so pressing again can never work (usually the reply to a finished deletion was lost)
+    ...(context instanceof Response && context.status === 401 && { signedOut: true }),
+  }
 }
 
 /** Why the account cannot be deleted yet, in plain words. */

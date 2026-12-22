@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { Button, Card, CapacityProgressBar, Deadline } from '../../../components/ui'
 import { rsvpButtonLabel } from '../../people/lib/rsvpButtonLabel'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
@@ -27,6 +28,7 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
   const replied = !!myParticipant?.confirmation_status && myParticipant.confirmation_status !== 'pending'
   // With reply tracking off the trip keeps its old capacity and reply-by date (so switching back on restores them); they are not shown.
   if (trip.confirmation_enabled !== true) return null
+  const readOnly = !!tripWriteState(trip).readOnly
   return (
     <Card>
       <Card.Content className="space-y-3">
@@ -42,10 +44,10 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
             <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />
           </div>
         )}
-        {standing && (
+        {standing && !readOnly && (
           <RsvpStandingNotice standing={standing} tripName={trip.name} onAnswer={(a) => onOpenStatusModal(a)} />
         )}
-        {replied && !(standing && standingReplacesAnswerButton(standing)) && (
+        {!readOnly && replied && !(standing && standingReplacesAnswerButton(standing)) && (
           <Button variant="secondary" fullWidth onClick={() => onOpenStatusModal()}>
             {rsvpButtonLabel(myParticipant?.confirmation_status)}
           </Button>

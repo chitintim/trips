@@ -13,7 +13,8 @@ const GROUP_ORDER = RSVP_CHIP_ORDER
 interface ParticipantListProps {
   participants: ParticipantWithUser[]
   currentUserId?: string
-  onSelect: (participant: ParticipantWithUser) => void
+  /** Left out where nothing can be changed: your own row is then plain text too. */
+  onSelect?: (participant: ParticipantWithUser) => void
   /**
    * Status-grouped with badges/deadlines/waitlist position (the default) vs.
    * a flat, non-interactive list of just avatar + name + organizer badge --
@@ -164,7 +165,7 @@ export function ParticipantList({ participants, currentUserId, onSelect, groupBy
               )
               return (
                 <div key={p.user_id} className="relative">
-                  {isSelf ? (
+                  {isSelf && onSelect ? (
                     <button
                       type="button"
                       onClick={() => onSelect(p)}

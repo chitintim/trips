@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useId, useState, type ReactNode } from 'react'
 import { Badge, Button, PriceTag } from '../../../components/ui'
 import type { OptionWithSelections, SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -110,7 +111,8 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
   const { data: actions } = useActions(trip.id)
   const computedBookingNote = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
   // Organizers add options through Manage; everyone else who is coming can suggest one.
-  const canSuggest = canSuggestOption({
+  const readOnly = !!tripWriteState(trip).readOnly
+  const canSuggest = !readOnly && canSuggestOption({
     rpcAvailable: suggestionsAvailable,
     userId: (participants ?? []).some((p) => p.user_id === viewer.userId) ? viewer.userId : null,
     viewerOut: !!viewer.out,
@@ -181,14 +183,16 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
                 {control.mySummary && <p className="text-sm font-medium text-[var(--text-primary)]">{control.mySummary}</p>}
                 {control.results.leaderLabel && <p className="text-xs text-[var(--text-secondary)]">{control.results.leaderLabel}</p>}
                 {control.results.hiddenNote && <p className="text-xs text-[var(--text-muted)]">{control.results.hiddenNote}</p>}
-                <p className="text-xs text-[var(--text-muted)]">
-                  {card.viewerState === 'no_options' ? (onManage ? NO_OPTIONS_ORGANIZER_NOTE : NO_OPTIONS_NOTE) : CHANGE_ANY_TIME}
-                </p>
+                {(!readOnly || card.viewerState === 'no_options') && (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {card.viewerState === 'no_options' ? (onManage ? NO_OPTIONS_ORGANIZER_NOTE : NO_OPTIONS_NOTE) : CHANGE_ANY_TIME}
+                  </p>
+                )}
               </div>
             )}
             {card.viewerState !== 'not_applicable' && card.viewerState !== 'no_options' && (
               <Button variant="outline" size="sm" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((v) => !v)}>
-                {isIdeasBucket(section) ? (expanded ? 'Hide ideas' : 'Show ideas') : expanded ? 'Done' : control.mode === 'own' ? 'Change' : 'Change my answer'}
+                {isIdeasBucket(section) ? (expanded ? 'Hide ideas' : 'Show ideas') : readOnly ? (expanded ? 'Hide options' : 'See options') : expanded ? 'Done' : control.mode === 'own' ? 'Change' : 'Change my answer'}
               </Button>
             )}
             {canSuggest && <SuggestOptionRow tripId={trip.id} sectionId={section.id} onAdded={() => setExpanded(true)} />}

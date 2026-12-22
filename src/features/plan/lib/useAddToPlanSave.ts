@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
 import { insertIdempotent } from '../../../lib/queries/insertIdempotent'
@@ -173,6 +174,7 @@ export function useAddIntents(trip: Trip | null | undefined): { intents: AddInte
   const canSuggestIdea = useCanSuggestIdea(trip)
   const { data: participants } = useParticipants(trip?.id)
   const isComing = !!user && (participants ?? []).some((p) => p.user_id === user.id) && !isViewerOut(user.id, participants ?? [])
-  const intents = availableIntents(canManageTrip, !trip || isTripFinished(trip), canSuggestIdea, isComing)
+  // An archived trip takes nothing new from anybody.
+  const intents = tripWriteState(trip).readOnly ? [] : availableIntents(canManageTrip, !trip || isTripFinished(trip), canSuggestIdea, isComing)
   return { intents, isMember: !canManageTrip, canSuggestIdea, isLoading }
 }

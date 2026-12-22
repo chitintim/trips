@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo, useState } from 'react'
 import { Button, Card, Skeleton } from '../../../components/ui'
 import { useBriefData, BriefCover, OrganizerMessageCard, WhosInRow } from '../../brief'
@@ -60,7 +61,8 @@ export function TodayTab({
 }: TodayTabProps) {
   const brief = useBriefData(trip.id)
   const myStanding = useMyRsvpStanding(trip, brief.participants, brief.myParticipant?.user_id)
-  const firstRun = areYouComing({ trackingOn: trip.confirmation_enabled === true, me: brief.myParticipant, standing: myStanding })
+  const write = tripWriteState(trip)
+  const firstRun = areYouComing({ trackingOn: trip.confirmation_enabled === true && !write.readOnly, me: brief.myParticipant, standing: myStanding })
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
@@ -169,11 +171,13 @@ export function TodayTab({
           {yourCost}
           <NowNextCard trip={trip} />
           <TodayItemsList trip={trip} onOpenPlan={() => onNavigate('plan')} />
-          <div className="flex gap-2">
-            <Button variant="secondary" fullWidth onClick={onQuickCapture}>
-              ＋ Add expense
-            </Button>
-          </div>
+          {!write.moneyLocked && (
+            <div className="flex gap-2">
+              <Button variant="secondary" fullWidth onClick={onQuickCapture}>
+                ＋ Add expense
+              </Button>
+            </div>
+          )}
           <SettleStatusCard trip={trip} onNavigate={onNavigate} />
           {announcements}
           {organiserCards}
@@ -224,7 +228,7 @@ export function TodayTab({
           }}
         />
       )}
-      <LeftoverNoticeCard tripId={trip.id} />
+      {!write.readOnly && <LeftoverNoticeCard tripId={trip.id} />}
       {layout}
 
       {brief.myParticipant && (

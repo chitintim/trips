@@ -1,3 +1,4 @@
+import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal, Button, Input, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
@@ -104,8 +105,10 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
       }
       if (otherDirty) {
         const payload = { rails: rails.filter((r) => r.label.trim() && r.value.trim()), notes: notes.trim() || undefined }
-        const { error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', userId)
+        const { data, error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', userId).select('id')
         if (error) throw error
+        // a write row security turns away answers with no error and no rows
+        assertRowsAffected(data, "Your payment details couldn't be saved. Reload the page and try again.")
       }
       queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(userId) })
       queryClient.invalidateQueries({ queryKey: [PAYEES_KEY] })

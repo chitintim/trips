@@ -80,6 +80,7 @@ function all(build: () => Query): Promise<Row[]> {
   return fetchAll<Row>((from, to) => build().range(from, to) as PromiseLike<PageResult<Row>>)
 }
 
+const RECEIPT_PAGE = 1000
 const table = (name: string): Query => (supabase as any).from(name)
 
 async function tripMoney(tripId: string, me: string, base: string, names: (ids: string[]) => Promise<Map<string, string>>) {
@@ -172,7 +173,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     const active = m.active !== false
     const money = active ? await tripMoney(m.trip_id, me, base, names) : null
     trips.push({
-      name: t.name ?? 'Trip',
+      name: t.name ?? (active ? 'Trip' : 'A trip you left'),
       location: t.location ?? null,
       start_date: t.start_date ?? null,
       end_date: t.end_date ?? null,
@@ -209,9 +210,14 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   if (calendarLinks.error) throw calendarLinks.error
   const tripName = new Map(memberships.map((m) => [m.trip_id as string, (m.trips?.name ?? 'a trip') as string]))
 
-  const listed = await supabase.storage.from('receipts').list(me, { limit: 1000 })
-  if (listed.error) throw listed.error
-  const paths = (listed.data ?? []).filter((f) => f.id !== null).map((f) => `${me}/${f.name}`)
+  // the list comes a page at a time
+  const paths: string[] = []
+  for (let offset = 0; ; offset += RECEIPT_PAGE) {
+    const listed = await supabase.storage.from('receipts').list(me, { limit: RECEIPT_PAGE, offset })
+    if (listed.error) throw listed.error
+    paths.push(...(listed.data ?? []).filter((f) => f.id !== null).map((f) => `${me}/${f.name}`))
+    if ((listed.data ?? []).length < RECEIPT_PAGE) break
+  }
   const signed = paths.length ? await supabase.storage.from('receipts').createSignedUrls(paths, RECEIPT_LINK_SECONDS) : { data: [], error: null }
   if (signed.error) throw signed.error
   const links = new Map((signed.data ?? []).map((s) => [s.path, s.signedUrl || null]))

@@ -14,7 +14,7 @@ import { ExpenseFeed } from '../expenses-tab/ExpenseFeed'
 import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
 import { SettleUpTab } from '../settle-up/SettleUpTab'
 import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
-import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { EMPTY_FILTERS, applyExpenseFilters } from '../expenses-tab/ExpenseFilters'
@@ -70,6 +70,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const expenses = useMemo(() => data?.expenses ?? [], [data])
   const settlements = useMemo(() => data?.settlements ?? [], [data])
   const isFrozen = !!trip.settlement_snapshot
+  // Archived or frozen: the database takes no new or changed expense, claim or hand-recorded payment.
+  const { archived, moneyLocked } = tripWriteState(trip)
   const effectiveStage = effectiveTripStage(trip)
   // Settle-up as a STATE (plan §4 #4): the card is prominent whenever
   // there's an active settlement flow to finish — balances frozen (a
@@ -94,7 +96,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   useEffect(() => {
     if (!editRequest || !data) return
     const found = expenses.find((e) => e.id === editRequest)
-    if (found && !trip.settlement_snapshot) {
+    if (found && !moneyLocked) {
       setEditingExpense(found)
       setEditorKey((k) => k + 1)
       setEditorOpen(true)
@@ -134,7 +136,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   return (
     <div className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
-      {!settleUpOpen && !isArchived(trip) && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
+      {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
 
       <MoneyPositionHeader
         expenses={expenses}
@@ -146,7 +148,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         baseCurrency={trip.base_currency}
         frozen={trip.settlement_snapshot != null}
         inputsSettled={inputsSettled}
-        onRecordPayment={isArchived(trip) ? undefined : () => setRecordOpen(true)}
+        onRecordPayment={moneyLocked ? null : () => setRecordOpen(true)}
         onSettleUp={() => {
           setFocusDuplicates(false)
           setSettleUpOpen(true)
@@ -161,7 +163,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
       {/* Settle-up STATE card (plan §4 #4): only prominent when there's an
           active flow to finish, otherwise the position header's "Settle"
           button above is the only entry point (no redundant chrome). */}
-      {settleUpIsProminent && (
+      {settleUpIsProminent && !archived && (
         <button
           type="button"
           onClick={() => setSettleUpOpen(true)}
@@ -195,14 +197,14 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         tripEndDate={trip.end_date}
         onEdit={openEdit}
         onOpenClaim={(code) => navigate(`/claim/${code}`)}
-        editDisabled={isFrozen}
-        onAddExpense={openAdd}
+        editDisabled={!!moneyLocked}
+        onAddExpense={moneyLocked ? undefined : openAdd}
         canManage={canManageTrip}
       />
 
       <ExpenseEditorWizard
         key={editorKey}
-        isOpen={editorOpen}
+        isOpen={editorOpen && !archived}
         onClose={() => setEditorOpen(false)}
         trip={trip}
         participants={participants}
@@ -216,7 +218,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         <SettleUpTab trip={trip} initialConfirmId={initialConfirmId ?? undefined} focusDuplicates={focusDuplicates} />
       </Modal>
 
-      <RecordPaymentSheet isOpen={recordOpen} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
+      <RecordPaymentSheet isOpen={recordOpen && !archived} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
 
       {/* My spending — pushed from the position header's "see my breakdown" (plan §4 #5), not a tab. */}
       <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="What you paid and owe">

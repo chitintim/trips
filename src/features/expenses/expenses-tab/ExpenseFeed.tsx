@@ -1,11 +1,11 @@
 import { formatDay, useTodayLocal } from '../../../lib/time'
 import { useCallback, useState } from 'react'
-import { EmptyState } from '../../../components/ui'
+import { Button, EmptyState } from '../../../components/ui'
 import { NoExpenses } from '../../../components/ui/illustrations'
 import { ExpenseCard } from './ExpenseCard'
 import { SettlementFeedRow } from './SettlementFeedRow'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { classifyDayLabel, computeDayGroupSummary, isPastDate } from '../lib/expenseRowInsights'
+import { classifyDayLabel, computeDayGroupSummary, computeExpenseStake, isPastDate } from '../lib/expenseRowInsights'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -23,10 +23,24 @@ export interface ExpenseFeedProps {
   tripEndDate: string
   onEdit: (expense: ExpenseWithDetails) => void
   onOpenClaim: (code: string) => void
+  /** The money cannot be changed (frozen or archived): no Edit, no claiming; an itemised receipt is still readable. */
   editDisabled?: boolean
   onAddExpense?: () => void
   /** Organisers / admins see payment memos on other people's payments; everyone else only on their own. */
   canManage?: boolean
+}
+
+/**
+ * The card offers claiming from the claim link and the viewer's tag, so a row that cannot be changed is shown without them
+ * (the link is offered underneath as "See who had what").
+ */
+function asReadOnly(expense: ExpenseWithDetails, viewerId: string | undefined): ExpenseWithDetails {
+  const waitingForViewer = computeExpenseStake(expense, viewerId).kind === 'claim'
+  return {
+    ...expense,
+    allocation_link: null,
+    ...(waitingForViewer && { participant_ids: (expense.participant_ids ?? []).filter((id) => id !== viewerId) }),
+  }
 }
 
 function expandedStorageKey(tripId: string): string {
@@ -164,7 +178,7 @@ export function ExpenseFeed({
                 {dayExpenses.map((expense) => (
                   <div key={expense.id} className="stagger-item">
                     <ExpenseCard
-                      expense={expense}
+                      expense={editDisabled ? asReadOnly(expense, currentUserId) : expense}
                       participantsByUserId={participantsByUserId}
                       baseCurrency={baseCurrency}
                       currentUserId={currentUserId}
@@ -172,6 +186,11 @@ export function ExpenseFeed({
                       onOpenClaim={onOpenClaim}
                       editDisabled={editDisabled}
                     />
+                    {editDisabled && expense.allocation_link && (
+                      <Button variant="ghost" size="sm" onClick={() => onOpenClaim(expense.allocation_link!.code)}>
+                        See who had what
+                      </Button>
+                    )}
                   </div>
                 ))}
                 {daySettlements.length > 0 && (

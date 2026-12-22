@@ -1,3 +1,4 @@
+import { friendlyMessage } from '../lib/errors/friendlyError'
 import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { dashboardCapacityLabel } from '../lib/capacityText'
 import { useMemo, useState } from 'react'
@@ -320,6 +321,8 @@ function AdminTripsTab() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={isArchived(trip)}
+                          title={isArchived(trip) ? 'Archived: unarchive the trip to edit it' : undefined}
                           onClick={(e) => {
                             e.stopPropagation()
                             setEditingTrip(trip)
@@ -421,7 +424,7 @@ function AdminUsersTab() {
       await setTest.mutateAsync({ userId: u.id, isTest: !u.is_test })
       showToast({ type: 'success', message: u.is_test ? 'No longer a test account' : 'Marked as a test account' })
     } catch (err) {
-      showToast({ type: 'error', message: (err as { message?: string }).message ?? "Couldn't change that" })
+      showToast({ type: 'error', message: friendlyMessage(err) })
     }
   }
   const [query, setQuery] = useState('')

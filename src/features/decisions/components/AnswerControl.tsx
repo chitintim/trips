@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Input, PriceTag, Select, SelectionAvatars, useToast } from '../../../components/ui'
 import { useAnswer, useVotes, type OptionWithSelections, type SectionWithOptions } from '../../../lib/queries/usePlanning'
@@ -57,6 +58,8 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
   const { showToast } = useToast()
   const { answer, pendingSectionId } = useAnswer(trip.id)
   const pending = pendingSectionId === section.id
+  // An archived trip shows the answers and takes none.
+  const locked = !!tripWriteState(trip).readOnly
 
   useEffect(() => {
     onStateChange?.(control.myState)
@@ -129,7 +132,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
     const label = suggestedByLabel(option, participants, viewer.userId)
     if (!label) return null
     const answered = option.selections.length > 0 || (allVotes ?? []).some((v) => v.option_id === optionId)
-    const canWithdraw = canWithdrawSuggestion({ option, userId: viewer.userId, questionOpen: !closed && section.status !== 'completed', tripFinished: viewer.tripFinished, answered })
+    const canWithdraw = canWithdrawSuggestion({ option, userId: viewer.userId, questionOpen: !closed && section.status !== 'completed', tripFinished: viewer.tripFinished || locked, answered })
     return <SuggestedMeta tripId={trip.id} optionId={optionId} label={label} canWithdraw={canWithdraw} sourceUrl={suggestedSourceUrl(option)} />
   }
 
@@ -153,7 +156,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
         <OwnChoice
           model={control}
           pending={pending}
-          disabled={!gate.canAnswer}
+          disabled={locked || !gate.canAnswer}
           voters={hideResults ? undefined : voters}
           focusOptionId={focusOptionId}
           onSave={(rows) => run({ type: 'save_own', items: ownRowsToItems(rows) })}
@@ -167,7 +170,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
           {control.rows.map((row) => (
             <div key={row.optionId} data-option-id={row.optionId} data-focused={focusOptionId === row.optionId ? 'true' : undefined} className={focusClass(row.optionId).trim() || undefined}>
               <GroupRow
-                row={row}
+                row={locked ? { ...row, disabled: true, disabledReason: null } : row}
                 mode={control.mode}
                 hideResults={!!hideResults}
                 onPick={() => run({ type: 'pick', optionId: row.optionId })}
@@ -180,7 +183,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
         </div>
       )}
 
-      {(showPass || (control.mode === 'ranked' && control.canClear && gate.canAnswer)) && (
+      {!locked && (showPass || (control.mode === 'ranked' && control.canClear && gate.canAnswer)) && (
         <div className="flex flex-wrap items-center gap-2">
           {showPass && (
             <Button
@@ -207,7 +210,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
         {!hideResults && control.results.leaderLabel && <p className="text-xs text-[var(--text-secondary)]">{control.results.leaderLabel}</p>}
         {!hideResults && control.results.hiddenNote && <p className="text-xs text-[var(--text-muted)]">{control.results.hiddenNote}</p>}
         {gate.reason && <p className="text-xs text-[var(--text-muted)]">{gate.reason}</p>}
-        {gate.canAnswer && control.myState !== 'unanswered' && control.mode !== 'own' && <p className="text-xs text-[var(--text-muted)]">{CHANGE_ANY_TIME}</p>}
+        {!locked && gate.canAnswer && control.myState !== 'unanswered' && control.mode !== 'own' && <p className="text-xs text-[var(--text-muted)]">{CHANGE_ANY_TIME}</p>}
       </div>
     </div>
   )

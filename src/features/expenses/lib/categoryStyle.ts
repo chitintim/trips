@@ -22,14 +22,14 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: 'Other',
 }
 
-/** Each category keeps its own one of the six trip colours (src/styles/trip-tiles.css): the ring, its legend and any category mark read this. */
+/** Each category keeps its own one of the six category colours (--cat-1 to --cat-6 in src/styles/trip-tiles.css, lighter in the dark): the ring, its legend and any category mark read this. */
 export const CATEGORY_COLOR: Record<ExpenseCategory, string> = {
-  accommodation: 'var(--trip-1)',
-  transport: 'var(--trip-2)',
-  food: 'var(--trip-3)',
-  activities: 'var(--trip-4)',
-  equipment: 'var(--trip-5)',
-  other: 'var(--trip-6)',
+  accommodation: 'var(--cat-1)',
+  transport: 'var(--cat-2)',
+  food: 'var(--cat-3)',
+  activities: 'var(--cat-4)',
+  equipment: 'var(--cat-5)',
+  other: 'var(--cat-6)',
 }
 
 export function categoryColour(category: string | null | undefined): string {

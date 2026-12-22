@@ -7,8 +7,9 @@ export interface DataColumn<T> {
   cell: (row: T) => ReactNode
   /** Right-aligned, figures of one width. */
   numeric?: boolean
-  /** On a phone: the row's title (one column; the first when none says so), a "Header: value" line (default), or left out. */
-  phone?: 'title' | 'line' | 'hidden'
+  /** On a phone: the row's title (one column; the first when none says so), a "Header: value" line (default), its header with the
+      value under it across the whole width (a name with an address), or left out. */
+  phone?: 'title' | 'line' | 'block' | 'hidden'
 }
 
 export interface DataListProps<T> {
@@ -70,9 +71,9 @@ export function DataList<T>({ label, columns, rows, rowKey, actions, empty }: Da
             <div className="break-words text-body font-medium text-[var(--text-primary)]">{title.cell(row)}</div>
             <dl className="space-y-1">
               {lines.map((c) => (
-                <div key={c.key} className="flex flex-wrap items-baseline justify-between gap-x-3 text-meta">
+                <div key={c.key} className={`text-meta ${c.phone === 'block' ? '' : 'flex flex-wrap items-baseline justify-between gap-x-3'}`}>
                   <dt className="text-[var(--text-muted)]">{c.header}</dt>
-                  <dd className={`min-w-0 break-words text-right text-[var(--text-primary)] ${c.numeric ? 'tabular-nums' : ''}`}>{c.cell(row)}</dd>
+                  <dd className={`min-w-0 break-words ${c.phone === 'block' ? '' : 'text-right'} text-[var(--text-primary)] ${c.numeric ? 'tabular-nums' : ''}`}>{c.cell(row)}</dd>
                 </div>
               ))}
             </dl>

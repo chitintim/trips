@@ -45,6 +45,8 @@ export interface TabsListProps extends HTMLAttributes<HTMLDivElement> {
    * Allow horizontal scroll + hide scrollbar (for many tabs on mobile)
    */
   scrollable?: boolean
+  /** Below 768px every tab is shown, as chips on as many lines as it takes, instead of a strip that hides some. */
+  wrap?: boolean
 }
 
 export interface TabProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'value'> {
@@ -79,7 +81,7 @@ const fadeMask = (left: boolean, right: boolean) =>
     : undefined
 
 const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
-  ({ scrollable = true, className = '', children, onScroll, style, ...props }, ref) => {
+  ({ scrollable = true, wrap = false, className = '', children, onScroll, style, ...props }, ref) => {
     const { value } = useTabsContext()
     const listRef = useRef<HTMLDivElement>(null)
     useImperativeHandle(ref, () => listRef.current as HTMLDivElement)
@@ -121,12 +123,13 @@ const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
       return () => observer.disconnect()
     }, [measure])
 
-    const mask = scrollable ? fadeMask(more.left, more.right) : undefined
+    const mask = scrollable && !wrap ? fadeMask(more.left, more.right) : undefined
 
     return (
       <div
         ref={listRef}
         role="tablist"
+        data-wrap={wrap ? '' : undefined}
         onKeyDown={onTablistKeyDown}
         onScroll={(e) => {
           measure()
@@ -134,8 +137,9 @@ const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
         }}
         style={{ maskImage: mask, WebkitMaskImage: mask, ...style }}
         className={`
-          flex items-center gap-1 border-b border-[var(--border-subtle)]
-          ${scrollable ? 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''}
+          flex items-center border-[var(--border-subtle)]
+          ${wrap ? 'flex-wrap gap-2 py-2 md:flex-nowrap md:gap-1 md:border-b md:py-0' : 'gap-1 border-b'}
+          ${scrollable && !wrap ? 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''}
           ${className}
         `.trim().replace(/\s+/g, ' ')}
         {...props}
@@ -164,6 +168,7 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
         disabled={disabled}
         onClick={() => onChange(value)}
         className={`
+          max-md:in-data-wrap:rounded-full max-md:in-data-wrap:border ${isActive ? 'max-md:in-data-wrap:border-[var(--action)] max-md:in-data-wrap:bg-[var(--action-soft)]' : 'max-md:in-data-wrap:border-[var(--border-default)] max-md:in-data-wrap:bg-[var(--surface-raised)]'}
           relative shrink-0 min-h-11 px-3 py-2 text-body font-medium whitespace-nowrap
           transition-colors duration-150
           focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]
@@ -178,7 +183,7 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
       >
         {children}
         <span
-          className={`absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-colors duration-150 ${
+          className={`max-md:in-data-wrap:hidden absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-colors duration-150 ${
             isActive ? 'bg-[var(--action)]' : 'bg-transparent'
           }`}
           aria-hidden="true"

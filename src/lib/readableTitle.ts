@@ -32,3 +32,10 @@ export function readableTitle(title: string): ReadableTitle {
   if (!href || !host) return { text: title, href: null, host: null }
   return { text: slugWords(href) ?? `Link to ${host}`, href, host }
 }
+
+/** What a link is called in running text: the page's title when we have it, else the site ("example.test"). Never the whole address. */
+export function linkName(href: string, title?: string | null): string {
+  const known = title?.trim()
+  if (known && !readableTitle(known).href) return known
+  return externalHostLabel(href) ?? known ?? href
+}

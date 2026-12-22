@@ -15,7 +15,7 @@ export interface SheetFormProps {
   /** Only for "not possible now" (offline, balances frozen). For an incomplete form use `missing`. */
   submitDisabled?: boolean
   submitVariant?: 'primary' | 'danger'
-  /** Not drawn any more: a sheet's X closes it. Kept so that callers still compile; give the Modal the same handler. */
+  /** With `submitVariant="danger"` and `onCancel`: an outlined way out beside the red button. Otherwise not drawn, a sheet's X closes it. Give the Modal the same handler. */
   cancelLabel?: string
   onCancel?: () => void
   /** Extra controls under the main button (e.g. a "Delete" button). They must set type="button". */
@@ -49,6 +49,8 @@ export function SheetForm(props: SheetFormProps) {
     missing,
     submitDisabled = false,
     submitVariant = 'primary',
+    cancelLabel = 'Cancel',
+    onCancel,
     extraActions,
     autoFocusSingleField = true,
     className = '',
@@ -98,22 +100,35 @@ export function SheetForm(props: SheetFormProps) {
     }
   }
 
+  const submit = (
+    // The button can be drawn outside the <form> (in the sheet's footer), so it names its form.
+    <Button
+      ref={submitRef}
+      type="submit"
+      form={formId}
+      fullWidth
+      // Deleting is only filled red once everything it asks for is there.
+      variant={submitVariant === 'danger' && missing ? 'danger-outline' : submitVariant}
+      isLoading={pending}
+      disabled={submitDisabled}
+      missing={buttonMissing}
+    >
+      {submitLabel}
+    </Button>
+  )
   const actions = (
     <div className="flex flex-col gap-2">
-      {/* The button can be drawn outside the <form> (in the sheet's footer), so it names its form. */}
-      <Button
-        ref={submitRef}
-        type="submit"
-        form={formId}
-        fullWidth
-        // Deleting is only filled red once everything it asks for is there.
-        variant={submitVariant === 'danger' && missing ? 'danger-outline' : submitVariant}
-        isLoading={pending}
-        disabled={submitDisabled}
-        missing={buttonMissing}
-      >
-        {submitLabel}
-      </Button>
+      {submitVariant === 'danger' && onCancel ? (
+        // What cannot be undone has a plain way out next to it.
+        <div className="flex items-start gap-3">
+          <Button type="button" variant="secondary" fullWidth onClick={onCancel} disabled={pending}>
+            {cancelLabel}
+          </Button>
+          {submit}
+        </div>
+      ) : (
+        submit
+      )}
       {extraActions && <div className="flex flex-wrap items-center justify-center gap-2">{extraActions}</div>}
     </div>
   )

@@ -1,6 +1,7 @@
 export { Modal } from './Modal'
 export type { ModalProps } from './Modal'
 export { SheetFooter } from './SheetFooter'
+export { SheetDone, type SheetDoneProps } from './SheetDone'
 export { SheetKeyScope } from './SheetKeyScope'
 export { sheetHistoryDepth, openModalCount } from './modalStack'
 export { useSheetOpen } from './useSheetOpen'

@@ -46,11 +46,11 @@ describe('the category ring', () => {
 
   it('gives every category a colour of its own, the same on the segment and its dot', () => {
     for (const [segment, dot] of Object.values(all)) {
-      expect(segment).toMatch(/^var\(--trip-[1-6]\)$/)
+      expect(segment).toMatch(/^var\(--cat-[1-6]\)$/)
       expect(dot).toBe(segment)
     }
     expect(new Set(Object.values(all).map(([segment]) => segment)).size).toBe(ALL_CATEGORIES.length)
-    expect(all.food).toEqual(['var(--trip-3)', 'var(--trip-3)'])
+    expect(all.food).toEqual(['var(--cat-3)', 'var(--cat-3)'])
   })
 
   it('keeps a category its colour whatever the order and whatever else is there', () => {

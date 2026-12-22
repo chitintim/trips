@@ -7,6 +7,7 @@ import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useRef,
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
    * - primary: filled. At most one on a screen or sheet, named for what it does.
+   *   While something is `missing` it is drawn tonal instead (soft teal, teal outline and words): a tap still says what is missing. It is filled once complete.
    * - secondary: outlined. The alternative.
    * - quiet: teal text, no box. "See all 12", "Change the rate".
    * - danger: filled red. Only the last step of "Are you sure?".
@@ -169,10 +170,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       'danger-quiet': 'text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
     }
 
+    // Not ready is said by the look as well as by the line under it: never grey, never faded, still a button.
+    const tonal = resolvedVariant === 'primary' && !!missing
+    const look = tonal
+      ? 'border border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)] hover:border-[var(--action-pressed)] active:border-[var(--action-pressed)]'
+      : variantStyles[resolvedVariant]
     const buttonClasses = `
       ${baseStyles}
       ${sizeStyles[size]}
-      ${variantStyles[resolvedVariant]}
+      ${look}
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
@@ -183,6 +189,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
+        data-tonal={tonal ? '' : undefined}
         className={buttonClasses}
         {...props}
         aria-describedby={[props['aria-describedby'], missing ? noteId : null].filter(Boolean).join(' ') || undefined}

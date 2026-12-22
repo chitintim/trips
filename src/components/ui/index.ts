@@ -43,7 +43,7 @@ export type { PriceTagProps, PriceTagSize } from './PriceTag'
 export { Avatar, UserAvatar } from './Avatar'
 
 // Feedback Components
-export { Modal, SheetFooter } from './Modal'
+export { Modal, SheetFooter, SheetDone } from './Modal'
 export { Toast, ToastProvider, useToast } from './Toast'
 export type { ToastOptions } from './Toast'
 export { Spinner } from './Spinner'

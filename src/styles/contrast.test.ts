@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { TRIP_HUES } from '../lib/tripColour'
 import {
-  TRIP_SETS, cascadeVars, checkTripTiles, deltaE, describeTripTiles, evaluate, parseCss, themeVars,
+  TRIP_SETS, cascadeVars, checkTripTiles, deltaE, describeTripTiles, evaluate, parseCss, ratio, resolveColor, themeVars,
 } from '../../scripts/lib/contrast.mjs'
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
@@ -11,8 +11,8 @@ const tilesCss = readFileSync(new URL('./trip-tiles.css', import.meta.url), 'utf
 /** The two sets as approved. */
 const SETS = {
   cool: {
-    light: ['206 78% 43%', '240 78% 18%', '266 58% 59%', '240 6% 40%', '336 84% 18%', '330 72% 49%'],
-    dark: ['204 82% 41%', '222 68% 31%', '262 48% 58%', '238 6% 40%', '336 34% 28%', '330 54% 50%'],
+    light: ['206 76% 43%', '248 88% 14%', '266 58% 59%', '240 6% 40%', '336 84% 18%', '330 72% 49%'],
+    dark: ['198 82% 37%', '236 44% 35%', '264 56% 59%', '238 6% 40%', '336 34% 28%', '330 54% 50%'],
   },
   wide: {
     light: ['206 76% 43%', '226 82% 27%', '304 42% 50%', '24 70% 42%', '336 84% 20%', '60 82% 26%'],
@@ -70,10 +70,23 @@ describe('trip colours on the date tile (src/styles/trip-tiles.css)', () => {
       for (const system of ['light', 'dark'] as const) {
         for (const root of ['', 'light', 'dark'] as const) {
           const vars = cascadeVars(rules, { system, root, set })
-          expect(Object.keys(vars).sort(), `${set}`).toEqual(TRIP_HUES.map((n) => `--trip-${n}`))
+          expect(Object.keys(vars).filter((k) => k.startsWith('--trip-')).sort(), `${set}`).toEqual(TRIP_HUES.map((n) => `--trip-${n}`))
           expect(TRIP_HUES.map((n) => vars[`--trip-${n}`]), `${set}, system ${system}, class "${root}"`).toEqual(SETS[set][root || system].map((v) => `hsl(${v})`))
         }
       }
+    }
+  })
+
+  it('category colours can be seen on a sheet and told apart, light and dark, whatever the set', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const sheet = resolveColor('var(--surface-sheet)', themeVars(parseCss(css), theme))
+      const [cool, wide] = TRIP_SETS.map((set) => cascadeVars(rules, { system: theme, root: '', set }))
+      const cats = [1, 2, 3, 4, 5, 6].map((n) => resolveColor(`var(--cat-${n})`, cool))
+      expect([1, 2, 3, 4, 5, 6].map((n) => wide[`--cat-${n}`])).toEqual([1, 2, 3, 4, 5, 6].map((n) => cool[`--cat-${n}`]))
+      cats.forEach((c, i) => {
+        expect(ratio(c, sheet), `${theme} ${i + 1}`).toBeGreaterThanOrEqual(3)
+        cats.slice(i + 1).forEach((d, j) => expect(deltaE(c, d), `${theme} ${i + 1} and ${i + j + 2}`).toBeGreaterThanOrEqual(20))
+      })
     }
   })
 

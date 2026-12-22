@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal } from './ui/Modal'
+import { Modal, useSheetOpen } from './ui/Modal'
 import { Button } from './ui/Button'
 
 // ============================================================================
@@ -49,6 +49,8 @@ export function InstallPrompt() {
     return sessionStorage.getItem(DISMISSED_KEY) === '1'
   })
 
+  const sheetOpen = useSheetOpen()
+
   useEffect(() => {
     if (isInStandaloneMode()) return
 
@@ -86,7 +88,8 @@ export function InstallPrompt() {
 
   return (
     <>
-      <div className="fixed bottom-20 md:bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 z-toast">
+      {/* Hidden under any sheet (its own instructions included). */}
+      {!sheetOpen && <div className="fixed bottom-20 md:bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 z-toast">
         <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-lg p-3.5">
           <div className="w-10 h-10 rounded-[var(--radius-md)] bg-accent-600 text-white flex items-center justify-center shrink-0 font-semibold">
             T
@@ -104,7 +107,7 @@ export function InstallPrompt() {
             </Button>
           </div>
         </div>
-      </div>
+      </div>}
 
       <Modal
         isOpen={showIosSheet}

@@ -36,6 +36,13 @@ interface Entry extends SheetRegistration {
 }
 
 const stack: Entry[] = []
+const openListeners = new Set<() => void>()
+
+/** Told whenever a sheet opens or closes. */
+export function subscribeModals(listener: () => void): () => void {
+  openListeners.add(listener)
+  return () => openListeners.delete(listener)
+}
 let lockCount = 0
 let savedOverflow = ''
 let savedPaddingRight = ''
@@ -315,6 +322,7 @@ export function registerModal(reg: SheetRegistration): () => void {
   stack.push(entry)
   lockScroll()
   applyInert()
+  openListeners.forEach((l) => l())
   if (typeof window !== 'undefined') {
     ensureListening()
     whenHistoryIdle(() => {
@@ -329,6 +337,7 @@ export function registerModal(reg: SheetRegistration): () => void {
     if (index >= 0) stack.splice(index, 1)
     unlockScroll()
     applyInert()
+    openListeners.forEach((l) => l())
     if (typeof window === 'undefined') return
     if (entry.pushed) {
       entry.pushed = false

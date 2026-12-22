@@ -442,7 +442,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
 
       <Card className="space-y-2">
         <p className="text-body font-semibold text-[var(--text-primary)]">Assign to…</p>
-        <div className="flex flex-wrap gap-2.5" role="group" aria-label="Assign to">
+        <div className="flex flex-wrap gap-3" role="group" aria-label="Assign to">
           {people.map((p) => (
             <PersonChip key={p.id} pressed={assignee === p.id} onClick={() => setAssignee(assignee === p.id ? null : p.id)} label={`Assign to ${p.fullName}`} title={p.fullName} disabled={disabled}>
               {p.label}

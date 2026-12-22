@@ -5,6 +5,7 @@ import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
 import type { Trip } from '../../../types'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 
 export interface SettleStatusCardProps {
   trip: Trip
@@ -46,7 +47,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const { title, amount } = words(position)
   const since = frozenOn(trip)
   const owe = position.kind === 'owe' && !position.view.square
-  const notes = [position.view.square && nothingLeft && 'Nothing here needs you any more.', position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
+  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${tripWriteState(trip).readOnly ? '' : " We'll email you if that changes."}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
   return (
     <Card data-testid="settle-status-card">
       <div className="space-y-3">

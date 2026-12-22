@@ -10,6 +10,7 @@ import { EmailsPanel } from './EmailsPanel'
 import { ChaseSettingsSheet } from './ChaseSettingsSheet'
 import { RemindersOffCard } from './RemindersOffCard'
 import { parseChaseSettings } from '../lib/chaseSettings'
+import { remindersCardShows } from '../lib/remindersCard'
 
 export interface OrganizerConsoleProps {
   tripId: string
@@ -33,6 +34,7 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
   } = useParticipants(tripId)
   const [view, setView] = useState<ConsoleView>(initialView)
   const [chaseOpen, setChaseOpen] = useState(false)
+  const [remindersPutOff, setRemindersPutOff] = useState(false)
   const { canManageTrip, isLoading: permissionsLoading } = useTripPermissions(trip)
 
   if (tripLoading || participantsLoading || permissionsLoading) return <Skeleton variant="list" lines={5} />
@@ -92,8 +94,8 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
 
       {view === 'waiting' && (
         <>
-          <RemindersOffCard trip={trip} />
-          <WaitingOnBoard trip={trip} />
+          <RemindersOffCard trip={trip} onNotNow={() => setRemindersPutOff(true)} />
+          <WaitingOnBoard trip={trip} quietNew={!remindersPutOff && remindersCardShows(trip)} />
           {reminderSettings}
         </>
       )}

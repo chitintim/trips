@@ -55,13 +55,13 @@ export function YourCostCard({ trip }: { trip: Trip }) {
         {planned && <Row title={planned.title} meta={planned.meta} trailing={planned.amount} />}
         {spent != null && <Row title="Your share of expenses so far" meta="Everything logged in Money" trailing={exact(spent)} onClick={() => navigate({ search: '?tab=my-spending' })} />}
         {view.warnings.map((w) => (
-          <p key={w} className="border-t border-[var(--border-subtle)] px-4 py-3 text-meta text-[var(--text-warn)]">
+          <p key={w} className="inset-line px-4 py-3 text-meta text-[var(--text-warn)]">
             {w}
           </p>
         ))}
         {hasDetail && (
-          <div className="border-t border-[var(--border-subtle)]">
-            <Disclosure title={share != null ? 'See what’s in it' : 'What’s in it'}>
+          <div className="inset-line">
+            <Disclosure title={share != null ? 'See what’s in it' : 'What’s in it'} defaultOpen={view.defaultOpen}>
               {view.rows.map((row) => {
                 const amount = row.amount.replace(/^your share /, '')
                 // A long figure (two currencies, a sentence) goes on the second line so the name keeps its width.
@@ -70,7 +70,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
                   <Row
                     key={row.id}
                     title={row.label}
-                    meta={[long ? amount : null, row.detail, row.chip].filter(Boolean).join(' · ') || undefined}
+                    meta={[long ? amount : null, row.detail, row.chip === 'paid' ? 'Paid' : row.chip].filter(Boolean).join(' · ') || undefined}
                     trailing={long ? undefined : amount}
                     onClick={row.link ? () => navigate({ search: row.link as string }) : undefined}
                   />
@@ -80,7 +80,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
                 <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />
               )}
               {(notes.length > 0 || link) && (
-                <div className="space-y-1 border-t border-[var(--border-subtle)] px-4 py-3">
+                <div className="inset-line space-y-1 px-4 py-3">
                   {notes.map((n) => (
                     <p key={n} className="text-meta text-[var(--text-muted)]">
                       {n}

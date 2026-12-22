@@ -127,7 +127,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const message = tracking && (asking || earlyStage) && <OrganizerMessageCard message={trip.confirmation_message} />
   const whos = (asking || earlyStage) && (
     <WhosInRow participants={brief.participants} trackingOn={tracking} onOpenPeople={() => onNavigate('people')}>
-      <CapacityCard trip={trip} participants={brief.participants} myParticipant={me} confirmedCount={brief.confirmedCount} onOpenStatusModal={ask} />
+      <CapacityCard trip={trip} participants={brief.participants} myParticipant={me} confirmedCount={brief.confirmedCount} isOrganizer={organiser} onOpenStatusModal={ask} />
     </WhosInRow>
   )
   const notes = <AnnouncementsSection trip={trip} isOrganizer={organiser} />

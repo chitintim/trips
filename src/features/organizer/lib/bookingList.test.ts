@@ -12,15 +12,18 @@ describe('sortBookings', () => {
 })
 
 describe('bookingDetails: the words on a booking', () => {
-  const booking = { status: 'reserved', vendor: null, confirmation_ref: null, refundable: false, expense_id: null, timeline_event_id: null }
+  it('says "Not paid yet" or "Paid" as the editor does, then the one date that matters', () => {
+    expect(bookingDetails({ status: 'reserved' }, { amount: '£300.00', date: '20 Feb', vendor: 'Alpico' })).toEqual(['Not paid yet\u00a0· £300.00', '20 Feb'])
+    expect(bookingDetails({ status: 'paid' }, { date: '20 Feb', deadline: 'Free cancellation until 3 Jan' })).toEqual(['Paid', 'Free cancellation until 3 Jan'])
+  })
 
-  it('says "Not paid yet" or "Paid" as the editor does, then what it is linked to', () => {
-    expect(bookingDetails({ ...booking, expense_id: 'e', timeline_event_id: 't' }, { amount: '£300.00' })).toEqual(['Not paid yet · £300.00', 'Expense linked · On the plan'])
-    expect(bookingDetails({ ...booking, status: 'paid', confirmation_ref: 'ABC123', refundable: true }, {})).toEqual(['Paid · ref ABC123', 'refundable'])
+  it('names the vendor or place only when there is nothing about money or dates', () => {
+    expect(bookingDetails({ status: 'cancelled' }, { vendor: 'Alpico', place: 'Hakuba' })).toEqual(['Alpico'])
+    expect(bookingDetails({ status: 'cancelled' }, { place: 'Hakuba' })).toEqual(['Hakuba'])
   })
 
   it('leaves "Cancelled" to the badge, and never shows a status it does not know', () => {
-    expect(bookingDetails({ ...booking, status: 'cancelled' }, { date: '20 Feb' })).toEqual(['20 Feb'])
-    expect(bookingDetails({ ...booking, status: 'on_hold' }, {})).toEqual([])
+    expect(bookingDetails({ status: 'cancelled' }, { date: '20 Feb' })).toEqual(['20 Feb'])
+    expect(bookingDetails({ status: 'on_hold' }, {})).toEqual([])
   })
 })

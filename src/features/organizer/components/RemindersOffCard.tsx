@@ -1,37 +1,29 @@
 import { useState } from 'react'
 import { Button, Card, useToast } from '../../../components/ui'
 import { useUpdateTrip } from '../../../lib/queries/useTrip'
-import { isTripFinished } from '../../../lib/answers/answers'
 import { parseChaseSettings } from '../lib/chaseSettings'
+import { dismissKey, remindersCardShows } from '../lib/remindersCard'
 import type { Trip } from '../../../types'
 import type { Json } from '../../../types/database.types'
 
-const dismissKey = (tripId: string) => `reminders-card-dismissed:${tripId}`
-
-function wasDismissed(tripId: string): boolean {
-  try {
-    return localStorage.getItem(dismissKey(tripId)) === '1'
-  } catch {
-    return false
-  }
-}
-
 export interface RemindersOffCardProps {
   trip: Trip
+  /** "Not now" was tapped: the card is gone, so what is below it may take over the filled button. */
+  onNotNow?: () => void
 }
 
 /**
  * For organisers: "Reminders are off for this trip. Turn on?" (older trips are not switched on for you), or "Reminders are paused. Resume?".
  * Hidden once the trip is finished, when reminders are on, or after "Not now" (remembered per trip on this device).
  */
-export function RemindersOffCard({ trip }: RemindersOffCardProps) {
+export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
   const { showToast } = useToast()
   const updateTrip = useUpdateTrip(trip.id)
-  const [dismissed, setDismissed] = useState(() => wasDismissed(trip.id))
+  const [dismissed, setDismissed] = useState(false)
   const settings = parseChaseSettings(trip.chase_settings)
   const paused = settings.paused
 
-  if (isTripFinished(trip) || dismissed || (settings.enabled && !paused)) return null
+  if (dismissed || !remindersCardShows(trip)) return null
 
   const turnOn = async () => {
     const existing =
@@ -58,6 +50,7 @@ export function RemindersOffCard({ trip }: RemindersOffCardProps) {
       // private mode: it just comes back next time
     }
     setDismissed(true)
+    onNotNow?.()
   }
 
   return (
@@ -65,7 +58,7 @@ export function RemindersOffCard({ trip }: RemindersOffCardProps) {
       <p className="text-body font-medium text-[var(--text-primary)]">{paused ? 'Reminders are paused for this trip. Resume?' : 'Reminders are off for this trip. Turn on?'}</p>
       <p className="text-body text-[var(--text-muted)]">People get one email a day, at about 8 am on their own clock, listing what they still owe. They can switch it off themselves.</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={turnOn} isLoading={updateTrip.isPending}>
+        <Button size="sm" onClick={turnOn} isLoading={updateTrip.isPending}>
           {paused ? 'Resume' : 'Turn on'}
         </Button>
         {!paused && (

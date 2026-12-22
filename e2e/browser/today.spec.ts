@@ -196,7 +196,7 @@ test('on the trip: the day bar under "Day 2 of 8", and what is planned for you a
   expect((await bar.boundingBox())!.width).toBeGreaterThan(100)
   const cost = today(page).getByRole('region', { name: 'Your cost' })
   await expect(cost).toContainText('Planned for you')
-  await expect(cost.getByRole('button', { name: 'What’s in it' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(cost.getByRole('button', { name: 'What’s in it' })).toHaveAttribute('aria-expanded', 'true')
   const headings = await today(page).getByRole('heading', { level: 2 }).allInnerTexts()
   expect(headings.indexOf('Your cost')).toBe(headings.indexOf('Money') + 1)
   await fits(page)
@@ -279,4 +279,78 @@ test('an archived trip has nothing filled and nothing to tick', async ({ page, m
   expect(await filled(page)).toEqual([])
   await expect(today(page).getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Post a note' })).toHaveCount(0)
+})
+
+for (const [name, capacity, held, words] of [
+  ['free places', 10, false, '3 of 10 places taken · 1 on the waitlist'],
+  ['full', 3, false, '3 of 3 places taken · 1 on the waitlist'],
+  ['a place held', 4, false, '3 of 4 places taken · 1 on the waitlist · a free place is held for the waitlist'],
+] as const) {
+  test(`places, ${name}: Today and People say the same sentence`, async ({ page, mock }) => {
+    if (held) mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.gina)!.confirmation_status = 'waitlist'
+    await signIn(page, mock, 'participant')
+    Object.assign(planTrip(mock), { status: 'confirming_participants', capacity_limit: capacity })
+    await page.goto(T)
+    // "Full · " is added by placesLine itself (another package), so the sentence is matched from its count.
+    await expect(today(page).getByRole('region', { name: "Who's coming" })).toContainText(words)
+    await expect(today(page).getByText(/places? left/)).toHaveCount(0)
+    await page.goto(`${T}/people`)
+    await expect(page.getByText(words).first()).toBeVisible()
+  })
+}
+
+for (const [count, open] of [[3, 'true'], [5, 'false']] as const) {
+  test(`planned cost with ${count} priced lines: ${open === 'true' ? 'open' : 'closed'}, each with its amount`, async ({ page, mock }) => {
+    const section = mock.db.planning_sections[0]
+    const option = mock.db.options[0]
+    const id = (n: number) => `00000000-0000-4000-8000-00000000${n}`
+    mock.db.planning_sections = Array.from({ length: count }, (_, i) => ({ ...section, id: id(3500 + i), title: `Priced thing ${i + 1}`, order_index: i }))
+    mock.db.options = Array.from({ length: count }, (_, i) => ({ ...option, id: id(3600 + i), section_id: id(3500 + i) }))
+    mock.db.option_votes = []
+    await signIn(page, mock, 'participant')
+    await page.goto(T)
+    const cost = today(page).getByRole('region', { name: 'Your cost' })
+    const toggle = cost.getByRole('button', { name: 'What’s in it' })
+    await expect(toggle).toHaveAttribute('aria-expanded', open)
+    if (open === 'false') await toggle.click()
+    for (let i = 1; i <= count; i++) await expect(cost.locator('[data-row]').filter({ hasText: `Priced thing ${i}` })).toContainText('£120')
+  })
+}
+
+for (const width of [390, 320]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`nothing waiting at ${width}px, ${colorScheme}: "You're all set", and that an email will follow`, async ({ page, mock }) => {
+      Object.assign(mock.db, { planning_sections: [], options: [], option_votes: [], trip_actions: [], trip_checklists: [], expenses: [], expense_splits: [], expense_line_items: [], expense_allocation_links: [] })
+      // Far enough off that nobody is asked for travel times yet.
+      Object.assign(planTrip(mock), { status: 'confirming_participants', start_date: day(400), end_date: day(407) })
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.setViewportSize({ width, height: 700 })
+      await signIn(page, mock, 'participant')
+      await page.goto(T)
+      await expect(todos(page).getByText("You're all set", { exact: true })).toBeVisible()
+      await expect(todos(page).getByText("Nothing needs you right now. We'll email you if that changes.")).toBeVisible()
+      await expect(todos(page)).not.toContainText('✓')
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+    })
+  }
+}
+
+test('finished and square: the one statement also says that an email will follow', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  await page.goto(DONE)
+  await expect(page.getByTestId('settle-status-card')).toContainText("We'll email you if that changes.")
+})
+
+test('a note and the organiser’s message never show a full address', async ({ page, mock }) => {
+  test.fixme(process.env.FIXES2 !== '1', 'needs G1')
+  await signIn(page, mock, 'participant')
+  const address = 'https://example.test/villa-welcome-pack'
+  mock.db.trip_notes.push({ id: '00000000-0000-4000-8000-000000009911', trip_id: ID.tripPlan, user_id: ID.olive, note_type: 'note', content: `Read this first ${address}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+  Object.assign(planTrip(mock), { status: 'confirming_participants', confirmation_message: `Costs are at ${address}` })
+  await page.goto(T)
+  for (const region of ['Latest note', 'From the organiser']) {
+    const block = today(page).getByRole('region', { name: region })
+    await expect(block.getByRole('link', { name: 'example.test', exact: true })).toHaveAttribute('href', address)
+    await expect(block).not.toContainText('https://')
+  }
 })

@@ -36,8 +36,8 @@ describe('countDeclined / describeResetCount', () => {
     expect(countDeclined([p('declined'), p('declined', false), p('confirmed')])).toBe(1)
   })
   it('pluralises', () => {
-    expect(describeResetCount(1)).toBe('1 confirmation')
-    expect(describeResetCount(0)).toBe('0 confirmations')
-    expect(describeResetCount(7)).toBe('7 confirmations')
+    expect(describeResetCount(1)).toBe('1 reply')
+    expect(describeResetCount(0)).toBe('0 replies')
+    expect(describeResetCount(7)).toBe('7 replies')
   })
 })

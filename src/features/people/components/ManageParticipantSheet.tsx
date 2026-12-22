@@ -6,7 +6,8 @@ import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
-import { personName } from '../lib/personName'
+import { removalReason } from '../lib/removalReason'
+import { firstNameOf, personName } from '../lib/personName'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 
 interface ManageParticipantSheetProps {
@@ -87,6 +88,7 @@ export function ManageParticipantSheet({
   const hasOpenSettlement = guard.hasOpenSettlement
   const balanceMinor = guard.netBalanceMinor ?? 0
   const blockRemoval = guard.blocked
+  const whyNot = removalReason({ isSoleOrganizer, guard, firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person' })
 
   const handleRole = async (role: 'organizer' | 'participant') => {
     try {
@@ -135,7 +137,6 @@ export function ManageParticipantSheet({
           </div>
         </div>
 
-        {guard.loading && <p className="text-meta text-[var(--text-muted)]">Checking {name}&apos;s balance…</p>}
         {blockingBalance && (
           <Banner tone="warn">
             {balanceMinor > 0 ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}` : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
@@ -168,7 +169,13 @@ export function ManageParticipantSheet({
                 {participant.role === 'organizer' ? 'Organisers can manage the trip, invite people and answer for the group.' : 'Make them an organiser so they can help run the trip.'}
               </p>
               {participant.role === 'organizer' ? (
-                <Button variant="secondary" fullWidth onClick={() => handleRole('participant')} isLoading={setRole.isPending} disabled={isSoleOrganizer}>
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => handleRole('participant')}
+                  isLoading={setRole.isPending}
+                  missing={isSoleOrganizer ? { text: 'Make someone else an organiser first.' } : null}
+                >
                   Step down as organiser
                 </Button>
               ) : (
@@ -176,7 +183,7 @@ export function ManageParticipantSheet({
                   Make organiser
                 </Button>
               )}
-              <Button variant="danger-quiet" fullWidth onClick={() => setConfirming(true)} disabled={isSoleOrganizer || blockRemoval}>
+              <Button variant="danger-quiet" fullWidth onClick={() => setConfirming(true)} missing={whyNot ? { text: whyNot } : null}>
                 Remove from trip
               </Button>
             </div>

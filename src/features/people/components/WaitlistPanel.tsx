@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react'
 import { Button, Card, Section, useToast } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { getWaitlistQueue, getNextWaitlistOffer, type QueueParticipant } from '../lib/waitlist'
 import { placeIsFreeToOffer, toRulePeople } from '../lib/capacityRule'
 import { personName } from '../lib/personName'
-import { offerEndsWords, queueWords } from '../lib/peopleWords'
+import { offerEndsSoon, offerEndsWords, queueWords } from '../lib/peopleWords'
 import { useOfferWaitlistSpot, useClearWaitlistOffer } from '../lib/useWaitlistOffer'
 import { PersonRow } from './PersonRow'
 
@@ -58,9 +59,12 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
         {queue.map((entry) => {
           const p = entry.participant
           const expires = entry.hasActiveOffer ? p.waitlist_offer_expires_at : null
-          const lines = [expires ? `${queueWords(entry.position)} · ${offerEndsWords(expires)}` : queueWords(entry.position)]
+          const place = expires ? `${queueWords(entry.position)} · ${offerEndsWords(expires)}` : queueWords(entry.position)
+          const lines: ReactNode[] = [expires && offerEndsSoon(expires) ? <span className="text-[var(--text-warn)]">{place}</span> : place]
           if (entry.offerExpired) lines.push('Their last offer ran out without an answer')
           if (p.role === 'organizer') lines.unshift('Organiser')
+          const note = p.confirmation_note?.trim()
+          if (note) lines.push(`“${note}”`)
           const isNext = nextToOffer?.participant.user_id === p.user_id
           return (
             <div key={p.user_id} className="border-t border-[var(--border-subtle)] first:border-t-0">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Button, Select, Skeleton, useToast } from './ui'
+import { Modal, Button, Row, Select, Skeleton, useToast } from './ui'
 import { useAuth } from '../hooks/useAuth'
 import { useTrip, useCurrentUserRow } from '../lib/queries/useTrip'
 import { useAddParticipant } from '../lib/queries/useConfirmations'
@@ -57,11 +57,11 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
           {isOpen && <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} inviterName={firstNameOf(me) || null} />}
         </section>
 
-        <section className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+        <section className={`border-t border-[var(--border-subtle)] ${pickerOpen ? 'space-y-3 pt-4' : ''}`}>
           {!pickerOpen ? (
-            <Button variant="quiet" fullWidth onClick={() => setPickerOpen(true)}>
-              Add someone who already has an account
-            </Button>
+            <div className="-mx-4">
+              <Row title="Add someone who already has an account" onClick={() => setPickerOpen(true)} />
+            </div>
           ) : (
             <div className="space-y-3">
               <h3 className="text-heading text-[var(--text-primary)]">Add someone who already has an account</h3>

@@ -5,18 +5,23 @@
 import { diffDays, formatDay, replyByDate, tripToday, tripZone, type TripZoneSource } from '../../../lib/time'
 import { placeIsHeld, type TripPlaces } from './rsvpStanding'
 
-/** "All 8 places taken · 2 on the waitlist". '' when there is nothing to add to the headline. */
+/** "8 of 8 places taken · 2 on the waitlist". '' when there is nothing to add to the headline. */
 export function placesLine(places: TripPlaces): string {
   const { capacity, going, waitlisted } = places
   const parts: string[] = []
   if (capacity !== null) {
-    if (going === capacity) parts.push(capacity === 1 ? 'The only place is taken' : `All ${capacity} places taken`)
-    else if (going > capacity) parts.push(`${capacity} ${capacity === 1 ? 'place' : 'places'} for ${going} going`)
-    else parts.push(`${going} of ${capacity} places taken`)
+    const noun = capacity === 1 ? 'place' : 'places'
+    parts.push(going > capacity ? `${capacity} ${noun} for ${going} going` : `${going} of ${capacity} ${noun} taken`)
   }
   if (waitlisted > 0) parts.push(`${waitlisted} on the waitlist`)
   if (placeIsHeld(places)) parts.push('a free place is held for the waitlist')
   return parts.join(' · ')
+}
+
+/** "12 invited for 8 places", or '' when there is room for everybody who is still in the picture. */
+export function invitedLine(invited: number, capacity: number | null): string {
+  if (capacity === null || invited <= capacity) return ''
+  return `${invited} invited for ${capacity} ${capacity === 1 ? 'place' : 'places'}`
 }
 
 /** "Reply by Wed 13 Jan", or "Replies closed on Wed 13 Jan" once that day has passed on the trip's clock. null without a date. */
@@ -62,4 +67,10 @@ export function offerEndsWords(expiresAt: string, now: number = Date.now()): str
   const hours = Math.floor(ms / 3_600_000)
   const [n, unit] = days >= 1 ? [days, 'day'] : hours >= 1 ? [hours, 'hour'] : [Math.max(1, Math.floor(ms / 60_000)), 'minute']
   return `offer ends in ${n} ${unit}${n === 1 ? '' : 's'}`
+}
+
+/** Two days or less left on a live offer: it is said in amber. */
+export function offerEndsSoon(expiresAt: string, now: number = Date.now()): boolean {
+  const ms = new Date(expiresAt).getTime() - now
+  return ms > 0 && ms <= 2 * 86_400_000
 }

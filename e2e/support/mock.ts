@@ -83,6 +83,7 @@ const RELATIONS: Record<string, { table: string; from: string; to: string; many:
   'expense_splits.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'expense_item_claims.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'question_passes.planning_sections': { table: 'planning_sections', from: 'section_id', to: 'id', many: false },
+  'trip_actions.trip_action_completions': { table: 'trip_action_completions', from: 'id', to: 'action_id', many: true },
   'trip_notes.user': { table: 'users', from: 'user_id', to: 'id', many: false },
   'activity_feed.user': { table: 'users', from: 'actor', to: 'id', many: false },
 }

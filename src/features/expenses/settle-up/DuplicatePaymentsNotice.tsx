@@ -63,10 +63,10 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
   }
 
   return (
-    <Card variant="sunken" noPadding className="p-4 space-y-3" id="duplicate-payments">
+    <Card className="space-y-4" id="duplicate-payments">
       <div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">These look like the same payment recorded twice</h3>
-        <p className="text-xs text-[var(--text-muted)] mt-0.5">
+        <h3 className="text-body font-semibold text-[var(--text-primary)]">These look like the same payment recorded twice</h3>
+        <p className="text-meta text-[var(--text-muted)]">
           {canRemove
             ? 'Nothing is changed automatically. If it really is a repeat, an organiser can remove one of the two. Freezing is paused until this is sorted out.'
             : 'Nothing is changed automatically. An organiser can remove one if it is a repeat. Freezing is paused until then.'}
@@ -78,26 +78,29 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         // Earliest removable row by default (rows are oldest first); the organiser can pick the other.
         const selectedId = chosen[g.key] ?? removableRows[0]?.id ?? ''
         return (
-          <div key={g.key} className="space-y-1.5" data-testid="duplicate-payment-group">
-            <p className="text-sm font-medium text-[var(--text-primary)]">
-              {nameOf(g.from)} → {nameOf(g.to)} · {formatMoney(g.amount, g.currency)}
+          <div key={g.key} className="space-y-2" data-testid="duplicate-payment-group">
+            <p className="break-words text-body font-medium text-[var(--text-primary)]">
+              {nameOf(g.from)} paid {nameOf(g.to)} · {formatMoney(g.amount, g.currency)}
             </p>
             <ul className="space-y-1">
               {g.rows.map((r) => (
-                <li key={r.id} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                  {canRemove && removableRows.length > 0 && (
-                    <input
-                      type="radio"
-                      name={`dup-${g.key}`}
-                      disabled={!removable(g, r)}
-                      checked={selectedId === r.id}
-                      onChange={() => setChosen((c) => ({ ...c, [g.key]: r.id }))}
-                      aria-label={`Select the row recorded ${formatDate(r.created_at)}`}
-                    />
-                  )}
-                  <span>
-                    Recorded {formatDate(r.created_at)} · {STATUS_LABELS[r.status] ?? r.status}
-                  </span>
+                <li key={r.id}>
+                  <label className="flex min-h-11 items-center gap-3 text-meta text-[var(--text-secondary)]">
+                    {canRemove && removableRows.length > 0 && (
+                      <input
+                        type="radio"
+                        className="h-6 w-6 shrink-0 accent-[var(--action)]"
+                        name={`dup-${g.key}`}
+                        disabled={!removable(g, r)}
+                        checked={selectedId === r.id}
+                        onChange={() => setChosen((c) => ({ ...c, [g.key]: r.id }))}
+                        aria-label={`Select the row recorded ${formatDate(r.created_at)}`}
+                      />
+                    )}
+                    <span>
+                      Recorded {formatDate(r.created_at)} · {STATUS_LABELS[r.status] ?? r.status}
+                    </span>
+                  </label>
                 </li>
               ))}
             </ul>
@@ -113,12 +116,12 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
       <Modal isOpen={!!confirming && !!confirmRow} onClose={() => !deleteSettlement.isPending && setConfirming(null)} title="Remove this payment?" size="sm">
         {confirming && confirmRow && (
           <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
-              This permanently deletes ONE payment record: {nameOf(confirming.group.from)} → {nameOf(confirming.group.to)},{' '}
+            <p className="text-body text-[var(--text-secondary)]">
+              This permanently deletes ONE payment record: {nameOf(confirming.group.from)} to {nameOf(confirming.group.to)},{' '}
               {formatMoney(confirming.group.amount, confirming.group.currency)}, {STATUS_LABELS[confirmRow.status] ?? confirmRow.status},
               recorded {formatDate(confirmRow.created_at)}. The other record is kept. This cannot be undone.
             </p>
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="text-body text-[var(--text-secondary)]">
               Two genuine payments of the same amount made within a day look identical here. Check with {nameOf(confirming.group.from)} before
               removing one. You can choose which of the two to remove; the earlier one is preselected.
             </p>

@@ -60,11 +60,11 @@ beforeEach(() => {
 describe('PayOptions', () => {
   it('shows the saved methods with exact links that leak nothing, and says who moves the money', () => {
     ui()
-    const paypal = screen.getByRole('link', { name: 'Pay £52.00 with PayPal' })
+    const paypal = screen.getByRole('link', { name: 'Pay Sam £52.00 with PayPal' })
     expect(paypal.getAttribute('href')).toBe('https://paypal.me/SamJ/52.00GBP')
     expect(paypal.getAttribute('rel')).toBe('noopener noreferrer')
     expect(paypal.getAttribute('target')).toBe('_blank')
-    expect(screen.getByRole('link', { name: 'Pay with Monzo' }).getAttribute('href')).toBe('https://monzo.me/samj')
+    expect(screen.getByRole('link', { name: 'Pay Sam with Monzo' }).getAttribute('href')).toBe('https://monzo.me/samj')
     expect(screen.getByText(/type £52.00 yourself/)).toBeTruthy()
     expect(screen.getByText(/Trips never sees or moves your money/)).toBeTruthy()
     expect(screen.getByText('PayNow: 999')).toBeTruthy()
@@ -95,14 +95,14 @@ describe('PayOptions', () => {
     ui()
     fireEvent.click(screen.getByRole('button', { name: 'Copy bank details' }))
     expect(writeText).toHaveBeenCalledWith('Sort code 12-34-56\nAccount number 12345678\nAmount GBP 52.00\nReference Japow 2027')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied ✓' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy())
   })
 })
 
 describe('the return question', () => {
   it('appears only after coming back, and "Not yet" writes nothing', () => {
     ui()
-    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Pay Sam with Monzo' }))
     expect(question()).toBeNull()
     comeBack()
     expect(question()).toBeTruthy()
@@ -115,7 +115,7 @@ describe('the return question', () => {
   it('"Yes" on an unfrozen balance records it once with record_payment, waiting for the payee', async () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 'n1', status: 'marked_paid', replayed: false }, error: null })
     ui()
-    fireEvent.click(screen.getByRole('link', { name: 'Pay £52.00 with PayPal' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Pay Sam £52.00 with PayPal' }))
     comeBack()
     expect(supabaseMock.rpc).not.toHaveBeenCalled()
     const yes = screen.getByRole('button', { name: 'Yes, mark as paid' })
@@ -128,7 +128,7 @@ describe('the return question', () => {
 
   it('"Yes" on a frozen payment uses the mark-paid flow', () => {
     ui(payee, 's1')
-    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Pay Sam with Monzo' }))
     comeBack()
     fireEvent.click(screen.getByRole('button', { name: 'Yes, mark as paid' }))
     expect(h.mutate).toHaveBeenCalledWith(expect.objectContaining({ settlementId: 's1', status: 'marked_paid', payment_method: 'Monzo' }), expect.anything())
@@ -138,7 +138,7 @@ describe('the return question', () => {
   it('is dropped when the payment was already marked from elsewhere', () => {
     h.settlements = [{ id: 's1', status: 'marked_paid', amount: 52 }]
     ui(payee, 's1')
-    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Pay Sam with Monzo' }))
     comeBack()
     expect(question()).toBeNull()
   })

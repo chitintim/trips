@@ -1,7 +1,7 @@
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Modal, Button, Input, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Icon, IconButton, Input, SheetForm, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -51,7 +51,7 @@ export function PaymentDetailsSheet({ isOpen, onClose }: PaymentDetailsSheetProp
     <Modal isOpen onClose={onClose} title="How you'd like to be paid" size="sm">
       {isError ? (
         <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">Your payment details couldn't be loaded.</p>
+          <p className="text-body text-[var(--text-secondary)]">Your payment details couldn't be loaded.</p>
           <Button variant="secondary" fullWidth onClick={() => void refetch()}>
             Try again
           </Button>
@@ -124,8 +124,9 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
 
   return (
     <Modal isOpen onClose={handleClose} title="How you'd like to be paid" size="sm">
-      <div className="space-y-4" ref={firstError}>
-        <p className="text-sm text-[var(--text-secondary)]">
+      <div ref={firstError}>
+      <SheetForm onSubmit={handleSave} submitLabel="Save" pending={isSaving}>
+        <p className="text-body text-[var(--text-secondary)]">
           All optional. Only people on a trip with you can see these, and they are told when you change them. {TRUST_LINE}
         </p>
 
@@ -149,26 +150,22 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
         ))}
 
         <div className="space-y-2">
-          <p className="text-sm font-medium text-[var(--text-secondary)]">Other ways to pay you</p>
+          <p className="text-meta font-semibold text-[var(--text-secondary)]">Other ways to pay you</p>
           {rails.map((rail, i) => (
             <div key={i} className="flex items-end gap-2">
-              <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} size="sm" />
-              <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} size="sm" />
-              <button type="button" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))} className="h-11 w-11 text-[var(--text-muted)] hover:text-danger-600 shrink-0" aria-label="Remove">
-                ×
-              </button>
+              <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
+              <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
+              <IconButton icon="close" label="Remove" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))} />
             </div>
           ))}
-          <Button variant="secondary" size="sm" onClick={() => setRails((prev) => [...prev, { label: '', value: '' }])}>
-            + Add another way
+          <Button variant="secondary" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={() => setRails((prev) => [...prev, { label: '', value: '' }])}>
+            Add another way
           </Button>
         </div>
 
         <TextArea label="Anything else (optional)" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Cash is fine" />
 
-        <Button variant="primary" fullWidth onClick={() => void handleSave()} isLoading={isSaving} disabled={isSaving}>
-          Save
-        </Button>
+      </SheetForm>
       </div>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EmptyState } from '../../../components/ui'
+import { EmptyState, Icon } from '../../../components/ui'
 import { getReceiptUrl } from '../../../lib/receiptUpload'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -14,7 +14,7 @@ export function ReceiptGallery({ expenses }: ReceiptGalleryProps) {
   const [lightboxExpense, setLightboxExpense] = useState<ExpenseWithDetails | null>(null)
 
   if (withReceipts.length === 0) {
-    return <EmptyState compact icon="🧾" title="No receipts uploaded yet" description="Receipts you attach to expenses show up here." />
+    return <EmptyState compact icon={<Icon name="receipt" />} title="No receipts uploaded yet" description="Receipts you attach to expenses show up here." />
   }
 
   return (
@@ -54,7 +54,8 @@ function ReceiptThumbnail({ expense, onClick }: { expense: ExpenseWithDetails; o
     <button
       type="button"
       onClick={onClick}
-      className="aspect-square rounded-[var(--radius-md)] overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-sunken)]"
+      aria-label={`Receipt for ${expense.description}`}
+      className="aspect-square overflow-hidden rounded-control border border-[var(--border-subtle)] bg-[var(--surface-sunken)]"
     >
       {url ? (
         <img src={url} alt={expense.description} className="w-full h-full object-cover" />

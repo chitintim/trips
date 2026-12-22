@@ -1,6 +1,6 @@
 import { deviceZone, wallTimeToInstant } from '../../../lib/time'
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Button, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Modal, SheetForm, Input, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { todayLocal } from '../../../lib/localDate'
@@ -100,7 +100,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
         onSuccess: () => {
           logTypedActivity({
             verb: 'settlement_marked_paid',
-            entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` },
+            entity: { type: 'settlement', id: settlement.id, label: `You → ${toName}` }, // design-ok: the activity log's wording
           })
           showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
           onClose()
@@ -115,37 +115,22 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Mark as paid" size="sm">
-      <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">
+      <SheetForm
+        onSubmit={handleSave}
+        submitLabel="Mark as paid"
+        pending={updateStatus.isPending}
+        submitDisabled={alreadyMarked}
+        missing={method === 'Other' && !customMethod.trim() ? { text: 'Name the method.', field: 'mark-paid-method' } : null}
+      >
+        <p className="text-body text-[var(--text-secondary)]">
           How and when did you pay {toName}? This is kept as your record — {toName} will see it when confirming.
         </p>
 
-        <Select label="Payment method" options={PAYMENT_METHOD_OPTIONS} value={method} onChange={(e) => setMethod(e.target.value)} size="sm" />
+        <Select label="Payment method" options={PAYMENT_METHOD_OPTIONS} value={method} onChange={(e) => setMethod(e.target.value)} />
 
-        {method === 'Other' && (
-          <div>
-            <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Method name</label>
-            <input
-              type="text"
-              value={customMethod}
-              onChange={(e) => setCustomMethod(e.target.value)}
-              maxLength={100}
-              placeholder="e.g. Wise"
-              className="block w-full h-9 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
-            />
-          </div>
-        )}
+        {method === 'Other' && <Input id="mark-paid-method" label="Method name" value={customMethod} maxLength={100} placeholder="e.g. Wise" onChange={(e) => setCustomMethod(e.target.value)} />}
 
-        <div>
-          <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Date paid</label>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            max={todayIso()}
-            className="block w-full h-9 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
-          />
-        </div>
+        <Input label="Date paid" type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
 
         <TextArea
           label="Note (optional)"
@@ -154,12 +139,8 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
           maxLength={500}
           placeholder="e.g. Sent via Revolut, ref 'Sicily trip'"
         />
-
-        <Button variant="primary" fullWidth onClick={handleSave} isLoading={updateStatus.isPending} disabled={updateStatus.isPending || alreadyMarked || (method === 'Other' && !customMethod.trim())}>
-          Mark as paid
-        </Button>
-        {alreadyMarked && <p className="text-xs text-[var(--text-muted)]">This payment is already marked as paid.</p>}
-      </div>
+        {alreadyMarked && <p className="text-meta text-[var(--text-muted)]">This payment is already marked as paid.</p>}
+      </SheetForm>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

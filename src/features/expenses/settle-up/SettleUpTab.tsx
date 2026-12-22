@@ -1,8 +1,7 @@
-import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Card, Button, Badge, EmptyState, Skeleton, UserAvatar, useToast, SegmentedControl } from '../../../components/ui'
-import { AllSettled } from '../../../components/ui/illustrations'
+import { Banner, Button, Card, Row, Section, Skeleton, useToast } from '../../../components/ui'
+import { ExpenseFetchErrorState } from '../components/ExpenseFetchErrorState'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { useParticipants, useAllParticipants } from '../../../lib/queries/useTrip'
@@ -20,7 +19,6 @@ import {
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
-import { formatMoney } from '../lib/formatMoney'
 import {
   computeSuggestedPayments,
   computeRemainingSuggestions,
@@ -32,48 +30,50 @@ import {
   unresolvedDuplicateGroups,
 } from './settleUpLogic'
 import { DuplicatePaymentsNotice } from './DuplicatePaymentsNotice'
-import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, FREEZE_BLOCKED_BY_DUPLICATES, UNFREEZE_BLOCKED_BY_DUPLICATES } from './settlementFreeze'
+import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, FREEZE_BLOCKED_BY_DUPLICATES } from './settlementFreeze'
 import { displayNames } from '../claims/claimNames'
 import { askOrganisersLine } from '../../people/lib/peopleSummary'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
 import {
-  onBehalfActions,
   buildSettleAllList,
   canOfferSettleAll,
   isEverythingSettled,
   onBehalfRecordsBySettlement,
-  onBehalfLabel,
   summariseBatch,
   type BatchOutcome,
   type OnBehalfAction,
 } from './settleOnBehalf'
-import { paymentNoticeBySettlement, paymentNoticeLines } from './paymentNoticeStatus'
-import { OnBehalfMenu } from './OnBehalfMenu'
-import { DisputeActions } from './DisputeActions'
-import { DISPUTED_PAYMENT_PAUSE, disputedPayments, archivedDisputeView, disputeSupported, disputeView, reAsksUsed } from './paymentDispute'
+import { paymentNoticeBySettlement } from './paymentNoticeStatus'
+import { DISPUTED_PAYMENT_PAUSE, disputedPayments, disputeSupported } from './paymentDispute'
 import { SettleAllDialog } from './SettleAllDialog'
 import { UnclaimedReceiptsNotice } from './UnclaimedReceiptsNotice'
 import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedDialog'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { freezeGate, isOverclaimedReceiptsError, isUnclaimedReceiptsError, parseServerReceiptDetail, receiptsForNotice, type ServerReceiptReport } from './unclaimedReceipts'
-import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE, carryoverSentence, carryoverCandidateLine } from './freezeRefusals'
+import { isMissingRatesError, isStaleLedgerError, missingRatesCountFromError, missingRatesMessage, STALE_LEDGER_MESSAGE } from './freezeRefusals'
 import { PaymentDetailsSheet } from './PaymentDetailsSheet'
 import { MarkPaidSheet } from './MarkPaidSheet'
-import { RecordPaymentButton } from './RecordPaymentButton'
-import { RemoveRecordedPaymentButton } from './RemoveRecordedPaymentButton'
-import { StatementButton } from './statement/StatementSheet'
-import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
+import { RecordPaymentSheet } from './RecordPaymentSheet'
+import { StatementSheet } from './statement/StatementSheet'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { PayOptions } from './pay/PayOptions'
 import { handleChangeLine } from './pay/changeLine'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
-import { startPayment } from './pay/pendingPayment'
+import { startPayment, usePendingPayment } from './pay/pendingPayment'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
 import { formatSortCode } from './pay/handles'
 import { newExpenseClientId } from '../editor/clientId'
-import { toMinorUnits } from '../../../lib/money/minorUnits'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { buildMoneyPositionView } from '../money-space/moneyPositionView'
+import { useMoneyInputsSettled } from '../money-space/useMoneyInputsSettled'
+import { todayLocal } from '../../../lib/localDate'
+import { settleUpPrimary } from './settleUpPrimary'
+import { PaymentCard, type PaymentContext } from './view/PaymentCard'
+import { SuggestedRows } from './view/SuggestedRows'
+import { FreezeSection, FrozenSection } from './view/FreezeSection'
+import { CarriedOver, OtherTripsDisclosure } from './view/OtherTrips'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { Trip } from '../../../types'
@@ -87,13 +87,6 @@ export interface SettleUpTabProps {
   trip: Trip
 }
 
-/** Audit finding #8: the settlement status badge used to render the raw DB enum value (e.g. "marked_paid") straight into the UI -- human-readable copy for each status, falling back to the raw value for anything unrecognized. */
-const SETTLEMENT_STATUS_LABELS: Record<string, string> = {
-  suggested: 'Suggested',
-  marked_paid: 'Marked paid',
-  confirmed: 'Confirmed',
-}
-
 /**
  * Settle Up v2 (plan §12): freeze flow, min-cash-flow suggestions (opt-in),
  * suggested -> marked_paid -> confirmed status flow, recipient payment
@@ -103,11 +96,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { user } = useAuth()
   const { showToast } = useToast()
   const queryClient = useQueryClient()
-  const { data: expensesData, isLoading: expensesLoading } = useExpenses(trip.id)
+  const { data: expensesData, isLoading: expensesLoading, isError: expensesFailed, refetch: refetchExpenses } = useExpenses(trip.id)
   const { data: participants = [], isLoading: participantsLoading } = useParticipants(trip.id)
   // Includes removed people (active=false) so anyone who left with expense history can still be named.
   const { data: allParticipants = [], isLoading: allParticipantsLoading } = useAllParticipants(trip.id)
-  const { data: settlements = [], isLoading: settlementsLoading } = useSettlements(trip.id)
+  const { data: settlements = [], isLoading: settlementsLoading, isError: settlementsFailed, refetch: refetchSettlements } = useSettlements(trip.id)
   // Already-folded cross-trip carryovers for THIS trip (as fold target) --
   // wired into computeSuggestedPayments/computeBalances below so a folded
   // debt actually changes what's owed here, not just the success toast.
@@ -122,7 +115,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     if (!initialConfirmId || isLoading) return
     let off: ReturnType<typeof setTimeout> | undefined
     const el = document.getElementById(`settlement-${initialConfirmId}`)
-    const ring = ['ring-2', 'ring-accent-500']
+    const ring = ['outline-2', '-outline-offset-2', 'outline-[var(--action)]']
     const on = setTimeout(() => {
       if (!el) return
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -149,8 +142,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const logTypedActivity = useTripActivityLog(trip.id)
   const settleOnBehalf = useSettleOnBehalf(trip.id)
   const { data: activityEntries = [] } = useActivityFeed(trip.id)
+  const inputsSettled = useMoneyInputsSettled(trip.id)
+  const pendingPayment = usePendingPayment(trip.id, user?.id)
 
   const [simplify, setSimplify] = useState(true)
+  const [recordOpen, setRecordOpen] = useState(false)
+  const [statementOpen, setStatementOpen] = useState(false)
   const [paymentDetailsOpen, setPaymentDetailsOpen] = useState(false)
   const [markPaidTargetId, setMarkPaidTargetId] = useState<string | null>(null)
   const [isFreezing, setIsFreezing] = useState(false)
@@ -325,7 +322,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [carryovers, trip.base_currency, participants]
   )
-  const excludedCarryoverCount = carryoverPartition.excludedCurrency.length + carryoverPartition.excludedParticipant.length
 
   /** The people a receipt's leftovers can go to: those tagged on it, else everyone currently on the trip. */
   const candidatesFor = (expenseId: string): ReceiptCandidate[] => {
@@ -508,6 +504,17 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   if (isLoading) {
     return <Skeleton variant="list" lines={4} />
   }
+  if (expensesFailed || settlementsFailed) {
+    return (
+      <ExpenseFetchErrorState
+        label="Settle up"
+        onRetry={() => {
+          void refetchExpenses()
+          void refetchSettlements()
+        }}
+      />
+    )
+  }
 
   const myPayee = user ? payees?.[user.id] ?? EMPTY_PAYEE : EMPTY_PAYEE
   const mine = myPayee.handles
@@ -522,15 +529,17 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     ...myPayee.other.rails.map((r) => `${r.label}: ${r.value}`),
     myPayee.other.notes,
   ].filter(Boolean) as string[]
+  const myChange = handleChangeLine(myPayee, 'You')
 
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
   const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
     if (!user || archived) return null
-    if (!payees) return payeesFailed ? <p className="text-xs text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
+    if (!payees) return payeesFailed ? <p className="text-meta text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
     return (
       <PayOptions
         payee={payees[toUserId] ?? EMPTY_PAYEE}
         payeeName={nameById[toUserId] ?? 'them'}
+        payeeShort={shortNames.get(toUserId)?.label}
         amountMinor={amountMinor}
         currency={currency}
         tripName={trip.name}
@@ -541,187 +550,128 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       />
     )
   }
-  const myChange = handleChangeLine(myPayee, 'You')
+
+  // The same sentence the Money header prints, from the same figures.
+  const position =
+    user && expenses.length + settlements.length + carryovers.length > 0
+      ? buildMoneyPositionView(
+          explainMoneyPosition({
+            expenses,
+            settlements,
+            participantUserIds: participants.map((p) => p.user_id),
+            currentUserId: user.id,
+            baseCurrency: trip.base_currency,
+            carryovers,
+            frozen: isFrozen,
+            inputsSettled,
+            names: Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'someone'])),
+          })
+        )
+      : null
+
+  // Payments waiting for my "Confirm received" come first; then what is still to be paid; then the record of what was.
+  const toConfirm = currentSettlements.filter((s) => s.to_user_id === user?.id && s.status === 'marked_paid')
+  const toPay = currentSettlements.filter((s) => s.status === 'suggested').sort((a, b) => Number(b.from_user_id === user?.id) - Number(a.from_user_id === user?.id))
+  const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s))
+  const myRowToPay = !archived ? toPay.find((s) => s.from_user_id === user?.id) : undefined
+
+  const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
+  const showFreeze = !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
+  const primary = settleUpPrimary({
+    toConfirm: toConfirm.length > 0,
+    payQuestion: !archived && !!pendingPayment,
+    iOwe: position?.tone === 'owe',
+    canMarkPaid: !!myRowToPay,
+    canRecord: !moneyLocked,
+    canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
+  })
+
+  const context: PaymentContext = {
+    tripId: trip.id,
+    baseCurrency: trip.base_currency,
+    viewerId: user?.id,
+    canManageTrip,
+    archived: !!archived,
+    moneyLocked: !!moneyLocked,
+    nameById,
+    avatarOf: (id) => (allParticipants.find((p) => p.user_id === id) ?? participants.find((p) => p.user_id === id))?.user,
+    onBehalfRecords,
+    noticeInfo,
+    activityEntries,
+    managerIds,
+    disputeOn,
+    mismatches: pendingMismatchByPair,
+    behalfBusy: settleOnBehalf.isPending || settleAllRunning,
+    onBehalf: handleOnBehalf,
+    onMarkPaid: setMarkPaidTargetId,
+    onConfirm: (s) => {
+      const label = `${nameById[s.from_user_id] ?? 'Someone'} → ${nameById[s.to_user_id] ?? 'someone'}` // design-ok: the activity log's wording, not this screen's
+      return updateStatus.mutate(
+        { settlementId: s.id, status: 'confirmed' },
+        {
+          // Bug #8: this used to fire unconditionally alongside the mutate call instead of gated on its success, so the activity
+          // feed could record "confirmed" even when the write was silently rejected by RLS.
+          onSuccess: () => logTypedActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: s.id, label } }),
+          onError: (err) => showToast({ type: 'error', message: "Couldn't confirm payment", description: err instanceof Error ? err.message : undefined }),
+        }
+      )
+    },
+    payPanel,
+  }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Settle up</h2>
-        <div className="flex gap-2">
-          {!archived && (
-            <Button variant="secondary" size="sm" onClick={() => setPaymentDetailsOpen(true)}>
-              My payment details
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" onClick={handleExportCsv}>
-            Export CSV
-          </Button>
+    <div className="space-y-6">
+      {position && (
+        <div className="space-y-1">
+          <p className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
+            {position.square ? 'All square' : position.headline}
+          </p>
+          {position.note && <p className="text-meta text-[var(--text-muted)]">{position.note}</p>}
         </div>
-      </div>
+      )}
 
-      {/* Record a payment any time (before or without a freeze) and the per-person statement: real 44 px buttons, not text links. */}
-      <div className="flex flex-wrap gap-2">
-        {!moneyLocked && <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />}
-        {user && <StatementButton trip={trip} userId={user.id} label="My statement" />}
-      </div>
+      {toConfirm.length > 0 && (
+        <div className="space-y-3">
+          {toConfirm.map((s, i) => (
+            <Card key={s.id} noPadding>
+              <PaymentCard s={s} context={context} variant="confirm" filled={primary === 'confirm' && i === 0} />
+            </Card>
+          ))}
+        </div>
+      )}
 
-      {!archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
+      {!archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={primary === 'question'} />}
 
       {leftPeople.length > 0 && (
-        <Card variant="sunken" noPadding className="p-3.5">
-          <p className="text-sm text-[var(--text-secondary)]">
-            {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still
-            count, so balances stay complete.
-          </p>
-        </Card>
+        <Banner>
+          {leftPeople.map((p) => p.name).join(', ')} left the trip. Their expenses and payments below still count, so balances stay complete.
+        </Banner>
       )}
 
-      {legacySnapshot && !isFrozen && (
-        <Card variant="sunken" noPadding className="p-3.5">
-          <p className="text-sm text-[var(--text-secondary)]">An earlier payment was recorded for this trip (legacy).</p>
-        </Card>
-      )}
+      {legacySnapshot && !isFrozen && <Banner>An earlier payment was recorded for this trip (legacy).</Banner>}
 
-      {isFrozen ? (
-        <Card noPadding className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <Badge variant="info">🔒 Balances frozen</Badge>
-            {canManageTrip ? (
-              <Button variant="ghost" size="sm" onClick={handleUnfreeze} disabled={isUnfreezing || freezeBlockedByDuplicates || freezeBlockedByDisputes} isLoading={isUnfreezing}>
-                Unfreeze
-              </Button>
-            ) : archived ? null : (
-              <span className="text-xs text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>
-            )}
-          </div>
-          <p className="text-sm text-[var(--text-secondary)]">
-            {archived ? 'These are the payments listed when balances were frozen.' : 'Expense edits are blocked while frozen. Unfreezing is audit-logged to the activity feed.'}
-          </p>
-          {canManageTrip && freezeBlockedByDuplicates && (
-            <p className="text-xs text-[var(--text-muted)]" role="status">
-              {UNFREEZE_BLOCKED_BY_DUPLICATES}
-            </p>
-          )}
-          {canManageTrip && freezeBlockedByDisputes && (
-            <p className="text-xs text-[var(--text-muted)]" role="status">
-              {DISPUTED_PAYMENT_PAUSE}{' '}
-              <button type="button" className="underline" onClick={showFirstDisputed}>
-                Show me
-              </button>
-            </p>
-          )}
-          {canOfferSettleAll({ canManageTrip, isFrozen, unfinishedCount: settleAllList.count }) && (
-            <div className="pt-1">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={freezeBlockedByDuplicates}
-                onClick={() => {
+      {isFrozen && (
+        <FrozenSection
+          archived={!!archived}
+          canManageTrip={canManageTrip}
+          askOrganisers={askOrganisers}
+          onUnfreeze={handleUnfreeze}
+          unfreezing={isUnfreezing}
+          blockedByDuplicates={freezeBlockedByDuplicates}
+          blockedByDisputes={freezeBlockedByDisputes}
+          onShowDisputed={showFirstDisputed}
+          settleAll={
+            canOfferSettleAll({ canManageTrip, isFrozen, unfinishedCount: settleAllList.count })
+              ? () => {
                   setSettleAllOutcome(null)
                   setSettleAllOpen(true)
-                }}
-              >
-                Mark everything as settled…
-              </Button>
-              {freezeBlockedByDuplicates && (
-                <p className="text-xs text-[var(--text-muted)] mt-1" role="status">
-                  Sort out the payments recorded twice first (see the notice below).
-                </p>
-              )}
-            </div>
-          )}
-        </Card>
-      ) : archived ? null : (
-        <Card noPadding className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-[var(--text-primary)]">Minimize payments</span>
-            <SegmentedControl
-              size="sm"
-              value={simplify ? 'on' : 'off'}
-              onChange={(v) => setSimplify(v === 'on')}
-              options={[
-                { value: 'on', label: 'On' },
-                { value: 'off', label: 'Off' },
-              ]}
-            />
-          </div>
-          {canManageTrip ? (
-            <Button variant="primary" fullWidth onClick={handleFreezeClick} disabled={suggested.length === 0 || isFreezing || freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates} isLoading={isFreezing}>
-              Freeze balances & suggest payments
-            </Button>
-          ) : (
-            <p className="text-sm text-center text-[var(--text-muted)] py-2">{askOrganisers} to freeze balances</p>
-          )}
-          {freezeBlockedByMissingRates && (
-            <p className="text-xs text-center text-[var(--text-muted)]" role="status">
-              ⚠️ {missingRatesMessage(missingRateCount)}
-            </p>
-          )}
-          {canManageTrip && freezeBlockedByDuplicates && (
-            <p className="text-xs text-center text-[var(--text-muted)]" role="status">
-              {FREEZE_BLOCKED_BY_DUPLICATES}
-            </p>
-          )}
-          {canManageTrip && freezeBlockedByDisputes && (
-            <p className="text-xs text-center text-[var(--text-muted)]" role="status">
-              {DISPUTED_PAYMENT_PAUSE}{' '}
-              <button type="button" className="underline" onClick={showFirstDisputed}>
-                Show me
-              </button>
-            </p>
-          )}
-        </Card>
-      )}
-
-      <UnclaimedReceiptsNotice receipts={noticeReceipts} canManageTrip={canManageTrip} />
-
-      {everythingSettled && (
-        <Card variant="sunken" noPadding className="p-4 flex items-center gap-3">
-          <AllSettled className="w-20 h-14 text-success-500 shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">Everything is settled ✓</p>
-            <p className="text-xs text-[var(--text-muted)]">Every payment has been paid and received.</p>
-          </div>
-        </Card>
-      )}
-
-      {suggested.length === 0 && !isFrozen && !everythingSettled && (
-        <EmptyState
-          icon={<AllSettled className="w-32 h-24 text-success-500" />}
-          title="All settled up"
-          description={
-            currentSettlements.some((s) => s.status === 'marked_paid')
-              ? 'Everything owed has been paid. Some payments are waiting to be confirmed.'
-              : 'Nobody owes anybody anything right now.'
+                }
+              : null
           }
         />
       )}
 
-      {!isFrozen && suggested.length > 0 && (
-        <Card noPadding className="p-4 space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            Suggested payments {simplify ? `(${suggested.length} min.)` : ''}
-          </h3>
-          {suggested.map((t, i) => (
-            <div key={i} className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-[var(--text-secondary)]">
-                {t.fromName} → {t.toName}
-              </span>
-              <span className="font-medium tabular-nums">{formatMoney(t.amount, trip.base_currency)}</span>
-            </div>
-            {t.from === user?.id && payPanel(t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, true)}
-            </div>
-          ))}
-          {!archived && <p className="text-xs text-[var(--text-muted)] pt-1">Freeze balances to turn these into trackable payments.</p>}
-        </Card>
-      )}
-
-      {fromLastFreeze.length > 0 && (
-        <p className="text-xs text-[var(--text-muted)]" role="status">
-          {PREVIOUS_FREEZE_LABEL}: {fromLastFreeze.length === 1 ? '1 earlier suggested payment is' : `${fromLastFreeze.length} earlier suggested payments are`} not shown until balances are frozen again.
-        </p>
-      )}
+      <UnclaimedReceiptsNotice receipts={noticeReceipts} canManageTrip={canManageTrip} />
 
       <DuplicatePaymentsNotice
         groups={duplicatePayments}
@@ -731,231 +681,128 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         nameOf={(id) => nameById[id] ?? 'Someone'}
       />
 
-      <div className="space-y-2">
-        {currentSettlements.map((s) => {
-          const isMePaying = s.from_user_id === user?.id
-          const isMeReceiving = s.to_user_id === user?.id
-          const recipient = participants.find((p) => p.user_id === s.to_user_id)
-          const fromName = nameById[s.from_user_id] ?? 'Someone'
-          const toName = nameById[s.to_user_id] ?? 'someone'
-          const paidDate = formatInstantDay(s.settled_at, deviceZone(), { year: true })
-          const mismatchAmount = pendingMismatchByPair.get(s.id)
-          const behalfActions = onBehalfActions(s, { canManageTrip, viewerId: user?.id, receiverName: toName })
-          const rec = onBehalfRecords.get(s.id)
-          const behalfLabel = onBehalfLabel(
-            s,
-            rec,
-            rec?.actorId ? nameById[rec.actorId] ?? 'an organiser' : 'an organiser',
-            toName,
-            (iso) => formatInstantDay(iso, deviceZone(), { year: true })
-          )
+      {everythingSettled && (
+        <Banner tone="success" title="Everything is settled">
+          Every payment has been paid and received.
+        </Banner>
+      )}
 
-          const dView = disputeView(
-            s,
-            { viewerId: user?.id, canManageTrip },
-            { supported: disputeOn, reAsksUsed: reAsksUsed(activityEntries, s, managerIds), payerName: fromName, receiverName: toName }
-          )
-          const noticeLines = paymentNoticeLines(s, noticeInfo.get(s.id), { viewerId: user?.id, canManageTrip }, toName, (iso) => formatInstantDay(iso, deviceZone(), { year: true }))
-
-          // Bug #14: a bare status badge told nobody what it meant or whose
-          // turn it was next. One caption per status/viewer, mirroring the
-          // payment-details line's placement.
-          let caption: string | null = null
-          if (s.status === 'suggested') {
-            caption = archived ? null : isMePaying ? "Still owed — mark it paid once you've sent the money." : isMeReceiving ? `Waiting for ${fromName} to pay.` : null
-          } else if (s.status === 'marked_paid') {
-            caption = isMePaying
-              ? `You marked this paid on ${paidDate}${s.payment_method ? ` via ${s.payment_method}` : ''} — waiting for ${toName} to confirm.`
-              : isMeReceiving
-              ? `${fromName} marked this paid on ${paidDate}${s.payment_method ? ` via ${s.payment_method}` : ''} — confirm once you've received it.`
-              : null
-          } else if (s.status === 'confirmed') {
-            caption = 'Received — payment complete.'
-          }
-
-          return (
-            <Card key={s.id} id={`settlement-${s.id}`} noPadding className="p-3.5 space-y-2">
-              <div className="flex items-center gap-3">
-                <UserAvatar avatarData={recipient?.user} size="xs" alt={toName} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">
-                    {fromName} → {toName}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">{formatMoney(s.amount, s.currency ?? trip.base_currency)}</p>
-                </div>
-
-                <Badge variant={s.status === 'confirmed' ? 'success' : s.status === 'marked_paid' ? 'warning' : 'neutral'} size="sm">
-                  {SETTLEMENT_STATUS_LABELS[s.status] ?? s.status}
-                </Badge>
-
-                {!archived && isMePaying && s.status === 'suggested' && (
-                  <Button variant="secondary" size="sm" onClick={() => setMarkPaidTargetId(s.id)}>
-                    Mark paid
-                  </Button>
-                )}
-                {isMeReceiving && s.status === 'marked_paid' && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() =>
-                      updateStatus.mutate(
-                        { settlementId: s.id, status: 'confirmed' },
-                        {
-                          // Bug #8: this used to fire unconditionally
-                          // alongside the mutate call instead of gated on
-                          // its success, so the activity feed could record
-                          // "confirmed" even when the write was silently
-                          // rejected by RLS. Matches the onSuccess-gated
-                          // convention already used in useConfirmations.ts.
-                          onSuccess: () =>
-                            logTypedActivity({
-                              verb: 'settlement_confirmed',
-                              entity: { type: 'settlement', id: s.id, label: `${fromName} → ${toName}` },
-                            }),
-                          onError: (err) =>
-                            showToast({ type: 'error', message: "Couldn't confirm payment", description: err instanceof Error ? err.message : undefined }),
-                        }
-                      )
-                    }
-                  >
-                    Confirm received
-                  </Button>
-                )}
-                <OnBehalfMenu
-                  paymentLabel={`${fromName} to ${toName}`}
-                  actions={behalfActions}
-                  disabled={settleOnBehalf.isPending || settleAllRunning}
-                  onSelect={(a) => handleOnBehalf(s, a)}
-                />
-              </div>
-
-              {(s.payment_method || s.notes) && s.status !== 'suggested' && (
-                <p className="text-xs text-[var(--text-muted)] pl-9">
-                  Paid via {s.payment_method ?? 'an unspecified method'} on {paidDate}
-                  {s.notes && (canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id) ? ` — "${s.notes}"` : ''}
-                </p>
-              )}
-
-              {behalfLabel ? (
-                <p className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">{behalfLabel}</p>
-              ) : (
-                caption && <p className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">{caption}</p>
-              )}
-
-              <DisputeActions tripId={trip.id} settlementId={s.id} payerName={fromName} receiverName={toName} view={archived ? archivedDisputeView(dView, isRecordedByHand(s)) : dView} recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'} recordedByHand={isRecordedByHand(s)} />
-
-              {isRecordedByHand(s) && s.status === 'confirmed' && !moneyLocked && (s.created_by === user?.id || canManageTrip) && (
-                <RemoveRecordedPaymentButton tripId={trip.id} settlementId={s.id} receiverName={toName} />
-              )}
-
-              {noticeLines.map((line) => (
-                <p key={line} className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">
-                  {line}
-                </p>
-              ))}
-
-              {s.status === 'marked_paid' && mismatchAmount !== undefined && (
-                <p className="text-xs text-warn-700 dark:text-warn-300 pl-9 pt-0.5">
-                  ⚠️ Expenses changed since this was marked paid — the current balance suggests{' '}
-                  {formatMoney(mismatchAmount, s.currency ?? trip.base_currency)} instead of {formatMoney(s.amount, s.currency ?? trip.base_currency)}.
-                  This record is kept — an organiser should review before confirming.
-                </p>
-              )}
-
-              {isMePaying && s.status !== 'confirmed' && (
-                <div className="pl-9">{payPanel(s.to_user_id, toMinorUnits(Number(s.amount), s.currency ?? trip.base_currency), s.currency ?? trip.base_currency, s.id, s.status === 'suggested')}</div>
-              )}
-            </Card>
-          )
-        })}
-      </div>
-
-      {carryovers.length > 0 && (
-        <Card variant="sunken" noPadding className="p-4 space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Carried over from other trips</h3>
-          {carryovers.map((c) => {
-            const isExcluded =
-              carryoverPartition.excludedCurrency.some((e) => e.id === c.id) ||
-              carryoverPartition.excludedParticipant.some((e) => e.id === c.id)
-            return (
-              <div key={c.id} className="flex items-center justify-between gap-3 text-sm">
-                <span className="text-[var(--text-secondary)] truncate">
-                  {carryoverSentence(user?.id, c.from_user_id, c.to_user_id, (id) => nameById[id] ?? 'Someone')}
-                  {isExcluded && (
-                    <Badge variant="warning" size="sm" className="ml-2">
-                      not included
-                    </Badge>
-                  )}
-                </span>
-                <span className="font-medium tabular-nums">{formatMoney(c.amount, c.currency)}</span>
-              </div>
-            )
-          })}
-          {excludedCarryoverCount > 0 ? (
-            <p className="text-xs text-[var(--text-muted)] pt-1">
-              ⚠️ {excludedCarryoverCount} carryover{excludedCarryoverCount === 1 ? " isn't" : "s aren't"} included in the
-              balances above{carryoverPartition.excludedCurrency.length > 0 ? ' (different currency' : ' ('}
-              {carryoverPartition.excludedCurrency.length > 0 && carryoverPartition.excludedParticipant.length > 0 ? '; ' : ''}
-              {carryoverPartition.excludedParticipant.length > 0 ? 'a person involved is no longer on this trip' : ''})
-            </p>
-          ) : (
-            <p className="text-xs text-[var(--text-muted)] pt-1">Included in the balances and suggested payments above.</p>
-          )}
+      {suggested.length === 0 && !isFrozen && !everythingSettled && (
+        <Card>
+          <p className="text-body font-semibold text-[var(--text-primary)]">All settled up</p>
+          <p className="text-meta text-[var(--text-muted)]">
+            {currentSettlements.some((s) => s.status === 'marked_paid')
+              ? 'Everything owed has been paid. Some payments are waiting to be confirmed.'
+              : 'Nobody owes anybody anything right now.'}
+          </p>
         </Card>
       )}
 
-      {!moneyLocked && carryoverCandidates.length > 0 && (
-        <Card noPadding className="p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Unsettled from other trips</h3>
-          <p className="text-xs text-[var(--text-muted)]">
-            Balances left over on earlier trips. They are not part of this trip&apos;s balances or to-dos unless you fold them in.
-          </p>
-          {carryoverCandidates.map((c, i) => (
-            <div key={i} className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm text-[var(--text-primary)] truncate">
-                  {c.otherUserName} · {c.sourceTripName}
-                </p>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {carryoverCandidateLine(c.sourceTripName, c.netAmount, formatMoney(Math.abs(c.netAmount), c.currency))}
-                </p>
-              </div>
-              {isTripOrganizer ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleFoldInCarryover(c)}
-                  disabled={createCarryover.isPending}
-                  isLoading={createCarryover.isPending}
-                  className="shrink-0"
-                >
-                  Fold in
-                </Button>
+      {((!isFrozen && suggested.length > 0) || toPay.length > 0) && (
+        <Section title="Suggested payments" count={isFrozen ? toPay.length : suggested.length}>
+          {!isFrozen && !archived && <p className="pb-2 text-meta text-[var(--text-muted)]">These can still change until you freeze balances.</p>}
+          <Card noPadding>
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {isFrozen ? (
+                toPay.map((s) => <PaymentCard key={s.id} s={s} context={context} filled={primary === 'mark_paid' && s.id === myRowToPay?.id} />)
               ) : (
-                <p className="text-xs text-[var(--text-muted)] shrink-0 max-w-[40%] text-right">An organiser can fold this in.</p>
+                <SuggestedRows suggested={suggested} context={context} />
               )}
             </div>
-          ))}
-        </Card>
+          </Card>
+        </Section>
       )}
 
-      <Card variant="sunken" noPadding className="p-3.5">
-        <p className="text-sm font-medium text-[var(--text-primary)] mb-1">How you'd like to be paid</p>
-        {!payees ? (
-          <p className="text-sm text-[var(--text-muted)]">{payeesFailed ? "Couldn't load your payment details." : 'Loading…'}</p>
-        ) : myDetails.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)]">Not set — add your payment methods so people know how to pay you.</p>
-        ) : (
-          <div className="space-y-1">
-            {myDetails.map((line, i) => (
-              <p key={i} className="text-sm text-[var(--text-secondary)] break-all">
-                {line}
-              </p>
-            ))}
-            {myChange && <p className="text-xs text-[var(--text-muted)]">{myChange.text.replace("they'd", "you'd")}</p>}
-          </div>
+      {fromLastFreeze.length > 0 && (
+        <p className="text-meta text-[var(--text-muted)]" role="status">
+          {PREVIOUS_FREEZE_LABEL}: {fromLastFreeze.length === 1 ? '1 earlier suggested payment is' : `${fromLastFreeze.length} earlier suggested payments are`} not shown until balances are frozen again.
+        </p>
+      )}
+
+      {primary === 'record' && (
+        <Button fullWidth onClick={() => setRecordOpen(true)}>
+          Record a payment
+        </Button>
+      )}
+
+      {showFreeze && (
+        <FreezeSection
+          canManageTrip={canManageTrip}
+          askOrganisers={askOrganisers}
+          filled={primary === 'freeze'}
+          simplify={simplify}
+          onSimplify={setSimplify}
+          onFreeze={handleFreezeClick}
+          freezing={isFreezing}
+          disabled={suggested.length === 0 || freezeBlocked}
+          reasons={[
+            freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : null,
+            canManageTrip && freezeBlockedByDuplicates ? FREEZE_BLOCKED_BY_DUPLICATES : null,
+          ]}
+          blockedByDisputes={canManageTrip && freezeBlockedByDisputes}
+          onShowDisputed={showFirstDisputed}
+        />
+      )}
+
+      {history.length > 0 && (
+        <Section title="Payments" count={history.length}>
+          <Card noPadding>
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {history.map((s) => (
+                <PaymentCard key={s.id} s={s} context={context} filled={false} />
+              ))}
+            </div>
+          </Card>
+        </Section>
+      )}
+
+      <CarriedOver
+        carryovers={carryovers}
+        excluded={carryoverPartition}
+        viewerId={user?.id}
+        nameOf={(id) => nameById[id] ?? 'Someone'}
+      />
+
+      <Card noPadding>
+        {!moneyLocked && primary !== 'record' && <Row title="Record a payment" onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
+        <Row
+          title="My payment details"
+          meta={
+            !payees ? (
+              payeesFailed ? "Couldn't load your payment details." : 'Loading…'
+            ) : myDetails.length === 0 ? (
+              'Not set — add your payment methods so people know how to pay you.'
+            ) : (
+              <>
+                {myDetails.map((line, i) => (
+                  <span key={i} className="block break-all">
+                    {line}
+                  </span>
+                ))}
+                {myChange && <span className="block">{myChange.text.replace("they'd", "you'd")}</span>}
+              </>
+            )
+          }
+          onClick={archived ? undefined : () => setPaymentDetailsOpen(true)}
+          aria-haspopup={archived ? undefined : 'dialog'}
+        />
+        {!moneyLocked && carryoverCandidates.length > 0 && (
+          <OtherTripsDisclosure candidates={carryoverCandidates} canFold={isTripOrganizer} folding={createCarryover.isPending} onFold={handleFoldInCarryover} />
         )}
+        <Row title="Export CSV" onClick={handleExportCsv} chevron={false} />
       </Card>
+
+      <RecordPaymentSheet isOpen={recordOpen} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
+      {user && (
+        <StatementSheet
+          isOpen={statementOpen}
+          onClose={() => setStatementOpen(false)}
+          trip={trip}
+          forUserId={user.id}
+          forName={allParticipants.find((p) => p.user_id === user.id)?.user?.full_name ?? 'you'}
+        />
+      )}
 
       <PaymentDetailsSheet isOpen={paymentDetailsOpen} onClose={() => setPaymentDetailsOpen(false)} />
 

@@ -33,6 +33,7 @@ export interface ReceiptCandidate {
   name: string
 }
 
+// one-primary: the server report and the choices are two different views of this sheet, never on screen together
 interface Props {
   isOpen: boolean
   onClose: () => void
@@ -56,11 +57,11 @@ interface Props {
 /** Previews what "Share between everyone" would do for one receipt (nothing is written). Not shown while the dialog is closed. */
 function EveryonePreview({ receipt, nameOf }: { receipt: ReceiptClaimStatus; nameOf: (id: string) => string }) {
   const { data, isLoading, isError } = useLeftoversPreview({ expenseId: receipt.expenseId, mode: 'everyone', currency: receipt.currency })
-  if (isLoading) return <p className="pl-6 text-xs text-[var(--text-muted)]">Working out the split…</p>
+  if (isLoading) return <p className="pl-8 text-meta text-[var(--text-muted)]">Working out the split…</p>
   if (isError || !data || data.shares.length === 0) return null
   const parts = data.shares.filter((s) => s.amountMinor > 0).map((s) => `${nameOf(s.userId)} ${formatMoneyMinor(s.amountMinor, receipt.currency)}`)
   if (parts.length === 0) return null
-  return <p className="pl-6 text-xs text-[var(--text-muted)]">Would add: {parts.join(' · ')}</p>
+  return <p className="pl-8 text-meta text-[var(--text-muted)]">Would add: {parts.join(' · ')}</p>
 }
 
 /**
@@ -122,11 +123,11 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={over ? SERVER_REPORT_OVERCLAIMED_TITLE : SERVER_REPORT_UNCLAIMED_TITLE} size="lg">
         <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">{over ? SERVER_REPORT_OVERCLAIMED_INTRO : SERVER_REPORT_UNCLAIMED_INTRO}</p>
+          <p className="text-body text-[var(--text-secondary)]">{over ? SERVER_REPORT_OVERCLAIMED_INTRO : SERVER_REPORT_UNCLAIMED_INTRO}</p>
           {serverReport.items.length > 0 && (
-            <ul className="space-y-1.5 max-h-[50vh] overflow-y-auto">
+            <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
               {serverReport.items.map((it) => (
-                <li key={it.id} className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-primary)]">
+                <li key={it.id} className="rounded-control border border-[var(--border-subtle)] p-3 text-body text-[var(--text-primary)]">
                   {it.description}
                   {it.amountMinor != null && it.amountMinor > 0 ? ` — ${formatMoneyMinor(it.amountMinor, currencyOf?.(it.id) ?? 'GBP')} ${over ? 'too much claimed' : 'not claimed'}` : ''}
                 </li>
@@ -164,16 +165,16 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
   return (
     <Modal isOpen={isOpen} onClose={busy ? () => undefined : onClose} title={FREEZE_DIALOG_TITLE} size="lg">
       <div className="space-y-3">
-        <p className="text-sm text-[var(--text-secondary)]">{FREEZE_DIALOG_INTRO}</p>
+        <p className="text-body text-[var(--text-secondary)]">{FREEZE_DIALOG_INTRO}</p>
         {serverRefused && (
-          <p className="text-xs text-[var(--text-muted)]" role="status">
+          <p className="text-meta text-[var(--text-muted)]" role="status">
             {SERVER_REFUSED_NOTE}
           </p>
         )}
 
         {receipts.length > 1 && (
-          <fieldset className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 space-y-2">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{APPLY_TO_ALL}</legend>
+          <fieldset className="space-y-2 rounded-control bg-[var(--surface-sunken)] p-3">
+            <legend className="px-1 text-meta font-semibold text-[var(--text-secondary)]">{APPLY_TO_ALL}</legend>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => setChoices(applyChoiceToAll(receipts, everyoneChoice))}>
                 {CHOICE_EVERYONE}
@@ -185,7 +186,6 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
             <div className="flex items-end gap-2">
               <Select
                 label={CHOICE_PERSON}
-                size="sm"
                 value={allPerson}
                 onChange={(e) => setAllPerson(e.target.value)}
                 placeholder="Choose a person"
@@ -210,32 +210,31 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
             const name = `choice-${r.expenseId}`
             const payerName = nameOf(r.paidBy)
             return (
-              <li key={r.expenseId} className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2">
-                <p className="text-sm font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
-                <p className="text-xs text-[var(--text-muted)]">Paid by {payerName}</p>
-                <fieldset className="space-y-1.5" disabled={busy}>
+              <li key={r.expenseId} className="rounded-control border border-[var(--border-subtle)] p-3 space-y-2">
+                <p className="text-body font-medium text-[var(--text-primary)]">{notClaimedLine(r)}</p>
+                <p className="text-meta text-[var(--text-muted)]">Paid by {payerName}</p>
+                <fieldset disabled={busy}>
                   <legend className="sr-only">What happens to the rest of {r.description}</legend>
-                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
-                    <input type="radio" name={name} className="mt-1" checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} />
+                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
+                    <input type="radio" name={name} className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={choice?.mode === 'everyone'} onChange={() => setChoice(r.expenseId, everyoneChoice)} />
                     <span>{CHOICE_EVERYONE_RECOMMENDED}</span>
                   </label>
                   {/* Shown straight away, so the default path can be read before anything is picked. */}
                   <EveryonePreview receipt={r} nameOf={nameOf} />
-                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
                     <input
                       type="radio"
                       name={name}
-                      className="mt-1"
+                      className="h-6 w-6 shrink-0 accent-[var(--action)]"
                       checked={choice?.mode === 'person'}
                       onChange={() => setChoice(r.expenseId, { mode: 'person', userId: choice?.mode === 'person' ? choice.userId : undefined })}
                     />
                     <span>{CHOICE_PERSON}</span>
                   </label>
                   {choice?.mode === 'person' && (
-                    <div className="pl-6">
+                    <div className="pl-8">
                       <Select
                         aria-label={`Who gets the rest of ${r.description}`}
-                        size="sm"
                         value={choice.userId ?? ''}
                         onChange={(e) => setChoice(r.expenseId, { mode: 'person', userId: e.target.value || undefined })}
                         placeholder="Choose a person"
@@ -243,13 +242,13 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
                       />
                     </div>
                   )}
-                  <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
-                    <input type="radio" name={name} className="mt-1" checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} />
+                  <label className="flex min-h-11 items-center gap-2 text-body text-[var(--text-primary)]">
+                    <input type="radio" name={name} className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={choice?.mode === 'payer'} onChange={() => setChoice(r.expenseId, payerChoice)} />
                     <span>{coverChoiceLabel(viewerId, r.paidBy, payerName)}</span>
                   </label>
                 </fieldset>
                 {failures[r.expenseId] && (
-                  <p className="text-xs text-danger-700 dark:text-danger-300" role="alert">
+                  <p className="text-meta text-[var(--text-danger)]" role="alert">
                     Couldn&apos;t share this one: {failures[r.expenseId]}
                   </p>
                 )}
@@ -260,9 +259,15 @@ export function FreezeUnclaimedDialog({ isOpen, onClose, receipts, viewerId, nam
 
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            Not now
           </Button>
-          <Button variant="primary" onClick={apply} isLoading={busy} disabled={busy || plan.missing.length > 0 || !receipts.every((r) => choiceIsComplete(choices[r.expenseId]))}>
+          <Button
+            variant="primary"
+            onClick={apply}
+            isLoading={busy}
+            disabled={busy}
+            missing={plan.missing.length > 0 || !receipts.every((r) => choiceIsComplete(choices[r.expenseId])) ? { text: 'Choose what happens to the rest of each receipt.' } : null}
+          >
             {APPLY_AND_FREEZE}
           </Button>
         </div>

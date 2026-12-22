@@ -3,7 +3,7 @@
  * (the payee still confirms), and anything else is recorded with record_payment (the payee still confirms).
  */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Card, useToast } from '../../../../components/ui'
+import { Banner, Button, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
 import { useQueryClient } from '@tanstack/react-query'
 import { duplicateOf, notifyRecordedPayment, overDebtFigures, useRecordPayment, useRemoveRecordedPayment, type RecordPaymentResult } from '../../../../lib/queries/useRecordPayment'
@@ -14,12 +14,13 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { overDebtWarning, recordPaymentErrorMessage } from '../recordPaymentLogic'
 import { clearPayment, usePendingPayment, type PendingPayment } from './pendingPayment'
 
-export function PayReturnPrompt({ tripId, userId, onDone }: { tripId: string; userId: string | undefined; onDone?: () => void }) {
+export function PayReturnPrompt({ tripId, userId, onDone, primary = false }: { tripId: string; userId: string | undefined; onDone?: () => void; primary?: boolean }) {
+  // `primary`: "Yes" is the screen's one filled button (false inside a sheet that has its own, or while something waits to be confirmed).
   const pending = usePendingPayment(tripId, userId)
-  return pending ? <Question key={`${pending.clientId}:${pending.startedAt}`} pending={pending} onDone={onDone} /> : null
+  return pending ? <Question key={`${pending.clientId}:${pending.startedAt}`} pending={pending} onDone={onDone} primary={primary} /> : null
 }
 
-function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () => void }) {
+function Question({ pending, onDone, primary }: { pending: PendingPayment; onDone?: () => void; primary: boolean }) {
   const { tripId, settlementId, toName, amountMinor, currency, method } = pending
   const { showToast } = useToast()
   const { data: settlements } = useSettlements(tripId)
@@ -65,7 +66,7 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
         { settlementId, status: 'marked_paid', payment_method: method, notes: null, settled_at: new Date().toISOString() },
         {
           onSuccess: () => {
-            logTypedActivity({ verb: 'settlement_marked_paid', entity: { type: 'settlement', id: settlementId, label: `You → ${toName}` } })
+            logTypedActivity({ verb: 'settlement_marked_paid', entity: { type: 'settlement', id: settlementId, label: `You → ${toName}` } }) // design-ok: the activity log's wording
             done()
           },
           onError: (err) => {
@@ -108,30 +109,29 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
     done()
   }
   return (
-    <Card noPadding className="p-4 space-y-2" role="region" aria-label="Did you pay?">
-      <p className="text-sm font-semibold text-[var(--text-primary)]">
-        Did you pay {toName} {money}?
-      </p>
-      <p className="text-xs text-[var(--text-muted)]">Only say yes once the money has gone. {toName} is then asked to confirm it arrived.</p>
-      {warning && (
-        <p className="text-sm text-warn-700 dark:text-warn-300" role="alert">
-          {warning}
-        </p>
-      )}
-      {error && (
-        <p className="text-sm text-danger-700 dark:text-danger-300" role="alert">
-          {error}
-        </p>
-      )}
-      {duplicate && <DuplicatePaymentQuestion who={duplicate.who} busy={working || remove.isPending} onSame={sameOne} onAnyway={anyway} />}
-      <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2'}>
-        <Button type="button" variant="primary" size="sm" isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
-          {warning ? 'Record it anyway' : 'Yes, mark as paid'}
-        </Button>
-        <Button type="button" variant="secondary" size="sm" disabled={working} onClick={clearPayment}>
-          Not yet
-        </Button>
-      </div>
-    </Card>
+    <div role="region" aria-label="Did you pay?" className="space-y-2">
+      <Banner title={`Did you pay ${toName} ${money}?`}>
+        <p className="text-meta text-[var(--text-secondary)]">Only say yes once the money has gone. {toName} is then asked to confirm it arrived.</p>
+        {warning && (
+          <p className="pt-2 text-[var(--text-warn)]" role="alert">
+            {warning}
+          </p>
+        )}
+        {error && (
+          <p className="pt-2 text-[var(--text-danger)]" role="alert">
+            {error}
+          </p>
+        )}
+        {duplicate && <DuplicatePaymentQuestion who={duplicate.who} busy={working || remove.isPending} onSame={sameOne} onAnyway={anyway} />}
+        <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
+          <Button type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
+            {warning ? 'Record it anyway' : 'Yes, mark as paid'}
+          </Button>
+          <Button type="button" variant="quiet" disabled={working} onClick={clearPayment}>
+            Not yet
+          </Button>
+        </div>
+      </Banner>
+    </div>
   )
 }

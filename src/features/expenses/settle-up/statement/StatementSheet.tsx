@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Modal, Button, Skeleton } from '../../../../components/ui'
+import { formatDate } from '../../../../lib/time'
 import { useAuth } from '../../../../hooks/useAuth'
 import { useExpenses } from '../../../../lib/queries/useExpenses'
 import { useParticipants, useAllParticipants } from '../../../../lib/queries/useTrip'
@@ -56,25 +57,25 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Statement for ${forName}`} size="lg">
       {!statement ? (
-        <Skeleton className="h-40 w-full" />
+        <Skeleton variant="list" lines={4} />
       ) : (
-        <div className="space-y-5">
-          <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
-            <p className="text-xs text-[var(--text-muted)]">Where {forName} stands</p>
-            <p className="text-lg font-semibold tabular-nums text-[var(--text-primary)]">{netWords(statement.headlineNetMinor, c)}</p>
+        <div className="space-y-6">
+          <div className="space-y-1">
+            <p className="text-meta text-[var(--text-muted)]">Where {forName} stands</p>
+            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{netWords(statement.headlineNetMinor, c)}</p>
           </div>
 
           <section aria-labelledby="stmt-expenses">
-            <h3 id="stmt-expenses" className="mb-1 text-sm font-semibold text-[var(--text-primary)]">Expenses</h3>
+            <h3 id="stmt-expenses" className="text-heading text-[var(--text-primary)]">Expenses</h3>
             {statement.expenses.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No expenses yet.</p>
+              <p className="text-body text-[var(--text-muted)]">No expenses yet.</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {statement.expenses.map((e) => (
-                  <li key={e.expenseId} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
+                  <li key={e.expenseId} className="flex items-baseline justify-between gap-3 py-2 text-body">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[var(--text-primary)]">{e.description}</span>
-                      <span className="block text-xs text-[var(--text-muted)]">{e.date} · paid by {e.paidByName}</span>
+                      <span className="block break-words text-[var(--text-primary)]">{e.description}</span>
+                      <span className="block break-words text-meta text-[var(--text-muted)]">{formatDate(e.date)} · paid by {e.paidByName}</span>
                     </span>
                     <span className="shrink-0 text-right tabular-nums">
                       {e.paidMinor > 0 && <span className="block text-[var(--text-secondary)]">Paid {money(e.paidMinor)}</span>}
@@ -85,24 +86,24 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
               </ul>
             )}
             {statement.missingRate.length > 0 && (
-              <p className="mt-2 text-xs text-warning-600">
+              <p className="mt-2 text-meta text-[var(--text-warn)]">
                 Left out until it has an exchange rate: {statement.missingRate.map((e) => e.description).join(', ')}.
               </p>
             )}
           </section>
 
           <section aria-labelledby="stmt-payments">
-            <h3 id="stmt-payments" className="mb-1 text-sm font-semibold text-[var(--text-primary)]">Payments</h3>
+            <h3 id="stmt-payments" className="text-heading text-[var(--text-primary)]">Payments</h3>
             {statement.payments.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No received payments yet.</p>
+              <p className="text-body text-[var(--text-muted)]">No received payments yet.</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {statement.payments.map((p) => (
-                  <li key={`${p.id}:${p.direction}`} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
-                    <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">
+                  <li key={`${p.id}:${p.direction}`} className="flex items-baseline justify-between gap-3 py-2 text-body">
+                    <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">
                       {p.kind === 'carryover' ? 'Carried over: ' : ''}
                       {p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}
-                      {p.date && <span className="text-xs text-[var(--text-muted)]"> · {dayOf(p.date)}</span>}
+                      {p.date && <span className="text-meta text-[var(--text-muted)]"> · {formatDate(dayOf(p.date))}</span>}
                     </span>
                     <span className="shrink-0 tabular-nums">{money(p.amountMinor)}</span>
                   </li>
@@ -111,11 +112,11 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
             )}
             {statement.waitingForConfirmation.length > 0 && (
               <div className="mt-2">
-                <p className="text-xs font-medium text-[var(--text-secondary)]">Waiting for confirmation (not counted yet)</p>
+                <p className="text-meta font-medium text-[var(--text-secondary)]">Waiting for confirmation (not counted yet)</p>
                 <ul>
                   {statement.waitingForConfirmation.map((p) => (
-                    <li key={p.id} className="flex justify-between gap-3 py-1 text-sm text-[var(--text-muted)]">
-                      <span className="truncate">{p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}</span>
+                    <li key={p.id} className="flex justify-between gap-3 py-1 text-body text-[var(--text-muted)]">
+                      <span className="min-w-0 break-words">{p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}</span>
                       <span className="shrink-0 tabular-nums">{formatMoneyMinor(p.amountMinor, p.currency)}</span>
                     </li>
                   ))}
@@ -125,8 +126,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
           </section>
 
           <section aria-labelledby="stmt-totals">
-            <h3 id="stmt-totals" className="mb-1 text-sm font-semibold text-[var(--text-primary)]">Adding it up</h3>
-            <dl className="space-y-1 text-sm">
+            <h3 id="stmt-totals" className="text-heading text-[var(--text-primary)]">Adding it up</h3>
+            <dl className="space-y-1 text-body">
               {[
                 ['Paid for the group', statement.totalPaidMinor],
                 ['Your share of expenses', statement.totalShareMinor],
@@ -135,12 +136,12 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
               ].map(([label, v]) => (
                 <div key={label as string} className="flex justify-between gap-3 text-[var(--text-secondary)]">
                   <dt>{label}</dt>
-                  <dd className="tabular-nums">{money(v as number)}</dd>
+                  <dd className="text-right tabular-nums">{money(v as number)}</dd>
                 </div>
               ))}
               <div className="flex justify-between gap-3 border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]">
                 <dt>Net</dt>
-                <dd className="tabular-nums">{netWords(statement.netMinor, c)}</dd>
+                <dd className="text-right tabular-nums">{netWords(statement.netMinor, c)}</dd>
               </div>
             </dl>
           </section>

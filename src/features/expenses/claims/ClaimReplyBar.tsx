@@ -44,38 +44,38 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
 
   if (closed) {
     return (
-      <Card noPadding className="p-3">
-        <p className="text-sm text-[var(--text-primary)]">Replies closed on {formatDeadlineDay(columns.claimsClosedAt as string)}.</p>
+      <Card>
+        <p className="text-body text-[var(--text-primary)]">Replies closed on {formatDeadlineDay(columns.claimsClosedAt as string)}.</p>
       </Card>
     )
   }
   if (deadlinePassed) {
     return (
-      <Card noPadding className="p-3 space-y-1">
-        <p className="text-sm text-[var(--text-primary)]">The time to reply has passed. Anything nobody has claimed is shared out soon.</p>
-        {response === 'done' && <p className="text-xs text-[var(--text-muted)]">You said that's everything.</p>}
-        {response === 'not_there' && <p className="text-xs text-[var(--text-muted)]">You said you weren't there.</p>}
+      <Card className="space-y-1">
+        <p className="text-body text-[var(--text-primary)]">The time to reply has passed. Anything nobody has claimed is shared out soon.</p>
+        {response === 'done' && <p className="text-meta text-[var(--text-muted)]">You said that's everything.</p>}
+        {response === 'not_there' && <p className="text-meta text-[var(--text-muted)]">You said you weren't there.</p>}
       </Card>
     )
   }
   if (!canReply || isPayer) return null
 
   return (
-    <Card noPadding className="p-3 space-y-2">
-      {putDownLine && <p className="text-sm font-medium text-[var(--text-primary)]">{putDownLine}</p>}
+    <Card className="space-y-3">
+      {putDownLine && <p className="text-body font-medium text-[var(--text-primary)]">{putDownLine}</p>}
       {columns.claimDeadline && (
         <div>
-          <p className="text-sm text-[var(--text-primary)]">{replyByLine(columns.claimDeadline)}</p>
-          {response === null && <p className="text-xs text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
+          <p className="text-body text-[var(--text-primary)]">{replyByLine(columns.claimDeadline)}</p>
+          {response === null && <p className="text-meta text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
         </div>
       )}
       {response === 'done' && (
-        <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
-          You said that's everything ✓
+        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+          You said that's everything
         </p>
       )}
       {response === 'not_there' && (
-        <p className="text-sm font-medium text-[var(--text-primary)]" role="status">
+        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
           You said you weren't there.
         </p>
       )}
@@ -83,17 +83,17 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
         <div className="flex flex-wrap gap-2">
           {response === null ? (
             <>
-              <Button variant="primary" className="min-h-11" onClick={() => set('done')} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={reply.isPending}>
+              <Button variant="secondary" onClick={() => set('done')} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={reply.isPending}>
                 That's everything
               </Button>
               {!hasOwnItems && (
-                <Button variant="secondary" className="min-h-11" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={reply.isPending}>
+                <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={reply.isPending}>
                   I wasn't there
                 </Button>
               )}
             </>
           ) : (
-            <Button variant="secondary" className="min-h-11" onClick={() => set(null)} isLoading={reply.isPending}>
+            <Button variant="secondary" onClick={() => set(null)} isLoading={reply.isPending}>
               Undo
             </Button>
           )}

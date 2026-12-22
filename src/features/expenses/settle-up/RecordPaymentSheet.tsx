@@ -37,6 +37,7 @@ export interface RecordPaymentSheetProps {
   presetOtherUserId?: string
 }
 
+// one-primary: "Record it anyway" replaces the submit button, never beside it
 function blankForm(otherUserId = ''): RecordPaymentForm {
   return { direction: 'i_paid', otherUserId, amountText: '', method: 'Cash', customMethod: '', paidOn: todayLocal(), note: '' }
 }
@@ -167,8 +168,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Record a payment" size="sm">
       {frozen ? (
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">
+        <div className="space-y-4">
+          <p className="text-body text-[var(--text-secondary)]">
             Balances are frozen while people settle up, so the payments are the ones listed on Settle up. Mark one of those as paid, or ask an organiser to unfreeze them.
           </p>
           <Button variant="secondary" fullWidth onClick={onClose}>
@@ -195,6 +196,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
           />
 
           <Select
+            id="rec-person"
             label={form.direction === 'i_paid' ? 'Who did you pay?' : 'Who paid you?'}
             placeholder="Choose a person"
             options={others.map((p) => ({ value: p.user_id, label: p.user.full_name || p.user.email || 'Someone' }))}
@@ -203,6 +205,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
           />
 
           <Input
+            id="rec-amount"
             label={`Amount (${baseCurrency})`}
             inputMode="decimal"
             autoComplete="off"
@@ -218,13 +221,13 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             value={form.method}
             onChange={(e) => patch({ method: e.target.value })}
           />
-          {form.method === 'Other' && <Input label="Method name" value={form.customMethod} maxLength={100} placeholder="e.g. Wise" onChange={(e) => patch({ customMethod: e.target.value })} />}
+          {form.method === 'Other' && <Input id="rec-method" label="Method name" value={form.customMethod} maxLength={100} placeholder="e.g. Wise" onChange={(e) => patch({ customMethod: e.target.value })} />}
 
-          <Input label="Date paid" type="date" value={form.paidOn} max={todayLocal()} onChange={(e) => patch({ paidOn: e.target.value })} />
+          <Input id="rec-date" label="Date paid" type="date" value={form.paidOn} max={todayLocal()} onChange={(e) => patch({ paidOn: e.target.value })} />
 
           <TextArea label="Note (optional)" value={form.note} maxLength={500} placeholder="e.g. Cash for the taxi" onChange={(e) => patch({ note: e.target.value })} />
 
-          {form.otherUserId && <p className="text-xs text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
+          {form.otherUserId && <p className="text-meta text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
 
           {form.direction === 'i_paid' && user && payees?.[form.otherUserId] && check.ok && (
             <PayOptions
@@ -242,12 +245,12 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
           <PayReturnPrompt tripId={tripId} userId={user?.id} onDone={onClose} />
 
           {warning && (
-            <p className="text-sm text-warn-700 dark:text-warn-300" role="alert">
+            <p className="text-body text-[var(--text-warn)]" role="alert">
               {warning}
             </p>
           )}
           {error && (
-            <p className="text-sm text-danger-700 dark:text-danger-300" role="alert">
+            <p className="text-body text-[var(--text-danger)]" role="alert">
               {error}
             </p>
           )}
@@ -269,7 +272,14 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               </Button>
             </div>
           ) : (
-            <Button type="submit" variant="primary" fullWidth isLoading={record.isPending} disabled={!check.ok || record.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              isLoading={record.isPending}
+              disabled={record.isPending}
+              missing={check.ok ? null : { text: check.reason, field: `rec-${check.field}` }}
+            >
               {recordButtonLabel(form, baseCurrency, name, check)}
             </Button>
           )}

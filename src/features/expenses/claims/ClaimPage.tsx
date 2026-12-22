@@ -1,13 +1,14 @@
 import { tripWriteState, ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Card, Button, Badge, Spinner, EmptyState, Modal, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
+import { Banner, Card, Button, Chip, Icon, Skeleton, EmptyState, Modal, SegmentedControl, TickCircle, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useSetMyReceiptClaims, useSetReceiptClaims, useShareLeftovers } from '../../../lib/queries/useExpenses'
 import { useClaimResponses } from '../../../lib/queries/useClaimResponses'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { formatDate } from '../../../lib/time'
 import { toMinorUnits } from '../../../lib/money'
 import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
 import { claimLeftoverAmount, claimOwnAmount, claimOwnQuantity, hasOwnClaim } from '../lib/balances'
@@ -39,6 +40,7 @@ type View = 'mine' | 'who' | 'overview'
  * fully claimed: a person can always fix their own claim (which re-opens the
  * leftovers); it only locks while balances are frozen.
  */
+// one-primary: "Try again" is the failed screen and "Save" is its own sheet; the page itself has only "Save my items"
 export function ClaimPage() {
   const { code } = useParams<{ code: string }>()
   const navigate = useNavigate()
@@ -130,8 +132,10 @@ export function ClaimPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner size="lg" />
+      <div className="min-h-screen bg-[var(--surface-page)]">
+        <div className="mx-auto max-w-lg px-4 py-6">
+          <Skeleton variant="list" lines={6} />
+        </div>
       </div>
     )
   }
@@ -143,13 +147,13 @@ export function ClaimPage() {
     const errorCode = (error as { code?: string } | null)?.code
     const isNotFound = !error || errorCode === 'PGRST116'
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
         <Card className="max-w-md">
           {isNotFound ? (
-            <EmptyState icon="🔗" title="Link not found" description="This claim link may have expired or is invalid." />
+            <EmptyState icon={<Icon name="link" />} title="Link not found" description="This claim link may have expired or is invalid." />
           ) : (
             <EmptyState
-              icon="⚠️"
+              icon={<Icon name="error" />}
               title="Couldn't load this claim link"
               description="Couldn't do that. Check your connection and try again."
               action={
@@ -351,60 +355,63 @@ export function ClaimPage() {
     ...(canRecord ? [{ value: 'overview' as View, label: 'Overview' }] : []),
   ]
 
+  const shareRow = canRecord && resolution.code ? <ShareClaimLink code={resolution.code} title={expense.vendor_name || expense.description} /> : null
+  const fullyClaimed = overallProgress.isFullyAllocated && unclaimed === 0
+  const showSort = canRecord && !isReadOnly && unclaimed > 0
+  const hasSummary = fullyClaimed || (!archived && isReadOnly) || showSort || !!shareRow
+  const hasTapped = Object.values(localSelections).some((q) => q > 0)
+
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] pb-24">
-      <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
-        <button type="button" onClick={goBack} className="min-h-11 -ml-2 px-2 text-sm font-medium text-accent-700 dark:text-accent-400">
-          ← Back
-        </button>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-[var(--text-primary)]">{expense.vendor_name || expense.description}</h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {expense.payment_date} · Total {formatMoney(expense.amount, currency)} · paid by {payerName.toLowerCase() === 'you' ? 'you' : payerName}
-            </p>
-          </div>
+    <div className="min-h-screen bg-[var(--surface-page)] pb-32">
+      <div className="mx-auto max-w-lg space-y-4 px-4 py-4">
+        <Button variant="quiet" onClick={goBack} leftIcon={<Icon name="back" size={20} />}>
+          Back
+        </Button>
+        <div className="space-y-1">
+          <h1 className="break-words text-heading text-[var(--text-primary)]">{expense.vendor_name || expense.description}</h1>
+          <p className="text-meta text-[var(--text-secondary)]">
+            {formatDate(expense.payment_date)} · Total {formatMoney(expense.amount, currency)} · paid by {payerName.toLowerCase() === 'you' ? 'you' : payerName}
+          </p>
           {expense.receipt_url && (
-            <Button variant="ghost" size="sm" onClick={() => setShowReceiptLightbox(true)} className="shrink-0">
-              📄 View receipt
+            <Button variant="quiet" onClick={() => setShowReceiptLightbox(true)} leftIcon={<Icon name="receipt" size={20} />}>
+              View receipt
             </Button>
           )}
         </div>
 
-        {overallProgress.isFullyAllocated && unclaimed === 0 && <Badge variant="success">✓ Fully claimed</Badge>}
-
         {archived && (
-          <Card noPadding className="p-3">
-            <p className="text-sm text-[var(--text-primary)]" role="status">
-              {ARCHIVED_BANNER}
-            </p>
-          </Card>
-        )}
-        {!archived && isFrozen && <Badge variant="neutral">🔒 Claiming is locked while balances are frozen</Badge>}
-        {!archived && !isFrozen && isClosed && (
-          <Card noPadding className="p-3">
-            <p className="text-sm text-[var(--text-primary)]" role="status">
-              This receipt's claims are closed, so nothing can be changed.{' '}
-              {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organizer' : payerName} to reopen it if something is wrong.`}
-            </p>
-          </Card>
+          <Banner tone="warn" role="status">
+            {ARCHIVED_BANNER}
+          </Banner>
         )}
 
-        {canRecord && !isReadOnly && unclaimed > 0 && (
-          <Card noPadding className="p-3 flex items-center justify-between gap-3">
-            <div>
-              <p className="font-medium text-[var(--text-primary)]">{formatMoneyMinor(unclaimed, currency)} isn't claimed</p>
-              <p className="text-xs text-[var(--text-secondary)]">Until it is placed, it stays with {payerName === 'You' ? 'you' : payerName}.</p>
-            </div>
-            {canLeftovers && (
-              <Button variant="secondary" size="sm" onClick={() => setShowLeftovers(true)} className="shrink-0 min-h-11">
-                Sort out the rest
-              </Button>
+        {/* One summary: where the receipt stands, the rest nobody claimed, and the link. "Who had what" draws its own, with the running totals. */}
+        {activeView !== 'who' && hasSummary && (
+          <Card className="space-y-3">
+            {fullyClaimed && <p className="text-body font-semibold text-[var(--text-success)]">Fully claimed</p>}
+            {!archived && isFrozen && <p className="text-body text-[var(--text-primary)]">Claiming is locked while balances are frozen</p>}
+            {!archived && !isFrozen && isClosed && (
+              <p className="text-body text-[var(--text-primary)]" role="status">
+                This receipt's claims are closed, so nothing can be changed.{' '}
+                {canRecord ? 'Open Who had what and tap Reopen to change it.' : `Ask ${isPayer ? 'an organizer' : payerName} to reopen it if something is wrong.`}
+              </p>
             )}
+            {showSort && (
+              <div className="space-y-2">
+                <div>
+                  <p className="text-body font-semibold text-[var(--text-primary)]">{formatMoneyMinor(unclaimed, currency)} isn't claimed</p>
+                  <p className="text-meta text-[var(--text-secondary)]">Until it is placed, it stays with {payerName === 'You' ? 'you' : payerName}.</p>
+                </div>
+                {canLeftovers && (
+                  <Button variant="secondary" fullWidth onClick={() => setShowLeftovers(true)}>
+                    Sort out the rest
+                  </Button>
+                )}
+              </div>
+            )}
+            {shareRow}
           </Card>
         )}
-
-        {canRecord && resolution.code && <ShareClaimLink code={resolution.code} title={expense.vendor_name || expense.description} />}
 
         {viewOptions.length > 1 && <SegmentedControl options={viewOptions} value={activeView} onChange={setView} fullWidth aria-label="View" />}
 
@@ -412,7 +419,7 @@ export function ClaimPage() {
 
         {activeView === 'who' && canWho && (
           <>
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="text-meta text-[var(--text-secondary)]">
               You're setting what <strong>other people</strong> had. Each change is recorded as made by you
               {isPayer ? '' : ` (not ${payerName})`}.
             </p>
@@ -424,13 +431,14 @@ export function ClaimPage() {
               disabled={isFrozen}
               onOpenLeftovers={canLeftovers ? () => setShowLeftovers(true) : undefined}
               onDone={leaveToMoney}
+              share={shareRow}
             />
           </>
         )}
 
         {activeView === 'mine' && (
           <>
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="text-body text-[var(--text-secondary)]">
               {canRecord ? (
                 <>
                   These are <strong>your own</strong> items, {currentUserName.split(' ')[0]}.{canWho ? ' To set what other people had, use Who had what.' : ''}
@@ -458,165 +466,147 @@ export function ClaimPage() {
             )}
 
             {putDownByOthers.length > 0 && (
-              <Card noPadding className="p-3 space-y-2 border-accent-300">
-                <p className="text-sm font-medium text-[var(--text-primary)]">
-                  {tableSupport.canReply ? `${putDownLine}. Change anything that's wrong.` : `${putDownByNames.join(' and ')} put you down for these. Change anything that's wrong.`}
-                </p>
-                <ul className="space-y-1">
-                  {putDownByOthers.map((c) => {
-                    const li = lineItems.find((l) => l.id === c.line_item_id)
-                    if (!li) return null
-                    const gone = (localSelections[li.id] ?? 0) === 0
-                    return (
-                      <li key={c.id} className="flex items-center justify-between gap-2 text-sm">
-                        <span className={`min-w-0 truncate ${gone ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'}`}>
-                          {formatClaimQuantity(c.quantity_claimed)} × {li.name_english || li.name_original} · {formatMoney(c.amount_owed, currency)}
-                        </span>
-                        {!isReadOnly && !gone && (
-                          <button type="button" onClick={() => updateQuantity(li.id, 0)} className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 shrink-0">
-                            Not mine
-                          </button>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </Card>
+              <Banner>
+                {tableSupport.canReply ? `${putDownLine}. Change anything that's wrong.` : `${putDownByNames.join(' and ')} put you down for these. Change anything that's wrong.`}
+              </Banner>
             )}
 
             {sharedOutNotice && (
-              <Card noPadding className="p-3">
-                <p className="text-sm text-[var(--text-primary)]">
-                  Everything on this receipt has been shared out — ask {payerFirstName} if something&apos;s wrong.
-                </p>
-                <p className="text-xs text-[var(--text-secondary)] mt-1">You can still take yourself off an item you are on with “Not mine”.</p>
-              </Card>
+              <Banner>
+                <p>Everything on this receipt has been shared out — ask {payerFirstName} if something&apos;s wrong.</p>
+                <p className="text-meta text-[var(--text-secondary)]">You can still take yourself off an item you are on with “Not mine”.</p>
+              </Banner>
             )}
 
-            <div className="space-y-2">
-              {lineItems.map((li) => {
-                const claimsForLine = claimsByLine.get(li.id) || []
-                const summary = summarizeLineClaims(li, claimsForLine, user?.id)
-                const myQty = localSelections[li.id] ?? 0
-                const maxQty = maxClaimableQuantity(summary)
-                const name = li.name_english || li.name_original
-                const myFixed = claimsForLine.filter((c) => c.user_id === user?.id && !isStepperClaim(c))
-                const myShared = myFixed.filter(hasOwnClaim)
-                // ONE row per person and line: the leftover share is a part of it (any of my rows on this line may carry one).
-                const myLeftoverAmount = claimsForLine.filter((c) => c.user_id === user?.id).reduce((s, c) => s + claimLeftoverAmount(c), 0)
-                const sharers = claimsForLine.filter(hasOwnClaim)
-                const sharerQuantities = [...new Set(sharers.map((c) => c.user_id))].map((id) => sharers.filter((c) => c.user_id === id).reduce((s, c) => s + claimOwnQuantity(c), 0))
-                const othersText = claimsForLine
-                  .filter((c) => c.user_id !== user?.id && hasOwnClaim(c))
-                  .map((c) => `${labelOfUser(c.user_id, people, participants)} ${formatClaimQuantity(claimOwnQuantity(c))}`)
-                  .join(' · ')
+            <Card noPadding>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {lineItems.map((li) => {
+                  const claimsForLine = claimsByLine.get(li.id) || []
+                  const summary = summarizeLineClaims(li, claimsForLine, user?.id)
+                  const myQty = localSelections[li.id] ?? 0
+                  const maxQty = maxClaimableQuantity(summary)
+                  const name = li.name_english || li.name_original
+                  const myFixed = claimsForLine.filter((c) => c.user_id === user?.id && !isStepperClaim(c))
+                  const myShared = myFixed.filter(hasOwnClaim)
+                  // ONE row per person and line: the leftover share is a part of it (any of my rows on this line may carry one).
+                  const myLeftoverAmount = claimsForLine.filter((c) => c.user_id === user?.id).reduce((s, c) => s + claimLeftoverAmount(c), 0)
+                  const sharers = claimsForLine.filter(hasOwnClaim)
+                  const sharerQuantities = [...new Set(sharers.map((c) => c.user_id))].map((id) => sharers.filter((c) => c.user_id === id).reduce((s, c) => s + claimOwnQuantity(c), 0))
+                  const othersText = claimsForLine
+                    .filter((c) => c.user_id !== user?.id && hasOwnClaim(c))
+                    .map((c) => `${labelOfUser(c.user_id, people, participants)} ${formatClaimQuantity(claimOwnQuantity(c))}`)
+                    .join(' · ')
+                  const putDownHere = myQty > 0 && putDownByOthers.some((c) => c.line_item_id === li.id)
+                  const canStep = !isReadOnly && li.quantity > 0 && myShared.length === 0
+                  const single = li.quantity === 1
+                  const canMore = myQty + 1 <= maxQty + 0.005
 
-                return (
-                  <Card key={li.id} noPadding className="p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-[var(--text-primary)] truncate">
-                          <span className="text-[var(--text-muted)] font-normal tabular-nums">{li.line_number}.</span> {name}
-                        </p>
-                        {li.name_english && li.name_original && li.name_original !== li.name_english && (
-                          // Original receipt text so people can match the app
-                          // against the paper bill (any language).
-                          <p className="text-xs text-[var(--text-secondary)] truncate">{li.name_original}</p>
-                        )}
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {formatMoney(li.total_amount, currency)} · {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all claimed'}
-                        </p>
-                        {othersText && <p className="text-xs text-[var(--text-muted)] truncate">{othersText}</p>}
-                      </div>
-
-                      {!isReadOnly && li.quantity > 0 && myShared.length === 0 && (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
-                            disabled={myQty <= 0}
-                            aria-label={`Decrease claimed quantity for ${name}`}
-                            className="w-11 h-11 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] disabled:opacity-30"
-                          >
-                            −
-                          </button>
-                          <span className="w-8 text-center text-sm tabular-nums">{myQty}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
-                            disabled={myQty + 1 > maxQty + 0.005}
-                            aria-label={`Increase claimed quantity for ${name}`}
-                            className="w-11 h-11 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] disabled:opacity-30"
-                          >
-                            +
-                          </button>
-                        </div>
+                  return (
+                    <li key={li.id} className="flex items-start gap-2 p-4">
+                      {canStep && single && (
+                        <span className="-ml-2 -mt-2 shrink-0">
+                          <TickCircle checked={myQty > 0} label={`I had ${name}`} disabled={myQty === 0 && !canMore} onChange={(on) => updateQuantity(li.id, on ? 1 : 0)} />
+                        </span>
                       )}
-                    </div>
-
-                    {myQty > 0 && (
-                      <p className="text-xs text-accent-700 dark:text-accent-400 font-medium mt-1.5">
-                        You: {myQty}/{formatClaimQuantity(li.quantity)} — {formatMoney(myAmount(li, myQty), currency)}
-                      </p>
-                    )}
-
-                    {myShared.length > 0 && (
-                      <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <p className="text-xs text-accent-700 dark:text-accent-400 font-medium">
-                          You: {describeMyShare({ myQuantity: myShared.reduce((s, c) => s + claimOwnQuantity(c), 0), lineQuantity: li.quantity, allQuantities: sharerQuantities })} —{' '}
-                          {formatMoney(myShared.reduce((s, c) => s + claimOwnAmount(c), 0), currency)}
-                          {myShared[0].created_by && myShared[0].created_by !== user?.id && ` · put down by ${labelOfUser(myShared[0].created_by, people, participants)}`}
-                        </p>
-                        {!isReadOnly && (
-                          <div className="flex shrink-0">
-                            {canSharePick && canRecord && (
-                              <button type="button" onClick={() => openSharePicker(li)} className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400">
-                                Change
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => takeMeOff(li)}
-                              className="min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400"
-                            >
-                              Not mine
-                            </button>
-                          </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">
+                            <span className="font-normal tabular-nums text-[var(--text-muted)]">{li.line_number}.</span> {name}
+                          </p>
+                          <span className="shrink-0 text-body font-medium tabular-nums text-[var(--text-primary)]">{formatMoney(li.total_amount, currency)}</span>
+                        </div>
+                        {li.name_english && li.name_original && li.name_original !== li.name_english && (
+                          // Original receipt text so people can match the app against the paper bill (any language).
+                          <p className="break-words text-meta text-[var(--text-secondary)]">{li.name_original}</p>
                         )}
+                        <p className="break-words text-meta text-[var(--text-muted)]">
+                          {summary.available > 0 ? `${formatClaimQuantity(summary.available)} of ${formatClaimQuantity(li.quantity)} left` : 'all claimed'}
+                          {othersText ? ` · ${othersText}` : ''}
+                        </p>
+
+                        {myQty > 0 && (
+                          <p className="text-meta font-semibold text-[var(--text-primary)]">
+                            You: {myQty}/{formatClaimQuantity(li.quantity)} — {formatMoney(myAmount(li, myQty), currency)}
+                            {putDownHere && ` · put down by ${putDownByNames.join(' and ')}`}
+                          </p>
+                        )}
+
+                        {myShared.length > 0 && (
+                          <p className="text-meta font-semibold text-[var(--text-primary)]">
+                            You: {describeMyShare({ myQuantity: myShared.reduce((s, c) => s + claimOwnQuantity(c), 0), lineQuantity: li.quantity, allQuantities: sharerQuantities })} —{' '}
+                            {formatMoney(myShared.reduce((s, c) => s + claimOwnAmount(c), 0), currency)}
+                            {myShared[0].created_by && myShared[0].created_by !== user?.id && ` · put down by ${labelOfUser(myShared[0].created_by, people, participants)}`}
+                          </p>
+                        )}
+
+                        {myLeftoverAmount > 0 && <p className="text-meta text-[var(--text-secondary)]">{formatMoney(myLeftoverAmount, currency)} added to you from the leftovers</p>}
+
+                        <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                          {canStep && !single && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(li.id, Math.max(0, myQty - 1))}
+                                disabled={myQty <= 0}
+                                aria-label={`Decrease claimed quantity for ${name}`}
+                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                              >
+                                −
+                              </button>
+                              <span className="w-8 text-center text-body tabular-nums">{myQty}</span>
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(li.id, Math.min(Math.floor(maxQty + 0.005), myQty + 1))}
+                                disabled={!canMore}
+                                aria-label={`Increase claimed quantity for ${name}`}
+                                className="flex h-11 w-11 items-center justify-center rounded-control border border-[var(--border-control)] text-heading disabled:opacity-40"
+                              >
+                                +
+                              </button>
+                            </div>
+                          )}
+                          {!isReadOnly && myShared.length > 0 && (
+                            <>
+                              {canSharePick && canRecord && (
+                                <Button variant="quiet" size="sm" onClick={() => openSharePicker(li)}>
+                                  Change
+                                </Button>
+                              )}
+                              <Button variant="quiet" size="sm" onClick={() => takeMeOff(li)}>
+                                Not mine
+                              </Button>
+                            </>
+                          )}
+                          {!isReadOnly && canSharePick && canRecord && myShared.length === 0 && (
+                            <Button variant="quiet" size="sm" onClick={() => openSharePicker(li)}>
+                              I shared this
+                            </Button>
+                          )}
+                          {!isReadOnly && canSharePick && !canRecord && isTagged && myShared.length === 0 && myQty === 0 && !li.shared_by_all && sharers.some((c) => c.user_id !== user?.id) && (
+                            <Button variant="quiet" size="sm" onClick={() => toggleSelf(li, true)}>
+                              I had some of this too
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    )}
-
-                    {myLeftoverAmount > 0 && (
-                      <p className="text-xs text-[var(--text-secondary)] mt-1.5">
-                        {formatMoney(myLeftoverAmount, currency)} added to you from the leftovers
-                      </p>
-                    )}
-
-                    {!isReadOnly && canSharePick && canRecord && myShared.length === 0 && (
-                      <button type="button" onClick={() => openSharePicker(li)} className="mt-1 min-h-11 text-sm font-medium text-accent-700 dark:text-accent-400">
-                        I shared this
-                      </button>
-                    )}
-                    {!isReadOnly && canSharePick && !canRecord && isTagged && myShared.length === 0 && myQty === 0 && !li.shared_by_all && sharers.some((c) => c.user_id !== user?.id) && (
-                      <button type="button" onClick={() => toggleSelf(li, true)} className="mt-1 min-h-11 text-sm font-medium text-accent-700 dark:text-accent-400">
-                        I had some of this too
-                      </button>
-                    )}
-                  </Card>
-                )
-              })}
-            </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </Card>
 
             {!isReadOnly && (
-              <div className="fixed bottom-0 left-0 right-0 z-20 bg-[var(--surface-raised)] border-t border-[var(--border-subtle)] p-4 pb-safe">
-                <div className="max-w-lg mx-auto flex items-center gap-3">
-                  <div className="flex-1">
-                    <p className="text-xs text-[var(--text-muted)]">Your total</p>
-                    <p className="font-semibold text-[var(--text-primary)]">{formatMoneyMinor(myTotalMinor, currency)}</p>
+              <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] px-4 pt-3 pb-safe">
+                <div className="mx-auto flex max-w-lg items-center gap-3 pb-3">
+                  <div className="shrink-0">
+                    <p className="text-meta text-[var(--text-muted)]">Your total</p>
+                    <p className="text-body font-semibold tabular-nums text-[var(--text-primary)]">{formatMoneyMinor(myTotalMinor, currency)}</p>
                   </div>
-                  <Button variant="primary" className="min-h-11" onClick={handleSave} isLoading={saveClaims.isPending} disabled={!isDirty}>
-                    Save my claims
-                  </Button>
+                  <div className="flex min-w-0 flex-1 justify-end">
+                    <Button onClick={handleSave} isLoading={saveClaims.isPending} missing={isDirty ? null : { text: hasTapped ? 'Nothing new to save.' : 'Tap the items you had first.' }}>
+                      Save my items
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -636,8 +626,8 @@ export function ClaimPage() {
 
       <Modal isOpen={!!shareLine} onClose={() => setShareLineId(null)} title="Who shared this?">
         {shareLine && (
-          <div className="space-y-3">
-            <p className="text-sm text-[var(--text-secondary)]">
+          <div className="space-y-4">
+            <p className="text-body text-[var(--text-secondary)]">
               {shareLine.name_english || shareLine.name_original} is split equally between the people you pick
               {shareEach && sharePick.length > 1 ? ` (${sharePick.length} ways, about ${formatMoneyMinor(Math.max(...shareEach.values()), currency)} each)` : ''}.
             </p>
@@ -646,30 +636,27 @@ export function ClaimPage() {
                 const on = sharePick.includes(p.id)
                 const locked = shareLocked.has(p.id)
                 return (
-                  <button
+                  <Chip
                     key={p.id}
-                    type="button"
-                    aria-pressed={on}
+                    selected={on}
                     title={p.fullName}
                     aria-label={`${p.id === user?.id ? 'Me' : p.fullName}${locked ? ', has to stay on this item' : ''}`}
-                    disabled={locked || !!shareLine.shared_by_all && !canRecord}
+                    disabled={locked || (!!shareLine.shared_by_all && !canRecord)}
                     onClick={() => setSharePick((prev) => (on ? prev.filter((x) => x !== p.id) : [...prev, p.id]))}
-                    className={`min-h-11 max-w-full px-4 py-1.5 text-left break-words rounded-[var(--radius-full)] border text-sm font-medium disabled:opacity-100 disabled:cursor-not-allowed ${
-                      on ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-raised)] border-[var(--border-default)] text-[var(--text-secondary)]'
-                    }`}
+                    className="min-h-11 max-w-full break-words text-left disabled:opacity-100"
                   >
                     {p.id === user?.id ? 'Me' : p.label}
-                  </button>
+                  </Chip>
                 )
               })}
             </div>
-            {shareProblem && <p className="text-sm text-[var(--text-secondary)]" role="status">{shareProblem}</p>}
-            {shareReplaces && !shareProblem && <p className="text-sm text-[var(--text-secondary)]">{REPLACES_OWN_ENTRIES_WARNING} Everyone you pick gets an equal share instead.</p>}
+            {shareProblem && <p className="text-meta text-[var(--text-secondary)]" role="status">{shareProblem}</p>}
+            {shareReplaces && !shareProblem && <p className="text-meta text-[var(--text-secondary)]">{REPLACES_OWN_ENTRIES_WARNING} Everyone you pick gets an equal share instead.</p>}
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setShareLineId(null)}>
-                Cancel
+              <Button variant="quiet" onClick={() => setShareLineId(null)}>
+                Not now
               </Button>
-              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} disabled={!!shareProblem}>
+              <Button variant="primary" onClick={confirmShare} isLoading={setClaims.isPending} missing={shareProblem ? { text: 'Change who shared it first.' } : null}>
                 {shareReplaces ? 'Replace and save' : 'Save'}
               </Button>
             </div>

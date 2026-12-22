@@ -6,12 +6,12 @@ import { Button } from '../../../components/ui'
 
 export function DuplicatePaymentQuestion({ who, busy, error, onSame, onAnyway }: { who: string; busy: boolean; error?: string | null; onSame: () => void; onAnyway: () => void }) {
   return (
-    <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3" role="group" aria-label="Already recorded">
-      <p className="text-sm font-medium text-[var(--text-warn-on-soft)]" role="alert">
+    <div className="space-y-2 rounded-control bg-[var(--surface-warn-soft)] p-3" role="group" aria-label="Already recorded">
+      <p className="text-body font-medium text-[var(--text-warn)]" role="alert">
         {who} already recorded this payment.
       </p>
       {error && (
-        <p className="text-sm text-danger-700 dark:text-danger-300" role="alert">
+        <p className="text-body text-[var(--text-danger)]" role="alert">
           {error}
         </p>
       )}

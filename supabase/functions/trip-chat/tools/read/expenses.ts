@@ -139,6 +139,8 @@ export const getReceiptTool: ToolModule = readTool({
       const claimed = claims.reduce((acc, c) => acc + c.quantity_claimed, 0)
       const left = Math.round((l.quantity - claimed) * 100) / 100
       const row: Record<string, unknown> = {
+        // the reference propose_claim_items needs
+        id: l.id,
         line: l.line_number,
         name: name ? wrap(name) : UNNAMED_ITEM,
         ...(english && original && english !== original ? { name_on_receipt: wrap(original) } : {}),
@@ -154,6 +156,8 @@ export const getReceiptTool: ToolModule = readTool({
         ...(c.leftover_amount && c.leftover_amount > 0 ? { includes_share_of_leftovers: money(c.leftover_amount) } : {}),
       }))
       if (left > 0.011) row.not_claimed_quantity = left
+      const mine = claims.filter((c) => c.user_id === ctx.userId).reduce((acc, c) => acc + c.quantity_claimed - ((c as { leftover_quantity?: number | null }).leftover_quantity ?? 0), 0)
+      if (mine > 0.004) row.your_quantity = Math.round(mine * 100) / 100
       return row
     })
     const adjustments: Record<string, string> = {}
@@ -181,6 +185,8 @@ export const getReceiptTool: ToolModule = readTool({
     out.leftovers = e.claims_closed_at
       ? { state: `The leftovers were shared on ${dateWords(e.claims_closed_at.slice(0, 10))} and the receipt is closed.`, shares: leftoverShares }
       : { state: leftoverPeople.length > 0 ? 'Some leftovers are already shared between people; the receipt is still open.' : 'Leftovers have not been shared yet; the receipt is still open.' }
+    const reply = data.claimResponses.rows.find((r) => r.expense_id === e.id && r.user_id === ctx.userId)?.response
+    if (reply) out.your_reply = reply === 'not_there' ? "You said you weren't there" : "You said that's everything"
     if (e.claim_deadline) out.claim_by = dateWords(e.claim_deadline.slice(0, 10))
     if (e.allocation_link?.code) out.open_it = `/${ctx.tripId}${DEEP_LINKS.claim(e.id)}`
     out.line_count = lines.length

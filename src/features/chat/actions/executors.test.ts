@@ -49,6 +49,13 @@ function fakeDeps(): { [K in keyof ChatDeps]: ReturnType<typeof vi.fn> } {
     saveMyPlanItem: vi.fn(async (_t: string, id: string | null, item: unknown) => ({ id: item === null ? null : (id ?? 'plan-1') })),
     createHappening: vi.fn(async () => ({ id: 'ev-9' })),
     deleteTimelineEvent: vi.fn(async () => undefined),
+    saveMyReceiptClaims: vi.fn(async () => null),
+    replyToReceipt: vi.fn(async () => null),
+    saveConfirmation: vi.fn(async () => ({ status: 'confirmed' })),
+    recordPayment: vi.fn(async () => ({ id: 's1', status: 'marked_paid', amount: 10, from_user_id: ME, to_user_id: SAM, replayed: false, owes_minor: 1000 })),
+    removeRecordedPayment: vi.fn(async () => ({ removed: true, already: false })),
+    updateTodo: vi.fn(async () => undefined),
+    updateChecklistItem: vi.fn(async () => undefined),
   }
 }
 

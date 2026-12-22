@@ -6,6 +6,7 @@ import type { AnthropicRequestOptions } from '../_shared/anthropic.ts'
 import { boundToolResult, handleChat, MAX_TOOL_RESULT_CHARS, type ChatDeps } from './handler.ts'
 import { actionsEnabledFor } from './flags.ts'
 import { buildToolDefs } from './registry.ts'
+import { MORE_ACTION_TOOLS } from './tools/propose/index.ts'
 import { baseTables, fakeClient, newDb, ANA, BEN, ME, OPT_C, SAM, SEC_OPEN, TRIP, type FakeDb, type Row } from './tools/propose/testing.ts'
 
 type Ev = Record<string, unknown>
@@ -133,7 +134,7 @@ Deno.test('request shape: constant tools, two cached system blocks, digest and w
   const h = harness({ rounds: [[{ text: 'ok' }]] })
   await post(h, { message: 'what do I owe?', page: 'money' })
   const req = h.requests[0] as { tools: Array<{ name: string; strict?: boolean }>; system: Array<{ cache_control?: unknown; text: string }>; messages: Array<{ role: string; content: Array<{ text: string }> }>; output_config: { effort: string } }
-  assertEquals(req.tools.map((t) => t.name), buildToolDefs().map((t) => t.name))
+  assertEquals(req.tools.map((t) => t.name), buildToolDefs({ actions: false }).map((t) => t.name))
   assertEquals(req.system.length, 2)
   assert(req.system.every((s) => s.cache_control))
   assertStringIncludes(req.system[1].text, 'Alps')
@@ -147,13 +148,18 @@ Deno.test('request shape: constant tools, two cached system blocks, digest and w
   assert(req.tools.every((t) => !('strict' in t)), 'tools must not be strict: the API limits strict schemas to 16 union params and rejects nullable enums')
 })
 
-Deno.test('tools array and system prefix are identical for organiser and participant, flag on or off', async () => {
-  const a = harness({ rounds: [[{ text: 'a' }]], as: ME, flag: 'on' })
-  const b = harness({ rounds: [[{ text: 'a' }]], as: SAM, flag: 'off' })
-  await post(a, { message: 'hi' })
-  await post(b, { message: 'hi' })
-  assertEquals(JSON.stringify(a.requests[0].tools), JSON.stringify(b.requests[0].tools))
-  assertEquals(JSON.stringify(a.requests[0].system), JSON.stringify(b.requests[0].system))
+Deno.test('tools array and system prefix are identical for organiser and participant, with actions on or off', async () => {
+  for (const flag of ['on', 'off']) {
+    const a = harness({ rounds: [[{ text: 'a' }]], as: ME, flag })
+    const b = harness({ rounds: [[{ text: 'a' }]], as: SAM, flag })
+    await post(a, { message: 'hi' })
+    await post(b, { message: 'hi' })
+    assertEquals(JSON.stringify(a.requests[0].tools), JSON.stringify(b.requests[0].tools))
+    assertEquals(JSON.stringify(a.requests[0].system), JSON.stringify(b.requests[0].system))
+    const names = (a.requests[0].tools as Array<{ name: string }>).map((t) => t.name)
+    for (const t of MORE_ACTION_TOOLS) assertEquals(names.includes(t.name), flag === 'on', `${t.name} with actions ${flag}`)
+    assert(names.includes('propose_add_todo') && names.includes('open_screen'))
+  }
 })
 
 Deno.test('read tool round: status event with a fixed label, parallel results in ONE user message', async () => {

@@ -408,7 +408,9 @@ export class MockBackend {
       result = filterRows(rows, url.searchParams)
       this.db[table] = rows.filter((r) => !result.includes(r))
     }
-    if (!prefer.includes('return=representation')) return route.fulfill({ status: method === 'POST' ? 201 : 204, headers: CORS })
+    // `count: 'exact'` on a write: supabase-js reads how many rows changed from content-range.
+    const counted = prefer.includes('count') ? { 'content-range': `*/${result.length}` } : {}
+    if (!prefer.includes('return=representation')) return route.fulfill({ status: method === 'POST' ? 201 : 204, headers: { ...CORS, ...counted } })
     return this.respond(route, table, result, embeds, wantsObject, method === 'POST' ? 201 : 200)
   }
 

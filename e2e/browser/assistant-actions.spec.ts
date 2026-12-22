@@ -1,0 +1,102 @@
+/**
+ * The assistant's second set of actions against the mocked backend: a mocked stream proposes each card, the card shows the
+ * facts from the app's own data, and one Confirm makes exactly one write through the same call the screens use.
+ */
+import type { Page } from '@playwright/test'
+import { expect, ID, signIn, test } from '../support/test'
+import { SUPABASE_URL } from '../support/env'
+import type { MockBackend } from '../support/mock'
+
+const RAMEN = '00000000-0000-4000-8000-000000000412'
+const MY_TODO = '00000000-0000-4000-8000-000000000699'
+const CARD = '00000000-0000-4000-9000-00000000c001'
+
+interface Proposal {
+  kind: string
+  params: Record<string, unknown>
+  basis: Record<string, unknown>
+}
+
+/** The function's stream: stores the turn and the card as the real one does, then sends the `action` event. */
+async function propose(page: Page, mock: MockBackend, p: Proposal) {
+  const turn = '00000000-0000-4000-9000-00000000d001'
+  const stamp = new Date().toISOString()
+  const action = { id: CARD, trip_id: ID.tripPlan, user_id: mock.currentUserId, turn_id: turn, preview: {}, requires: 'review', status: 'proposed', result: null, error: null, edited: false, created_at: stamp, expires_at: new Date(Date.now() + 86_400_000).toISOString(), started_at: null, finished_at: null, ...p }
+  await page.context().route(`${SUPABASE_URL}/functions/v1/trip-chat`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fallback()
+    const body = route.request().postDataJSON()
+    for (const [role, content] of [['user', body.message], ['assistant', 'Here is a card.']]) {
+      mock.db.trip_chat_messages.push({ id: `${turn}-${role}`, trip_id: ID.tripPlan, role, content, user_id: mock.currentUserId, thread_user_id: mock.currentUserId, turn_id: action.turn_id, metadata: null, created_at: new Date().toISOString() })
+    }
+    mock.db.chat_actions.push(action)
+    const events = [{ type: 'action', action }, { type: 'text', text: 'Here is a card.' }, { type: 'done', message: 'Here is a card.', message_id: `${turn}-assistant`, actions: [] }]
+    await route.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') })
+  })
+  const finish = (name: string, body: unknown) => mock.override({ match: (t) => t === `rpc/${name}`, status: 200, body })
+  finish('begin_chat_action', { started: true, reason: null, action: null })
+  finish('finish_chat_action', { finished: true, reason: null, action: null })
+  await page.goto(`/${ID.tripPlan}`)
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  await page.getByPlaceholder('Ask about the trip…').fill('please')
+  await page.getByRole('button', { name: 'Send' }).click()
+  return page.getByTestId('action-card')
+}
+
+/** Every write of trip data (the assistant's own bookkeeping and the email request are not). */
+const dataWrites = (mock: MockBackend) =>
+  mock.writes.map((w) => `${w.method} ${w.target}`).filter((w) => !/chat_action|mark_chat|set_my_time_zone|functions\/|trip_chat|activity_feed|log_activity|client_error/.test(w))
+
+async function confirmOnce(page: Page, mock: MockBackend, button: string | RegExp, write: string) {
+  const card = page.getByTestId('action-card')
+  await card.getByRole('button', { name: button }).click()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  expect(dataWrites(mock)).toEqual([write])
+}
+
+const sendReceipt = (mock: MockBackend) => Object.assign(mock.db.expenses.find((e) => e.id === ID.expReceipt)!, { claims_sent_at: new Date(Date.now() - 86_400_000).toISOString(), claim_deadline: new Date(Date.now() + 5 * 86_400_000).toISOString() })
+
+test.beforeEach(async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+})
+
+test('claim my items: the amount comes from the receipt, one save', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/set_my_receipt_claims', status: 200, body: { status: 'unallocated' } })
+  const card = await propose(page, mock, { kind: 'claim_items', params: { expense_id: ID.expReceipt, lines: [{ line_item_id: RAMEN, quantity: 1 }] }, basis: { my_quantities: { [RAMEN]: 0 } } })
+  await expect(card).toContainText('1 × Ramen: £10.00')
+  await confirmOnce(page, mock, 'Save what I had', 'POST rpc/set_my_receipt_claims')
+  expect(mock.writesTo('rpc/set_my_receipt_claims')[0].body).toEqual({ p_expense_id: ID.expReceipt, p_lines: [{ line_item_id: RAMEN, quantity: 1 }] })
+})
+
+test('I wasn’t there: one reply', async ({ page, mock }) => {
+  sendReceipt(mock)
+  mock.override({ match: (t) => t === 'rpc/respond_to_receipt', status: 200, body: { response: 'not_there' } })
+  const card = await propose(page, mock, { kind: 'not_there', params: { expense_id: ID.expReceipt }, basis: { previous_response: null } })
+  await expect(card).toContainText('Izakaya receipt')
+  await confirmOnce(page, mock, 'I wasn’t there', 'POST rpc/respond_to_receipt')
+})
+
+test('Are you coming?: a full trip says waitlist, one update of my own row', async ({ page, mock }) => {
+  mock.db.trips.find((t) => t.id === ID.tripPlan)!.capacity_limit = 2
+  const mine = mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.pat)!
+  mine.confirmation_status = 'pending'
+  for (const p of mock.db.trip_participants) if (p.confirmation_status === 'waitlist') p.confirmation_status = 'pending'
+  mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.nora)!.confirmation_status = 'confirmed'
+  const card = await propose(page, mock, { kind: 'rsvp', params: { answer: 'in', status: 'confirmed', user_id: ID.pat }, basis: { previous_status: 'pending', will_waitlist: true } })
+  await expect(card).toContainText('The trip is full — you’ll join the waitlist.')
+  await confirmOnce(page, mock, 'I agree: join the waitlist', 'PATCH rest/trip_participants')
+})
+
+test('record a payment: says who is emailed, one record', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/record_payment', status: 200, body: { id: '00000000-0000-4000-9000-00000000e001', status: 'marked_paid', amount: 10, replayed: false } })
+  const card = await propose(page, mock, { kind: 'record_payment', params: { direction: 'i_paid', other_user_id: ID.olive, amount_minor: 1000, currency: 'GBP', paid_on: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), method: null, note: null, client_id: '00000000-0000-4000-9000-00000000e002' }, basis: {} })
+  await expect(card).toContainText('We\'ll email Olive Organiser to ask them to confirm')
+  await confirmOnce(page, mock, 'Record payment', 'POST rpc/record_payment')
+})
+
+test('edit my to-do: one update', async ({ page, mock }) => {
+  const due = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10)
+  mock.db.trip_actions.push({ id: MY_TODO, trip_id: ID.tripPlan, title: 'Book the ferry', notes: null, assigned_to: ID.pat, who_mode: null, section_id: null, due_date: due, deadline_kind: 'fixed', completed_at: null, completed_by: null, created_by: ID.pat, created_at: new Date().toISOString() })
+  const card = await propose(page, mock, { kind: 'edit_todo', params: { source: 'action', id: MY_TODO, title: 'Book the early ferry', due: 'keep', due_date: null }, basis: { title: 'Book the ferry', due_date: due, before_trip: false } })
+  await expect(card).toContainText('Book the early ferry')
+  await confirmOnce(page, mock, 'Save change', 'PATCH rest/trip_actions')
+})

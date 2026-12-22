@@ -110,14 +110,17 @@ export function useCreateAction(tripId: string) {
   })
 }
 
+/** The edit form's write, also made by the trip assistant. */
+export async function updateTodo({ id, update }: { id: string; update: TablesUpdate<'trip_actions'> }): Promise<void> {
+  const { data, error } = await supabase.from('trip_actions').update(update).eq('id', id).select('id')
+  throwIfError(error)
+  assertRowsAffected(data, "You don't have permission to edit this to-do, or it no longer exists.")
+}
+
 export function useUpdateAction(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, update }: { id: string; update: TablesUpdate<'trip_actions'> }) => {
-      const { data, error } = await supabase.from('trip_actions').update(update).eq('id', id).select('id')
-      throwIfError(error)
-      assertRowsAffected(data, "You don't have permission to edit this to-do, or it no longer exists.")
-    },
+    mutationFn: updateTodo,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) }),
   })
 }

@@ -105,15 +105,19 @@ export function invalidateAfterPaymentChange(queryClient: ReturnType<typeof useQ
   queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
 }
 
+/** Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant. */
+export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
+  const res = await recordPayment(args)
+  // Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends.
+  if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
+  return res
+}
+
 export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolean } = {}) {
   const queryClient = useQueryClient()
   const notifyReceiver = opts.notifyReceiver ?? true
   return useMutation({
-    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPayment({ ...args, tripId }),
-    onSuccess: (res) => {
-      // Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends (the receiver is asked to confirm).
-      if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, tripId, res.id, 'paid')
-    },
+    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
     onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
   })
 }

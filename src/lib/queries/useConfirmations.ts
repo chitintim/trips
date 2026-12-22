@@ -30,43 +30,46 @@ export interface ConfirmationOutcome {
   status: ConfirmationStatus | null
 }
 
+/** The reply chooser's write, also made by the trip assistant: the reply, then what the database really stored. */
+export async function saveConfirmation(input: UpdateConfirmationInput): Promise<ConfirmationOutcome> {
+  const update: Record<string, unknown> = {
+    confirmation_status: input.status,
+    confirmation_note: input.note?.trim() || null,
+    updated_at: new Date().toISOString(),
+  }
+  if (input.status !== 'conditional') {
+    update.conditional_type = 'none'
+    update.conditional_date = null
+    update.conditional_user_ids = null
+  } else {
+    update.conditional_type = input.conditionalType
+    update.conditional_date = input.conditionalDate || null
+    update.conditional_user_ids = input.conditionalUserIds?.length ? input.conditionalUserIds : null
+  }
+
+  // Count form (no .select()): a RETURNING would make Postgres require the
+  // updated row to pass the SELECT policy, which can depend on the row's state.
+  const { count, error } = await supabase
+    .from('trip_participants')
+    .update(update, { count: 'exact' })
+    .eq('trip_id', input.tripId)
+    .eq('user_id', input.userId)
+  throwIfError(error)
+  assertCountAffected(count, "Your status couldn't be saved: you may no longer be on this trip.")
+  // Read back what the database really stored: the capacity trigger can turn "I'm in" into "on the waitlist".
+  const { data: stored } = await supabase
+    .from('trip_participants')
+    .select('confirmation_status')
+    .eq('trip_id', input.tripId)
+    .eq('user_id', input.userId)
+    .maybeSingle()
+  return { status: (stored?.confirmation_status ?? null) as ConfirmationStatus | null }
+}
+
 export function useUpdateConfirmationStatus(tripId: string) {
   const logActivity = useTripActivityLog(tripId)
   return useOptimisticMutation<ConfirmationOutcome, UpdateConfirmationInput, ParticipantWithUser[]>({
-    mutationFn: async (input) => {
-      const update: Record<string, unknown> = {
-        confirmation_status: input.status,
-        confirmation_note: input.note?.trim() || null,
-        updated_at: new Date().toISOString(),
-      }
-      if (input.status !== 'conditional') {
-        update.conditional_type = 'none'
-        update.conditional_date = null
-        update.conditional_user_ids = null
-      } else {
-        update.conditional_type = input.conditionalType
-        update.conditional_date = input.conditionalDate || null
-        update.conditional_user_ids = input.conditionalUserIds?.length ? input.conditionalUserIds : null
-      }
-
-      // Count form (no .select()): a RETURNING would make Postgres require the
-      // updated row to pass the SELECT policy, which can depend on the row's state.
-      const { count, error } = await supabase
-        .from('trip_participants')
-        .update(update, { count: 'exact' })
-        .eq('trip_id', input.tripId)
-        .eq('user_id', input.userId)
-      throwIfError(error)
-      assertCountAffected(count, "Your status couldn't be saved: you may no longer be on this trip.")
-      // Read back what the database really stored: the capacity trigger can turn "I'm in" into "on the waitlist".
-      const { data: stored } = await supabase
-        .from('trip_participants')
-        .select('confirmation_status')
-        .eq('trip_id', input.tripId)
-        .eq('user_id', input.userId)
-        .maybeSingle()
-      return { status: (stored?.confirmation_status ?? null) as ConfirmationStatus | null }
-    },
+    mutationFn: saveConfirmation,
     queryKey: () => [queryKeys.participants(tripId), queryKeys.confirmationSummary(tripId)],
     updater: (participants, input) => {
       if (!participants) return participants as unknown as ParticipantWithUser[]

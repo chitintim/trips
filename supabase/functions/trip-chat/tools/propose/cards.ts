@@ -18,6 +18,11 @@ export type ActionKind =
   | 'suggest_option'
   | 'create_question'
   | 'add_option'
+  | 'claim_items'
+  | 'not_there'
+  | 'rsvp'
+  | 'record_payment'
+  | 'edit_todo'
   | 'open_screen'
 
 /** Kinds stored as chat_actions rows (open_screen is not). */
@@ -452,4 +457,113 @@ export interface OpenScreenPreview {
   label: string
   /** Title of the thing it opens when it has one (trip text; for the card only, never sent to the model). */
   subject: string | null
+}
+
+// ---------------------------------------------------------------------------
+// claim_items / not_there (my part of an itemised receipt)
+// ---------------------------------------------------------------------------
+
+export interface ClaimItemsParams {
+  expense_id: string
+  /** Only the lines that change. quantity = my whole-unit total on the line afterwards (0 = off it). */
+  lines: Array<{ line_item_id: string; quantity: number }>
+}
+
+export interface ClaimItemsPreview {
+  receipt_title: string
+  currency: string
+  lines: Array<{ line_item_id: string; name: string; quantity: number; previous: number; amount_text: string }>
+}
+
+export interface ClaimItemsBasis extends BasisCommon {
+  /** My own quantity per changed line when proposed. */
+  my_quantities: Record<string, number>
+}
+
+export interface NotThereParams {
+  expense_id: string
+}
+
+export interface NotTherePreview {
+  receipt_title: string
+}
+
+export interface NotThereBasis extends BasisCommon {
+  previous_response: 'done' | 'not_there' | null
+}
+
+// ---------------------------------------------------------------------------
+// rsvp (my reply to "Are you coming?")
+// ---------------------------------------------------------------------------
+
+export interface RsvpParams {
+  answer: 'in' | 'out' | 'maybe'
+  /** The reply to store (the database may still turn 'confirmed' into the waitlist). */
+  status: 'confirmed' | 'declined' | 'cancelled' | 'interested'
+  user_id: string
+}
+
+export interface RsvpPreview {
+  previous_label: string
+  will_waitlist: boolean
+  reply_by_label: string | null
+  reply_by_passed: boolean
+}
+
+export interface RsvpBasis extends BasisCommon {
+  previous_status: string
+  will_waitlist: boolean
+}
+
+// ---------------------------------------------------------------------------
+// record_payment
+// ---------------------------------------------------------------------------
+
+export interface RecordPaymentParams {
+  direction: 'i_paid' | 'they_paid'
+  other_user_id: string
+  amount_minor: number
+  /** The trip currency. */
+  currency: string
+  paid_on: string
+  method: string | null
+  note: string | null
+  /** The idempotency key record_payment takes: confirming twice makes one payment. */
+  client_id: string
+}
+
+export interface RecordPaymentPreview {
+  other: PersonRef
+  amount_text: string
+  date_label: string
+}
+
+export interface RecordPaymentBasis extends BasisCommon {
+  owes_minor: number
+}
+
+// ---------------------------------------------------------------------------
+// edit_todo
+// ---------------------------------------------------------------------------
+
+export interface EditTodoParams {
+  source: 'action' | 'checklist'
+  id: string
+  /** null = keep the title. */
+  title: string | null
+  due: 'keep' | 'date' | 'before_trip' | 'none'
+  due_date: string | null
+}
+
+export interface EditTodoPreview {
+  title: string
+  new_title: string | null
+  due_before: string | null
+  due_after: string | null
+}
+
+export interface EditTodoBasis extends BasisCommon {
+  title: string
+  due_date: string | null
+  before_trip: boolean
 }

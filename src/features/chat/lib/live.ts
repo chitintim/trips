@@ -7,6 +7,9 @@ import { useActions, useTodoWhoSupport, type ActionWithCompletions } from '../..
 import { useChecklists, type ChecklistItem } from '../../../lib/queries/useChecklists'
 import { questionPassesKey, useQuestionPasses, useSections, useVotes, type OptionVoteWithUser, type QuestionPass, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
+import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import { useSettlementCarryovers, useSettlements, type Settlement, type SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { claimResponsesKey, useClaimResponses, type ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import { useParticipants, useTrip, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent, Trip } from '../../../types'
 import type { LiveData } from '../actions/types'
@@ -23,6 +26,7 @@ interface Inputs {
   checklists: ChecklistItem[] | undefined
   events: TimelineEvent[] | undefined
   todoWho: boolean
+  money?: LiveData['money']
 }
 
 /** The person's full name as the trip knows them (cards disambiguate and never shorten it; see `personName`). */
@@ -48,11 +52,17 @@ export function buildLive(i: Inputs): LiveData {
     actions: i.actions ?? [],
     checklists: i.checklists ?? [],
     events: i.events,
+    trip: i.trip,
+    participants: i.participants,
+    money: i.money,
   }
 }
 
+/** Cards of these kinds are drawn from the trip's expenses and payments, which are only read while one is on screen. */
+export const MONEY_KINDS: ReadonlySet<string> = new Set(['claim_items', 'not_there', 'record_payment'])
+
 /** Live data for rendering: subscribes to the same caches the screens use, so a card re-checks itself as the data changes. */
-export function useChatLive(trip: Trip, userId: string | undefined, canManage: boolean, enabled: boolean): LiveData | null {
+export function useChatLive(trip: Trip, userId: string | undefined, canManage: boolean, enabled: boolean, needsMoney = false): LiveData | null {
   const id = enabled ? trip.id : undefined
   const { data: tripData } = useTrip(id)
   const { data: participants } = useParticipants(id)
@@ -64,6 +74,15 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
   const { data: timeline, status: timelineStatus } = useTimeline(id)
   const events = timelineStatus === 'success' ? timeline : undefined
   const todoWho = useTodoWhoSupport()
+  const moneyId = needsMoney ? id : undefined
+  const { data: expenseData } = useExpenses(moneyId)
+  const { data: settlements } = useSettlements(moneyId)
+  const { data: carryovers } = useSettlementCarryovers(moneyId)
+  const responses = useClaimResponses(moneyId)
+  const money = useMemo(
+    () => (expenseData && settlements && carryovers && !responses.isPending ? { expenses: expenseData.expenses, settlements, carryovers, responses: responses.rows } : undefined),
+    [expenseData, settlements, carryovers, responses.isPending, responses.rows]
+  )
   return useMemo(
     () =>
       userId
@@ -79,9 +98,10 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
             checklists,
             events,
             todoWho,
+            money,
           })
         : null,
-    [userId, tripData, trip, canManage, participants, sections, votes, passesResult.available, passesResult.passes, actions, checklists, events, todoWho]
+    [userId, tripData, trip, canManage, participants, sections, votes, passesResult.available, passesResult.passes, actions, checklists, events, todoWho, money]
   )
 }
 
@@ -89,7 +109,14 @@ export function useChatLive(trip: Trip, userId: string | undefined, canManage: b
 export function readLive(queryClient: QueryClient, trip: Trip, userId: string, canManage: boolean): LiveData {
   const t = trip.id
   const passesState = queryClient.getQueryState(questionPassesKey(t))
+  const expenseData = queryClient.getQueryData<{ expenses: ExpenseWithDetails[] }>(queryKeys.expenses(t))
+  const settlements = queryClient.getQueryData<Settlement[]>(queryKeys.settlements(t))
+  const carryovers = queryClient.getQueryData<SettlementCarryover[]>(queryKeys.settlementCarryovers(t))
   return buildLive({
+    money:
+      expenseData && settlements && carryovers
+        ? { expenses: expenseData.expenses, settlements, carryovers, responses: queryClient.getQueryData<ClaimResponseRow[]>(claimResponsesKey(t)) ?? [] }
+        : undefined,
     userId,
     trip: queryClient.getQueryData<Trip>(queryKeys.tripDetail(t)) ?? trip,
     canManage,
@@ -107,7 +134,7 @@ export function readLive(queryClient: QueryClient, trip: Trip, userId: string, c
 /** Refetch what the cards read, so a suggestion is checked (and an answer planned) against the true state. */
 export async function refreshLive(queryClient: QueryClient, tripId: string): Promise<void> {
   await Promise.all(
-    [queryKeys.tripDetail(tripId), queryKeys.participants(tripId), queryKeys.sections(tripId), queryKeys.votes(tripId), questionPassesKey(tripId), queryKeys.actions(tripId), queryKeys.checklists(tripId), queryKeys.timeline(tripId)].map((queryKey) =>
+    [queryKeys.tripDetail(tripId), queryKeys.participants(tripId), queryKeys.sections(tripId), queryKeys.votes(tripId), questionPassesKey(tripId), queryKeys.actions(tripId), queryKeys.checklists(tripId), queryKeys.timeline(tripId), queryKeys.expenses(tripId), claimResponsesKey(tripId), queryKeys.settlements(tripId), queryKeys.settlementCarryovers(tripId)].map((queryKey) =>
       queryClient.refetchQueries({ queryKey, exact: true }).catch(() => undefined)
     )
   )

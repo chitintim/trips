@@ -6,9 +6,9 @@
  * Nothing here ever carries model prose: the cards are built from `params` plus the app's own live data.
  */
 
-export type ActionKind = 'add_todo' | 'tick_todo' | 'answer' | 'add_expense' | 'suggest_option' | 'create_question' | 'add_option' | 'set_travel' | 'add_plan_item' | 'open_screen'
+export type ActionKind = 'add_todo' | 'tick_todo' | 'answer' | 'add_expense' | 'suggest_option' | 'create_question' | 'add_option' | 'set_travel' | 'add_plan_item' | 'claim_items' | 'not_there' | 'rsvp' | 'record_payment' | 'edit_todo' | 'open_screen'
 
-export const ACTION_KINDS: readonly ActionKind[] = ['add_todo', 'tick_todo', 'answer', 'add_expense', 'suggest_option', 'create_question', 'add_option', 'set_travel', 'add_plan_item', 'open_screen']
+export const ACTION_KINDS: readonly ActionKind[] = ['add_todo', 'tick_todo', 'answer', 'add_expense', 'suggest_option', 'create_question', 'add_option', 'set_travel', 'add_plan_item', 'claim_items', 'not_there', 'rsvp', 'record_payment', 'edit_todo', 'open_screen']
 
 export type ActionStatus = 'proposed' | 'executing' | 'done' | 'failed' | 'dismissed' | 'expired' | 'edited_elsewhere'
 const STATUSES: readonly string[] = ['proposed', 'executing', 'done', 'failed', 'dismissed', 'expired', 'edited_elsewhere']
@@ -192,4 +192,39 @@ export interface OpenScreenParams {
   target: string
   id: string | null
   open_param: string
+}
+
+export interface ClaimItemsParams {
+  expense_id: string
+  /** Only the lines that change; quantity = my whole-unit total on the line afterwards (0 = off it). */
+  lines: Array<{ line_item_id: string; quantity: number }>
+}
+
+export interface NotThereParams {
+  expense_id: string
+}
+
+export interface RsvpParams {
+  answer: 'in' | 'out' | 'maybe'
+  status: 'confirmed' | 'declined' | 'cancelled' | 'interested'
+  user_id: string
+}
+
+export interface RecordPaymentParams {
+  direction: 'i_paid' | 'they_paid'
+  other_user_id: string
+  amount_minor: number
+  currency: string
+  paid_on: string
+  method: string | null
+  note: string | null
+  client_id: string
+}
+
+export interface EditTodoParams {
+  source: 'action' | 'checklist'
+  id: string
+  title: string | null
+  due: 'keep' | 'date' | 'before_trip' | 'none'
+  due_date: string | null
 }

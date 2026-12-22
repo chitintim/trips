@@ -58,6 +58,7 @@ export type OpenTarget =
   | { kind: 'claim'; id: string }
   | { kind: 'setup' }
   | { kind: 'waitlist' }
+  | { kind: 'people' }
   | { kind: 'decide'; id: string }
   | { kind: 'book'; id: string }
   | { kind: 'actions'; segment: 'actions' | 'bring' }
@@ -76,6 +77,7 @@ const BARE_KINDS: Record<string, OpenTarget> = {
   'travel-details': { kind: 'travel-details' },
   setup: { kind: 'setup' },
   waitlist: { kind: 'waitlist' },
+  people: { kind: 'people' },
   ask: { kind: 'ask' },
   // Older links (action notes, emails sent before the to-dos engine).
   actions: { kind: 'actions', segment: 'actions' },
@@ -310,6 +312,9 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
       if (!ctx.isOrganizer || ctx.tripFinished || !option || !section || option.booked || section.status !== 'completed' || ctx.ownChoiceSectionIds.has(section.id)) return soft(DEEP_LINK_TOASTS.organiserGone)
       return { space: 'plan', open: { sheet: 'manage-question', id: section.id, mode: 'book', optionId: option.id } }
     }
+
+    case 'people':
+      return { space: 'people' }
 
     case 'waitlist':
       // The waitlist tab lives on People; only an organiser can offer a place.

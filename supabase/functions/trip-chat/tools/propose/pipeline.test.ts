@@ -10,7 +10,8 @@ const todo = (title: string, o: Record<string, unknown> = {}) => ({ title, notes
 
 Deno.test('tool list: fixed order and names', () => {
   assertEquals(PROPOSE_TOOLS.map((t) => t.name), [
-    'propose_add_todo', 'propose_set_my_travel', 'propose_add_plan_item', 'propose_tick_todo', 'propose_answer', 'propose_add_expense', 'propose_suggest_option', 'propose_create_question', 'propose_add_option', 'open_screen',
+    'propose_add_todo', 'propose_set_my_travel', 'propose_add_plan_item', 'propose_tick_todo', 'propose_answer', 'propose_add_expense', 'propose_suggest_option', 'propose_create_question', 'propose_add_option',
+    'propose_claim_items', 'propose_not_there', 'propose_rsvp', 'propose_record_payment', 'propose_edit_todo', 'open_screen',
   ])
 })
 

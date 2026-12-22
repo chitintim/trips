@@ -36,7 +36,7 @@ export const openScreenSchema = {
       type: 'string',
       enum: [...OPEN_TARGETS],
       description:
-        'Which screen. With an id: question, todo, bring, payment, item, claim (an expense), decide (a question; organisers), book (an option; organisers). Without an id: todos, rsvp, answer-all, settle, travel-details, setup (organisers), actions, actions-bring.',
+        'Which screen. With an id: question, todo, bring, payment, item, claim (an expense), decide (a question; organisers), book (an option; organisers). Without an id: todos, rsvp, answer-all, settle, travel-details, setup (organisers), actions, actions-bring, people (who is coming; where organisers answer for someone).',
     },
     id: { type: ['string', 'null'], format: 'uuid', description: 'The id for targets that need one (from the trip context or a tool result); null otherwise.' },
   },

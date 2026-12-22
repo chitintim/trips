@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { moduleFor } from '../actions'
+import { rsvpDoneText } from '../actions/rsvp'
 import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, ChatRpcError, type ChatRpc } from './chatApi'
 import type { ChatActionEnvelope } from './payload'
@@ -128,7 +129,7 @@ export async function dismissAction(action: ChatActionEnvelope, rpc: ChatRpc): P
 /** Undo is offered for 10 minutes after a self-only action finished, on kinds that can be reversed. */
 export function canUndo(action: ChatActionEnvelope, nowMs: number, live?: LiveData | null): boolean {
   const mod = moduleFor(action.kind)
-  if (!mod?.undo || action.status !== 'done' || action.requires !== 'tap' || !action.finished_at) return false
+  if (!mod?.undo || action.status !== 'done' || (action.requires !== 'tap' && !mod.undoInReview) || !action.finished_at) return false
   if (wasUndone(action)) return false
   const t = Date.parse(action.finished_at)
   if (!Number.isFinite(t) || nowMs - t > UNDO_WINDOW_MS) return false
@@ -178,6 +179,11 @@ const STUCK_WHERE: Record<string, string> = {
   add_option: 'the Plan tab',
   set_travel: 'your travel',
   add_plan_item: 'the Plan tab',
+  claim_items: 'the receipt',
+  not_there: 'the receipt',
+  rsvp: 'your reply on People',
+  record_payment: 'Settle up',
+  edit_todo: 'your to-dos',
 }
 /** "It went through": close the stuck row as done (the person saw it on the screen). Reconciled, never re-run. */
 export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc): Promise<ChatActionEnvelope | null> {
@@ -218,6 +224,16 @@ export function outcomeLine(action: ChatActionEnvelope): string | null {
       return 'Travel saved.'
     case 'add_plan_item':
       return 'Added to the plan.'
+    case 'claim_items':
+      return 'Saved what you had.'
+    case 'not_there':
+      return "You've said you weren't there."
+    case 'rsvp':
+      return rsvpDoneText(action)
+    case 'record_payment':
+      return 'Payment recorded.'
+    case 'edit_todo':
+      return 'To-do updated.'
     default:
       return null
   }

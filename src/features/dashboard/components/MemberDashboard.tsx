@@ -1,3 +1,4 @@
+// one-primary: the header button and the empty state button never show together
 import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton } from '../../../components/ui'
@@ -11,9 +12,9 @@ import { isMyTrip, orderDashboardTrips } from '../lib/landing'
 import { tripToday, useClockKey } from '../../../lib/time'
 
 /**
- * "Your trips", for somebody who is not the site admin: the next trip first (under way, else the nearest upcoming one)
- * as the one card with a filled button, then the other current trips, then past trips, always visible. Nothing here
- * moves the person on by itself.
+ * "Your trips", for somebody who is not the site admin: the next trip first (under way, else the nearest upcoming one),
+ * then the other current trips, then past trips, always visible. A card is the way into its trip; "New trip" is the one
+ * filled button. Nothing here moves the person on by itself.
  */
 export function MemberDashboard() {
   const { user } = useAuth()
@@ -44,7 +45,6 @@ export function MemberDashboard() {
   const loadFailed = isError && !trips
   const noTrips = !isLoading && !loadFailed && myTrips.length === 0
   const putAway = archivedTrips.length > 0 || hiddenTrips.length > 0
-  const [next, ...others] = ordered.active
   // From 1024px the trips that are over or out of the way get a column of their own, when there is something for both columns.
   const hasAside = ordered.past.length > 0 || putAway || publicTrips.length > 0
   const twoColumns = !isLoading && !loadFailed && hasAside && (ordered.active.length > 0 || noTrips)
@@ -59,7 +59,7 @@ export function MemberDashboard() {
           <h2 className="text-title text-[var(--text-primary)]">Your trips</h2>
           {/* With no trips at all the empty state holds the button. */}
           {!isLoading && !(noTrips && !putAway) && (
-            <Button variant="secondary" size="sm" onClick={() => setCreateOpen(true)}>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
               New trip
             </Button>
           )}
@@ -93,12 +93,7 @@ export function MemberDashboard() {
             <EmptyState compact title="No trips yet" description="Start one, then invite your friends." action={<Button onClick={() => setCreateOpen(true)}>New trip</Button>} />
           </Card>
         ) : (
-          <>
-            {next && <TripCard key={next.id} trip={next} featured />}
-            {others.map((trip) => (
-              <TripCard key={trip.id} trip={trip} />
-            ))}
-          </>
+          ordered.active.map((trip) => <TripCard key={trip.id} trip={trip} />)
         )}
       </div>
 

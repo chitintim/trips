@@ -13,14 +13,23 @@ export interface TripMenuEntry {
 export interface TripMenuProps {
   isOpen: boolean
   onClose: () => void
+  /** The trip's whole name: the menu's heading. */
+  tripName: string
   /** Each group after the first sits under a small gap; empty ones are left out. */
   groups: TripMenuEntry[][]
 }
 
 /** The trip's menu as a sheet. */
-export function TripMenu({ isOpen, onClose, groups }: TripMenuProps) {
+export function TripMenu({ isOpen, onClose, tripName, groups }: TripMenuProps) {
+  // The heading reads as the trip's name; the sheet is still spoken as the trip menu. Modal types its title as a string but only renders it.
+  const title = (
+    <>
+      {tripName}
+      <span className="sr-only">, Trip menu</span>
+    </>
+  ) as unknown as string
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Trip menu">
+    <Modal isOpen={isOpen} onClose={onClose} title={title}>
       <div className="-mx-4 space-y-4">
         {groups
           .filter((g) => g.length > 0)

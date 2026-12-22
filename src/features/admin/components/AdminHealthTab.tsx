@@ -121,7 +121,9 @@ export function AdminHealthTabLabel() {
   const status = data?.overall
   return (
     <span className="inline-flex items-center gap-2">
-      <Icon name="health" size={20} />
+      <span className="contents max-md:hidden">
+        <Icon name="health" size={20} />
+      </span>
       Health
       {status && status !== 'green' && (
         <span

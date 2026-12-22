@@ -16,31 +16,39 @@ const trip = (mock: MockBackend, id: string = ID.tripPlan) => mock.db.trips.find
 const addSlot = (page: Page) => page.locator('nav, aside').getByRole('button', { name: 'Add', exact: true }).filter({ visible: true })
 const todayTab = (page: Page) => page.getByRole('button', { name: /^Today(,|$)/ }).filter({ visible: true })
 
-test('the whole trip name shows at 390 and 320px', async ({ page, mock, isMobile }) => {
+test('the header holds one line of the trip name at 390 and 320px, and the menu is headed with all of it', async ({ page, mock, isMobile }) => {
   test.skip(!isMobile, 'phone widths')
   await signIn(page, mock)
-  for (const name of ['Japow 2027', LONG]) {
-    trip(mock).name = name
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      await page.goto(T)
-      const h1 = page.getByRole('heading', { level: 1, name })
-      await expect(h1).toBeVisible()
-      const fit = await h1.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, overflow: getComputedStyle(el).textOverflow, hidden: el.scrollHeight - el.clientHeight }))
-      expect(fit.over, `${name} at ${width}`).toBeLessThanOrEqual(0)
-      expect(fit.hidden).toBeLessThanOrEqual(0)
-      expect(fit.overflow).not.toBe('ellipsis')
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
-      const header = page.locator('[data-trip-header]')
-      expect((await header.boundingBox())!.height).toBeGreaterThanOrEqual(56)
-      // Sticky headings below the header are told how tall it is.
-      await expect
-        .poll(() => header.evaluate((el) => Math.abs(parseFloat(getComputedStyle(el).getPropertyValue('--header-h')) - el.getBoundingClientRect().height)))
-        .toBeLessThan(1)
-      for (const button of await header.getByRole('button').all()) {
-        const box = (await button.boundingBox())!
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.5)
+      const heights: number[] = []
+      for (const name of ['Japow 2027', LONG]) {
+        trip(mock).name = name
+        await page.goto(T)
+        const h1 = page.getByRole('heading', { level: 1, name })
+        await expect(h1).toBeVisible()
+        await expect(h1).toHaveAttribute('data-trip-title', '')
+        const fit = await h1.evaluate((el) => ({ lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth }))
+        expect(fit).toEqual({ lines: 1, overflow: 'ellipsis', cut: name === LONG })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+        const header = page.locator('[data-trip-header]')
+        heights.push((await header.boundingBox())!.height)
+        // Sticky headings below the header are told how tall it is.
+        await expect
+          .poll(() => header.evaluate((el) => Math.abs(parseFloat(getComputedStyle(el).getPropertyValue('--header-h')) - el.getBoundingClientRect().height)))
+          .toBeLessThan(1)
+        for (const button of await header.getByRole('button').all()) {
+          const box = (await button.boundingBox())!
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.5)
+        }
       }
+      expect(heights[1], `${width}px ${scheme}`).toBe(heights[0])
+      await page.getByRole('button', { name: `Trip menu, ${LONG}` }).click()
+      const heading = page.getByRole('dialog', { name: 'Trip menu' }).getByRole('heading', { level: 2 })
+      await expect(heading).toContainText(LONG)
+      expect(await heading.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, overflow: getComputedStyle(el).textOverflow }))).toEqual({ over: 0, overflow: 'clip' })
     }
   }
 })

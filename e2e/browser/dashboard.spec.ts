@@ -73,7 +73,7 @@ async function expectTidy(page: Page) {
   }
 }
 
-test('the next trip is first, with the only filled button, and past trips show without a tap', async ({ page, mock }) => {
+test('the next trip is first and its card opens it, "New trip" is the one filled button, and past trips show without a tap', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Your trips' })).toBeVisible()
@@ -81,17 +81,19 @@ test('the next trip is first, with the only filled button, and past trips show w
   await expect(page.getByText('60 days to go · 3 going')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Past trips' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Harbour Settled' })).toBeVisible()
-  expect(await filled(page)).toEqual(['Open trip'])
+  expect(await filled(page)).toEqual(['New trip'])
+  await expect(page.getByRole('button', { name: 'Open trip' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0)
   await expectTidy(page)
-  await page.getByRole('button', { name: 'Open trip' }).click()
+  // The whole card is the way in, its last line included.
+  await page.getByTestId('trip-card').first().getByTestId('trip-status').click()
   await expect.poll(() => address(page)).toBe(`/${ID.tripPlan}`)
 })
 
 test('nothing moves the person on by itself', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Open trip' })).toBeVisible()
+  await expect(page.getByTestId('trip-card').first()).toBeVisible()
   await page.waitForTimeout(8000)
   expect(address(page)).toBe('/')
   await expect(page.getByText(/taking you to/i)).toHaveCount(0)
@@ -110,7 +112,7 @@ test('eleven trips with a long name: under way first, "Needs you" moves nothing,
   const names = await page.getByRole('heading', { level: 3 }).allTextContents()
   expect(names.slice(0, 3)).toEqual(['Under way now', LONG, 'Far away'])
   expect(names).toHaveLength(11)
-  expect(await filled(page)).toEqual(['Open trip'])
+  expect(await filled(page)).toEqual(['New trip'])
   const colours = await page.locator('[data-trip-hue]').evaluateAll((tiles) => tiles.map((t) => getComputedStyle(t).backgroundColor))
   expect(new Set(colours).size).toBeGreaterThan(1)
   await expectTidy(page)
@@ -131,7 +133,7 @@ test('no trips: one sentence and one filled button, which opens the wizard with 
   await expect(sheet.getByLabel(/^Trip name/)).toBeFocused()
 })
 
-test('"Needs you" is first on the status line of every card and row, and "Open trip" has its own line', async ({ page, mock }) => {
+test('"Needs you" is first on the status line of every card and row, and every card is one link', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   list(mock, [row('Next', 16, 1, {}, 1), row('Later', 40, 2, {}, 1), row('Gone', -100, 3, {}, 1)])
   await page.goto('/')
@@ -141,10 +143,12 @@ test('"Needs you" is first on the status line of every card and row, and "Open t
     const lines = page.getByTestId('trip-status')
     await expect(lines).toHaveCount(3)
     for (const line of await lines.all()) expect((await line.textContent())!.startsWith('Needs you')).toBe(true)
-    const open = page.getByRole('button', { name: 'Open trip' })
-    const [button, card] = [(await open.boundingBox())!, (await page.getByTestId('trip-card').first().boundingBox())!]
-    expect(button.width).toBeGreaterThan(card.width - 36)
-    expect(button.y).toBeGreaterThan((await lines.first().boundingBox())!.y + 10)
+    for (const card of await page.getByTestId('trip-card').all()) {
+      const [link, box] = [(await card.getByRole('link').boundingBox())!, (await card.boundingBox())!]
+      expect(box.height - link.height).toBeLessThanOrEqual(2)
+      expect(box.width - link.width).toBeLessThanOrEqual(2)
+      await expect(card.getByRole('button')).toHaveCount(0)
+    }
   }
   await expectTidy(page)
 })
@@ -168,7 +172,7 @@ test('from 1024px: two columns when there is something for the second one, else 
   expect((await at('Trips')).x).toBe(card.x)
   const profile = (await page.getByRole('button', { name: 'Profile' }).boundingBox())!
   expect(Math.abs(profile.x + profile.width - 8 - (past.x + past.width))).toBeLessThanOrEqual(1)
-  expect(await filled(page)).toEqual(['Open trip'])
+  expect(await filled(page)).toEqual(['New trip'])
 
   await page.setViewportSize({ width: 1024, height: 800 })
   expect(await sideways()).toBeLessThanOrEqual(0)
@@ -184,13 +188,13 @@ test('from 1024px: two columns when there is something for the second one, else 
   await expect(page.locator('[data-two-columns]')).toHaveCount(0)
 })
 
-test('only past trips: nothing filled, the list is there', async ({ page, mock }) => {
+test('only past trips: "New trip" is filled, the list is there', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   list(mock, [row('Long ago', -100, 1)])
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Long ago' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'New trip' })).toBeVisible()
-  expect(await filled(page)).toEqual([])
+  expect(await filled(page)).toEqual(['New trip'])
 })
 
 test('the list that fails to load says so and loads again from the same place', async ({ page, mock }) => {
@@ -253,7 +257,7 @@ test('the admin frame: 44px targets, no emoji in the tabs, no sideways scroll of
   await signIn(page, mock)
   await page.goto('/')
   for (const name of ['Trips', 'Users', 'Invitations']) {
-    await page.getByRole('tab', { name, exact: true }).click()
+    await page.getByRole('tab', { name: name === 'Invitations' ? /^Invit/ : name, exact: true }).click()
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
     expect((await filled(page)).length).toBeLessThanOrEqual(1)
     for (const width of [1280, 390, 320]) {
@@ -311,7 +315,7 @@ test('admin Trips, Users and Invitations: rows on a phone, a table from 768px, n
       inside: [...document.querySelectorAll('main ul[aria-label] *, main table *')].filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > window.innerWidth + 0.5).length,
     }))
   for (const name of ['Trips', 'Users', 'Invitations']) {
-    await page.getByRole('tab', { name, exact: true }).click()
+    await page.getByRole('tab', { name: name === 'Invitations' ? /^Invit/ : name, exact: true }).click()
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
       for (const width of [390, 320, 768, 1280]) {

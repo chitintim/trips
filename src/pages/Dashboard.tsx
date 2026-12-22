@@ -23,6 +23,7 @@ import {
   Icon,
   Input,
   Modal,
+  Row,
   Select,
   SheetForm,
   Skeleton,
@@ -32,6 +33,7 @@ import {
   useToast,
 } from '../components/ui'
 import { ProfileModal } from '../components/ProfileModal'
+import { SignOutRow } from '../features/account/components/SignOutRow'
 import { RemoveTestAccounts } from '../features/admin/components/RemoveTestAccounts'
 import { ViewUserTripsModal } from '../components/ViewUserTripsModal'
 import { ManageInvitationAccountSheet } from '../components/ManageInvitationAccountSheet'
@@ -66,6 +68,7 @@ export function Dashboard() {
   const scrollDirection = useScrollDirection()
   const [activeTab, setActiveTab] = useState<AdminTab>('health')
   const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
 
   const { data: currentUser, isLoading } = useCurrentUserRow(user?.id)
   const isAdmin = currentUser?.role === 'admin'
@@ -85,10 +88,12 @@ export function Dashboard() {
 
   return (
     <div className="group/page min-h-screen bg-[var(--surface-page)]">
-      {/* Header */}
+      {/* Header. On a phone the admin one is long (the places wrap), so there it scrolls away with the page. */}
       <header
-        className={`sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
-          scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
+        className={`border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
+          isAdmin
+            ? `md:sticky md:top-0 md:z-sticky ${scrollDirection === 'down' ? 'md:-translate-y-full' : ''}`
+            : `sticky top-0 z-sticky ${scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'}`
         }`}
       >
         <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-[44rem] lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]'}`}>
@@ -99,8 +104,9 @@ export function Dashboard() {
           {currentUser && (
             <button
               type="button"
-              onClick={() => setProfileModalOpen(true)}
+              onClick={() => (isAdmin ? setAccountOpen(true) : setProfileModalOpen(true))}
               aria-label="Profile"
+              aria-haspopup="dialog"
               className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--action)]"
             >
               <UserAvatar avatarData={currentUser} size="sm" />
@@ -112,11 +118,14 @@ export function Dashboard() {
           <div className="border-t border-[var(--border-subtle)] pt-1">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <Tabs value={activeTab} onChange={(v) => setActiveTab(v as AdminTab)}>
-                <Tabs.List>
+                <Tabs.List wrap>
                   <Tabs.Tab value="health"><AdminHealthTabLabel /></Tabs.Tab>
                   <Tabs.Tab value="trips">Trips</Tabs.Tab>
                   <Tabs.Tab value="users">Users</Tabs.Tab>
-                  <Tabs.Tab value="invitations">Invitations</Tabs.Tab>
+                  <Tabs.Tab value="invitations">
+                    <span className="md:hidden">Invites</span>
+                    <span className="max-md:hidden">Invitations</span>
+                  </Tabs.Tab>
                   <Tabs.Tab value="announcements">Announcements</Tabs.Tab>
                   <Tabs.Tab value="aiUsage">AI usage</Tabs.Tab>
                   <Tabs.Tab value="assistant">Assistant</Tabs.Tab>
@@ -138,12 +147,36 @@ export function Dashboard() {
             {activeTab === 'invitations' && <AdminInvitationsTab />}
             {activeTab === 'announcements' && <AdminAnnouncementsTab />}
             {activeTab === 'aiUsage' && <AdminAiUsageTab />}
-            {activeTab === 'assistant' && <AdminAssistantTab />}
+            {/* Reading width: the settings and the table under them line up. */}
+            {activeTab === 'assistant' && (
+              <div className="md:max-w-2xl">
+                <AdminAssistantTab />
+              </div>
+            )}
           </>
         ) : (
           <MemberDashboard />
         )}
       </main>
+
+      {currentUser && accountOpen && (
+        <Modal isOpen onClose={() => setAccountOpen(false)} size="sm" title={currentUser.full_name || currentUser.email}>
+          <div className="space-y-3">
+            <Card noPadding>
+              <Row
+                leading={<Icon name="person" />}
+                title="Profile and settings"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setAccountOpen(false)
+                  setProfileModalOpen(true)
+                }}
+              />
+            </Card>
+            <SignOutRow />
+          </div>
+        </Modal>
+      )}
 
       {currentUser && (
         <ProfileModal
@@ -612,7 +645,7 @@ function AdminInvitationsTab() {
           rows={found.rows}
           rowKey={(invitation) => invitation.invitation_id}
           columns={[
-            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="font-mono">{invitation.code}</span> },
+            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="whitespace-nowrap font-mono">{invitation.code}</span> },
             {
               key: 'status',
               header: 'Status',
@@ -628,12 +661,13 @@ function AdminInvitationsTab() {
             {
               key: 'account',
               header: 'Account',
+              phone: 'block',
               cell: (invitation) =>
                 invitation.account_user_id ? (
                   <div className="min-w-0 space-y-1">
                     <p className="break-words font-medium">{invitation.account_full_name || 'Unnamed user'}</p>
                     <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
-                    <div className="flex flex-wrap justify-end gap-1 md:justify-start">
+                    <div className="flex flex-wrap gap-1">
                       {accountStatusBadges(invitation).map((b) => (
                         <Badge key={b.label} variant={b.variant} size="sm">
                           {b.label}
@@ -654,7 +688,7 @@ function AdminInvitationsTab() {
           ]}
           actions={(invitation) => (
             <ActionRow
-              className="md:justify-end"
+              className="max-[360px]:[&_button]:!px-1 md:justify-end lg:flex-nowrap lg:[&_div]:flex-nowrap lg:[&_button]:whitespace-nowrap"
               danger={
                 <Button variant="danger-quiet" size="sm" onClick={() => setPendingDelete(invitation)}>
                   Delete
@@ -662,8 +696,8 @@ function AdminInvitationsTab() {
               }
             >
               {invitation.account_user_id && (
-                <Button variant="quiet" size="sm" onClick={() => setManagingUserId(invitation.account_user_id)}>
-                  Manage account
+                <Button variant="quiet" size="sm" aria-label="Manage account" onClick={() => setManagingUserId(invitation.account_user_id)}>
+                  Manage
                 </Button>
               )}
               <Button variant="quiet" size="sm" onClick={() => copyLink(invitation.code)}>

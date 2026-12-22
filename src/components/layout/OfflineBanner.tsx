@@ -6,7 +6,7 @@ import { bannerMessage } from './bannerMessage'
 
 /**
  * The one strip at the top that tells the truth about the connection . Mounted once in AppShell.
- *   - Offline (navigator.onLine + the online/offline events): nothing is queued or retried for later, so it says changes won't save.
+ *   - Offline (navigator.onLine + the online/offline events): nothing is queued or retried for later, so it says saving will fail.
  *     A save attempted now fails at once with a clear message and keeps what was typed on the screen.
  *   - Sign-in ended: the token could not be renewed. The page stays as it is; "Sign in again" opens the login page in a new tab so nothing typed is lost.
  *   - Slow: a request has been waiting a few seconds ("Still trying"); it gives up and says so after its time limit (src/lib/errors/fetchTimeout.ts).

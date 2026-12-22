@@ -737,7 +737,7 @@ function TripDetailScreen() {
       />
 
       <SheetKeyScope sheetKey="menu">
-        <TripMenu isOpen={menuOpen} onClose={() => setMenuOpen(false)} groups={menuGroups} />
+        <TripMenu isOpen={menuOpen} onClose={() => setMenuOpen(false)} tripName={trip.name} groups={menuGroups} />
       </SheetKeyScope>
 
       {replyTrackingOpen && (

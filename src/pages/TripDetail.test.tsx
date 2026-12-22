@@ -157,8 +157,8 @@ describe('trip address and Back', () => {
     mount('/t1/money')
     await settle()
     expect(screen.getByText('Money screen')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Trip menu' }))
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Trip menu' })).getByRole('button', { name: /Profile/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Trip menu/ }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: /Trip menu/ })).getByRole('button', { name: /Profile/ }))
     await settle()
     expect(screen.getByRole('dialog', { name: 'Your profile' })).toBeTruthy()
 
@@ -285,8 +285,8 @@ describe('landmarks, titles and the bottom bar', () => {
   it('offers Profile but not Sign out from the trip menu', async () => {
     mount('/t1')
     await settle()
-    fireEvent.click(screen.getByRole('button', { name: 'Trip menu' }))
-    const menu = screen.getByRole('dialog', { name: 'Trip menu' })
+    fireEvent.click(screen.getByRole('button', { name: /^Trip menu/ }))
+    const menu = screen.getByRole('dialog', { name: /Trip menu/ })
     expect(within(menu).getByRole('button', { name: /Profile/ })).toBeTruthy()
     expect(within(menu).queryByRole('button', { name: /Sign out/ })).toBeNull()
   })

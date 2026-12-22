@@ -151,7 +151,8 @@ export function cacheShare(t: Pick<Totals, 'input_tokens' | 'cache_read_tokens' 
   return d === 0 ? 0 : t.cache_read_tokens / d
 }
 
-export const formatUsd = (v: number) => `$${v.toFixed(v < 1 ? 4 : 2)}`
+/** Always two decimals, so a column of costs lines up; something that costs less than a cent is not shown as nothing. */
+export const formatUsd = (v: number) => (v > 0 && v < 0.01 ? 'under $0.01' : `$${v.toFixed(2)}`)
 
 /** PostgREST "function not found": the migration has not been applied yet. */
 export function isUsageUnavailable(err: { code?: string; message?: string } | null | undefined): boolean {

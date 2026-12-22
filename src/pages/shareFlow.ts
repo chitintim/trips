@@ -76,9 +76,9 @@ export function startingStage(read: { source: ShareSource } | null): ShareStage 
   return read.source === 'link' ? 'confirm_link' : 'pick_trip'
 }
 
-/** Trips the shared item may be added to: ones the person is on (active) and that have not ended. */
+/** Trips the shared item may be added to: ones the person is on (active), not archived, and that have not ended. */
 export function eligibleShareTrips<T extends Pick<Trip, 'end_date' | 'time_zone'> & { is_member?: boolean }>(trips: T[] | undefined, today?: string): T[] {
-  return (trips ?? []).filter((t) => t.is_member === true && t.end_date.slice(0, 10) >= (today ?? tripToday(t)))
+  return (trips ?? []).filter((t) => t.is_member === true && !(t as { archived_at?: string | null }).archived_at && t.end_date.slice(0, 10) >= (today ?? tripToday(t)))
 }
 
 /** What the `ingest` function is given: the first photo, else the link, else the text (a link found in text counts as a link). */

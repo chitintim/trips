@@ -63,6 +63,7 @@ import { AssistantTripSettings } from '../features/chat/components/AssistantTrip
 import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
 import { ADD_EXPENSE_LABEL, ADD_EXPENSE_NAV_ICON } from '../features/expenses/quick-capture/addExpenseEntry'
 import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
+import { TripLifecycleSheets, lifecycleMenu, isArchived, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
 
 /**
  * v2.1 navigation (UX_REDESIGN.md): four spaces only — Today · Plan ·
@@ -202,7 +203,11 @@ function TripDetailScreen() {
   const [actionsHighlightId, setActionsHighlightId] = useState<string | undefined>(undefined)
 
   const myParticipant = participants.find((p) => p.user_id === user?.id) || null
-  const { canManageTrip: isOrganizer } = useTripPermissions(trip)
+  const { canManageTrip: isOrganizer, isSiteAdmin } = useTripPermissions(trip)
+  // Archived = read-only for everyone (the database refuses the writes); no Add, no assistant.
+  const archived = isArchived(trip)
+  const [lifecycleSheet, setLifecycleSheet] = useState<LifecycleSheet | null>(null)
+  const setHidden = useSetTripHidden()
   // The Add entry shows whenever the Add menu would offer something (organisers: everything; members who are coming: their own plans and ideas).
   const canAdd = useAddIntents(trip).intents.length > 0
 
@@ -555,7 +560,24 @@ function TripDetailScreen() {
         return null
     }
   }
-  const fab = fabForSpace()
+  const fab = archived ? null : fabForSpace()
+  const lifecycleEntries = lifecycleMenu({
+    archived,
+    finished: isTripFinished(trip),
+    hidden: isHiddenByMe(myParticipant),
+    role: myParticipant?.role,
+    isSiteAdmin,
+    isCreator: !!user && trip.created_by === user.id,
+  })
+  const toggleHidden = async () => {
+    const hidden = !isHiddenByMe(myParticipant)
+    try {
+      await setHidden.mutateAsync({ tripId: trip.id, hidden })
+      showToast({ type: 'success', message: hidden ? 'Hidden from your list' : 'Back in your list' })
+    } catch (err) {
+      showToast({ type: 'error', message: (err as { message?: string }).message ?? "Couldn't do that" })
+    }
+  }
 
   const toShellTab = (id: SpaceId): AppShellTabItem => ({
     key: id,
@@ -640,7 +662,7 @@ function TripDetailScreen() {
                   <TodoPill count={todoCount} hasOverdue={todosOverdue} onClick={goToTodos} />
                 )}
                 {/* Ask AI — header entry point, all screens */}
-                {chatOn && (
+                {chatOn && !archived && (
                   <button
                     type="button"
                     onClick={() => setChatOpen(true)}
@@ -711,6 +733,19 @@ function TripDetailScreen() {
                           <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
                         </>
                       )}
+                      {lifecycleEntries.map((entry) => (
+                        <MenuItem
+                          key={entry.key}
+                          icon={entry.icon}
+                          label={entry.label}
+                          onClick={() => {
+                            setOverflowOpen(false)
+                            if (entry.key === 'hide') void toggleHidden()
+                            else setLifecycleSheet(entry.key)
+                          }}
+                        />
+                      ))}
+                      {lifecycleEntries.length > 0 && <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />}
                       <MenuItem
                         icon="👤"
                         label="Profile"
@@ -765,6 +800,12 @@ function TripDetailScreen() {
           </div>
         </>
 
+        {archived && (
+          <div role="status" className="border-b border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-4 py-2 text-center text-sm text-[var(--text-warn-on-soft)]">
+            This trip is archived. You can read it, but nothing can be changed and it sends no reminders.
+          </div>
+        )}
+
         {/* Space content — one error boundary per space. `position:relative`
             makes this the bounded content scroll container (UX_REDESIGN
             "Systemic layering" §2): in-content sticky elements cap at z-30,
@@ -810,6 +851,18 @@ function TripDetailScreen() {
           )}
         </div>
       </AppShell>
+
+      <TripLifecycleSheets
+        open={lifecycleSheet}
+        setOpen={setLifecycleSheet}
+        tripId={trip.id}
+        tripName={trip.name}
+        archived={archived}
+        baseCurrency={trip.base_currency || 'GBP'}
+        userId={user?.id}
+        participants={participants}
+        onGone={() => navigate('/', { replace: true })}
+      />
 
       {/* Ask AI sheet — header button opens this; lazy-mounted on first open.
           Matches the recap panel's Skeleton fallback below rather than a

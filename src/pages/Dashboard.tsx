@@ -41,6 +41,7 @@ import { accountStatusBadges } from '../lib/invitationAccountStatus'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { useFormDraft, useUnsavedChangesGuard } from '../lib/forms'
 import { User, Trip } from '../types'
+import { DeleteTripSheet, isArchived, useSetTestAccount } from '../features/trip-lifecycle'
 import { getTripStatusBadgeVariant, getTripStatusLabel, getTripTiming, isConfirmationEnabled } from '../lib/tripStatus'
 
 type AdminTab = 'health' | 'trips' | 'users' | 'invitations' | 'announcements' | 'aiUsage' | 'assistant'
@@ -213,6 +214,7 @@ function AdminTripsTab() {
   const { data: trips, isLoading } = useTrips()
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null)
+  const [deletingTrip, setDeletingTrip] = useState<Trip | null>(null)
   const queryClient = useQueryClient()
 
   const buckets = useMemo(() => bucketAndSortTrips<TripWithCount>(trips ?? []), [trips])
@@ -292,6 +294,11 @@ function AdminTripsTab() {
                           <Badge variant={getTripStatusBadgeVariant(trip.status)} size="sm">
                             {getTripStatusLabel(trip.status)}
                           </Badge>
+                          {isArchived(trip) && (
+                            <Badge variant="neutral" size="sm">
+                              Archived
+                            </Badge>
+                          )}
                           {timing && (
                             <Badge variant={timing.variant} size="sm">
                               {timing.label}
@@ -319,6 +326,17 @@ function AdminTripsTab() {
                         >
                           Edit
                         </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-[var(--text-danger)]"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setDeletingTrip(trip)
+                          }}
+                        >
+                          Delete trip
+                        </Button>
                       </td>
                     </tr>
                   )
@@ -327,6 +345,10 @@ function AdminTripsTab() {
             </table>
           </div>
         </Card>
+      )}
+
+      {deletingTrip && (
+        <DeleteTripSheet key={deletingTrip.id} tripId={deletingTrip.id} tripName={deletingTrip.name} onClose={() => setDeletingTrip(null)} onDeleted={() => setDeletingTrip(null)} />
       )}
 
       <CreateTripWizard
@@ -390,6 +412,16 @@ function AdminUsersTab() {
   })
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
+  const setTest = useSetTestAccount()
+  const { showToast } = useToast()
+  const toggleTest = async (u: User & { is_test?: boolean }) => {
+    try {
+      await setTest.mutateAsync({ userId: u.id, isTest: !u.is_test })
+      showToast({ type: 'success', message: u.is_test ? 'No longer a test account' : 'Marked as a test account' })
+    } catch (err) {
+      showToast({ type: 'error', message: (err as { message?: string }).message ?? "Couldn't change that" })
+    }
+  }
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
 
@@ -466,6 +498,11 @@ function AdminUsersTab() {
                       <Badge variant={u.role === 'admin' ? 'info' : 'neutral'} size="sm">
                         {u.role}
                       </Badge>
+                      {(u as { is_test?: boolean }).is_test && (
+                        <Badge variant="warning" size="sm" className="ml-1">
+                          Test
+                        </Badge>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
                       {tripCounts?.get(u.id) ?? 0}
@@ -477,6 +514,11 @@ function AdminUsersTab() {
                       <Button variant="ghost" size="sm" onClick={() => setSelectedUser(u)}>
                         View trips
                       </Button>
+                      {u.role !== 'admin' && (
+                        <Button variant="ghost" size="sm" onClick={() => toggleTest(u)} isLoading={setTest.isPending && setTest.variables?.userId === u.id}>
+                          {(u as { is_test?: boolean }).is_test ? 'Not a test account' : 'Mark as test'}
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

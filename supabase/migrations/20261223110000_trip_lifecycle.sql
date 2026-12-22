@@ -663,7 +663,7 @@ END
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 6. my_dashboard(): the body of 20261222130000 plus "hidden"; an archived trip only counts payments waiting for me to confirm, a hidden one counts nothing
+-- 6. my_dashboard(): the body of 20261222130000 plus "hidden", without trips I left; an archived trip only counts payments waiting for me to confirm, a hidden one counts nothing
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.my_dashboard()
 RETURNS jsonb
@@ -797,6 +797,8 @@ AS $$
   LEFT JOIN cnt c ON c.trip_id = t.id
   LEFT JOIN mine m ON m.trip_id = t.id
   LEFT JOIN attn ON attn.trip_id = t.id
+  -- a trip I left is gone from my list even when I made it (the creator can still open the row); a site admin keeps seeing every trip
+  WHERE NOT EXISTS (SELECT 1 FROM public.trip_participants x, me WHERE x.trip_id = t.id AND x.user_id = me.uid AND NOT x.active AND x.left_at IS NOT NULL AND NOT coalesce(public.is_admin(me.uid), false))
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------

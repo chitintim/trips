@@ -113,6 +113,7 @@
     const r = await row(t, 2)
     eq('left: inactive, cancelled, marked as left', [r.a, r.s, r.l !== null], [false, 'cancelled', true])
     eq('left: the unfinished to-do is released', (await own1(`select assigned_to a from trip_actions where trip_id=$1`, [t])).a, null)
+    ok('a trip I left is not in my list', !(await as(u(2), `select my_dashboard() j`)).rows[0].j.some(x => x.trip.id === t))
     ok('leaving twice is not an error', !(await call(u(2), `select leave_trip($1)`, [t])).e)
     await fails('a confirmation cannot put a leaver back', u(2), `update trip_participants set active=true where trip_id=$1 and user_id=$2`, [t, P(2)])
     // back in through a live link; a removed person cannot, and cannot fake having left
@@ -145,6 +146,14 @@
     const x = (await call('svc', `select leave_all_trips($1) j`, [P(6)]))
     ok('leave_all_trips runs for the service role', !x.e, x.e?.message)
     eq('left one, blocked on the one they alone organise', [x.r.j.left, x.r.j.blocked.map(v => [v.trip_id, v.blockers[0].code])], [[a], [[b, 'last_organiser']]])
+  }
+
+  // ---------------- a creator who left no longer lists the trip
+  {
+    const t = await mkTrip(22, [[7, 'organizer'], [8, 'organizer']], { creator: 7 })
+    await as(u(7), `select leave_trip($1)`, [t])
+    ok('creator left: gone from their list', !(await as(u(7), `select my_dashboard() j`)).rows[0].j.some(x => x.trip.id === t))
+    await fails('... and they can no longer delete it', u(7), `select delete_trip($1,'Life 22')`, [t], { hint: 'not_allowed' })
   }
 
   // ---------------- delete

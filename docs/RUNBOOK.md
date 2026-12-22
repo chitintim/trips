@@ -489,3 +489,13 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
 **Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.
+
+## Archive, leave and delete a trip (20261223110000)
+
+Order: run `supabase/rehearsal/20261223110000_trip_lifecycle_preflight.sql`, then the rehearsal (ends in `REHEARSAL PASS`), apply the migration, deploy `auto-chase`, `payment-notice`, `payment-confirm`, `receipt-notice`, `nudge-draft` and `trip-chat`, then push the front end.
+
+- An archived trip is read-only (trigger `aa_guard_archived_trip` on each trip table) and no function emails about it. `set_trip_archived(trip, false)` undoes it.
+- `delete_trip` is the only way the app deletes a trip. Receipt files of a deleted trip wait in `storage_cleanup_queue` until the hourly `auto-chase` run removes them (`done_at`); rows stuck at 24 attempts need a look.
+- Test accounts: Admin, Users, "Mark as test". A trip whose every person is a test account (or you) can then be deleted from Admin, Trips, money and all.
+- For account deletion: `leave_all_trips(user)` (service role, or the person themself) takes someone off every trip that allows it and lists the rest with the reason.
+- Rollback: `supabase/rehearsal/20261223110000_trip_lifecycle_rollback.sql`.

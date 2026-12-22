@@ -37,7 +37,8 @@ export function selectLandingTrip<T extends LandingTripLike>(
   userId: string,
   today: Date | string = new Date()
 ): T | null {
-  const candidates = trips.filter((t) => isMyTrip(t, userId) && effectiveTripStage(t, today) !== 'trip_completed')
+  // an archived or hidden trip is never offered
+  const candidates = trips.filter((t) => !(t as { archived_at?: string | null }).archived_at && !(t as { hidden?: boolean }).hidden && isMyTrip(t, userId) && effectiveTripStage(t, today) !== 'trip_completed')
   const ongoing = candidates
     .filter((t) => dateDerivedStage(t, today) === 'trip_ongoing')
     .sort((a, b) => a.end_date.localeCompare(b.end_date))

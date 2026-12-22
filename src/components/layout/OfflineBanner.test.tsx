@@ -11,7 +11,7 @@ afterEach(() => networkStatus.reset())
 describe('bannerMessage', () => {
   it('is honest: nothing is queued, so it does not promise a sync', () => {
     const t = bannerMessage({ offline: true, sessionEnded: false, slow: 0 })!
-    expect(t).toBe("You're offline. Changes won't save until you're back.")
+    expect(t).toBe("You're offline, so saving will fail until you're back.")
     expect(t).not.toMatch(/sync/i)
   })
   it('puts offline first, then the ended sign-in, then slow, else nothing', () => {

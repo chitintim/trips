@@ -14,7 +14,9 @@ describe('capacityText', () => {
     expect(invitedOverCapacityNote(undefined, 8)).toBeNull()
   })
   it('dashboard label', () => {
-    expect(dashboardCapacityLabel(1, 8)).toBe('1 going · 8 places')
+    expect(dashboardCapacityLabel(8, 12)).toBe('8 of 12 places taken')
+    expect(dashboardCapacityLabel(1, 1)).toBe('1 of 1 place taken')
+    expect(dashboardCapacityLabel(9, 8)).toBe('8 places for 9 going')
     expect(dashboardCapacityLabel(2, null)).toBe('2 going')
   })
 })

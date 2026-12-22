@@ -14,7 +14,8 @@ export function invitedOverCapacityNote(invited: number | undefined, limit: numb
   return `${invited} invited for ${countOf(limit, 'place')}`
 }
 
-/** Dashboard trip card: "1 going · 8 places". */
+/** The admin trips table: "8 of 12 places taken", or "8 going" without a limit. The words of placesLine (features/people). */
 export function dashboardCapacityLabel(confirmed: number, limit: number | null): string {
-  return limit ? `${confirmed} going · ${countOf(limit, 'place')}` : `${confirmed} going`
+  if (!limit) return `${confirmed} going`
+  return confirmed > limit ? `${countOf(limit, 'place')} for ${confirmed} going` : `${confirmed} of ${countOf(limit, 'place')} taken`
 }

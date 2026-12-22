@@ -593,23 +593,9 @@ export function removeLineItem(draft: ItemizedDraft, lineNumber: number): Itemiz
 // The currency of the items. What the items screen shows is what is saved.
 // ---------------------------------------------------------------------------
 
-/** Is there any figure here that a currency gives a meaning to? A blank draft simply takes the expense's currency. */
-export function hasItemMoney(draft: ItemizedDraft): boolean {
-  const a = draft.adjustments
-  return (
-    draft.lineItems.some((l) => l.lineTotal.trim() !== '' || l.unitPrice.trim() !== '') ||
-    draft.printedTotal.trim() !== '' ||
-    [a.tipMinor, a.discountMinor, draft.flatTaxMinor, draft.flatServiceMinor, draft.roundingMinor].some((n) => !!n)
-  )
-}
-
-/** The items as the screen opens them: figures keep the currency they were written in, a blank draft follows the expense. */
-export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): ItemizedDraft {
-  return draft.currency === expenseCurrency || hasItemMoney(draft) ? draft : { ...draft, currency: expenseCurrency }
-}
-
-/** The same numbers, called another currency (the person's answer to the question). Amounts held in minor units are rescaled so they read the same. */
+/** The same numbers, called another currency (the person's answer "keep the numbers"). Amounts held in minor units are rescaled so they read the same. */
 export function relabelCurrency(draft: ItemizedDraft, currency: string): ItemizedDraft {
+  if (draft.currency === currency) return draft
   const same = (minor: number) => toMinorUnits(fromMinorUnits(minor, draft.currency), currency)
   const optional = (minor: number | undefined) => (minor === undefined ? undefined : same(minor))
   return {
@@ -623,29 +609,25 @@ export function relabelCurrency(draft: ItemizedDraft, currency: string): Itemize
   }
 }
 
-export const CURRENCY_FIRST = 'Choose the currency first.'
-
-/** The question to ask before the items can be saved, or null when their currency is the expense's. */
-export function itemsCurrencyQuestion(items: ItemizedDraft, expenseCurrency: string): { text: string; keepItems: string; useExpense: string } | null {
-  if (items.currency === expenseCurrency) return null
-  return {
-    text: `${items.fromScan ? 'This receipt was read' : 'These items were entered'} in ${items.currency}, but the expense is in ${expenseCurrency}. Which is right?`,
-    keepItems: items.fromScan ? `${items.currency}, as on the receipt` : items.currency,
-    useExpense: expenseCurrency,
-  }
-}
-
-/** The receipt's printed total when there is one the form can take. */
-export function printedTotalText(items: ItemizedDraft): string | null {
-  const minor = draftPrintedTotalMinor(items)
-  return minor > 0 ? String(fromMinorUnits(minor, items.currency)) : null
-}
-
-/** The items draft a new, unsaved itemised expense starts from. */
-export function itemsSeed(source: { saved?: { lines: StoredLineItem[]; currency: string; total: number } | null; receipt?: ReceiptParseResult | null; currency: string }): ItemizedDraft {
-  const { saved, receipt, currency } = source
+/**
+ * The items draft a new, unsaved itemised expense starts from. `answered` is the currency the figures are held to be in (`draft.figures`): where the
+ * person said "keep the numbers", the receipt's or saved items are called that.
+ */
+export function itemsSeed(source: { saved?: { lines: StoredLineItem[]; currency: string; total: number } | null; receipt?: ReceiptParseResult | null; currency: string; answered?: string }): ItemizedDraft {
+  const { saved, receipt, currency, answered } = source
+  const relabel = (items: ItemizedDraft) => (answered === currency ? relabelCurrency(items, currency) : items)
   // Saved items are in the currency they were saved in, whatever the form says now.
-  if (saved) return fromExpenseLineItems(saved.lines, saved.currency, { printedTotalMajor: saved.total })
-  if (receipt && receipt.line_items.length > 0) return fromReceiptParseResult(receipt)
+  if (saved) return relabel(fromExpenseLineItems(saved.lines, saved.currency, { printedTotalMajor: saved.total }))
+  if (receipt && receipt.line_items.length > 0) return relabel(fromReceiptParseResult(receipt))
   return emptyItemizedDraft(currency)
+}
+
+/** The items may be opened only in the form's currency: ones with figures in another are asked about first. */
+export function itemsNeedAsking(items: ItemizedDraft, expenseCurrency: string): boolean {
+  return items.currency !== expenseCurrency && draftTotalMinor(items) > 0
+}
+
+/** Items with nothing priced yet have nothing to ask about: they take the form's currency. */
+export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): ItemizedDraft {
+  return draft.currency === expenseCurrency || draftTotalMinor(draft) > 0 ? draft : relabelCurrency(draft, expenseCurrency)
 }

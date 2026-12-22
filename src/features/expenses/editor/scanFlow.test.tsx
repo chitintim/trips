@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The receipt scan through the real form: what a scan brings goes when the receipt goes, and the items' currency is what is saved. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
@@ -174,21 +174,26 @@ describe('the currency of the items (N11)', () => {
     await click(/Itemise · 1 item read/)
   }
 
-  it('asks, and saves nothing until one is chosen', async () => {
+  const question = () => screen.queryByText('The receipt was read as ¥2,000. You chose pounds.')
+
+  it('asks, and opens and saves nothing until one is chosen', async () => {
     await changedToPounds()
-    expect(screen.getByText(/This receipt was read in JPY, but the expense is in GBP\./)).toBeTruthy()
-    fireEvent.click(save())
+    expect(question()).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save, then who had what' })).toBeNull()
+    fireEvent.submit(amountBox().closest('form')!)
     await settle()
     expect(writes.itemised).not.toHaveBeenCalled()
+    expect(writes.plain).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['JPY, as on the receipt', 'JPY'],
-    ['GBP', 'GBP'],
+    ['Keep it in yen', 'JPY'],
+    ['The receipt is in pounds: keep the numbers', 'GBP'],
   ])('"%s" saves what the screen shows', async (choice, currency) => {
     await changedToPounds()
     await click(choice)
-    expect(within(screen.getByRole('dialog')).queryByText(/Which is right/)).toBeNull()
+    expect(question()).toBeNull()
+    await click(/Itemise · 1 item read/)
     expect(screen.getByRole('dialog').textContent).toContain(currency === 'JPY' ? '¥2,000' : '£2,000.00')
     fireEvent.click(save())
     await settle()

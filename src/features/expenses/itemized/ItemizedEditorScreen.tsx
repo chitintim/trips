@@ -7,7 +7,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
-import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, itemsCurrencyQuestion, itemsInCurrency, relabelCurrency, printedTotalText, CURRENCY_FIRST, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
+import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, itemsInCurrency, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
@@ -35,12 +35,8 @@ export interface ItemizedSaveParams {
 
 export interface ItemizedEditorScreenProps {
   initialDraft: ItemizedDraft
-  /** The currency on the expense form. Items in another one are asked about before anything can be saved. */
+  /** The currency on the expense form. This screen is only opened with items in it (the form asks first), and blank items follow it. */
   expenseCurrency: string
-  /** "The items' currency is right": the form takes it, and the receipt's total. */
-  onUseItemsCurrency: (currency: string, total: string | null) => void
-  /** "The expense's currency is right": the numbers here were relabelled. */
-  onKeepCurrency: () => void
   onBack: () => void
   onSave: (params: ItemizedSaveParams) => Promise<boolean>
   /** Asked at Save time on a receipt that already has items: whose claims would be cleared? Null/empty = none. Without it the editor works it out from `existingClaims` alone. */
@@ -57,7 +53,7 @@ export interface ItemizedEditorScreenProps {
    * guard because the wizard had no idea this screen's local draft state
    * had changed.
    */
-  onDirty?: () => void
+  onDirty?: (items?: ItemizedDraft) => void
   /**
    * sessionStorage draft-persistence key + enable flag, mirroring the outer
    * wizard's useFormDraft usage (audit finding #3c) -- disabled in edit mode
@@ -94,8 +90,6 @@ export interface ItemizedEditorScreenProps {
 export function ItemizedEditorScreen({
   initialDraft,
   expenseCurrency,
-  onUseItemsCurrency,
-  onKeepCurrency,
   onBack,
   onSave,
   onPreviewClear,
@@ -116,7 +110,6 @@ export function ItemizedEditorScreen({
 }: ItemizedEditorScreenProps) {
   const { values: held, setValues: setDraft, clearDraft } = useFormDraft<ItemizedDraft>(draftKey, initialDraft, { enabled: draftEnabled })
   const draft = useMemo(() => itemsInCurrency(held, expenseCurrency), [held, expenseCurrency])
-  const currencyQuestion = itemsCurrencyQuestion(draft, expenseCurrency)
   const { showToast } = useToast()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
@@ -129,7 +122,7 @@ export function ItemizedEditorScreen({
 
   const handleDraftChange = (next: ItemizedDraft) => {
     setDraft(next)
-    onDirty?.()
+    onDirty?.(next)
   }
 
   const toggleParticipant = (userId: string) => {
@@ -184,7 +177,7 @@ export function ItemizedEditorScreen({
 
   const handleSaveClick = () =>
     guarded(async () => {
-      if (noOneChosen || hasProblems || currencyQuestion) return
+      if (noOneChosen || hasProblems) return
       if (!hasClaimData) return runSave()
       const params = buildParams()
       if (onPreviewClear) {
@@ -221,35 +214,6 @@ export function ItemizedEditorScreen({
   return (
     <div className="space-y-4" ref={rootRef}>
       {notice}
-      {currencyQuestion && (
-        <Banner tone="warn" role="status">
-          <p className="font-medium">{currencyQuestion.text}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isSaving}
-              onClick={() => {
-                onDirty?.()
-                onUseItemsCurrency(draft.currency, printedTotalText(draft))
-              }}
-            >
-              {currencyQuestion.keepItems}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isSaving}
-              onClick={() => {
-                handleDraftChange(relabelCurrency(draft, expenseCurrency))
-                onKeepCurrency()
-              }}
-            >
-              {currencyQuestion.useExpense}
-            </Button>
-          </div>
-        </Banner>
-      )}
       {noItemsParsedNotice && (
         <Banner tone="warn">No line items were read from this receipt. Add them below, or go back and scan it again.</Banner>
       )}
@@ -350,7 +314,6 @@ export function ItemizedEditorScreen({
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
               disabled={noOneChosen || hasProblems}
-              missing={currencyQuestion ? { text: CURRENCY_FIRST } : null}
               aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
             >
               Save, then who had what

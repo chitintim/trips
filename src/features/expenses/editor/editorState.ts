@@ -5,12 +5,13 @@
  *
  * Two rules everything here follows:
  * - Forgetting a scan drops all it brought: items, notes, the itemise choice, the offer and the stored items draft. Typed fields stay.
- * - Items carry their own currency. Nothing is saved until it is the expense's (see `itemsCurrencyQuestion`).
+ * - Scanned or typed figures carry their own currency (`draft.figures`). Once the person has chosen another, or a receipt's number stands under another,
+ *   nothing is saved or itemised until they have said which is meant (see `pendingFigures`).
  */
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
-import type { ExpenseWizardDraft } from './wizardState'
+import { draftFromParsedReceipt, type ExpenseWizardDraft } from './wizardState'
 
 export interface ScanData {
   parsed: ParsedReceiptData | null
@@ -65,6 +66,24 @@ export function newSession(restored: boolean, scan: ScanData | null): EditorSess
 
 const forgotten = (session: EditorSession): EditorSession => ({ ...session, scan: null, offer: null, read: null, beforeItemise: null, itemiseDismissed: false })
 
+type Figures = ExpenseWizardDraft['figures']
+
+/** A receipt that goes takes its figures with it, unless the question about them is open and its number is still in the amount box. */
+function figuresWithoutScan(draft: ExpenseWizardDraft): Figures {
+  const f = draft.figures
+  if (!f?.scanned) return f
+  return f.ask && f.currency !== draft.currency && Number(draft.amount) === f.total ? f : undefined
+}
+
+/** The person (or a value of the receipt's they asked for) puts another currency on the form: the figures, if any, are now asked about. */
+function chosen(draft: ExpenseWizardDraft, currency: string): Figures {
+  const f = draft.figures
+  if (!f || currency === draft.currency) return f
+  // Leaving the figures' own currency: remember the amount, which is one in that currency.
+  const kept = draft.currency === f.currency ? (Number(draft.amount) > 0 ? draft.amount : undefined) : f.kept
+  return { ...f, ask: currency !== f.currency, kept }
+}
+
 export type EditorEvent =
   /** The person typed, emptied or chose something on the form. */
   | { type: 'edit'; patch: Partial<ExpenseWizardDraft> }
@@ -79,10 +98,14 @@ export type EditorEvent =
   | { type: 'justSplit' }
   | { type: 'itemise' }
   | { type: 'undoItemise' }
-  /** The answer "the items' currency is right": the form takes it, and the receipt's total. */
-  | { type: 'useItemsCurrency'; currency: string; total: string | null }
-  /** The answer "the expense's currency is right": the items screen relabels its numbers; the form stays. */
-  | { type: 'keepCurrency' }
+  /** The answer "keep the numbers": the figures are in the chosen currency after all. (Stored items are relabelled by the component.) */
+  | { type: 'keepNumbers' }
+  /** The answer "keep it in yen": the form takes the figures' currency, and the amount it had in it. */
+  | { type: 'keepFiguresCurrency' }
+  /** The items screen has figures of its own (a scan keeps what it read). */
+  | { type: 'items'; currency: string; total: number }
+  /** Items in another currency than the form's were about to be opened: ask first. */
+  | { type: 'askItems'; currency: string; total: number }
   | { type: 'discard'; blank: ExpenseWizardDraft }
 
 /** Receipt values put in the form are the receipt's, not typed: a later scan may replace them. */
@@ -90,7 +113,8 @@ function taken(state: EditorState, values: Partial<ExpenseWizardDraft>): EditorS
   const changed = new Set(state.session.changed)
   fieldsChanged(values).forEach((f) => changed.delete(f))
   const rate = values.currency && values.currency !== state.draft.currency ? { fxRateOverride: null } : null
-  return { draft: { ...state.draft, ...values, ...rate }, session: { ...state.session, changed } }
+  const figures = values.currency ? { figures: chosen(state.draft, values.currency) } : null
+  return { draft: { ...state.draft, ...values, ...rate, ...figures }, session: { ...state.session, changed } }
 }
 
 export function step(state: EditorState, event: EditorEvent): Step {
@@ -103,7 +127,7 @@ export function step(state: EditorState, event: EditorEvent): Step {
       const money = 'amount' in patch || 'currency' in patch || 'fxRateOverride' in patch
       const split = 'splitMode' in patch || 'splitEntries' in patch || 'participantIds' in patch
       return {
-        draft: { ...draft, ...patch },
+        draft: { ...draft, ...patch, ...(patch.currency !== undefined && draft.figures && { figures: chosen(draft, patch.currency) }) },
         session: {
           ...session,
           changed,
@@ -120,10 +144,15 @@ export function step(state: EditorState, event: EditorEvent): Step {
       const { parsed, receipt, path, blank, newId } = event
       const current = session.restored && !session.editedHere ? { ...draft, clientId: newId } : draft
       const merged = mergeScanIntoDraft({ current, blank, parsed, receiptPath: path, changed: session.changed })
+      // What this receipt's figures are in. Under another currency they are asked about when that currency is the person's choice, or the amount shown
+      // is the receipt's own number. (An amount they typed, in the currency the form opened with, stays theirs: the receipt's values are offered.)
+      const read = draftFromParsedReceipt(blank, parsed, path).figures
+      const asks = !!read && read.currency !== merged.draft.currency && (session.changed.has('currency') || Number(merged.draft.amount) === read.total)
+      const figures: Figures = read ? { ...read, ask: asks } : figuresWithoutScan(current)
       // "Restored your unsaved expense" stays while something restored is still on the form.
       const kept = (before: string, after: string) => before.trim() !== '' && before === after
       return {
-        draft: merged.draft,
+        draft: { ...merged.draft, figures },
         session: {
           ...session,
           scan: { parsed, receipt },
@@ -142,14 +171,14 @@ export function step(state: EditorState, event: EditorEvent): Step {
     }
     case 'attachUnread':
       return {
-        draft: { ...draft, receiptPath: event.path },
+        draft: { ...draft, receiptPath: event.path, figures: figuresWithoutScan(draft) },
         session: { ...forgotten(session), readOnce: false, readDropped: session.readDropped || session.readOnce },
         dropItems: 'scanned',
       }
     case 'pickFile':
-      return { draft, session: forgotten(session), dropItems: 'scanned' }
+      return { draft: { ...draft, figures: figuresWithoutScan(draft) }, session: forgotten(session), dropItems: 'scanned' }
     case 'removeReceipt':
-      return { draft: { ...draft, receiptPath: null }, session: { ...forgotten(session), editedHere: true }, dropItems: 'scanned' }
+      return { draft: { ...draft, receiptPath: null, figures: figuresWithoutScan(draft) }, session: { ...forgotten(session), editedHere: true }, dropItems: 'scanned' }
     case 'useReceiptValues': {
       if (!session.offer) return state
       const next = taken(state, stillOffered(draft, session.offer))
@@ -160,7 +189,7 @@ export function step(state: EditorState, event: EditorEvent): Step {
     case 'itemise': {
       // The items are the receipt's, so is their currency: itemising takes the receipt's amount and currency, and says so with Undo.
       const { read } = session
-      if (!read || session.currencyChosen) return state
+      if (!read || session.currencyChosen || (draft.figures?.ask && draft.figures.currency !== draft.currency)) return state
       const { amount, currency } = read
       if (draft.currency === currency && (amount === '' || !differs(draft, amount, currency))) return state
       const next = taken(state, { currency, ...(amount !== '' && { amount }) })
@@ -176,14 +205,36 @@ export function step(state: EditorState, event: EditorEvent): Step {
         if (before.has(f)) changed.add(f)
         else changed.delete(f)
       }
-      return { draft: { ...draft, ...values }, session: { ...session, changed, beforeItemise: null } }
+      // The currency that comes back is the one the form had before: nobody chose it over the receipt's, so nothing is asked.
+      const figures = draft.figures && { ...draft.figures, ask: false }
+      return { draft: { ...draft, ...values, ...(figures && { figures }) }, session: { ...session, changed, beforeItemise: null } }
     }
-    case 'useItemsCurrency': {
-      const next = taken(state, { currency: event.currency, ...(event.total !== null && { amount: event.total }) })
-      return { draft: next.draft, session: { ...next.session, currencyChosen: true, beforeItemise: null } }
+    case 'keepNumbers': {
+      const f = draft.figures
+      if (!f) return state
+      return {
+        draft: { ...draft, figures: { currency: draft.currency, total: f.total, scanned: f.scanned, ask: false } },
+        session: { ...session, currencyChosen: true, beforeItemise: null },
+      }
     }
-    case 'keepCurrency':
-      return { draft, session: { ...session, currencyChosen: true, beforeItemise: null } }
+    case 'keepFiguresCurrency': {
+      const f = draft.figures
+      if (!f) return state
+      // The amount it had in that currency; else the receipt's total (a number typed since is in the other currency).
+      const amount = f.kept ?? (f.scanned ? String(f.total) : draft.amount)
+      const next = taken(state, { currency: f.currency, amount })
+      return { draft: { ...next.draft, figures: { ...f, ask: false, kept: undefined } }, session: { ...next.session, currencyChosen: true, beforeItemise: null } }
+    }
+    case 'items': {
+      if (draft.figures?.scanned) return state
+      const figures = event.total > 0 ? { currency: event.currency, total: event.total, scanned: false, ask: false } : undefined
+      return { draft: { ...draft, figures }, session }
+    }
+    case 'askItems': {
+      const f = draft.figures
+      const figures = f && f.currency === event.currency ? { ...f, ask: true } : { currency: event.currency, total: event.total, scanned: false, ask: true }
+      return { draft: { ...draft, figures }, session }
+    }
     case 'discard':
       return { draft: event.blank, session: newSession(false, null), dropItems: 'all' }
   }

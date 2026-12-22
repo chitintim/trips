@@ -18,6 +18,15 @@ const base = (patch: Partial<ExpenseWizardDraft>): ExpenseWizardDraft => ({
   ...patch,
 })
 
+/** What the items screen hands over: its currency, the total and the lines that add up to it. */
+const items = (totalMajor: number, currency = 'GBP', lineTotals: number[] = [totalMajor]) => ({
+  currency,
+  totalMajor,
+  lineItems: lineTotals.map((t) => ({
+    name_original: 'x', name_english: null, quantity: 1, unit_price: t, subtotal: t, tax_amount: 0, service_amount: 0, line_discount_amount: null, total_amount: t, keepFromLineItemId: null,
+  })),
+})
+
 describe('expense save payload (characterisation)', () => {
   it('equal split', () => {
     const d = base({})
@@ -70,11 +79,11 @@ describe('expense save payload (characterisation)', () => {
 
   it('itemised header row', () => {
     const d = base({ description: '', vendorName: 'Pizzeria', receiptPath: 'u1/r.jpg' })
-    expect(buildItemizedExpensePayload(d, 58.2, NO_FX)).toEqual({
+    expect(buildItemizedExpensePayload(d, items(58.2), NO_FX)).toEqual({
       description: 'Pizzeria', amount: 58.2, currency: 'GBP', category: 'other', vendor_name: 'Pizzeria', payment_date: '2026-11-17', paid_by: 'u1',
       participant_ids: ids, receipt_url: 'u1/r.jpg', ai_parsed: true, status: 'unallocated', fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null,
     })
-    expect(buildItemizedExpensePayload(d, 58.2, NO_FX, ['u1']).participant_ids).toEqual(['u1'])
+    expect(buildItemizedExpensePayload(d, items(58.2), NO_FX, ['u1']).participant_ids).toEqual(['u1'])
   })
 
   it('edit: a saved record seeds the draft and re-saves identical rows', () => {
@@ -132,7 +141,7 @@ describe('participant_ids: seed from the default, write only when changed', () =
     expect(buildExpensePayload(d, 60, null, NO_FX).participant_ids).toEqual(ids)
   })
   it('the itemised header can carry NULL through unchanged', () => {
-    expect(buildItemizedExpensePayload(base({}), 58.2, NO_FX, null).participant_ids).toBeNull()
+    expect(buildItemizedExpensePayload(base({}), items(58.2), NO_FX, null).participant_ids).toBeNull()
   })
 })
 
@@ -150,7 +159,7 @@ describe('header-only edit of an itemised expense', () => {
 
 describe('itemised header receipt', () => {
   it('uses the receipt that was just uploaded', () => {
-    expect(buildItemizedExpensePayload(base({ receiptPath: null }), 10, NO_FX, ids, 'u1/new.jpg').receipt_url).toBe('u1/new.jpg')
+    expect(buildItemizedExpensePayload(base({ receiptPath: null }), items(10), NO_FX, ids, 'u1/new.jpg').receipt_url).toBe('u1/new.jpg')
   })
 })
 
@@ -168,7 +177,7 @@ describe('an edit that does not touch the exchange rate sends no rate fields', (
     expect(payload).toMatchObject({ amount: 60, currency: 'EUR', description: 'Dinner' })
   })
   it('the itemised header does the same', () => {
-    const payload = buildItemizedExpensePayload(base({ currency: 'EUR' }), 58.2, null, null)
+    const payload = buildItemizedExpensePayload(base({ currency: 'EUR' }), items(58.2, 'EUR'), null, null)
     for (const key of ['fx_rate', 'fx_rate_date', 'base_currency_amount', 'rate_source']) expect(key in payload).toBe(false)
   })
   it('split base amounts are rounded once to the base currency', () => {
@@ -180,5 +189,28 @@ describe('an edit that does not touch the exchange rate sends no rate fields', (
 describe('details-only payload (a frozen trip)', () => {
   it('carries only the wording, category, shop and receipt', () => {
     expect(buildDetailsOnlyPayload({ description: ' Dinner ', category: 'food', vendorName: ' ' }, 'u1/r.jpg')).toEqual({ description: 'Dinner', category: 'food', vendor_name: null, receipt_url: 'u1/r.jpg' })
+  })
+})
+
+describe('itemised save: the items and the expense are in one currency', () => {
+  it('refuses items shown in another currency', () => {
+    expect(() => buildItemizedExpensePayload(base({ currency: 'GBP' }), items(2000, 'JPY'), null)).toThrow(/yen.*pounds/)
+  })
+
+  it('refuses a scanned figure whose currency question is unanswered', () => {
+    const d = base({ currency: 'GBP', figures: { currency: 'JPY', total: 2000, scanned: true, ask: true } })
+    expect(() => buildItemizedExpensePayload(d, items(2000), null)).toThrow(/currency/)
+  })
+
+  it('refuses a total that is not the sum of the items', () => {
+    expect(() => buildItemizedExpensePayload(base({}), items(10, 'GBP', [4, 5]), null)).toThrow(/add up/)
+  })
+
+  it('refuses an amount the currency cannot hold', () => {
+    expect(() => buildItemizedExpensePayload(base({ currency: 'JPY' }), items(12.5, 'JPY'), null)).toThrow(/yen/)
+  })
+
+  it('accepts pennies that add up', () => {
+    expect(buildItemizedExpensePayload(base({}), items(0.3, 'GBP', [0.1, 0.2]), null).amount).toBe(0.3)
   })
 })

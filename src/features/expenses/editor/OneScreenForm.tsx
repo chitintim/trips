@@ -33,6 +33,10 @@ export interface OneScreenFormProps {
   receiptSlot: ReactNode
   /** Banner above the fields (scan: "Itemise · N items read" / "Just split the total"). */
   topSlot?: ReactNode
+  /** "Which currency?" when the figures and the chosen currency differ; sits under the amount. */
+  currencyQuestion?: ReactNode
+  /** Set while that question stands: the pinned buttons say so instead of saving or itemising. */
+  blocked?: MissingField | null
   /** Possible-duplicate warning text, if any. */
   duplicateNote?: string | null
   /** A receipt's items were read and nothing is chosen yet: these two are pinned at the foot in place of "Add". */
@@ -79,7 +83,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
 
   const full = validateForm(draft, { title: true, amount: true })
-  const problem: MissingField | null = full.errors.amount
+  const problem: MissingField | null = props.blocked
+    ? props.blocked
+    : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }
     : full.errors.title
       ? { text: full.errors.title, field: 'expense-title' }
@@ -122,6 +128,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
+      {props.currencyQuestion}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
@@ -281,7 +288,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       <SheetFooter>
         {props.choice ? (
           <div className="space-y-2" role="group" aria-label="How to split this receipt">
-            <Button type="button" variant="primary" fullWidth onClick={props.choice.onItemise}>
+            <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} onClick={props.choice.onItemise}>
               {props.choice.label}
             </Button>
             <Button type="button" variant="secondary" fullWidth onClick={props.choice.onJustSplit}>

@@ -20,13 +20,13 @@ import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '..
 import { todayLocal } from '../../../lib/localDate'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { toMinorUnits } from '../../../lib/money'
+import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { useFormDraft, useUnsavedChangesGuard, loadDraft, clearDraft as clearStoredDraft } from '../../../lib/forms'
+import { useFormDraft, useUnsavedChangesGuard, loadDraft, saveDraft, clearDraft as clearStoredDraft } from '../../../lib/forms'
 import { findDuplicateCandidates } from '../lib/duplicateDetection'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
@@ -34,6 +34,8 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { stillOffered } from './mergeScan'
 import { step, newSession, dropsItems, type EditorEvent, type EditorState, type DropItems } from './editorState'
+import { CurrencyQuestion } from './CurrencyQuestion'
+import { pendingFigures, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID } from './readCurrency'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
@@ -48,7 +50,7 @@ import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
-import { itemsSeed, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, CURRENCY_FIRST, type ItemizedDraft } from '../itemized/itemizedState'
+import { itemsSeed, itemsNeedAsking, relabelCurrency, draftTotalMinor, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -172,7 +174,10 @@ export function ExpenseEditorWizard({
   const initialValue = useMemo(
     () =>
       isEditMode && editingExpense
-        ? draftFromExpense(editingExpense, defaultTaggedIds)
+        ? {
+            ...draftFromExpense(editingExpense, defaultTaggedIds),
+            figures: wasItemized ? { currency: editingExpense.currency, total: editingExpense.amount, scanned: false } : undefined,
+          }
         : withScanPrefill(emptyWizardDraft({
             today: todayLocal(),
             baseCurrency: trip.base_currency,
@@ -248,6 +253,41 @@ export function ExpenseEditorWizard({
   const patchDraft = (patch: Partial<ExpenseWizardDraft>) => {
     setIsDirty(true)
     run({ type: 'edit', patch })
+  }
+
+  /** Unanswered "which currency?": saving and itemising wait for the answer. */
+  const unanswered = pendingFigures(draft)
+  const blocked = unanswered ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
+  const showQuestion = () => document.getElementById(CURRENCY_ANSWER_ID)?.focus()
+  /** The manual rate belonging to `currency`: the saved expense's own, otherwise none (one typed for another currency would be wrong by far). */
+  const rateFor = (currency: string) => (isEditMode && initialValue.currency === currency ? initialValue.fxRateOverride : null)
+
+  const patchForm = (patch: Partial<ExpenseWizardDraft>) => {
+    if (patch.currency && patch.currency !== draft.currency && draft.figures) patchDraft({ ...patch, fxRateOverride: rateFor(patch.currency) })
+    else patchDraft(patch)
+  }
+
+  const storedItems = () => (isEditMode ? null : loadDraft<ItemizedDraft>(itemizedDraftKey))
+
+  /** "The receipt is in pounds: keep the numbers": the same figures, now in the chosen currency, including items already stored. */
+  const keepNumbers = () => {
+    const items = storedItems()
+    if (items) saveDraft(itemizedDraftKey, relabelCurrency(items, draft.currency))
+    setIsDirty(true)
+    run({ type: 'keepNumbers' })
+  }
+
+  const keepFiguresCurrency = () => {
+    setIsDirty(true)
+    const currency = draft.figures?.currency
+    run({ type: 'keepFiguresCurrency' })
+    if (currency) setDraft((prev) => ({ ...prev, fxRateOverride: rateFor(currency) }))
+  }
+
+  /** Items typed on the items screen are figures in its currency. */
+  const noteItems = (items?: ItemizedDraft) => {
+    setIsDirty(true)
+    if (items) run({ type: 'items', currency: items.currency, total: fromMinorUnits(draftTotalMinor(items), items.currency) })
   }
 
   // A scan read while the form is open is merged into it, once per photo. (A form opened with one already starts from it.)
@@ -343,6 +383,7 @@ export function ExpenseEditorWizard({
 
   const submitExpense = async () => {
     if (!user) return
+    if (unanswered) return showQuestion()
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -364,6 +405,11 @@ export function ExpenseEditorWizard({
         // The total belongs to the items: no amount or FX figure is sent.
         // Line items/claims/allocation link are untouched; expense_splits
         // don't apply to itemized expenses.
+        // No currency is sent here either, so a changed one would be dropped without a word: it has to be saved with the items.
+        if (draft.currency !== editingExpense.currency) {
+          showToast({ type: 'error', message: "Couldn't save expense", description: `To change this to ${currencyWords(draft.currency)}, choose Itemised and save the items.` })
+          return
+        }
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
@@ -522,7 +568,7 @@ export function ExpenseEditorWizard({
     const roster = new Set(participants.map((p) => p.user_id))
     const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
     const participantIds = changed ? params.participantIds : editingExpense?.participant_ids ?? null
-    return buildItemizedExpensePayload(draft, params.totalMajor, fx, participantIds, receiptUrl)
+    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
   }
 
   /** At Save time on a saved itemised receipt: whose claims would this clear? */
@@ -543,14 +589,10 @@ export function ExpenseEditorWizard({
   const submitItemized = async (params: ItemizedSaveParams): Promise<boolean> => {
     if (!user) return false
     // The last guard: the items are never saved under another currency than the one they were shown in.
-    if (params.currency !== draft.currency) {
-      showToast({ type: 'error', message: "Couldn't save itemised expense", description: CURRENCY_FIRST })
-      return false
-    }
     const writeProblem = itemizedWriteProblem(
       { description: draft.description.trim() || draft.vendorName, vendor_name: draft.vendorName.trim(), amount: params.totalMajor, paid_by: draft.paidBy },
       params.lineItems,
-    )
+    ) ?? itemizedCurrencyProblem(draft, params)
     if (writeProblem) {
       showToast({ type: 'error', message: "Couldn't save itemised expense", description: writeProblem })
       return false
@@ -641,19 +683,34 @@ export function ExpenseEditorWizard({
   // change, so in-progress edits inside ItemizedEditorScreen aren't clobbered by unrelated draft field changes.
   const parsedData = session.scan?.parsed ?? null
   const parsedReceipt: ReceiptParseResult | null = session.scan?.receipt ?? null
+  const answered = draft.figures?.currency
   const itemizedSeed = useMemo(
     () =>
       itemsSeed({
         saved: wasItemized && editingExpense ? { lines: editingExpense.line_items, currency: editingExpense.currency, total: editingExpense.amount } : null,
         receipt: isEditMode ? null : parsedReceipt,
         currency: draft.currency,
+        answered,
       }),
-    [wasItemized, editingExpense, isEditMode, parsedReceipt, draft.currency]
+    [wasItemized, editingExpense, isEditMode, parsedReceipt, draft.currency, answered]
   )
 
+  /** The only way into the items screen from the form: never with figures in one currency and the form in another. */
   const openItemized = () => {
+    if (unanswered) return showQuestion()
     // Opening the items changes nothing on the form unless the receipt's amount and currency are taken.
-    if (run({ type: 'itemise' }).draft !== draft) setIsDirty(true)
+    const next = run({ type: 'itemise' })
+    if (next.draft !== draft) setIsDirty(true)
+    const items = storedItems() ?? itemsSeed({
+      saved: wasItemized && editingExpense ? { lines: editingExpense.line_items, currency: editingExpense.currency, total: editingExpense.amount } : null,
+      receipt: isEditMode ? null : parsedReceipt,
+      currency: next.draft.currency,
+      answered: next.draft.figures?.currency,
+    })
+    if (itemsNeedAsking(items, next.draft.currency)) {
+      run({ type: 'askItems', currency: items.currency, total: fromMinorUnits(draftTotalMinor(items), items.currency) })
+      return
+    }
     setShowItemized(true)
   }
   // Back to the form as it was: the items are in the receipt's currency, so undoing also leaves the items screen.
@@ -807,8 +864,6 @@ export function ExpenseEditorWizard({
           initialDraft={itemizedSeed}
           noItemsParsedNotice={noItemsParsedNotice}
           expenseCurrency={draft.currency}
-          onUseItemsCurrency={(currency, total) => run({ type: 'useItemsCurrency', currency, total })}
-          onKeepCurrency={() => run({ type: 'keepCurrency' })}
           notice={
             session.beforeItemise ? (
               <Banner
@@ -833,7 +888,7 @@ export function ExpenseEditorWizard({
           isSaving={isSaving}
           // Audit #3a: bridges this screen's local draft edits up into the
           // wizard's own isDirty so the guard above actually fires.
-          onDirty={() => setIsDirty(true)}
+          onDirty={noteItems}
           // Audit #3c: sessionStorage draft persistence, disabled in edit
           // mode so re-editing an already-itemized expense always seeds
           // from the saved line items (Form & Flow Standard point 2).
@@ -937,7 +992,9 @@ export function ExpenseEditorWizard({
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
         draft={draft}
-        onChange={patchDraft}
+        onChange={patchForm}
+        currencyQuestion={unanswered ? <CurrencyQuestion figures={unanswered} chosen={draft.currency} onKeepNumbers={keepNumbers} onKeepCurrency={keepFiguresCurrency} /> : null}
+        blocked={blocked}
         participants={participants}
         baseCurrency={trip.base_currency}
         today={todayLocal()}

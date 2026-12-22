@@ -1,0 +1,76 @@
+/** A receipt read in one currency must never be saved as the same figures under another without the person saying which was meant. */
+import type { Page } from '@playwright/test'
+import { test, expect, signIn, ID } from '../support/test'
+import { PNG_1PX, parsedReceipt, type MockBackend } from '../support/mock'
+
+const dialog = (page: Page) => page.getByRole('dialog').last()
+
+const line = { line_number: 1, name_original: 'Ramen', name_english: 'Ramen', quantity: 1, unit_price: 2000 }
+const yen = () =>
+  parsedReceipt({
+    currency: 'JPY',
+    subtotal: 2000,
+    total: 2000,
+    line_items: [{ ...line, subtotal: 2000, tax_amount: 0, service_amount: 0, total_amount: 2000 }],
+    v2: {
+      receipt: {
+        vendor_name: 'Fixture Noodle Bar', receipt_date: null, currency: 'JPY', subtotal: 2000, total: 2000, tax: [], discounts: [], confidence: [],
+        line_items: [{ ...line, line_total: 2000, printed_field: 'line_total', discounts: [] }],
+      },
+      reconciliation: { reconciled: true },
+    },
+  })
+
+/** Money, Add expense, Scan a receipt (read as ¥2,000), then change the currency to pounds and the amount to 10. */
+async function scanThenChoosePounds(page: Page, mock: MockBackend) {
+  mock.override({ match: (t) => t === 'functions/parse-receipt', status: 200, body: { success: true, data: yen() } })
+  await signIn(page, mock)
+  await page.goto(`/${ID.tripPlan}/money`)
+  await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
+  await page.getByRole('button', { name: /Scan a receipt/ }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
+  await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+  const amount = dialog(page).getByRole('textbox', { name: 'Amount' })
+  await expect(amount).toHaveValue('2000', { timeout: 15_000 })
+  await dialog(page).locator('button', { hasText: 'JPY ▾' }).click()
+  await dialog(page).getByRole('button', { name: 'GBP', exact: true }).click()
+  await amount.fill('10')
+}
+
+const itemise = (page: Page) => dialog(page).getByRole('button', { name: /Itemise · 1 item read/ })
+const saveItems = (page: Page) => dialog(page).getByRole('button', { name: 'Save, then who had what' })
+const inserted = (mock: MockBackend, table: string) => mock.writesTo(`rest/${table}`).filter((w) => w.method === 'POST').map((w) => w.body)
+
+test('changing the scanned currency asks which was meant and writes nothing until answered', async ({ page, mock }) => {
+  await scanThenChoosePounds(page, mock)
+  await expect(dialog(page).getByText('The receipt was read as ¥2,000. You chose pounds.')).toBeVisible()
+  await itemise(page).click()
+  await expect(dialog(page).getByText('Choose one of these before you save or itemise.')).toBeVisible()
+  await expect(saveItems(page)).toHaveCount(0)
+  await dialog(page).locator('button[type="submit"]').click()
+  expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
+  expect(inserted(mock, 'expenses')).toHaveLength(0)
+})
+
+test('keep the numbers: the items screen shows pounds and pounds are saved', async ({ page, mock }) => {
+  await scanThenChoosePounds(page, mock)
+  await dialog(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers' }).click()
+  await itemise(page).click()
+  await expect(dialog(page).getByText('£2,000.00').first()).toBeVisible()
+  await saveItems(page).click()
+  await expect.poll(() => inserted(mock, 'expenses').length).toBe(1)
+  expect(inserted(mock, 'expenses')[0]).toMatchObject({ amount: 2000, currency: 'GBP' })
+  await expect.poll(() => inserted(mock, 'expense_line_items').length).toBe(1)
+  expect(inserted(mock, 'expense_line_items')[0]).toMatchObject([{ total_amount: 2000 }])
+})
+
+test('keep it in yen: yen are saved', async ({ page, mock }) => {
+  await scanThenChoosePounds(page, mock)
+  await dialog(page).getByRole('button', { name: 'Keep it in yen' }).click()
+  await itemise(page).click()
+  await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
+  await saveItems(page).click()
+  await expect.poll(() => inserted(mock, 'expenses').length).toBe(1)
+  expect(inserted(mock, 'expenses')[0]).toMatchObject({ amount: 2000, currency: 'JPY' })
+})

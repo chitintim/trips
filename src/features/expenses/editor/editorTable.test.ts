@@ -1,7 +1,7 @@
 /**
  * The expense editor as a table: every event the screens offer, in every order of two (and of three), from each way the editor can be opened.
  * The form's own steps are the real ones (editorState); what the component does around them (the picked file, the items screen and its stored draft,
- * the save) is mirrored in `apply`. After every event the four rules are checked.
+ * the save) is mirrored in `apply`. After every event the rules are checked: among them, the currency question and that nothing saves while it stands.
  */
 import { describe, expect, it } from 'vitest'
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
@@ -13,14 +13,14 @@ import { emptyWizardDraft, draftFromExpense, hasDraftContent, type ExpenseWizard
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload } from './expenseSavePayload'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { stillOffered } from './mergeScan'
+import { pendingFigures } from './readCurrency'
+import { fromMinorUnits } from '../../../lib/money'
 import {
   buildSaveLines,
   draftTotalMinor,
-  hasItemMoney,
-  itemsCurrencyQuestion,
   itemsInCurrency,
+  itemsNeedAsking,
   itemsSeed,
-  printedTotalText,
   relabelCurrency,
   validateDraftLines,
   type ItemizedDraft,
@@ -93,6 +93,7 @@ const seed = (w: World) =>
     saved: w.editing && w.editing.line_items.length > 0 ? { lines: w.editing.line_items, currency: w.editing.currency, total: w.editing.amount } : null,
     receipt: w.editing ? null : receiptOfSession(w),
     currency: w.state.draft.currency,
+    answered: w.state.draft.figures?.currency,
   })
 /** What the items screen shows. */
 const shown = (w: World) => itemsInCurrency(w.open!, w.state.draft.currency)
@@ -104,22 +105,30 @@ function run(w: World, event: EditorEvent): World {
   return { ...w, state: { draft: next.draft, session: next.session }, stored }
 }
 
+const total = (items: ItemizedDraft) => fromMinorUnits(draftTotalMinor(items), items.currency)
+
+/** The wizard's openItemized: the only way from the form into the items screen. */
 function openItems(w: World): World {
+  // With the question standing, a tap only goes to it.
+  if (pendingFigures(w.state.draft)) return w
   const after = run(w, { type: 'itemise' })
   const held = after.stored ?? seed(after)
+  if (itemsNeedAsking(held, after.state.draft.currency)) return run(after, { type: 'askItems', currency: held.currency, total: total(held) })
   return {
     ...after,
     screen: 'items',
-    open: held,
+    open: itemsInCurrency(held, after.state.draft.currency),
     stored: after.editing ? after.stored : held,
     // Saved items are in the saved expense's currency, whatever the screen calls them.
-    itemsReadIn: after.stored ? after.itemsReadIn : w.editing && w.editing.line_items.length > 0 ? w.editing.currency : hasItemMoney(held) ? held.currency : null,
+    itemsReadIn: after.stored ? after.itemsReadIn : w.editing && w.editing.line_items.length > 0 ? w.editing.currency : draftTotalMinor(held) > 0 ? held.currency : null,
     confirmed: after.stored ? after.confirmed : false,
   }
 }
 
+/** An edit on the items screen: its draft is kept, and the form is told what currency its figures are in. */
 function setItems(w: World, items: ItemizedDraft): World {
-  return { ...w, open: items, stored: w.editing ? w.stored : items }
+  const kept = { ...w, open: items, stored: w.editing ? w.stored : items }
+  return run(kept, { type: 'items', currency: items.currency, total: total(items) })
 }
 
 // ---------------------------------------------------------------------------
@@ -141,16 +150,18 @@ const scanned = (shape: ScanShape): Apply =>
   })
 
 function save(w: World): World | null {
-  const { draft, session } = w.state
+  const { draft } = w.state
+  // Nothing saves until the currency question is answered.
+  if (pendingFigures(draft)) return null
   const receipt = w.picked ?? draft.receiptPath
   let expense: { amount?: number; currency?: string; receipt_url: string | null }
   if (w.screen === 'items') {
     const items = shown(w)
-    if (itemsCurrencyQuestion(items, draft.currency) || validateDraftLines(items).length > 0 || draftTotalMinor(items) <= 0) return null
+    if (validateDraftLines(items).length > 0 || draftTotalMinor(items) <= 0) return null
     if (!draft.paidBy || !(draft.description.trim() || draft.vendorName)) return null
     const { totalMinor } = buildSaveLines(items)
-    const total = totalMinor / toMinorUnits(1, items.currency)
-    expense = buildItemizedExpensePayload(draft, total, null, draft.participantIds, receipt)
+    const { lines } = buildSaveLines(items)
+    expense = buildItemizedExpensePayload(draft, { currency: items.currency, totalMajor: totalMinor / toMinorUnits(1, items.currency), lineItems: lines }, null, draft.participantIds, receipt)
     // (1) what the items screen shows is what is saved, and items read in one currency are not saved in another unasked.
     expect(expense.currency, 'items saved in the currency they were shown in').toBe(items.currency)
     expect(toMinorUnits(expense.amount!, items.currency), 'the total on the items screen is saved').toBe(draftTotalMinor(items))
@@ -164,7 +175,6 @@ function save(w: World): World | null {
     }
   }
   expect(expense.receipt_url, 'the receipt shown is the one saved').toBe(receipt)
-  void session
   return { ...w, saved: true }
 }
 
@@ -175,6 +185,7 @@ const EVENTS: Record<string, Apply> = {
   emptyTitle: edit({ description: '' }),
   chooseGBP: edit({ currency: 'GBP' }),
   chooseEUR: edit({ currency: 'EUR' }),
+  chooseJPY: edit({ currency: 'JPY' }),
   setPayer: edit({ paidBy: 'u2' }),
   changeSplit: edit({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '2' }, { userId: 'u2', value: '1' }] }, { splitMode: 'shares' }),
   setDate: edit({ paymentDate: '2026-02-20' }),
@@ -208,24 +219,28 @@ const EVENTS: Record<string, Apply> = {
     delete mine.currency
     return { ...after, mine }
   }),
+  /** "The receipt is in pounds: keep the numbers": the form stays; stored items are called the chosen currency. */
+  keepNumbers: onForm((w) => {
+    if (!pendingFigures(w.state.draft)) return null
+    const stored = w.stored && relabelCurrency(w.stored, w.state.draft.currency)
+    return { ...run({ ...w, stored }, { type: 'keepNumbers' }), confirmed: true }
+  }),
+  /** "Keep it in yen": the currency goes back, with the amount it had in it. */
+  keepFiguresCurrency: onForm((w) => {
+    const question = pendingFigures(w.state.draft)
+    if (!question) return null
+    const next = run(w, { type: 'keepFiguresCurrency' })
+    expect(next.state.draft.currency, 'the currency that was offered').toBe(question.currency)
+    const mine = { ...next.mine }
+    delete mine.amount
+    delete mine.currency
+    return { ...next, mine }
+  }),
   back: onItems((w) => ({ ...w, screen: 'form', open: null })),
   typeItem: onItems((w) => {
     const items = shown(w)
     const lineItems = items.lineItems.map((l, i) => (i === 0 ? { ...l, lineTotal: '30' } : l))
     return { ...setItems(w, { ...items, lineItems }), itemsReadIn: w.itemsReadIn ?? items.currency }
-  }),
-  chooseItemsCurrency: onItems((w) => {
-    const items = shown(w)
-    if (!itemsCurrencyQuestion(items, w.state.draft.currency)) return null
-    const mine = { ...w.mine }
-    delete mine.amount
-    delete mine.currency
-    return { ...run(w, { type: 'useItemsCurrency', currency: items.currency, total: printedTotalText(items) }), mine }
-  }),
-  keepFormCurrency: onItems((w) => {
-    const items = shown(w)
-    if (!itemsCurrencyQuestion(items, w.state.draft.currency)) return null
-    return { ...run(setItems(w, relabelCurrency(items, w.state.draft.currency)), { type: 'keepCurrency' }), confirmed: true }
   }),
   undo: onItems((w) => {
     if (!w.state.session.beforeItemise) return null
@@ -262,11 +277,21 @@ function check(before: World, after: World, name: string) {
   if (line) expect(line[1], 'items of a receipt that is no longer attached').toBe(scanOf(attached))
 
   // (1) A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['chooseGBP', 'chooseEUR', 'useReceiptValues', 'itemise', 'undo', 'chooseItemsCurrency', 'discard', 'reopen']
+  const relabels = ['chooseGBP', 'chooseEUR', 'chooseJPY', 'useReceiptValues', 'itemise', 'undo', 'keepFiguresCurrency', 'discard', 'reopen']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && before.state.draft.amount.trim() !== '' && draft.amount === before.state.draft.amount) {
     expect(draft.currency, 'the currency of a figure already there').toBe(before.state.draft.currency)
+  }
+
+  // (3) Choosing another currency than the figures' asks which was meant (the question stands until answered, or the currency goes back).
+  const figures = draft.figures
+  if (name.startsWith('choose') && figures && draft.currency !== before.state.draft.currency) {
+    expect(!!pendingFigures(draft), 'a chosen currency that is not the figures\' is asked about').toBe(draft.currency !== figures.currency)
+  }
+  // (3) A receipt's own number never stands under another currency without the question.
+  if (name.startsWith('scan') && figures?.scanned && Number(draft.amount) === figures.total && draft.currency !== figures.currency) {
+    expect(pendingFigures(draft), 'the receipt\'s number under another currency, unasked').not.toBeNull()
   }
 
   // (2) A scan empties nothing, and changes nothing the receipt did not give (restored values included).
@@ -322,6 +347,7 @@ const STARTS: Record<string, () => World> = {
   tookAndLeft: () => after(world(), 'typeAmount', 'scan', 'itemise', 'back'),
   restored: () => world({ ...BLANK(), amount: '55.20', description: 'Lift passes' }, { state: { draft: { ...BLANK(), amount: '55.20', description: 'Lift passes' }, session: newSession(true, null) } }),
   restoredScan: () => after(world(), 'scan', 'itemise', 'back', 'reopen'),
+  asked: () => after(world(), 'scan', 'chooseGBP'),
   savedItemised: () => editWorld(true),
   savedPlain: () => editWorld(false),
 }
@@ -343,7 +369,7 @@ function walk(start: World, depth: number, path: string[], found: Found[], count
   }
 }
 
-/** Three events from each start. `EDITOR_TABLE_DEPTH=4` for the longer run (about 900,000 sequences). */
+/** Three events from each start. `EDITOR_TABLE_DEPTH=4` for the longer run (over a million sequences). */
 const DEPTH = Number((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.EDITOR_TABLE_DEPTH ?? 3)
 
 describe('the expense editor keeps its rules in every order of events', () => {

@@ -7,8 +7,8 @@
 import type { Locator, Page } from '@playwright/test'
 import { tripMenuItem } from '../support/app'
 import { expect } from '../support/test'
-import { PNG_1PX, type MockBackend } from '../support/mock'
-import { CLAIM_CODE_DESIGN, D, P, addChatThread, at } from '../support/fixtures/design/db'
+import { RECEIPT_PNG, type MockBackend } from '../support/mock'
+import { CLAIM_CODE_DESIGN, D, P, addChatThread, addOpenTrip, at } from '../support/fixtures/design/db'
 
 export type Viewer = 'organiser' | 'participant' | 'newcomer' | 'emptyuser' | 'anonymous'
 export const VIEWER_ID: Record<Exclude<Viewer, 'anonymous'>, string> = { organiser: P.olivia, participant: P.priya, newcomer: P.nora, emptyuser: P.zed }
@@ -196,7 +196,7 @@ export const SCREENS: Screen[] = [
   { nn: 10, screen: 'today', state: 'planning', viewer: 'organiser', url: J, desktop: true },
   { nn: 11, screen: 'today', state: 'planning', viewer: 'participant', url: J, desktop: true },
   { nn: 12, screen: 'today', state: 'not-replied-trip-full', viewer: 'newcomer', url: J },
-  { nn: 13, screen: 'today', state: 'are-you-coming-card', viewer: 'newcomer', url: J, before: ({ mock }) => void (mock.db.trips[0].capacity_limit = 12), act: async (c) => expect(c.page.getByTestId('are-you-coming-card')).toBeVisible() },
+  { nn: 13, screen: 'today', state: 'are-you-coming-card', viewer: 'newcomer', url: `/${D.annecy}`, before: ({ mock }) => addOpenTrip(mock.db), act: async (c) => expect(c.page.getByTestId('are-you-coming-card')).toBeVisible() },
   { nn: 14, screen: 'today', state: 'finished-trip', viewer: 'participant', url: `/${D.dolomites}`, desktop: true },
   { nn: 15, screen: 'today', state: 'new-trip-empty', viewer: 'organiser', url: `/${D.sail}`, desktop: true },
   { nn: 16, screen: 'today', state: 'old-trip', viewer: 'participant', url: `/${D.lisbon}` },
@@ -368,7 +368,7 @@ export const SCREENS: Screen[] = [
       await sheet(c)
     },
   },
-  { nn: 46, screen: 'people', state: 'reply-chooser', viewer: 'newcomer', url: `${J}?open=rsvp`, before: ({ mock }) => void (mock.db.trips[0].capacity_limit = 12), act: sheet },
+  { nn: 46, screen: 'people', state: 'reply-chooser', viewer: 'newcomer', url: `/${D.annecy}?open=rsvp`, before: ({ mock }) => addOpenTrip(mock.db), act: sheet },
   {
     nn: 47,
     screen: 'people',
@@ -448,7 +448,7 @@ export const SCREENS: Screen[] = [
       const chooser = c.page.waitForEvent('filechooser')
       await tap(c, 'Scan or attach a receipt', button(c.page, /Scan or attach a receipt/))
       await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
-      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: RECEIPT_PNG })
       await expect(c.page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue(/Uoharu/, { timeout: 20_000 })
       await idle(c.page)
     },
@@ -976,7 +976,7 @@ export const SCREENS: Screen[] = [
       const chooser = c.page.waitForEvent('filechooser')
       await tap(c, 'Scan or attach a receipt', button(c.page, /Scan or attach a receipt/))
       await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
-      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: RECEIPT_PNG })
       await expect(c.page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue(/Uoharu/, { timeout: 20_000 })
       await idle(c.page)
     },

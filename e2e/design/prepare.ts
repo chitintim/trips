@@ -6,9 +6,11 @@ import { D, NOW, NOW_DURING, P, at, dashboardFor, makeDesignDb } from '../suppor
 import { VIEWER_ID, type Screen } from './screens'
 import { TRIP_SET } from './out'
 
-const NO_MOTION = `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }`
+const NO_MOTION = `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }
+/* The map library fades tiles and popups in by Date.now(), which stands still here: left alone they stay invisible. */
+.leaflet-tile, .leaflet-fade-anim .leaflet-popup { opacity: 1 !important; }`
 
-export async function prepare(page: Page, mock: MockBackend, screen: Screen) {
+export async function prepare(page: Page, mock: MockBackend, screen: Screen, tripSet: 'cool' | 'wide' | undefined = TRIP_SET) {
   mock.db = makeDesignDb(screen.db === 'during' ? { stage: 'during' } : {})
   const now = screen.now ?? (screen.db === 'during' ? NOW_DURING : NOW)
   const me = screen.viewer === 'anonymous' ? null : VIEWER_ID[screen.viewer]
@@ -47,7 +49,7 @@ export async function prepare(page: Page, mock: MockBackend, screen: Screen) {
       document.head.appendChild(style)
     })
   }, NO_MOTION)
-  if (TRIP_SET) {
+  if (tripSet) {
     // The page's own <html> says which set it wants, so say otherwise as the document is read, before anything is drawn.
     await page.addInitScript((set) => {
       const apply = () => {
@@ -61,7 +63,7 @@ export async function prepare(page: Page, mock: MockBackend, screen: Screen) {
         apply()
         observer.disconnect()
       })
-    }, TRIP_SET)
+    }, tripSet)
   }
 }
 
@@ -156,10 +158,10 @@ function receiptPeek() {
 }
 
 /** Opens a screen of the capture list and waits until it has stopped changing. Returns what it did, for the index. */
-export async function openScreen(page: Page, mock: MockBackend, screen: Screen): Promise<string[]> {
+export async function openScreen(page: Page, mock: MockBackend, screen: Screen, tripSet?: 'cool' | 'wide'): Promise<string[]> {
   const steps = [screen.viewer === 'anonymous' ? 'signed out' : `signed in as ${screen.viewer}`]
   const ctx = { page, mock, steps }
-  await prepare(page, mock, screen)
+  await prepare(page, mock, screen, tripSet)
   await screen.before?.(ctx)
   steps.push(`open ${screen.url}`)
   await page.goto(screen.url, { waitUntil: screen.busy ? 'commit' : 'load' })

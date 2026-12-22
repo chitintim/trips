@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { MEASUREMENTS, SHOTS, TRIP_SET } from './out'
+// @ts-expect-error -- a plain script with no types
+import { rolesAndStates } from './check.mjs'
 
 const add = (m: Map<string, { n: number; screens: Set<string> }>, key: string, n: number, screen: string) => {
   const v = m.get(key) ?? { n: 0, screens: new Set<string>() }
@@ -12,6 +14,19 @@ const add = (m: Map<string, { n: number; screens: Set<string> }>, key: string, n
 }
 const table = (head: string[], rows: Array<Array<string | number>>) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map((c) => String(c).replace(/\|/g, '/')).join(' | ')} |`)].join('\n')
 
+/** What somebody looking at the pictures has to know before judging them. */
+const notes = (run: string) => `# Before you look
+
+- These pictures were taken on ${run}. Inside the app the date is fixed at 8 January 2027 (25 January on the trip).
+- Pictures in a folder called BEFORE-do-not-judge are an earlier run. Do not report anything from them.
+- Every picture is at the screen's real size. For a sheet taller than the screen, --end.png is the same sheet scrolled to its end.
+- These sheets save each choice as it is tapped, so they have Done and no Save: Ideas, an open question you can answer, the invite sheet, assistant
+  settings, and emails and reminders.
+- Pictures of people drawn as emoji were chosen by those people. They stay.
+- Files ending --cool or --wide show the dashboard and one trip's Today in each set of trip colours.
+- Links show the live address. The map pictures and receipts are drawings made for this run.
+`
+
 export default function summarise() {
   const parts = path.join(SHOTS, '.index')
   if (!fs.existsSync(parts)) return
@@ -20,6 +35,7 @@ export default function summarise() {
   fs.writeFileSync(path.join(SHOTS, TRIP_SET ? `index-${TRIP_SET}.json` : 'index.json'), JSON.stringify(index, null, 2))
   fs.rmSync(parts, { recursive: true, force: true })
   if (TRIP_SET) return
+  fs.writeFileSync(path.join(SHOTS, 'READ-ME-FIRST.md'), notes(new Date().toISOString().slice(0, 10)))
 
   const files = fs.readdirSync(MEASUREMENTS).filter((f) => f.endsWith('.json')).sort()
   if (files.length === 0) return
@@ -57,6 +73,7 @@ export default function summarise() {
     for (const t of s.truncated) add(truncated, t.text, 1, s.name)
   }
   const looks = new Set([...variants.keys()].map((k) => k.split(' | ').slice(0, 4).join(' | ')))
+  const roles = rolesAndStates(all)
   const sorted = (m: Map<string, { n: number; screens: Set<string> }>) => [...m].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
   const rows = (m: Map<string, { n: number; screens: Set<string> }>) => sorted(m).map(([k, v]) => [k, v.n, v.screens.size])
   const top = (title: string, value: (s: any) => number, show: (s: any) => string) => `### ${title}\n${[...all].sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name)).slice(0, 12).map((s) => `- ${s.name}: ${show(s)}`).join('\n')}`
@@ -66,7 +83,7 @@ export default function summarise() {
     '# Measurements summary (iPhone 390x844, light)',
     `${all.length} screens measured. When a sheet is open, only the sheet is measured. "Nodes" counts elements; "screens" counts screens the value appears on.`,
     '## Headline numbers',
-    `- Font families rendered: ${[...families].join(', ')}\n- Distinct font sizes: ${sizes.size} (${[...sizes].sort((a, b) => parseFloat(a) - parseFloat(b)).join(', ')})\n- Distinct size/weight pairs: ${type.size}\n- Distinct colours: ${colours.size}\n- Distinct radii: ${radii.size}\n- Distinct shadows: ${shadows.size}\n- Distinct button styles (colours, border, radius, font, height, padding): ${variants.size}\n- Distinct button looks (background, text colour, border, radius only): ${looks.size}\n- Screens with crowded targets (<8px apart): ${all.filter((s) => s.crowdedPairs.length).length}\n- Targets under 44px, summed over screens: ${all.reduce((n, s) => n + s.under44px, 0)} of ${all.reduce((n, s) => n + s.interactive.length, 0)}\n- Screens with truncated text: ${all.filter((s) => s.truncated.length).length}\n- Screens with sideways page overflow: ${all.filter((s) => s.horizontalPageOverflow).map((s) => s.name).join(', ') || 'none'}`,
+    `- Font families rendered: ${[...families].join(', ')}\n- Distinct font sizes: ${sizes.size} (${[...sizes].sort((a, b) => parseFloat(a) - parseFloat(b)).join(', ')})\n- Distinct size/weight pairs: ${type.size}\n- Distinct colours: ${colours.size}\n- Distinct radii: ${radii.size}\n- Distinct shadows: ${shadows.size}\n- Distinct button styles (colours, border, radius, font, height, padding): ${variants.size}\n- Distinct button looks (background, text colour, border, radius only): ${looks.size}\n- Button roles: ${roles.roles}; roles with their states: ${roles.states.map(([name, n]: [string, number]) => `${name} (${n} looks)`).join(', ')}\n- Screens with crowded targets (<8px apart): ${all.filter((s) => s.crowdedPairs.length).length}\n- Targets under 44px, summed over screens: ${all.reduce((n, s) => n + s.under44px, 0)} of ${all.reduce((n, s) => n + s.interactive.length, 0)}\n- Screens with truncated text: ${all.filter((s) => s.truncated.length).length}\n- Screens with sideways page overflow: ${all.filter((s) => s.horizontalPageOverflow).map((s) => s.name).join(', ') || 'none'}`,
     '## Type scale in use (size / weight)',
     table(['size / weight', 'nodes', 'screens'], rows(type).sort((a, b) => parseFloat(String(a[0])) - parseFloat(String(b[0])) || String(a[0]).localeCompare(String(b[0])))),
     '## Spacing on the top three layout levels',

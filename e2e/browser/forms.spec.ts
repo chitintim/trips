@@ -139,6 +139,17 @@ const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }>
   },
 ]
 
+/** The background as painted, and the value a token stands for in the same words. */
+const background = (button: Locator) => button.evaluate((el) => getComputedStyle(el).backgroundColor)
+const token = (page: Page, name: string) =>
+  page.evaluate((t) => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.backgroundColor = `var(${t})`
+    const value = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return value
+  }, name)
+
 async function smallFields(scope: Locator) {
   return scope.locator('input:visible, select:visible, textarea:visible').evaluateAll((els) =>
     els
@@ -223,6 +234,22 @@ for (const sheet of SHEETS) {
     })
   }
 }
+
+test('the save button is tonal while something is missing, and filled once it is all there', async ({ page }) => {
+  await page.goto(`${T}/money`)
+  await openAddExpense(page)
+  const save = dialog(page).locator('button[type="submit"]')
+  await expect(save).toHaveAttribute('data-tonal', '')
+  await expect(save).toBeEnabled()
+  await expect.poll(() => background(save)).toBe(await token(page, '--action-soft'))
+  await page.getByRole('textbox', { name: 'Amount' }).fill('12,50')
+  await expect(save).toHaveAttribute('data-tonal', '')
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
+  await expect(save).not.toHaveAttribute('data-tonal')
+  // The pointer is elsewhere, so this is the resting colour and not the pressed one.
+  await page.mouse.move(0, 0)
+  await expect.poll(() => background(save)).toBe(await token(page, '--action'))
+})
 
 test('on a desktop, the error toast leaves the booking Save button clickable', async ({ page, mock, hasTouch }) => {
   test.skip(hasTouch, 'on phones toasts sit at the top')

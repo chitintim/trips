@@ -1,0 +1,64 @@
+/** What the capture promises about its pictures (pictures.ts, prepare.ts), on the screens that broke it and on small pages with known faults. */
+import { test, expect } from '../support/test'
+import { openScreen } from './prepare'
+import { SCREENS } from './screens'
+import { emptyPictures, LIVE_HOST, scrollSheet, sheetBehind, showLiveHost } from './pictures'
+
+const screen = (nn: number) => SCREENS.find((s) => s.nn === nn)!
+
+test.use({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'Europe/London', contextOptions: { reducedMotion: 'reduce' }, serviceWorkers: 'block' })
+// eslint-disable-next-line no-empty-pattern -- only the test info is needed
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name === 'chromium-desktop', 'these are phone screens; the pictures of them are taken in WebKit')
+})
+
+test('an invisible tile, a broken image and a pulsing block are each refused', async ({ page }) => {
+  await page.setContent(`<!doctype html>
+    <div class="leaflet-tile" style="width:256px;height:256px;opacity:0"></div>
+    <img alt="Receipt" src="data:application/pdf;base64,JVBERi0xLjQK" style="width:100px;height:100px">
+    <div class="animate-pulse" style="width:100px;height:20px"></div>
+    <img alt="other layout" src="data:," style="display:none">`)
+  await expect.poll(() => page.evaluate(emptyPictures)).toEqual(['map tile: opacity 0', 'image "Receipt": nothing loaded', 'still pulsing'])
+})
+
+for (const nn of [24, 32]) {
+  test(`${nn}: the map tiles in view are drawn`, async ({ page, mock }) => {
+    await openScreen(page, mock, screen(nn))
+    const tiles = page.locator('.leaflet-tile')
+    expect(await tiles.count()).toBeGreaterThan(0)
+    expect(await tiles.evaluateAll((all) => [...new Set(all.map((t) => getComputedStyle(t).opacity))])).toEqual(['1'])
+    expect(await page.evaluate(emptyPictures)).toEqual([])
+  })
+}
+
+test('13 asks on a trip with a free place, and says how many are taken', async ({ page, mock }) => {
+  await openScreen(page, mock, screen(13))
+  await expect(page.getByTestId('are-you-coming-card')).toContainText(/9 of 12 places taken|3 places left/)
+})
+
+test('44: the picture shows the live address', async ({ page, mock }) => {
+  await openScreen(page, mock, screen(44))
+  await page.evaluate(showLiveHost, LIVE_HOST)
+  const shown = await page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('input')].map((i) => i.value)].join(' '))
+  expect(shown).toContain(`${LIVE_HOST}/join/`)
+  expect(shown).not.toContain('localhost')
+})
+
+// Sheets opened from another sheet. The one underneath must not look out above the one on top.
+for (const nn of [26, 72, 116, 117, 127]) {
+  test(`${nn}: no second sheet shows behind the first`, async ({ page, mock }) => {
+    test.fixme(process.env.FIXES2 !== '1', 'needs G1')
+    await openScreen(page, mock, screen(nn))
+    expect(await page.evaluate(sheetBehind)).toBe(0)
+  })
+}
+
+test('126: no blank receipt', async ({ page, mock }, info) => {
+  // WebKit draws a PDF in an <img>; Chromium does not, until the gallery stops putting one there.
+  test.fixme(info.project.name === 'chromium-phone' && process.env.FIXES2 !== '1', 'needs G5')
+  await openScreen(page, mock, screen(126))
+  // The gallery is at the end of the sheet.
+  await page.evaluate(scrollSheet, true)
+  await expect(page.locator('img').first()).toBeInViewport()
+  await expect.poll(() => page.evaluate(emptyPictures)).toEqual([])
+})

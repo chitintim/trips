@@ -34,6 +34,8 @@ export const D = {
   lisbon: uid(103),
   cornwall: uid(104),
   copenhagen: uid(105),
+  /** Only there once `addOpenTrip` has put it there. */
+  annecy: uid(106),
   qStay: uid(300),
   qTransfer: uid(301),
   qPass: uid(302),
@@ -734,6 +736,28 @@ function makeBeforeDb(): Db {
     reactions: [],
     comments: [],
   }
+}
+
+/**
+ * A trip with places still free, for the screens that ask somebody to reply: 9 of its 12 are taken and Nora has not answered. Japow is full, with 8
+ * places, on every screen that shows it, so a screen that needs a free place uses this one and not a second limit for Japow.
+ */
+export function addOpenTrip(db: Db) {
+  db.trips.push(
+    trip(D.annecy, 'Annecy Paddle Weekend 2027', {
+      location: 'Annecy',
+      status: 'booking_details',
+      start_date: '2027-05-14',
+      end_date: '2027-05-17',
+      capacity_limit: 12,
+      confirmation_deadline: at(20),
+      confirmation_message: 'The house sleeps twelve. Trains are your own; we share the boards and dinners.',
+      estimated_accommodation_cost: 180,
+      accommodation_cost_currency: 'GBP',
+    })
+  )
+  const going = [P.olivia, P.marcus, P.priya, P.alex, P.siobhan, P.jun, P.barty, P.elif, P.tom]
+  db.trip_participants.push(...going.map((u, i) => member(D.annecy, u, i === 0 ? 'organizer' : 'participant', 'confirmed')), member(D.annecy, P.nora, 'participant', 'pending'))
 }
 
 /** A short private thread with one card waiting to be confirmed, for one viewer. */

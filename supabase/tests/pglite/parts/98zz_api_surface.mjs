@@ -616,12 +616,12 @@
     await SEND(2, TK.id)
     const tk = await issue(TK.id, 4)
     const tg = async () => { await exec0('BEGIN'); const r = await act(tk.hash, 'toggle', { line_item_id: TK.lines[2], on: true }); await exec0('COMMIT'); return r.r?.j }
-    await exec0(`CREATE FUNCTION api_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret detail from the database: relation x column y 4711'; END $$;
+    await exec0(`CREATE FUNCTION api_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret detail from the database: relation x column y LEAKMARKzq'; END $$;
       CREATE FUNCTION api_hinted() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'That item has no more left to claim' USING HINT = 'overclaimed'; END $$;
       CREATE TRIGGER api_boom BEFORE INSERT ON expense_item_claims FOR EACH ROW EXECUTE FUNCTION api_boom()`)
     const raw = await tg()
     eq('an unexpected database error is shown as the generic line, with reason "error"', [raw?.result, raw?.reason, raw?.message], ['refused', 'error', 'Couldn\'t save that, try again'])
-    ok('...and no part of the raw message leaks anywhere in the answer', !JSON.stringify(raw).includes('4711') && !JSON.stringify(raw).includes('relation'), raw)
+    ok('...and no part of the raw message leaks anywhere in the answer', !JSON.stringify(raw).includes('LEAKMARKzq') && !JSON.stringify(raw).includes('relation'), raw)
     await exec0(`DROP TRIGGER api_boom ON expense_item_claims; CREATE TRIGGER api_hinted BEFORE INSERT ON expense_item_claims FOR EACH ROW EXECUTE FUNCTION api_hinted()`)
     const hinted = await tg()
     eq('an error the app itself wrote (it carries a known hint) keeps its own wording', [hinted?.reason, hinted?.message], ['overclaimed', 'That item has no more left to claim'])

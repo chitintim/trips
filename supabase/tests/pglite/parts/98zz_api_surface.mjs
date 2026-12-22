@@ -244,7 +244,7 @@
   // a name on none of the migration's lists is fine only if a later migration made it and granted it itself: it exists in the database and has the grant it needs (nothing else can be checked here)
   const existsFn = async (name, role) => (await owner(`select bool_and(has_function_privilege($2, p.oid, 'EXECUTE')) x, count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
   // (names that a LATER wave-1 migration creates do not exist yet when this part runs, because this part runs first, in live order; 98zzz6_combined_grants.mjs checks them once all five are applied)
-  const LATER_WAVE1 = ['save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard',
+  const LATER_WAVE1 = ['calendar_link_create', 'calendar_link_revoke', 'calendar_links_list', 'calendar_feed', 'save_expense', 'set_my_time_zone', 'ai_budget_reserve', 'ai_budget_settle', 'ai_budget_expire_stale', 'apply_fx_rate', 'trip_ledger_minor', 'my_dashboard',
     // W2-E (20261222090000_atomic_creates.sql): created after all of wave 1; 98zzz5_1_atomic_creates.mjs tests them and 98zzz6_combined_grants.mjs checks their grants
     'redeem_invitation', 'create_trip_v2', 'save_booking', 'save_question', 'put_on_plan',
     // W3-B (20261222120000_plan_apply.sql)

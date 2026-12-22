@@ -461,3 +461,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/email-unsubscribe/deno.json"
 entrypoint = "./functions/email-unsubscribe/index.ts"
+
+# PUBLIC on purpose: calendar apps cannot sign in; the long random secret in the path is the credential (see functions/trip-calendar/handler.ts).
+[functions.trip-calendar]
+enabled = true
+verify_jwt = false
+import_map = "./functions/trip-calendar/deno.json"
+entrypoint = "./functions/trip-calendar/index.ts"

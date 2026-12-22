@@ -291,6 +291,15 @@ A request with `{"dry_run": true}` sends nothing and changes nothing except its 
 
 ---
 
+### 1.8 Calendar links (subscribe in Apple, Google or Outlook)
+
+1. Database: run `supabase/rehearsal/20261223100000_calendar_links_preflight.sql`, then `…_rehearsal.sql` (must end `REHEARSAL PASS`), then apply `supabase/migrations/20261223100000_calendar_links.sql` (after the second release's migrations) and record it.
+2. Function: `npx -y supabase@latest functions deploy trip-calendar --project-ref vrmhwfrpdaiovulornli --no-verify-jwt`. No new secret (`APP_BASE_URL` is used if set).
+3. Front end. The function address comes from `VITE_SUPABASE_URL`.
+4. Check: in a test trip, trip menu, "Add to your calendar", make a link, open it with `curl -s -D - <link>` (`200`, `text/calendar`), then "Turn this link off" and see `404`.
+
+**The link is a secret in the address** (calendar apps cannot send it any other way). The app stores and logs only its fingerprint, but Supabase's own request logs show function addresses: treat access to those logs as access to the calendars. **Switch off:** delete the function (every link stops), or `UPDATE calendar_feed_links SET revoked_at = now() WHERE revoked_at IS NULL;`. **Roll back:** `supabase/rehearsal/20261223100000_calendar_links_rollback.sql`.
+
 ## 2. Rollback, layer by layer
 
 Decide quickly: **roll back the layer that broke, not all three.** Because migrations are additive, the front end and functions are the usual thing to undo.

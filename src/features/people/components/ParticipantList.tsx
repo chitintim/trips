@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { UserAvatar, Badge, ConfirmationStatusBadge, Deadline, EmptyState } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { getWaitlistQueue } from '../lib/waitlist'
+import { getWaitlistQueue, type QueueParticipant } from '../lib/waitlist'
 import { rsvpStandingTag, type RsvpStanding } from '../lib/rsvpStanding'
 import { RSVP_CHIP_ORDER, rsvpChipFor, rsvpChipLabel } from '../lib/rsvpLabels'
+import { personName } from '../lib/personName'
 
 
 /** Groups follow the RSVP chips (Going / Not sure / No reply yet / Waitlist / Not going), several stored statuses per group. */
@@ -36,11 +38,28 @@ function ManageButton({ participant, onManage }: { participant: ParticipantWithU
         e.stopPropagation()
         onManage(participant)
       }}
-      aria-label={`Manage ${participant.user?.full_name || participant.user?.email || 'participant'}`}
+      aria-label={`Manage ${personName(participant.user, { fallback: 'participant' })}`}
       className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1.5 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
     >
       <span aria-hidden="true">⋯</span>
     </button>
+  )
+}
+
+/** A note under a name: two lines, and a tap shows all of it (and a second tap folds it again). Not a button, so it can sit inside a tappable row. */
+function RowNote({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <p
+      onClick={(e) => {
+        e.stopPropagation()
+        setOpen((v) => !v)
+      }}
+      aria-expanded={open}
+      className={`text-sm text-[var(--text-secondary)] mt-1 italic break-words cursor-pointer ${open ? '' : 'line-clamp-2'}`}
+    >
+      "{text}"
+    </p>
   )
 }
 
@@ -63,12 +82,12 @@ export function ParticipantList({ participants, currentUserId, onSelect, groupBy
           >
             <UserAvatar avatarData={p.user} size="md" />
             <span className="flex-1 min-w-0 font-medium text-[var(--text-primary)] truncate">
-              {p.user?.full_name || p.user?.email}
+              {personName(p.user)}
               {p.user_id === currentUserId && <span className="text-[var(--text-muted)] font-normal"> (you)</span>}
             </span>
             {p.role === 'organizer' && (
               <Badge variant="secondary" size="sm">
-                Organizer
+                Organiser
               </Badge>
             )}
             {canManage && onManage && <ManageButton participant={p} onManage={onManage} />}
@@ -78,7 +97,7 @@ export function ParticipantList({ participants, currentUserId, onSelect, groupBy
     )
   }
 
-  const waitlistQueue = getWaitlistQueue(participants)
+  const waitlistQueue = getWaitlistQueue(participants as QueueParticipant[])
   const positionByUserId = new Map(waitlistQueue.map((e) => [e.participant.user_id, e]))
 
   const groups = GROUP_ORDER.map((chip) => ({
@@ -108,20 +127,23 @@ export function ParticipantList({ participants, currentUserId, onSelect, groupBy
                 <>
                   <UserAvatar avatarData={p.user} size="md" />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-[var(--text-primary)] truncate">
-                        {p.user?.full_name || p.user?.email}
+                    {/* name (wraps rather than squeezing to a few letters), then the chips on a line of their own, then the note */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-medium text-[var(--text-primary)] break-words min-w-0">
+                        {personName(p.user)}
                         {isSelf && <span className="text-[var(--text-muted)] font-normal"> (you)</span>}
                       </span>
                       {p.role === 'organizer' && (
                         <Badge variant="secondary" size="sm">
-                          Organizer
+                          Organiser
                         </Badge>
                       )}
                     </div>
-                    {p.confirmation_note && (
-                      <p className="text-sm text-[var(--text-secondary)] truncate mt-0.5 italic">"{p.confirmation_note}"</p>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <ConfirmationStatusBadge status={p.confirmation_status || 'pending'} size="sm" />
+                      {tag && <span className="text-xs text-[var(--text-muted)]">{tag}</span>}
+                    </div>
+                    {p.confirmation_note && <RowNote text={p.confirmation_note} />}
                     {waitlistEntry && (
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                         <Badge variant="info" size="sm">
@@ -137,10 +159,6 @@ export function ParticipantList({ participants, currentUserId, onSelect, groupBy
                         <Deadline date={p.conditional_date} kind="deadline" size="sm" />
                       </div>
                     )}
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <ConfirmationStatusBadge status={p.confirmation_status || 'pending'} size="sm" />
-                    {tag && <span className="text-xs text-[var(--text-muted)]">{tag}</span>}
                   </div>
                 </>
               )

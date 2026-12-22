@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
+import { callRpc } from '../callRpc'
 import { queryKeys } from './queryKeys'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { ParticipantWithUser } from './useTrip'
@@ -24,9 +25,14 @@ export interface UpdateConfirmationInput {
  * RSVP status change — optimistic against the participants cache (the
  * single most common "needs your attention" resolving action).
  */
+export interface ConfirmationOutcome {
+  /** The reply the database stored, read back after the write (it may differ from what was asked: a full trip puts "I'm in" on the waitlist). Null if it could not be read. */
+  status: ConfirmationStatus | null
+}
+
 export function useUpdateConfirmationStatus(tripId: string) {
   const logActivity = useTripActivityLog(tripId)
-  return useOptimisticMutation<void, UpdateConfirmationInput, ParticipantWithUser[]>({
+  return useOptimisticMutation<ConfirmationOutcome, UpdateConfirmationInput, ParticipantWithUser[]>({
     mutationFn: async (input) => {
       const update: Record<string, unknown> = {
         confirmation_status: input.status,
@@ -52,6 +58,14 @@ export function useUpdateConfirmationStatus(tripId: string) {
         .eq('user_id', input.userId)
       throwIfError(error)
       assertCountAffected(count, "Your status could not be saved: you may no longer be on this trip.")
+      // Read back what the database really stored: the capacity trigger can turn "I'm in" into "on the waitlist".
+      const { data: stored } = await supabase
+        .from('trip_participants')
+        .select('confirmation_status')
+        .eq('trip_id', input.tripId)
+        .eq('user_id', input.userId)
+        .maybeSingle()
+      return { status: (stored?.confirmation_status ?? null) as ConfirmationStatus | null }
     },
     queryKey: () => [queryKeys.participants(tripId), queryKeys.confirmationSummary(tripId)],
     updater: (participants, input) => {
@@ -79,26 +93,33 @@ export function useUpdateConfirmationStatus(tripId: string) {
 
 export function useAddParticipant(tripId: string) {
   const queryClient = useQueryClient()
-  const logActivity = useTripActivityLog(tripId)
   return useMutation({
-    mutationFn: async ({ userId, role = 'participant' }: { userId: string; role?: 'organizer' | 'participant' }) => {
-      // Upsert on the (trip_id, user_id) unique constraint rather than a
-      // plain insert: someone who was previously removed from the trip
-      // still has a row here with active=false, and a plain insert would
-      // violate the constraint. Upserting reactivates that existing row
-      // (active: true, requested role) in the same round trip a brand-new
-      // participant gets inserted in -- People tab "add participant" covers
-      // both cases without needing to branch on whether the user was ever
-      // on the trip before.
-      const { error } = await supabase
-        .from('trip_participants')
-        .upsert({ trip_id: tripId, user_id: userId, role, active: true }, { onConflict: 'trip_id,user_id' })
-      throwIfError(error)
+    mutationFn: async ({ userId }: { userId: string; role?: 'organizer' | 'participant' }) => {
+      // add_trip_participant (database): organiser or admin only, and only for someone list_addable_people offers (people the organiser
+      // already shares a trip with; a site admin may add anyone). A removed person is brought back with a fresh reply.
+      // Making someone an organiser is a separate step (useSetParticipantRole), so the role is never chosen here.
+      const { error } = await callRpc('add_trip_participant', { p_trip_id: tripId, p_user_id: userId })
+      if (error) throw new Error(error.message)
     },
-    onSuccess: (_data, input) => {
+    // the database function writes the "joined" activity row itself
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.confirmationSummary(tripId) })
-      logActivity({ verb: 'participant_joined', entity: { type: 'participant', id: input.userId, label: input.role ?? 'participant' } })
+    },
+  })
+}
+
+/** Make someone an organiser, or step an organiser down. The database refuses to leave a trip without an organiser. */
+export function useSetParticipantRole(tripId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ userId, role }: { userId: string; role: 'organizer' | 'participant' }) => {
+      const { error } = await callRpc('set_participant_role', { p_trip_id: tripId, p_user_id: userId, p_role: role })
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
     },
   })
 }
@@ -152,6 +173,29 @@ export function useResetConfirmations(tripId: string) {
       queryClient.invalidateQueries({ queryKey: queryKeys.confirmationSummary(tripId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(tripId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications(tripId) })
+    },
+  })
+}
+
+/**
+ * Organiser: put everyone on the waitlist back to "no reply yet" (used when reply tracking is switched off, so nobody is left queued for a trip that no longer counts places).
+ * The capacity trigger clears their queue spot and any offer.
+ */
+export function useMoveWaitlistToPending(tripId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from('trip_participants')
+        .update({ confirmation_status: 'pending', confirmation_note: null })
+        .eq('trip_id', tripId)
+        .eq('active', true)
+        .eq('confirmation_status', 'waitlist')
+      throwIfError(error)
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.confirmationSummary(tripId) })
     },
   })
 }

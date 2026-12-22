@@ -18,10 +18,11 @@ import { AddParticipantModal } from '../../../components/AddParticipantModal'
 import { isOwnTravelRow } from '../lib/myTravel'
 import { getMyTravelEvents, getMyExtraTravelLegs, travelEventFlightRef, travelEventAirportCode, travelLegSummary } from '../lib/travelDetails'
 import { formatTime } from '../../timeline'
+import { formatDateShort } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
 import { useRsvpStandings } from '../lib/useRsvpStanding'
 import { replyByEnd } from '../lib/replyBy'
-import { notSureSummary, standingReplacesAnswerButton } from '../lib/peopleSummary'
+import { notSureSummary, standingReplacesAnswerButton, stillInvitedCount } from '../lib/peopleSummary'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
 
 interface PeopleTabProps {
@@ -94,13 +95,14 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
     }
   }, [participants])
 
-  // The Dependencies/Waitlist tabs only exist while confirmation tracking is
-  // on -- if an organizer turns it off while someone has one of those tabs
-  // open, fall back to the always-available List tab rather than stranding
-  // them on a tab that no longer has a button or panel.
+  // The Dependencies / Waitlist tabs exist only while reply tracking is on, and only for people who can use them (PLN-19): organisers always; everyone else only when there is
+  // something to see (someone waiting on someone else; a waitlist to be on).
+  const showGraphTab = confirmationEnabled && (isOrganizer || counts.conditional > 0)
+  const showWaitlistTab = confirmationEnabled && (isOrganizer || counts.waitlist > 0)
+  // If a tab goes away while someone has it open, fall back to the always-available List tab rather than stranding them.
   useEffect(() => {
-    if (!confirmationEnabled && (view === 'graph' || view === 'waitlist')) setView('list')
-  }, [confirmationEnabled, view])
+    if ((view === 'graph' && !showGraphTab) || (view === 'waitlist' && !showWaitlistTab)) setView('list')
+  }, [showGraphTab, showWaitlistTab, view])
 
   if (tripLoading || participantsLoading) {
     return (
@@ -139,8 +141,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       {confirmationEnabled ? (
         <Card>
           <Card.Content className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-[var(--text-primary)]">Who's coming</h2>
                 <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                   {counts.confirmed} going
@@ -149,9 +151,9 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                 </p>
               </div>
               {isOrganizer && (
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
                   <Button variant="outline" size="sm" onClick={() => setAddParticipantOpen(true)}>
-                    Add participant
+                    Invite
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
                     Settings
@@ -166,7 +168,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
               interestedCount={counts.interested}
               conditionalCount={counts.conditional}
               waitlistCount={counts.waitlist}
-              invitedCount={(participants ?? []).filter((p) => p.active !== false).length}
+              invitedCount={stillInvitedCount(participants ?? [])}
             />
 
             {trip.confirmation_deadline && (
@@ -190,16 +192,16 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       ) : (
         isOrganizer && (
           <Card>
-            <Card.Content className="flex items-center justify-between gap-3">
-              <div>
+            <Card.Content className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-[var(--text-primary)]">Participants</h2>
                 <p className="text-sm text-[var(--text-secondary)] mt-0.5">
                   {(participants || []).length} {(participants || []).length === 1 ? 'person' : 'people'} on this trip
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
                 <Button variant="outline" size="sm" onClick={() => setAddParticipantOpen(true)}>
-                  Add participant
+                  Invite
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
                   Settings
@@ -222,7 +224,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                   <div className="text-sm text-[var(--text-secondary)] mt-1 space-y-0.5">
                     {myTravel.arrival && (
                       <p>
-                        ✈️ Arrive {new Date(myTravel.arrival.event_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                        ✈️ Arrive {formatDateShort(myTravel.arrival.event_date)}
                         {myTravel.arrival.start_time ? ` · ${formatTime(myTravel.arrival.start_time)} local` : ''}
                         {travelEventFlightRef(myTravel.arrival) ? ` · ${travelEventFlightRef(myTravel.arrival)}` : ''}
                         {travelEventAirportCode(myTravel.arrival) ? ` · ${travelEventAirportCode(myTravel.arrival)}` : ''}
@@ -233,7 +235,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                     )}
                     {myTravel.departure && (
                       <p>
-                        🧳 Depart {new Date(myTravel.departure.event_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                        🧳 Depart {formatDateShort(myTravel.departure.event_date)}
                         {myTravel.departure.start_time ? ` · ${formatTime(myTravel.departure.start_time)} local` : ''}
                         {travelEventFlightRef(myTravel.departure) ? ` · ${travelEventFlightRef(myTravel.departure)}` : ''}
                         {travelEventAirportCode(myTravel.departure) ? ` · ${travelEventAirportCode(myTravel.departure)}` : ''}
@@ -269,8 +271,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         <Tabs value={view} onChange={(v) => setView(v as typeof view)}>
           <Tabs.List>
             <Tabs.Tab value="list">List</Tabs.Tab>
-            <Tabs.Tab value="graph">Dependencies</Tabs.Tab>
-            <Tabs.Tab value="waitlist">Waitlist{counts.waitlist > 0 ? ` (${counts.waitlist})` : ''}</Tabs.Tab>
+            {showGraphTab && <Tabs.Tab value="graph">Dependencies</Tabs.Tab>}
+            {showWaitlistTab && <Tabs.Tab value="waitlist">Waitlist{counts.waitlist > 0 ? ` (${counts.waitlist})` : ''}</Tabs.Tab>}
           </Tabs.List>
 
           <div className="mt-4">
@@ -292,12 +294,16 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                 onManage={(p) => setManageParticipant(p)}
               />
             </Tabs.Panel>
-            <Tabs.Panel value="graph">
-              <DependencyGraph participants={participants || []} />
-            </Tabs.Panel>
-            <Tabs.Panel value="waitlist">
-              <WaitlistPanel tripId={tripId} participants={participants || []} isOrganizer={isOrganizer} />
-            </Tabs.Panel>
+            {showGraphTab && (
+              <Tabs.Panel value="graph">
+                <DependencyGraph participants={participants || []} />
+              </Tabs.Panel>
+            )}
+            {showWaitlistTab && (
+              <Tabs.Panel value="waitlist">
+                <WaitlistPanel tripId={tripId} participants={participants || []} isOrganizer={isOrganizer} capacityLimit={trip.capacity_limit} trackingOn={confirmationEnabled} />
+              </Tabs.Panel>
+            )}
           </div>
         </Tabs>
       ) : (

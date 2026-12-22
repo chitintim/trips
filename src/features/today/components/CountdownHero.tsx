@@ -1,4 +1,5 @@
 import { daysUntilClamped } from '../../../lib/dates'
+import { formatDateLong } from '../../../lib/time'
 import type { Trip } from '../../../types'
 
 /** Pre-trip countdown hero (awaiting-departure Today layout). */
@@ -17,7 +18,7 @@ export function CountdownHero({ trip }: { trip: Trip }) {
         </>
       )}
       <p className="text-white/80 text-sm mt-3">
-        {new Date(trip.start_date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} ·{' '}
+        {formatDateLong(trip.start_date)} ·{' '}
         {trip.location}
       </p>
     </div>

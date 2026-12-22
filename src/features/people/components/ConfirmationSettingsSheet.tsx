@@ -3,7 +3,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import { Modal, Button, Input, TextArea, Select, useToast } from '../../../components/ui'
 import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
-import { useResetConfirmations } from '../../../lib/queries/useConfirmations'
+import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
+import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
 import { ResetConfirmationsSheet } from './ResetConfirmationsSheet'
 import { ROUGH_COST_LABEL, ROUGH_COST_HELP } from '../lib/roughCost'
 import { countResettableConfirmations, describeResetCount } from '../lib/resetConfirmations'
@@ -61,6 +62,10 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   const tz = tripZone(trip as unknown as { time_zone?: string | null } | null)
   const { data: participants } = useParticipants(tripId)
   const resetConfirmations = useResetConfirmations(tripId)
+  const moveWaitlist = useMoveWaitlistToPending(tripId)
+  const [moveWaitlistChoice, setMoveWaitlistChoice] = useState(true)
+  const waitlistedCount = (participants ?? []).filter((p) => p.confirmation_status === 'waitlist').length
+  const waitlistQuestion = waitlistOnTrackingOffQuestion(waitlistedCount)
   const [resetOpen, setResetOpen] = useState(false)
   // Only meaningful when re-opening confirmation that was closed with answers still on file.
   const [reopenMode, setReopenMode] = useState<'keep' | 'fresh'>('keep')
@@ -135,23 +140,27 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         await resetConfirmations.mutateAsync({})
       }
       // Turning tracking OFF only switches it off: the message, link, capacity and reply-by date stay on the trip, so turning it back on finds them (BUG-PEOPLE-08;
-      // clearing them used to strand anyone on the waitlist with no capacity). They are written only while tracking is on.
+      // clearing them used to strand anyone on the waitlist with no capacity). They are written only while tracking is on (confirmationSettingsPatch).
       // The reply-by is a calendar date: stored as the END of that day on the trip's clock (docs/TIME.md rule 5), and only when the person changed it.
-      await updateTrip.mutateAsync({
-        confirmation_enabled: values.confirmationEnabled,
-        estimated_accommodation_cost: roughCost > 0 ? roughCost : null,
-        accommodation_cost_currency: roughCost > 0 ? values.currency : null,
-        ...(values.confirmationEnabled
-          ? {
-              confirmation_message: values.confirmationMessage.trim(),
-              full_cost_link: values.fullCostLink.trim() ? values.fullCostLink.trim() : null,
-              capacity_limit: values.capacityLimit ? parseInt(values.capacityLimit, 10) : null,
-              ...(values.confirmationDeadline !== seedForDirtyCheck.confirmationDeadline
-                ? { confirmation_deadline: values.confirmationDeadline ? replyByInstant(values.confirmationDeadline, tz) : null }
-                : {}),
-            }
-          : {}),
-      })
+      if (!values.confirmationEnabled && trip?.confirmation_enabled && waitlistedCount > 0 && moveWaitlistChoice) {
+        await moveWaitlist.mutateAsync()
+      }
+      await updateTrip.mutateAsync(
+        confirmationSettingsPatch({
+          confirmationEnabled: values.confirmationEnabled,
+          confirmationMessage: values.confirmationMessage,
+          fullCostLink: values.fullCostLink,
+          capacityLimit: values.capacityLimit,
+          confirmationDeadlineIso:
+            values.confirmationDeadline === seedForDirtyCheck.confirmationDeadline
+              ? undefined
+              : values.confirmationDeadline
+                ? replyByInstant(values.confirmationDeadline, tz)
+                : null,
+          roughCost,
+          currency: values.currency,
+        })
+      )
       showToast({ type: 'success', message: 'Confirmation settings saved' })
       clearDraft()
       onClose()
@@ -209,6 +218,13 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           </div>
           <p className="text-xs text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
         </div>
+
+        {!values.confirmationEnabled && trip?.confirmation_enabled && waitlistQuestion && (
+          <label className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-primary)]">
+            <input type="checkbox" className="mt-0.5" checked={moveWaitlistChoice} onChange={(e) => setMoveWaitlistChoice(e.target.checked)} />
+            <span>{waitlistQuestion} Places are not counted while reply tracking is off, so they would otherwise stay queued with no way to be offered a place.</span>
+          </label>
+        )}
 
         {isReopening && values.confirmationEnabled && (
           <fieldset className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2">
@@ -294,7 +310,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           <Button variant="outline" onClick={handleClose} disabled={updateTrip.isPending}>
             Cancel
           </Button>
-          <Button onClick={() => void guard.run(handleSave)} isLoading={updateTrip.isPending || resetConfirmations.isPending}>
+          <Button onClick={() => void guard.run(handleSave)} isLoading={updateTrip.isPending || resetConfirmations.isPending || moveWaitlist.isPending}>
             Save settings
           </Button>
         </div>

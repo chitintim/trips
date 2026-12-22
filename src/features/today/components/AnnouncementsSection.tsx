@@ -10,6 +10,8 @@ const COLLAPSED_COUNT = 3
 export interface AnnouncementsSectionProps {
   trip: Trip
   isOrganizer: boolean
+  /** The trip is over: fold the old announcements behind one line instead of leading with them. */
+  collapseOld?: boolean
 }
 
 /**
@@ -17,7 +19,7 @@ export interface AnnouncementsSectionProps {
  * died in the v2.1 nav rework — UX_REDESIGN "What dies"). Announcements
  * pin first via sortNotesForDisplay; the feed collapses past the top 3.
  */
-export function AnnouncementsSection({ trip, isOrganizer }: AnnouncementsSectionProps) {
+export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }: AnnouncementsSectionProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
@@ -25,6 +27,7 @@ export function AnnouncementsSection({ trip, isOrganizer }: AnnouncementsSection
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [expandedOld, setExpandedOld] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<TripNoteWithUser | null>(null)
 
   const sorted = useMemo(() => sortNotesForDisplay(notes ?? []), [notes])
@@ -39,6 +42,21 @@ export function AnnouncementsSection({ trip, isOrganizer }: AnnouncementsSection
     } catch (err) {
       showToast({ type: 'error', message: 'Could not delete note', description: (err as Error).message })
     }
+  }
+
+  if (collapseOld && !expandedOld && !composerOpen) {
+    const count = sorted.length
+    if (!isLoading && count === 0) return null
+    return (
+      <button
+        type="button"
+        onClick={() => setExpandedOld(true)}
+        className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--border-default)] transition-colors"
+      >
+        <span className="text-sm text-[var(--text-primary)]">📣 Announcements from the trip{count > 0 ? ` (${count})` : ''}</span>
+        <span className="text-sm text-[var(--text-muted)]">Show</span>
+      </button>
+    )
   }
 
   return (

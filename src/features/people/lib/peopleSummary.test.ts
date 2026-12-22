@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { notAskingLine, notSureSummary } from './peopleSummary'
+import { notAskingLine, notSureSummary, stillInvitedCount, askOrganisersLine } from './peopleSummary'
 import { rsvpStanding, tripPlaces, type RsvpPersonInput, type RsvpStanding } from './rsvpStanding'
 import { computeRsvpStandings } from './useRsvpStanding'
 import { replyByEnd, formatReplyByDate } from './replyBy'
@@ -78,5 +78,29 @@ describe('reply-by display', () => {
   })
   it('formats the date from the date part only', () => {
     expect(formatReplyByDate('2026-11-18T00:00:00.000Z')).toBe('18 November 2026')
+  })
+})
+
+
+describe('stillInvitedCount', () => {
+  it('does not count people who said no, cancelled or were removed', () => {
+    const people = [
+      { confirmation_status: 'confirmed' },
+      { confirmation_status: 'pending' },
+      { confirmation_status: 'interested' },
+      { confirmation_status: 'declined' },
+      { confirmation_status: 'cancelled' },
+      { confirmation_status: 'confirmed', active: false },
+    ]
+    expect(stillInvitedCount(people)).toBe(3)
+  })
+})
+
+describe('askOrganisersLine', () => {
+  it('names who to ask', () => {
+    expect(askOrganisersLine(['Sam'])).toBe('Ask Sam')
+    expect(askOrganisersLine(['Sam', 'Priya'])).toBe('Ask Sam or Priya')
+    expect(askOrganisersLine(['Sam', 'Priya', 'Alex'])).toBe('Ask Sam, Priya or Alex')
+    expect(askOrganisersLine([' ', ''])).toBe('Ask an organiser')
   })
 })

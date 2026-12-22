@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-// Accepting an invitation is ONE server call (BUG-PEOPLE-10): a double tap cannot use it twice, a failure part-way cannot burn the code, and a code someone else used says so.
+// Accepting an invitation is ONE server call that uses the code (BUG-PEOPLE-10): an organiser's trip link joins through join_trip_via_link; a personal code is
+// used by redeem_invitation after the first call says, without writing anything, that it is not a link. A double tap cannot use a code twice, a failure part-way
+// cannot burn it, and the old three-step calls are never made.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { Route, Routes, useLocation } from 'react-router-dom'
@@ -14,63 +16,97 @@ import { renderWithProviders } from '../../test/renderWithProviders'
 import { JoinTrip } from './JoinTrip'
 
 const PREVIEW = [{ trip_name: 'Chamonix 2027', location: 'France', start_date: '2027-03-01', end_date: '2027-03-05', accent_seed: 'x', estimated_cost: null, cost_currency: null, confirmed_count: 2, organizer_first_name: 'Sam' }]
+const NOT_A_LINK = { data: null, error: { message: 'This is a personal invitation code, not a trip link', code: '22023', hint: 'not_a_link' } }
+const REDEEMED = { data: { invitation_id: 'i1', trip_id: 'trip-9', replayed: false }, error: null }
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>
 }
-function renderJoin() {
-  return renderWithProviders(
+const page = (route = '/join/abcd1234') =>
+  renderWithProviders(
     <Routes>
       <Route path="/join/:code" element={<JoinTrip />} />
       <Route path="*" element={<Where />} />
     </Routes>,
-    { route: '/join/abcd1234' }
+    { route }
   )
+
+/** get_invitation_preview answers the page; the two accept calls answer what the test gives. */
+function answer({ link, redeem }: { link: () => Promise<unknown>; redeem?: () => Promise<unknown> }) {
+  supabaseMock.rpc.mockImplementation((fn: string) => {
+    if (fn === 'get_invitation_preview') return Promise.resolve({ data: PREVIEW, error: null })
+    if (fn === 'join_trip_via_link') return link()
+    if (fn === 'redeem_invitation') return (redeem ?? (() => Promise.resolve({ data: null, error: null })))()
+    return Promise.resolve({ data: null, error: null })
+  })
 }
-/** get_invitation_preview answers the page; redeem_invitation answers what the test queues. */
-function answer(redeem: () => Promise<unknown>) {
-  supabaseMock.rpc.mockImplementation((fn: string) => (fn === 'get_invitation_preview' ? Promise.resolve({ data: PREVIEW, error: null }) : redeem()))
-}
-const redeemCalls = () => supabaseMock.rpc.mock.calls.filter((c) => c[0] === 'redeem_invitation')
+const calls = (fn: string) => supabaseMock.rpc.mock.calls.filter((c) => c[0] === fn)
+const names = () => supabaseMock.rpc.mock.calls.map((c) => c[0]).filter((n) => n !== 'get_invitation_preview')
+const join = async () => fireEvent.click(await screen.findByRole('button', { name: /join this trip/i }))
+const atTrip = () => waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/trip-9'))
 
 beforeEach(() => resetSupabaseMock())
 
 describe('JoinTrip (signed in)', () => {
   it('shows the dates the same way everywhere (one date format)', async () => {
-    answer(() => Promise.resolve({ data: null, error: null }))
-    renderJoin()
+    answer({ link: () => Promise.resolve(NOT_A_LINK) })
+    page()
     expect(await screen.findByText('1–5 Mar 2027')).toBeTruthy()
   })
 
-  it('two quick taps make ONE redeem call (code upper-cased, no user id sent), then go to the trip', async () => {
+  it('an organiser link: one call joins (code upper-cased, no user id sent), then go to the trip', async () => {
+    answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
+    page('/join/abc123')
+    await join()
+    await atTrip()
+    expect(names()).toEqual(['join_trip_via_link'])
+    expect(calls('join_trip_via_link')[0][1]).toEqual({ p_code: 'ABC123' })
+  })
+
+  it('a personal code: the link call writes nothing and redeem_invitation uses the code once, even on two quick taps', async () => {
     let release!: (v: unknown) => void
-    answer(() => new Promise((res) => { release = res }))
-    renderJoin()
+    answer({ link: () => Promise.resolve(NOT_A_LINK), redeem: () => new Promise((res) => { release = res }) })
+    page()
     const button = await screen.findByRole('button', { name: /join this trip as ada/i })
     fireEvent.click(button)
     fireEvent.click(button)
-    expect(redeemCalls()).toHaveLength(1)
-    expect(redeemCalls()[0][1]).toEqual({ p_code: 'ABCD1234' })
-    release({ data: { invitation_id: 'i1', trip_id: 'trip-9', replayed: false }, error: null })
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/trip-9'))
-    expect(redeemCalls()).toHaveLength(1)
+    await waitFor(() => expect(calls('redeem_invitation')).toHaveLength(1))
+    release(REDEEMED)
+    await atTrip()
+    expect(names()).toEqual(['join_trip_via_link', 'redeem_invitation'])
   })
 
-  it('a code someone else used shows the plain message and stays on the page; trying again is the same single call', async () => {
-    answer(() => Promise.resolve({ data: null, error: { message: 'This invitation has already been used. Ask your organiser for a new one.', code: 'P0001', hint: 'invite_used' } }))
-    renderJoin()
-    fireEvent.click(await screen.findByRole('button', { name: /join this trip/i }))
+  it('joins at once with ?auto=1', async () => {
+    answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
+    page('/join/abc123?auto=1')
+    await atTrip()
+    expect(calls('join_trip_via_link')).toHaveLength(1)
+  })
+
+  it('a code someone else used shows the plain message and stays on the page', async () => {
+    answer({ link: () => Promise.resolve(NOT_A_LINK), redeem: () => Promise.resolve({ data: null, error: { message: 'This invitation has already been used. Ask your organiser for a new one.', code: 'P0001', hint: 'invite_used' } }) })
+    page()
+    await join()
     expect(await screen.findByText(/already been used/i)).toBeTruthy()
     expect(screen.queryByTestId('where')).toBeNull()
   })
 
+  it('a refused link says why in plain words and the personal-code call is not tried', async () => {
+    answer({ link: () => Promise.resolve({ data: null, error: { message: 'x', code: '42501', hint: 'removed' } }) })
+    page()
+    await join()
+    expect(await screen.findByText(/took you off this trip/)).toBeTruthy()
+    expect(names()).toEqual(['join_trip_via_link'])
+  })
+
   it('a dropped connection does not burn anything: the message is plain and "join" works again', async () => {
-    answer(() => Promise.reject(new TypeError('Failed to fetch')))
-    renderJoin()
-    fireEvent.click(await screen.findByRole('button', { name: /join this trip/i }))
+    answer({ link: () => Promise.reject(new TypeError('Failed to fetch')) })
+    page()
+    await join()
     expect(await screen.findByText(/something went wrong joining/i)).toBeTruthy()
-    answer(() => Promise.resolve({ data: { invitation_id: 'i1', trip_id: 'trip-9', replayed: false }, error: null }))
-    fireEvent.click(screen.getByRole('button', { name: /join this trip/i }))
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/trip-9'))
+    expect(names()).toEqual(['join_trip_via_link'])
+    answer({ link: () => Promise.resolve(NOT_A_LINK), redeem: () => Promise.resolve(REDEEMED) })
+    await join()
+    await atTrip()
   })
 })

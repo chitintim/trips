@@ -10,7 +10,10 @@ vi.mock('../../../lib/queries/useTrip', () => ({
   useUpdateTrip: () => ({ mutateAsync, isPending: false }),
   useParticipants: () => ({ data: [] }),
 }))
-vi.mock('../../../lib/queries/useConfirmations', () => ({ useResetConfirmations: () => ({ mutateAsync: vi.fn(), isPending: false }) }))
+vi.mock('../../../lib/queries/useConfirmations', () => ({
+  useResetConfirmations: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMoveWaitlistToPending: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'

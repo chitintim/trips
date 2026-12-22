@@ -3,16 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Card } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { daysUntil } from '../../../lib/dates'
+import { todayLocal } from '../../../lib/localDate'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { buildTravelCard } from '../lib/travelCardItems'
 import type { Trip, TripStatus } from '../../../types'
-
-/** Local calendar date, the same way the "Today's plan" list derives it. */
-function localToday(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 /**
  * The viewer's own travel around the trip, or (for someone who is coming and has
@@ -38,7 +33,7 @@ export function YourTravelCard({
         userId: user?.id,
         tripStart: trip.start_date,
         tripEnd: trip.end_date,
-        today: localToday(),
+        today: todayLocal(),
         effectiveStage,
         isComing,
         daysToStart: daysUntil(trip.start_date),

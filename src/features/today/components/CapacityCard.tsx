@@ -1,7 +1,7 @@
 import { Button, Card, CapacityProgressBar, Deadline } from '../../../components/ui'
 import { rsvpButtonLabel } from '../../people/lib/rsvpButtonLabel'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
-import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
+import { standingReplacesAnswerButton, stillInvitedCount } from '../../people/lib/peopleSummary'
 import { replyByEnd } from '../../people/lib/replyBy'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
@@ -31,7 +31,7 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
         <CapacityProgressBar
           confirmedCount={confirmedCount}
           capacityLimit={trip.capacity_limit}
-          invitedCount={participants.filter((p) => p.active !== false).length}
+          invitedCount={stillInvitedCount(participants)}
           waitlistCount={participants.filter((p) => p.confirmation_status === 'waitlist').length}
         />
         {trip.confirmation_deadline && (

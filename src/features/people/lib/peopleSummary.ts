@@ -35,3 +35,19 @@ export function notAskingLine(people: ReadonlyArray<NotAskedPerson>): string | n
 export function standingReplacesAnswerButton(standing: RsvpStanding): boolean {
   return (standing.kind === 'no_place' || standing.kind === 'closed') && !standing.underway
 }
+
+/**
+ * How many people are "invited" for the "12 invited for 8 places" note: the people still in the picture. Someone who said no, or cancelled, is out and does not count
+ * (PPL-12); removed people never do.
+ */
+export function stillInvitedCount(participants: ReadonlyArray<{ active?: boolean | null; confirmation_status?: string | null }>): number {
+  return participants.filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled').length
+}
+
+/** "Ask Sam or Priya" / "Ask Sam, Priya or Alex": who to ask, by name (UX-18). Falls back to "Ask an organiser" when none are known. */
+export function askOrganisersLine(organiserNames: ReadonlyArray<string>): string {
+  const names = organiserNames.map((n) => n.trim()).filter(Boolean)
+  if (names.length === 0) return 'Ask an organiser'
+  if (names.length === 1) return `Ask ${names[0]}`
+  return `Ask ${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
+}

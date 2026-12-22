@@ -3,6 +3,9 @@ import { Button, Card, Skeleton } from '../../../components/ui'
 import { useBriefData, BriefCover, OrganizerMessageCard, WhosInRow } from '../../brief'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { StatusModal } from '../../people'
+import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
+import { areYouComing } from '../lib/areYouComing'
+import { AreYouComingCard } from './AreYouComingCard'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { usePlanItems } from '../../plan'
 import { formatTime } from '../../timeline'
@@ -20,6 +23,8 @@ import { KeyBookingsCard } from './KeyBookingsCard'
 import { YourTodosCard } from './YourTodosCard'
 import { OrganiserSummaryCard } from './OrganiserSummaryCard'
 import { CapacityCard } from './CapacityCard'
+import { tripStageRank } from '../../../lib/tripStage'
+import { todayLocal } from '../../../lib/localDate'
 import type { Trip, TripStatus } from '../../../types'
 
 export interface TodayTabProps {
@@ -53,6 +58,8 @@ export function TodayTab({
   onOpenActions,
 }: TodayTabProps) {
   const brief = useBriefData(trip.id)
+  const myStanding = useMyRsvpStanding(trip, brief.participants, brief.myParticipant?.user_id)
+  const firstRun = areYouComing({ trackingOn: trip.confirmation_enabled === true, me: brief.myParticipant, standing: myStanding })
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
@@ -77,7 +84,8 @@ export function TodayTab({
       ? status === 'confirmed'
       : status !== 'declined' && status !== 'cancelled' && status !== 'waitlist')
   const yourTravel = <YourTravelCard trip={trip} effectiveStage={effectiveStage} isComing={isComing} />
-  const announcements = <AnnouncementsSection trip={trip} isOrganizer={organiser} />
+  // Once the trip is over the old announcements fold away behind one line (they are history, not news)
+  const announcements = <AnnouncementsSection trip={trip} isOrganizer={organiser} collapseOld={tripStageRank(effectiveStage) >= tripStageRank('trip_completed')} />
   const activity = <RecentActivitySection tripId={trip.id} />
   // Organiser-only: the summary, plus the two prompts that have no to-do yet
   // (move the stage forward, set dates from the winning range).
@@ -159,7 +167,7 @@ export function TodayTab({
           {todos}
           {yourCost}
           <NowNextCard trip={trip} />
-          <TodayItemsList trip={trip} />
+          <TodayItemsList trip={trip} onOpenPlan={() => onNavigate('plan')} />
           <div className="flex gap-2">
             <Button variant="secondary" fullWidth onClick={onQuickCapture}>
               ＋ Add expense
@@ -177,6 +185,7 @@ export function TodayTab({
       layout = (
         <>
           {todos}
+          <SettleStatusCard trip={trip} onNavigate={onNavigate} />
           {yourTravel}
           {yourCost}
           <RecapTeaserCard onOpenRecap={onOpenRecap} />
@@ -202,6 +211,17 @@ export function TodayTab({
 
   return (
     <div className="space-y-4 max-w-2xl mx-auto">
+      {firstRun.show && brief.myParticipant && (
+        <AreYouComingCard
+          tripName={trip.name}
+          deadline={trip.confirmation_deadline}
+          late={firstRun.late}
+          onAnswer={(answer) => {
+            setRsvpPreset(answer)
+            setRsvpOpen(true)
+          }}
+        />
+      )}
       {layout}
 
       {brief.myParticipant && (
@@ -221,11 +241,10 @@ export function TodayTab({
 }
 
 /** Small "today's items" list under the NOW/NEXT card (ongoing layout). */
-function TodayItemsList({ trip }: { trip: Trip }) {
+function TodayItemsList({ trip, onOpenPlan }: { trip: Trip; onOpenPlan: () => void }) {
   const { items } = usePlanItems(trip.id)
   const today = useMemo(() => {
-    const d = new Date()
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const iso = todayLocal()
     return items
       .filter((i) => i.date === iso && (i.stage === 'decided' || i.stage === 'booked'))
       .sort((a, b) => (a.startTime ?? '').localeCompare(b.startTime ?? ''))
@@ -238,11 +257,11 @@ function TodayItemsList({ trip }: { trip: Trip }) {
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">Today's plan</h3>
         <ul className="space-y-1">
           {today.map((item) => (
-            <li key={item.id} className="text-sm text-[var(--text-secondary)] flex items-center gap-2">
-              <span className="text-xs text-[var(--text-muted)] w-14 shrink-0">
-                {item.startTime ? formatTime(item.startTime) : '—'}
-              </span>
-              <span className="truncate">{item.title}</span>
+            <li key={item.id}>
+              <button type="button" onClick={onOpenPlan} className="w-full text-left text-sm text-[var(--text-secondary)] flex items-center gap-2 py-1 hover:text-[var(--text-primary)]">
+                <span className="text-xs text-[var(--text-muted)] w-14 shrink-0">{item.startTime ? formatTime(item.startTime) : '—'}</span>
+                <span className="truncate">{item.title}</span>
+              </button>
             </li>
           ))}
         </ul>

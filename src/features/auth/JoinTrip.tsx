@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { callRpc } from '../../lib/callRpc'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
@@ -9,8 +9,8 @@ import { JoinCover } from '../../components/ui/illustrations'
 import { getTripAccentStyle } from '../../components/layout/tripAccent'
 import { formatMoney } from '../../lib/money'
 import { formatDateRange } from '../../lib/time'
-import { redeemInvitation } from '../../lib/queries/atomicSaves'
 import { useSubmitGuard } from '../../lib/submitGuard'
+import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
 
 interface InvitationPreview {
   trip_name: string
@@ -60,6 +60,7 @@ async function fetchInvitationPreview(code: string): Promise<InvitationPreview |
  */
 export function JoinTrip() {
   const { code = '' } = useParams<{ code: string }>()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user } = useAuth()
   const { data: profile } = useCurrentUserRow(user?.id)
@@ -76,11 +77,9 @@ export function JoinTrip() {
   })
 
   /**
-   * One server call (`redeem_invitation`, W2-E) uses the code for the signed-in
-   * person and puts them on the trip, all or nothing: a failure part-way can no
-   * longer burn the code, a code someone else used is refused, and tapping twice
-   * (or "Try again" after a dropped connection) gives the same answer. The
-   * server re-checks the code itself, so there is no separate validate step.
+   * One server call uses the code for the signed-in person and puts them on the trip, all or nothing (acceptInvitation): a failure part-way cannot burn the
+   * code, a code someone else used is refused, and tapping twice (or trying again after a dropped connection) gives the same answer. The server re-checks the
+   * code itself, so there is no separate validate step.
    */
   const handleJoinAsAuthenticated = async () => {
     if (!user) return
@@ -88,20 +87,25 @@ export function JoinTrip() {
       setJoining(true)
       setJoinError(null)
       try {
-        const result = await redeemInvitation(code.toUpperCase())
-        navigate(result.trip_id ? `/${result.trip_id}` : '/', { replace: true })
+        const { tripId } = await acceptInvitation(code)
+        navigate(tripId ? `/${tripId}` : '/', { replace: true })
       } catch (err) {
-        const hint = (err as { hint?: string }).hint
-        setJoinError(
-          hint === 'invite_used' || hint === 'invite_expired' || hint === 'invite_not_found' || hint === 'removed' || hint === 'reload'
-            ? (err as Error).message
-            : 'Something went wrong joining this trip. Please try again.'
-        )
+        setJoinError(err instanceof InvitationRefused ? err.message : 'Something went wrong joining this trip. Please try again.')
       } finally {
         setJoining(false)
       }
     })
   }
+
+  // `?auto=1` (the sign-up page sends a brand-new person back here once they are signed in): join without another tap.
+  const autoJoin = searchParams.get('auto') === '1'
+  const autoJoinStarted = useRef(false)
+  useEffect(() => {
+    if (!autoJoin || !user || !preview || autoJoinStarted.current) return
+    autoJoinStarted.current = true
+    void handleJoinAsAuthenticated()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoJoin, user, preview])
 
   if (isLoading) {
     return (

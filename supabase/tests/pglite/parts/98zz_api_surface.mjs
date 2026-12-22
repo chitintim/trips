@@ -246,7 +246,9 @@
     // W2-E (20261222090000_atomic_creates.sql): created after all of wave 1; 98zzz5_atomic_creates.mjs tests them and 98zzzz_combined_grants.mjs checks their grants
     'redeem_invitation', 'create_trip_v2', 'save_booking', 'save_question', 'put_on_plan',
     // W3-B (20261222120000_plan_apply.sql)
-    'claim_proposal_action', 'release_proposal_action', 'record_proposal_created']
+    'claim_proposal_action', 'release_proposal_action', 'record_proposal_created',
+    // W4-A (20261222140000_people_waitlist_invites.sql)
+    'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

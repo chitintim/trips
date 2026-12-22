@@ -6,6 +6,8 @@ import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/us
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
 import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
+import { deviceZone, formatInstantDay } from '../../../lib/time'
+import { personName } from '../../people/lib/personName'
 import type { Trip } from '../../../types'
 
 export interface SettleStatusCardProps {
@@ -14,9 +16,10 @@ export interface SettleStatusCardProps {
 }
 
 /**
- * Running-balance chip during the trip: the user's net position using the
- * SAME balance math as the Money tabs. After the trip, paying is a to-do in
- * Your to-dos, so this card is only used while the trip is on.
+ * Running-balance chip: the user's net position using the SAME balance math as
+ * the Money tabs. Used while the trip is on and, so a finished trip still shows
+ * where you stand (UX-12), in the Finished stage as well. Says since when the
+ * balances have been frozen.
  */
 export function SettleStatusCard({ trip, onNavigate }: SettleStatusCardProps) {
   const { user } = useAuth()
@@ -36,7 +39,7 @@ export function SettleStatusCard({ trip, onNavigate }: SettleStatusCardProps) {
   const view = useMemo(() => {
     if (!user || participants.length === 0) return null
     const names: Record<string, string> = {}
-    for (const p of participants) names[p.user_id] = p.user?.full_name || p.user?.email || 'someone'
+    for (const p of participants) names[p.user_id] = personName(p.user, { fallback: 'someone' })
     return buildMoneyPositionView(
       explainMoneyPosition({
         expenses: expensesData?.expenses ?? [],
@@ -65,6 +68,9 @@ export function SettleStatusCard({ trip, onNavigate }: SettleStatusCardProps) {
       <span className="text-sm text-[var(--text-primary)]">
         💸 <span className="font-medium">{statusLine}</span>
         {view.settleHint && <span className="block text-xs text-[var(--text-muted)]">{view.settleHint}</span>}
+        {trip.settlement_snapshot != null && trip.settlement_snapshot_at && (
+          <span className="block text-xs text-[var(--text-muted)]">Balances frozen since {formatInstantDay(trip.settlement_snapshot_at, deviceZone())}</span>
+        )}
       </span>
       <span className="text-sm text-[var(--text-muted)]">Money →</span>
     </button>

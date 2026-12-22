@@ -4,6 +4,7 @@
  * the embeds the app asks for), database functions, auth, storage and the edge functions. Nothing here reaches a network.
  * Every write is recorded in `writes`; anything asked for that has no answer is recorded in `unhandled`.
  */
+import { deflateSync } from 'node:zlib'
 import type { BrowserContext, Request, Route } from '@playwright/test'
 import { SUPABASE_URL } from './env'
 import { ID, makeDb, type Db, type Row } from './fixtures'
@@ -35,9 +36,64 @@ const CORS = {
 }
 
 export const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-export const PDF_BYTES = Buffer.from(
-  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
-)
+/** A one-page receipt with printed lines, so that a picture of it is never blank. */
+export const PDF_BYTES = receiptPdf()
+/** The same as a photo: dark lines on white paper, 240 x 360. */
+export const RECEIPT_PNG = receiptPng(240, 360)
+
+/** The printed lines, as shares of the page: [left, top, width, height]. */
+function receiptLines(): Array<[number, number, number, number]> {
+  const rows: Array<[number, number, number, number]> = [[0.2, 0.06, 0.6, 0.05]]
+  for (let i = 0; i < 9; i++) rows.push([0.1, 0.2 + i * 0.065, 0.35 + ((i * 7) % 5) * 0.05, 0.025], [0.72, 0.2 + i * 0.065, 0.18, 0.025])
+  rows.push([0.1, 0.81, 0.8, 0.008], [0.1, 0.85, 0.3, 0.04], [0.62, 0.85, 0.28, 0.04])
+  return rows
+}
+
+function receiptPdf(): Buffer {
+  const content = `0.15 g\n${receiptLines().map(([x, y, w, h]) => `${(x * 200).toFixed(1)} ${((1 - y - h) * 300).toFixed(1)} ${(w * 200).toFixed(1)} ${(h * 300).toFixed(1)} re f`).join('\n')}\n`
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>>', `<</Length ${content.length}>>\nstream\n${content}endstream`]
+  let out = '%PDF-1.4\n'
+  const offsets = objects.map((body, i) => {
+    const at = out.length
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`
+    return at
+  })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}`
+  return Buffer.from(`${out}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`)
+}
+
+function receiptPng(width: number, height: number): Buffer {
+  // 8-bit greyscale, each row led by its filter byte.
+  const raw = Buffer.alloc((width + 1) * height, 0xff)
+  for (let y = 0; y < height; y++) raw[y * (width + 1)] = 0
+  for (const [x, y, w, h] of receiptLines()) {
+    for (let row = Math.round(y * height); row < Math.round((y + h) * height) || row === Math.round(y * height); row++) {
+      raw.fill(0x28, row * (width + 1) + 1 + Math.round(x * width), row * (width + 1) + 1 + Math.round((x + w) * width))
+    }
+  }
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff
+    for (const b of bytes) {
+      c ^= b
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+    }
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
 
 let seq = 9000
 /**
@@ -369,14 +425,14 @@ export class MockBackend {
     if (path.startsWith('object/sign/')) {
       if (method === 'POST') return this.json(route, { signedURL: `/${path}?token=fake-signed` })
       const isPdf = path.endsWith('.pdf')
-      return route.fulfill({ status: 200, contentType: isPdf ? 'application/pdf' : 'image/png', body: isPdf ? PDF_BYTES : PNG_1PX, headers: CORS })
+      return route.fulfill({ status: 200, contentType: isPdf ? 'application/pdf' : 'image/png', body: isPdf ? PDF_BYTES : RECEIPT_PNG, headers: CORS })
     }
     if (method === 'POST' || method === 'PUT') {
       this.writes.push({ method, target: `storage/${path}`, body: null })
       return this.json(route, { Key: path.replace(/^object\//, ''), Id: newId() })
     }
     if (method === 'DELETE') return this.json(route, [])
-    return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX, headers: CORS })
+    return route.fulfill({ status: 200, contentType: 'image/png', body: RECEIPT_PNG, headers: CORS })
   }
 
   private fn(route: Route, name: string, body: any) {

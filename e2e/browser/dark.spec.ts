@@ -1,7 +1,7 @@
 /** Dark mode: every piece of text on the main screens has enough contrast (4.5:1, or 3:1 for large text), measured from computed styles. */
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, duringTrip, ID, type Who } from '../support/test'
-import { openDayGroups } from '../support/app'
+import { openAddExpense, openDayGroups } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
 test.use({ colorScheme: 'dark' })
@@ -96,6 +96,15 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
     async (p) => {
       await p.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
       await expect(p.getByRole('dialog', { name: 'Add' })).toBeVisible()
+    },
+  ],
+  [
+    'a form with something missing (tonal button)',
+    'organiser',
+    `${T}/money`,
+    async (p) => {
+      await openAddExpense(p)
+      await expect(dialog(p).locator('button[type="submit"][data-tonal]')).toBeEnabled()
     },
   ],
   [

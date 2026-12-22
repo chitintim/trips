@@ -1,14 +1,69 @@
 /**
- * At most one filled button on any screen or sheet: every screen and state the design capture visits (e2e/design/screens.ts),
- * judged by what is painted with --action. Chosen things (tabs, chips, segments, tick boxes) are not buttons of this kind.
+ * At most one main action on any screen or sheet: every screen and state the design capture visits (e2e/design/screens.ts), scrolled to the top and to
+ * the end, light and dark, at 390, 320 and 1280, judged by what is painted (filledSweep in e2e/design/measure.ts; its own cases are in sweep.pw.ts).
+ * On the way, every screen of the Japow trip must count its places the same way.
  */
+import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test'
 import { openScreen } from '../design/prepare'
 import { SCREENS } from '../design/screens'
-import { measure } from '../design/measure'
+import { filledSweep, judged, type PaintedButton } from '../design/measure'
+import { D } from '../support/fixtures/design/db'
+
+const WIDTHS = [
+  { width: 390, height: 844 },
+  { width: 320, height: 844 },
+  { width: 1280, height: 800 },
+]
+
+/** The window and every box that scrolls, to one end. */
+const scrollAll = (page: Page, end: boolean) =>
+  page.evaluate((toEnd) => {
+    for (const el of [document.scrollingElement!, ...document.querySelectorAll('body *')]) {
+      if (el === document.scrollingElement || (el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el.scrollTop = toEnd ? el.scrollHeight : 0
+    }
+  }, end)
+
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
+interface State {
+  at: string
+  found: PaintedButton[]
+}
+
+/** The buttons of one screen in every state, from one visit: the window and the colour scheme change under it. */
+async function sweep(page: Page): Promise<State[]> {
+  const states: State[] = []
+  for (const size of WIDTHS) {
+    await page.setViewportSize(size)
+    await page.waitForTimeout(150)
+    for (const end of [false, true]) {
+      await scrollAll(page, end)
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await frames(page)
+        states.push({ at: `${size.width} ${colorScheme}, ${end ? 'end' : 'top'}`, found: await page.evaluate(filledSweep) })
+      }
+    }
+  }
+  return states
+}
+
+const tooMany = (states: State[]) => states.filter((s) => judged(s.found).length > 1).map((s) => `${s.at}: ${judged(s.found).join(' | ')}`)
+
+/** Every "8 of 8 places", "places left of 8" on the page. Japow has 8 places and 8 people going, wherever it is said. */
+const otherPlaceCounts = (page: Page) =>
+  page.evaluate(() => {
+    const text = document.body.innerText.replace(/\s+/g, ' ')
+    return [
+      ...[...text.matchAll(/(\d+) of (\d+) places/g)].filter((m) => m[1] !== '8' || m[2] !== '8'),
+      ...[...text.matchAll(/places? left of (\d+)/g)].filter((m) => m[1] !== '8'),
+      ...[...text.matchAll(/invited for (\d+) places/g)].filter((m) => m[1] !== '8'),
+    ].map((m) => m[0])
+  })
 
 test.describe('one filled button at most', () => {
-  test.use({ locale: 'en-GB', timezoneId: 'Europe/London', contextOptions: { reducedMotion: 'reduce' }, serviceWorkers: 'block' })
+  test.use({ viewport: WIDTHS[0], locale: 'en-GB', timezoneId: 'Europe/London', contextOptions: { reducedMotion: 'reduce' }, serviceWorkers: 'block' })
   // eslint-disable-next-line no-empty-pattern -- only the test info is needed
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== 'chromium-phone', 'what is filled does not depend on the engine: one phone pass is enough')
@@ -17,8 +72,9 @@ test.describe('one filled button at most', () => {
   for (const screen of SCREENS) {
     test(`${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`, async ({ page, mock }) => {
       await openScreen(page, mock, screen)
-      const { filledButtons } = await page.evaluate(measure)
-      expect(filledButtons.length, filledButtons.join(' | ')).toBeLessThanOrEqual(1)
+      if (screen.url.includes(D.japow)) expect.soft(await otherPlaceCounts(page), 'places on the Japow trip').toEqual([])
+      const states = await sweep(page)
+      expect(tooMany(states)).toEqual([])
     })
   }
 
@@ -26,8 +82,20 @@ test.describe('one filled button at most', () => {
   for (const nn of [12, 39]) {
     test(`${nn}: exactly one filled button on a full trip`, async ({ page, mock }) => {
       await openScreen(page, mock, SCREENS.find((s) => s.nn === nn)!)
-      const { filledButtons } = await page.evaluate(measure)
-      expect(filledButtons, filledButtons.join(' | ')).toHaveLength(1)
+      const top = judged(await page.evaluate(filledSweep))
+      expect(top, top.join(' | ')).toHaveLength(1)
+    })
+  }
+
+  // After a scan two actions compete, and the filled one can be scrolled away while the other is pinned. What is painted: one filled button, "Itemise".
+  for (const nn of [60, 130]) {
+    test(`${nn}: after a scan the one filled button is Itemise, at the top and at the end`, async ({ page, mock }) => {
+      await openScreen(page, mock, SCREENS.find((s) => s.nn === nn)!)
+      for (const { at, found } of await sweep(page)) {
+        const top = judged(found)
+        expect(top, `${at}: ${top.join(' | ')}`).toHaveLength(1)
+        expect(top[0], at).toMatch(/^Itemise/)
+      }
     })
   }
 })

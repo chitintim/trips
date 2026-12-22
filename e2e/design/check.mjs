@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const TRIP_NAMES = ['Japow 2027', 'Croatia Sailing 2027', 'Dolomites 2026', 'Lisbon Long Weekend (the one with all the custard tarts)', 'Cornwall Surf Week 2027', 'Copenhagen Design Weekend 2025']
+export const TRIP_NAMES = ['Japow 2027', 'Croatia Sailing 2027', 'Dolomites 2026', 'Lisbon Long Weekend (the one with all the custard tarts)', 'Cornwall Surf Week 2027', 'Copenhagen Design Weekend 2025', 'Annecy Paddle Weekend 2027']
 
 export function load(dir) {
   if (!fs.existsSync(dir)) return []
@@ -43,6 +43,16 @@ export function exclusions(screens) {
     `map zoom buttons: ${sum('zoomPairs')} crowded pairs`,
     `targets measured by their visible part: ${sum('hiddenPairs')} crowded pairs`,
   ]
+}
+
+/**
+ * The buttons of all the screens by what they are (measure.ts, `buttonRoles`): how many roles, and for each role and state how many looks it was drawn
+ * in. "filled: tonal" and "chip: on" are states of "filled" and "chip"; the red strengths are states of "red".
+ */
+export function rolesAndStates(screens) {
+  const states = new Map()
+  for (const s of screens) for (const [name, looks] of Object.entries(s.buttonRoles ?? {})) states.set(name, new Set([...(states.get(name) ?? []), ...looks]))
+  return { roles: new Set([...states.keys()].map((k) => k.split(':')[0])).size, states: [...states].map(([k, v]) => [k, v.size]).sort((a, b) => a[0].localeCompare(b[0])) }
 }
 
 /** Today, Plan, Money and People as pages (no sheet over them): their content should start and end at the same place. */
@@ -86,7 +96,7 @@ export function check(screens, narrow = []) {
   else skipped.push('long text under 16px')
   if (has('filledButtons')) {
     const rows = screens.filter((s) => s.filledButtons.length > 1).map((s) => [s.name, `${s.filledButtons.length}: ${short(s.filledButtons.join(', '))}`])
-    if (rows.length) fail('filled-buttons', `filled buttons: more than one on ${rows.length} screens (target 0 or 1), first ${rows[0][0]} (${rows[0][1]})`, rows)
+    if (rows.length) fail('filled-buttons', `filled or tonal buttons in the top layer: more than one on ${rows.length} screens (target 0 or 1), first ${rows[0][0]} (${rows[0][1]})`, rows)
   } else skipped.push('filled buttons per screen')
   atMost('button-looks', 'button looks', union((s) => Object.keys(s.buttonVariants).map((k) => k.split(' | ').slice(0, 4).join(' | '))), 8)
   none('small-targets', 'targets under 44 x 44', screens, small, (t) => `${t.label} ${t.w}x${t.h}`, ` of ${total(screens, (s) => s.interactive)}`)
@@ -135,6 +145,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const { failures, skipped } = check(screens, narrow)
   console.log(`${screens.length} screens at 390, ${narrow.length || 'none'} at 320.${original ? ' The original ruler: no exclusions.' : ''}`)
   if (!original) for (const line of exclusions(measured)) console.log(`EXCLUDED ${line}`)
+  const { roles, states } = rolesAndStates(screens)
+  if (roles) {
+    const looks = new Set(screens.flatMap((s) => Object.keys(s.buttonVariants).map((k) => k.split(' | ').slice(0, 4).join(' | '))))
+    console.log(`BUTTONS ${looks.size} looks; ${roles} roles, ${states.length} with their states: ${states.map(([name, n]) => `${name} (${n})`).join(', ')}`)
+  }
   for (const f of failures) {
     console.log(`FAIL ${f.line}`)
     if (args.includes('--all')) for (const [name, what] of f.screens) console.log(`       ${name}  ${what}`)

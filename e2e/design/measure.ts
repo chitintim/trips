@@ -2,7 +2,7 @@
 /**
  * Runs inside the page: describes a screen in numbers for reviewers who cannot see it. Must be self-contained.
  *
- * The rules are those of 352475b, with four exclusions, each because the thing counted is not a fault of ours. What an exclusion takes out is kept in
+ * The rules are those of 352475b (filled buttons apart: see filledSweep below), with four exclusions, each because the thing counted is not a fault of ours. What an exclusion takes out is kept in
  * `original` (the numbers without any) and counted in `excluded`, so check.mjs can say how much each one removed and `--original` can run without them.
  *
  *  1. Avatar discs (--disc) are left out of the app's colours: the colour is the person's own choice, mixed. The target always said "without avatars".
@@ -271,15 +271,42 @@ export function measure() {
   }
 
   const buttonVariants: Record<string, { count: number; examples: string[] }> = {}
+  // Role and state of each button, from what the element is (never from a list of colours per screen), and the looks it was drawn in.
+  const buttonRoles: Record<string, string[]> = {}
+  const roleOf = (el: HTMLElement, s: CSSStyleDeclaration) => {
+    const role = el.getAttribute('role')
+    const on = ['aria-selected', 'aria-pressed', 'aria-checked'].some((a) => el.getAttribute(a) === 'true')
+    const words = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
+    if (el.hasAttribute('data-tonal')) return 'filled: tonal'
+    if (el.getAttribute('aria-current') && el.getAttribute('aria-current') !== 'false') return 'current page'
+    // Admin's tabs are chips below 768px and an underlined strip from there; every other tab list is a segmented control.
+    if (role === 'tab' && el.closest('[data-wrap]')) return on ? 'chip: on' : 'chip'
+    if (role === 'tab') return on ? 'segment: on' : 'icon'
+    if (el.closest('.leaflet-container') || el.closest('nav, [data-bottom-nav]') || role === 'checkbox' || role === 'switch') return 'icon'
+    if (!/[\p{L}\p{N}]/u.test(words)) return 'icon'
+    if (el.hasAttribute('aria-pressed') || role === 'radio') return on ? 'chip: on' : 'chip'
+    const box = el.getBoundingClientRect()
+    const opens = el.closest('[data-row]') ? s.textAlign === 'left' || s.textAlign === 'start' : (s.textAlign === 'left' || s.textAlign === 'start') && box.height >= 56 && box.width >= vw * 0.4
+    if (opens) return 'row'
+    const paints = [hex(s.backgroundColor), hex(s.color), parseFloat(s.borderTopWidth) ? hex(s.borderTopColor) : null]
+    const reds = ['--danger', '--text-danger'].map((t) => hex(getComputedStyle(document.documentElement).getPropertyValue(t).trim() || 'transparent')).filter(Boolean)
+    if (paints.some((p) => p && reds.includes(p))) return paints[0] && reds.includes(paints[0]) ? 'red: filled' : parseFloat(s.borderTopWidth) ? 'red: outlined' : 'red: quiet'
+    const action = ['--action', '--action-pressed'].map((t) => hex(getComputedStyle(document.documentElement).getPropertyValue(t).trim() || 'transparent'))
+    if (paints[0] && action.includes(paints[0])) return 'filled'
+    return parseFloat(s.borderTopWidth) && paints[2] ? 'outlined' : 'quiet'
+  }
   for (const el of all.filter((e) => e.matches('button, [role="button"], a[class*="rounded"]'))) {
     const s = getComputedStyle(el)
     const key = `bg ${hex(s.backgroundColor)} | text ${hex(s.color)} | border ${parseFloat(s.borderTopWidth) ? `${s.borderTopWidth} ${hex(s.borderTopColor)}` : 'none'} | radius ${s.borderTopLeftRadius} | ${s.fontSize}/${s.fontWeight} | h ${Math.round(el.getBoundingClientRect().height)} | pad ${s.paddingTop} ${s.paddingLeft}`
     const v = (buttonVariants[key] ??= { count: 0, examples: [] })
     v.count++
     if (v.examples.length < 3) v.examples.push(label(el).slice(0, 40))
+    const look = key.split(' | ').slice(0, 4).join(' | ')
+    const looks = (buttonRoles[roleOf(el, s)] ??= [])
+    if (!looks.includes(look)) looks.push(look)
   }
 
-  // filled buttons: the background is --action. Chosen things (tabs, chips, segments, tick boxes) are not buttons of this kind.
+  // Filled buttons as round one counted them, kept for --original only. What is judged now is filledSweep, below.
   const rootStyle = getComputedStyle(document.documentElement)
   const token = (name: string) => {
     const v = rootStyle.getPropertyValue(name).trim()
@@ -405,7 +432,6 @@ export function measure() {
   }
 
   return {
-    filledButtons,
     smallText,
     longSmallText,
     appColours: [...appColours].sort(),
@@ -414,7 +440,7 @@ export function measure() {
     brokenWords,
     edges,
     excluded,
-    original: { appColours: [...appColoursOriginal].sort(), offTokenColours: offTokens(appColoursOriginal), shadows: shadowsOriginal, radii: radiiOriginal, crowdedPairs: crowdedOriginal },
+    original: { filledButtons, appColours: [...appColoursOriginal].sort(), offTokenColours: offTokens(appColoursOriginal), shadows: shadowsOriginal, radii: radiiOriginal, crowdedPairs: crowdedOriginal },
     viewport: { width: vw, height: vh },
     pageHeight: document.documentElement.scrollHeight,
     horizontalPageOverflow: document.documentElement.scrollWidth > vw,
@@ -439,6 +465,7 @@ export function measure() {
     truncated,
     sideScroll,
     buttonVariants,
+    buttonRoles,
   }
 }
 
@@ -488,3 +515,85 @@ export async function measureEnds() {
   await frame()
   return out
 }
+
+export interface PaintedButton {
+  label: string
+  /** 'filled': painted with --action, --action-pressed or --danger. 'tonal': a main button while something is missing, which is not filled. */
+  kind: 'filled' | 'tonal'
+  /** 'page', or the name of the sheet it is in. */
+  layer: string
+  /** It can be tapped without closing anything: it is in the top sheet, or drawn over it. */
+  top: boolean
+  inView: boolean
+}
+
+/**
+ * Runs inside the page: every filled and every tonal button in the whole document (sheets, portals, pinned bars, scrolled-away parts), judged by what is
+ * painted. Class names are not read. Chosen things (tabs, chips, segments, tick boxes) are not buttons of this kind. Must be self-contained.
+ */
+export function filledSweep(): PaintedButton[] {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const rgba = (colour: string) => {
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = '#000'
+    ctx.fillStyle = colour
+    ctx.fillRect(0, 0, 1, 1)
+    return ctx.getImageData(0, 0, 1, 1).data.join(',')
+  }
+  const root = getComputedStyle(document.documentElement)
+  const paints = new Set(['--action', '--action-pressed', '--danger'].map((t) => root.getPropertyValue(t).trim()).filter(Boolean).map(rgba))
+  const painted = (el: Element) => {
+    const bg = getComputedStyle(el).backgroundColor
+    return bg !== 'rgba(0, 0, 0, 0)' && paints.has(rgba(bg))
+  }
+  const visible = (el: Element) => {
+    const s = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    if (s.visibility !== 'visible' || s.display === 'none' || r.width < 2 || r.height < 2) return false
+    for (let n: Element | null = el; n; n = n.parentElement) if (Number(getComputedStyle(n).opacity) === 0 || n.classList.contains('sr-only')) return false
+    return true
+  }
+  const DIALOG = '[role="dialog"], [role="alertdialog"]'
+  // The outermost only: a question asked inside a sheet is part of that sheet.
+  const sheets = [...document.querySelectorAll<HTMLElement>(DIALOG)].filter((d) => !d.parentElement?.closest(DIALOG) && d.getBoundingClientRect().height > 0)
+  const topSheet = sheets[sheets.length - 1]
+  const name = (d: Element) =>
+    d.getAttribute('aria-label') ?? document.getElementById(d.getAttribute('aria-labelledby') ?? '')?.textContent ?? d.querySelector('h1, h2, h3')?.textContent ?? '(unnamed sheet)'
+  const hit = (el: Element) => {
+    const r = el.getBoundingClientRect()
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return !!at && el.contains(at)
+  }
+  const chosen = '[role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [role="option"], [aria-pressed="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"])'
+  const found: PaintedButton[] = []
+  for (const el of document.querySelectorAll<HTMLElement>('button, a, [role="button"], input[type="submit"], input[type="button"]')) {
+    if (el.matches(chosen) || !visible(el)) continue
+    const box = el.getBoundingClientRect()
+    // Painted itself, or by a child that covers most of it.
+    const filled =
+      painted(el) ||
+      [...el.querySelectorAll('*')].some((child) => {
+        if (!painted(child) || !visible(child)) return false
+        const r = child.getBoundingClientRect()
+        const covered = Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left)) * Math.max(0, Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top))
+        return covered >= 0.8 * box.width * box.height
+      })
+    if (!filled && !el.hasAttribute('data-tonal')) continue
+    const sheet = sheets.find((d) => d.contains(el))
+    const inView = hit(el)
+    found.push({
+      label: (el.getAttribute('aria-label') || el.innerText || (el as HTMLInputElement).value || el.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 40),
+      kind: filled ? 'filled' : 'tonal',
+      layer: sheet ? name(sheet).trim() : 'page',
+      // Under a sheet the page is inert and covered. What is in no sheet and can still be hit (a toast, a bar) is on top with it.
+      top: !topSheet || sheet === topSheet || (!sheet && !el.closest('[inert]') && inView),
+      inView,
+    })
+  }
+  return found
+}
+
+/** The main actions of the top layer, filled and tonal together: a screen may have one. */
+export const judged = (found: PaintedButton[]) => found.filter((b) => b.top).map((b) => (b.kind === 'tonal' ? `${b.label} (tonal)` : b.label))

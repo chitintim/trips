@@ -86,6 +86,8 @@ export interface ToolCtx {
   me: ChatViewer
   /** The one per-request decision (chatSettings.ts: site switch, trip switch, env ceiling; falls back to TRIP_CHAT_ACTIONS via flags.ts when the settings are unreadable). When false every propose tool answers "not switched on" and writes nothing. */
   actionsEnabled: boolean
+  /** false = TRIP_CHAT_MORE_ACTIONS is off: the newer actions are not offered or mentioned. Unset = on. */
+  moreActions?: boolean
   /** Today as YYYY-MM-DD in the trip's world (UTC date; the digest says so). */
   today: string
   now: Date

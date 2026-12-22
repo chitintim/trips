@@ -100,3 +100,26 @@ test('edit my to-do: one update', async ({ page, mock }) => {
   await expect(card).toContainText('Book the early ferry')
   await confirmOnce(page, mock, 'Save change', 'PATCH rest/trip_actions')
 })
+
+const paymentCard = (mock: MockBackend) => ({ kind: 'record_payment', params: { direction: 'i_paid', other_user_id: ID.olive, amount_minor: 1000, currency: 'GBP', paid_on: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), method: null, note: null, client_id: '00000000-0000-4000-9000-00000000e002' }, basis: { seen_payment_ids: mock.db.settlements.map((s) => s.id) } })
+
+test('a confirmed card stays confirmed when the assistant is opened again, and a double tap records once', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/record_payment', status: 200, body: { id: '00000000-0000-4000-9000-00000000e001', status: 'marked_paid', amount: 10, replayed: false } })
+  const card = await propose(page, mock, paymentCard(mock))
+  await card.getByRole('button', { name: 'Record payment' }).dblclick()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  expect(dataWrites(mock)).toEqual(['POST rpc/record_payment'])
+  // What finish_chat_action stores (the mock answers it without writing the row).
+  Object.assign(mock.db.chat_actions.find((a) => a.id === CARD)!, { status: 'done', finished_at: new Date().toISOString(), result: { settlement_id: '00000000-0000-4000-9000-00000000e001', status: 'marked_paid' } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  await expect(card.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
+})
+
+test('an expired card says so and offers no Confirm', async ({ page, mock }) => {
+  const card = await propose(page, mock, { ...paymentCard(mock), expires_at: new Date(Date.now() - 1000).toISOString() } as Proposal)
+  await expect(card).toContainText('This suggestion has expired.')
+  await expect(card.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
+  expect(dataWrites(mock)).toEqual([])
+})

@@ -109,6 +109,7 @@ export const claimItemsModule: ActionModule = {
     if (!e) return 'That receipt is no longer there.'
     if (columns(e).claims_closed_at) return 'That receipt has been closed.'
     if (e.paid_by !== live.userId && !live.canManage && !onReceipt(e, live)) return 'You’re not on that receipt.'
+    if (params.lines.every((l) => Math.abs(myQuantity(e, l.line_item_id, live.userId) - l.quantity) < 0.004)) return 'That is already saved on the receipt.'
     const basis = isObj(action.basis.my_quantities) ? action.basis.my_quantities : {}
     for (const want of params.lines) {
       const li = (e.line_items as LineRow[]).find((x) => x.id === want.line_item_id)
@@ -196,6 +197,7 @@ export const notThereModule: ActionModule = {
     const col = columns(e)
     if (col.claims_closed_at) return 'That receipt has been closed.'
     if (col.claim_deadline && Date.parse(col.claim_deadline) <= (live.now ?? new Date()).getTime()) return 'The time to reply has passed.'
+    if (responseOf(live, expense_id) === 'not_there') return 'You’ve already said you weren’t there.'
     if (responseOf(live, expense_id) !== (action.basis.previous_response ?? null)) return 'Your reply has changed.'
     if (e.paid_by === live.userId) return 'You paid for it, so you are on it.'
     const table = new Set((e.line_items as LineRow[]).filter((l) => l.shared_by_all).map((l) => l.id))

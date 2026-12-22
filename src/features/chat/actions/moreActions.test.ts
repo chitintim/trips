@@ -256,3 +256,89 @@ describe('a card with unreadable params never runs', () => {
     expect(writes(d)).toBe(0)
   })
 })
+
+// Two cards for one thing (the same request sent twice) and two taps at the same moment: one change, and the second says why.
+describe('a second card for the same thing writes nothing', () => {
+  const finished = (kind: ActionKind, params: Record<string, unknown>, result: Record<string, unknown>) => envelope(kind, params, { status: 'done', finished_at: NOW.toISOString(), result })
+
+  async function stale(kind: ActionKind, params: Record<string, unknown>, basis: Record<string, unknown>, after: LiveData, reason: RegExp) {
+    const { ctx, d } = mkCtx(after)
+    const out = await confirmAction(envelope(kind, params, { id: 'second', basis }), { rpc: rpc(), ctx })
+    expect(out.kind).toBe('stale')
+    expect((out as { reason: string }).reason).toMatch(reason)
+    expect(writes(d)).toBe(0)
+  }
+
+  /** Both cards read the same live data before either writes. */
+  async function together(kind: ActionKind, params: Record<string, unknown>, basis: Record<string, unknown>, data: LiveData, d = deps()) {
+    const run = (id: string) => confirmAction(envelope(kind, params, { id, basis }), { rpc: rpc(), ctx: mkCtx(data, d).ctx })
+    return { out: await Promise.all([run('one'), run('two')]), d }
+  }
+
+  const theyPaid = { direction: 'they_paid', other_user_id: SAM, amount_minor: 4000, currency: 'GBP', paid_on: '2026-11-17', method: null, note: null, client_id: 'cid-2' }
+  /** Sam owes me £100. */
+  const samOwes = (settlements: unknown[] = []) =>
+    live({ money: money(receipt({ paid_by: ME, amount: 100 }, [{ user_id: SAM, line_item_id: 'ramen', quantity_claimed: 2, amount_owed: 100 }]), { settlements: settlements as never }) })
+  const recorded = { id: 's1', status: 'confirmed', from_user_id: SAM, to_user_id: ME, amount: 40, currency: 'GBP' }
+
+  it('"Sam paid me £40" twice: the second card says it is already recorded, though £40 is still under what is owed', async () => {
+    const basis = { owes_minor: 10000, seen_payment_ids: [] }
+    expect(mod('record_payment').recheck(envelope('record_payment', theyPaid, { basis }), samOwes())).toBeNull()
+    await stale('record_payment', theyPaid, basis, samOwes([recorded]), /already recorded/)
+    // A card made after that payment was on record is a second payment, and may run.
+    expect(mod('record_payment').recheck(envelope('record_payment', theyPaid, { basis: { seen_payment_ids: ['s1'] } }), samOwes([recorded]))).toBeNull()
+  })
+
+  it('two payment cards confirmed at once: the database keeps one row per id, and the loser says so and offers no Undo', async () => {
+    const rows = new Map<string, string>()
+    const d = deps()
+    d.recordPayment.mockImplementation((async (_q: unknown, args: { clientId: string }) => {
+      const replayed = rows.has(args.clientId)
+      if (!replayed) rows.set(args.clientId, 's1')
+      return { id: 's1', status: 'confirmed', replayed }
+    }) as never)
+    const { out } = await together('record_payment', theyPaid, { seen_payment_ids: [] }, samOwes(), d)
+    expect(rows.size).toBe(1)
+    const texts = out.map((o) => (o as { doneText: string }).doneText).sort()
+    expect(texts).toEqual(['Payment recorded.', 'That payment is already recorded, so nothing new was added.'])
+    const loser = finished('record_payment', theyPaid, { settlement_id: 's1', replayed: true })
+    expect(outcomeLine(loser)).toMatch(/already recorded/)
+    expect(canUndo(loser, NOW.getTime(), samOwes([recorded]))).toBe(false)
+  })
+
+  it('claim, "I wasn’t there", RSVP and to-do change: once it is so, the second card says it is', async () => {
+    const claimed = live({ money: money(receipt({}, [{ user_id: ME, line_item_id: 'ramen', quantity_claimed: 1, amount_owed: 10 }, { user_id: ME, line_item_id: 'beer', quantity_claimed: 1, amount_owed: 3.33 }])) })
+    await stale('claim_items', claimParams, claimBasis, claimed, /already saved/)
+    const said = live({ money: money(receipt(), { responses: [{ expense_id: 'e1', user_id: ME, response: 'not_there' }] as never }) })
+    await stale('not_there', { expense_id: 'e1' }, { previous_response: null }, said, /already said/)
+    await stale('rsvp', { answer: 'out', status: 'declined', user_id: ME }, { previous_status: 'pending' }, live({ participants: participants({ confirmation_status: 'declined' }) }), /already saved/)
+    await stale('rsvp', { answer: 'in', status: 'confirmed', user_id: ME }, { previous_status: 'pending', will_waitlist: true }, live({ participants: participants({ confirmation_status: 'waitlist' }) }), /already saved/)
+    const moved = live({ actions: [{ id: 'a1', title: 'Book the ferry', assigned_to: ME, created_by: ME, deadline_kind: 'fixed', due_date: '2026-11-22', trip_action_completions: [] }] as unknown as LiveData['actions'] })
+    await stale('edit_todo', { source: 'action', id: 'a1', title: null, due: 'date', due_date: '2026-11-22' }, { title: 'Book the ferry', due_date: '2026-11-20', before_trip: false }, moved, /already been made/)
+  })
+
+  // These writes set a value rather than add one, so two at the same moment leave the same result as one.
+  it('two cards confirmed at once send the identical write', async () => {
+    const todo = live({ actions: [{ id: 'a1', title: 'Book the ferry', notes: null, assigned_to: ME, created_by: ME, deadline_kind: 'fixed', due_date: '2026-11-20', section_id: null, trip_action_completions: [] }] as unknown as LiveData['actions'] })
+    const cases: Array<[ActionKind, Record<string, unknown>, Record<string, unknown>, LiveData, keyof ReturnType<typeof deps>]> = [
+      ['claim_items', claimParams, claimBasis, live(), 'saveMyReceiptClaims'],
+      ['not_there', { expense_id: 'e1' }, { previous_response: null }, live(), 'replyToReceipt'],
+      ['rsvp', { answer: 'out', status: 'cancelled', user_id: ME }, { previous_status: 'confirmed' }, live(), 'saveConfirmation'],
+      ['edit_todo', { source: 'action', id: 'a1', title: null, due: 'date', due_date: '2026-11-22' }, { title: 'Book the ferry', due_date: '2026-11-20', before_trip: false }, todo, 'updateTodo'],
+    ]
+    for (const [kind, params, basis, data, write] of cases) {
+      const { d } = await together(kind, params, basis, data)
+      const calls = d[write].mock.calls as unknown[][]
+      expect(calls).toHaveLength(2)
+      expect(calls[1]).toEqual(calls[0])
+    }
+  })
+
+  it('one card tapped twice at once writes once', async () => {
+    const { ctx, d } = mkCtx(samOwes())
+    const action = envelope('record_payment', theyPaid)
+    const out = await Promise.all([confirmAction(action, { rpc: rpc(), ctx }), confirmAction(action, { rpc: rpc(), ctx })])
+    expect(out.map((o) => o.kind).sort()).toEqual(['busy', 'done'])
+    expect(writes(d)).toBe(1)
+  })
+})

@@ -78,8 +78,8 @@ export const editTodoModule: ActionModule = {
       icon: '✏️',
       title: 'Change a to-do',
       rows: [
-        { label: 'To-do', value: name, quoted: true, field: 'title' },
-        ...(params.title ? [{ label: 'New title', value: params.title, quoted: true }] : []),
+        { label: 'To-do', value: name, quoted: true, field: 'current_title' },
+        ...(params.title ? [{ label: 'New title', value: params.title, quoted: true, field: 'title' }] : []),
         ...(params.due !== 'keep' ? [{ label: 'Due', value: action.status === 'proposed' && row ? `${dueWords(before)} → ${dueWords(next)}` : dueWords(next) }] : []),
       ],
       line: params.title ? `Rename "${name}" to "${params.title}"${params.due !== 'keep' ? ` · due ${dueWords(next)}` : ''}` : `"${name}" due ${dueWords(next)}`,
@@ -96,6 +96,9 @@ export const editTodoModule: ActionModule = {
     if (row.created_by !== live.userId && !(row.assigned_to === live.userId && live.canManage)) return 'You can’t edit that to-do.'
     const basis = action.basis as { title?: unknown; due_date?: unknown; before_trip?: unknown }
     const now = stateOf(row)
+    const titleMade = params.title === null || now.title === params.title
+    const dueMade = params.due === 'keep' || sameState(now, after({ ...params, title: null }, now))
+    if (titleMade && dueMade) return 'That change has already been made.'
     if (now.title !== basis.title || (params.source === 'action' && (now.due_date !== (basis.due_date ?? null) || now.before_trip !== basis.before_trip))) {
       return 'That to-do has changed since I suggested this.'
     }

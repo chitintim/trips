@@ -3,13 +3,14 @@
  * record_payment database function and the "Record a payment" sheet; executor: recordPaymentAndNotify() (the same call).
  */
 import { z } from 'npm:zod@3'
+import { sha256Hex } from '../../../_shared/paymentToken.ts'
 import { getCurrencyExponent } from '../../../_shared/money/currencyExponent.ts'
 import { toMinorExact } from '../../../_shared/money/minorUnits.ts'
 import { computeMoney } from '../read/money.ts'
 import { loadData } from '../read/shared.ts'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { RecordPaymentBasis, RecordPaymentParams, RecordPaymentPreview } from './cards.ts'
-import { baseBasis, dayLabel, gate, isRealDate, line, note, onRoster, parseInput, personRef, storeProposal, tripState, uuid } from './common.ts'
+import { baseBasis, dayLabel, gate, isRealDate, line, note, onRoster, originsFor, parseInput, personRef, stableStringify, storeProposal, tripState, uuid } from './common.ts'
 import { formatMinor, parseDecimalToMinor } from './money.ts'
 
 export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const
@@ -42,6 +43,21 @@ export const recordPaymentSchema = {
 }
 
 const openSettle = 'Offer open_screen with target "settle".'
+
+/** An equivalent payment recorded this recently is taken to be the same one said again, not a second payment. */
+export const SAME_PAYMENT_WINDOW_MS = 10 * 60 * 1000
+
+/**
+ * The id record_payment() is called with: the same for every card that proposes the same payment by the same person on the same trip
+ * while the payments already on record between the two are the same. The database keeps one row per (trip, client_id), so two cards
+ * for one payment, confirmed one after the other or at the same moment, write once. Once a payment between them is recorded, the
+ * next proposal gets a new id.
+ */
+export async function paymentClientId(parts: { userId: string; tripId: string; from: string; to: string; amountMinor: number; currency: string; seen: readonly string[] }): Promise<string> {
+  const h = await sha256Hex(`record_payment|${stableStringify({ ...parts, seen: [...parts.seen].sort() })}`)
+  const variant = ((parseInt(h[16], 16) & 3) | 8).toString(16)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
 
 async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   const blocked = gate(ctx, 'money')
@@ -84,6 +100,13 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
         : `${other.name} has already recorded paying you ${what}; confirm that payment instead of adding another. Offer open_screen with target "payment" and id "${same.id}".`,
     )
   }
+  const between = data.settlements.filter((s) => s.from_user_id === from && s.to_user_id === to && (s.currency || base) === base)
+  const justNow = between.find((s) => toMinorExact(s.amount, base) === amount && !!s.created_at && ctx.now.getTime() - Date.parse(s.created_at) < SAME_PAYMENT_WINDOW_MS)
+  if (justNow) {
+    return refuse(
+      `That payment of ${formatMinor(amount, base)} is already recorded (a few minutes ago), so I have not suggested it again. Tell the person it is already recorded. If it was a second, separate payment, they can record it on Settle up. ${openSettle}`,
+    )
+  }
   const net = computeMoney(data).result.balances.find((b) => b.userId === from)?.netBalanceMinor ?? 0
   const pending = waiting.reduce((a, s) => a + (s.from_user_id === from ? toMinorExact(s.amount, base) : s.to_user_id === from ? -toMinorExact(s.amount, base) : 0), 0)
   const owes = Math.max(0, -(net + pending))
@@ -102,10 +125,15 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     paid_on: paidOn,
     method,
     note: v.note,
-    client_id: crypto.randomUUID(),
+    client_id: await paymentClientId({ userId: ctx.userId, tripId: ctx.tripId, from, to, amountMinor: amount, currency: base, seen: between.map((s) => s.id) }),
   }
-  const preview: RecordPaymentPreview = { other, amount_text: formatMinor(amount, base), date_label: dayLabel(paidOn, ctx.today) }
-  const basis: RecordPaymentBasis = { ...baseBasis(ctx, state), owes_minor: owes }
+  const preview: RecordPaymentPreview = {
+    other,
+    amount_text: formatMinor(amount, base),
+    date_label: dayLabel(paidOn, ctx.today),
+    content_origin: await originsFor(ctx, v.note ? [{ field: 'note', text: v.note, sources: ['todo', 'option', 'expense'] }] : []),
+  }
+  const basis: RecordPaymentBasis = { ...baseBasis(ctx, state), owes_minor: owes, seen_payment_ids: between.map((s) => s.id) }
   return storeProposal(ctx, { kind: 'record_payment', params, preview, basis, requires: 'review' })
 }
 

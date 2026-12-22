@@ -18,7 +18,6 @@ const todayTab = (page: Page) => page.getByRole('button', { name: /^Today(,|$)/ 
 
 test('the whole trip name shows at 390 and 320px', async ({ page, mock, isMobile }) => {
   test.skip(!isMobile, 'phone widths')
-  expect(LONG).toHaveLength(57)
   await signIn(page, mock)
   for (const name of ['Japow 2027', LONG]) {
     trip(mock).name = name

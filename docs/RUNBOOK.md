@@ -177,24 +177,44 @@ Start only after the wave-1 release (1.6) is complete and checked. Same ground r
 | 8 | `20261222180000_money_ux` | preflight, rehearsal, rollback | Nothing until the new front end records a payment by hand. |
 
 **Before the functions**
-1. `npx supabase secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref vrmhwfrpdaiovulornli`. Once. Never regenerate it: every emailed unsubscribe link would stop working.
-2. A working `ANTHROPIC_API_KEY` locally, then the chat evaluation (`scripts/eval-trip-chat.ts --run`) and one real call each for `parse-receipt` and `ingest` (their prompts or tool text changed).
+1. The `reminder_engine_config.mode` check must allow `digest_preview` (part of migration `20261222150000_reminders`). Check: `select pg_get_constraintdef(oid) from pg_constraint where conname = 'reminder_engine_config_mode_check';` lists four modes. If it lists three, stop: step 8 cannot be done.
+2. `npx supabase secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref vrmhwfrpdaiovulornli`. Once. Never regenerate it: every emailed unsubscribe link would stop working.
+3. A working `ANTHROPIC_API_KEY` locally, then the chat evaluation (`scripts/eval-trip-chat.ts --run`). Offline tests cannot show that the API accepts a request (it refused two schemas that passed every check), so the gates below are real requests.
 
-**Edge functions, in this order** (record the current versions first; 1.3 has the commands)
-1. `ingest` (canary), `parse-receipt`, `reorganize-plan`, `refresh-fx-rates`.
-2. `trip-chat`: one real message on the unfinished test trip straight away; roll back if it fails.
-3. `email-unsubscribe` (**new**, `--no-verify-jwt`), `invite-signup` (**new**, `--no-verify-jwt`).
-4. `payment-notice`, `payment-confirm` (`--no-verify-jwt`), `receipt-notice`, `receipt-claim` (`--no-verify-jwt`).
-5. `auto-chase` last. It starts in **`dry_run`: from this moment no reminder emails go out** until step 9. Pick the day accordingly.
-`nudge-draft` and `admin-invitation-account` did not change.
+**Edge functions, in this order** (record the current versions first; 1.3 has the commands). Deploy one, run its gate straight away on the unfinished test trip, and roll that function back if it fails.
+1. `ingest` (canary), then gate B. 2. `parse-receipt`, gate A. 3. `reorganize-plan`, gate C. 4. `refresh-fx-rates` (call it with `{"dry_run":true}` and the service credential: same answer shape as before). 5. `trip-chat`, gate D.
+6. `email-unsubscribe` (**new**, `--no-verify-jwt`), `invite-signup` (**new**, `--no-verify-jwt`), gate E.
+7. `payment-notice`, `payment-confirm` (`--no-verify-jwt`), `receipt-notice`, `receipt-claim` (`--no-verify-jwt`). Gate: they boot (no-token call answers 401, a bad token 400). No sends.
+8. **Not `auto-chase` yet** (step 10). `nudge-draft` and `admin-invitation-account` did not change.
+
+**The model gates (one real request each is required for `parse-receipt`, `ingest`, `reorganize-plan` and `trip-chat`)**
+- **A, `parse-receipt`.** Through the app, scan one synthetic multi-line receipt photo and one synthetic one-page PDF, one of the two with a total that does not add up (that runs the second, repair, request). Pass: the lines and a category are shown, one `ai_usage` row for each scan, no `API error` in the function's logs.
+- **B, `ingest`.** (a) paste a link to a public page; (b) paste booking text with a travel date and a different "booked on" date: the date shown is the travel date; (c) paste a receipt as text: it is read as a receipt. Pass: HTTP 200 each, no `API error` in the logs.
+- **C, `reorganize-plan`.** Organise with AI with the instruction "add one question about dinner". Pass: 200 and one proposal. Discard it.
+- **D, `trip-chat`** (at most 3 messages). (1) "Who is coming, and are there places left? Then what are my to-dos?" (2) "Propose a to-do for me: book the transfer, tomorrow", then discard the card. Keep the third for a retry. Pass: the answer streams in, an `ai_usage` row appears, no `Stream API error` in the logs.
+- **E, the two new public functions.** `curl -si "$F/email-unsubscribe?t=bad"` answers 302 to `https://trips.fontem.ai/unsubscribe#t=bad`; `curl -si -X POST -H 'content-type: application/json' -d '{"t":"bad","action":"check"}' "$F/email-unsubscribe"` answers 400 `{"ok":false,"state":"invalid"}`. `invite-signup`: a preflight from `https://trips.fontem.ai` 204; a POST with no Origin 403; `{"action":"check","code":"ZZZZNOPE"}` with that Origin answers `invalid_code`; a real code answers `valid`.
 
 **Then**
-6. Push the front end (the deploy gates run as usual). Test on the unfinished test trip: add, delete and undo an expense; record a payment; book something; make an invite link and open it signed out.
-7. Sign-up: one real sign-up with a new address (section 9). Leave "Allow new users to sign up" ON until it has worked.
-8. Cron: run `20261222150000_reminders_cron_cutover.sql` statements 1 and 2 (hourly, still `dry_run`).
-9. After about 24 hours read what it would have sent (statement 3). If right, statement 4 (`live`). Kill switch: statement 5.
-10. Turn open sign-up off (section 9), LAST.
-11. Regenerate `src/types/database.types.ts`; run `node scripts/check-live-drift.mjs --live`. Refresh tabs still on the old front end before reading anything into odd behaviour.
+9. Push the front end (the deploy gates run as usual). It must contain the `/unsubscribe` page before step 10, because the emails link to it. Test on the unfinished test trip: add, delete and undo an expense; record a payment; book something; make an invite link and open it signed out. Then one real sign-up with a new address (section 9); leave "Allow new users to sign up" ON until it has worked.
+10. **Reminder cut-over.** Not within a few minutes of 09:00 UTC (the daily job's time). In one sitting:
+    1. Deploy `auto-chase`. Unauthenticated call: 401.
+    2. At once: `update public.reminder_engine_config set mode = 'digest_preview', updated_at = now();`
+    3. Run cron statements 1 and 2 of `20261222150000_reminders_cron_cutover.sql` (hourly).
+    4. Send one test digest to the owner: `{"test_digest":{"trip_id":ZZ,"user_id":<owner>,"to_email":<owner>}}` (needs one open dated to-do; writes nothing). Open its "Stop all reminder emails" link: the app page asks, stops, and can turn them back on. Check the mail has the one-click unsubscribe header, then turn the owner's emails back on in the profile.
+11. After about 24 hours read what would have been sent (cron statement 3). If right: statement 4 (`live`). Kill switch: statement 5.
+12. Turn open sign-up off (section 9), LAST, and soon after the first real sign-up has worked.
+13. Regenerate `src/types/database.types.ts`; run `node scripts/check-live-drift.mjs --live`. Refresh tabs still on the old front end before reading anything into odd behaviour.
+
+**What each reminder mode does** (`reminder_engine_config.mode`)
+
+| Mode | Emails | Writes |
+|---|---|---|
+| `off` | none | none |
+| `dry_run` (the migration's starting value) | none | only what the old once-a-day job already did by itself: trip stages follow their dates (UTC), questions are decided at their answer-by time, receipt claim deadlines are applied. No waitlist offers. |
+| `digest_preview` (the 24-hour window) | waitlist offers, receipt reminders and results, and "We have an answer" are sent as in `live`; everything else in the new daily email is only logged in `reminder_run_log.plan` | as `live` for what it sends |
+| `live` | all | all |
+
+A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. While in `digest_preview` people do not get the ordinary reminders, so do not leave it longer than needed. If `auto-chase` must be rolled back, redeploy the previous version and put the schedule back (statement 6).
 
 ---
 
@@ -230,7 +250,7 @@ Each is reversible. Write down the value you replaced before you change it.
 - **Cards already on screen** can still be confirmed only while actions are on for that trip; setting actions off refuses Confirm with a plain message.
 
 ### 3.2 All reminder emails (the hourly job)
-After the second release the engine has its own master switch: `update public.reminder_engine_config set mode = 'off';` stops everything (also the stage sync, auto-decide and receipt deadlines), `'dry_run'` sends nothing and logs what it would send to `reminder_run_log`, `'live'` sends. The per-trip switches are in docs/REMINDERS.md. The statements below stop the job itself.
+After the second release the engine has its own master switch: `update public.reminder_engine_config set mode = 'off';` stops everything (also the stage sync, auto-decide and receipt deadlines), `'dry_run'` sends nothing and logs what it would send to `reminder_run_log`, `'live'` sends (`'digest_preview'` is for the release only: section 1.7). The per-trip switches are in docs/REMINDERS.md. The statements below stop the job itself.
 
 The per-trip switch (`trips.chase_settings.enabled`) does not cover everything: action reminders and receipt reminders run even when it is off. The real master switch is the schedule.
 ```sql

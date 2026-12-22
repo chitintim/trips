@@ -572,6 +572,10 @@ html .leaflet-container .leaflet-bar a {
   color: var(--text-primary);
   border-bottom-color: var(--border-subtle);
 }
+/* A button like any other on the sheet colour. (The library rounds the first and last by itself.) */
+html .leaflet-container .leaflet-bar a:is(:first-child, :last-child) {
+  border-radius: 0.625rem;
+}
 html .leaflet-container .leaflet-bar a.leaflet-disabled {
   color: var(--text-muted);
 }

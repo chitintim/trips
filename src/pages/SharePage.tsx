@@ -27,6 +27,7 @@ import { readyShareImage } from './shareImage'
 import { ReceiptUploadError } from '../lib/receiptUpload'
 import { ingestFailureReason } from '../features/decisions/lib/ingestError'
 import { OfflineBanner } from '../components/layout/OfflineBanner'
+import { linkName } from '../lib/readableTitle'
 
 /**
  * /share route (UX_REDESIGN.md Part 3 "Ambient AI" #1, "Share target"):
@@ -233,7 +234,7 @@ export function SharePage() {
             <Card.Content className="space-y-3 text-center">
               <Icon name={shareOutcomeCopy(outcome).icon} className="mx-auto text-[var(--text-muted)]" />
               <p className="text-body text-[var(--text-secondary)]">{shareOutcomeCopy(outcome).text}</p>
-              {outcome === 'option' && link && <p className="break-all text-meta text-[var(--text-secondary)]">{link}</p>}
+              {outcome === 'option' && link && <p className="break-all text-meta text-[var(--text-secondary)]">{linkName(link)}</p>}
               <div className="flex flex-wrap justify-center gap-2">
                 {outcome === 'option' && link && typeof navigator !== 'undefined' && navigator.clipboard && (
                   <Button
@@ -329,7 +330,7 @@ function SharePreview({ payload }: { payload: SharePayload }) {
       <p className="text-meta font-semibold text-[var(--text-muted)]">Shared with you</p>
       {payload.title && <p className="break-words text-body font-medium text-[var(--text-primary)]">{payload.title}</p>}
       {payload.text && <p className="break-words text-body text-[var(--text-secondary)]">{payload.text}</p>}
-      {payload.url && <p className="break-all text-body text-[var(--text-secondary)]">{payload.url}</p>}
+      {payload.url && <p className="break-all text-body text-[var(--text-secondary)]">{linkName(payload.url)}</p>}
       {payload.images.length > 0 && (
         <p className="flex items-center gap-2 text-meta text-[var(--text-muted)]">
           <Icon name="image" size={20} />

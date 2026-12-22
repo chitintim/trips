@@ -50,7 +50,7 @@ export function Markdown({ children, className = '' }: MarkdownProps) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`text-[var(--text-action)] underline underline-offset-2 ${bare ? 'inline-block max-w-full break-all' : 'break-words'}`}
+                className={`text-[var(--text-action)] underline underline-offset-2 ${bare ? 'break-all' : 'break-words'}`}
               >
                 {bare ? linkName(href) : children}
               </a>

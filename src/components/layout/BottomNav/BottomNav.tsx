@@ -47,7 +47,7 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
     <button
       ref={ref}
       type="button"
-      className={`${SLOT} ${isActive ? 'font-semibold text-[var(--text-primary)]' : 'font-medium text-[var(--text-muted)]'} ${className}`.trim()}
+      className={`${SLOT} ${isActive ? 'font-semibold text-[var(--text-primary)]' : 'font-medium text-[var(--text-secondary)]'} ${className}`.trim()}
       aria-current={isActive ? 'page' : undefined}
       {...props}
     >

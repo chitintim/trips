@@ -25,7 +25,7 @@ export function OptionCard({ title, meta, kind, selected = false, rank, onClick,
   const aria = kind === 'one' ? { role: 'radio', 'aria-checked': selected } : kind === 'many' ? { role: 'checkbox', 'aria-checked': selected } : kind === 'go' ? {} : { 'aria-pressed': selected }
   return (
     <div id={id} className={`rounded-card outline -outline-offset-1 ${selected ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : `outline-1 ${kind === 'none' ? 'outline-[var(--border-default)]' : 'outline-[var(--border-control)]'}`}`}>
-      <button type="button" {...aria} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-card px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" {...aria} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
         {mark && (
           <span
             aria-hidden="true"

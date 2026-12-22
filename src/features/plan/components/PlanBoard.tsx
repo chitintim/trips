@@ -404,7 +404,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         <>
           {onTrip ? (
             pastCount > 0 && (
-              <div className="[&>div>button]:rounded-card [&>div>button]:bg-[var(--surface-raised)]">
+              <div className="[&>div>button]:rounded-control [&>div>button]:bg-[var(--surface-raised)]">
                 <Disclosure title="Past days">
                   <div className="space-y-6 pt-4">
                     {outsideSection('Before the trip', before)}

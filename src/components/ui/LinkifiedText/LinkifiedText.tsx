@@ -53,7 +53,7 @@ export function LinkifiedText({ text, className, as = 'span' }: LinkifiedTextPro
             href={segment.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--text-action)] underline underline-offset-2 inline-block max-w-full break-all"
+            className="text-[var(--text-action)] underline underline-offset-2 break-all"
           >
             {linkName(segment.href)}
           </a>

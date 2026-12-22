@@ -194,7 +194,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             aria-checked={values.confirmationEnabled}
             aria-label="Enable confirmation tracking"
             onClick={() => updateField('confirmationEnabled', !values.confirmationEnabled)}
-            className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]"
+            className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]"
           >
             <span
               className={`relative inline-flex h-8 w-14 rounded-full border-2 transition-colors ${

@@ -36,7 +36,7 @@ export function TripCard({ trip }: TripCardProps) {
   )
   return (
     <Card noPadding data-testid="trip-card">
-      <Link to={`/${trip.id}`} className="block space-y-3 rounded-card p-4 hover:bg-[var(--surface-sunken)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]">
+      <Link to={`/${trip.id}`} className="block space-y-3 rounded-control p-4 hover:bg-[var(--surface-sunken)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]">
         <div className="flex items-start gap-3">
           <DateTile seed={trip.id} date={trip.start_date} />
           <div className="min-w-0 flex-1">

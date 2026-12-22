@@ -147,7 +147,7 @@ export function SplitStep({
       <div role="group" aria-label="How to split it">
         <div className="flex gap-2">
           {SPLIT_MODE_OPTIONS.map((o) => (
-            <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)} className="flex-1 !px-2">
+            <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)} className="flex-auto whitespace-nowrap !px-2">
               {o.label}
             </Chip>
           ))}

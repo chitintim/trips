@@ -451,7 +451,8 @@ function StatusModalBody({
                   disabled={blocked}
                   onClick={() => chooseAnswer(option.value)}
                   title={option.label}
-                  meta={blocked && inBlockedText ? inBlockedText : option.description}
+                  // What "I'm in" commits to is a full sentence about money: it is read at the body size.
+                  meta={blocked && inBlockedText ? inBlockedText : option.value === 'in' ? <span className="block text-body">{option.description}</span> : option.description}
                 />
               )
             })}

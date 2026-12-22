@@ -171,10 +171,15 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     ),
   ])
 
+  // row security hides a trip I am no longer on, so its name and dates come from a function that gives exactly those
+  const past = await callRpc<Row[]>('my_past_trips', {})
+  const pastTrips = new Map((past.data ?? []).map((t) => [t.trip_id as string, t]))
+  const tripOf = (m: Row): Row => m.trips ?? pastTrips.get(m.trip_id) ?? {}
+
   const trips: MyTrip[] = []
   // one trip at a time: gentle on the database, and a person has few trips
   for (const m of memberships) {
-    const t: Row = m.trips ?? {}
+    const t = tripOf(m)
     const base = t.base_currency || 'GBP'
     const active = m.active !== false
     const money = active ? await tripMoney(m.trip_id, me, base, names) : null
@@ -218,7 +223,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
 
   const calendarLinks = await callRpc<Row[]>('calendar_links_list', {})
   if (calendarLinks.error) throw calendarLinks.error
-  const tripName = new Map(memberships.map((m) => [m.trip_id as string, (m.trips?.name ?? 'a trip') as string]))
+  const tripName = new Map(memberships.map((m) => [m.trip_id as string, (tripOf(m).name ?? 'a trip') as string]))
 
   // the list comes a page at a time
   const paths: string[] = []

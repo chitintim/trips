@@ -189,3 +189,22 @@ describe('collectMyData', () => {
     expect(csv[3]).toBe('Payment,2026-08-02,From cat Person,,5,GBP,no,,,confirmed')
   })
 })
+
+describe('collectMyData: trips I am no longer on', () => {
+  it('names a left trip and its dates from my_past_trips, with no money', async () => {
+    fakeTables({ ...tables, trip_participants: [{ trip_id: 'gone', user_id: ME, role: 'participant', active: false, confirmation_status: 'confirmed', trips: null }] })
+    supabaseMock.rpc.mockImplementation(async (fn: string) => ({
+      data: fn === 'my_past_trips' ? [{ trip_id: 'gone', name: 'Old Alps', start_date: '2025-01-05', end_date: '2025-01-12' }] : [],
+      error: null,
+      status: 200,
+    }))
+    const data = await collectMyData(ME)
+    expect(data.trips[0]).toMatchObject({ name: 'Old Alps', start_date: '2025-01-05', end_date: '2025-01-12', still_on_the_trip: false, your_money: null })
+  })
+
+  it('still makes the file when the database has no such function yet', async () => {
+    fakeTables({ ...tables, trip_participants: [{ trip_id: 'gone', user_id: ME, role: 'participant', active: false, trips: null }] })
+    supabaseMock.rpc.mockImplementation(async (fn: string) => (fn === 'my_past_trips' ? { data: null, error: { code: 'PGRST202', message: 'missing' }, status: 404 } : { data: [], error: null, status: 200 }))
+    expect((await collectMyData(ME)).trips[0].name).toBe('A trip you left')
+  })
+})

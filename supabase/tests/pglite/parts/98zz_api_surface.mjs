@@ -258,7 +258,7 @@
     // W2-F (20261222100000_admin_health.sql)
     'admin_health',
     // T3 (20261223110000_trip_lifecycle.sql)
-    'set_trip_archived', 'set_trip_hidden', 'trip_leave_check', 'leave_trip', 'trip_delete_check', 'delete_trip', 'set_user_test_flag',
+    'set_trip_archived', 'set_trip_hidden', 'trip_leave_check', 'leave_trip', 'trip_delete_check', 'delete_trip', 'set_user_test_flag', 'my_past_trips',
     // T4 (20261223120000_data_rights.sql)
     'account_deletion_check', 'delete_account', 'begin_account_deletion', 'note_account_deletion',
     // T5 (20261223130000_payment_handles.sql)

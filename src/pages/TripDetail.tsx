@@ -163,7 +163,7 @@ function TripDetailScreen() {
   )
   /** The header's Back arrow: to wherever the person came from (the dashboard), undoing the tabs and sheets visited since. */
   const leaveTrip = () => {
-    const steps = stepsBackToLeave(arrivalIndex.current ?? 0, currentHistoryIndex(), sheetHistoryDepth())
+    const steps = stepsBackToLeave(arrivalIndex.current ?? 0, currentHistoryIndex(), sheetHistoryDepth(arrivalIndex.current ?? 0))
     if (steps === null) navigate('/', { replace: true })
     else navigate(-steps)
   }

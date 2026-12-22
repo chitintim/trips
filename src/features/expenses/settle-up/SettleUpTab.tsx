@@ -772,7 +772,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           title="My payment details"
           meta={
             !payees ? (
-              payeesFailed ? "Couldn't load your payment details." : 'Loading…'
+              payeesFailed ? "Couldn't load your payment details." : <Skeleton variant="text" lines={1} width={160} className="py-1" />
             ) : myDetails.length === 0 ? (
               'Not set — add your payment methods so people know how to pay you.'
             ) : (

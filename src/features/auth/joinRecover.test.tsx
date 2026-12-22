@@ -28,7 +28,12 @@ const page = () =>
 
 beforeEach(() => {
   resetSupabaseMock()
-  localStorage.clear()
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  })
   supabaseMock.rpc.mockImplementation((fn: string) => {
     if (fn === 'get_invitation_preview') return Promise.resolve({ data: [], error: null })
     if (fn === 'join_trip_via_link') return Promise.resolve({ data: { trip_id: 'trip-9' }, error: null })

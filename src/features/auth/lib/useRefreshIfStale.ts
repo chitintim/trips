@@ -10,6 +10,7 @@ const KEY = 'join-refreshed-for'
  */
 export function useRefreshIfStale() {
   useEffect(() => {
+    if (APP_BUILD === 'dev') return
     let cancelled = false
     void fetchDeployedBuild({ baseUrl: import.meta.env.BASE_URL }).then((deployed) => {
       if (cancelled || !isNewerBuild(APP_BUILD, deployed)) return

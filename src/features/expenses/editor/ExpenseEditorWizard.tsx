@@ -15,7 +15,7 @@ import {
 } from '../../../lib/queries/useExpenses'
 import { reportError } from '../../../lib/reportError'
 import { useTimeline } from '../../../lib/queries/useTimeline'
-import { uploadReceipt, getReceiptUrl, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
+import { uploadReceipt, ReceiptUploadError, getReceiptUrl, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
@@ -247,6 +247,18 @@ export function ExpenseEditorWizard({
     [draft.vendorName, amountMajor, draft.currency, draft.paymentDate, allExpenses, editingExpense?.id]
   )
 
+  // A picked HEIC photo that cannot be converted: offer to store it as it is (it cannot be shown everywhere).
+  const [unreadable, setUnreadable] = useState<File | null>(null)
+  const [keepOriginal, setKeepOriginal] = useState<File | null>(null)
+  const uploadPicked = async (file: File, userId: string) => {
+    try {
+      return await uploadReceipt(file, userId, undefined, { keepOriginal: keepOriginal === file })
+    } catch (err) {
+      if (err instanceof ReceiptUploadError && err.canKeepOriginal) setUnreadable(file)
+      throw err
+    }
+  }
+
   const handleSubmit = async () => {
     await saveGuard.run(submitExpense)
   }
@@ -257,7 +269,7 @@ export function ExpenseEditorWizard({
     try {
       let receiptUrl = draft.receiptPath
       if (receiptFile) {
-        const uploaded = await uploadReceipt(receiptFile, user.id)
+        const uploaded = await uploadPicked(receiptFile, user.id)
         receiptUrl = uploaded.path
       }
 
@@ -366,7 +378,7 @@ export function ExpenseEditorWizard({
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
-      if (receiptFile) receiptUrl = (await uploadReceipt(receiptFile, user.id)).path
+      if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
       await updateExpense.mutateAsync({
         expenseId: editingExpense.id,
         expense: buildDetailsOnlyPayload(draft, receiptUrl),
@@ -480,7 +492,7 @@ export function ExpenseEditorWizard({
 
       // A receipt picked on the form but not uploaded yet goes up now.
       let receiptUrl = draft.receiptPath
-      if (receiptFile) receiptUrl = (await uploadReceipt(receiptFile, user.id)).path
+      if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
 
       const itemizedExpensePayload = await buildItemizedWrite(params, receiptUrl)
 
@@ -566,6 +578,15 @@ export function ExpenseEditorWizard({
   const receiptSlot = (
     <div className="pt-2 border-t border-[var(--border-subtle)]">
       <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Receipt (optional)</label>
+      {receiptFile && unreadable === receiptFile && keepOriginal !== receiptFile && (
+        <p role="alert" className="mb-2 text-sm text-[var(--text-secondary)]">
+          That photo couldn't be opened. Remove it and choose another, or{' '}
+          <button type="button" className="font-medium underline" onClick={() => setKeepOriginal(receiptFile)}>
+            attach the original
+          </button>
+          , then save again.
+        </p>
+      )}
       {receiptFile ? (
         <div className="flex items-center gap-3">
           {receiptPreviewUrl && !isPdfFile(receiptFile) && (

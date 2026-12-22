@@ -74,7 +74,7 @@ const EMPTY_DRAFT: SignupDraftValues = {
  */
 export function Signup() {
   const navigate = useNavigate()
-  const { verifyEmailOtp } = useAuth()
+  const { user, loading: authLoading, verifyEmailOtp } = useAuth()
   const [searchParams] = useSearchParams()
 
   const [step, setStep] = useState<Step>('invitation')
@@ -156,6 +156,18 @@ export function Signup() {
     const t = setTimeout(() => setResendWait((n) => n - 1), 1000)
     return () => clearTimeout(t)
   }, [resendWait])
+
+  // Where "sign in" takes someone who already has an account: through the login page and back to the invitation, so it is not lost.
+  const linkCode = invitationCode.trim()
+  const signInState = linkCode ? { from: { pathname: `/join/${encodeURIComponent(linkCode)}` } } : undefined
+
+  // Someone already signed in who opens a sign-up link needs no account: the invitation page joins them in one tap. Only on arrival: the
+  // person who signs in during this flow (by verifying their code) is past the first step.
+  const codeInUrl = searchParams.get('code')?.trim()
+  const alreadySignedIn = !authLoading && !!user && step === 'invitation' && !!codeInUrl
+  useEffect(() => {
+    if (alreadySignedIn && codeInUrl) navigate(`/join/${encodeURIComponent(codeInUrl.toUpperCase())}`, { replace: true })
+  }, [alreadySignedIn, codeInUrl, navigate])
 
   // Draft persistence for the details step (P5): keyed per invitation code
   // so different invite links never collide. Restoration only works when
@@ -530,7 +542,7 @@ export function Signup() {
           <Card.Footer>
             <p className="text-center text-sm text-[var(--text-secondary)]">
               Already have an account?{' '}
-              <Link to="/login" className="text-accent-700 font-medium hover:underline">
+              <Link to="/login" state={signInState} className="text-accent-700 font-medium hover:underline">
                 Sign in
               </Link>
             </p>
@@ -841,12 +853,13 @@ export function Signup() {
                 >
                   {resendWait > 0 ? `Send the code again (${resendWait}s)` : 'Send the code again'}
                 </button>
+                <p>No email after a minute? Check your spam folder.</p>
                 <p>
-                  No email after a minute? Check your spam folder. If you already have an account,{' '}
-                  <Link to="/login" className="font-medium text-accent-700 hover:underline">
+                  If you already have an account,{' '}
+                  <Link to="/login" state={signInState} className="font-medium text-accent-700 hover:underline">
                     sign in instead
-                  </Link>
-                  .
+                  </Link>{' '}
+                  — your invitation is kept.
                 </p>
               </div>
               <button

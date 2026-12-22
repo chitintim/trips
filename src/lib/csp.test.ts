@@ -30,6 +30,33 @@ describe('buildCsp', () => {
   })
 })
 
+describe('the whole policy', () => {
+  it('is exactly this, directive by directive (change it on purpose, with the thing that needs it)', () => {
+    const sb = FALLBACK_SUPABASE_ORIGIN
+    const directives = Object.fromEntries(buildCsp({ scriptHashes: ['AAA='] }).split('; ').map((d) => [d.slice(0, d.indexOf(' ')), d.slice(d.indexOf(' ') + 1)]))
+    expect(directives).toEqual({
+      'default-src': "'self'",
+      // our own files and the hashed inline scripts of index.html; never eval
+      'script-src': "'self' 'sha256-AAA='",
+      // React style attributes, Leaflet, the self-heal box
+      'style-src': "'self' 'unsafe-inline'",
+      // Leaflet assets, receipt and avatar previews, stored images, map tiles
+      'img-src': `'self' data: blob: ${sb} https://*.tile.openstreetmap.org`,
+      'font-src': "'self' data:",
+      // REST, auth, functions, storage, realtime, exchange rates, currency list, place search
+      'connect-src': `'self' blob: data: ${sb} ${sb.replace('https:', 'wss:')} https://api.frankfurter.app https://open.er-api.com https://cdn.jsdelivr.net https://nominatim.openstreetmap.org`,
+      // the receipt PDF <iframe> (signed storage address)
+      'frame-src': `'self' blob: ${sb}`,
+      // sw.js, and the HEIC decoder's blob worker
+      'worker-src': "'self' blob:",
+      'manifest-src': "'self'",
+      'object-src': "'none'",
+      'base-uri': "'self'",
+      'form-action': "'self'",
+    })
+  })
+})
+
 describe('inlineScriptBodies', () => {
   it('finds inline scripts only, and the hash matches what a browser computes over the exact text', () => {
     const html = '<script src="/a.js"></script><script type="text/javascript">\n  var x = 1\n</script><script type="module" src="/m.js"></script>'

@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
 import { InstallPrompt } from './components/InstallPrompt'
@@ -27,6 +27,15 @@ function RouteFallback() {
   )
 }
 
+/** The whole-app boundary, cleared on navigation: after a screen failed to load, Back leads somewhere again. */
+function RouteBoundary({ children }: { children: React.ReactNode }) {
+  return (
+    <ErrorBoundary label="the app" resetKey={useLocation().pathname}>
+      {children}
+    </ErrorBoundary>
+  )
+}
+
 function App() {
   return (
     <ToastProvider>
@@ -38,7 +47,7 @@ function App() {
             shows on the dashboard and trip pages alike (renders nothing
             when signed out or nothing is due). */}
         <AnnouncementGate />
-        <ErrorBoundary label="the app">
+        <RouteBoundary>
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* Public Routes (owned by the auth feature, see features/auth/routes.tsx) */}
@@ -96,7 +105,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>
-        </ErrorBoundary>
+        </RouteBoundary>
       </Router>
     </ToastProvider>
   )

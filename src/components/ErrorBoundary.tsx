@@ -1,8 +1,9 @@
-import { Component, ErrorInfo, ReactNode } from 'react'
+import { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react'
 import { Button, Card, EmptyState } from './ui'
 import { ErrorState } from './ui/illustrations'
 import { reportError } from '../lib/reportError'
 import { friendlyError } from '../lib/errors/friendlyError'
+import { isSiteReachable } from '../lib/chunkRecovery'
 
 export interface ErrorBoundaryProps {
   /**
@@ -24,6 +25,9 @@ export interface ErrorBoundaryProps {
    * caught error is reported regardless of whether this is passed.
    */
   onError?: (error: Error, info: ErrorInfo) => void
+
+  /** When this changes (the address, say), a shown fallback is cleared, so Back leads out of it. */
+  resetKey?: string
 }
 
 interface ErrorBoundaryState {
@@ -48,6 +52,49 @@ function isChunkLoadError(error: Error): boolean {
 }
 
 /**
+ * A screen's code could not be fetched: either a new version was deployed (reload) or there is no connection (say so, and reload only once the
+ * server answers again; reloading offline would replace the app with the browser's own offline page).
+ */
+function ChunkErrorCard() {
+  const [offline, setOffline] = useState(() => !navigator.onLine)
+
+  useEffect(() => {
+    let cancelled = false
+    void isSiteReachable().then((ok) => { if (!cancelled) setOffline(!ok) })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!offline) return
+    const back = () => { void isSiteReachable().then((ok) => { if (ok) window.location.reload() }) }
+    window.addEventListener('online', back)
+    return () => window.removeEventListener('online', back)
+  }, [offline])
+
+  const retry = async () => {
+    if (await isSiteReachable()) window.location.reload()
+    else setOffline(true)
+  }
+
+  return (
+    <Card className="max-w-lg mx-auto">
+      <Card.Content className="py-10">
+        <EmptyState
+          icon={<ErrorState className="w-24 h-24 text-danger-500" />}
+          title={offline ? "You're offline" : "A new version of Tim's Trip Planner was deployed"}
+          description={offline ? "This screen hasn't been downloaded yet. It will load when you're back online." : 'Reload the page to pick up the update.'}
+          action={
+            <Button variant="primary" onClick={() => void retry()}>
+              {offline ? 'Try again' : 'Reload'}
+            </Button>
+          }
+        />
+      </Card.Content>
+    </Card>
+  )
+}
+
+/**
  * Per-tab error boundary (per UPGRADE_MASTER_PLAN §4/§16: "error boundaries
  * per tab"). Wrap each TripDetail tab's content independently so a bug in,
  * say, the Expenses tab doesn't take down navigation, the header, or
@@ -67,30 +114,17 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.props.onError?.(error, info)
   }
 
+  componentDidUpdate(prev: ErrorBoundaryProps) {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null })
+  }
+
   handleRetry = () => {
     this.setState({ error: null })
   }
 
   render() {
     if (this.state.error) {
-      if (isChunkLoadError(this.state.error)) {
-        return (
-          <Card className="max-w-lg mx-auto">
-            <Card.Content className="py-10">
-              <EmptyState
-                icon={<ErrorState className="w-24 h-24 text-danger-500" />}
-                title="A new version of Tim's Trip Planner was deployed"
-                description="Reload the page to pick up the update."
-                action={
-                  <Button variant="primary" onClick={() => window.location.reload()}>
-                    Reload
-                  </Button>
-                }
-              />
-            </Card.Content>
-          </Card>
-        )
-      }
+      if (isChunkLoadError(this.state.error)) return <ChunkErrorCard />
 
       // A screen that crashed shows plain words and two ways out. The raw error is NOT shown: it was reported above (componentDidCatch) with
       // its stack, which is where it is read. A data error that reached the boundary (a failed load thrown during render) gets its own wording.

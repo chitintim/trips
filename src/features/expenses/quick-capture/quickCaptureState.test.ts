@@ -6,6 +6,7 @@ import { buildReceiptParseError, describeScanFailure, type ParsedReceiptData, ty
 import {
   initialQuickCaptureState, chooseScan, backToIdle, startScan, uploaded, uploadFailed, parseSucceeded, parseFailed,
   timedOut, cancel, retry, enterManually, failureActions, readingSubstage, showsEditor, CHECKING_LABEL_AFTER_MS,
+  chooseAgain, startAttachOriginal, originalAttached,
   type QuickCaptureState,
 } from './quickCaptureState'
 
@@ -130,5 +131,18 @@ describe('quick capture state machine', () => {
     expect(m.stage).toBe('manual')
     expect(showsEditor(m)).toBe(true)
     expect(m.receiptPath).toBeNull()
+  })
+})
+
+describe('a photo that could not be converted', () => {
+  const failed = () => uploadFailed(startScan(chooseScan(initialQuickCaptureState())), 1, { message: 'no', retryable: false, keepOriginal: true })
+  it('can be swapped for another', () => {
+    expect(chooseAgain(failed()).stage).toBe('choose')
+  })
+  it('can be attached as it is, which skips the scan', () => {
+    const s = startAttachOriginal(failed())
+    expect(s.stage).toBe('reading')
+    const done = originalAttached(s, s.runId, 'u/x.heic')
+    expect(done).toMatchObject({ stage: 'manual', receiptPath: 'u/x.heic', parsed: null })
   })
 })

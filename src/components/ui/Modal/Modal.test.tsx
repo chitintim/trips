@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Modal } from './Modal'
+import { networkStatus } from '../../../lib/errors/networkStatus'
 import { SheetKeyScope } from './SheetKeyScope'
 import { resetModalStackForTests, openModalCount } from './modalStack'
 
@@ -330,5 +331,19 @@ describe('Modal: shape', () => {
     fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1 })
     fireEvent.pointerUp(handle, { clientY: 200, pointerId: 1 })
     expect(closed).toBe(1)
+  })
+})
+
+describe('Modal: the connection banner is usable inside the sheet', () => {
+  afterEach(() => act(() => networkStatus.reset()))
+
+  it('"Sign in again" is in the open sheet, not behind it', async () => {
+    render(<Stack />)
+    fireEvent.click(screen.getByText('open outer'))
+    await settle()
+    act(() => networkStatus.setSessionEnded(true))
+    const link = screen.getByRole('link', { name: 'Sign in again' })
+    expect(screen.getByRole('dialog').contains(link)).toBe(true)
+    expect(link.closest('[inert]')).toBeNull()
   })
 })

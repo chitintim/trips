@@ -7,7 +7,7 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
  *
  *   offer_waitlist_place(trip, person)    writes the 48-hour offer. Refuses unless the person is on the waitlist and a place is really free.
  *                                         The hourly reminder job emails any live offer that has no email yet, so a hand-made offer is told like an automatic one
- *                                         ("Offer sent. They'll get an email within the hour").
+ *                                         ("Offer sent. We'll email them about it").
  *   withdraw_waitlist_offer(trip, person) takes an offer back without changing anyone's reply.
  *
  * Claiming an offer is the person's own normal answer ("I'm in", see useUpdateConfirmationStatus); the capacity trigger honours it because they hold the offer.

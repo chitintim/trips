@@ -1,3 +1,4 @@
+import { createTimeoutFetch, RequestTimeoutError } from '../../../lib/errors/fetchTimeout'
 import { supabase } from '../../../lib/supabase'
 
 /** Thrown when the reorganize-plan function returns the 429 rate-limit envelope (5/day/user — a much heavier call than ingest/chat). */
@@ -34,13 +35,16 @@ export async function requestReorganizePlan(request: ReorganizePlanRequest): Pro
   } = await supabase.auth.getSession()
   if (!session) throw new Error('Not authenticated')
 
-  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/reorganize-plan`, {
+  const response = await createTimeoutFetch()(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/reorganize-plan`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${session.access_token}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(request),
+  }).catch((err) => {
+    if (err instanceof RequestTimeoutError) throw new Error('That took too long. Look at the plan again in a minute: any suggestions it made will be there.')
+    throw err
   })
 
   if (response.status === 429) throw new ReorganizeQuotaError()

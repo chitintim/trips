@@ -18,7 +18,11 @@ describe('timeoutForUrl', () => {
     [`${BASE}/rest/v1/trips?select=*`, DEFAULT_TIMEOUT_MS],
     [`${BASE}/rest/v1/rpc/save_expense`, DEFAULT_TIMEOUT_MS],
     [`${BASE}/auth/v1/token?grant_type=refresh_token`, DEFAULT_TIMEOUT_MS],
-    [`${BASE}/functions/v1/nudge-draft`, DEFAULT_TIMEOUT_MS],
+    [`${BASE}/functions/v1/ingest`, 90_000],
+    [`${BASE}/functions/v1/reorganize-plan`, 150_000],
+    [`${BASE}/functions/v1/nudge-draft`, 60_000],
+    [`${BASE}/functions/v1/receipt-notice`, 60_000],
+    [`${BASE}/functions/v1/payment-notice`, DEFAULT_TIMEOUT_MS],
     [`${BASE}/storage/v1/object/receipts/a.jpg`, UPLOAD_TIMEOUT_MS],
     [`${BASE}/functions/v1/parse-receipt`, RECEIPT_SCAN_TIMEOUT_MS],
     [`${BASE}/functions/v1/trip-chat`, null],
@@ -32,6 +36,27 @@ describe('createTimeoutFetch', () => {
     networkStatus.reset()
   })
   afterEach(() => vi.useRealTimers())
+
+  it('a pasted booking is still running after the default limit, and says so meanwhile', async () => {
+    let done = false
+    const f = createTimeoutFetch({ baseFetch: hangingFetch() })
+    const caught = f(`${BASE}/functions/v1/ingest`, { method: 'POST' }).catch((e) => e).finally(() => { done = true })
+    await vi.advanceTimersByTimeAsync(SLOW_AFTER_MS + 1)
+    expect(networkStatus.getSnapshot().slow).toBe(1)
+    await vi.advanceTimersByTimeAsync(80_000)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await caught).toBeInstanceOf(RequestTimeoutError)
+  })
+
+  it('a rate-limited token renewal is not "your sign-in has ended"; a refused one is', async () => {
+    for (const [status, calls] of [[429, 0], [400, 1]] as const) {
+      const onRefreshRejected = vi.fn()
+      const f = createTimeoutFetch({ baseFetch: (async () => new Response('', { status })) as typeof fetch, onRefreshRejected })
+      await f(`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: 'POST' })
+      expect(onRefreshRejected).toHaveBeenCalledTimes(calls)
+    }
+  })
 
   it('answers normally and leaves no timers or "slow" marks behind', async () => {
     const f = createTimeoutFetch({ baseFetch: (async () => new Response('ok')) as typeof fetch })

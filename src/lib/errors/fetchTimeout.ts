@@ -4,7 +4,8 @@
  * function call gets a limit:
  *   - 20 s for everything by default;
  *   - 60 s for storage uploads (/storage/v1/object);
- *   - 90 s for receipt scanning (/functions/v1/parse-receipt);
+ *   - 90 s for receipt scanning (/functions/v1/parse-receipt) and reading a pasted or shared booking (/functions/v1/ingest: the model alone may take 60 s);
+ *   - 150 s for Organise with AI (/functions/v1/reorganize-plan), 60 s for a nudge draft and for the receipt emails (one send per person);
  *   - none for the assistant's streaming reply (/functions/v1/trip-chat): a stream is allowed to run for as long as it keeps talking.
  *
  * What the person sees, in order: after SLOW_AFTER_MS a quiet "Still trying..." (networkStatus.slow), and at the limit the request is aborted
@@ -19,6 +20,9 @@ import { networkStatus } from './networkStatus'
 export const DEFAULT_TIMEOUT_MS = 20_000
 export const UPLOAD_TIMEOUT_MS = 60_000
 export const RECEIPT_SCAN_TIMEOUT_MS = 90_000
+export const INGEST_TIMEOUT_MS = 90_000
+export const REORGANIZE_TIMEOUT_MS = 150_000
+export const SLOW_FUNCTION_TIMEOUT_MS = 60_000
 export const SLOW_AFTER_MS = 8_000
 
 export class RequestTimeoutError extends Error {
@@ -45,6 +49,9 @@ export function timeoutForUrl(url: string): number | null {
   const path = pathOf(url)
   if (path.startsWith('/functions/v1/trip-chat')) return null
   if (path.startsWith('/functions/v1/parse-receipt')) return RECEIPT_SCAN_TIMEOUT_MS
+  if (path.startsWith('/functions/v1/ingest')) return INGEST_TIMEOUT_MS
+  if (path.startsWith('/functions/v1/reorganize-plan')) return REORGANIZE_TIMEOUT_MS
+  if (path.startsWith('/functions/v1/nudge-draft') || path.startsWith('/functions/v1/receipt-notice')) return SLOW_FUNCTION_TIMEOUT_MS
   if (path.startsWith('/storage/v1/object')) return UPLOAD_TIMEOUT_MS
   return DEFAULT_TIMEOUT_MS
 }
@@ -102,7 +109,7 @@ export function createTimeoutFetch(opts: TimeoutFetchOptions = {}): typeof fetch
   return async function timeoutFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = urlOf(input)
     const res = await once(input, init, url)
-    if (opts.onRefreshRejected && !res.ok && res.status < 500 && /[?&]grant_type=refresh_token/.test(url)) opts.onRefreshRejected()
+    if (opts.onRefreshRejected && !res.ok && res.status < 500 && res.status !== 429 && res.status !== 408 && /[?&]grant_type=refresh_token/.test(url)) opts.onRefreshRejected()
     if (res.status !== 401 || !opts.refreshToken || isAuthRefreshUrl(url)) return res
     // Only a request that carries our own bearer token can be repeated with a new one. A body that is a stream cannot be replayed.
     const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined))

@@ -31,6 +31,8 @@ export interface QuickCaptureFailure {
   code: QuickCaptureFailureCode
   message: string
   retryable: boolean
+  /** The photo could not be converted but can still be attached as it is. */
+  keepOriginal?: boolean
 }
 
 export interface QuickCaptureState {
@@ -86,9 +88,26 @@ export function uploaded(s: QuickCaptureState, runId: number, receiptPath: strin
   return { ...s, phase: 'parsing', receiptPath }
 }
 
-export function uploadFailed(s: QuickCaptureState, runId: number, f: { message: string; retryable: boolean }): QuickCaptureState {
+export function uploadFailed(s: QuickCaptureState, runId: number, f: { message: string; retryable: boolean; keepOriginal?: boolean }): QuickCaptureState {
   if (!isCurrent(s, runId)) return s
-  return { ...s, stage: 'failed', failure: { code: 'upload', message: f.message, retryable: f.retryable } }
+  return { ...s, stage: 'failed', failure: { code: 'upload', message: f.message, retryable: f.retryable, keepOriginal: f.keepOriginal } }
+}
+
+/** "Choose a different photo" after a photo could not be used. */
+export function chooseAgain(s: QuickCaptureState): QuickCaptureState {
+  return s.stage === 'failed' && s.failure?.code === 'upload' ? { ...s, stage: 'choose', failure: null } : s
+}
+
+/** "Attach the original photo": upload it as it is. There is nothing to scan afterwards. */
+export function startAttachOriginal(s: QuickCaptureState): QuickCaptureState {
+  if (s.stage !== 'failed' || !s.failure?.keepOriginal) return s
+  return { ...s, stage: 'reading', runId: s.runId + 1, phase: 'uploading', receiptPath: null, failure: null }
+}
+
+/** The original is stored: on to the blank form with it attached. */
+export function originalAttached(s: QuickCaptureState, runId: number, receiptPath: string): QuickCaptureState {
+  if (!isCurrent(s, runId)) return s
+  return { ...s, stage: 'manual', receiptPath, parsed: null, failure: null }
 }
 
 export function parseSucceeded(s: QuickCaptureState, runId: number, parsed: ParsedReceiptData): QuickCaptureState {

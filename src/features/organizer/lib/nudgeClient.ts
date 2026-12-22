@@ -1,3 +1,4 @@
+import { createTimeoutFetch, RequestTimeoutError } from '../../../lib/errors/fetchTimeout'
 import { supabase } from '../../../lib/supabase'
 import type { NudgeDraftRequest, NudgeDraftResponse } from '../../../shared/contracts/nudgeDraft'
 
@@ -19,13 +20,16 @@ export async function requestNudgeDraft(request: NudgeDraftRequest): Promise<Nud
   } = await supabase.auth.getSession()
   if (!session) throw new Error('Not authenticated')
 
-  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/nudge-draft`, {
+  const response = await createTimeoutFetch()(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/nudge-draft`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${session.access_token}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(request),
+  }).catch((err) => {
+    if (err instanceof RequestTimeoutError) throw new Error('Drafting took too long.')
+    throw err
   })
 
   if (response.status === 429) throw new NudgeQuotaError()

@@ -18,7 +18,7 @@ const displayName = (p: ParticipantWithUser) => personName(p.user, { fallback: '
 
 /**
  * Waitlist: the queue in the order people joined it, any offer with its expiry, and (organisers) a one-tap "Offer place" for whoever is next.
- * An offer is only possible while a place is really free (the database refuses otherwise), and the person is emailed within the hour.
+ * An offer is only possible while a place is really free (the database refuses otherwise); the reminder job emails the person.
  */
 export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit = null, trackingOn = true }: WaitlistPanelProps) {
   const { showToast } = useToast()
@@ -77,7 +77,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
                     offerSpot.mutate(
                       { userId: entry.participant.user_id },
                       {
-                        onSuccess: () => showToast({ type: 'success', message: "Offer sent. They'll get an email within the hour." }),
+                        onSuccess: () => showToast({ type: 'success', message: "Offer sent. We'll email them about it, but it is worth telling them yourself." }),
                         onError: (err) => showToast({ type: 'error', message: "Couldn't offer the place", description: err instanceof Error ? err.message : undefined }),
                       }
                     )

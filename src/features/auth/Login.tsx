@@ -3,7 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
-import { resolvePostLoginDestination } from './lib/postLoginRedirect'
+import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
 
 // An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
@@ -280,7 +280,8 @@ export function Login() {
         <Card.Footer>
           <p className="text-center text-sm text-[var(--text-secondary)]">
             Don't have an account?{' '}
-            <Link to="/signup" className="text-accent-700 font-medium hover:underline">
+            {/* Someone sent here from an invitation who turns out to have no account keeps the code. */}
+            <Link to={signupPathFor(location.state)} className="text-accent-700 font-medium hover:underline">
               Sign up with invitation code
             </Link>
           </p>

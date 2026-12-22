@@ -81,7 +81,7 @@ describe('useTripRealtime', () => {
     const spy = vi.spyOn(qc, 'invalidateQueries')
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     renderHook(() => useTripRealtime('t1'), { wrapper })
-    return { spy, main: channels.find((c) => c.name === 'trip_realtime:t1')! }
+    return { spy, main: channels.find((c) => c.name.startsWith('trip_realtime:t1#'))! }
   }
   const keys = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))
 

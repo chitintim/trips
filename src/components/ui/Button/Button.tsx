@@ -48,6 +48,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
    * What still has to be filled in. The button keeps its full colour; tapping it does not call `onClick` but says `text` under the button and moves to the
    * field with id `field`. Use this instead of `disabled` whenever the person can put it right; keep `disabled` for "not possible now" (offline, saving).
+   *
+   * Passing the prop at all (also `null`) keeps a line's space under the button, so nothing jumps when the form becomes complete. Pass `null`, never
+   * `undefined`, for "nothing missing": leaving the prop out draws a bare button, and switching between the two would remount it.
    */
   missing?: MissingField | null
 }
@@ -146,7 +149,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       transition-colors duration-150
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:opacity-50
+      disabled:cursor-not-allowed ${missing ? '' : 'disabled:opacity-50'}
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
@@ -180,9 +183,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
-        aria-describedby={showMissing && missing ? noteId : undefined}
         className={buttonClasses}
         {...props}
+        aria-describedby={[props['aria-describedby'], missing ? noteId : null].filter(Boolean).join(' ') || undefined}
         onClick={handleClick}
       >
         {showSpinner && (
@@ -224,12 +227,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         )}
       </button>
     )
-    if (!missing || !showMissing) return button
+    if (missing === undefined) return button
+    // The same elements whether or not something is missing: a changed wrapper would remount the button and lose its focus.
     return (
-      <span className={`inline-flex flex-col gap-1 ${fullWidth ? 'w-full' : ''}`}>
+      <span className={`inline-flex min-w-0 flex-col gap-1 ${fullWidth ? 'w-full' : ''}`}>
         {button}
-        <span id={noteId} role="alert" className="text-meta text-[var(--text-danger)]">
-          {missing.text}
+        <span id={noteId} className={`block min-h-5 text-center text-meta text-pretty ${showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-muted)]'}`}>
+          {/* A new element on the tap, so that it is read out. */}
+          {missing && (showMissing ? <span role="alert">{missing.text}</span> : missing.text)}
         </span>
       </span>
     )

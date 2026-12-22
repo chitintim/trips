@@ -1,6 +1,7 @@
 import { CSSProperties, HTMLAttributes, ImgHTMLAttributes, forwardRef, useState } from 'react'
 import type { AvatarData } from '../../../types'
 import { resolveAvatar } from './resolveAvatar'
+import { Icon as Glyph } from '../Icon'
 import { ICON_REGISTRY } from './icons/travelIcons'
 
 // ============================================================================
@@ -69,6 +70,16 @@ const sizeStyles = {
 }
 
 const initial = (name: string) => name.charAt(0).toLocaleUpperCase('en-GB') || '?'
+
+/** The name a person's row carries, if it is one. */
+function nameOnRow(row: unknown): string {
+  const r = (row ?? {}) as Record<string, unknown>
+  for (const key of ['full_name', 'first_name', 'name']) {
+    const value = r[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
 
 /** A person's own colour, softened into the surface, so that no disc shouts and dark ink reads on it in both themes. */
 const softDisc = (colour: string) => ({ '--disc': colour }) as CSSProperties
@@ -209,7 +220,8 @@ export interface UserAvatarProps extends HTMLAttributes<HTMLDivElement> {
   alt?: string
 }
 
-export function UserAvatar({ avatarData, size = 'md', alt = 'Avatar', className = '', ...props }: UserAvatarProps) {
+export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className = '', ...props }: UserAvatarProps) {
+  const alt = givenAlt ?? 'Avatar'
   const resolved = resolveAvatar({ avatarData })
   const sizeAndShape = `${sizeStyles[size ?? 'md']} rounded-full flex shrink-0 ${className}`
 
@@ -255,10 +267,8 @@ export function UserAvatar({ avatarData, size = 'md', alt = 'Avatar', className 
     )
   }
 
-  // resolved.kind === 'initials' -- same fallback rendering as `Avatar`'s
-  // initials branch (plain disc, capital first letter) so the
-  // two components never disagree on what a user with no avatar data looks
-  // like.
+  // No picture: the initial of the person's name, from their row, else from a real `alt` (never the default word). No name at all: a person.
+  const name = nameOnRow(avatarData) || (givenAlt ?? '').trim()
   return (
     <div
       className={`${sizeAndShape} ${NO_COLOUR} items-center justify-center text-[var(--text-primary)] font-semibold select-none`}
@@ -266,7 +276,7 @@ export function UserAvatar({ avatarData, size = 'md', alt = 'Avatar', className 
       aria-label={alt}
       {...props}
     >
-      <span>{initial(alt)}</span>
+      {name ? <span>{initial(name)}</span> : <Glyph name="person" size={size === 'xs' || size === 'sm' ? 20 : 24} />}
     </div>
   )
 }

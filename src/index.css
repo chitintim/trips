@@ -90,6 +90,13 @@
    "flex flex-wrap", so what is beside it goes underneath instead of squeezing the name. */
 @utility wrap-names { flex: 1 1 10rem; min-width: min(10rem, 100%); overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 
+/* The line between two rows of a list: 16px in from both sides, level with the words, and none above the first. */
+@utility row-line {
+  position: relative;
+  &::before { content: ''; position: absolute; top: 0; left: 1rem; right: 1rem; height: 1px; background: var(--border-subtle); pointer-events: none; }
+  &:first-child::before { display: none; }
+}
+
 /* ====================================================================== */
 /* Base surface / text tokens - swap by color-scheme and .dark override   */
 /* ====================================================================== */
@@ -155,7 +162,7 @@
     color-scheme: dark;
 
     --surface-page: #12110f;
-    --surface-raised: #1e1c19;
+    --surface-raised: #24211d;
     --surface-sunken: #2b2824;
     --surface-sheet: #262320;
     --surface-bar: #1a1816;
@@ -194,7 +201,7 @@
   color-scheme: dark;
 
   --surface-page: #12110f;
-  --surface-raised: #1e1c19;
+  --surface-raised: #24211d;
   --surface-sunken: #2b2824;
   --surface-sheet: #262320;
   --surface-bar: #1a1816;
@@ -465,7 +472,7 @@ body {
   }
 
   input::-webkit-date-and-time-value {
-    text-align: center;
+    text-align: left;
     margin: 0;
     min-height: 1.25em;
   }
@@ -473,9 +480,21 @@ body {
   input::-webkit-datetime-edit {
     padding: 0;
   }
+
+  /* Empty and not being typed in: the browser's own text (today's date in grey on a Mac, nothing on an iPhone) goes, and Input draws "Add a date". */
+  input[data-empty]:not(:focus)::-webkit-datetime-edit,
+  input[data-empty]:not(:focus)::-webkit-date-and-time-value {
+    opacity: 0;
+  }
+  /* Firefox has no such parts to hide. Important inside the base layer, so that it beats the muted text utility. */
+  @supports (-moz-appearance: none) {
+    input[data-empty]:not(:focus) {
+      color: transparent !important;
+    }
+  }
 }
 
-/* Unlayered on purpose: must beat the `block` utility on Input. */
+/* Unlayered on purpose: must beat the utilities on a date box. */
 @supports (-webkit-touch-callout: none) {
   input[type='date'],
   input[type='time'],
@@ -483,9 +502,6 @@ body {
   input[type='month'] {
     -webkit-appearance: none;
     appearance: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     min-height: 2.25rem; /* empty iOS date inputs otherwise collapse */
   }
 }

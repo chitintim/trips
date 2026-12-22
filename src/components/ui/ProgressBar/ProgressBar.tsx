@@ -79,7 +79,7 @@ export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
           </div>
         )}
         <div
-          className={`w-full rounded-full bg-[var(--surface-sunken)] overflow-hidden ${sizeStyles[size]}`}
+          className={`w-full rounded-full bg-[var(--border-default)] overflow-hidden ${sizeStyles[size]}`}
           role="progressbar"
           aria-valuenow={value}
           aria-valuemin={0}

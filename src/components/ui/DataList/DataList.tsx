@@ -66,7 +66,7 @@ export function DataList<T>({ label, columns, rows, rowKey, actions, empty }: Da
       </table>
       <ul aria-label={label} className="md:hidden">
         {rows.map((row) => (
-          <li key={rowKey(row)} data-row="" className="space-y-2 border-t border-[var(--border-subtle)] p-4 first:border-t-0">
+          <li key={rowKey(row)} data-row="" className="row-line space-y-2 p-4">
             <div className="break-words text-body font-medium text-[var(--text-primary)]">{title.cell(row)}</div>
             <dl className="space-y-1">
               {lines.map((c) => (

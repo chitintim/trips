@@ -35,6 +35,7 @@ export const RULES = [
   [/\borganiser console\b|\borganizer console\b|\bconsole\b/i, 'Organiser tools', 'Things to do'],
   [/\bitinerary\b|\btimeline\b/i, 'plan', 'Plan and trip'],
   [/Tim's Trip Planner|\bTrip Planner\b/, 'Trips (emails only keep the long name)', 'App'],
+  [/\breset confirmations\b/i, 'Reset replies', 'Today, adding and the menu'],
   [/\bretrospective\b/i, 'Recap', 'Plan and trip'],
   [/\bsettlement\b/i, 'Settle up / payment', 'Money'],
   [/\blog ?out\b|\bsign(ed)? off\b|\blogout\b/i, 'Sign out', 'Today, adding and the menu'],

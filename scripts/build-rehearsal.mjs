@@ -135,3 +135,5 @@ for (const [migName, tplName, outName] of WAVE1) {
 execFileSync(process.execPath, [rel('scripts/build-rehearsal-api-surface.mjs')], { stdio: 'inherit' })
 // the second release: each has its own builder (the questions one reads the live md5s out of the baseline)
 for (const name of ['atomic-creates', 'admin-health', 'questions', 'plan-apply', 'people', 'money-ux']) execFileSync(process.execPath, [rel(`scripts/build-rehearsal-${name}.mjs`)], { stdio: 'inherit' })
+// third batch, T4 data rights
+execFileSync(process.execPath, [rel('scripts/build-rehearsal-data-rights.mjs')], { stdio: 'inherit' })

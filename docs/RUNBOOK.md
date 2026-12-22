@@ -489,3 +489,15 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
 **Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.
+
+## 10. Account deletion and data download (20261223120000, function `delete-account`)
+
+**Release.** Run `supabase/rehearsal/20261223120000_data_rights_preflight.sql` (read-only), then `..._rehearsal.sql` (ends in `REHEARSAL PASS` and rolls back), then the migration, then `supabase functions deploy delete-account`, then the front end. No secrets, no cron, no email. Before the migration, "Delete my account" only shows an error; before the function is deployed it says it could not delete.
+
+**What changes underneath.** `public.users` no longer cascades from `auth.users`. A deleted account stays as a "Former member" row (`users.deleted_at`) so that money history is untouched. Deleting a user in the Supabase dashboard is refused if they have money records or a trip others are on: use the app.
+
+**If a deletion stopped half way** (the person saw "press delete again"): pressing it again finishes it. To find any: `select id from public.users u where deleted_at is not null and exists (select 1 from auth.users a where a.id = u.id);` then delete those sign-in accounts in the dashboard.
+
+**Check on live** (uses no real person): mark a spare account as a test account, sign in as the site admin, open Users, "Test accounts", Remove. Then `select requested_by, at from public.account_deletions order by at desc limit 1;` shows `admin`.
+
+**Roll back.** `supabase/rehearsal/20261223120000_data_rights_rollback.sql`, then `supabase functions delete delete-account`. Accounts already deleted stay deleted.

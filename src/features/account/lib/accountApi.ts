@@ -1,0 +1,69 @@
+// Calls for "Delete my account" and the admin's "Remove a test account" (migration 20261223120000 and the delete-account function).
+import { supabase } from '../../../lib/supabase'
+import { callRpc } from '../../../lib/callRpc'
+import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { formatMoneyExact, fromMinorUnits } from '../../../lib/money'
+
+export const CONFIRM_PHRASE = 'delete my account'
+
+export interface Blocker {
+  kind: string
+  trip_id?: string
+  trip_name?: string
+  amount_minor?: number
+  currency?: string
+}
+
+export interface DeletionCheck {
+  deleted: boolean
+  blockers: Blocker[]
+}
+
+export async function checkAccountDeletion(): Promise<DeletionCheck> {
+  const { data, error } = await callRpc<DeletionCheck>('account_deletion_check', {})
+  if (error || !data) throw new Error(friendlyMessage(error))
+  return data
+}
+
+export type DeletionResult = { ok: true } | { ok: false; message: string; blockers: Blocker[] }
+
+export async function requestDeletion(request: { action: 'delete_me' } | { action: 'remove_test_account'; userId: string }): Promise<DeletionResult> {
+  const { data, error } = await supabase.functions.invoke('delete-account', { body: { ...request, confirm: CONFIRM_PHRASE } })
+  if (!error && data?.success) return { ok: true }
+  // a non-2xx answer arrives as an error whose context is the response
+  let body: { error?: string; blockers?: Blocker[] } | null = data ?? null
+  const context = (error as { context?: unknown } | null)?.context
+  if (context instanceof Response) body = await context.json().catch(() => null)
+  return { ok: false, message: body?.error || "We couldn't delete the account. Check your connection and try again.", blockers: body?.blockers ?? [] }
+}
+
+/** Why the account cannot be deleted yet, in plain words. */
+export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string {
+  const you = subject === 'you'
+  const trip = b.trip_name ?? 'a trip'
+  switch (b.kind) {
+    case 'balance': {
+      const minor = b.amount_minor ?? 0
+      const currency = b.currency ?? 'GBP'
+      const money = formatMoneyExact(fromMinorUnits(Math.abs(minor), currency), currency)
+      const verb = minor < 0 ? (you ? 'You still owe' : 'They still owe') : you ? 'You are still owed' : 'They are still owed'
+      return `${verb} ${money} on ${trip}. Settle up first, or ask an organiser.`
+    }
+    case 'balance_unknown':
+      return `An expense on ${trip} has no exchange rate yet, so ${you ? 'your' : 'their'} balance is not known. Ask an organiser to fix it first.`
+    case 'last_organiser':
+      return `${you ? 'You are' : 'They are'} the only organiser of ${trip}. Make someone else an organiser first.`
+    case 'open_receipt':
+      return `A shared receipt on ${trip} is waiting for ${you ? 'your' : 'their'} items. Answer it first.`
+    case 'only_admin':
+      return `${you ? 'You are' : 'They are'} the only site admin, so this account cannot be deleted.`
+    case 'admin_role':
+      return `This is a site admin account. Ask another admin to remove the admin role first.`
+    case 'not_test_account':
+      return 'This account is not marked as a test account.'
+    case 'not_found':
+      return 'That account no longer exists.'
+    default:
+      return 'Something still depends on this account.'
+  }
+}

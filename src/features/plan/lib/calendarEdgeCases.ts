@@ -66,7 +66,7 @@ export function resolveBoardAnchorRange(
 
 // ---------------------------------------------------------------------------
 // #4 Overnight events (end_time < start_time): assume the event continues
-// into the next day and label it "→ next day" rather than treating it as a
+// into the next day and label it "next day" rather than treating it as a
 // data error.
 // ---------------------------------------------------------------------------
 
@@ -75,12 +75,12 @@ export function isOvernightEvent(startTime: string | null, endTime: string | nul
   return endTime < startTime
 }
 
-/** "19:00 – 02:00 → next day" style label; falls back gracefully when only one side is present. */
+/** "19:00 – 02:00 , next day" style label; falls back gracefully when only one side is present. */
 export function formatOvernightTimeRange(startTime: string | null, endTime: string | null, formatTime: (t: string) => string): string | null {
   if (!startTime && !endTime) return null
   if (startTime && endTime) {
     const overnight = isOvernightEvent(startTime, endTime)
-    return `${formatTime(startTime)} – ${formatTime(endTime)}${overnight ? ' → next day' : ''}`
+    return `${formatTime(startTime)} – ${formatTime(endTime)}${overnight ? ', next day' : ''}`
   }
   return formatTime(startTime ?? endTime!)
 }

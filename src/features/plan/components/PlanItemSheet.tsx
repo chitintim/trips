@@ -1,14 +1,14 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useTripToday } from '../../../lib/time'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
-import { Suspense, useState } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Badge, Button, PriceTag, SelectionAvatars, useToast } from '../../../components/ui'
+import { Modal, Badge, Button, Icon, PriceTag, SelectionAvatars, useToast, type IconName } from '../../../components/ui'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections, useVotes, useDeleteOption } from '../../../lib/queries/usePlanning'
 import { useTimeline, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
-import { PlaceChip } from '../../places/components/PlaceChip'
+import { googleMapsDirectionsUrl, googleMapsPlaceUrl } from '../../places/components/PlaceChip'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { EventEditorSheet } from '../../timeline/components/EventEditorSheet'
 import { BookingEditorSheet } from '../../organizer/components/BookingEditorSheet'
@@ -40,12 +40,12 @@ import type { Trip } from '../../../types'
 // The map pulls in leaflet (~2.7 MB). It loads only when a place with coordinates is actually opened.
 const PlaceMapThumb = lazyWithRetry(() => import('../../places/components/PlaceMapThumb').then((m) => ({ default: m.PlaceMapThumb })))
 
-const MENU_LABEL: Record<ItemMenuAction, string> = {
+const ACTION_LABEL: Record<ItemMenuAction, string> = {
   edit_event: 'Edit',
   edit_option: 'Edit option',
   edit_booking: 'Edit booking',
-  schedule: '📅 Put it on the plan',
-  mark_booked: '🧾 Mark booked',
+  schedule: 'Put it on the plan',
+  mark_booked: 'Mark booked',
   delete: 'Delete',
 }
 
@@ -61,12 +61,25 @@ export interface PlanItemSheetProps {
   onNavigateToExpense?: (expenseId: string) => void
 }
 
+const LINK =
+  'inline-flex min-h-11 items-center gap-2 rounded-control text-body font-medium text-[var(--text-action)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]'
+
+/** One fact about the item: an icon that names it, then the words. */
+function Fact({ icon, label, children }: { icon: IconName; label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <Icon name={icon} label={label} className="text-[var(--text-muted)]" />
+      <div className="min-w-0 flex-1 break-words text-body text-[var(--text-primary)]">{children}</div>
+    </div>
+  )
+}
+
 /**
- * One detail sheet for any PlanItem. For an option that belongs to a question
+ * One detail sheet for any PlanItem: when, where, cost, who is going, notes, then what can be done with it. For an option that belongs to a question
  * it shows that question's card (open: the shared AnswerControl; decided: the
  * outcome; booked: the booking state), so there is no separate Vote button.
- * Organiser actions for the QUESTION sit behind the card's "⋯ Manage"; the
- * item-level ones (edit, booking, schedule, delete) sit behind one "⋯" menu.
+ * Organiser actions for the QUESTION sit behind the card's "Manage"; the
+ * item-level ones (edit, booking, schedule, delete) are at the foot of the sheet.
  * Reactions and comments are hidden (both tables are empty; the redesign
  * retires them).
  */
@@ -97,7 +110,6 @@ export function PlanItemSheet({
   const deleteOption = useDeleteOption(tripId)
   const deleteEvent = useDeleteTimelineEvent(tripId)
 
-  const [menuOpen, setMenuOpen] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
   const [editEventOpen, setEditEventOpen] = useState(false)
   const [editOptionOpen, setEditOptionOpen] = useState(false)
@@ -131,7 +143,8 @@ export function PlanItemSheet({
       })
     : null
 
-  const category = event ? CATEGORY_CONFIG[event.category] ?? CATEGORY_CONFIG.other : null
+  // "Other" says nothing, so it is not said.
+  const category = event && event.category !== 'other' ? CATEGORY_CONFIG[event.category] : null
   const timeRange = event ? formatTimeRange(event.all_day, event.start_time, event.end_time) : null
 
   // The section that owns this item's option, even for a timeline event that
@@ -167,7 +180,6 @@ export function PlanItemSheet({
   const canEditDate = ownJustMe || (!ownTravel && menuActions.some((a) => a === 'edit_event' || a === 'edit_option'))
   const note = item.date ? dateNote(item.date, trip.start_date, trip.end_date) : null
   const runMenuAction = (action: ItemMenuAction) => {
-    setMenuOpen(false)
     if (action === 'edit_event') setEditEventOpen(true)
     else if (action === 'edit_option') setEditOptionOpen(true)
     else if (action === 'edit_booking') setEditBookingOpen(true)
@@ -208,127 +220,114 @@ export function PlanItemSheet({
     }
   }
 
+  // Who it is for: an event names its people (nobody named means everyone); an option lists who chose it.
+  const nameOf = new Map(ledgerPeople.map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'Someone']))
+  const going = event ? (event.participant_ids ? event.participant_ids.map((id) => nameOf.get(id) ?? 'Someone').join(', ') : 'Everyone') : null
+  const where = place?.name ?? event?.location ?? null
+  const price = body === 'question' ? null : (optionPrice ?? item.price)
+  const editDate = () => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))
+
   return (
     <>
       <Modal isOpen={isOpen} onClose={onClose} size="md" title={item.title}>
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {status && (
-              <Badge variant={status.variant} size="sm">
-                {status.label}
-              </Badge>
+          {status && <Badge variant={status.label === 'Booked' || status.label === 'Decided' ? 'success' : 'neutral'}>{status.label}</Badge>}
+
+          <Fact icon="plan" label="When">
+            <p>
+              {item.date ? formatDay(item.date) : 'No day yet'}
+              {timeRange ? `, ${timeRange === 'All day' ? 'all day' : timeRange}` : ''}
+            </p>
+            {(category || item.sectionTitle) && (
+              <p className="text-meta text-[var(--text-muted)]">{[category?.label, item.sectionTitle].filter(Boolean).join(' · ')}</p>
             )}
-            {item.date && (
-              <Badge variant="neutral" size="sm">
-                {formatDay(item.date)}
-                {timeRange ? ` · ${timeRange}` : ''}
-              </Badge>
-            )}
-            {category && (
-              <span className={`rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium ${category.badgeClassName}`}>
-                {category.emoji} {category.label}
-              </span>
-            )}
-            {item.sectionTitle && <Badge variant="neutral" size="sm">{item.sectionTitle}</Badge>}
-            {menuActions.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto"
-                aria-expanded={menuOpen}
-                aria-haspopup="true"
-                aria-label="More actions for this item"
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                ⋯
+            {note && <p className={`text-meta ${note.tone === 'check' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{note.text}</p>}
+            {note?.tone === 'check' && canEditDate && (
+              <Button variant="secondary" size="sm" className="mt-2" onClick={editDate}>
+                Change date
               </Button>
             )}
-          </div>
+          </Fact>
 
-          {note && (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className={`text-sm ${note.tone === 'check' ? 'text-warning-700 dark:text-warning-400' : 'text-[var(--text-muted)]'}`}>{note.text}</p>
-              {note.tone === 'check' && canEditDate && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))}
-                >
-                  Change date
-                </Button>
-              )}
-            </div>
-          )}
-
-          {ownTravel && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                onClose()
-                navigate(`/${tripId}?open=travel-details`)
-              }}
-            >
-              ✈️ Edit your travel
-            </Button>
-          )}
-
-          {menuOpen && menuActions.length > 0 && (
-            <div role="group" aria-label="Item actions" className="flex flex-wrap gap-2 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-2">
-              {menuActions.map((action) => (
-                <Button key={action} variant={action === 'delete' ? 'danger' : 'secondary'} size="sm" onClick={() => runMenuAction(action)}>
-                  {action === 'schedule' && scheduleClosesVote ? '📅 Decide & put it on the plan' : MENU_LABEL[action]}
-                </Button>
-              ))}
-            </div>
-          )}
-
-          {item.description && <p className="text-sm text-[var(--text-secondary)] whitespace-pre-wrap">{item.description}</p>}
-
-          {/* The question card prices its own options; every other body states the option's price once, here. */}
-          {optionPrice && body !== 'question' && <PriceTag price={optionPrice} size="detail" />}
-
-          {/* Who's committed to this option (planItems.ts rule 7): covers
-              both pre-v3 legacy picks and any decided/personal-order option
-              carrying `selections`. */}
-          {body === 'plain' && item.selections.length > 0 && (
-            <div className="flex items-center gap-2">
-              <SelectionAvatars
-                selections={item.selections.map((s) => ({
-                  id: s.id,
-                  selected_at: s.selected_at ?? undefined,
-                  user: s.user
-                    ? {
-                        full_name: s.user.full_name ?? undefined,
-                        email: s.user.email ?? undefined,
-                        avatar_url: s.user.avatar_url ?? undefined,
-                        avatar_data: (s.user.avatar_data as { emoji: string; bgColor: string } | null) ?? undefined,
-                      }
-                    : undefined,
-                }))}
-                maxAvatars={6}
-                size="sm"
-              />
-              <span className="text-xs text-[var(--text-muted)]">
-                {item.selections.length} {item.selections.length === 1 ? 'person has' : 'people have'} chosen this
-              </span>
-            </div>
-          )}
-
-          {place && (
-            <div className="space-y-2">
-              <PlaceChip place={place} />
-              {place.lat != null && place.lng != null && (
+          {where && (
+            <Fact icon="pin" label="Where">
+              <p>{where}</p>
+              <div className="flex flex-wrap gap-4">
+                <a className={LINK} href={googleMapsDirectionsUrl(place ?? { name: where, lat: null, lng: null, google_place_url: null, google_maps_link: null })} target="_blank" rel="noopener noreferrer">
+                  Directions
+                </a>
+                <a className={LINK} href={googleMapsPlaceUrl(place ?? { name: where, lat: null, lng: null, google_place_url: null, google_maps_link: null })} target="_blank" rel="noopener noreferrer">
+                  Open in Maps
+                </a>
+              </div>
+              {place && place.lat != null && place.lng != null && (
                 <Suspense fallback={<div style={{ height: 140 }} aria-hidden="true" />}>
                   <PlaceMapThumb lat={place.lat} lng={place.lng} height={140} />
                 </Suspense>
               )}
-            </div>
+            </Fact>
           )}
 
-          {/* The question this option belongs to: open -> the shared answer
-              control; decided -> the outcome; booked -> the booking state.
-              "⋯ Manage" (organisers) is the only entry to question-level actions. */}
+          {(price || item.booking) && (
+            <Fact icon="cash" label="Cost">
+              {price && <PriceTag price={price} size="detail" />}
+              {item.booking && (
+                <div className="text-meta text-[var(--text-secondary)]">
+                  {item.booking.amount != null && (
+                    <p>Booked for {formatMoney(item.booking.amount, item.booking.currency || trip.base_currency || 'GBP', { mode: 'exact' })}</p>
+                  )}
+                  {item.booking.vendor && <p>Booked with {item.booking.vendor}</p>}
+                  {item.booking.confirmationRef && <p>Ref {item.booking.confirmationRef}</p>}
+                  {item.booking.cancellationDeadline && (
+                    <p>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
+                  )}
+                  {item.booking.cancelled && <p className="font-medium text-[var(--text-danger)]">Booking cancelled, needs rebooking</p>}
+                </div>
+              )}
+            </Fact>
+          )}
+
+          {going && (
+            <Fact icon="people" label="Who is going">
+              {going}
+            </Fact>
+          )}
+
+          {/* Who chose this option (planItems.ts rule 7): legacy picks and decided or personal-order options that carry `selections`. */}
+          {body === 'plain' && item.selections.length > 0 && (
+            <Fact icon="people" label="Who chose this">
+              <div className="flex flex-wrap items-center gap-2">
+                <SelectionAvatars
+                  selections={item.selections.map((s) => ({
+                    id: s.id,
+                    selected_at: s.selected_at ?? undefined,
+                    user: s.user
+                      ? {
+                          full_name: s.user.full_name ?? undefined,
+                          email: s.user.email ?? undefined,
+                          avatar_url: s.user.avatar_url ?? undefined,
+                          avatar_data: (s.user.avatar_data as { emoji: string; bgColor: string } | null) ?? undefined,
+                        }
+                      : undefined,
+                  }))}
+                  maxAvatars={6}
+                  size="sm"
+                />
+                <span>
+                  {item.selections.length} {item.selections.length === 1 ? 'person has' : 'people have'} chosen this
+                </span>
+              </div>
+            </Fact>
+          )}
+
+          {item.description && (
+            <Fact icon="note" label="Notes">
+              <p className="whitespace-pre-wrap">{item.description}</p>
+            </Fact>
+          )}
+
+          {/* The question this option belongs to: open -> the shared answer control; decided -> the outcome; booked -> the booking state.
+              Its "Manage" (organisers) is the only way to question-level actions. */}
           {body === 'question' && decisionSection && (
             <QuestionCard
               trip={trip}
@@ -336,48 +335,36 @@ export function PlanItemSheet({
               defaultExpanded={questionOpen ? true : undefined}
               focusOptionId={item.optionId}
               bookedOptionIds={bookedIds}
-              bookedSummary={bookedSummary ? <>🧾 {bookedSummary}</> : undefined}
+              bookedSummary={bookedSummary ?? undefined}
               onManage={isOrganizer ? () => setManageOpen(true) : undefined}
             />
           )}
 
-          {/* Booking fields */}
-          {item.booking && (
-            <div className="space-y-1.5 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 text-sm">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Booking</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--text-secondary)]">
-                {item.booking.vendor && <span>Vendor: {item.booking.vendor}</span>}
-                {item.booking.confirmationRef && <span>Ref: {item.booking.confirmationRef}</span>}
-                {item.booking.cancellationDeadline && (
-                  <span>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</span>
-                )}
-                {item.booking.amount != null && (
-                  <span>
-                    {formatMoney(item.booking.amount, item.booking.currency || trip.base_currency || 'GBP', { mode: 'exact' })}
-                  </span>
-                )}
-              </div>
-              {item.booking.cancelled && <p className="font-medium text-[var(--text-primary)]">⚠️ Booking cancelled — needs rebooking</p>}
+          {(menuActions.length > 0 || ownTravel || (item.expenseId && onNavigateToExpense)) && (
+            <div role="group" aria-label="Actions" className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4">
+              {ownTravel && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/${tripId}?open=travel-details`)
+                  }}
+                >
+                  Edit your travel
+                </Button>
+              )}
+              {item.expenseId && onNavigateToExpense && (
+                <Button variant="secondary" onClick={() => onNavigateToExpense(item.expenseId!)}>
+                  View linked expense
+                </Button>
+              )}
+              {menuActions.map((action) => (
+                <Button key={action} variant={action === 'delete' ? 'danger-quiet' : 'secondary'} onClick={() => runMenuAction(action)}>
+                  {action === 'schedule' && scheduleClosesVote ? 'Decide and put it on the plan' : ACTION_LABEL[action]}
+                </Button>
+              ))}
             </div>
           )}
-
-          {/* Linked expense */}
-          {item.expenseId && onNavigateToExpense && (
-            <button
-              type="button"
-              onClick={() => onNavigateToExpense(item.expenseId!)}
-              className="w-full flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border-default)] px-3 py-2 text-sm hover:border-accent-400 transition-colors"
-            >
-              <span className="text-[var(--text-primary)]">💵 View linked expense</span>
-              <span className="text-accent-600 dark:text-accent-400">→</span>
-            </button>
-          )}
-
-          <div className="flex justify-end border-t border-[var(--border-subtle)] pt-3">
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              Close
-            </Button>
-          </div>
         </div>
       </Modal>
 
@@ -420,16 +407,14 @@ export function PlanItemSheet({
       {confirmingDelete && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title={`Delete "${item.title}"?`}>
           <div className="space-y-4">
-            {deletingDecidedOption ? (
-              <p className="text-sm text-[var(--text-secondary)]">
-                This option is what the group decided. Reopen the question first, then delete it, otherwise the runner-up would silently become the answer.
-              </p>
-            ) : (
-              <p className="text-sm text-[var(--text-secondary)]">This can't be undone.</p>
-            )}
-            <div className="flex justify-end gap-3">
-              <Button variant="ghost" onClick={() => setConfirmingDelete(false)}>
-                Cancel
+            <p className="text-body text-[var(--text-secondary)]">
+              {deletingDecidedOption
+                ? 'This option is what the group decided. Reopen the question first, then delete it, otherwise the runner-up would silently become the answer.'
+                : "This can't be undone."}
+            </p>
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
+                Keep it
               </Button>
               <Button variant="danger" onClick={handleDelete} disabled={deletingDecidedOption} isLoading={deleteEvent.isPending || deleteOption.isPending || deletingOwn}>
                 Delete

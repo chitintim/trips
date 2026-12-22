@@ -6,7 +6,7 @@
  * unless we re-point it at bundled asset URLs).
  *
  * In practice this app uses divIcon circle markers everywhere (see
- * mapMarkers.ts / TripMapTab) so the default icon is rarely instantiated,
+ * mapMarkers.ts) so the default icon is rarely instantiated,
  * but any library-internal fallback (e.g. a Marker without an explicit
  * icon prop) will use this fixed default instead of rendering broken
  * image icons.
@@ -32,24 +32,17 @@ export function ensureLeafletDefaultIcon() {
 }
 
 /**
- * Build a divIcon showing an emoji inside a colored circle — the preferred
- * marker style per spec (no extra image assets, tokenized colors, reads
- * well at small map sizes).
+ * A pin: a drawn icon in a circle of the day's colour, inside a 44px square that takes the tap. `svg` is the markup of one of the app's icons
+ * (useIconMarkup). A hollow pin (white with a coloured ring) is something not settled yet.
  */
-export function emojiDivIcon(emoji: string, color: string, opts?: { size?: number; ring?: boolean }): L.DivIcon {
+export function iconDivIcon(svg: string, color: string, opts?: { size?: number; hollow?: boolean }): L.DivIcon {
   const size = opts?.size ?? 32
-  const ring = opts?.ring ? `box-shadow: 0 0 0 2px white, 0 1px 4px rgba(0,0,0,0.35);` : `box-shadow: 0 1px 4px rgba(0,0,0,0.35);`
+  const look = opts?.hollow ? `background:white;color:${color};border:3px solid ${color};` : `background:${color};color:white;border:2px solid white;`
   return L.divIcon({
-    className: 'trips-emoji-marker',
-    html: `<div style="
-      width:${size}px;height:${size}px;border-radius:50%;
-      background:${color};
-      display:flex;align-items:center;justify-content:center;
-      font-size:${Math.round(size * 0.55)}px;line-height:1;
-      ${ring}
-    ">${emoji}</div>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
+    className: 'trips-pin',
+    html: `<div style="width:44px;height:44px;display:flex;align-items:center;justify-content:center"><div style="box-sizing:border-box;width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,0.45);${look}">${svg}</div></div>`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
     popupAnchor: [0, -size / 2],
   })
 }

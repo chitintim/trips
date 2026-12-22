@@ -15,8 +15,8 @@ describe('planItemStatus from the real question state', () => {
     expect(planItemStatus(open, '2026-08-01')?.label).toBe('Open')
   })
   it('quiet heading on finished trips', () => {
-    expect(notScheduledHeading(true, 3)).toBe('Decided, not scheduled (3)')
-    expect(notScheduledHeading(false, 3)).toBe('Not scheduled yet (3)')
+    expect(notScheduledHeading(true, 3)).toBe('3 things decided, never given a day')
+    expect(notScheduledHeading(false, 3)).toBe('3 things have no day yet')
   })
 })
 

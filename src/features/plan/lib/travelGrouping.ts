@@ -200,12 +200,12 @@ export function travelMemberFirstName(
   return travelMemberDisplayName(member, usersById).split(/[\s@]+/)[0]
 }
 
-/** "Tim & Raine" / "Tim, Raine, Leo" / "Tim, Raine, Leo +3" — first 3 names, then a count. */
+/** "Tim and Raine" / "Tim, Raine and Leo" / "Tim, Raine, Leo and 3 more": first 3 names, then a count. */
 export function formatTravelNameSummary(names: string[]): string {
-  if (names.length <= 2) return names.join(' & ')
-  const shown = names.slice(0, 3)
-  const extra = names.length - shown.length
-  return extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ')
+  if (names.length <= 1) return names.join('')
+  const extra = names.length - 3
+  if (extra > 0) return `${names.slice(0, 3).join(', ')} and ${extra} more`
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 /** One entry in a day's settled list: either a normal item or a consolidated travel row. */

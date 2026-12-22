@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Modal, Button, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -171,6 +171,16 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
     })
   }
 
+  // What still has to be filled in, in the order of the form: the button says it and goes there.
+  const costProblem = validateEventCost(values)
+  const missing = !values.title.trim()
+    ? { text: 'Add a title.', field: 'event-title' }
+    : !values.eventDate
+      ? { text: 'Pick a date.', field: 'event-date' }
+      : costProblem
+        ? { text: costProblem, field: 'event-cost' }
+        : null
+
   const handleSave = async () => {
     if (!user || permissionsLoading) return
     if (!values.title.trim()) {
@@ -182,7 +192,6 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
-    const costProblem = validateEventCost(values)
     if (costProblem) {
       showToast({ type: 'error', message: costProblem })
       return
@@ -278,8 +287,22 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={isEditing ? 'Edit event' : 'Add event'}>
-      <div className="space-y-4">
+      <SheetForm
+        onSubmit={handleSave}
+        submitLabel={isEditing ? 'Save event' : 'Add event'}
+        pending={isSaving || permissionsLoading}
+        missing={missing}
+        autoFocusSingleField={false}
+        extraActions={
+          isEditing ? (
+            <Button type="button" variant="danger-quiet" onClick={() => setConfirmingDelete(true)} disabled={isSaving || deleteEvent.isPending}>
+              Delete
+            </Button>
+          ) : undefined
+        }
+      >
         <Input
+          id="event-title"
           label="Title"
           value={values.title}
           onChange={(e) => updateField('title', e.target.value)}
@@ -290,6 +313,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
         <div className="grid grid-cols-2 items-start gap-3 [&>*]:min-w-0">
           <Input
+            id="event-date"
             label="Date"
             type="date"
             value={values.eventDate}
@@ -304,14 +328,14 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           />
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2">
+        <label className="flex min-h-11 cursor-pointer items-center gap-3">
           <input
             type="checkbox"
             checked={values.allDay}
             onChange={(e) => updateField('allDay', e.target.checked)}
-            className="h-5 w-5 accent-accent-600"
+            className="h-6 w-6 accent-[var(--action)]"
           />
-          <span className="text-sm text-[var(--text-primary)]">All day event</span>
+          <span className="text-body text-[var(--text-primary)]">All day event</span>
         </label>
 
         {!values.allDay && (
@@ -329,21 +353,24 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         />
 
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Place</span>
+          <span className="block text-meta font-medium text-[var(--text-primary)]">Place</span>
           {pickedPlace || values.placeId ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {pickedPlace ? (
                 <PlaceChip place={pickedPlace} compact />
               ) : (
-                <Chip icon={<span>📍</span>}>Linked place</Chip>
+                <span className="inline-flex items-center gap-2 text-body text-[var(--text-primary)]">
+                  <Icon name="pin" size={20} />
+                  Linked place
+                </span>
               )}
-              <Button variant="ghost" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
+              <Button type="button" variant="quiet" size="sm" onClick={() => { setPickedPlace(null); updateField('placeId', null) }}>
                 Remove
               </Button>
             </div>
           ) : (
-            <Button variant="secondary" size="sm" onClick={() => setPlacePickerOpen(true)}>
-              📍 Attach a place
+            <Button type="button" variant="secondary" size="sm" className="mt-1" onClick={() => setPlacePickerOpen(true)}>
+              Attach a place
             </Button>
           )}
         </div>
@@ -356,12 +383,13 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           rows={3}
         />
 
-        {memberMode && <p className="text-sm text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
+        {memberMode && <p className="text-body text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
 
         {!memberMode && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input
+              id="event-cost"
               label="Cost (optional)"
               type="number"
               inputMode="decimal"
@@ -380,14 +408,14 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           </div>
           {values.costAmount.trim() !== '' && (
             <>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Who pays this cost">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Who pays this cost">
                 {EVENT_COST_BASES.map((b) => (
                   <Chip key={b.value} selected={values.costBasis === b.value} onClick={() => updateField('costBasis', b.value)}>
                     {b.label}
                   </Chip>
                 ))}
               </div>
-              {costPreview && <p className="text-xs text-[var(--text-muted)]">{costPreview}</p>}
+              {costPreview && <p className="text-meta text-[var(--text-muted)]">{costPreview}</p>}
             </>
           )}
         </div>
@@ -396,8 +424,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
         {!memberMode && (
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Who's this for?</span>
-          <div className="flex flex-wrap gap-1.5">
+          <span className="mb-2 block text-meta font-medium text-[var(--text-primary)]">Who's this for?</span>
+          <div className="flex flex-wrap gap-2">
             <Chip selected={allSelected} onClick={() => setValues((prev) => ({ ...prev, participantIds: null }))}>
               Everyone
             </Chip>
@@ -420,25 +448,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           </div>
         </div>
         )}
-
-        <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
-          {isEditing ? (
-            <Button variant="danger" onClick={() => setConfirmingDelete(true)} disabled={isSaving || deleteEvent.isPending}>
-              Delete
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-3">
-            <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave} isLoading={isSaving || permissionsLoading}>
-              {isEditing ? 'Save event' : 'Add event'}
-            </Button>
-          </div>
-        </div>
-      </div>
+      </SheetForm>
 
       <PlacePicker
         isOpen={placePickerOpen}
@@ -465,12 +475,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       {confirmingDelete && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this event?">
           <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
-              "{event?.title}" will be removed from the timeline. This can't be undone.
+            <p className="text-body text-[var(--text-secondary)]">
+              "{event?.title}" will be removed from the plan. This can't be undone.
             </p>
-            <div className="flex justify-end gap-3">
-              <Button variant="ghost" onClick={() => setConfirmingDelete(false)}>
-                Cancel
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
+                Keep it
               </Button>
               <Button variant="danger" onClick={handleDelete} isLoading={deleteEvent.isPending}>
                 Delete event

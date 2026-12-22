@@ -81,9 +81,9 @@ describe('isOvernightEvent / formatOvernightTimeRange', () => {
     expect(isOvernightEvent('19:00', null)).toBe(false)
   })
 
-  it('labels overnight ranges with "→ next day"', () => {
+  it('labels overnight ranges with "next day"', () => {
     const label = formatOvernightTimeRange('19:00', '02:00', (t) => t)
-    expect(label).toBe('19:00 – 02:00 → next day')
+    expect(label).toBe('19:00 – 02:00, next day')
   })
 
   it('does not label same-day ranges', () => {

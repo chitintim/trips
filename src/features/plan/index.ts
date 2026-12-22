@@ -81,6 +81,6 @@ export const planTabConfig: {
 } = {
   tabId: 'plan',
   label: 'Plan',
-  icon: '🧭',
+  icon: 'plan',
   Component: PlanTab,
 }

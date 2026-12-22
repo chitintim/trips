@@ -135,7 +135,7 @@ export function dateSummary(paymentDate: string, today: string): string {
 }
 
 /** Which of the summary lines are open: only tapped ones. At most one at a time. */
-export type OpenLine = 'payer' | 'split' | 'date' | null
+export type OpenLine = 'payer' | 'split' | 'date' | 'category' | null
 export function toggleLine(current: OpenLine, line: Exclude<OpenLine, null>): OpenLine {
   return current === line ? null : line
 }

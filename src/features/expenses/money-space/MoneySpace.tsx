@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Modal, Skeleton } from '../../../components/ui'
+import { Button, Card, Modal, Section, Skeleton } from '../../../components/ui'
+import { PaymentToConfirmCard } from './PaymentToConfirmCard'
+import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
+import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
+import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
+import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useExpenses } from '../../../lib/queries/useExpenses'
@@ -37,16 +42,8 @@ export interface MoneySpaceProps {
 }
 
 /**
- * MoneySpace (UX_REDESIGN.md Part 4 "Money: balance-first, no inner tabs"):
- * one screen — position header, filter chips, day-grouped feed — with
- * Settle-up rendered as a STATE card (prominent when balances are frozen or
- * the trip has completed) rather than a tab, and My Spending reached only by
- * "see my breakdown" from the position header. Both push as full-screen
- * sheets built from the SAME SettleUpTab/MySpendingTab components v2.0
- * shipped (Money internals unchanged per UX_REDESIGN.md §3/Part 4 — only
- * the hub chrome around them changes). The old inner tab strip (ExpensesTab
- * + EXPENSE_TAB_CONFIGS) has been removed as dead code — this component is
- * the only Money surface now.
+ * Money: a payment waiting for you to confirm, then what you owe, then every expense (filters, days newest first). Settle up
+ * and "What you paid and owe" are sheets over it, and so is adding or opening an expense.
  */
 export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null }: MoneySpaceProps) {
   const { user } = useAuth()
@@ -61,6 +58,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [editorOpen, setEditorOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [addKey, setAddKey] = useState(0)
+  const [reading, setReading] = useState<ExpenseWithDetails | null>(null)
   const [editingExpense, setEditingExpense] = useState<ExpenseWithDetails | null>(null)
   const [editorKey, setEditorKey] = useState(0)
   const [settleUpOpen, setSettleUpOpen] = useState(initialScreen === 'settle-up')
@@ -72,14 +72,6 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const isFrozen = !!trip.settlement_snapshot
   // Archived or frozen: the database takes no new or changed expense, claim or hand-recorded payment.
   const { archived, moneyLocked } = tripWriteState(trip)
-  const effectiveStage = effectiveTripStage(trip)
-  // Settle-up as a STATE (plan §4 #4): the card is prominent whenever
-  // there's an active settlement flow to finish — balances frozen (a
-  // suggestion round is in progress) or the trip has effectively completed
-  // (settling up is the natural next step) — not merely "some balance
-  // exists" (that's every trip, every day).
-  const settleUpIsProminent = isFrozen || effectiveStage === 'trip_completed'
-
   const filtered = useMemo(() => applyExpenseFilters(expenses, filters), [expenses, filters])
   // Settlements interleave into the feed as first-class P2P transactions
   // ('suggested' proposals excluded; 'marked_paid' shown as pending), so
@@ -89,7 +81,11 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     [settlements, filters, trip.base_currency]
   )
   const grouped = useMemo(() => groupMoneyFeedByDay(filtered, filteredSettlements), [filtered, filteredSettlements])
-  const participantsByUserId = useMemo(() => Object.fromEntries(participants.map((p) => [p.user_id, p])), [participants])
+  // People who have left are still named on what they paid.
+  const participantsByUserId = useMemo(() => Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p])), [allParticipants, participants])
+  // Somebody says they paid you (and you have not said it hasn't arrived): that comes first.
+  const toConfirm = settlements.filter((s) => s.status === 'marked_paid' && s.to_user_id === user?.id && !isDisputed(s))
+  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || participantsByUserId[id]?.user.email || 'Someone'
 
   // ?editExpense=<id> (from "Edit items" on Who had what) opens that expense in the editor once the list has loaded.
   const editRequest = searchParams.get('editExpense')
@@ -110,11 +106,11 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const [recordOpen, setRecordOpen] = useState(false)
 
   const openAdd = () => {
-    setEditingExpense(null)
-    setEditorKey((k) => k + 1)
-    setEditorOpen(true)
+    setAddKey((k) => k + 1)
+    setAdding(true)
   }
-  const openEdit = (expense: ExpenseWithDetails) => {
+  const openExpense = (expense: ExpenseWithDetails) => {
+    if (moneyLocked) return setReading(expense)
     setEditingExpense(expense)
     setEditorKey((k) => k + 1)
     setEditorOpen(true)
@@ -122,9 +118,11 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton variant="card" height={140} />
-        <Skeleton variant="list" lines={4} />
+      <div className="space-y-6">
+        <Skeleton variant="card" height={220} />
+        <Card>
+          <Skeleton variant="list" lines={4} />
+        </Card>
       </div>
     )
   }
@@ -134,9 +132,22 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
       {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
+
+      {toConfirm.map((s, i) => (
+        <PaymentToConfirmCard
+          key={s.id}
+          tripId={trip.id}
+          settlement={s}
+          payerName={nameOf(s.from_user_id)}
+          receiverName={nameOf(s.to_user_id)}
+          baseCurrency={trip.base_currency}
+          primary={i === 0}
+          canDispute={disputeSupported(settlements)}
+        />
+      ))}
 
       <MoneyPositionHeader
         expenses={expenses}
@@ -146,8 +157,10 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         allParticipants={allParticipants}
         currentUserId={user?.id}
         baseCurrency={trip.base_currency}
-        frozen={trip.settlement_snapshot != null}
+        frozen={isFrozen}
         inputsSettled={inputsSettled}
+        settleIsSecondary={toConfirm.length > 0}
+        tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
         onRecordPayment={moneyLocked ? null : () => setRecordOpen(true)}
         onSettleUp={() => {
           setFocusDuplicates(false)
@@ -160,48 +173,49 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         onSeeMyBreakdown={() => setMySpendingOpen(true)}
       />
 
-      {/* Settle-up STATE card (plan §4 #4): only prominent when there's an
-          active flow to finish, otherwise the position header's "Settle"
-          button above is the only entry point (no redundant chrome). */}
-      {settleUpIsProminent && !archived && (
-        <button
-          type="button"
-          onClick={() => setSettleUpOpen(true)}
-          className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 p-4 press-scale hover:border-accent-400 transition-colors"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-accent-800 dark:text-accent-300">
-                {isFrozen ? '🔒 Balances are frozen — settling up is under way' : '🏁 Trip complete — settle up'}
-              </p>
-              <p className="text-xs text-accent-700 dark:text-accent-400 mt-0.5">
-                {isFrozen ? 'Review suggested payments and mark them paid.' : 'Wrap up who owes what before everyone forgets.'}
-              </p>
-            </div>
-            <span className="text-accent-600 dark:text-accent-400 shrink-0" aria-hidden="true">
-              →
-            </span>
-          </div>
-        </button>
+      <Section
+        title="Expenses"
+        action={
+          !moneyLocked && expenses.length + settlements.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={openAdd}>
+              {ADD_EXPENSE_LABEL}
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-3 pt-2">
+          {expenses.length + settlements.length > 0 && <MoneyFilterChips filters={filters} onChange={setFilters} currentUserId={user?.id} />}
+          {grouped.length === 0 && expenses.length + settlements.filter(isFeedSettlement).length > 0 ? (
+            <p className="py-4 text-center text-body text-[var(--text-muted)]">Nothing matches that filter.</p>
+          ) : (
+            <ExpenseFeed
+              key={JSON.stringify(filters)}
+              grouped={grouped}
+              participantsByUserId={participantsByUserId}
+              baseCurrency={trip.base_currency}
+              currentUserId={user?.id}
+              tripStartDate={trip.start_date}
+              tripEndDate={trip.end_date}
+              onOpen={openExpense}
+              onOpenClaim={(code) => navigate(`/claim/${code}`)}
+              locked={!!moneyLocked}
+              onAddExpense={moneyLocked ? undefined : openAdd}
+              canManage={canManageTrip}
+            />
+          )}
+        </div>
+      </Section>
+
+      {adding && !moneyLocked && (
+        <QuickCaptureSheet key={addKey} isOpen onClose={() => setAdding(false)} trip={trip} participants={participants} allExpenses={expenses} />
       )}
-
-      <MoneyFilterChips filters={filters} onChange={setFilters} currentUserId={user?.id} />
-
-      <ExpenseFeed
-        grouped={grouped}
+      <ExpenseDetailSheet
+        expense={reading}
         participantsByUserId={participantsByUserId}
         baseCurrency={trip.base_currency}
         currentUserId={user?.id}
-        tripId={trip.id}
-        tripStartDate={trip.start_date}
-        tripEndDate={trip.end_date}
-        onEdit={openEdit}
-        onOpenClaim={(code) => navigate(`/claim/${code}`)}
-        editDisabled={!!moneyLocked}
-        onAddExpense={moneyLocked ? undefined : openAdd}
-        canManage={canManageTrip}
+        onClose={() => setReading(null)}
       />
-
       <ExpenseEditorWizard
         key={editorKey}
         isOpen={editorOpen && !archived}
@@ -220,7 +234,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
       <RecordPaymentSheet isOpen={recordOpen && !archived} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
 
-      {/* My spending — pushed from the position header's "see my breakdown" (plan §4 #5), not a tab. */}
+      {/* What you paid and owe: from "See what's in it", over the sum. */}
       <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="What you paid and owe">
         <MySpendingTab trip={trip} />
       </Modal>

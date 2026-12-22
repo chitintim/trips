@@ -73,10 +73,10 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
             <iframe
               src={url}
               title={title || 'Receipt'}
-              className="w-full h-[70vh] rounded-[var(--radius-md)] border border-[var(--border-subtle)]"
+              className="w-full h-[70vh] rounded-control border border-[var(--border-subtle)]"
             />
           ) : (
-            <img src={url} alt={title || 'Receipt'} className="w-full h-auto rounded-[var(--radius-md)]" />
+            <img src={url} alt={title || 'Receipt'} className="w-full h-auto rounded-control" />
           )
         ) : (
           <Skeleton variant="card" style={{ height: 'auto', aspectRatio: '1' }} />

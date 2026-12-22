@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Modal, Tabs, useToast } from '../../../components/ui'
+import { Banner, Button, Icon, Modal, SegmentedControl, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
 import { useFormDraft } from '../../../lib/forms'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -204,30 +204,25 @@ export function ItemizedEditorScreen({
   return (
     <div className="space-y-4" ref={rootRef}>
       {noItemsParsedNotice && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300">
-          ⚠️ No line items were read from this receipt — add them manually below, or go back and re-scan.
-        </div>
+        <Banner tone="warn">No line items were read from this receipt. Add them below, or go back and scan it again.</Banner>
       )}
 
       {draft.foldedSavingsMinor ? (
-        <div role="status" className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2.5 text-sm text-[var(--text-secondary)]">
+        <Banner role="status">
           The receipt listed savings of {formatMoneyMinor(draft.foldedSavingsMinor, draft.currency)}. We took them off as a discount.
-        </div>
+        </Banner>
       ) : null}
 
       {receiptPath && (
         <div className="flex justify-end">
-          <Button variant="ghost" size="sm" onClick={() => setShowReceiptLightbox(true)}>
-            📄 View receipt
+          <Button variant="quiet" size="sm" onClick={() => setShowReceiptLightbox(true)} leftIcon={<Icon name="receipt" size={20} />}>
+            View receipt
           </Button>
         </div>
       )}
 
       {mismatch.kind !== 'match' && (
-        <div
-          role="status"
-          className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
-        >
+        <Banner tone="warn" role="status">
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {mismatch.kind === 'short' && (
@@ -240,37 +235,34 @@ export function ItemizedEditorScreen({
                 Add {mismatch.deltaText} discount
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={goEditItems}>
+            <Button size="sm" variant="quiet" onClick={goEditItems}>
               Edit items
             </Button>
           </div>
-        </div>
+        </Banner>
       )}
 
-      <Tabs value={tab} onChange={(v) => setTab(v as 'items' | 'adjustments')}>
-        <Tabs.List>
-          <Tabs.Tab value="items">Line items</Tabs.Tab>
-          <Tabs.Tab value="adjustments">Tax & service</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="items" className="pt-4">
-          <LineItemEditor draft={draft} onChange={handleDraftChange} />
-        </Tabs.Panel>
-        <Tabs.Panel value="adjustments" className="pt-4">
-          <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />
-        </Tabs.Panel>
-      </Tabs>
+      <SegmentedControl
+        options={[
+          { value: 'items', label: 'Line items' },
+          { value: 'adjustments', label: 'Tax & service' },
+        ]}
+        value={tab}
+        onChange={setTab}
+        fullWidth
+      />
+      <div role="tabpanel">
+        {tab === 'items' ? <LineItemEditor draft={draft} onChange={handleDraftChange} /> : <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />}
+      </div>
 
-      <section
-        aria-labelledby="itemized-who-heading"
-        className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2"
-      >
-        <h3 id="itemized-who-heading" className="text-sm font-medium text-[var(--text-primary)]">
+      <section aria-labelledby="itemized-who-heading" className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+        <h3 id="itemized-who-heading" className="text-heading text-[var(--text-primary)]">
           Who was at this meal?
         </h3>
-        <p className="text-xs text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
+        <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
         <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
         {noOneChosen && (
-          <p id="itemized-who-error" role="alert" className="text-xs text-[var(--text-danger)]">
+          <p id="itemized-who-error" role="alert" className="text-meta text-[var(--text-danger)]">
             Choose at least one person.
           </p>
         )}
@@ -279,40 +271,42 @@ export function ItemizedEditorScreen({
       {claimDeadlineSlot != null && <div data-slot="claim-deadline">{claimDeadlineSlot}</div>}
 
       {problems.length > 0 && (
-        <p role="alert" className="text-xs text-[var(--text-danger)]">
+        <p role="alert" className="text-meta text-[var(--text-danger)]">
           Fix the items marked above to save.
         </p>
       )}
       {zeroTotal && (
-        <p role="alert" className="text-xs text-[var(--text-danger)]">
+        <p role="alert" className="text-meta text-[var(--text-danger)]">
           {bigDiscount ?? ZERO_TOTAL_MESSAGE}
         </p>
       )}
       {headerProblems.map((m) => (
-        <p key={m} role="alert" className="text-xs text-[var(--text-danger)]">
+        <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
           {m}
         </p>
       ))}
       {saveError && (
-        <p role="alert" className="text-sm text-[var(--text-danger)]">
+        <p role="alert" className="text-body text-[var(--text-danger)]">
           {saveError}
         </p>
       )}
 
-      <div className="flex items-center gap-3 pt-2">
+      <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] pt-3 pb-safe">
         <Button variant="secondary" onClick={onBack} disabled={isSaving}>
           Back
         </Button>
-        <Button
-          variant="primary"
-          fullWidth
-          onClick={() => void handleSaveClick()}
-          isLoading={isSaving || checking}
-          disabled={noOneChosen || hasProblems}
-          aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
-        >
-          Save, then who had what
-        </Button>
+        <div className="min-w-0 flex-1">
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => void handleSaveClick()}
+            isLoading={isSaving || checking}
+            disabled={noOneChosen || hasProblems}
+            aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
+          >
+            Save, then who had what
+          </Button>
+        </div>
       </div>
 
       {showReceiptLightbox && receiptPath && (
@@ -320,7 +314,7 @@ export function ItemizedEditorScreen({
       )}
 
       <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
-        <p className="text-sm text-[var(--text-secondary)]">{pendingClear
+        <p className="text-body text-[var(--text-secondary)]">{pendingClear
             ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
                 all: pendingClear.all,
                 claimCount: pendingClear.claimCount,
@@ -328,7 +322,7 @@ export function ItemizedEditorScreen({
                 reconfirmCount: pendingClear.reconfirmUserIds?.length,
               })
             : ''}</p>
-        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <Button variant="secondary" onClick={() => setPendingClear(null)}>
             Keep editing
           </Button>

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Button, Skeleton, ConfirmDiscardSheet, Input, useToast } from '../../../components/ui'
+import { Modal, Banner, Button, Chip, ConfirmDiscardSheet, Icon, IconButton, Input, Row, useToast } from '../../../components/ui'
+import { ReceiptScanContext } from '../quick-capture/receiptScanContext'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import {
@@ -15,7 +16,7 @@ import {
 } from '../../../lib/queries/useExpenses'
 import { reportError } from '../../../lib/reportError'
 import { useTimeline } from '../../../lib/queries/useTimeline'
-import { uploadReceipt, ReceiptUploadError, getReceiptUrl, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
+import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
@@ -92,6 +93,7 @@ export interface ExpenseEditorWizardProps {
  * submission's values leak in (Form & Flow Standard point 2); this
  * component itself never has to reset internal state on open/close.
  */
+// one-primary: the frozen and closed screens are different sheets, never on screen together.
 export function ExpenseEditorWizard({
   isOpen,
   onClose,
@@ -124,9 +126,9 @@ export function ExpenseEditorWizard({
   const stale = useStaleEditBase(editingExpense, allExpenses)
   const saveBase = stale.base ?? editingExpense
   const staleNoticeEl = stale.notice ? (
-    <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)]" role="status">
+    <Banner tone="warn" role="status">
       {stale.notice}
-    </div>
+    </Banner>
   ) : null
 
   const isEditMode = !!editingExpense
@@ -227,6 +229,16 @@ export function ExpenseEditorWizard({
     setIsDirty(true)
     setDraft((prev) => ({ ...prev, ...patch }))
   }
+
+  // A photo the scan sheet hands over without reading it: attach it to the form as it stands.
+  const scan = useContext(ReceiptScanContext)
+  const attachedPath = scan?.attachedPath
+  useEffect(() => {
+    if (!attachedPath) return
+    setReceiptFile(null)
+    setIsDirty(true)
+    setDraft((prev) => ({ ...prev, receiptPath: attachedPath }))
+  }, [attachedPath, setDraft])
 
   const handleClosed = () => {
     clearDraft()
@@ -603,11 +615,25 @@ export function ExpenseEditorWizard({
   const closedAt = isEditMode ? receiptColumnsOf(editingExpense)?.claimsClosedAt ?? null : null
   const screen = pickEditorScreen(isFrozen(trip), showItemized, !!closedAt)
 
+  const pickInput = useRef<HTMLInputElement>(null)
   const receiptSlot = (
-    <div className="pt-2 border-t border-[var(--border-subtle)]">
-      <label className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5">Receipt (optional)</label>
+    <div>
+      <input
+        ref={pickInput}
+        type="file"
+        aria-label="Receipt"
+        accept={RECEIPT_ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          setIsDirty(true)
+          setReceiptFile(file)
+        }}
+      />
       {receiptFile && unreadable === receiptFile && keepOriginal !== receiptFile && (
-        <p role="alert" className="mb-2 text-sm text-[var(--text-secondary)]">
+        <p role="alert" className="px-4 pt-2 text-meta text-[var(--text-secondary)]">
           That photo couldn't be opened. Remove it and choose another, or{' '}
           <button type="button" className="font-medium underline" onClick={() => setKeepOriginal(receiptFile)}>
             attach the original
@@ -616,76 +642,69 @@ export function ExpenseEditorWizard({
         </p>
       )}
       {receiptFile ? (
-        <div className="flex items-center gap-3">
-          {receiptPreviewUrl && !isPdfFile(receiptFile) && (
-            <img src={receiptPreviewUrl} alt="New receipt preview" className="w-12 h-12 rounded-[var(--radius-sm)] object-cover border border-[var(--border-subtle)]" />
-          )}
-          <span className="text-sm text-[var(--text-secondary)] truncate flex-1">{receiptFile.name}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setReceiptFile(null)}>
-            Remove
-          </Button>
-        </div>
+        <Row
+          leading={
+            receiptPreviewUrl && !isPdfFile(receiptFile) ? (
+              <img src={receiptPreviewUrl} alt="New receipt preview" className="w-12 h-12 rounded-badge object-cover" />
+            ) : (
+              <Icon name="file" />
+            )
+          }
+          title={receiptFile.name}
+          meta="Attached when you save"
+          action={<IconButton icon="delete" label="Remove receipt" onClick={() => setReceiptFile(null)} />}
+        />
       ) : draft.receiptPath ? (
-        <ExistingReceiptRow
-          path={draft.receiptPath}
-          onView={() => setShowReceiptLightbox(true)}
-          onReplace={(file) => setReceiptFile(file)}
-          onRemove={() => patchDraft({ receiptPath: null })}
+        <Row
+          leading={<Icon name="receipt" />}
+          title="View receipt"
+          meta="Receipt attached"
+          onClick={() => setShowReceiptLightbox(true)}
+          chevron={false}
+          action={
+            <>
+              <IconButton icon="upload" label="Replace receipt" onClick={() => pickInput.current?.click()} />
+              <IconButton icon="delete" label="Remove receipt" onClick={() => patchDraft({ receiptPath: null })} className="ml-2" />
+            </>
+          }
         />
+      ) : scan ? (
+        <Row leading={<Icon name="camera" />} title="Scan or attach a receipt" meta="A scan fills in the amount and the items" onClick={scan.onScan} />
       ) : (
-        <input
-          type="file"
-          aria-label="Receipt"
-          accept={RECEIPT_ACCEPT}
-          onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
-          className="text-sm"
-        />
+        <Row leading={<Icon name="camera" />} title="Attach a receipt" onClick={() => pickInput.current?.click()} />
       )}
     </div>
   )
-
 
   if (screen === 'frozen' && isEditMode && editingExpense) {
     // Balances are frozen: money, payer, people and split cannot change, but the wording, category, shop and receipt can still be corrected.
     return (
       <Modal isOpen={isOpen} onClose={requestClose} title="Edit details" size="lg">
         <form
-          className="space-y-5"
+          className="space-y-4"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault()
             void handleSaveDetails()
           }}
         >
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
-            🔒 Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
-          </div>
+          <Banner tone="warn" role="status">
+            Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
+          </Banner>
           {staleNoticeEl}
-          <Input label="What was it for?" value={draft.description} onChange={(e) => patchDraft({ description: e.target.value })} required />
+          <Input id="expense-title" label="What was it for?" value={draft.description} onChange={(e) => patchDraft({ description: e.target.value })} required />
           <Input label="Shop or place (optional)" value={draft.vendorName} onChange={(e) => patchDraft({ vendorName: e.target.value })} />
-          <div role="group" aria-label="Category" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
             {ALL_CATEGORIES.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={draft.category === c}
-                onClick={() => patchDraft({ category: c })}
-                className={`px-2.5 py-1.5 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
-                  draft.category === c ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)]'
-                }`}
-              >
-                {categoryIcon(c)} {categoryLabel(c)}
-              </button>
+              <Chip key={c} selected={draft.category === c} icon={<Icon name={categoryIcon(c)} size={20} />} onClick={() => patchDraft({ category: c })}>
+                {categoryLabel(c)}
+              </Chip>
             ))}
           </div>
-          {receiptSlot}
-          <div className="flex items-center gap-3">
-            <Button type="button" variant="secondary" onClick={requestClose} disabled={isSaving}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" fullWidth isLoading={isSaving} disabled={draft.description.trim().length === 0}>
-              Save details
-            </Button>
-          </div>
+          <div className="-mx-4">{receiptSlot}</div>
+          <Button type="submit" variant="primary" fullWidth isLoading={isSaving} missing={draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
+            Save details
+          </Button>
         </form>
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
         {showReceiptLightbox && draft.receiptPath && <ReceiptLightbox path={draft.receiptPath} title={draft.description || 'Receipt'} onClose={() => setShowReceiptLightbox(false)} />}
@@ -696,14 +715,9 @@ export function ExpenseEditorWizard({
   if (screen === 'frozen') {
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
-        <div className="space-y-4">
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
-            🔒 {FROZEN_EXPENSES_MESSAGE}
-          </div>
-          <Button variant="secondary" fullWidth onClick={onClose}>
-            Close
-          </Button>
-        </div>
+        <Banner tone="warn" role="status">
+          {FROZEN_EXPENSES_MESSAGE}
+        </Banner>
       </Modal>
     )
   }
@@ -713,9 +727,9 @@ export function ExpenseEditorWizard({
     return (
       <Modal isOpen={isOpen} onClose={onClose} title="Edit expense" size="lg">
         <div className="space-y-4">
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
+          <Banner tone="warn" role="status">
             This receipt is closed, so its amount, items, payer and people can't be changed. The person who paid or an organiser can reopen it from Who had what.
-          </div>
+          </Banner>
           {code && (
             <Button
               variant="primary"
@@ -728,9 +742,6 @@ export function ExpenseEditorWizard({
               Open Who had what
             </Button>
           )}
-          <Button variant="secondary" fullWidth onClick={onClose}>
-            Close
-          </Button>
         </div>
       </Modal>
     )
@@ -780,19 +791,19 @@ export function ExpenseEditorWizard({
   const showChoice = !isEditMode && !!(initialParsedData || parsedReceipt) && choice.show && !itemiseChoiceDismissed
   const reconciliation = initialParsedData?.v2?.reconciliation
   const choiceSlot = showChoice ? (
-    <div className="rounded-[var(--radius-md)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950 dark:border-accent-800 p-3 space-y-2" role="group" aria-label="How to split this receipt">
-      <p className="text-sm text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
+    <div className="space-y-2" role="group" aria-label="How to split this receipt">
+      <p className="text-body text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
       <div className="flex flex-col sm:flex-row gap-2">
-        <Button type="button" variant="primary" fullWidth onClick={() => setShowItemized(true)}>
+        <Button type="button" variant="secondary" fullWidth onClick={() => setShowItemized(true)}>
           {choice.label}
         </Button>
-        <Button type="button" variant="secondary" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
+        <Button type="button" variant="quiet" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
           Just split the total
         </Button>
       </div>
       {reconciliation?.reconciled && (
-        <p className="text-xs text-[var(--text-muted)]" role="status">
-          ✓ Items add up to the printed total
+        <p className="text-meta text-[var(--text-muted)]" role="status">
+          Items add up to the printed total
         </p>
       )}
     </div>
@@ -801,18 +812,22 @@ export function ExpenseEditorWizard({
   const notes = scanNotes(isEditMode ? null : initialParsedData)
   const scanNoteSlot =
     notes.reconciliation || notes.check ? (
-      <div className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-warn-900" role="status">
+      <Banner tone="warn" role="status">
         {notes.reconciliation && <p>{notes.reconciliation}</p>}
         {notes.check && <p>{notes.check}</p>}
-      </div>
+      </Banner>
     ) : null
   const restoredSlot = showRestored ? (
-    <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-3 py-2 text-sm text-[var(--text-secondary)]" role="status">
-      <span>Restored your unsaved expense</span>
-      <Button type="button" variant="ghost" size="sm" onClick={discardRestored}>
-        Discard
-      </Button>
-    </div>
+    <Banner
+      role="status"
+      action={
+        <Button type="button" variant="quiet" size="sm" onClick={discardRestored}>
+          Discard
+        </Button>
+      }
+    >
+      Restored your unsaved expense
+    </Banner>
   ) : null
   const topSlot =
     staleNoticeEl || scanNoteSlot || choiceSlot || restoredSlot ? (
@@ -826,15 +841,6 @@ export function ExpenseEditorWizard({
 
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
-      {isEditMode && editingExpense && (
-        <ExpenseHistoryNote
-          tripId={trip.id}
-          expenseId={editingExpense.id}
-          currency={editingExpense.currency}
-          tripTimeZone={(trip as { time_zone?: string | null }).time_zone}
-          nameOf={(id) => participants.find((p) => p.user_id === id)?.user.full_name || 'someone'}
-        />
-      )}
       <OneScreenForm
         draft={draft}
         onChange={patchDraft}
@@ -860,6 +866,17 @@ export function ExpenseEditorWizard({
           })
         }
         receiptSlot={receiptSlot}
+        historySlot={
+          isEditMode && editingExpense ? (
+            <ExpenseHistoryNote
+              tripId={trip.id}
+              expenseId={editingExpense.id}
+              currency={editingExpense.currency}
+              tripTimeZone={(trip as { time_zone?: string | null }).time_zone}
+              nameOf={(id) => participants.find((p) => p.user_id === id)?.user.full_name || 'someone'}
+            />
+          ) : undefined
+        }
         topSlot={topSlot}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
         currentUserId={user?.id ?? ''}
@@ -874,88 +891,21 @@ export function ExpenseEditorWizard({
       {confirmingDelete && editingExpense && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this expense?">
           <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="text-body text-[var(--text-secondary)]">
               You can undo this for a few seconds afterwards.
               {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}
             </p>
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" onClick={() => setConfirmingDelete(false)} disabled={deleteExpense.isPending}>
-                Cancel
-              </Button>
+            <div className="flex flex-col gap-2">
               <Button variant="danger" fullWidth onClick={handleDelete} isLoading={deleteExpense.isPending}>
                 Delete expense
+              </Button>
+              <Button variant="secondary" fullWidth onClick={() => setConfirmingDelete(false)} disabled={deleteExpense.isPending}>
+                Keep it
               </Button>
             </div>
           </div>
         </Modal>
       )}
     </Modal>
-  )
-}
-
-/** Existing-receipt row for edit mode: thumbnail + view (lightbox) + replace + remove, so editing an expense that already has a receipt doesn't look like a blank/no-receipt state (it silently did before). */
-function ExistingReceiptRow({
-  path,
-  onView,
-  onReplace,
-  onRemove,
-}: {
-  path: string
-  onView: () => void
-  onReplace: (file: File) => void
-  onRemove: () => void
-}) {
-  const [thumbUrl, setThumbUrl] = useState<string | null>(null)
-  const replaceInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    getReceiptUrl(path)
-      .then((url) => !cancelled && setThumbUrl(url))
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [path])
-
-  return (
-    <div className="flex items-center gap-3">
-      <button
-        type="button"
-        onClick={onView}
-        aria-label="View receipt"
-        className="shrink-0 rounded-[var(--radius-sm)] overflow-hidden border border-[var(--border-subtle)]"
-      >
-        {thumbUrl ? (
-          <img src={thumbUrl} alt="Receipt" className="w-12 h-12 object-cover" />
-        ) : (
-          <Skeleton variant="card" width={48} height={48} className="rounded-none" />
-        )}
-      </button>
-      <span className="text-sm text-[var(--text-secondary)] flex-1">Receipt attached</span>
-      {/* Hidden input triggered by a real, focusable <button> (not a <label>
-          wrapping a hidden input, which is unreachable by keyboard) --
-          mirrors QuickCaptureSheet's file-picker pattern (audit #9). */}
-      <input
-        ref={replaceInputRef}
-        type="file"
-        accept={RECEIPT_ACCEPT}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) onReplace(file)
-        }}
-      />
-      <button
-        type="button"
-        onClick={() => replaceInputRef.current?.click()}
-        className="text-sm font-medium text-accent-700 dark:text-accent-400 press-scale"
-      >
-        Replace
-      </button>
-      <Button variant="ghost" size="sm" onClick={onRemove}>
-        Remove
-      </Button>
-    </div>
   )
 }

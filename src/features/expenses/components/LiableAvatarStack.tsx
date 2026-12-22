@@ -23,10 +23,10 @@ export function LiableAvatarStack({ participants, max = 4, size = 'xs', classNam
 
   const visible = participants.slice(0, max)
   const overflow = Math.max(0, participants.length - max)
-  const dim = size === 'xs' ? 'w-5 h-5 text-[11px]' : 'w-6 h-6 text-[11px]'
+  const dim = size === 'xs' ? 'w-6 h-6 text-label' : 'w-8 h-8 text-label'
 
   return (
-    <div className={`flex items-center -space-x-1.5 shrink-0 ${className}`.trim()}>
+    <div className={`flex items-center -space-x-1 shrink-0 ${className}`.trim()}>
       {visible.map((p, i) => (
         <UserAvatar
           key={p?.user_id ?? i}

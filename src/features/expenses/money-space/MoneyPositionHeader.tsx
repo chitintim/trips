@@ -1,7 +1,6 @@
 import { formatDateShort } from '../../../lib/time'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Badge, Button, UserAvatar } from '../../../components/ui'
+import { Banner, Button, Card, Icon, Modal, Row, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { withMoneyParticipants } from '../lib/balances'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
@@ -32,17 +31,13 @@ export interface MoneyPositionHeaderProps {
   onRecordPayment?: (() => void) | null
   /** The "recorded twice" hint: open Settle up scrolled to the duplicate-payments notice. */
   onSeeDuplicates?: () => void
-  /** "See my breakdown" — pushes My Spending as a screen (plan §4 #5). */
+  /** "See what's in it": pushes My Spending as a screen. */
   onSeeMyBreakdown: () => void
+  /** A payment is waiting to be confirmed above: "Settle up" steps back to outlined. */
+  settleIsSecondary?: boolean
+  /** The trip is over (and not frozen): the line under the amount says to settle up. */
+  tripOver?: boolean
 }
-
-const TONE_EMOJI = { owed: '💰', owe: '⚠️', waiting: '⏳', settled: '✅' } as const
-const TONE_COLOR = {
-  owe: 'text-[var(--text-danger)]',
-  owed: 'text-[var(--text-success)]',
-  waiting: 'text-[var(--text-primary)]',
-  settled: 'text-[var(--text-primary)]',
-} as const
 
 /** Short human date for a ledger entry line ("1 Jul"). */
 function ledgerDateLabel(date: string): string {
@@ -57,14 +52,9 @@ function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string):
 }
 
 /**
- * MoneySpace's position header (UX_REDESIGN.md Part 4 "Money: balance-first,
- * no inner tabs" #1): the single most important line on the Money space —
- * "You're owed £84" / "You owe £42 → Settle" / "All square ✓" — with an
- * expandable per-person breakdown and a "see my breakdown" link into My
- * Spending. Each per-person row is itself tappable, unfolding the pairwise
- * ledger (expense shares + P2P payments between the two of you) so anyone
- * can see WHY they owe what they owe mid-trip. Built on the same balance
- * math every other money surface uses.
+ * The top of Money: what you owe (plain ink) or are owed (green), one line under it and "Settle up", then "How this adds up"
+ * (the sum, the per-person list, each person's ledger, and "See what's in it") and "Record a payment". Built on the same
+ * balance maths as every other money surface.
  */
 export function MoneyPositionHeader({
   expenses,
@@ -80,10 +70,11 @@ export function MoneyPositionHeader({
   onRecordPayment,
   onSeeDuplicates,
   onSeeMyBreakdown,
+  settleIsSecondary = false,
+  tripOver = false,
 }: MoneyPositionHeaderProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [sumOpen, setSumOpen] = useState(false)
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null)
-  const [showEquation, setShowEquation] = useState(true)
   const position = computeMoneyPosition(
     expenses,
     settlements,
@@ -131,177 +122,168 @@ export function MoneyPositionHeader({
     [expenses, settlements, carryovers, baseCurrency, participants]
   )
 
+  const square = view?.square ?? position.kind === 'settled'
+  // "You owe £1,205.45" reads as two lines: the words, then the figure. Longer headlines stay one sentence.
+  const parts = view && !square ? /^(You owe|You're owed) (.+)$/.exec(view.headline) : null
+  const rowAmount = (key: string) => view?.rows.find((r) => r.key === key)?.amount
+  const sumMeta = rowAmount('paid') && rowAmount('share') ? `You paid ${rowAmount('paid')}, your share is ${rowAmount('share')}` : undefined
+  const line = frozen
+    ? 'Balances are frozen while people settle up, so expenses can’t be added or changed.'
+    : square
+      ? expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
+      : tripOver
+        ? 'The trip is over. Settle up while everyone remembers.'
+        : parts?.[1] === 'You owe'
+          ? 'Your share, less what you’ve paid.'
+          : parts
+            ? 'What you’ve paid, less your share.'
+            : null
+  const hasSum = !!view && (view.rows.length > 0 || perPerson.length > 0)
+  const missing = position.expensesMissingRate.length
+
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4 sm:p-5 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
-            {TONE_EMOJI[view?.tone ?? 'settled']} Your position
-          </p>
-          <p className={`mt-1 text-xl sm:text-2xl font-semibold tabular-nums ${TONE_COLOR[view?.tone ?? 'settled']}`}>
-            {view ? view.headline : '—'}
-          </p>
-          {view?.note && <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{view.note}</p>}
-          {view?.settleHint && (
-            <a
-              href={view.settleHintLink}
-              onClick={(e) => {
-                e.preventDefault()
-                ;(onSeeDuplicates ?? onSettleUp)()
-              }}
-              className="mt-0.5 block text-sm font-medium text-[var(--text-warn)] underline"
-            >
-              {view.settleHint}
-            </a>
-          )}
-          {view?.unclaimedNotice && (
-            <div className="mt-1.5 text-sm text-[var(--text-secondary)]" role="status">
-              <p>{view.unclaimedNotice.text}</p>
-              <ul className="mt-0.5 space-y-0.5">
-                {view.unclaimedNotice.receipts.map((r) => (
-                  <li key={r.key}>
-                    {r.claimCode ? (
-                      <Link to={`/claim/${r.claimCode}`} className="font-medium text-accent-700 dark:text-accent-400 underline">
-                        {r.label}
-                      </Link>
-                    ) : (
-                      <span className="font-medium">{r.label}</span>
-                    )}{' '}
-                    <span className="tabular-nums">— {r.amount} not claimed</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-col items-end gap-2 shrink-0">
-          {!(view?.square ?? position.kind === 'settled') && (
-            <Button variant="primary" size="sm" onClick={onSettleUp}>
-              Settle
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={onSeeMyBreakdown}>
-            See my breakdown →
-          </Button>
-        </div>
-      </div>
-
-      {position.expensesMissingRate.length > 0 && (
-        <Badge variant="warning">
-          ⚠️ {position.expensesMissingRate.length} expense{position.expensesMissingRate.length === 1 ? '' : 's'} missing FX rates — excluded above
-        </Badge>
-      )}
-
-      {view && view.rows.length > 0 && (
+    <Card noPadding>
+      <div className="space-y-3 p-4">
         <div>
-          <button
-            type="button"
-            onClick={() => setShowEquation((v) => !v)}
-            className="text-xs font-medium text-accent-700 dark:text-accent-400 press-scale"
-            aria-expanded={showEquation}
-          >
-            How this adds up {showEquation ? '▲' : '▼'}
-          </button>
-          {showEquation && (
-            <dl className="mt-2 space-y-1 text-sm">
-              {view.rows.map((row) => (
-                <div
-                  key={row.key}
-                  className={`flex items-baseline justify-between gap-3 ${row.strong ? 'border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
-                >
-                  <dt className="min-w-0">
-                    {row.sign && <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>}
-                    {row.label}
-                  </dt>
-                  {row.amount && <dd className="shrink-0 tabular-nums">{row.amount}</dd>}
-                </div>
-              ))}
-              {view.footnote && <p className="pt-0.5 text-xs text-[var(--text-muted)]">{view.footnote}</p>}
-              {view.foreignNote && <p className="pt-0.5 text-xs text-[var(--text-muted)]">{view.foreignNote}</p>}
-            </dl>
-          )}
+          <h2 className="break-words text-[var(--text-primary)]">
+            {square ? (
+              <span className="block text-title">All square</span>
+            ) : parts ? (
+              <>
+                <span className="block text-body font-medium">{parts[1]} </span>
+                <span className={`block text-title tabular-nums ${parts[1] === "You're owed" ? 'text-[var(--text-success)]' : ''}`}>{parts[2]}</span>
+              </>
+            ) : (
+              <span className="block text-heading">{view ? view.headline : '—'}</span>
+            )}
+          </h2>
+          {line && <p className="text-meta text-[var(--text-secondary)]">{line}</p>}
+          {view?.note && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
         </div>
-      )}
 
-      <div className="flex items-center gap-3">
-        {perPerson.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="text-xs font-medium text-accent-700 dark:text-accent-400 press-scale"
-            aria-expanded={expanded}
-          >
-            {expanded ? 'Hide' : 'Show'} per-person breakdown {expanded ? '▲' : '▼'}
-          </button>
+        {missing > 0 && (
+          <Banner tone="warn">
+            {missing} expense{missing === 1 ? ' has' : 's have'} no exchange rate, so {missing === 1 ? "it isn't" : "they aren't"} counted.
+          </Banner>
         )}
-        {/* Mid-trip payments are first-class (they're just P2P transactions):
-            recording one shouldn't wait for an end-of-trip settle screen, so
-            the Settle-up flow -- where payments are recorded and tracked --
-            is always reachable right next to the balances. */}
-        {/* Where nothing can be recorded, the same place still leads to the payments (a square trip has no other way in). */}
-        <button type="button" onClick={onRecordPayment ?? onSettleUp} className="inline-flex min-h-11 items-center px-2 -mx-2 text-sm font-medium text-accent-700 dark:text-accent-400 press-scale">
-          {onRecordPayment === null ? '💸 Open Settle up' : '💸 Record a payment'}
-        </button>
+
+        {!square && (
+          <Button variant={settleIsSecondary ? 'secondary' : 'primary'} fullWidth onClick={onSettleUp}>
+            Settle up
+          </Button>
+        )}
       </div>
 
-      {perPerson.length > 0 && expanded && (
-        <div className="space-y-2 stagger-list">
-          {perPerson.map((row) => {
-            const person = byUserId.get(row.userId)
-            const personName = person?.user?.full_name || person?.user?.email || 'Former member'
-            const theyOweMe = row.netMinor > 0
-            const isOpen = expandedPersonId === row.userId
-            const ledger = isOpen
-              ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency)
-              : []
-            return (
-              <div key={row.userId} className="stagger-item">
-                <button
-                  type="button"
-                  onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
-                  aria-expanded={isOpen}
-                  className="w-full flex items-center gap-2.5 text-left press-scale"
-                >
-                  <UserAvatar avatarData={person?.user} size="xs" alt={personName} />
-                  <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">{personName}</span>
-                  <span className={`text-sm font-medium tabular-nums ${theyOweMe ? 'text-[var(--text-success)]' : 'text-[var(--text-danger)]'}`}>
-                    {theyOweMe ? 'owes you ' : 'you owe '}
-                    {formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}
-                  </span>
-                  <span className="text-[var(--text-muted)] text-[11px] shrink-0" aria-hidden="true">
-                    {isOpen ? '▲' : '▼'}
-                  </span>
-                </button>
+      <div className="border-t border-[var(--border-subtle)]">
+        {view?.settleHint && (
+          <Row
+            leading={<Icon name="warning" />}
+            title={view.settleHint}
+            action={
+              <Button variant="quiet" size="sm" onClick={onSeeDuplicates ?? onSettleUp}>
+                Look
+              </Button>
+            }
+          />
+        )}
+        {view?.unclaimedNotice && (
+          // One receipt: straight to it. Several: the sum sheet lists them.
+          <Row
+            title={<span className="font-normal">{view.unclaimedNotice.text}</span>}
+            meta={view.unclaimedNotice.receipts.map((r) => r.label).join(' · ')}
+            to={view.unclaimedNotice.receipts.length === 1 && view.unclaimedNotice.receipts[0].claimCode ? `/claim/${view.unclaimedNotice.receipts[0].claimCode}` : undefined}
+            onClick={view.unclaimedNotice.receipts.length > 1 ? () => setSumOpen(true) : undefined}
+          />
+        )}
+        {hasSum && <Row title="How this adds up" meta={sumMeta} onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
+        {/* Where nothing can be recorded, the same place still leads to the payments. */}
+        {onRecordPayment === null ? <Row title="Open Settle up" onClick={onSettleUp} /> : <Row title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
+      </div>
 
-                {isOpen && (
-                  <div className="mt-1.5 ml-8 space-y-1 border-l border-[var(--border-subtle)] pl-3">
-                    {ledger.map((entry) => (
-                      <div key={entry.id} className={`flex items-baseline gap-2 text-xs ${entry.pending ? 'opacity-60' : ''}`}>
-                        <span className="shrink-0 w-11 text-[var(--text-muted)] tabular-nums">{ledgerDateLabel(entry.date)}</span>
-                        <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">
-                          {entry.kind === 'expense' ? entry.label : <>💸 {ledgerEntryLabel(entry, personName)}</>}
-                          {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
-                          {entry.pending && <span className="text-[var(--text-warn)]"> · pending</span>}
-                        </span>
-                        <span
-                          className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-danger)]'}`}
-                        >
-                          {entry.amountMinor >= 0 ? '+' : '−'}
-                          {formatMoneyMinor(Math.abs(entry.amountMinor), baseCurrency)}
-                        </span>
-                      </div>
-                    ))}
-                    <p className="pt-0.5 text-[11px] text-[var(--text-muted)]">
-                      + raises what {personName} owes you · − lowers it{ledger.some((e) => e.pending) ? ' · pending payments not counted yet' : ''}
-                    </p>
+      <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">
+        {view && (
+          <div className="space-y-4">
+            {view.rows.length > 0 && (
+              <dl className="space-y-1 text-body">
+                {view.rows.map((row) => (
+                  <div
+                    key={row.key}
+                    className={`flex items-baseline justify-between gap-3 ${row.strong ? 'border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+                  >
+                    <dt className="min-w-0">
+                      {row.sign && <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>}
+                      {row.label}
+                    </dt>
+                    {row.amount && <dd className="shrink-0 tabular-nums">{row.amount}</dd>}
                   </div>
-                )}
+                ))}
+              </dl>
+            )}
+            {view.unclaimedNotice && view.unclaimedNotice.receipts.length > 1 && (
+              <div className="-mx-4">
+                {view.unclaimedNotice.receipts.map((r) => (
+                  <Row key={r.key} title={r.label} meta={`${r.amount} not claimed`} to={r.claimCode ? `/claim/${r.claimCode}` : undefined} />
+                ))}
               </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+            )}
+            {view.footnote && <p className="text-meta text-[var(--text-muted)]">{view.footnote}</p>}
+            {view.foreignNote && <p className="text-meta text-[var(--text-muted)]">{view.foreignNote}</p>}
+
+            {perPerson.length > 0 && (
+              <div className="-mx-4">
+                {perPerson.map((row) => {
+                  const person = byUserId.get(row.userId)
+                  const personName = person?.user?.full_name || person?.user?.email || 'Former member'
+                  const theyOweMe = row.netMinor > 0
+                  const isOpen = expandedPersonId === row.userId
+                  const ledger = isOpen
+                    ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency)
+                    : []
+                  return (
+                    <div key={row.userId} className="border-t border-[var(--border-subtle)]">
+                      <Row
+                        leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
+                        title={personName}
+                        meta={`${theyOweMe ? 'owes you' : 'you owe'} ${formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}`}
+                        metaTone={theyOweMe ? 'success' : 'muted'}
+                        onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
+                        aria-expanded={isOpen}
+                        chevron={false}
+                        trailing={<Icon name={isOpen ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />}
+                      />
+                      {isOpen && (
+                        <div className="space-y-2 px-4 pb-3">
+                          {ledger.map((entry) => (
+                            <div key={entry.id} className="flex items-baseline gap-2 text-meta">
+                              <span className="w-12 shrink-0 tabular-nums text-[var(--text-muted)]">{ledgerDateLabel(entry.date)}</span>
+                              <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]">
+                                {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName)}
+                                {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
+                                {entry.pending && <span className="text-[var(--text-warn)]"> · pending</span>}
+                              </span>
+                              <span className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
+                                {entry.amountMinor >= 0 ? '+' : '−'}
+                                {formatMoneyMinor(Math.abs(entry.amountMinor), baseCurrency)}
+                              </span>
+                            </div>
+                          ))}
+                          <p className="text-meta text-[var(--text-muted)]">
+                            + raises what {personName} owes you · − lowers it{ledger.some((e) => e.pending) ? ' · pending payments not counted yet' : ''}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            <Button variant="secondary" fullWidth onClick={onSeeMyBreakdown}>
+              See what's in it
+            </Button>
+          </div>
+        )}
+      </Modal>
+    </Card>
   )
 }

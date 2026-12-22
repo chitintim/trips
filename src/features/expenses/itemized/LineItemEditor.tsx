@@ -1,4 +1,4 @@
-import { Input, Button, Badge } from '../../../components/ui'
+import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { addLineItem, removeLineItem, validateDraftLines, type ItemizedDraft } from './itemizedState'
@@ -35,26 +35,17 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
   return (
     <div className="space-y-3">
       {draft.lineItems.map((line) => (
-        <div key={line.lineNumber} className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-3 space-y-2">
+        <div key={line.lineNumber} className="border-b border-[var(--border-subtle)] pb-3 space-y-2">
           <div className="flex items-start gap-2">
             <Input
               value={line.nameOriginal}
               onChange={(e) => updateLine(line.lineNumber, { nameOriginal: e.target.value })}
               placeholder="Item name"
               error={problemFor(line.lineNumber, 'name')}
-              size="sm"
+              aria-label="Item name"
               className="flex-1"
             />
-            <button
-              type="button"
-              onClick={() => onChange(removeLineItem(draft, line.lineNumber))}
-              className="p-2 text-[var(--text-muted)] hover:text-danger-600 shrink-0"
-              aria-label="Remove line item"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+            <IconButton icon="delete" label="Remove line item" onClick={() => onChange(removeLineItem(draft, line.lineNumber))} />
           </div>
 
           {line.nameEnglish !== undefined && line.nameOriginal !== line.nameEnglish && (
@@ -62,14 +53,13 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
               value={line.nameEnglish}
               onChange={(e) => updateLine(line.lineNumber, { nameEnglish: e.target.value })}
               placeholder="English translation (optional)"
-              size="sm"
+              aria-label="English translation"
             />
           )}
 
           <div className="grid grid-cols-3 gap-2 items-end">
             <Input
               label="Qty"
-              size="sm"
               inputMode="decimal"
               value={line.quantity}
               onChange={(e) => updateLine(line.lineNumber, { quantity: e.target.value })}
@@ -77,7 +67,6 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
             />
             <Input
               label="Unit price"
-              size="sm"
               inputMode="decimal"
               value={line.unitPrice}
               onChange={(e) => updateLine(line.lineNumber, { unitPrice: e.target.value })}
@@ -86,7 +75,6 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
             />
             <Input
               label="Line total"
-              size="sm"
               inputMode="decimal"
               value={line.lineTotal}
               onChange={(e) => updateLine(line.lineNumber, { lineTotal: e.target.value })}
@@ -96,16 +84,16 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
           </div>
 
           {line.printedField === 'ambiguous' && (
-            <Badge variant="warning" size="sm">⚠️ Unclear which field was printed — please check</Badge>
+            <Badge variant="warning" wrap>Unclear which field was printed. Please check.</Badge>
           )}
         </div>
       ))}
 
-      <Button variant="secondary" size="sm" onClick={() => onChange(addLineItem(draft))} leftIcon={<span>+</span>}>
+      <Button variant="secondary" size="sm" onClick={() => onChange(addLineItem(draft))} leftIcon={<Icon name="add" size={20} />}>
         Add item
       </Button>
 
-      <p className="text-sm text-[var(--text-muted)] text-right">
+      <p className="text-meta text-[var(--text-muted)] text-right">
         Items subtotal: <span className="font-medium text-[var(--text-primary)]">{formatMoneyMinor(itemsTotalMinor, draft.currency)}</span>
       </p>
     </div>

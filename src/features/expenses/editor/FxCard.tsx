@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Card, Input, Badge, Skeleton } from '../../../components/ui'
+import { Button, Input, Skeleton } from '../../../components/ui'
 import { fetchRate } from '../../../lib/fx'
 import { todayLocal } from '../../../lib/localDate'
 import { formatMoney } from '../lib/formatMoney'
@@ -13,15 +13,16 @@ export interface FxCardProps {
 }
 
 /**
- * Inline FX estimate, shown only when the expense currency differs from the
- * trip's: rate at the payment date, plus an optional manual override that
- * writes rate_source='manual'. (Was the FX half of the old Review step.)
+ * The conversion in one line, shown only when the expense currency differs from
+ * the trip's: rate at the payment date, and "Change the rate" for a manual
+ * override that writes rate_source='manual'.
  */
 export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
   const amountMajor = moneyToMajor(draft.amount, draft.currency)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
   const [loadingRate, setLoadingRate] = useState(!sameCurrency)
+  const [changing, setChanging] = useState(false)
 
   useEffect(() => {
     if (sameCurrency) {
@@ -57,40 +58,44 @@ export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
 
   if (sameCurrency) return null
 
+  const showOverride = changing || !!draft.fxRateOverride || (effectiveRate == null && !loadingRate)
+
   return (
-        <Card noPadding className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-[var(--text-primary)]">FX conversion</span>
-            {draft.fxRateOverride ? <Badge variant="secondary" size="sm">Manual rate</Badge> : loadingRate ? null : <Badge variant="neutral" size="sm">Auto</Badge>}
-          </div>
-
-          {loadingRate ? (
-            <Skeleton variant="text" lines={1} />
-          ) : (
-            <p className="text-sm text-[var(--text-secondary)]">
-              1 {draft.currency} ={' '}
-              {effectiveRate != null ? effectiveRate.toFixed(4) : '?'} {baseCurrency}
-              {baseCurrencyAmount != null && (
-                <> — ≈ <span className="font-semibold text-[var(--text-primary)]">{formatMoney(baseCurrencyAmount, baseCurrency)}</span></>
-              )}
-            </p>
+    <div className="space-y-2">
+      {loadingRate ? (
+        <Skeleton variant="text" lines={1} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-2">
+          <p className="text-meta text-[var(--text-secondary)] tabular-nums">
+            {baseCurrencyAmount != null && amountMajor > 0 && <>≈{formatMoney(baseCurrencyAmount, baseCurrency)} at </>}
+            1 {draft.currency} = {effectiveRate != null ? effectiveRate.toFixed(4) : '?'} {baseCurrency}
+            {draft.fxRateOverride ? ' (your rate)' : ''}
+          </p>
+          {!showOverride && (
+            <Button variant="quiet" size="sm" onClick={() => setChanging(true)}>
+              Change the rate
+            </Button>
           )}
+        </div>
+      )}
 
-          {effectiveRate == null && !loadingRate && (
-            <p className="text-sm text-[var(--text-danger)]" role="alert">
-              Couldn't fetch an FX rate automatically. Enter one manually below (e.g. "my card charged X").
-            </p>
-          )}
+      {effectiveRate == null && !loadingRate && (
+        <p className="text-meta text-[var(--text-danger)]" role="alert">
+          We couldn't find an exchange rate. Enter one below, for example what your card charged.
+        </p>
+      )}
 
-          <Input
-            label="Override rate (optional)"
-            inputMode="decimal"
-            placeholder={autoRate != null ? autoRate.toFixed(4) : 'e.g. 0.0053'}
-            value={draft.fxRateOverride ?? ''}
-            onChange={(e) => onChange({ fxRateOverride: e.target.value || null })}
-            error={overrideParse && !overrideParse.ok && !overrideParse.empty ? overrideParse.reason : undefined}
-            helperText="Use this if your card statement shows a different rate than we found."
-          />
-        </Card>
-      )
+      {showOverride && (
+        <Input
+          label="Your rate (optional)"
+          inputMode="decimal"
+          placeholder={autoRate != null ? autoRate.toFixed(4) : 'e.g. 0.0053'}
+          value={draft.fxRateOverride ?? ''}
+          onChange={(e) => onChange({ fxRateOverride: e.target.value || null })}
+          error={overrideParse && !overrideParse.ok && !overrideParse.empty ? overrideParse.reason : undefined}
+          helperText="Use this if your card statement shows a different rate from ours."
+        />
+      )}
+    </div>
+  )
 }

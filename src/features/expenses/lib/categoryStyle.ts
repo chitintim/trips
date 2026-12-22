@@ -1,18 +1,16 @@
 /**
- * Category icon/color mapping, defined once (v1 duplicated this inline in
- * ExpensesTab.tsx, CategoryBreakdown.tsx and SpendingExpenseRow.tsx --
- * consolidated here per coordinator note). Emoji choices match v1 exactly
- * so existing users see the same icons they're used to.
+ * Category icon and chart colour, defined once.
  */
 import type { ExpenseCategory } from '../types'
+import type { IconName } from '../../../components/ui'
 
-export const CATEGORY_ICONS: Record<ExpenseCategory, string> = {
-  accommodation: '🏠',
-  transport: '🚗',
-  food: '🍽️',
-  activities: '🎟️',
-  equipment: '🎿',
-  other: '📦',
+export const CATEGORY_ICONS: Record<ExpenseCategory, IconName> = {
+  accommodation: 'bed',
+  transport: 'car',
+  food: 'food',
+  activities: 'ticket',
+  equipment: 'luggage',
+  other: 'package',
 }
 
 export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
@@ -24,18 +22,21 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: 'Other',
 }
 
-/** Hex equivalents of CATEGORY_COLORS for hand-rolled SVG charts (donut/bars), which can't use Tailwind classes. */
+/**
+ * Chart colours for the donut and bars: the trip hues at the date tile's saturation and lightness, and a neutral for "Other".
+ * (The name is from when these were hex codes.) The value is always written beside the mark.
+ */
 export const CATEGORY_HEX: Record<ExpenseCategory, string> = {
-  accommodation: '#3b82f6',
-  transport: '#f59e0b',
-  food: '#f97316',
-  activities: '#10b981',
-  equipment: '#a855f7',
-  other: '#6b7280',
+  accommodation: 'hsl(205 48% 40%)',
+  transport: 'hsl(250 48% 40%)',
+  food: 'hsl(330 48% 40%)',
+  activities: 'hsl(275 48% 40%)',
+  equipment: 'hsl(305 48% 40%)',
+  other: 'var(--border-control)',
 }
 
-export function categoryIcon(category: string | null | undefined): string {
-  return CATEGORY_ICONS[(category as ExpenseCategory) ?? 'other'] ?? '📦'
+export function categoryIcon(category: string | null | undefined): IconName {
+  return CATEGORY_ICONS[(category as ExpenseCategory) ?? 'other'] ?? 'package'
 }
 
 export function categoryLabel(category: string | null | undefined): string {

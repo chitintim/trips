@@ -94,7 +94,7 @@ const what = () => screen.getByLabelText(/what was it for/i) as HTMLInputElement
 
 async function scanFromAddExpense() {
   await settle() // the closed editor has had every chance to write
-  fireEvent.click(screen.getByText('Scan a receipt'))
+  fireEvent.click(screen.getByText('Scan or attach a receipt'))
   const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]
   fireEvent.change(input, { target: { files: [new File(['%PDF'], 'r.pdf', { type: 'application/pdf' })] } })
   await settle()

@@ -23,12 +23,12 @@ export function FxBadge({ currency, baseCurrency, amount, baseCurrencyAmount, fx
   if (currency === baseCurrency) return null
 
   if (fxRate == null || baseCurrencyAmount == null) {
-    return <span className={`text-[11px] font-medium text-[var(--text-danger)] ${className}`.trim()}>⚠️ missing FX rate</span>
+    return <span className={`text-meta font-medium text-[var(--text-danger)] ${className}`.trim()}>No exchange rate</span>
   }
 
   return (
-    <span className={`text-[11px] text-[var(--text-muted)] tabular-nums ${className}`.trim()} title={`${formatMoney(amount, currency)} @ ${fxRate}`}>
-      ≈ {formatMoney(baseCurrencyAmount, baseCurrency)}
+    <span className={`text-meta text-[var(--text-muted)] tabular-nums ${className}`.trim()} title={`${formatMoney(amount, currency)} @ ${fxRate}`}>
+      ≈{formatMoney(baseCurrencyAmount, baseCurrency)}
       {rateSource === 'manual' ? ' · manual rate' : ''}
     </span>
   )

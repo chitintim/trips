@@ -18,7 +18,7 @@ export function ClaimStatusRing({ percentClaimed, size = 28, className = '' }: C
   const offset = circumference * (1 - clamped / 100)
   const isFull = clamped >= 99.9
 
-  const color = isFull ? 'var(--color-success-500, #22c55e)' : 'var(--color-accent-500, #6366f1)'
+  const color = isFull ? 'var(--text-success)' : 'var(--action)'
 
   return (
     <svg
@@ -34,7 +34,7 @@ export function ClaimStatusRing({ percentClaimed, size = 28, className = '' }: C
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="var(--border-subtle, #e5e7eb)"
+        stroke="var(--surface-sunken)"
         strokeWidth={strokeWidth}
       />
       <circle

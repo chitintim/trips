@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Input } from '../../../components/ui'
+import { Button, Chip, Icon, Input } from '../../../components/ui'
 import { FREQUENT_CURRENCIES, currencySymbol, formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { searchCurrencies } from '../lib/currencyList'
@@ -14,6 +14,11 @@ export interface AmountCurrencyInputProps {
   error?: string
   /** Fires on the amount field losing focus -- callers use this to flip a local "touched" flag so validation errors only appear after the user has actually interacted with the field, not on first render (audit finding #10). */
   onBlur?: () => void
+  /** The id of the amount field, so a button can point at it. */
+  id?: string
+  /** The amount is the sheet's headline: title size. */
+  large?: boolean
+  autoFocus?: boolean
 }
 
 /**
@@ -33,6 +38,9 @@ export function AmountCurrencyInput({
   disabled,
   error,
   onBlur,
+  id,
+  large,
+  autoFocus,
 }: AmountCurrencyInputProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -52,105 +60,96 @@ export function AmountCurrencyInput({
   const results = searchCurrencies(query)
   const parsed = parseMoneyInput(amount, currency)
   const readError = !parsed.ok && !parsed.empty ? parsed.reason : undefined
+  const pick = (code: string) => {
+    onCurrencyChange(code)
+    setPickerOpen(false)
+    setQuery('')
+  }
 
   return (
     <div ref={containerRef} className="relative">
-      <Input
-        label={label}
-        inputMode="decimal"
-        enterKeyHint="done"
-        autoComplete="off"
-        value={amount}
-        onChange={(e) => onAmountChange(e.target.value)}
-        onBlur={onBlur}
-        placeholder="0.00"
-        disabled={disabled}
-        error={error ?? readError}
-        helperText={parsed.ok ? `= ${formatMoney(parsed.value, currency)}` : undefined}
-        leftAddon={<span className="font-medium">{currencySymbol(currency)}</span>}
-        rightAddon={
-          <button
-            type="button"
-            onClick={() => setPickerOpen((o) => !o)}
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            id={id}
+            label={label}
+            inputMode="decimal"
+            enterKeyHint="done"
+            autoComplete="off"
+            autoFocus={autoFocus}
+            value={amount}
+            onChange={(e) => onAmountChange(e.target.value)}
+            onBlur={onBlur}
+            placeholder="0.00"
             disabled={disabled}
-            className="pointer-events-auto font-semibold text-[var(--text-accent-on-soft)] dark:text-accent-400 hover:text-accent-900 text-sm px-1.5 py-0.5 rounded-[var(--radius-sm)] hover:bg-accent-50 dark:hover:bg-accent-950"
-          >
-            {currency} ▾
-          </button>
-        }
-      />
+            error={error ?? readError}
+            helperText={parsed.ok ? `= ${formatMoney(parsed.value, currency)}` : undefined}
+            leftAddon={<span className="font-medium">{currencySymbol(currency)}</span>}
+            className={large ? '!h-14 !text-title tabular-nums' : ''}
+          />
+        </div>
+        {/* 26px: the label's line and its gap, so the button sits level with the field. */}
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setPickerOpen((o) => !o)}
+          disabled={disabled}
+          aria-expanded={pickerOpen}
+          aria-label={`Currency: ${currency}`}
+          rightIcon={<Icon name="down" size={20} />}
+          className={`mt-[26px] shrink-0 ${large ? '!h-14' : ''}`}
+        >
+          {currency}
+        </Button>
+      </div>
 
       {!parsed.ok && parsed.ambiguous && (
-        <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Which amount did you mean?">
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Which amount did you mean?">
           {parsed.choices.map((c) => (
-            <button
-              key={c.text}
-              type="button"
-              disabled={disabled}
-              onClick={() => onAmountChange(c.text)}
-              className="px-3 py-1.5 rounded-[var(--radius-full)] text-sm font-medium border border-[var(--border-accent-soft)] text-[var(--text-accent-on-soft)] bg-[var(--surface-accent-soft)] press-scale"
-            >
+            <Button key={c.text} variant="secondary" size="sm" disabled={disabled} onClick={() => onAmountChange(c.text)}>
               {c.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
 
       {pickerOpen && (
-        <div className="absolute z-dropdown mt-1 w-full max-w-xs bg-[var(--surface-raised)] border border-[var(--border-default)] rounded-[var(--radius-lg)] shadow-lg p-2">
+        <div className="mt-2 rounded-card border border-[var(--border-default)] bg-[var(--surface-raised)] p-2">
           <input
             autoFocus
             type="text"
+            aria-label="Search currency"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search currency..."
-            className="w-full h-9 px-3 mb-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-page)] text-sm focus:outline-none focus:ring-2 focus:ring-accent-500"
+            placeholder="Search currency"
+            className="w-full min-h-12 px-3 mb-2 rounded-control border border-[var(--border-control)] bg-[var(--surface-raised)] text-body focus-visible:outline-2 focus-visible:outline-[var(--action)]"
           />
 
           {!query && (
-            <div className="flex flex-wrap gap-1.5 mb-2 pb-2 border-b border-[var(--border-subtle)]">
+            <div className="flex flex-wrap gap-2 mb-2 pb-2 border-b border-[var(--border-subtle)]">
               {FREQUENT_CURRENCIES.map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => {
-                    onCurrencyChange(code)
-                    setPickerOpen(false)
-                    setQuery('')
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
-                    code === currency
-                      ? 'bg-accent-600 border-accent-600 text-white'
-                      : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)] hover:bg-[var(--border-subtle)]'
-                  }`}
-                >
+                <Chip key={code} selected={code === currency} onClick={() => pick(code)}>
                   {code}
-                </button>
+                </Chip>
               ))}
             </div>
           )}
 
-          <div className="max-h-56 overflow-y-auto space-y-0.5">
+          <div className="max-h-56 overflow-y-auto">
             {results.map((c) => (
               <button
                 key={c.code}
                 type="button"
-                onClick={() => {
-                  onCurrencyChange(c.code)
-                  setPickerOpen(false)
-                  setQuery('')
-                }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-sm)] text-sm text-left transition-colors ${
-                  c.code === currency ? 'bg-[var(--surface-accent-soft)] text-[var(--text-accent-on-soft)] dark:bg-accent-950 dark:text-accent-300' : 'hover:bg-[var(--surface-sunken)]'
+                onClick={() => pick(c.code)}
+                className={`w-full min-h-11 flex items-center justify-between gap-3 px-3 py-2 rounded-control text-body text-left ${
+                  c.code === currency ? 'bg-[var(--action-soft)]' : 'hover:bg-[var(--surface-sunken)]'
                 }`}
               >
                 <span className="font-medium">{c.code}</span>
-                <span className="text-[var(--text-muted)] text-xs truncate ml-2">{c.name}</span>
+                <span className="min-w-0 break-words text-right text-meta text-[var(--text-muted)]">{c.name}</span>
               </button>
             ))}
-            {results.length === 0 && (
-              <p className="text-xs text-[var(--text-muted)] px-2.5 py-2">No matching currency</p>
-            )}
+            {results.length === 0 && <p className="text-meta text-[var(--text-muted)] px-3 py-2">No matching currency</p>}
           </div>
         </div>
       )}

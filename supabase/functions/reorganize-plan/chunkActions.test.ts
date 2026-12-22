@@ -1,6 +1,7 @@
 // A new question and the actions that point at it travel in the same proposal. Pure checks, no network.
 import { assertEquals } from 'jsr:@std/assert@1'
 import { chunkActions } from './chunkActions.ts'
+import { ProposalSchema, ProposedActionSchema } from '../_shared/contracts/aiProposal.ts'
 
 const sec = (key: string) => ({ type: 'create_section', idempotency_key: key })
 const opt = (key: string, section: string) => ({ type: 'create_option', idempotency_key: key, section_id: `ref:${section}` })
@@ -42,4 +43,15 @@ Deno.test('a size below one is refused', () => {
   let threw = false
   try { chunkActions([plain('a')], 0) } catch { threw = true }
   assertEquals(threw, true)
+})
+
+Deno.test('a new question with 25 actions is one proposal the contract accepts (it used to fail after the model was paid for)', () => {
+  const uuid = '11111111-1111-4111-8111-111111111111'
+  const actions = [
+    ProposedActionSchema.parse({ type: 'create_section', idempotency_key: 's1', trip_id: uuid, title: 'What ski rental do you need?', section_type: 'activities', decision_shape: 'personal' }),
+    ...Array.from({ length: 24 }, (_, i) => ProposedActionSchema.parse({ type: 'create_option', idempotency_key: `o${i}`, section_id: 'ref:s1', title: `Item ${i}` })),
+  ]
+  const chunks = chunkActions(actions, 20)
+  assertEquals(chunks.map((c) => c.length), [25])
+  for (const chunk of chunks) ProposalSchema.parse({ trip_id: uuid, actions: chunk })
 })

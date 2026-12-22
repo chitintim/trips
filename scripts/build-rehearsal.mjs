@@ -121,6 +121,7 @@ const WAVE1 = [
   ['20261221130000_ledger_v2.sql', 'rehearsal_ledger.template.sql', '20261221130000_ledger_v2_rehearsal.sql'],
   ['20261222130000_dashboard_rpc.sql', 'rehearsal_dashboard.template.sql', '20261222130000_dashboard_rpc_rehearsal.sql'],   // W3-D: my_dashboard()
   ['20261222150000_reminders.sql', 'rehearsal_reminders.template.sql', '20261222150000_reminders_rehearsal.sql'],   // W4-B: reminder engine
+  ['20261223090000_known_gaps.sql', 'rehearsal_known_gaps.template.sql', '20261223090000_known_gaps_rehearsal.sql'],   // T1: known database gaps
 ]
 for (const [migName, tplName, outName] of WAVE1) {
   const m = fs.readFileSync(rel('supabase/migrations/' + migName), 'utf8')

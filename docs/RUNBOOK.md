@@ -489,3 +489,19 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
 **Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.
+
+---
+
+## 10. Known database gaps (`20261223090000_known_gaps`)
+
+Apply like any migration (section 1.2): `supabase/rehearsal/20261223090000_known_gaps_preflight.sql`, then `…_rehearsal.sql` (must answer `REHEARSAL PASS`), then the migration. It needs the second release (1.7). No front end or function change. Rollback: `…_known_gaps_rollback.sql`.
+
+**Re-running an old migration undoes the newer ones.** `CREATE OR REPLACE` puts back whatever body the old file holds. Once a later file has replaced a function, do not paste the earlier file again: not `…22090000_atomic_creates` or `…21120000_save_expense` (see 1.7), and, after this one, not `…22110000_questions_one_scope_rule`. If it happens, apply every later file again, oldest first. A file's guard may refuse, but do not rely on it.
+
+### 10.1 Remove sign-ups that were never confirmed
+By hand only; nothing schedules it. (A scheduled version would need a heartbeat and a place on the Health tab, and it deletes accounts, so it stays a decision each time.) In the SQL editor, run the statements of `supabase/rehearsal/20261223090000_known_gaps_purge_cutover.sql` one at a time:
+
+1. `select jsonb_pretty(public.purge_abandoned_signups(true, 30));` lists who would go. Nothing is deleted.
+2. If you are happy to lose every address listed: `select jsonb_pretty(public.purge_abandoned_signups(false, 30));`. This cannot be undone; the person can sign up again.
+
+An account is removed only if it was never confirmed, never signed in, was not invited from the admin side, is not an administrator, has been quiet for the number of days given (at least 7) and is mentioned nowhere else in the database. Anyone who used an invitation code is mentioned, so is kept.

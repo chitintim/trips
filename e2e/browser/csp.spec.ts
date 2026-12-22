@@ -2,12 +2,12 @@
 import { test, expect, signIn, ID, CLAIM_CODE, type Problems, type Who } from '../support/test'
 import type { Page } from '@playwright/test'
 import type { MockBackend } from '../support/mock'
-import { openDayGroups, knownEvalProbe } from '../support/app'
+import { openDayGroups } from '../support/app'
 
 async function clean(page: Page, mock: MockBackend, problems: Problems, screen: string) {
   // Let late requests and lazy pieces finish before judging.
   await page.waitForLoadState('networkidle')
-  expect.soft(problems.csp.filter((v) => !knownEvalProbe(v)), `${screen}: CSP violations`).toEqual([])
+  expect.soft(problems.csp, `${screen}: CSP violations`).toEqual([])
   expect.soft(problems.pageErrors, `${screen}: page errors`).toEqual([])
   expect.soft(problems.consoleErrors, `${screen}: console errors`).toEqual([])
   expect.soft(mock.unhandled, `${screen}: requests the mock has no answer for`).toEqual([])
@@ -92,7 +92,7 @@ test('money: expense detail and the receipt PDF', async ({ page, mock, problems 
 test('ask sheet, with a streamed answer', async ({ page, mock, problems }) => {
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: 'Ask the trip assistant' }).click()
+  await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const dialog = page.getByRole('dialog').last()
   await dialog.locator('textarea, input[type="text"]').first().fill('When do we fly?')
   await dialog.getByRole('button', { name: /send/i }).click()
@@ -101,8 +101,6 @@ test('ask sheet, with a streamed answer', async ({ page, mock, problems }) => {
 })
 
 test('no script is refused by the policy when the app starts', async ({ page, mock, problems }) => {
-  // DEFECT (low): zod probes `new Function` on first use; the policy refuses it and reports a violation on every signed-in screen.
-  test.fail()
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText('Alpine Planning').first()).toBeVisible()

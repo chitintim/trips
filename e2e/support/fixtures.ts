@@ -186,12 +186,14 @@ export function makeDb(): Db {
     settlement_snapshot_by: ID.olive,
   })
 
-  const [dinner, dinnerSplits] = expense(ID.expDinner, ID.tripPlan, ID.olive, 'Welcome dinner', 90, [ID.olive, ID.pat, ID.gina])
-  const [taxi, taxiSplits] = expense(ID.expTaxi, ID.tripPlan, ID.pat, 'Airport taxi', 30, [ID.olive, ID.pat], { category: 'transport' })
+  // Newest first is the list's order, so each gets its own time: the dinner is always the top row.
+  const [dinner, dinnerSplits] = expense(ID.expDinner, ID.tripPlan, ID.olive, 'Welcome dinner', 90, [ID.olive, ID.pat, ID.gina], { created_at: stamp(-3.9) })
+  const [taxi, taxiSplits] = expense(ID.expTaxi, ID.tripPlan, ID.pat, 'Airport taxi', 30, [ID.olive, ID.pat], { category: 'transport', created_at: stamp(-4) })
   const [receipt, receiptSplits] = expense(ID.expReceipt, ID.tripPlan, ID.olive, 'Izakaya receipt', 40, [ID.olive, ID.pat], {
     ai_parsed: true,
     status: 'unallocated',
     receipt_url: RECEIPT_PATH,
+    created_at: stamp(-4.1),
   })
   const [old, oldSplits] = expense(ID.expOld, ID.tripDone, ID.olive, 'Boat fuel', 50, [ID.olive, ID.pat], { category: 'transport' })
 

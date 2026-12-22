@@ -1,6 +1,6 @@
 /** Small helpers for getting around the app in the browser tests. */
 import type { Page } from '@playwright/test'
-import { expect, type Violation } from './test'
+import { expect } from './test'
 
 /** The Money list groups expenses by day, some of them folded away: open them all. */
 export async function openDayGroups(page: Page) {
@@ -13,9 +13,6 @@ export async function openDayGroups(page: Page) {
     await expect(page.getByRole('button', { name: /(expense|payment)s?( ·|$)/, expanded: false })).toHaveCount(0, { timeout: 500 })
   }).toPass()
 }
-
-/** The one known violation (zod's `new Function` probe), so that any OTHER violation still fails each screen's test. */
-export const knownEvalProbe = (v: Violation) => v.directive === 'script-src' && v.blocked === 'eval'
 
 /** The space buttons: the bottom bar on a phone, the sidebar on a desktop (the other one is hidden). */
 export function tab(page: Page, name: 'Today' | 'Plan' | 'Money' | 'People') {

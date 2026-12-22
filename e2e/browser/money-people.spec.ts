@@ -103,12 +103,10 @@ test.describe('scan a receipt', () => {
   })
 
   test('shrinking the photo is allowed by the Content-Security-Policy', async ({ page, mock, problems }: { page: Page; mock: MockBackend; problems: Problems }) => {
-    // DEFECT (low): browser-image-compression starts a blob: worker, which `worker-src 'self'` refuses; the photo is shrunk on the main thread instead.
-    test.fail()
     await money(page, mock)
     await scan(page)
     await expectScanPrefill(page)
-    expect(problems.csp.filter((v) => v.blocked !== 'eval')).toEqual([])
+    expect(problems.csp).toEqual([])
   })
 })
 

@@ -109,7 +109,7 @@ const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }>
     name: 'ask',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: 'Ask the trip assistant' }).click()
+      await page.getByRole('button', { name: 'Ask the assistant' }).click()
       await expect(dialog(page).locator('textarea')).toBeVisible()
     },
   },

@@ -125,8 +125,12 @@ const onRecord = (mock: MockBackend) =>
     body: { code: 'P0001', hint: 'possible_duplicate', message: 'This payment is already recorded', details: JSON.stringify({ id: '00000000-0000-4000-9000-00000000f001', status: 'marked_paid', recorded_by: ID.olive, recorded_by_name: 'Olive Organiser', recorded_at: new Date().toISOString() }) },
   })
 
+const theirRecord = (mock: MockBackend) =>
+  mock.db.settlements.push({ id: '00000000-0000-4000-9000-00000000f001', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 10, currency: 'GBP', status: 'marked_paid', notes: null, payment_method: null, recorded_adhoc: true, receipt_disputed_at: null, last_retracted_at: null, settled_at: null, created_at: new Date().toISOString(), created_by: ID.olive })
+
 test('record a payment that is already on record: the card asks, nothing is written or sent, "the same one" closes it', async ({ page, mock }) => {
   const card = await propose(page, mock, paymentCard(mock))
+  theirRecord(mock)
   onRecord(mock)
   await card.getByRole('button', { name: 'Record payment' }).click()
   await expect(card).toContainText('Olive Organiser already recorded this payment')
@@ -137,6 +141,22 @@ test('record a payment that is already on record: the card asks, nothing is writ
   await expect(card).toHaveAttribute('data-phase', 'done')
   expect(mock.writesTo('rpc/record_payment')).toHaveLength(1)
   expect(mock.writesTo('functions/payment-notice')).toHaveLength(0)
+})
+
+test('the other record was removed while the card was asking: it says so and can record it', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/record_payment', status: 200, body: { id: '00000000-0000-4000-9000-00000000e001', status: 'marked_paid', amount: 10, replayed: false } })
+  const card = await propose(page, mock, paymentCard(mock))
+  onRecord(mock)
+  mock.overrides.unshift(mock.overrides.pop()!)
+  await card.getByRole('button', { name: 'Record payment' }).click()
+  await card.getByRole('button', { name: 'It’s the same one' }).click()
+  await expect(card).toContainText('That earlier payment has since been removed')
+  expect(mock.writesTo('rpc/finish_chat_action')).toHaveLength(0)
+  await card.getByRole('button', { name: 'Record it' }).click()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  const sent = mock.writesTo('rpc/record_payment').map((w) => w.body as { p_client_id: string; p_ask_duplicate: boolean })
+  expect(sent.map((s) => s.p_ask_duplicate)).toEqual([true, true])
+  expect(sent[1].p_client_id).toBe(sent[0].p_client_id)
 })
 
 test('"Record anyway" from a card records under its own id', async ({ page, mock }) => {

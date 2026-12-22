@@ -4,13 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../lib/supabase', () => ({ supabase: {} }))
 
 import { moduleFor } from './index'
-import { canUndo, confirmAction, resolveDuplicate, outcomeLine } from '../lib/confirmFlow'
+import { canUndo, confirmAction, resolveDuplicate, resolveStuck, outcomeLine } from '../lib/confirmFlow'
 import type { ChatRpc } from '../lib/chatApi'
 import type { ChatDeps } from './deps'
 import type { ExecCtx, LiveData } from './types'
 import { ANA, ME, SAM, envelope, liveFixture } from '../lib/chatFixtures'
 import type { ActionKind } from '../lib/payload'
-import { ALREADY_RECORDED } from './recordPayment'
+import { ALREADY_RECORDED, NOT_ON_RECORD, SECOND_SAVED } from './recordPayment'
+import { DELETED_REFUSAL } from '../../expenses/settle-up/recordPaymentLogic'
 
 const NOW = new Date('2026-11-17T12:00:00Z')
 
@@ -45,6 +46,7 @@ function deps() {
     recordPayment: vi.fn(async () => ({ id: 's1', status: 'marked_paid', replayed: false })),
     removeRecordedPayment: vi.fn(async () => ({ removed: true, already: false })),
     confirmPayment: vi.fn(async () => undefined),
+    readPayments: vi.fn(async (): Promise<unknown[]> => []),
     updateTodo: vi.fn(async () => undefined),
     updateChecklistItem: vi.fn(async () => undefined),
   }
@@ -180,6 +182,11 @@ describe('record a payment: already on record at confirm time', () => {
   const data = (status = 'marked_paid', age = 60_000) =>
     live({ money: money(receipt(), { settlements: [{ id: 's0', status, from_user_id: ME, to_user_id: SAM, amount: 10, currency: 'GBP', created_at: new Date(NOW.getTime() - age).toISOString() }] as never }) })
 
+  const row = (over: Record<string, unknown> = {}) => ({ id: 's0', status: 'marked_paid', from_user_id: ME, to_user_id: SAM, amount: 10, currency: 'GBP', client_id: 'theirs', created_at: NOW.toISOString(), ...over })
+  const theirs = row({ from_user_id: SAM, to_user_id: ME })
+  const onServer = (d: ReturnType<typeof deps>, ...rows: unknown[]) => d.readPayments.mockResolvedValue(rows)
+  const answered = (out: unknown) => (out as { existing: typeof existing & { gone?: boolean; over?: boolean } }).existing
+
   it('a payment recorded minutes ago does not stale the card: the database is asked and writes nothing', () => {
     expect(mod('record_payment').recheck(envelope('record_payment', params), data())).toBeNull()
     expect(mod('record_payment').recheck(envelope('record_payment', params), data('confirmed'))).toBeNull()
@@ -189,13 +196,14 @@ describe('record a payment: already on record at confirm time', () => {
   it('the refusal leaves the action open, and "the same one" closes it with nothing written', async () => {
     const { ctx, d } = mkCtx(data())
     refuse(d)
+    onServer(d, row())
     const r = rpc()
     const action = envelope('record_payment', params)
     expect(await confirmAction(action, { rpc: r, ctx })).toEqual({ kind: 'duplicate', existing })
     expect(finishOf(r)).not.toHaveBeenCalled()
     const out = await resolveDuplicate(action, 'same', existing, { rpc: r, ctx })
     expect(out).toMatchObject({ kind: 'done', result: { settlement_id: 's0', replayed: true }, doneText: ALREADY_RECORDED })
-    expect(writes(d)).toBe(1)
+    expect(d.recordPayment).toHaveBeenCalledTimes(1)
     expect(d.confirmPayment).not.toHaveBeenCalled()
     expect(finishOf(r)).toHaveBeenCalledTimes(1)
   })
@@ -203,11 +211,108 @@ describe('record a payment: already on record at confirm time', () => {
   it('"the same one" from the receiver confirms the waiting payment', async () => {
     const { ctx, d } = mkCtx(data())
     const action = envelope('record_payment', { ...params, direction: 'they_paid' })
+    onServer(d, theirs)
     const out = await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })
+    expect(ctx.logActivity).toHaveBeenCalledTimes(1)
     expect(d.confirmPayment).toHaveBeenCalledWith(expect.anything(), 't1', 's0')
     expect(d.recordPayment).not.toHaveBeenCalled()
     expect(out).toMatchObject({ kind: 'done', doneText: 'Payment confirmed.' })
     expect(outcomeLine(envelope('record_payment', params, { status: 'done', result: (out as { result: Record<string, unknown> }).result }))).toBe('Payment confirmed.')
+  })
+
+  it('the card was left and the other person removed their record: "the same one" says so instead of claiming it is saved', async () => {
+    const { ctx, d } = mkCtx(data())
+    const r = rpc()
+    d.readPayments.mockResolvedValue([])
+    const out = await resolveDuplicate(envelope('record_payment', params), 'same', existing, { rpc: r, ctx })
+    expect(out).toEqual({ kind: 'duplicate', existing: { ...existing, gone: true } })
+    expect(finishOf(r)).not.toHaveBeenCalled()
+    expect(d.recordPayment).not.toHaveBeenCalled()
+  })
+
+  it('"record it" once the other payment has gone records under the card’s id, still asking', async () => {
+    const { ctx, d } = mkCtx(data())
+    const action = envelope('record_payment', params)
+    expect(await resolveDuplicate(action, 'record', { ...existing, gone: true } as typeof existing, { rpc: rpc(), ctx })).toMatchObject({ kind: 'done', doneText: 'Payment recorded.' })
+    expect((d.recordPayment.mock.calls[0] as unknown[])[1]).toMatchObject({ clientId: params.client_id, askDuplicate: true })
+  })
+
+  it('a taken-back payment counts as gone; a failed read claims nothing', async () => {
+    const { ctx, d } = mkCtx(data())
+    const action = envelope('record_payment', params)
+    onServer(d, row({ status: 'suggested' }))
+    expect(answered(await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })).gone).toBe(true)
+    d.readPayments.mockRejectedValue({ message: 'Failed to fetch' })
+    expect(await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })).toMatchObject({ kind: 'duplicate', message: expect.stringMatching(/Couldn’t check/) })
+  })
+
+  it('"record anyway" saved but its reply lost, then "the same one": says two are on record', async () => {
+    const { ctx, d } = mkCtx(data())
+    onServer(d, row(), row({ id: 's1', client_id: '00000000-0000-4000-9000-00000000e003' }))
+    const out = await resolveDuplicate(envelope('record_payment', params), 'same', existing, { rpc: rpc(), ctx })
+    expect(out).toMatchObject({ kind: 'done', result: { settlement_id: 's1', second: true }, doneText: SECOND_SAVED })
+    expect(outcomeLine(envelope('record_payment', params, { status: 'done', result: (out as { result: Record<string, unknown> }).result }))).toBe(SECOND_SAVED)
+    // or tapped again: the replay is this card's own payment
+    d.recordPayment.mockResolvedValueOnce({ id: 's1', status: 'marked_paid', replayed: true })
+    expect(await resolveDuplicate(envelope('record_payment', params), 'anyway', existing, { rpc: rpc(), ctx })).toMatchObject({ kind: 'done', doneText: 'Payment recorded.' })
+  })
+
+  it('"record anyway" over what is owed says so, and the next tap records it', async () => {
+    const { ctx, d } = mkCtx(data())
+    d.recordPayment.mockRejectedValueOnce(Object.assign(new Error('raw'), { hint: 'over_debt', details: '{"owes_minor":0,"amount_minor":1000}' }))
+    const action = envelope('record_payment', params)
+    const first = await resolveDuplicate(action, 'anyway', existing, { rpc: rpc(), ctx })
+    expect(first).toMatchObject({ kind: 'duplicate', existing: { over: true }, message: expect.stringMatching(/Record it anyway if it is right/) })
+    expect((await resolveDuplicate(action, 'anyway', answered(first), { rpc: rpc(), ctx })).kind).toBe('done')
+    const sent = d.recordPayment.mock.calls.map((c) => (c as unknown[])[1] as { confirmOver?: boolean })
+    expect(sent.map((s) => !!s.confirmOver)).toEqual([false, true])
+  })
+
+  it('no activity line when it turns out to be confirmed already', async () => {
+    const { ctx, d } = mkCtx(data())
+    const action = envelope('record_payment', { ...params, direction: 'they_paid' })
+    onServer(d, { ...theirs, status: 'confirmed' })
+    expect(await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })).toMatchObject({ kind: 'done', doneText: ALREADY_RECORDED })
+    expect(d.confirmPayment).not.toHaveBeenCalled()
+    onServer(d, theirs)
+    d.confirmPayment.mockResolvedValueOnce(false as never)
+    await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })
+    expect(ctx.logActivity).not.toHaveBeenCalled()
+  })
+
+  it('"it went through" on another device is closed as done only for what is on record', async () => {
+    const { ctx, d } = mkCtx(data())
+    const action = envelope('record_payment', params, { status: 'executing' })
+    const r = rpc()
+    await expect(resolveStuck(action, true, r, ctx)).rejects.toThrow(NOT_ON_RECORD)
+    onServer(d, row({ created_at: '2026-10-01T00:00:00Z' })) // an old one of the same amount is not this one
+    await expect(resolveStuck(action, true, r, ctx)).rejects.toThrow(NOT_ON_RECORD)
+    expect(finishOf(r)).not.toHaveBeenCalled()
+    onServer(d, row())
+    await resolveStuck(action, true, r, ctx)
+    expect(finishOf(r)).toHaveBeenLastCalledWith(action.id, true, { settlement_id: 's0', status: 'marked_paid', replayed: true, confirmed_by_person: true })
+    onServer(d, row({ client_id: params.client_id }))
+    await resolveStuck(action, true, r, ctx)
+    expect(finishOf(r)).toHaveBeenLastCalledWith(action.id, true, { settlement_id: 's0', status: 'marked_paid', confirmed_by_person: true })
+  })
+
+  it('a slow device clock does not get past "already recorded": the server’s start time is used', async () => {
+    const slow = new Date(NOW.getTime() - 60 * 60_000)
+    const { ctx, d } = mkCtx({ ...data('marked_paid', 65 * 60_000), now: slow })
+    const action = envelope('record_payment', params)
+    expect(mod('record_payment').recheck(action, ctx.live())).toBeNull() // the slow clock thinks it was just now
+    const r = rpc()
+    ;(r.begin as ReturnType<typeof vi.fn>).mockResolvedValue({ started: true, action: { ...action, status: 'executing', started_at: NOW.toISOString() } })
+    expect(await confirmAction(action, { rpc: r, ctx })).toMatchObject({ kind: 'failed', message: expect.stringMatching(/already recorded/) })
+    expect(d.recordPayment).not.toHaveBeenCalled()
+    expect(finishOf(r)).toHaveBeenCalledWith(action.id, false, null, expect.stringMatching(/already recorded/))
+  })
+
+  it('a deleted member is refused outright, unless the payment settles what is left', () => {
+    const roster = data().roster.map((x) => (x.user_id === SAM ? { ...x, active: false, deleted: true } : x))
+    expect(mod('record_payment').recheck(envelope('record_payment', params), { ...data(), roster })).toBe(DELETED_REFUSAL)
+    const owing = live({ roster, money: money(receipt({}, [{ user_id: ME, line_item_id: 'ramen', quantity_claimed: 1, amount_owed: 10 }])) })
+    expect(mod('record_payment').recheck(envelope('record_payment', params), owing)).toBeNull()
   })
 
   it('"record anyway" writes under its own id without asking; a failure keeps the question', async () => {

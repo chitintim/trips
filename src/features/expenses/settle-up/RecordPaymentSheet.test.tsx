@@ -108,6 +108,13 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
   const refusal = (p: Record<string, unknown> = {}) => ({ data: null, error: { message: 'x', code: 'P0001', hint: 'possible_duplicate', details: JSON.stringify(existing(p)) } })
   const saved = (p: Record<string, unknown> = {}) => ({ data: { id: 's9', status: 'marked_paid', amount: 8, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000, ...p }, error: null })
   const TITLE = 'Sam Jones already recorded this payment'
+  // what the server holds when the payments are read again
+  const onServer = (...rows: Record<string, unknown>[]) =>
+    supabaseMock.from.mockImplementation(() => {
+      const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: rows, error: null }) }
+      return q
+    })
+  beforeEach(() => void onServer({ id: 'other', status: 'marked_paid' }))
   const type = (amount: string) => fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: amount } })
   const record = (theyPaid = false) => {
     if (theyPaid) fireEvent.click(screen.getByRole('tab', { name: 'They paid me' }))
@@ -127,7 +134,7 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     expect(await screen.findByText(TITLE)).toBeTruthy()
     expect(screen.getByText('It is waiting for Sam to confirm it.')).toBeTruthy()
     tap('It’s the same one')
-    expect(onClose).toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(calls().map((c) => c[0])).toEqual(['record_payment'])
     expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
   })
@@ -168,6 +175,35 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     expect(onClose).not.toHaveBeenCalled()
     expect(calls().map((c) => c[0])).toEqual(['record_payment', 'set_payment_status'])
     expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('the other payment was removed while the question showed: says so and records it on "Record it" (receiver: %s)', async (theyPaid) => {
+    supabaseMock.rpc.mockResolvedValueOnce(refusal()).mockResolvedValueOnce(saved())
+    const onClose = vi.fn()
+    ui(false, onClose)
+    record(theyPaid)
+    await screen.findByText(TITLE)
+    onServer()
+    tap('It’s the same one')
+    expect(await screen.findByText('That earlier payment has since been removed')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(calls()).toHaveLength(1)
+    tap('Record it')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(calls()[1][1]).toMatchObject({ p_client_id: calls()[0][1].p_client_id, p_ask_duplicate: true })
+  })
+
+  it('already confirmed by the time of "the same one": nothing to do, no second line', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce(refusal())
+    onServer({ id: 'other', status: 'confirmed' })
+    const onClose = vi.fn()
+    ui(false, onClose)
+    record(true)
+    await screen.findByText(TITLE)
+    tap('It’s the same one')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(calls().map((c) => c[0])).toEqual(['record_payment'])
+    expect(supabaseMock.from.mock.calls.map((c) => c[0])).not.toContain('activity_feed')
   })
 
   it('"Record anyway" records under a fresh id without asking, and only then is the receiver asked', async () => {

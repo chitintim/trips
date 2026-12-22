@@ -55,6 +55,7 @@ function fakeDeps(): { [K in keyof ChatDeps]: ReturnType<typeof vi.fn> } {
     recordPayment: vi.fn(async () => ({ id: 's1', status: 'marked_paid', amount: 10, from_user_id: ME, to_user_id: SAM, replayed: false, owes_minor: 1000 })),
     removeRecordedPayment: vi.fn(async () => ({ removed: true, already: false })),
     confirmPayment: vi.fn(async () => undefined),
+    readPayments: vi.fn(async () => []),
     updateTodo: vi.fn(async () => undefined),
     updateChecklistItem: vi.fn(async () => undefined),
   }

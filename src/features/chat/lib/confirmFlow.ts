@@ -3,10 +3,10 @@ import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 import { moduleFor } from '../actions'
-import { ALREADY_RECORDED, CONFIRMED_EXISTING } from '../actions/recordPayment'
+import { ALREADY_RECORDED, CONFIRMED_EXISTING, SECOND_SAVED } from '../actions/recordPayment'
 import { rsvpDoneText } from '../actions/rsvp'
 import type { DuplicateChoice, ExecCtx, LiveData } from '../actions/types'
-import { duplicateOf, type PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
+import { duplicateOf, type AskedDuplicate } from '../../../lib/queries/useRecordPayment'
 import { ACTIONS_OFF_MESSAGE, ChatRpcError, type ChatRpc } from './chatApi'
 import type { ChatActionEnvelope } from './payload'
 
@@ -22,7 +22,7 @@ export type ConfirmOutcome =
   | { kind: 'expired'; action: ChatActionEnvelope | null }
   | { kind: 'stale'; reason: string }
   /** It seems to be on record already: nothing was written and the action stays open until the person answers (`resolveDuplicate`). `message`: their answer did not go through. */
-  | { kind: 'duplicate'; existing: PossibleDuplicate; message?: string }
+  | { kind: 'duplicate'; existing: AskedDuplicate; message?: string }
   | { kind: 'invalid' }
   | { kind: 'failed'; message: string; action: ChatActionEnvelope | null }
   /** The bookkeeping call failed before anything ran (cap reached, signed out, not deployed): nothing was changed. */
@@ -87,6 +87,21 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
       return { kind: 'already_started', action: started.action }
     }
 
+    // The device's clock may be wrong: look once more with the time the server gave this start, before anything is written.
+    const startedAt = Date.parse(started.action?.started_at ?? '')
+    if (mod.recheckOnServerTime && Number.isFinite(startedAt)) {
+      const message = mod.recheck(action, { ...ctx.live(), now: new Date(startedAt) })
+      if (message) {
+        let finished = null
+        try {
+          finished = (await rpc.finish(action.id, false, null, message.slice(0, 500))).action
+        } catch {
+          /* as below */
+        }
+        return { kind: 'failed', message, action: finished }
+      }
+    }
+
     let outcome
     try {
       outcome = await mod.execute(action, ctx)
@@ -120,7 +135,7 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
 }
 
 /** The person's answer to "already recorded": then, and only then, is anything written, and the action is closed. */
-export async function resolveDuplicate(action: ChatActionEnvelope, choice: DuplicateChoice, existing: PossibleDuplicate, { rpc, ctx }: ConfirmDeps): Promise<ConfirmOutcome> {
+export async function resolveDuplicate(action: ChatActionEnvelope, choice: DuplicateChoice, existing: AskedDuplicate, { rpc, ctx }: ConfirmDeps): Promise<ConfirmOutcome> {
   const mod = moduleFor(action.kind)
   if (!mod?.resolveDuplicate) return { kind: 'invalid' }
   if (inFlight.has(action.id)) return { kind: 'busy' }
@@ -132,6 +147,11 @@ export async function resolveDuplicate(action: ChatActionEnvelope, choice: Dupli
     try {
       outcome = await mod.resolveDuplicate(action, ctx, choice, existing)
     } catch (err) {
+      // not failures: the question changes to say what the person has to know before anything is written
+      const again = duplicateOf(err)
+      if (again) return { kind: 'duplicate', existing: again }
+      if ((err as { gone?: boolean }).gone) return { kind: 'duplicate', existing: { ...existing, gone: true } }
+      if ((err as { overDebt?: boolean }).overDebt) return { kind: 'duplicate', existing: { ...existing, over: true }, message: (err as Error).message }
       reportError(err, `chat:${action.kind}`)
       mod.invalidate(ctx)
       return { kind: 'duplicate', existing, message: failureMessage(err) }
@@ -225,9 +245,10 @@ const STUCK_WHERE: Record<string, string> = {
   edit_todo: 'your to-dos',
 }
 /** "It went through": close the stuck row as done (the person saw it on the screen). Reconciled, never re-run. */
-export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc): Promise<ChatActionEnvelope | null> {
+export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc, ctx?: ExecCtx): Promise<ChatActionEnvelope | null> {
+  const found = wentThrough && ctx ? await moduleFor(action.kind)?.wentThrough?.(action, ctx) : undefined
   const r = wentThrough
-    ? await rpc.finish(action.id, true, { ...(action.result ?? {}), confirmed_by_person: true })
+    ? await rpc.finish(action.id, true, { ...(action.result ?? {}), ...found, confirmed_by_person: true })
     : await rpc.finish(action.id, false, null, "You told me this didn't go through. Ask again if you still want it.")
   return r.action
 }
@@ -270,7 +291,7 @@ export function outcomeLine(action: ChatActionEnvelope): string | null {
     case 'rsvp':
       return rsvpDoneText(action)
     case 'record_payment':
-      return action.result?.confirmed_existing === true ? CONFIRMED_EXISTING : action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
+      return action.result?.second === true ? SECOND_SAVED : action.result?.confirmed_existing === true ? CONFIRMED_EXISTING : action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
     case 'edit_todo':
       return 'To-do updated.'
     default:

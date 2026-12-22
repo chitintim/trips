@@ -10,7 +10,12 @@ import type { ChaseKind } from './chaseKinds.ts'
 export type Db = any
 export type { EmailSender }
 
-export type EngineMode = 'off' | 'dry_run' | 'live'
+/**
+ * off: nothing. dry_run: no email, no claim, no waitlist write; only the housekeeping the once-a-day job already did
+ * (stage sync, auto-decide, receipt deadlines). digest_preview: the release window, everything as live except that the
+ * new daily email is only planned (bar "We have an answer"). live.
+ */
+export type EngineMode = 'off' | 'dry_run' | 'digest_preview' | 'live'
 
 /** Everything a run function needs besides the database, the sender and the clock. */
 export interface RunOptions {
@@ -26,7 +31,7 @@ export interface RunOptions {
   sleep?: (ms: number) => Promise<void>
 }
 
-export const isDry = (o: RunOptions): boolean => o.mode !== 'live'
+export const isDry = (o: RunOptions): boolean => o.mode === 'dry_run'
 
 /** A trip as the engine reads it. */
 export interface TripRow {

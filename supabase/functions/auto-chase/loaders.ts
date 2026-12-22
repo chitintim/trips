@@ -99,7 +99,7 @@ export async function loadEngineConfig(db: Db): Promise<{ mode: EngineMode; dige
   try {
     const { data, error } = await db.from('reminder_engine_config').select('mode, digest_hour').maybeSingle()
     if (error || !data) return { mode: 'dry_run', digestHour: 8, fromDatabase: false }
-    const mode = data.mode === 'live' || data.mode === 'off' ? (data.mode as EngineMode) : 'dry_run'
+    const mode = data.mode === 'live' || data.mode === 'off' || data.mode === 'digest_preview' ? (data.mode as EngineMode) : 'dry_run'
     const h = Number(data.digest_hour)
     return { mode, digestHour: Number.isInteger(h) && h >= 0 && h <= 23 ? h : 8, fromDatabase: true }
   } catch {

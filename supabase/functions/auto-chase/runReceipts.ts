@@ -13,7 +13,8 @@ export async function runReceipts(
 ): Promise<ReceiptPassSummary | { skipped_reason: string }> {
   try {
     const makeSenders = deps.senders ?? createReceiptSenders
-    // A dry run applies deadlines (the job always did) but sends none of the reminder or result emails: result notices stay recoverable for 7 days.
+    // dry_run applies deadlines (the job always did) but sends none of the reminder or result emails: result notices stay recoverable for 7 days.
+    // A dry run asked for in the request never gets here.
     const senders = isDry(opts) ? null : makeSenders(sender, opts.appBaseUrl)
     return await (deps.passes ?? runReceiptPasses)(db, now, senders)
   } catch (e) {

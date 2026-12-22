@@ -22,7 +22,7 @@ export function baseTrip(extra: Row = {}): Row {
 /** A to-do for Sam, due tomorrow (2026-12-23) when the clock says 22 Dec: the "due tomorrow" reminder is Sam's. */
 export const dueTomorrow = (extra: Row = {}): Row => ({ id: ACTION, trip_id: TRIP, title: 'Book flights', assigned_to: SAM, deadline_kind: 'fixed', due_date: '2026-12-23', completed_at: null, section_id: null, who_mode: 'someone', ...extra })
 
-export function world(seed: Record<string, Row[]> = {}, opts: { mode?: 'off' | 'dry_run' | 'live' | null } = {}) {
+export function world(seed: Record<string, Row[]> = {}, opts: { mode?: 'off' | 'dry_run' | 'digest_preview' | 'live' | null } = {}) {
   const mode = opts.mode === undefined ? 'live' : opts.mode
   const db = new FakeDb({
     trips: [baseTrip()],

@@ -84,6 +84,8 @@ export function brandedFrom(envValue: string | undefined, fallbackAddress: strin
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
 const MAX_TRIES = 3
 const MAX_WAIT_MS = 10_000
+/** One request to the provider; without a limit a hung connection would stall the whole reminder run. */
+const SEND_TIMEOUT_MS = 15_000
 
 /** A subject on one line: line breaks and control characters removed (header injection). */
 export function oneLineSubject(s: string): string {
@@ -165,6 +167,7 @@ class BrevoEmailSender implements EmailSender {
     const name = (message.toName ?? '').replace(CONTROL_CHARS, '').trim()
     const response = await postWithBackoff('Brevo', () => fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       headers: {
         'api-key': this.#apiKey,
         'content-type': 'application/json',
@@ -217,7 +220,7 @@ export function createResendSender(opts: {
           ? { headers: { 'List-Unsubscribe': `<${message.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
           : {}),
       })
-      const response = await postWithBackoff('Resend', () => doFetch('https://api.resend.com/emails', { method: 'POST', headers, body }), sleep)
+      const response = await postWithBackoff('Resend', () => doFetch('https://api.resend.com/emails', { method: 'POST', headers, body, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }), sleep)
       if (!response.ok) return await failFrom('Resend', response)
       const json = (await response.json().catch(() => ({}))) as { id?: string }
       return { provider: 'resend', providerMessageId: json.id ?? null }

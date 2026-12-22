@@ -17,7 +17,7 @@
 import { renderWaitlistOfferEmail } from '../_shared/emailTemplate.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { tripPlaces } from '../_shared/todos/deps/rsvpStanding.ts'
-import { unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
+import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
 import { momentText } from './chaseCopy.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { chaseScopes } from './chaseScope.ts'
@@ -25,7 +25,7 @@ import { decideEmailSuppression } from './emailSuppression.ts'
 import { localDate, localTimeText, recipientZone } from './localTime.ts'
 import { firstNameOf, loadUsers, readInWithFallback, type UserRow } from './loaders.ts'
 import { MAX_OFFERS_PER_STINT, OFFER_KIND, offerKey } from './schedule.ts'
-import { claimNotification, finishNotification, isSentRow, sendSafely, defaultSleep } from './send.ts'
+import { claimNotification, contentKey, finishNotification, isSentRow, sendSafely, defaultSleep } from './send.ts'
 import type { Counts, Db, EmailSender, ParticipantRow, PlannedEmail, RunOptions, TripCtx } from './types.ts'
 import { isDry } from './types.ts'
 
@@ -178,10 +178,8 @@ export async function runWaitlist(
         const claim = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
         if (!claim.claimed) continue
         const unsubscribeUrl = await unsubscribeUrlFor({ userId: w.user_id, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
-        const sent = await sendSafely(sender, {
-          toEmail: user!.email as string, toName: user?.full_name ?? undefined, subject: rendered.subject, text: rendered.text, html: rendered.html,
-          idempotencyKey: key, unsubscribeUrl: unsubscribeUrl ?? undefined,
-        })
+        const message = { toEmail: user!.email as string, toName: user?.full_name ?? undefined, subject: rendered.subject, text: rendered.text, html: rendered.html, unsubscribeUrl: unsubscribeUrl ?? undefined }
+        const sent = await sendSafely(sender, { ...message, idempotencyKey: await contentKey(key, message) })
         await finishNotification(db, claim.id, { status: sent.ok ? 'sent' : 'failed', detail: sent.ok ? null : sent.detail, now: new Date() })
         if (sent.ok) counts.offer_emails_sent++
         else counts.offer_emails_failed++
@@ -200,6 +198,6 @@ async function offerInput(user: UserRow | undefined, userId: string, trip: TripC
     tripName: trip.name,
     expiresLabel: momentText(expiresAt, zone, now),
     openUrl: emailLink(opts.appBaseUrl, trip.id, DEEP_LINKS.rsvp()),
-    footer: { unsubscribeUrl: await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), profileUrl: `${opts.appBaseUrl}/` },
+    footer: { unsubscribeUrl: unsubscribePageUrl(await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl), profileUrl: `${opts.appBaseUrl}/` },
   }
 }

@@ -11,7 +11,7 @@
 // While a row is pending, failed or skipped its channel stays 'skipped', so an older copy of the Emails panel never shows an unsent mail as sent.
 //
 // A crash between "the provider accepted it" and "marked sent" is covered twice: the row stays pending, a later run claims it again, and the
-// provider's own Idempotency-Key (user and date) answers with the first message instead of sending a second one.
+// provider's own Idempotency-Key (user, date and a hash of the content) answers with the first message instead of sending a second one.
 import { EmailSendError, type EmailMessage, type EmailSendReceipt } from '../_shared/emailSender.ts'
 import type { Db, EmailSender } from './types.ts'
 
@@ -157,6 +157,17 @@ export async function sendSafely(sender: EmailSender, message: EmailMessage): Pr
     console.warn('[auto-chase] send failed:', redact(e instanceof Error ? e.message : String(e)).slice(0, 200))
     return { ok: false, retryable: true, detail: 'send_failed' }
   }
+}
+
+/**
+ * The provider's Idempotency-Key for one email: `base` plus a hash of exactly what is sent. A retry of the same email is
+ * answered with the first one; an email whose content has changed gets a new key (reusing a key with another body is
+ * refused by the provider, 409).
+ */
+export async function contentKey(base: string, message: EmailMessage): Promise<string> {
+  const text = JSON.stringify([message.toEmail, message.toName ?? '', message.subject, message.text, message.html ?? '', message.unsubscribeUrl ?? ''])
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return `${base}:${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
 export const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))

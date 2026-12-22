@@ -77,8 +77,9 @@ SET LOCAL statement_timeout = '60s';
 --   notifications.title text NULL    a snapshot of what the email was about, so a to-do deleted later still reads right in the organiser's "what was sent" list.
 --   notifications.detail text NULL   a short reason code ('opted_out', 'no_provider', 'muted', 'paused', 'send_failed', 'permanent:422'). Never an address or a provider message.
 --   trip_participants.reminders_muted boolean NOT NULL DEFAULT false   "no reminder emails from THIS trip" for one person (set by the email-unsubscribe function, honoured by the engine).
---   public.reminder_engine_config    one row: mode 'off' | 'dry_run' | 'live' and the hour of the daily email. Starts as 'dry_run': the new engine logs what it WOULD send until
---                                    someone sets mode = 'live' (supabase/rehearsal/20261222150000_reminders_cron_cutover.sql). A missing row is read as 'dry_run'.
+--   public.reminder_engine_config    one row: mode 'off' | 'dry_run' | 'digest_preview' | 'live' and the hour of the daily email. Starts as 'dry_run' (no email; only the housekeeping the old
+--                                    daily job did). 'digest_preview' is for the release window: as live, but the daily email is only planned, except "We have an answer". 'live' sends.
+--                                    Changed by hand (supabase/rehearsal/20261222150000_reminders_cron_cutover.sql). A missing row is read as 'dry_run'.
 --   public.reminder_run_log          one row per engine run (counts, and in a dry run the plan: who would get what, never addresses). The engine prunes rows older than 30 days.
 -- NOT in this migration, on purpose: the cron schedule (hourly), the switch to live, and the "new trips start with reminders on" column default on trips.chase_settings.
 -- THIS MIGRATION CHANGES NOTHING ABOUT WHO GETS EMAIL. The old auto-chase (still deployed when this is applied, and again after a function rollback) ignores reminder_engine_config.mode and
@@ -161,11 +162,14 @@ COMMENT ON COLUMN public.trip_participants.reminders_muted IS 'The person asked 
 -- ---------------------------------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.reminder_engine_config (
   id          boolean     PRIMARY KEY DEFAULT true CONSTRAINT reminder_engine_config_single_row CHECK (id),
-  mode        text        NOT NULL DEFAULT 'dry_run' CONSTRAINT reminder_engine_config_mode_check CHECK (mode IN ('off', 'dry_run', 'live')),
+  mode        text        NOT NULL DEFAULT 'dry_run' CONSTRAINT reminder_engine_config_mode_check CHECK (mode IN ('off', 'dry_run', 'digest_preview', 'live')),
   digest_hour integer     NOT NULL DEFAULT 8 CONSTRAINT reminder_engine_config_hour_check CHECK (digest_hour BETWEEN 0 AND 23),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE public.reminder_engine_config IS 'One row. mode: off = the engine does nothing; dry_run = it logs what it WOULD send (reminder_run_log.plan) and sends nothing; live = it sends. digest_hour = the hour (on each person''s own clock) the daily email goes out.';
+-- the table is created IF NOT EXISTS: restate the check so an earlier three-value one is widened too
+ALTER TABLE public.reminder_engine_config DROP CONSTRAINT IF EXISTS reminder_engine_config_mode_check;
+ALTER TABLE public.reminder_engine_config ADD CONSTRAINT reminder_engine_config_mode_check CHECK (mode IN ('off', 'dry_run', 'digest_preview', 'live'));
+COMMENT ON TABLE public.reminder_engine_config IS 'One row. mode: off = the engine does nothing; dry_run = no email, only the housekeeping the old daily job did (what it WOULD send is in reminder_run_log.plan); digest_preview = for the release window: as live, but the daily email is only planned, except "We have an answer"; live = it sends. digest_hour = the hour (on each person''s own clock) the daily email goes out.';
 INSERT INTO public.reminder_engine_config (id, mode) VALUES (true, 'dry_run') ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.reminder_run_log (

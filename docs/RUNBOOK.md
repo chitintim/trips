@@ -173,16 +173,23 @@ Start only after the wave-1 release (1.6) is complete and checked. Same ground r
 | 4 | `20261222120000_plan_apply` (needs 1) | preflight, rehearsal; rollback in the file. **Refuses if two plan entries already point at one option: run the pre-flight first.** | A stale tab's "Put on the plan" for an option already there gets a duplicate error instead of a second entry. |
 | 5 | `20261222130000_dashboard_rpc` | preflight, rehearsal | Nothing. Then run `20261222130000_dashboard_indexes_concurrent.sql` **one statement at a time**. |
 | 6 | `20261222140000_people_waitlist_invites` (needs 1) | preflight, rehearsal, rollback | A full trip really is full; the last organiser cannot be removed or demoted; people are removed, never deleted. |
-| 7 | `20261222150000_reminders` | preflight, rehearsal | Nothing. New trips default to reminders on. |
-| 8 | `20261222180000_money_ux` | preflight, rehearsal, rollback | Nothing until the new front end records a payment by hand. |
+| 7 | `20261222150000_reminders` | preflight, rehearsal | Nothing. It changes nothing about who gets email: the new-trip "reminders on" default is set by the cut-over file (step 11), not by the migration. |
+| 8 | `20261222180000_money_ux` | preflight, rehearsal, rollback | Nothing until the new front end records a payment by hand. Signed-in people can no longer read who added an expense (`_expense_creator`). |
+
+**Applying each file**
+- Apply a whole file in one transaction (the SQL editor does that with a pasted file; otherwise wrap it in `begin; ... commit;`). Never statement by statement: each file starts with `SET LOCAL lock_timeout` / `statement_timeout`, which only work inside a transaction. The one exception is the index file `20261222130000_dashboard_indexes_concurrent.sql`, which must NOT be in a transaction: run its statements one at a time.
+- **Never run `20261222090000_atomic_creates` again once `120000` or `140000` are applied** (it would put back a `save_booking` without end dates and a `redeem_invitation` that accepts switched-off links). The file now refuses, but do not rely on it. In the same way never re-run the wave-1 `20261221120000_save_expense` after `180000`: it would undo the richer delete record (undo of receipts) and hand `_expense_creator` back to signed-in people. That one does not refuse.
+- Pre-flight `120000`: group B must be empty (two plan entries for one option on one trip). Group B2 counts entries that point at another trip's option (0 on 22 Dec 2026).
+
+**Rolling back the database** (only after the front end and functions that use it are rolled back), newest first: `180000` rollback file; reminders (cron statement 7 first, then the statements in the migration header); `140000` rollback file; `120000` block at the bottom of the migration; the others have their statements in the file header and are harmless to leave.
 
 **Before the functions**
-1. The `reminder_engine_config.mode` check must allow `digest_preview` (part of migration `20261222150000_reminders`). Check: `select pg_get_constraintdef(oid) from pg_constraint where conname = 'reminder_engine_config_mode_check';` lists four modes. If it lists three, stop: step 8 cannot be done.
+1. The `reminder_engine_config.mode` check must allow `digest_preview` (part of migration `20261222150000_reminders`). Check: `select pg_get_constraintdef(oid) from pg_constraint where conname = 'reminder_engine_config_mode_check';` lists four modes. If it lists three, stop: step 10 cannot be done.
 2. `npx supabase secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref vrmhwfrpdaiovulornli`. Once. Never regenerate it: every emailed unsubscribe link would stop working.
 3. A working `ANTHROPIC_API_KEY` locally, then the chat evaluation (`scripts/eval-trip-chat.ts --run`). Offline tests cannot show that the API accepts a request (it refused two schemas that passed every check), so the gates below are real requests.
 
 **Edge functions, in this order** (record the current versions first; 1.3 has the commands). Deploy one, run its gate straight away on the unfinished test trip, and roll that function back if it fails.
-1. `ingest` (canary), then gate B. 2. `parse-receipt`, gate A. 3. `reorganize-plan`, gate C. 4. `refresh-fx-rates` (call it with `{"dry_run":true}` and the service credential: same answer shape as before). 5. `trip-chat`, gate D.
+1. `ingest` (canary), then gate B. 2. `parse-receipt`, gate A. 3. `reorganize-plan`, gate C. 4. `refresh-fx-rates` (call it with `{"dry_run":true}` and the service credential: same answer shape as before). Known fault, not fixed by this release: the nightly cron job sends the project's public (anon) key while the function requires the service key, so no rates have been stored since 6 July 2026 although `cron.job_run_details` says "succeeded" (that only means the request was queued). The Health tab's exchange-rate card stays red until the job or the function is changed. 5. `trip-chat`, gate D.
 6. `email-unsubscribe` (**new**, `--no-verify-jwt`), `invite-signup` (**new**, `--no-verify-jwt`), gate E.
 7. `payment-notice`, `payment-confirm` (`--no-verify-jwt`), `receipt-notice`, `receipt-claim` (`--no-verify-jwt`). Gate: they boot (no-token call answers 401, a bad token 400). No sends.
 8. **Not `auto-chase` yet** (step 10). `nudge-draft` and `admin-invitation-account` did not change.
@@ -201,7 +208,7 @@ Start only after the wave-1 release (1.6) is complete and checked. Same ground r
     2. At once: `update public.reminder_engine_config set mode = 'digest_preview', updated_at = now();`
     3. Run cron statements 1 and 2 of `20261222150000_reminders_cron_cutover.sql` (hourly).
     4. Send one test digest to the owner: `{"test_digest":{"trip_id":ZZ,"user_id":<owner>,"to_email":<owner>}}` (needs one open dated to-do; writes nothing). Open its "Stop all reminder emails" link: the app page asks, stops, and can turn them back on. Check the mail has the one-click unsubscribe header, then turn the owner's emails back on in the profile.
-11. After about 24 hours read what would have been sent (cron statement 3). If right: statement 4 (`live`). Kill switch: statement 5.
+11. After about 24 hours read what would have been sent (cron statement 3). If right: statement 4 (`live`), then statement 5 at once (new trips start with reminders on; write down the time it prints, a rollback needs it). Kill switch: statement 6. Do not run statement 5 before the new `auto-chase` is deployed and `live`: the old function ignores the mode and would email a new trip's members.
 12. Turn open sign-up off (section 9), LAST, and soon after the first real sign-up has worked.
 13. Regenerate `src/types/database.types.ts`; run `node scripts/check-live-drift.mjs --live`. Refresh tabs still on the old front end before reading anything into odd behaviour.
 
@@ -214,7 +221,7 @@ Start only after the wave-1 release (1.6) is complete and checked. Same ground r
 | `digest_preview` (the 24-hour window) | waitlist offers, receipt reminders and results, and "We have an answer" are sent as in `live`; everything else in the new daily email is only logged in `reminder_run_log.plan` | as `live` for what it sends |
 | `live` | all | all |
 
-A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. While in `digest_preview` people do not get the ordinary reminders, so do not leave it longer than needed. If `auto-chase` must be rolled back, redeploy the previous version and put the schedule back (statement 6).
+A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. While in `digest_preview` people do not get the ordinary reminders, so do not leave it longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode, so follow cron statement 7 in its order: job off; drop the new-trip default; switch reminders off on trips created since statement 5; put the `0 9 * * *` schedule back; redeploy the previous version; only then switch the job on.
 
 ---
 

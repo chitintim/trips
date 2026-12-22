@@ -131,6 +131,16 @@
     eq('a plain-string key (written by hand) counts as claimed', (await call(CREATOR, `select claim_proposal_action($1, 'old-key') j`, [P])).r?.j, false)
   }
 
+  // ---- as large as the functions make them: 60 actions, keys of 128 characters (the contract's limits), all claimed and kept
+  {
+    const P = await newProposal()
+    const keys = Array.from({ length: 60 }, (_, i) => String(i).padStart(128, 'k'))
+    let claimed = 0
+    for (const k of keys) if ((await call(CREATOR, `select claim_proposal_action($1, $2) j`, [P, k])).r?.j === true) claimed++
+    eq('60 actions with 128-character keys are all claimed and stored', [claimed, (await keysOf(P)).length], [60, 60])
+    await fails('a 129-character key is refused', CREATOR, `select claim_proposal_action($1, $2) j`, [P, 'k'.repeat(129)], { code: '22023', hint: 'bad_key' })
+  }
+
   // ---- the unique index: one plan event per decided option
   {
     const ins = (n, opt) => call(null, `insert into trip_timeline_events(trip_id, event_date, title, source_option_id, created_by) values ($1,'2027-01-12',$2,$3,$4) returning id`, [TP, 'E' + n, opt, U(ORG)])

@@ -2,7 +2,7 @@
  * The words the People screen puts in its headline and second lines. Pure: the rules about places, replies and the waitlist are elsewhere
  * (rsvpStanding, capacityRule, waitlist); this only says them.
  */
-import { formatDay, replyByDate, tripToday, tripZone, type TripZoneSource } from '../../../lib/time'
+import { diffDays, formatDay, replyByDate, tripToday, tripZone, type TripZoneSource } from '../../../lib/time'
 import { placeIsHeld, type TripPlaces } from './rsvpStanding'
 
 /** "All 8 places taken · 2 on the waitlist". '' when there is nothing to add to the headline. */
@@ -24,6 +24,23 @@ export function replyByWords(deadline: string | null | undefined, trip: TripZone
   const date = replyByDate(deadline, tripZone(trip))
   if (!date) return null
   return date < tripToday(trip as Parameters<typeof tripToday>[0], now) ? `Replies closed on ${formatDay(date)}` : `Reply by ${formatDay(date)}`
+}
+
+export interface ReplyByLine {
+  /** "Reply by Wed 13 Jan · 5 days left", "Reply by Fri 8 Jan · today", "Replies closed on Wed 13 Jan". */
+  text: string
+  /** warn from two days before; muted otherwise. */
+  tone: 'muted' | 'warn'
+}
+
+/** The reply-by date with how long is left, both on the trip's calendar. null without a date. */
+export function replyByLine(deadline: string | null | undefined, trip: TripZoneSource, now: Date = new Date()): ReplyByLine | null {
+  const words = replyByWords(deadline, trip, now)
+  const date = replyByDate(deadline, tripZone(trip))
+  if (!words || !date) return null
+  const days = diffDays(tripToday(trip as Parameters<typeof tripToday>[0], now), date)
+  if (days === null || days < 0) return { text: words, tone: 'muted' }
+  return { text: `${words} · ${days === 0 ? 'today' : `${days}\u00a0${days === 1 ? 'day' : 'days'} left`}`, tone: days <= 2 ? 'warn' : 'muted' }
 }
 
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth']

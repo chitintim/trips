@@ -9,6 +9,8 @@ export interface RsvpStandingNoticeProps {
   tripName: string
   /** Opens the RSVP sheet with this answer preselected. */
   onAnswer: (answer: RsvpAnswer) => void
+  /** This is the decision the screen is about (somebody who has not replied): "I'd still like to come" is the filled button. */
+  primary?: boolean
 }
 
 /**
@@ -17,7 +19,7 @@ export interface RsvpStandingNoticeProps {
  * Nothing is asked of you; the buttons are there if you want to say something.
  * Returns null when the standing has no such line.
  */
-export function RsvpStandingNotice({ standing, tripName, onAnswer }: RsvpStandingNoticeProps) {
+export function RsvpStandingNotice({ standing, tripName, onAnswer, primary = false }: RsvpStandingNoticeProps) {
   const line = rsvpStandingLine(standing, tripName)
   if (!line) return null
   // A freed place goes to the waitlist first, so "I'd still like to come" would jump the queue.
@@ -43,7 +45,7 @@ export function RsvpStandingNotice({ standing, tripName, onAnswer }: RsvpStandin
       {standingReplacesAnswerButton(standing) && (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           {canJoin && (
-            <Button variant="secondary" fullWidth onClick={() => onAnswer('in')}>
+            <Button variant={primary ? 'primary' : 'secondary'} fullWidth onClick={() => onAnswer('in')}>
               {STILL_COMING_LABEL}
             </Button>
           )}

@@ -11,9 +11,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * - quiet: teal text, no box. "See all 12", "Change the rate".
    * - danger: filled red. Only the last step of "Are you sure?".
    * - danger-quiet: red text. "Remove from trip", "Delete".
+   * - danger-outline: red outline and red text: the last step while something still has to be typed ("Delete my account"), and a destructive button
+   *   that stands alone ("Reset replies").
    * Old names: `outline` is `secondary`, `ghost` is `quiet`.
    */
-  variant?: 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' | 'ghost' | 'outline'
+  variant?: 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' | 'danger-outline' | 'ghost' | 'outline'
 
   /**
    * sm is 44px (beside a heading, in a row); md and lg are 48px. Text is 16px in all of them.
@@ -68,7 +70,7 @@ export interface MissingField {
  */
 function resolveVariant(
   variant: ButtonProps['variant']
-): 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' {
+): 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' | 'danger-outline' {
   if (variant === 'outline') return 'secondary'
   if (variant === 'ghost') return 'quiet'
   return variant ?? 'primary'
@@ -160,6 +162,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       secondary: 'border border-[var(--border-control)] text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] active:bg-[var(--surface-sunken)]',
       quiet: 'text-[var(--text-action)] hover:bg-[var(--action-soft)] active:bg-[var(--action-soft)]',
       danger: 'bg-[var(--danger)] text-[var(--on-danger)]',
+      'danger-outline': 'border border-[var(--text-danger)] text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
       'danger-quiet': 'text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
     }
 

@@ -86,6 +86,9 @@
 @utility z-tooltip { z-index: var(--z-tooltip); }
 @utility z-toast { z-index: var(--z-toast); }
 @utility shadow-float { box-shadow: var(--shadow-float); }
+/* A person's name beside a field or an amount: it wraps between words and at its own hyphens and keeps room to do so. The row around it is
+   "flex flex-wrap", so what is beside it goes underneath instead of squeezing the name. */
+@utility wrap-names { flex: 1 1 10rem; min-width: min(10rem, 100%); overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 
 /* ====================================================================== */
 /* Base surface / text tokens - swap by color-scheme and .dark override   */

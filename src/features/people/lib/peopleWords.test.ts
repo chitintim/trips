@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { offerEndsWords, placesLine, queueWords, replyByWords } from './peopleWords'
+import { offerEndsWords, placesLine, queueWords, replyByLine, replyByWords } from './peopleWords'
 
 describe('people words', () => {
   it('says how full the trip is', () => {
@@ -8,6 +8,15 @@ describe('people words', () => {
     expect(placesLine({ capacity: 8, going: 7, waitlisted: 1, free: 0 })).toBe('7 of 8 places taken · 1 on the waitlist · a free place is held for the waitlist')
     expect(placesLine({ capacity: null, going: 3, waitlisted: 0, free: null })).toBe('')
     expect(placesLine({ capacity: 8, going: 9, waitlisted: 0, free: -1 })).toBe('8 places for 9 going')
+  })
+  it('adds how long is left to the reply-by date, amber from two days before', () => {
+    const trip = { time_zone: 'Asia/Tokyo' }
+    const now = new Date('2027-01-08T09:30:00Z')
+    expect(replyByLine('2027-01-13T09:00:00.000Z', trip, now)).toEqual({ text: 'Reply by Wed 13 Jan · 5\u00a0days left', tone: 'muted' })
+    expect(replyByLine('2027-01-09T09:00:00.000Z', trip, now)).toEqual({ text: 'Reply by Sat 9 Jan · 1\u00a0day left', tone: 'warn' })
+    expect(replyByLine('2027-01-08T09:00:00.000Z', trip, now)).toEqual({ text: 'Reply by Fri 8 Jan · today', tone: 'warn' })
+    expect(replyByLine('2027-01-07T09:00:00.000Z', trip, now)).toEqual({ text: 'Replies closed on Thu 7 Jan', tone: 'muted' })
+    expect(replyByLine(null, trip, now)).toBeNull()
   })
   it('gives the reply-by date, and says when it has passed on the trip\'s clock', () => {
     const trip = { time_zone: 'Asia/Tokyo' }

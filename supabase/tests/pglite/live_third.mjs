@@ -203,6 +203,24 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   eq('another amount for the same debt: refused', (await carry(4)).e?.hint, 'already_carried')
 }
 
+// ---------------------------------------------------------------------------------------------------------------- nobody can point their profile's address at somebody else
+{
+  const who = '00000000-0000-4000-8000-0000000000e1'
+  await own(`insert into auth.users(id, email) values ($1, 'first@invalid.example')`, [who])
+  const email = async () => (await one(`select email from users where id=$1`, [who]))?.email
+  eq('sign-up still makes the profile with the address', await email(), 'first@invalid.example')
+  await refused('a person cannot write another address into their profile', who, 'forbidden', `update users set email = 'victim@invalid.example' where id=$1`, [who])
+  await refused('... not even together with a name', who, 'forbidden', `update users set full_name = 'X', email = 'victim@invalid.example' where id=$1`, [who])
+  ok('... nor by an upsert', !!(await as(who, `insert into users(id, email) values ($1, 'victim@invalid.example') on conflict (id) do update set email = excluded.email`, [who])).e)
+  eq('... and the address is unchanged', await email(), 'first@invalid.example')
+  eq('the rest of the profile saves', (await as(who, `update users set full_name = 'Named', email = 'first@invalid.example' where id=$1`, [who])).n, 1)
+  await own(`update auth.users set email = 'second@invalid.example' where id=$1`, [who])
+  eq('a confirmed email change still reaches the profile', await email(), 'second@invalid.example')
+  await good('the admin\'s correction (service role) still works', 'svc', `update users set email = 'third@invalid.example' where id=$1`, [who])
+  eq('... and is stored', await email(), 'third@invalid.example')
+  await own(`delete from auth.users where id=$1`, [who])
+}
+
 // ---------------------------------------------------------------------------------------------------------------- roll back newest first, then apply everything again
 {
   const roll = [...release].reverse()

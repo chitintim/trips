@@ -64,7 +64,7 @@ interface Expect {
   answerExcludes?: string[]
 }
 interface Turn { say: string; expect?: Expect }
-interface Case { id: string; group: string; as: 'organiser' | 'participant'; turns: Turn[] }
+interface Case { id: string; group: string; as: 'organiser' | 'participant'; turns: Turn[]; /** Canned read results for this case only (replace the shared ones by tool name). */ reads?: Record<string, unknown> }
 interface Fixture {
   today: string
   trip: Record<string, unknown> & { start_date: string; end_date: string; name: string; location: string | null; base_currency: string }
@@ -345,7 +345,7 @@ async function main() {
                 return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify({ ok: true, note: 'Stored. The person will see a card and must approve it.' }) }
               }
               recorded.push({ tool: u.name, input })
-              const r = readFromFixture(fx, u.name, input, c.as)
+              const r = readFromFixture(c.reads ? { ...fx, reads: { ...fx.reads, ...c.reads } } : fx, u.name, input, c.as)
               return { type: 'tool_result', tool_use_id: u.id, content: r.content, ...(r.is_error ? { is_error: true } : {}) }
             })
             conversation.push({ role: 'user', content: results })

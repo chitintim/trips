@@ -86,7 +86,7 @@ Deno.test('tool calls: at most 6 run per round, every tool_use still gets a resu
 })
 
 Deno.test('tool results: the round total is capped and the model sees the truncation marker', () => {
-  const big = (id: string) => ({ type: 'tool_result' as const, tool_use_id: id, content: 'y'.repeat(8000) })
+  const big = (id: string) => ({ type: 'tool_result' as const, tool_use_id: id, content: 'y'.repeat(12000) })
   const capped = capRoundResults([big('a'), big('b'), big('c'), big('d'), big('e')], MAX_ROUND_RESULT_CHARS)
   const total = capped.reduce((a, b) => a + (b.type === 'tool_result' ? b.content.length : 0), 0)
   assert(total <= MAX_ROUND_RESULT_CHARS, `total ${total}`)
@@ -153,7 +153,7 @@ Deno.test('loadHistory: window start is stable, current turn skipped, size bound
   const h = await loadHistory(client, TRIP, ME, null, new Map(), null)
   // 60 rows -> start = floor((60-24)/12)*12 = 36 -> 24 rows, first is m36
   assertEquals(h.messages.length, 24)
-  assertEquals((h.messages[0] as { content: string }).content, 'm36')
+  assertEquals((h.messages[0] as { content: string }).content, '[Earlier in this chat: 36 older messages are not shown.]\nm36')
 })
 
 Deno.test('daily spend: one reservation per turn, sized like the turn cost bound, refusals become the plain spend_limit error, an unreachable budget refuses (fail closed)', async () => {

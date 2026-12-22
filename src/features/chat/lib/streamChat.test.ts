@@ -20,7 +20,7 @@ describe('SSE parser', () => {
     expect(evs[3]).toEqual({ type: 'done', message: '', messageId: 'm1', actionIds: ['a1'], actionsEnabled: null })
   })
   it('reads actions_enabled from done (hides the "ask me to do things" chips when false)', () => {
-    expect(parseStreamEvent(JSON.stringify({ type: 'done', message: 'x', message_id: 'm', turn_id: 't', actions: [], actions_enabled: false, replayed: true }))).toEqual({ type: 'done', message: 'x', messageId: 'm', actionIds: [], actionsEnabled: false })
+    expect(parseStreamEvent(JSON.stringify({ type: 'done', message: 'x', message_id: 'm', turn_id: 't', actions: [], actions_enabled: false, replayed: true }))).toEqual({ type: 'done', message: 'x', messageId: 'm', actionIds: [], actionsEnabled: false, replayed: true })
   })
   it('handles chunks split mid-line and CRLF, and ignores ": ping" comments', () => {
     const p = createSseParser()

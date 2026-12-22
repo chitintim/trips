@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1'
 import { AiCallError } from '../_shared/aiError.ts'
-import { checkReceiptFile, countPdfPages, isOwnReceiptPath, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_PDF_PAGES, sniffMediaType, toBase64 } from './fileType.ts'
+import { checkReceiptFile, countPdfPages, isOwnReceiptPath, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_PDF_BYTES_UNKNOWN_PAGES, MAX_PDF_PAGES, readPdfPageCount, sniffMediaType, toBase64 } from './fileType.ts'
 
 const bytes = (head: number[], total = head.length) => {
   const b = new Uint8Array(total)
@@ -49,13 +49,34 @@ Deno.test('PDF page count: /Type /Page counted, /Pages not; over the cap is too_
   assertEquals(e.code, 'too_large')
 })
 
-Deno.test('size caps: images 3.6 MB, PDFs 10 MB', () => {
+Deno.test('size caps: images 3.6 MB, PDFs 10 MB when the page tree is readable, 4 MB when it is not', () => {
+  const pdfWithTree = (size: number) => {
+    const b = bytes(PDF, size)
+    b.set(new TextEncoder().encode('\n1 0 obj<</Type /Pages /Count 1>>endobj\n2 0 obj<</Type/Page/Parent 1 0 R>>endobj'), 20)
+    return b
+  }
   assertEquals(checkReceiptFile(bytes(JPEG, MAX_IMAGE_BYTES), 'image/jpeg', 'a.jpg'), 'image/jpeg')
   const tooBigImage = assertThrows(() => checkReceiptFile(bytes(JPEG, MAX_IMAGE_BYTES + 1), 'image/jpeg', 'a.jpg'), AiCallError)
   assertEquals([tooBigImage.code, tooBigImage.status], ['too_large', 413])
-  assertEquals(checkReceiptFile(bytes(PDF, 9 * 1024 * 1024), 'application/pdf', 'a.pdf'), 'application/pdf')
-  assertEquals(checkReceiptFile(bytes(PDF, MAX_PDF_BYTES), 'application/pdf', 'a.pdf'), 'application/pdf')
-  assertThrows(() => checkReceiptFile(bytes(PDF, MAX_PDF_BYTES + 1), 'application/pdf', 'a.pdf'), AiCallError)
+  assertEquals(checkReceiptFile(pdfWithTree(9 * 1024 * 1024), 'application/pdf', 'a.pdf'), 'application/pdf')
+  assertEquals(checkReceiptFile(pdfWithTree(MAX_PDF_BYTES), 'application/pdf', 'a.pdf'), 'application/pdf')
+  assertThrows(() => checkReceiptFile(pdfWithTree(MAX_PDF_BYTES + 1), 'application/pdf', 'a.pdf'), AiCallError)
+  // Page tree not readable (inside a compressed object stream): the 4 MB byte cap applies.
+  assertEquals(readPdfPageCount(bytes(PDF, 1000)), null)
+  assertEquals(checkReceiptFile(bytes(PDF, MAX_PDF_BYTES_UNKNOWN_PAGES), 'application/pdf', 'a.pdf'), 'application/pdf')
+  const e = assertThrows(() => checkReceiptFile(bytes(PDF, MAX_PDF_BYTES_UNKNOWN_PAGES + 1), 'application/pdf', 'a.pdf'), AiCallError)
+  assertEquals(e.code, 'too_large')
+})
+
+Deno.test('PDF page count: the root /Count wins when it is larger than the visible /Type /Page objects', () => {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  const pdf = enc('%PDF-1.7\n1 0 obj<</Type /Pages /Count 250 /Kids [2 0 R]>>endobj\n2 0 obj<</Type /Page /Parent 1 0 R>>endobj')
+  assertEquals(readPdfPageCount(pdf), 250)
+  const e = assertThrows(() => checkReceiptFile(pdf, 'application/pdf', 'a.pdf'), AiCallError)
+  assertEquals(e.code, 'too_large')
+  // A nested /Pages node (has a /Parent) does not count as the root.
+  const nested = enc('%PDF-1.7\n1 0 obj<</Type /Pages /Count 2>>endobj\n3 0 obj<</Type /Pages /Parent 1 0 R /Count 900>>endobj')
+  assertEquals(readPdfPageCount(nested), 2)
 })
 
 Deno.test('toBase64 round-trips large buffers', () => {

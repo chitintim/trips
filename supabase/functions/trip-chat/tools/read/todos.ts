@@ -5,6 +5,7 @@
  * mirror of src/lib/todos) over a snapshot built from the caller's reads
  * (_shared/todos/snapshot.ts), so the list equals the Today page.
  */
+import { boundedResult } from './budget.ts'
 import type { ToolCtx, ToolModule } from '../types.ts'
 import { computeInfo, computeTodos, computeWaitingOn, personalTodos } from '../../../_shared/todos/computeTodos.ts'
 import { todoHref } from '../../../_shared/todos/copy.ts'
@@ -127,13 +128,17 @@ export const getMyTodosTool: ToolModule = readTool({
     const organiser = todos.filter((t) => t.group === 'organiser')
     const info = computeInfo(snapshot, ctx.userId, ctx.now).map((i) => i.text)
     return {
-      content: {
-        count: todos.length,
-        todos: personal.map((t) => todoRow(t, ctx, checklistIds, actionIds)),
-        for_you_as_organiser: organiser.map((t) => todoRow(t, ctx, checklistIds, actionIds)),
-        ...(info.length > 0 ? { not_counted: info } : {}),
-        ...(todos.length === 0 ? { note: "You're all set: nothing is waiting on you." } : {}),
-      },
+      content: boundedResult(
+        {
+          count: todos.length,
+          ...(info.length > 0 ? { not_counted: info } : {}),
+          ...(todos.length === 0 ? { note: "You're all set: nothing is waiting on you." } : {}),
+        },
+        [
+          { key: 'todos', rows: personal.map((t) => todoRow(t, ctx, checklistIds, actionIds)), noun: 'to-dos', rest: 'open the Today page', share: 0.7 },
+          { key: 'for_you_as_organiser', rows: organiser.map((t) => todoRow(t, ctx, checklistIds, actionIds)), truncatedKey: 'organiser_truncated', noun: 'organiser to-dos', rest: 'open the Today page' },
+        ]
+      ),
     }
   },
 })
@@ -167,24 +172,22 @@ export const getWaitingOnTool: ToolModule = readTool({
       }
     }
     return {
-      content: {
-        people_waiting: waiting.totalPeople,
-        total_to_dos: waiting.totalTodos,
-        by_person: waiting.byPerson.map((p) => ({
+      content: boundedResult({ people_waiting: waiting.totalPeople, total_to_dos: waiting.totalTodos }, [
+        { key: 'by_person', noun: 'people', rest: 'pass a question_id for one question', share: 0.5, rows: waiting.byPerson.map((p) => ({
           person: p.name,
           count: p.count,
           overdue: p.overdueCount,
           items: p.todos.map((t) => titleOf(t)),
-        })),
-        by_item: waiting.byItem.map((i) => ({
+        })) },
+        { key: 'by_item', truncatedKey: 'by_item_truncated', noun: 'items', rest: 'pass a question_id for one question', rows: waiting.byItem.map((i) => ({
           title: MEMBER_TEXT_KINDS.has(i.kind) ? wrap(i.title) : i.title,
           waiting_for: i.userIds.map((id) => nameOf(ctx, id)),
           ...(i.due ? { due: dateWords(i.due.slice(0, 10)) ?? i.due } : {}),
           ...(i.overdue ? { overdue: true } : {}),
           ...(i.done != null && i.total != null ? { progress: `${i.done} of ${i.total}` } : {}),
           open_it: `/${ctx.tripId}${i.link}`,
-        })),
-      },
+        })) },
+      ]),
     }
   },
 })

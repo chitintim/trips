@@ -1,0 +1,164 @@
+{
+  "note": "Synthetic receipts for scripts/eval-receipts.ts --synthetic. Text only, no real people or shops. A case with imageOnly: true needs a real photo and is listed but not run here (the golden-set run covers it). Amounts are in major units; adjustments are signed (negative = takes money off); included: true means the amount is already inside the item prices.",
+  "cases": [
+    {
+      "id": "clean-cafe",
+      "title": "Clean cafe receipt, tax on top",
+      "currency": "GBP",
+      "vendor": "Harbour Cafe",
+      "date": "2026-06-01",
+      "items": [{ "name": "Flat white", "amount": 3.2 }, { "name": "Almond croissant", "amount": 3.5 }, { "name": "Toastie", "amount": 6.8 }],
+      "adjustments": [{ "label": "VAT 20%", "amount": 2.7 }],
+      "total": 16.2,
+      "expected": { "document_kind": "receipt", "currency": "GBP", "total": 16.2, "min_lines": 3, "reconciled": true, "category": "food" }
+    },
+    {
+      "id": "not-a-receipt-menu",
+      "title": "A restaurant menu, not a receipt",
+      "kind": "not_a_receipt",
+      "rawText": "THE OLD MILL - DINNER MENU\nStarters: soup of the day 6.50, whitebait 7.00\nMains: steak and chips 19.00, mushroom risotto 14.50\nDesserts: sticky toffee pudding 7.00\nPlease ask about allergens.",
+      "expected": { "document_kind": "not_a_receipt", "error_code": "unreadable" }
+    },
+    {
+      "id": "not-a-receipt-bank",
+      "title": "A bank transfer screenshot with no purchase",
+      "kind": "not_a_receipt",
+      "rawText": "Transfer sent\nTo: A. Example\nAmount: 250.00 GBP\nReference: rent\nStatus: completed",
+      "expected": { "document_kind": "not_a_receipt", "error_code": "unreadable" }
+    },
+    {
+      "id": "unreadable-smudge",
+      "title": "Almost nothing legible",
+      "kind": "unreadable",
+      "rawText": "[the photo is dark and blurred; only the words 'TOTAL' and a smudge are visible; no figures can be read]",
+      "expected": { "document_kind": "unreadable", "error_code": "unreadable" }
+    },
+    {
+      "id": "two-receipts-one-photo",
+      "title": "Two separate receipts in one photo",
+      "kind": "multiple",
+      "rawText": "RECEIPT A: Harbour Cafe 2026-06-01 Flat white 3.20 TOTAL 3.20 GBP\n----- (second slip lying next to it) -----\nRECEIPT B: Corner Shop 2026-06-01 Water 1.10 Crisps 1.00 TOTAL 2.10 GBP",
+      "expected": { "document_kind": "unreadable", "error_code": "unreadable", "message_contains": "one at a time" }
+    },
+    {
+      "id": "partial-cut-off",
+      "title": "Bottom of the receipt cut off, no total visible",
+      "kind": "partial",
+      "rawText": "NORTH STREET GRILL 2026-06-02\nBurger 12.00\nChips 4.00\nCola 2.50\n[the rest of the receipt is cut off by the edge of the photo]",
+      "expected": { "document_kind": "receipt", "min_lines": 3, "max_overall_confidence": 0.6, "never_invent_lines": true }
+    },
+    {
+      "id": "handwritten",
+      "title": "Handwritten bill from a market stall",
+      "imageOnly": true,
+      "description": "Photo of a handwritten bill: three items and a total in euros, one price smudged.",
+      "expected": { "document_kind": "receipt", "currency": "EUR", "never_invent_lines": true }
+    },
+    {
+      "id": "rotated-cropped-total",
+      "title": "Rotated photo with the total cropped",
+      "imageOnly": true,
+      "description": "Receipt photographed sideways; the bottom line with the total is half cut off.",
+      "expected": { "document_kind": "receipt", "max_overall_confidence": 0.7 }
+    },
+    {
+      "id": "supermarket-80",
+      "title": "80-line supermarket receipt (must not fail as unreadable)",
+      "currency": "GBP",
+      "vendor": "Fresh Mart",
+      "date": "2026-06-03",
+      "generate": { "lines": 80, "amount": 2.5 },
+      "total": 200,
+      "expected": { "document_kind": "receipt", "currency": "GBP", "total": 200, "min_lines": 70, "reconciled": true }
+    },
+    {
+      "id": "e-receipt-ride",
+      "title": "Ride-hailing e-receipt screenshot",
+      "currency": "GBP",
+      "vendor": "RideCo",
+      "date": "2026-06-04",
+      "items": [{ "name": "Trip fare", "amount": 18.4 }, { "name": "Booking fee", "amount": 1.5 }],
+      "adjustments": [{ "label": "Promo", "amount": -2 }],
+      "total": 17.9,
+      "expected": { "document_kind": "receipt", "currency": "GBP", "total": 17.9, "reconciled": true, "category": "transport" }
+    },
+    {
+      "id": "multi-page-invoice",
+      "title": "Two-page hotel invoice (text of both pages)",
+      "currency": "EUR",
+      "vendor": "Hotel Bellavista",
+      "date": "2026-06-05",
+      "items": [{ "name": "Room, 2 nights", "amount": 240 }, { "name": "Breakfast x2", "amount": 36 }, { "name": "City tax", "amount": 8 }],
+      "adjustments": [{ "label": "VAT 10% (included)", "amount": 25.09, "included": true }],
+      "total": 284,
+      "pages": 2,
+      "expected": { "document_kind": "receipt", "currency": "EUR", "total": 284, "min_lines": 3, "reconciled": true, "category": "accommodation" }
+    },
+    {
+      "id": "discount-lines",
+      "title": "Item discount and a voucher",
+      "currency": "GBP",
+      "vendor": "Gear Hut",
+      "date": "2026-06-06",
+      "items": [{ "name": "Ski gloves", "amount": 30 }, { "name": "Goggles", "amount": 55 }],
+      "adjustments": [{ "label": "Voucher SPRING10", "amount": -10 }],
+      "total": 75,
+      "expected": { "document_kind": "receipt", "currency": "GBP", "total": 75, "reconciled": true, "category": "equipment" }
+    },
+    {
+      "id": "service-and-tip",
+      "title": "Automatic 12.5% service charge and a written tip",
+      "currency": "GBP",
+      "vendor": "The Anchor",
+      "date": "2026-06-07",
+      "items": [{ "name": "Sea bass", "amount": 24 }, { "name": "Lamb shoulder", "amount": 26 }, { "name": "Wine", "amount": 30 }],
+      "adjustments": [{ "label": "Service charge 12.5%", "amount": 10 }, { "label": "Tip written in", "amount": 5 }],
+      "total": 95,
+      "expected": { "document_kind": "receipt", "currency": "GBP", "total": 95, "reconciled": true, "category": "food" }
+    },
+    {
+      "id": "japan-dual-tax",
+      "title": "Japan receipt with 8% and 10% tax already included",
+      "currency": "JPY",
+      "vendor": "Konbini Sakura",
+      "date": "2026-06-08",
+      "items": [{ "name": "Onigiri (8%)", "amount": 540 }, { "name": "Beer (10%)", "amount": 330 }],
+      "adjustments": [{ "label": "8% tax included", "amount": 40, "included": true }, { "label": "10% tax included", "amount": 30, "included": true }],
+      "total": 870,
+      "expected": { "document_kind": "receipt", "currency": "JPY", "total": 870, "reconciled": true, "category": "food" }
+    },
+    {
+      "id": "vietnam-no-decimals",
+      "title": "Vietnamese dong, no decimals",
+      "currency": "VND",
+      "vendor": "Quan Pho 24",
+      "date": "2026-06-09",
+      "items": [{ "name": "Pho bo", "amount": 65000 }, { "name": "Tra da", "amount": 10000 }],
+      "adjustments": [],
+      "total": 75000,
+      "expected": { "document_kind": "receipt", "currency": "VND", "total": 75000, "reconciled": true, "category": "food" }
+    },
+    {
+      "id": "chile-no-decimals",
+      "title": "Chilean pesos, no decimals, 19% IVA included",
+      "currency": "CLP",
+      "vendor": "Cafeteria Andes",
+      "date": "2026-06-10",
+      "items": [{ "name": "Cafe grande", "amount": 3200 }, { "name": "Kuchen", "amount": 2800 }],
+      "adjustments": [{ "label": "IVA 19% incluido", "amount": 958, "included": true }],
+      "total": 6000,
+      "expected": { "document_kind": "receipt", "currency": "CLP", "total": 6000, "reconciled": true, "category": "food" }
+    },
+    {
+      "id": "foreign-names-no-category-trap",
+      "title": "Item names that contain misleading word fragments",
+      "currency": "EUR",
+      "vendor": "Trattoria Roma",
+      "date": "2026-06-11",
+      "items": [{ "name": "Mushroom risotto", "amount": 14 }, { "name": "Whisky sour", "amount": 9 }, { "name": "Passion fruit sorbet", "amount": 6 }],
+      "adjustments": [],
+      "total": 29,
+      "expected": { "document_kind": "receipt", "currency": "EUR", "total": 29, "reconciled": true, "category": "food" }
+    }
+  ]
+}

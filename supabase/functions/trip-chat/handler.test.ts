@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1'
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import type { AnthropicRequestOptions } from '../_shared/anthropic.ts'
-import { handleChat, type ChatDeps } from './handler.ts'
+import { boundToolResult, handleChat, MAX_TOOL_RESULT_CHARS, type ChatDeps } from './handler.ts'
 import { actionsEnabledFor } from './flags.ts'
 import { buildToolDefs } from './registry.ts'
 import { baseTables, fakeClient, newDb, ANA, BEN, ME, OPT_C, SAM, SEC_OPEN, TRIP, type FakeDb, type Row } from './tools/propose/testing.ts'
@@ -396,13 +396,13 @@ Deno.test('tz: the digest and the stage use the person\'s local date; no tz = UT
   const withTz = harness({ rounds: [[{ text: 'ok' }]] })
   await post(withTz, { message: 'hi', tz: '+14:00' }) // 10:00Z is already the 18th there
   const ctxText = JSON.stringify((withTz.requests[0] as { messages: unknown[] }).messages)
-  assertStringIncludes(ctxText, 'Today: 2026-11-18 (your local date)')
+  assertStringIncludes(ctxText, 'Today: Wednesday 18 November 2026 (UTC+14:00)')
   const without = harness({ rounds: [[{ text: 'ok' }]] })
   await post(without, { message: 'hi' })
-  assertStringIncludes(JSON.stringify((without.requests[0] as { messages: unknown[] }).messages), 'Today: 2026-11-17 (UTC)')
+  assertStringIncludes(JSON.stringify((without.requests[0] as { messages: unknown[] }).messages), 'Today: Tuesday 17 November 2026 (UTC)')
   const bad = harness({ rounds: [[{ text: 'ok' }]] })
   await post(bad, { message: 'hi', tz: 'Mars/Phobos' })
-  assertStringIncludes(JSON.stringify((bad.requests[0] as { messages: unknown[] }).messages), 'Today: 2026-11-17')
+  assertStringIncludes(JSON.stringify((bad.requests[0] as { messages: unknown[] }).messages), 'Today: Tuesday 17 November 2026 (UTC)')
 })
 
 Deno.test('the old propose_actions changeset tool is gone: not declared, and calling it stores nothing (it used to ignore the assistant switches)', async () => {
@@ -569,4 +569,125 @@ Deno.test('the decision costs the service role two reads and writes nothing; the
   await post(h, { message: 'hi' })
   assertEquals(h.db.reads.filter((t) => t === 'chat_site_settings' || t === 'trip_chat_settings').length, 2)
   assertEquals(h.db.writes.filter((w) => w.table.endsWith('_settings')), [])
+})
+
+// ---- turn lifecycle: disconnect, in-flight retry, refund, deadline, bounded tool results -------------------------------
+
+const waitFor = async (cond: () => boolean, what: string) => {
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5))
+  assert(cond(), `timed out waiting for ${what}`)
+}
+const assistantRows = (h: Harness) => (h.db.tables.trip_chat_messages ?? []).filter((r) => r.role === 'assistant')
+
+Deno.test('disconnect: the client goes away mid-answer, the turn still finishes, stores its reply and settles the hold once; the retry replays it free', async () => {
+  const h = harness({ rounds: [[addTodo()], [{ text: 'Added a card.' }]], flag: 'on' })
+  const res = await handleChat(new Request('https://x.test/trip-chat', { method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify({ tripId: TRIP, message: 'add a to-do', turnId: TURN }) }), h.deps)
+  await res.body!.cancel() // phone locked: nobody reads the stream
+  await waitFor(() => h.budget.some((b) => b.fn === 'ai_budget_settle'), 'the settle')
+  assertEquals(h.budget.map((b) => b.fn), ['ai_budget_reserve', 'ai_budget_settle']) // settled exactly once, no leaked hold
+  assertEquals(assistantRows(h).length, 1)
+  assertEquals(assistantRows(h)[0].content, 'Added a card.')
+  assertEquals(chatActions(h).length, 1)
+  assert(!h.rpcs.includes('refund_rate_limit'), 'the person got their answer stored: no refund')
+  const requestsBefore = h.requests.length
+  const again = await post(h, { message: 'add a to-do', turnId: TURN })
+  assertEquals(again.events.at(-1)!.replayed, true)
+  assertEquals(h.requests.length, requestsBefore)
+  assertEquals(h.budget.length, 2)
+})
+
+Deno.test('retry while the first request is still working: no second model call, no second hold, no second token; it waits and replays the stored reply', async () => {
+  const h = harness({ rounds: [] })
+  h.db.tables.trip_chat_messages.push({ trip_id: TRIP, thread_user_id: ME, user_id: ME, role: 'user', content: 'hi', turn_id: TURN, created_at: '2026-11-17T09:59:58.000Z' })
+  let sleeps = 0
+  h.deps.sleep = () => {
+    if (++sleeps === 2) h.db.tables.trip_chat_messages.push({ trip_id: TRIP, thread_user_id: ME, user_id: null, role: 'assistant', content: 'Here you go.', turn_id: TURN, id: 'a1' })
+    return Promise.resolve()
+  }
+  const r = await post(h, { message: 'hi', turnId: TURN })
+  assertEquals(r.status, 200)
+  assertEquals(r.events.at(-1)!.replayed, true)
+  assertEquals(r.events[0].text, 'Here you go.')
+  assertEquals(sleeps, 2)
+  assertEquals(h.requests.length, 0)
+  assertEquals(h.budget.length, 0)
+  assert(!h.rpcs.includes('consume_rate_limit'))
+})
+
+Deno.test('retry while the first request is still working, and it never answers: a plain "still working" error the client can retry on', async () => {
+  const h = harness({ rounds: [] })
+  h.db.tables.trip_chat_messages.push({ trip_id: TRIP, thread_user_id: ME, user_id: ME, role: 'user', content: 'hi', turn_id: TURN, created_at: '2026-11-17T09:59:58.000Z' })
+  h.deps.deadlineMs = 0
+  const r = await post(h, { message: 'hi', turnId: TURN })
+  const e = r.events.at(-1)!
+  assertEquals([e.type, e.code], ['error', 'turn_in_progress'])
+  assertStringIncludes(String(e.error), 'still working')
+  assertEquals(h.requests.length, 0)
+  assertEquals(h.budget.length, 0)
+})
+
+Deno.test('a failed turn marks its message failed, so the retry runs again at once instead of waiting; an old unanswered message also runs', async () => {
+  const h = harness({ rounds: [[]] })
+  h.deps.callModel = () => Promise.resolve(sseOf([{ type: 'message_start', message: { model: 'm', usage: { input_tokens: 5 } } }, { type: 'error', error: { type: 'invalid_request_error' } }]))
+  const failed = await post(h, { message: 'hi', turnId: TURN })
+  assertEquals(failed.events.at(-1)!.type, 'error')
+  assertEquals((h.db.tables.trip_chat_messages.find((r) => r.role === 'user')!.metadata as { failed?: boolean }).failed, true)
+  const ok = harness({ rounds: [[{ text: 'Fine now.' }]], tables: { trip_chat_messages: h.db.tables.trip_chat_messages } })
+  const again = await post(ok, { message: 'hi', turnId: TURN })
+  assertEquals(again.events.at(-1)!.type, 'done')
+  assertEquals(ok.requests.length, 1)
+  // an unanswered message older than the turn time budget is not "still running"
+  const old = harness({ rounds: [[{ text: 'Late answer.' }]] })
+  old.db.tables.trip_chat_messages.push({ trip_id: TRIP, thread_user_id: ME, user_id: ME, role: 'user', content: 'hi', turn_id: TURN, created_at: '2026-11-17T09:00:00.000Z' })
+  assertEquals((await post(old, { message: 'hi', turnId: TURN })).events.at(-1)!.type, 'done')
+})
+
+Deno.test('refund: the daily message is given back when the model never answered, but not once it did', async () => {
+  const before = harness({ rounds: [] })
+  before.deps.callModel = () => Promise.reject(new TypeError('network down'))
+  const r1 = await post(before, { message: 'hi' })
+  assertEquals(r1.events.at(-1)!.type, 'error')
+  assertEquals(before.rpcs.filter((n) => n === 'refund_rate_limit').length, 1)
+  assertEquals(before.budget.map((b) => b.fn), ['ai_budget_reserve', 'ai_budget_settle'])
+  const after = harness({ rounds: [] })
+  after.deps.callModel = () => Promise.resolve(sseOf([{ type: 'message_start', message: { model: 'm', usage: { input_tokens: 5 } } }, { type: 'error', error: { type: 'overloaded_error' } }]))
+  await post(after, { message: 'hi' })
+  assertEquals(after.rpcs.filter((n) => n === 'refund_rate_limit').length, 0) // the model answered (and was billed): the message counts
+  const refused = harness({ rounds: [] })
+  const base = refused.deps.callerClient
+  refused.deps.callerClient = (req) => { const c = base(req); return { ...c, from: c.from.bind(c), auth: c.auth, rpc: () => Promise.resolve({ data: false, error: null }) } as unknown as SupabaseClient }
+  await post(refused, { message: 'hi' })
+  assertEquals(refused.rpcs.filter((n) => n === 'refund_rate_limit').length, 0) // no token was taken, so none is given back
+})
+
+Deno.test('deadline: a turn past its time budget stops with a plain note and is stored', async () => {
+  const h = harness({ rounds: [[{ tool: 'get_my_todos', input: {} }]] })
+  h.deps.deadlineMs = -1
+  const r = await post(h, { message: 'what is on my list?' })
+  const done = r.events.at(-1)!
+  assertEquals(done.type, 'done')
+  assertStringIncludes(String(done.message), 'I stopped here')
+  assertEquals(assistantRows(h).length, 1)
+  assertEquals(h.requests.length, 1)
+})
+
+Deno.test('tool results: one over the limit is replaced by a small valid object saying so, never a cut string', () => {
+  const small = boundToolResult({ ok: true })
+  assertEquals(small, '{"ok":true}')
+  const big = JSON.parse(boundToolResult({ rows: 'x'.repeat(MAX_TOOL_RESULT_CHARS + 10) }))
+  assertEquals(big.truncated.reason, 'result_too_large')
+  assert(big.truncated.size > MAX_TOOL_RESULT_CHARS)
+  assertStringIncludes(big.note, 'incomplete')
+})
+
+Deno.test('very short messages skip the personal digest; a question or a longer message keeps it', async () => {
+  const short = harness({ rounds: [[{ text: 'You are welcome.' }]] })
+  await post(short, { message: 'thanks' })
+  const text = JSON.stringify(short.requests[0].messages)
+  assert(!/Your to-dos:|Questions waiting/.test(text))
+  assertStringIncludes(text, 'Coming days:')
+  assert(short.db.reads.length < 12, `reads ${short.db.reads.length}`)
+  const q = harness({ rounds: [[{ text: 'ok' }]] })
+  await post(q, { message: 'ok?' })
+  assertStringIncludes(JSON.stringify(q.requests[0].messages), 'Your to-dos:')
 })

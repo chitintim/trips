@@ -5,10 +5,11 @@ import { supabase } from '../../../lib/supabase'
  * they are called through a narrow structural type and their results are parsed by hand (never trusted blindly).
  * Contract: get_chat_availability / set_trip_chat_settings / admin_get_chat_settings / admin_set_chat_settings.
  */
-export type SiteMode = 'off' | 'answers' | 'actions'
-export type ActionsScope = 'upcoming' | 'all'
-export type TripChatSetting = 'inherit' | 'off'
-export type TripActionsSetting = 'inherit' | 'off' | 'on'
+import { ACTIONS_SCOPES, CHAT_OFF_MESSAGE, SITE_MODES, TRIP_ACTIONS_VALUES, TRIP_CHAT_VALUES } from './chatSettingsShared'
+import type { ActionsScope, SiteMode, TripActionsSetting, TripChatSetting } from './chatSettingsShared'
+
+export { CHAT_OFF_MESSAGE }
+export type { ActionsScope, SiteMode, TripActionsSetting, TripChatSetting }
 
 export interface ChatAvailability {
   chat: boolean
@@ -37,8 +38,6 @@ export interface AdminChatSettings {
   trips: AdminChatTripRow[]
 }
 
-export const CHAT_OFF_MESSAGE = 'The assistant is switched off for this trip.'
-
 type RpcError = { code?: string; message?: string } | null
 export type RpcFn = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: RpcError }>
 
@@ -46,10 +45,10 @@ const defaultRpc: RpcFn = (name, args) => (supabase.rpc as unknown as RpcFn).cal
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | null => (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : null)
-const MODES = ['off', 'answers', 'actions'] as const
-const SCOPES = ['upcoming', 'all'] as const
-const TRIP_CHAT = ['inherit', 'off'] as const
-const TRIP_ACTIONS = ['inherit', 'off', 'on'] as const
+const MODES = SITE_MODES
+const SCOPES = ACTIONS_SCOPES
+const TRIP_CHAT = TRIP_CHAT_VALUES
+const TRIP_ACTIONS = TRIP_ACTIONS_VALUES
 
 /** null when the shape is not the contract's (the caller then behaves as if the feature were not there). */
 export function parseAvailability(raw: unknown): ChatAvailability | null {

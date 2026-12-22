@@ -1,4 +1,5 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+import { ACTIONS_SCOPES, CHAT_OFF_CODE, CHAT_OFF_MESSAGE, SITE_MODES, TRIP_ACTIONS_VALUES, TRIP_CHAT_VALUES } from '../_shared/chatSettings.ts'
 import { actionsEnabledFor, tripIsUpcoming, type TripDates } from './flags.ts'
 
 /**
@@ -33,10 +34,10 @@ export interface ChatDecision {
 }
 
 const OFF_VALUES = new Set(['off', 'false', '0'])
-const SITE_MODES = new Set(['off', 'answers', 'actions'])
-const SITE_SCOPES = new Set(['upcoming', 'all'])
-const TRIP_CHAT = new Set(['inherit', 'off'])
-const TRIP_ACTIONS = new Set(['inherit', 'off', 'on'])
+const SITE_MODE_SET = new Set<string>(SITE_MODES)
+const SITE_SCOPES = new Set<string>(ACTIONS_SCOPES)
+const TRIP_CHAT = new Set<string>(TRIP_CHAT_VALUES)
+const TRIP_ACTIONS = new Set<string>(TRIP_ACTIONS_VALUES)
 
 /** True when the environment value is an explicit "off" (the ceiling). Unset / empty is NOT a ceiling. */
 export function envActionsCeilingOff(flag: string | undefined | null): boolean {
@@ -52,7 +53,7 @@ export function effectiveFromSettings(
 ): { chat: boolean; actions: boolean } | null {
   const tc = trip?.chat ?? 'inherit'
   const ta = trip?.actions ?? 'inherit'
-  if (!SITE_MODES.has(site.mode) || !SITE_SCOPES.has(site.actions_scope) || !TRIP_CHAT.has(tc) || !TRIP_ACTIONS.has(ta)) return null
+  if (!SITE_MODE_SET.has(site.mode) || !SITE_SCOPES.has(site.actions_scope) || !TRIP_CHAT.has(tc) || !TRIP_ACTIONS.has(ta)) return null
   const chat = site.mode !== 'off' && tc !== 'off'
   const actions = chat && site.mode === 'actions' && ta !== 'off' && !envActionsCeilingOff(envFlag)
     && (ta === 'on' || site.actions_scope === 'all' || tripIsUpcoming(tripDates, now))
@@ -88,5 +89,4 @@ export async function decideChat(
 }
 
 /** Thrown by the handler when chat is switched off for this trip; becomes HTTP 403 { error, code: 'chat_off' }. */
-export const CHAT_OFF_CODE = 'chat_off'
-export const CHAT_OFF_MESSAGE = 'The assistant is switched off for this trip.'
+export { CHAT_OFF_CODE, CHAT_OFF_MESSAGE }

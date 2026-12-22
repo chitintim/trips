@@ -160,7 +160,7 @@ export async function undoAction(action: ChatActionEnvelope, ctx: ExecCtx, rpc?:
   }
 }
 
-/** Stuck in "executing" (the tab closed mid-write): offered "Did this go through?". */
+/** Stuck in "executing" (the tab closed mid-write): offered "It went through / It didn't". */
 export const STUCK_AFTER_MS = 2 * 60 * 1000
 export function isStuck(action: ChatActionEnvelope, nowMs: number): boolean {
   if (action.status !== 'executing') return false
@@ -179,6 +179,14 @@ const STUCK_WHERE: Record<string, string> = {
   set_travel: 'your travel',
   add_plan_item: 'the Plan tab',
 }
+/** "It went through": close the stuck row as done (the person saw it on the screen). Reconciled, never re-run. */
+export async function resolveStuck(action: ChatActionEnvelope, wentThrough: boolean, rpc: ChatRpc): Promise<ChatActionEnvelope | null> {
+  const r = wentThrough
+    ? await rpc.finish(action.id, true, { ...(action.result ?? {}), confirmed_by_person: true })
+    : await rpc.finish(action.id, false, null, "You told me this didn't go through. Ask again if you still want it.")
+  return r.action
+}
+
 /** The wording for a card stuck at "executing". Never offers a retry: a money action must be looked for first. */
 export function stuckMessage(kind: string): string {
   return `This didn't finish — check ${STUCK_WHERE[kind] ?? 'the app'} before trying again.`

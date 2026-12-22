@@ -16,6 +16,8 @@ export function collapseRepeatedBlocks(text: string): string {
   const kept = blocks.filter((b) => {
     const key = b.replace(/\s+/g, ' ').trim().toLowerCase()
     if (key.length < 20) return true
+    // Lists and amounts legitimately repeat (two expenses with the same title and price): only plain prose is collapsed.
+    if (/^\s*([-*•]|\d+[.)])\s/m.test(b) || /\d/.test(key) && /[£$€¥]|\b(gbp|usd|eur|jpy|hkd|aud|cad|chf|thb)\b/.test(key)) return true
     if (seen.has(key)) return false
     seen.add(key)
     return true

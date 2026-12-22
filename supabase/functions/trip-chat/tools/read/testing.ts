@@ -375,3 +375,89 @@ export function makeCtx(db: FakeDb, who: 'tim' | 'sam' | 'ana' | 'ben', over: Pa
 export function text(content: unknown): string {
   return JSON.stringify(content)
 }
+
+// ---------------------------------------------------------------------------
+// A LARGE synthetic trip (size-budget tests): 40 people, 120 expenses, one 35-line receipt claimed by 30 people,
+// an 80-event plan with 12 bookings. Built on top of baseDb() so every table the tools read still exists.
+// ---------------------------------------------------------------------------
+
+export const BIG = {
+  people: 40,
+  expenses: 120,
+  receipt: id(5000),
+  receiptLines: 35,
+  receiptClaimers: 30,
+  events: 80,
+  bookings: 12,
+}
+export const bigPersonId = (i: number) => id(2000 + i)
+export const bigPersonName = (i: number) => `Guest${String(i).padStart(2, '0')} Longname${i}`
+
+export function bigTripDb(): { db: FakeDb; roster: RosterPerson[] } {
+  const db = baseDb()
+  const T = db.tables
+  const bigIds = Array.from({ length: BIG.people }, (_, i) => bigPersonId(i))
+  const everyone = [IDS.tim, ...bigIds]
+  T.trip_participants = [
+    { trip_id: IDS.trip, user_id: IDS.tim, active: true, role: 'organizer', confirmation_status: 'confirmed', conditional_date: null, waitlist_offer_expires_at: null, conditional_user_ids: null },
+    ...bigIds.map((uid, i) => ({ trip_id: IDS.trip, user_id: uid, active: true, role: 'participant', confirmation_status: i % 3 === 0 ? 'pending' : 'confirmed', conditional_date: null, waitlist_offer_expires_at: null, conditional_user_ids: null })),
+  ]
+  T.users = [
+    T.users[0],
+    ...bigIds.map((uid, i) => ({ id: uid, full_name: bigPersonName(i), first_name: bigPersonName(i).split(' ')[0], email: `g${i}@example.com` })),
+  ]
+  const roster: RosterPerson[] = [
+    { userId: IDS.tim, name: 'Tim', role: 'organizer', active: true, confirmationStatus: 'confirmed' },
+    ...bigIds.map((uid, i) => ({ userId: uid, name: bigPersonName(i).split(' ')[0], role: 'participant' as const, active: true, confirmationStatus: 'confirmed' })),
+  ]
+  // 120 plain expenses split equally between everyone (cents-exact amounts).
+  T.expenses = []
+  T.expense_splits = []
+  for (let n = 0; n < BIG.expenses; n++) {
+    const eid = id(3000 + n)
+    const amount = 400 + n * 10 // 400.00 .. 1590.00 (divisible by 41 is not needed: splits carry the rounding)
+    T.expenses.push({
+      id: eid, trip_id: IDS.trip, description: `Shared cost number ${n}`, amount, currency: 'GBP', fx_rate: null, base_currency_amount: null, category: 'food',
+      paid_by: everyone[n % everyone.length], payment_date: `2026-11-${String(1 + (n % 28)).padStart(2, '0')}`, created_at: `2026-11-${String(1 + (n % 28)).padStart(2, '0')}T10:00:00Z`,
+      ai_parsed: false, status: null, option_id: null, participant_ids: null, vendor_name: null,
+    })
+    const per = Math.floor((amount * 100) / everyone.length) / 100
+    let left = Math.round(amount * 100)
+    everyone.forEach((uid, k) => {
+      const part = k === everyone.length - 1 ? left : Math.round(per * 100)
+      left -= part
+      T.expense_splits.push({ id: `${eid}-${uid}`, expense_id: eid, user_id: uid, amount: part / 100, base_currency_amount: null, split_type: 'equal' })
+    })
+  }
+  // One itemised receipt: 35 lines, 30 people each claim lines (every line claimed by someone).
+  T.expenses.push({
+    id: BIG.receipt, trip_id: IDS.trip, description: 'Big group dinner', amount: 700, currency: 'GBP', fx_rate: null, base_currency_amount: null, category: 'food', paid_by: IDS.tim,
+    payment_date: '2026-11-20', created_at: '2026-11-20T10:00:00Z', ai_parsed: true, status: 'pending_allocation', option_id: null, participant_ids: null, vendor_name: 'Banquet House', subtotal: 700,
+  })
+  T.expense_line_items = []
+  T.expense_item_claims = []
+  for (let l = 0; l < BIG.receiptLines; l++) {
+    const lid = id(5100 + l)
+    T.expense_line_items.push({
+      id: lid, expense_id: BIG.receipt, line_number: l + 1, name_original: `Dish ${l + 1}`, name_english: `Dish number ${l + 1}`, quantity: 1, unit_price: 20, subtotal: 20, total_amount: 20, shared_by_all: false,
+    })
+    // Lines 0..29 are claimed by one person each; lines 30..34 are left unclaimed. Every claimer owes 20.
+    if (l < BIG.receiptClaimers) {
+      T.expense_item_claims.push({ id: id(5300 + l), expense_id: BIG.receipt, line_item_id: lid, user_id: bigIds[l], quantity_claimed: 1, amount_owed: 20, source: 'self', created_by: bigIds[l], leftover_quantity: 0, leftover_amount: 0 })
+    }
+  }
+  T.expense_allocation_links = [{ id: id(5900), expense_id: BIG.receipt, trip_id: IDS.trip, code: 'big123', created_by: IDS.tim, expires_at: null }]
+  // 80 events, 12 bookings (each with a cancel-by date).
+  T.trip_timeline_events = Array.from({ length: BIG.events }, (_, n) => ({
+    id: id(6000 + n), trip_id: IDS.trip, title: `Activity ${n} with a fairly descriptive title`, category: 'activity', event_date: `2026-12-${String(10 + (n % 4)).padStart(2, '0')}`,
+    start_time: `${String(8 + (n % 12)).padStart(2, '0')}:00:00`, end_time: null, all_day: false, location: `Somewhere number ${n}`, description: `Notes for activity ${n}: meet at the front and bring a coat`, metadata: null, participant_ids: null, sort_order: n,
+  }))
+  T.bookings = Array.from({ length: BIG.bookings }, (_, n) => ({
+    id: id(7000 + n), trip_id: IDS.trip, title: `Booking ${n}`, vendor: `Vendor ${n}`, status: 'confirmed', option_id: null, booking_date: '2026-11-05', amount: 100 + n, currency: 'GBP', refundable: true,
+    cancellation_deadline: `2026-12-${String(1 + n).padStart(2, '0')}T00:00:00Z`, confirmation_ref: `REF-${1000 + n}`, created_at: '2026-11-05T00:00:00Z',
+  }))
+  T.settlements = []
+  T.trip_actions = []
+  T.trip_checklists = []
+  return { db, roster }
+}

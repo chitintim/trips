@@ -108,6 +108,8 @@ export interface ToolCtx {
   userMessage?: string
   /** What the first line of the digest calls the day: 'UTC' or 'your local date'. */
   tzLabel?: string
+  /** A readable name for the person's time zone ("Hong Kong"), or null/undefined when none was sent (then the day is the UTC day). */
+  tzName?: string | null
 }
 
 export function memoize<T>(ctx: ToolCtx, key: string, load: () => Promise<T>): Promise<T> {

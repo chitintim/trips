@@ -6,6 +6,7 @@
  *
  * Output uses names, never user ids, and plain words, never stored values.
  */
+import { boundedResult, type BoundedList } from './budget.ts'
 import { tripData, type ToolCtx, type ToolModule } from '../types.ts'
 import {
   answerCounts,
@@ -153,6 +154,7 @@ export function questionSummary(env: QuestionEnv, section: SectionRow): Record<s
   const { ctx, data } = env
   const own = isOwnChoice(section)
   const { stage, decidedOptionId } = stageOf(env, section)
+  // RE-POINT (W3-A/5-B): who counts in the "N of M answered" tally changes with W3-A; use its shared function here once it lands.
   const counts = answerCounts(section.id, env.index, data.participants)
   const out: Record<string, unknown> = {
     id: section.id,
@@ -239,6 +241,7 @@ export function questionDetail(env: QuestionEnv, section: SectionRow): Record<st
         }
       }
     }
+    // RE-POINT (W3-A): who is asked / counted as an answerer; switch to W3-A's shared function once it lands.
     const asked = data.participants.filter(isAnswerer)
     out.everyones_answers = asked.map((p) => {
       const a = answers.get(p.user_id)
@@ -293,7 +296,7 @@ export const listQuestionsTool: ToolModule = readTool({
       .map((s) => ({ s, stage: stageOf(env, s).stage }))
       .filter(({ stage }) => (state === 'all' ? true : state === 'open' ? stage === 'open' : stage === 'decided' || stage === 'booked'))
       .map(({ s }) => questionSummary(env, s))
-    return { content: { count: rows.length, questions: rows } }
+    return { content: boundedResult({ count: rows.length }, [{ key: 'questions', rows, noun: 'questions', rest: 'ask for just the open ones or just the decided ones' }]) }
   },
 })
 
@@ -313,6 +316,12 @@ export const getQuestionTool: ToolModule = readTool({
     const section = data.sections.find((s) => s.id === question_id)
     if (!section) return { content: { ok: false, error: 'That question is not on this trip. Use list_questions to find the right one.' }, is_error: true }
     const env = questionEnv(ctx, data)
-    return { content: questionDetail(env, section) }
+    // Small parts first (status, your answer, results note, who has not answered); the options and everyone's answers are listed row by row within the budget.
+    const { options, everyones_answers, not_answered_yet, ...rest } = questionDetail(env, section) as Record<string, unknown> & { options: unknown[]; everyones_answers?: unknown[]; not_answered_yet?: unknown[] }
+    const lists: BoundedList[] = []
+    if (not_answered_yet) lists.push({ key: 'not_answered_yet', rows: not_answered_yet, noun: 'names', rest: 'ask for the count only', share: 0.5 })
+    lists.push({ key: 'options', rows: options, truncatedKey: 'options_truncated', noun: 'options', rest: 'ask about the option by name', share: 0.7 })
+    if (everyones_answers) lists.push({ key: 'everyones_answers', rows: everyones_answers, truncatedKey: 'answers_truncated', noun: 'answers', rest: 'ask about one person' })
+    return { content: boundedResult(rest, lists) }
   },
 })

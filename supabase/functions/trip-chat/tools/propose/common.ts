@@ -301,13 +301,36 @@ export interface Proposal {
   requires: 'tap' | 'review'
 }
 
+const norm = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+
+/**
+ * What a card is ABOUT, as a string: kind plus the fields that make two proposals the same intent. A retried turn (or a model that
+ * proposes the same thing twice with slightly different notes, shares or wording) must not leave two live cards for one thing.
+ * Kinds without a rule fall back to the exact params.
+ */
+export function intentKey(kind: string, params: unknown): string {
+  const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>
+  switch (kind) {
+    case 'add_expense': return `${kind}|${norm(p.description)}|${p.amount_minor}|${p.currency}|${p.paid_by}|${p.payment_date}`
+    case 'add_todo': return `${kind}|${norm(p.title)}|${p.mode}|${p.person_id ?? ''}`
+    case 'tick_todo': return `${kind}|${p.source}|${p.id}|${p.op}`
+    case 'answer': return `${kind}|${p.section_id}`
+    case 'set_travel': return `${kind}|${p.id ?? ''}|${p.direction}|${p.leg}|${p.date}|${norm(p.title)}`
+    case 'add_plan_item': return `${kind}|${norm(p.title)}|${p.date}|${p.for}`
+    case 'suggest_option': return `${kind}|${p.section_id ?? 'ideas'}|${norm(p.title)}`
+    case 'add_option': return `${kind}|${p.section_id}|${norm(p.title)}`
+    case 'create_question': return `${kind}|${norm(p.title)}`
+    default: return `${kind}|${stableStringify(params)}`
+  }
+}
+
 /**
  * Insert ONE chat_actions row (service role), emit the envelope, and hand the model back only
  * {ok, action_id, kind, requires}. Dedupes within the turn; enforces the 5-per-turn cap with a
  * reservation taken before the insert so parallel tool calls cannot overshoot.
  */
 export function storeProposal(ctx: ToolCtx, p: Proposal): Promise<ToolResult> {
-  const key = stableStringify(p.params)
+  const key = intentKey(p.kind, p.params)
   return memoize(ctx, `propose:${p.kind}:${key}`, async () => {
     const admin = ctx.admin
     if (!admin) return notSwitchedOn()
@@ -343,7 +366,7 @@ export function storeProposal(ctx: ToolCtx, p: Proposal): Promise<ToolResult> {
       },
     })
 
-    const existing = await findExistingAction(admin, { trip_id: ctx.tripId, user_id: ctx.userId, turn_id: ctx.turnId, kind: p.kind }, key, stableStringify)
+    const existing = await findExistingAction(admin, { trip_id: ctx.tripId, user_id: ctx.userId, turn_id: ctx.turnId, kind: p.kind }, key, (x) => intentKey(p.kind, x))
     if ('missing' in existing) return notSwitchedOn()
     if (existing.found) {
       emitOnce(envelope(existing.found, { ...p, params: existing.found.params, preview: existing.found.preview, basis: existing.found.basis, requires: existing.found.requires }))
@@ -370,7 +393,7 @@ export function storeProposal(ctx: ToolCtx, p: Proposal): Promise<ToolResult> {
       ctx.proposedThisTurn.count -= 1
       if (!res.missing && res.duplicate) {
         // Lost a race with an identical parallel proposal: reuse its row.
-        const again = await findExistingAction(admin, { trip_id: ctx.tripId, user_id: ctx.userId, turn_id: ctx.turnId, kind: p.kind }, key, stableStringify)
+        const again = await findExistingAction(admin, { trip_id: ctx.tripId, user_id: ctx.userId, turn_id: ctx.turnId, kind: p.kind }, key, (x) => intentKey(p.kind, x))
         if ('found' in again && again.found) {
           emitOnce(envelope(again.found, { ...p, params: again.found.params, preview: again.found.preview, basis: again.found.basis, requires: again.found.requires }))
           return ok(again.found.id, true)

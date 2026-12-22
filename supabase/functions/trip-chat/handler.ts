@@ -13,14 +13,14 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders, handleCorsPreflight } from '../_shared/cors.ts'
 import { errorResponse, ForbiddenError, HttpError, RateLimitedError } from '../_shared/errors.ts'
 import { callerClient, requireTripParticipant, requireUser, serviceClient } from '../_shared/supabaseClients.ts'
-import { consumeRateLimit, RATE_LIMITS } from '../_shared/rateLimit.ts'
+import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/rateLimit.ts'
 import { createMessageStream, MODEL_TRIP_CHAT, type AnthropicMessage, type AnthropicRequestOptions, type AnthropicUsage } from '../_shared/anthropic.ts'
 import { estimateCostUsd } from '../_shared/pricing.ts'
 import { BudgetTally, logAiUsage, settleAiBudget } from '../_shared/usage.ts'
 import { isMissingSchemaError } from '../_shared/todos/snapshot.ts'
 import { reserveChatTurn, DAILY_LIMIT_CODE, SPEND_LIMIT_CODE, SpendLimitError } from './spend.ts'
 import { localNow } from './localTime.ts'
-import { CHAT_EFFORT, MAX_ROUND_RESULT_CHARS, runChatTurn, TRUNCATION_NOTE, type ToolOutcome, type ToolUse } from './loop.ts'
+import { CHAT_EFFORT, MAX_ROUND_RESULT_CHARS, runChatTurn, type ToolOutcome, type ToolUse } from './loop.ts'
 import { chatStreamErrorLog, chatStreamErrorPayload } from './streamError.ts'
 import { CHAT_OFF_CODE, CHAT_OFF_MESSAGE, decideChat } from './chatSettings.ts'
 import { normalizeToolInput } from './toolSchema.ts'
@@ -29,15 +29,36 @@ import { storedLinkOf, type StoredLink } from './storedLinks.ts'
 import { STATIC_SYSTEM, tripBlock } from './prompt.ts'
 import { stageWords } from './tools/read/index.ts'
 import {
-  buildContextBlock, loadActionOutcomes, loadHistory, loadThreadState, loadTripAndRoster, withHistoryBreakpoint,
+  buildContextBlock, tzDisplayName, loadActionOutcomes, loadHistory, loadThreadState, loadTripAndRoster, withHistoryBreakpoint,
 } from './context.ts'
 import type { ChatActionEnvelope, ToolCtx } from './tools/types.ts'
 
 export const MAX_TOOL_ITERATIONS = 6
 const MAX_LENGTH_ORGANIZER = 10000
 const MAX_LENGTH_PARTICIPANT = 700
-/** One tool result sent to the model (about 2.5k tokens); the round total is capped in loop.ts. */
-export const MAX_TOOL_RESULT_CHARS = 8000
+/**
+ * One tool result sent to the model (about 2.5k tokens); the round total is capped in loop.ts. Read tools keep themselves under
+ * TOOL_RESULT_BUDGET_CHARS (toolBudget.ts) with summary fields first and a `truncated` marker; this limit is only a safety net and
+ * never slices: a result over it is replaced by a small valid object saying it was too large.
+ */
+export const MAX_TOOL_RESULT_CHARS = 9000
+/** The whole turn (every model call and tool) must finish within this; the reply is stored either way. */
+export const TURN_DEADLINE_MS = 120_000
+/** A stored user message with no reply that is younger than this and not marked failed is a turn still running elsewhere. */
+export const TURN_IN_FLIGHT_MS = 150_000
+const REPLAY_POLL_MS = 1_500
+export const TURN_BUSY_CODE = 'turn_in_progress'
+export const TURN_BUSY_MESSAGE = "I'm still working on that message. Give it a moment, then try again."
+
+/** The result as the model sees it: the JSON text when it fits, else a small valid object that says so (never a cut string). */
+export function boundToolResult(content: unknown): string {
+  const text = JSON.stringify(content)
+  if (text.length <= MAX_TOOL_RESULT_CHARS) return text
+  return JSON.stringify({
+    truncated: { reason: 'result_too_large', size: text.length },
+    note: 'This result was too large to show, so none of it is shown. Tell the person your answer is incomplete and ask for something narrower (one person, one day, one receipt).',
+  })
+}
 export { MAX_ROUND_RESULT_CHARS }
 const PING_MS = 10_000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -46,6 +67,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 class ChatOffError extends ForbiddenError {
   constructor() { super(CHAT_OFF_MESSAGE) }
 }
+
+/** The same turn is already being answered by another request. */
+class TurnRunningError extends Error {}
 
 export interface ChatDeps {
   callerClient: (req: Request) => SupabaseClient
@@ -58,6 +82,9 @@ export interface ChatDeps {
   now: () => Date
   /** Test seam: replaces the keepalive timer. */
   pingMs?: number
+  /** Test seams: the wait between looks for a reply another request is still writing, and the whole-turn time budget. */
+  sleep?: (ms: number) => Promise<void>
+  deadlineMs?: number
 }
 
 export const realDeps: ChatDeps = {
@@ -104,6 +131,10 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
     if (clientTurnId) {
       const replay = await replayStoredTurn(client, tripId, user.id, clientTurnId)
       if (replay) return sseResponse(replay)
+      // The same turn is still running in another request (the retry came while the first was working): wait for its reply, never run the model twice.
+      if (await turnRunningElsewhere(client, tripId, user.id, clientTurnId, deps.now())) {
+        return sseResponse(waitForStoredTurn(client, tripId, user.id, clientTurnId, deps))
+      }
     }
 
     // The spend reservation comes FIRST (a refused person has used no rate-limit token), and is always settled: when the stream ends, or here if anything throws before it starts.
@@ -115,12 +146,29 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       reservation = null
       await settleAiBudget(admin, id, tally)
     }
+    const rateConfig = viewer.canManageTrip ? RATE_LIMITS.chatOrganizer : RATE_LIMITS.chatParticipant
+    let tokenTaken = false
+    let modelResponded = false
+    let userRowStored = false
+    // The person's daily message is given back for any failure before the model answered at all (our fault, not theirs).
+    const refundToken = async () => {
+      if (!tokenTaken || modelResponded) return
+      tokenTaken = false
+      await refundRateLimitToken(admin, user.id, rateConfig)
+    }
+    const markTurnFailed = async () => {
+      if (!userRowStored || !history_private) return
+      try { await admin.from('trip_chat_messages').update({ metadata: { failed: true } }).eq('trip_id', tripId).eq('thread_user_id', user.id).eq('turn_id', turnId).eq('role', 'user') } catch { /* best effort */ }
+    }
+    let history_private = false
     try {
-      await consumeRateLimit(client, viewer.canManageTrip ? RATE_LIMITS.chatOrganizer : RATE_LIMITS.chatParticipant)
+      await consumeRateLimit(client, rateConfig)
+      tokenTaken = true
 
       const thread = await loadThreadState(client, tripId, user.id)
       const nameById = new Map(roster.map((p) => [p.userId, p.name]))
       const history = await loadHistory(client, tripId, user.id, thread.clearedAt, nameById, turnId)
+      history_private = history.private
 
       const actionsEnabled = decision.actions
       const local = localNow(deps.now(), tz)
@@ -133,12 +181,17 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       const encoder = new TextEncoder()
       let controllerRef!: ReadableStreamDefaultController<Uint8Array>
       let closed = false
-      const send = (obj: unknown) => { if (!closed) controllerRef.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`)) }
+      // The person may leave (phone locked, tab closed) while the turn runs. The turn still finishes and stores its reply, so a retry replays it free.
+      let disconnected = false
+      const send = (obj: unknown) => {
+        if (closed || disconnected) return
+        try { controllerRef.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`)) } catch { disconnected = true }
+      }
 
       const ctx: ToolCtx = {
         client, admin, tripId, userId: user.id, turnId, trip, roster, me: viewer,
         actionsEnabled, today: local.today, now,
-        private: history.private, userMessage: message, tzLabel: tz ? 'your local date' : 'UTC',
+        private: history.private, userMessage: message, tzLabel: tz ? 'your local date' : 'UTC', tzName: tzDisplayName(tz),
         proposedThisTurn: { count: 0 },
         emitAction: (a) => {
           envelopes.push(a)
@@ -167,11 +220,17 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       // Store the user message before calling the AI. A duplicate (retry after a failed turn) is fine.
       const rowBase = history.private ? { thread_user_id: user.id, turn_id: turnId } : {}
       const ins = await admin.from('trip_chat_messages').insert({ trip_id: tripId, user_id: user.id, role: 'user', content: message, ...rowBase })
-      if (ins.error && (ins.error as { code?: string }).code !== '23505') console.error('[trip-chat] could not store the message')
+      if (!ins.error) userRowStored = true
+      else if ((ins.error as { code?: string }).code === '23505') {
+        // Lost a race with the same turn in another request: that one answers; this one pays nothing and waits for its reply.
+        if (clientTurnId && await turnRunningElsewhere(client, tripId, user.id, clientTurnId, deps.now())) throw new TurnRunningError()
+        userRowStored = true // an earlier failed attempt left it: this run answers it
+      } else console.error('[trip-chat] could not store the message')
 
       const totalUsage: AnthropicUsage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
       const state = { model: deps.model }
       const t0 = Date.now()
+      const deadlineAt = t0 + (deps.deadlineMs ?? TURN_DEADLINE_MS)
       let tFirstText: number | null = null
 
       const executeTool = async (tu: ToolUse): Promise<ToolOutcome> => {
@@ -180,78 +239,92 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
           return { content: `Unknown tool "${tu.name}". Use one of: ${[...TOOL_BY_NAME.keys()].join(', ')}.`, is_error: true }
         }
         const out = await tool.run(normalizeToolInput(tool.inputSchema, tu.input), ctx)
-        let content = JSON.stringify(out.content)
-        if (content.length > MAX_TOOL_RESULT_CHARS) content = content.slice(0, MAX_TOOL_RESULT_CHARS - TRUNCATION_NOTE.length) + TRUNCATION_NOTE
-        return { content, ...(out.is_error ? { is_error: true } : {}) }
+        return { content: boundToolResult(out.content), ...(out.is_error ? { is_error: true } : {}) }
       }
 
+      const callModel: ChatDeps['callModel'] = async (o) => { const r = await deps.callModel(o); modelResponded = true; return r }
+      const runTurn = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        const ping = setInterval(() => { try { if (!closed && !disconnected) controller.enqueue(encoder.encode(': ping\n\n')) } catch { disconnected = true } }, deps.pingMs ?? PING_MS)
+        const sendTimed = (obj: unknown) => {
+          if (tFirstText === null && (obj as { type?: string })?.type === 'text') tFirstText = Date.now() - t0
+          send(obj)
+        }
+        try {
+          const result = await runChatTurn({
+            callModel,
+            model: deps.model,
+            system,
+            tools,
+            conversation,
+            executeTool,
+            send: sendTimed,
+            usage: totalUsage,
+            state,
+            maxIterations: MAX_TOOL_ITERATIONS,
+            deadlineAt,
+            onToolStart: (tu) => send({ type: 'status', label: statusLabelFor(tu.name) }),
+            // One ai_usage row per model call, written the moment the call ends (the daily spend cap reads these rows):
+            // a turn that is cut off, errors or is abandoned still has every finished call on the books.
+            onCallBilled: (u, model) => { tally.add(u, model); return deps.logUsage({ userId: user.id, tripId, functionName: 'trip-chat', model, usage: u }) },
+          })
+
+          let messageId: string | null = null
+          const metadata = proposedIds.length || links.length
+            ? { ...(proposedIds.length ? { action_ids: proposedIds } : {}), ...(links.length ? { links } : {}) }
+            : null
+          const saved = await admin.from('trip_chat_messages')
+            .insert({ trip_id: tripId, user_id: null, role: 'assistant', content: result.finalText, had_write_actions: proposedIds.length > 0, metadata, ...rowBase })
+            .select('id').single()
+          if (!saved.error && saved.data) messageId = (saved.data as { id: string }).id
+
+          deps.log(JSON.stringify({
+            fn: 'trip-chat', model: state.model, effort: CHAT_EFFORT, iterations: result.iterations, tools: result.toolsUsed,
+            input: totalUsage.input_tokens, output: totalUsage.output_tokens,
+            cache_read: totalUsage.cache_read_input_tokens ?? 0, cache_write: totalUsage.cache_creation_input_tokens ?? 0,
+            cost_usd: estimateCostUsd(totalUsage, state.model), actions_proposed: proposedIds.length,
+            actions_enabled: actionsEnabled, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
+            ...(disconnected ? { client_gone: true } : {}),
+          }))
+
+          send({
+            type: 'done',
+            message: result.finalText,
+            message_id: messageId,
+            turn_id: turnId,
+            actions: proposedIds,
+            actions_summary: [],
+            actions_enabled: actionsEnabled,
+          })
+        } catch (streamError) {
+          console.error('[trip-chat] stream error:', chatStreamErrorLog(streamError))
+          await markTurnFailed()
+          await refundToken()
+          send(chatStreamErrorPayload(streamError))
+        } finally {
+          clearInterval(ping)
+          // Close the reservation (the real cost is already in ai_usage, one row per finished call) before the stream ends. Runs once, also after a disconnect.
+          await settleReservation()
+          closed = true
+          try { controller.close() } catch { /* already closed or cancelled */ }
+        }
+      }
       const stream = new ReadableStream<Uint8Array>({
-        async start(controller) {
+        start(controller) {
           controllerRef = controller
-          const ping = setInterval(() => { try { if (!closed) controller.enqueue(encoder.encode(': ping\n\n')) } catch { /* closed */ } }, deps.pingMs ?? PING_MS)
-          const sendTimed = (obj: unknown) => {
-            if (tFirstText === null && (obj as { type?: string })?.type === 'text') tFirstText = Date.now() - t0
-            send(obj)
-          }
-          try {
-            const result = await runChatTurn({
-              callModel: deps.callModel,
-              model: deps.model,
-              system,
-              tools,
-              conversation,
-              executeTool,
-              send: sendTimed,
-              usage: totalUsage,
-              state,
-              maxIterations: MAX_TOOL_ITERATIONS,
-              onToolStart: (tu) => send({ type: 'status', label: statusLabelFor(tu.name) }),
-              // One ai_usage row per model call, written the moment the call ends (the daily spend cap reads these rows):
-              // a turn that is cut off, errors or is abandoned still has every finished call on the books.
-              onCallBilled: (u, model) => { tally.add(u, model); return deps.logUsage({ userId: user.id, tripId, functionName: 'trip-chat', model, usage: u }) },
-            })
-
-            let messageId: string | null = null
-            const metadata = proposedIds.length || links.length
-              ? { ...(proposedIds.length ? { action_ids: proposedIds } : {}), ...(links.length ? { links } : {}) }
-              : null
-            const saved = await admin.from('trip_chat_messages')
-              .insert({ trip_id: tripId, user_id: null, role: 'assistant', content: result.finalText, had_write_actions: proposedIds.length > 0, metadata, ...rowBase })
-              .select('id').single()
-            if (!saved.error && saved.data) messageId = (saved.data as { id: string }).id
-
-            deps.log(JSON.stringify({
-              fn: 'trip-chat', model: state.model, effort: CHAT_EFFORT, iterations: result.iterations, tools: result.toolsUsed,
-              input: totalUsage.input_tokens, output: totalUsage.output_tokens,
-              cache_read: totalUsage.cache_read_input_tokens ?? 0, cache_write: totalUsage.cache_creation_input_tokens ?? 0,
-              cost_usd: estimateCostUsd(totalUsage, state.model), actions_proposed: proposedIds.length,
-              actions_enabled: actionsEnabled, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
-            }))
-
-            send({
-              type: 'done',
-              message: result.finalText,
-              message_id: messageId,
-              turn_id: turnId,
-              actions: proposedIds,
-              actions_summary: [],
-              actions_enabled: actionsEnabled,
-            })
-          } catch (streamError) {
-            console.error('[trip-chat] stream error:', chatStreamErrorLog(streamError))
-            send(chatStreamErrorPayload(streamError))
-          } finally {
-            clearInterval(ping)
-            // Close the reservation (the real cost is already in ai_usage, one row per finished call) before the stream ends.
-            await settleReservation()
-            closed = true
-            try { controller.close() } catch { /* already closed */ }
-          }
+          // The work is kept alive past a closed connection where the runtime allows it (Supabase edge: EdgeRuntime.waitUntil).
+          const work = runTurn(controller)
+          try { (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(work) } catch { /* not on the edge runtime */ }
+          return work
         },
+        cancel() { disconnected = true },
       })
       return sseResponse(stream)
     } catch (e) {
       await settleReservation()
+      await markTurnFailed()
+      await refundToken()
+      // Raced with the first request while both were starting: wait for its reply, like the early check does.
+      if (e instanceof TurnRunningError && clientTurnId) return sseResponse(waitForStoredTurn(client, tripId, user.id, clientTurnId, deps))
       throw e
     }
   } catch (error) {
@@ -278,8 +351,16 @@ function sseResponse(body: ReadableStream<Uint8Array>): Response {
   })
 }
 
-/** If this turn already has a stored reply, a stream that replays it (text, its actions, done). Null otherwise. */
-async function replayStoredTurn(client: SupabaseClient, tripId: string, userId: string, turnId: string): Promise<ReadableStream<Uint8Array> | null> {
+function storedTurnEvents(row: { id: string; content: string }, actions: ChatActionEnvelope[], turnId: string): unknown[] {
+  return [
+    { type: 'text', text: row.content },
+    ...actions.map((a) => ({ type: 'action', action: a })),
+    { type: 'done', message: row.content, message_id: row.id, turn_id: turnId, actions: actions.map((a) => a.id), actions_summary: [], replayed: true },
+  ]
+}
+
+/** The stored reply of a turn and its cards as stream events, or null when there is none yet. */
+async function loadStoredTurn(client: SupabaseClient, tripId: string, userId: string, turnId: string): Promise<unknown[] | null> {
   const { data, error } = await client.from('trip_chat_messages').select('id, content')
     .eq('trip_id', tripId).eq('thread_user_id', userId).eq('turn_id', turnId).eq('role', 'assistant').maybeSingle()
   if (error || !data) return null
@@ -287,16 +368,57 @@ async function replayStoredTurn(client: SupabaseClient, tripId: string, userId: 
   const acts = await client.from('chat_actions').select('id, kind, params, preview, basis, requires, status, expires_at, turn_id')
     .eq('trip_id', tripId).eq('user_id', userId).eq('turn_id', turnId).order('created_at')
   const actions = isMissingSchemaError(acts.error) || !acts.data ? [] : (acts.data as ChatActionEnvelope[])
+  return storedTurnEvents(row, actions, turnId)
+}
+
+/** If this turn already has a stored reply, a stream that replays it (text, its actions, done). Null otherwise. */
+async function replayStoredTurn(client: SupabaseClient, tripId: string, userId: string, turnId: string): Promise<ReadableStream<Uint8Array> | null> {
+  const events = await loadStoredTurn(client, tripId, userId, turnId)
+  if (!events) return null
   const encoder = new TextEncoder()
-  const events: unknown[] = [
-    { type: 'text', text: row.content },
-    ...actions.map((a) => ({ type: 'action', action: a })),
-    { type: 'done', message: row.content, message_id: row.id, turn_id: turnId, actions: actions.map((a) => a.id), actions_summary: [], replayed: true },
-  ]
   return new ReadableStream({
     start(c) {
       for (const e of events) c.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`))
       c.close()
     },
+  })
+}
+
+/** True when this turn's message is stored, has no reply, is recent and was not marked failed: another request is still answering it. */
+async function turnRunningElsewhere(client: SupabaseClient, tripId: string, userId: string, turnId: string, now: Date): Promise<boolean> {
+  const { data, error } = await client.from('trip_chat_messages').select('created_at, metadata')
+    .eq('trip_id', tripId).eq('thread_user_id', userId).eq('turn_id', turnId).eq('role', 'user').maybeSingle()
+  if (error || !data) return false
+  const row = data as { created_at?: string; metadata?: { failed?: boolean } | null }
+  if (row.metadata?.failed) return false
+  const age = now.getTime() - new Date(row.created_at ?? 0).getTime()
+  return age < TURN_IN_FLIGHT_MS
+}
+
+/**
+ * A stream for a retry that arrived while the first request is still working: keepalives while it looks for the stored reply every
+ * 1.5 s, then the replay. If no reply appears within the turn time budget the person gets a plain "still working" error to retry on.
+ */
+function waitForStoredTurn(client: SupabaseClient, tripId: string, userId: string, turnId: string, deps: ChatDeps): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  let cancelled = false
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const until = Date.now() + (deps.deadlineMs ?? TURN_DEADLINE_MS)
+  return new ReadableStream({
+    async start(c) {
+      const put = (e: unknown) => { try { c.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`)) } catch { cancelled = true } }
+      try {
+        for (;;) {
+          const events = await loadStoredTurn(client, tripId, userId, turnId)
+          if (events) { for (const e of events) put(e); break }
+          if (cancelled || Date.now() >= until) { put({ type: 'error', error: TURN_BUSY_MESSAGE, code: TURN_BUSY_CODE }); break }
+          try { c.enqueue(encoder.encode(': ping\n\n')) } catch { cancelled = true; break }
+          await sleep(REPLAY_POLL_MS)
+        }
+      } finally {
+        try { c.close() } catch { /* already closed */ }
+      }
+    },
+    cancel() { cancelled = true },
   })
 }

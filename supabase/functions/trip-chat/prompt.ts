@@ -4,6 +4,7 @@
  * cache prefix (tools -> system) is stable. The per-turn digest is in context.ts.
  */
 import { addDays } from '../_shared/tripWindow.ts'
+import { formatDay } from '../_shared/time/format.ts'
 import { replyWordsFor, rsvpWords } from './tools/read/shared.ts'
 import type { ChatTrip, RosterPerson } from './tools/types.ts'
 
@@ -18,7 +19,7 @@ HOW TO ANSWER
 - Settled answers: do not second-guess or "correct" a number you already gave unless a tool result this turn shows it changed.
 - Answer what the person actually asked, in your first sentence. Never open with a greeting, a welcome or a summary of their to-dos or money unless they asked for exactly that; the [Context] block is background for you, not something to recite.
 - Write your answer once, after the tools have run. Do not write a sentence before a tool call and repeat it afterwards, and do not repeat a sentence or button.
-- Use markdown sparingly: short paragraphs, bold, simple lists.
+- Use markdown sparingly: short paragraphs, bold, simple lists. No tables and no headings: use lists.
 
 WHAT YOU CAN DO
 - You can only PROPOSE changes with the propose_* tools. Nothing changes until the person approves the card that appears. Never name a button or say what to tap: the card has its own buttons. After proposing, say one short sentence; the card shows the details. Never claim something is done. Propose only what the person asked for, in their own words, for themselves unless they clearly asked for someone else.
@@ -58,8 +59,8 @@ export function tripBlock(trip: ChatTrip, roster: RosterPerson[], stage: string,
   return `THIS TRIP
 - Name: ${trip.name.replace(/[<>\n]/g, ' ')}
 - Place: ${(trip.location ?? 'not set').replace(/[<>\n]/g, ' ')}
-- Dates: ${trip.start_date} to ${trip.end_date}
-- People often travel from ${addDays(trip.start_date.slice(0, 10), -7)} to ${addDays(trip.end_date.slice(0, 10), 7)}
+- Dates: ${formatDay(trip.start_date.slice(0, 10), { year: true })} to ${formatDay(trip.end_date.slice(0, 10), { year: true })} (${trip.start_date.slice(0, 10)} to ${trip.end_date.slice(0, 10)})
+- People often travel from ${formatDay(addDays(trip.start_date.slice(0, 10), -7))} to ${formatDay(addDays(trip.end_date.slice(0, 10), 7))}
 - Stage: ${stage}
 - Currency for balances: ${trip.base_currency || 'GBP'}${placesLine}
 

@@ -91,7 +91,9 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
 
   // payer
   const payerId = v.paid_by ?? ctx.userId
-  if (!onRoster(ctx, payerId)) return refuse('The person who paid is not on this trip. Use a user id from the roster.')
+  const payer = onRoster(ctx, payerId)
+  if (!payer) return refuse('The person who paid is not on this trip. Use a user id from the roster.')
+  if (!payer.active) return refuse(`${payer.name} has been removed from the trip, so they cannot be shown as the person who paid. Ask the person who paid it instead, or say who did.`)
 
   // who shares it, in roster order (so the extra pennies fall exactly as they do in the app)
   let ids: string[]

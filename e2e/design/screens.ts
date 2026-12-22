@@ -32,6 +32,8 @@ export interface Screen {
   db?: 'during'
   /** Do not wait for the network to settle (a request is being held). */
   busy?: boolean
+  /** Its steps only work with another fix package merged: skipped unless FIXES=1. */
+  needs?: 'F7'
   before?: (ctx: Ctx) => void | Promise<void>
   act?: (ctx: Ctx) => Promise<void>
 }
@@ -50,8 +52,10 @@ async function tap(ctx: Ctx, what: string, target: Locator) {
 const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole('button', { name })
 /** Is one of these on the page now? (The page has settled when a step asks.) */
 const shown = async (target: Locator) => (await target.filter({ visible: true }).count()) > 0
-/** A radio or a tab: segmented controls may be either. */
-const choice = (scope: Page | Locator, name: RegExp) => scope.getByRole('radio', { name }).or(scope.getByRole('tab', { name }))
+/** A segment of a segmented control. */
+const choice = (scope: Page | Locator, name: RegExp) => scope.getByRole('tab', { name })
+/** The header's Ask button. */
+const askButton = (page: Page) => page.getByRole('button', { name: 'Ask the assistant', exact: true })
 async function sheet(ctx: Ctx) {
   await expect(dialog(ctx.page)).toBeVisible()
   await idle(ctx.page)
@@ -68,7 +72,7 @@ async function openMenu(ctx: Ctx, item?: string | RegExp) {
   await tap(ctx, 'the trip menu', button(ctx.page, 'Trip menu'))
   if (item) await tap(ctx, String(item), tripMenuItem(ctx.page, item))
 }
-/** The bottom bar's Add (the old Plan button has the same name). */
+/** The bottom bar's Add. */
 const addSlot = (page: Page) => page.getByRole('button', { name: 'Add', exact: true })
 /** The list shows its days open, 20 expenses at a time: show them all. */
 async function openDays(ctx: Ctx) {
@@ -120,7 +124,7 @@ function scanned() {
   }
 }
 
-/** Settle up: a header button before the redesign, the filled button on Money after it (or the link, when there is nothing to tap). */
+/** Settle up, from the button on Money. */
 async function settleUp(ctx: Ctx) {
   await tap(ctx, 'Settle up', ctx.page.getByRole('button', { name: 'Settle up', exact: true }))
   await sheet(ctx)
@@ -139,6 +143,34 @@ async function profile(ctx: Ctx) {
 /** Every person on the trip can be paid with a pay app, so Settle up shows its pay buttons. */
 function payHandles({ mock }: Ctx) {
   mock.db.payment_handles = mock.db.users.map((u) => ({ user_id: u.id, handles: { monzo: String(u.first_name).toLowerCase().replace(/[^a-z]/g, '') || 'friend', paypal: 'ExampleName' }, added_at: at(-90), changed_at: at(-40) }))
+}
+/** One invitation of each kind, as the site admin's list reads them. */
+function invitationRows() {
+  const row = (n: number, code: string, extra: Record<string, unknown>) => ({
+    invitation_id: `invitation-${n}`,
+    code,
+    trip_id: D.japow,
+    status: 'active',
+    max_uses: 30,
+    current_uses: 0,
+    expires_at: at(14),
+    invitation_created_at: at(-3 - n),
+    used_at: null,
+    account_user_id: null,
+    account_full_name: null,
+    account_email: null,
+    account_created_at: null,
+    account_email_confirmed_at: null,
+    account_last_sign_in_at: null,
+    ...extra,
+  })
+  const account = (user: string, name: string, email: string) => ({ account_user_id: user, account_full_name: name, account_email: email, account_created_at: at(-9), used_at: at(-9), current_uses: 1 })
+  return [
+    row(1, 'JAPOW-NEW-1', {}),
+    row(2, 'JAPOW-WAIT-2', { status: 'pending_verification' }),
+    row(3, 'JAPOW-DONE-3', { status: 'completed', ...account(P.alex, 'Alexander Featherstonehaugh-Cholmondeley', 'alexander.featherstonehaugh@example.test'), account_email_confirmed_at: at(-9), account_last_sign_in_at: at(-1) }),
+    row(4, 'JAPOW-OLD-4', { expires_at: at(-2) }),
+  ]
 }
 const answer = (ctx: Ctx, target: string, body: unknown) => ctx.mock.override({ match: (t) => t === target, body })
 
@@ -170,7 +202,10 @@ export const SCREENS: Screen[] = [
   { nn: 14, screen: 'today', state: 'finished-trip', viewer: 'participant', url: `/${D.dolomites}`, desktop: true },
   { nn: 15, screen: 'today', state: 'new-trip-empty', viewer: 'organiser', url: `/${D.sail}`, desktop: true },
   { nn: 16, screen: 'today', state: 'old-trip', viewer: 'participant', url: `/${D.lisbon}` },
-  { nn: 17, screen: 'today', state: 'are-you-coming-new-trip', viewer: 'participant', url: `/${D.sail}`, act: async (c) => expect(c.page.getByTestId('are-you-coming-card')).toBeVisible() },
+  { nn: 17, screen: 'today', state: 'are-you-coming-new-trip', viewer: 'participant', url: `/${D.sail}`, act: async (c) => {
+      await expect(c.page.getByTestId('are-you-coming-card')).toBeVisible()
+      await expect(c.page.getByText('Nothing posted yet').first()).toBeVisible()
+    } },
   // ----------------------------------------------------------- on the trip
   ...(['organiser', 'participant'] as const).map(
     (viewer, i): Screen => ({ nn: 18 + i, screen: 'today', state: 'on-the-trip', viewer, url: J, db: 'during', desktop: true, act: async (c) => expect(c.page.getByText(/Day 2 of 8/).first()).toBeVisible() })
@@ -287,7 +322,7 @@ export const SCREENS: Screen[] = [
   },
   { nn: 39, screen: 'people', state: 'full-trip-not-replied', viewer: 'newcomer', url: `${J}/people` },
   // ----------------------------------------------------------- people
-  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people` },
+  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people`, needs: 'F7', act: async (c) => expect(button(c.page, /^Reply tracking/)).toBeVisible() },
   { nn: 41, screen: 'people', state: 'list', viewer: 'participant', url: `${J}/people` },
   {
     nn: 42,
@@ -342,8 +377,9 @@ export const SCREENS: Screen[] = [
     state: 'reply-tracking-settings',
     viewer: 'organiser',
     url: `${J}/people`,
+    needs: 'F7',
     act: async (c) => {
-      await openMenu(c, /Reply tracking/)
+      await tap(c, 'the Reply tracking row', button(c.page, /^Reply tracking/))
       await sheet(c)
     },
   },
@@ -400,7 +436,7 @@ export const SCREENS: Screen[] = [
       await fillYen(c)
       const d = dialog(c.page)
       await tap(c, 'the split line', button(d, /^Split\b/))
-      await tap(c, 'Custom', choice(dialog(c.page), /^Custom/).or(button(dialog(c.page), 'Custom')))
+      await tap(c, 'Custom', button(dialog(c.page), 'Custom'))
     },
   },
   {
@@ -416,7 +452,7 @@ export const SCREENS: Screen[] = [
       await tap(c, 'Scan or attach a receipt', button(c.page, /Scan or attach a receipt/))
       await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
       await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
-      await expect(c.page.getByText(/Uoharu|Sashimi/).or(c.page.locator('input[value*="Uoharu"]')).first()).toBeVisible({ timeout: 20_000 })
+      await expect(c.page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue(/Uoharu/, { timeout: 20_000 })
       await idle(c.page)
     },
   },
@@ -469,7 +505,7 @@ export const SCREENS: Screen[] = [
     url: `${J}?open=todos-all`,
     act: async (c) => {
       await sheet(c)
-      await tap(c, 'new to-do', button(dialog(c.page), /new to-do|add to-do|add a to-do/i))
+      await tap(c, 'new to-do', button(dialog(c.page), 'New to-do'))
       await sheet(c)
     },
   },
@@ -494,9 +530,9 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: J,
     act: async (c) => {
-      await tap(c, 'Ask', button(c.page, /^Ask( the assistant)?$/))
+      await tap(c, 'Ask', askButton(c.page))
       await expect(dialog(c.page).locator('textarea')).toBeVisible()
-      await idle(c.page)
+      await expect(dialog(c.page).getByText(/Ask anything about/)).toBeVisible()
     },
   },
   {
@@ -507,7 +543,7 @@ export const SCREENS: Screen[] = [
     url: J,
     before: ({ mock }) => addChatThread(mock.db, P.olivia),
     act: async (c) => {
-      await tap(c, 'Ask', button(c.page, /^Ask( the assistant)?$/))
+      await tap(c, 'Ask', askButton(c.page))
       await expect(c.page.getByTestId('action-card')).toBeVisible()
       await idle(c.page)
     },
@@ -521,6 +557,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       c.steps.push('scroll to the latest note')
       await c.page.getByRole('heading', { name: /Latest note/ }).first().scrollIntoViewIfNeeded()
+      await expect(c.page.getByText(/· Pinned ·/).first()).toBeVisible()
     },
   },
   {
@@ -548,6 +585,7 @@ export const SCREENS: Screen[] = [
         await sheet(c)
         await tap(c, `${name} view`, choice(dialog(c.page), new RegExp(name)))
         await idle(c.page)
+        if (name === 'Emails') await expect(dialog(c.page).getByText('Sent', { exact: true }).first()).toBeVisible()
       },
     })
   ),
@@ -682,6 +720,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       await openMenu(c, /Add to your calendar/)
       await sheet(c)
+      await expect(dialog(c.page).getByText(/A link is on/)).toBeVisible()
     },
   },
   {
@@ -694,7 +733,10 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       await profile(c)
       await tap(c, 'payment details', button(c.page, /Edit payment details|How you.d like to be paid/))
-      await expect(c.page.getByRole('dialog', { name: /How you.d like to be paid/ })).toBeVisible()
+      const details = c.page.getByRole('dialog', { name: /How you.d like to be paid/ })
+      await expect(details).toBeVisible()
+      // The fields come once the details have loaded.
+      await expect(details.locator('input').first()).toBeVisible()
       await idle(c.page)
     },
   },
@@ -776,11 +818,12 @@ export const SCREENS: Screen[] = [
     nn: 116,
     screen: 'people',
     state: 'reset-replies',
+    needs: 'F7',
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
       await openMenu(c, /Reply tracking/)
-      await tap(c, 'Reset confirmations', button(c.page, 'Reset confirmations'))
+      await tap(c, 'Reset replies', button(c.page, 'Reset replies'))
       await sheet(c)
     },
   },
@@ -808,7 +851,7 @@ export const SCREENS: Screen[] = [
         Object.assign(mock.db.chat_actions[mock.db.chat_actions.length - 1], { status, finished_at: at(-0.001), error: status === 'failed' ? 'It couldn’t be added. Try again.' : null })
       },
       act: async (c) => {
-        await tap(c, 'Ask', button(c.page, /^Ask( the assistant)?$/))
+        await tap(c, 'Ask', askButton(c.page))
         await expect(c.page.getByTestId('action-card')).toBeVisible()
         await idle(c.page)
       },
@@ -874,6 +917,111 @@ export const SCREENS: Screen[] = [
       c.steps.push('go offline after the page has loaded')
       await c.page.context().setOffline(true)
       await expect(c.page.getByText(/offline/i).first()).toBeVisible()
+    },
+  },
+  // ----------------------------------------------------------- the screens the first pictures missed
+  {
+    nn: 126,
+    screen: 'money',
+    state: 'what-you-paid-and-owe',
+    viewer: 'participant',
+    url: `${J}/money?tab=my-spending`,
+    act: async (c) => {
+      await sheet(c)
+      await expect(c.page.getByRole('dialog', { name: 'What you paid and owe' })).toBeVisible()
+    },
+  },
+  {
+    nn: 127,
+    screen: 'account',
+    state: 'download-my-data',
+    viewer: 'participant',
+    url: J,
+    act: async (c) => {
+      await profile(c)
+      await tap(c, 'Download my data', button(c.page, /^Download my data/))
+      await expect(c.page.getByRole('dialog', { name: 'Download my data' })).toBeVisible()
+    },
+  },
+  { nn: 128, screen: 'todos', state: 'nothing-yet', viewer: 'organiser', url: `/${D.sail}?open=todos-all`, act: sheet },
+  {
+    nn: 129,
+    screen: 'money',
+    state: 'finished-square-not-frozen',
+    viewer: 'participant',
+    url: `/${D.dolomites}/money`,
+    before: ({ mock, steps }) => {
+      steps.push('unfreeze the finished trip and pay everybody off')
+      Object.assign(mock.db.trips.find((t) => t.id === D.dolomites)!, { settlement_snapshot: null, settlement_snapshot_at: null, settlement_snapshot_by: null })
+      // What each owes after splitting the three expenses four ways, to the penny.
+      const base = mock.db.settlements.find((x) => x.trip_id === D.dolomites)!
+      const paid = (n: number, from_user_id: string, to_user_id: string, amount: number) => ({ ...base, id: `00000000-0000-4000-8000-00000000053${n}`, from_user_id, to_user_id, amount, created_by: from_user_id })
+      mock.db.settlements = [...mock.db.settlements.filter((x) => x.trip_id !== D.dolomites), paid(0, P.priya, P.olivia, 695.7), paid(1, P.alex, P.olivia, 636.2), paid(2, P.alex, P.marcus, 271.9)]
+    },
+    act: async (c) => {
+      await expect(c.page.getByRole('heading', { level: 3 }).first()).toBeVisible()
+      await expect(c.page.getByText('All square').first()).toBeVisible()
+    },
+  },
+  {
+    nn: 130,
+    screen: 'money',
+    state: 'scan-after-choosing-payer-and-split',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    before: ({ mock }) => mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: scanned() } }),
+    act: async (c) => {
+      await addByHand(c)
+      const d = dialog(c.page)
+      await tap(c, 'the payer line', button(d, /^Paid by/))
+      await tap(c, 'Marcus as payer', d.getByRole('radio', { name: /Marcus/ }))
+      await tap(c, 'the split line', button(d, /^Split\b/))
+      await tap(c, 'leave Jun out', button(d, /Jun/))
+      const chooser = c.page.waitForEvent('filechooser')
+      await tap(c, 'Scan or attach a receipt', button(c.page, /Scan or attach a receipt/))
+      await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
+      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+      await expect(c.page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue(/Uoharu/, { timeout: 20_000 })
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 131,
+    screen: 'dashboard',
+    state: 'six-trips',
+    viewer: 'participant',
+    url: '/',
+    desktop: true,
+    act: async (c) => {
+      const tiles = c.page.locator('[data-trip-hue]')
+      await expect(tiles).toHaveCount(6)
+      const colours = await tiles.evaluateAll((all) => all.map((t) => getComputedStyle(t).backgroundColor))
+      expect(new Set(colours).size, `six different tiles: ${colours.join(' ')}`).toBe(6)
+    },
+  },
+  {
+    nn: 132,
+    screen: 'lifecycle',
+    state: 'leave-blocked-only-organiser',
+    viewer: 'organiser',
+    url: J,
+    before: (c) => answer(c, 'rpc/trip_leave_check', { can_leave: false, blockers: [{ code: 'last_organiser' }] }),
+    act: async (c) => {
+      await openMenu(c, 'Leave trip')
+      await expect(dialog(c.page).getByText(/only organiser/).first()).toBeVisible()
+    },
+  },
+  {
+    nn: 133,
+    screen: 'admin',
+    state: 'invitations',
+    viewer: 'organiser',
+    url: '/',
+    desktop: true,
+    before: (c) => answer(c, 'rpc/get_invitation_admin_details', invitationRows()),
+    act: async (c) => {
+      await tap(c, 'invitations tab', c.page.getByRole('tab', { name: 'Invitations' }))
+      await expect(c.page.getByText('JAPOW-NEW-1').first()).toBeVisible()
     },
   },
 ]

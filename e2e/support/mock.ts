@@ -40,6 +40,25 @@ export const PDF_BYTES = Buffer.from(
 )
 
 let seq = 9000
+/**
+ * One map tile as a drawing: land, water and a few roads, all worked out from the tile's own place in the grid, so the same tile is always the same
+ * picture and neighbours differ. No tile server is ever asked.
+ */
+export function mapTileSvg(z: number, x: number, y: number): string {
+  let seed = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(z + 1, 83492791)) >>> 0
+  const next = (max: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return (seed >>> 8) % max
+  }
+  const lake = `<ellipse cx="${40 + next(176)}" cy="${40 + next(176)}" rx="${24 + next(48)}" ry="${18 + next(36)}" fill="#aad3df"/>`
+  const river = `<path d="M0 ${next(256)} C 80 ${next(256)} 170 ${next(256)} 256 ${next(256)}" fill="none" stroke="#aad3df" stroke-width="${6 + next(8)}"/>`
+  const wood = `<rect x="${next(180)}" y="${next(180)}" width="${40 + next(60)}" height="${30 + next(60)}" rx="12" fill="#add19e"/>`
+  const road = (colour: string, width: number) =>
+    `<path d="M${next(256)} 0 L${next(256)} ${80 + next(96)} L${next(256)} 256" fill="none" stroke="${colour}" stroke-width="${width}"/>`
+  const lane = `<path d="M0 ${next(256)} L256 ${next(256)}" fill="none" stroke="#ffffff" stroke-width="5"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect width="256" height="256" fill="#f2efe9"/>${wood}${lake}${river}${lane}${road('#ffffff', 7)}${road('#f9d27a', 9)}</svg>`
+}
+
 export const newId = () => `00000000-0000-4000-9000-${String(++seq).padStart(12, '0')}`
 const now = () => new Date().toISOString()
 
@@ -208,6 +227,16 @@ export class MockBackend {
   log: string[] = []
   /** Set when a test pins the browser clock, so new sessions are still valid by it. */
   clock?: string
+  /** Requests being answered now (anything the mock answers; the app's own files are not the mock's), and when one last arrived or was answered. */
+  openRequests = 0
+  lastRequestAt = 0
+  private open = new Map<number, string>()
+  private opened = 0
+
+  /** What is still waiting for an answer, as "GET rest/trips". */
+  pending(): string[] {
+    return [...this.open.values()]
+  }
 
   user(id = this.currentUserId): Row {
     return this.db.users.find((u) => u.id === id)!
@@ -230,7 +259,24 @@ export class MockBackend {
     const request = route.request()
     const url = new URL(request.url())
     if (url.hostname === 'localhost' || url.protocol === 'blob:' || url.protocol === 'data:') return route.fallback()
-    if (/^[abc]\.tile\.openstreetmap\.org$/.test(url.hostname)) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX, headers: CORS })
+    const n = ++this.opened
+    this.open.set(n, `${request.method()} ${url.hostname}${url.pathname}`)
+    this.openRequests = this.open.size
+    this.lastRequestAt = Date.now()
+    try {
+      await this.answer(route, request, url)
+    } finally {
+      this.open.delete(n)
+      this.openRequests = this.open.size
+      this.lastRequestAt = Date.now()
+    }
+  }
+
+  private async answer(route: Route, request: Request, url: URL) {
+    if (/^[abc]\.tile\.openstreetmap\.org$/.test(url.hostname)) {
+      const [z, x, y] = url.pathname.split('/').slice(1).map((part) => parseInt(part, 10) || 0)
+      return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: mapTileSvg(z, x, y), headers: CORS })
+    }
     if (url.hostname === 'nominatim.openstreetmap.org') return this.json(route, [])
     if (url.hostname === 'api.frankfurter.app') return this.json(route, { amount: 1, base: url.searchParams.get('from') ?? 'GBP', date: url.pathname.slice(1), rates: { GBP: 0.005, EUR: 1.2, JPY: 190, USD: 1.3 } })
     if (url.hostname === 'open.er-api.com') return this.json(route, { result: 'success', rates: { GBP: 0.005, EUR: 1.2, JPY: 190, USD: 1.3 } })
@@ -415,7 +461,7 @@ export class MockBackend {
       this.db[table] = rows.filter((r) => !result.includes(r))
     }
     // `count: 'exact'` on a write: supabase-js reads how many rows changed from content-range.
-    const counted = prefer.includes('count') ? { 'content-range': `*/${result.length}` } : {}
+    const counted: Record<string, string> = prefer.includes('count') ? { 'content-range': `*/${result.length}` } : {}
     if (!prefer.includes('return=representation')) return route.fulfill({ status: method === 'POST' ? 201 : 204, headers: { ...CORS, ...counted } })
     return this.respond(route, table, result, embeds, wantsObject, method === 'POST' ? 201 : 200)
   }
@@ -489,6 +535,8 @@ export class MockBackend {
         return ok(null)
       }
       case 'list_addable_people':
+        return ok([])
+      case 'get_invitation_admin_details':
         return ok([])
       case 'offer_waitlist_place': {
         write()

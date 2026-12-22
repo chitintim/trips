@@ -10,7 +10,9 @@ import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/suppo
  *   npx playwright test -c playwright.browser.config.ts
  */
 export default defineConfig({
-  testDir: './e2e/browser',
+  testDir: './e2e',
+  // e2e/design/ruler.pw.ts tests the capture's ruler and its wait; the capture itself has its own config.
+  testMatch: ['browser/**/*.spec.ts', 'design/**/*.pw.ts'],
   outputDir: './test-results/browser',
   globalSetup: './e2e/support/buildGuard.ts',
   timeout: 30_000,

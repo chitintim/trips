@@ -6,8 +6,8 @@ import { flakyHost } from '../support/flakyHost'
 import { sessionFor } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 
-/** The header's Ask button: "Ask the assistant" before the redesign, perhaps just "Ask" after it. */
-const ASK = /^Ask( the assistant)?$/
+/** The header's Ask button. */
+const ASK = { name: 'Ask the assistant', exact: true } as const
 
 /** Page loads after a failed piece: exactly one refresh at most (main.tsx and index.html's self-heal share one mark), and then the count stands still. */
 async function expectLoadsToStop(page: Page, loads: () => number) {
@@ -106,7 +106,7 @@ test('the assistant chunk refused once (503): Ask works again without reopening 
     )
     const page = await context.newPage()
     await page.goto(`${host.origin}/${ID.tripPlan}`)
-    const ask = page.getByRole('button', { name: ASK })
+    const ask = page.getByRole('button', ASK)
     await ask.click()
     await page.waitForTimeout(4000) // the automatic refresh
     if (!(await page.getByRole('dialog').isVisible())) await ask.click()
@@ -134,11 +134,11 @@ test('a sheet chunk that fails once: the page refreshes, stops, and the sheet op
   await page.route('**/assets/ChatSheet-*.js', (route) => (failed++ === 0 ? route.abort('failed') : route.fallback()))
   const loads = countLoads(page)
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: ASK }).click()
+  await page.getByRole('button', ASK).click()
   // The app reloads itself (vite:preloadError, and index.html's self-heal may ask for the same refresh).
   await expect.poll(loads).toBeGreaterThan(1)
   await expectLoadsToStop(page, loads)
-  await page.getByRole('button', { name: ASK }).click()
+  await page.getByRole('button', ASK).click()
   await expect(page.getByRole('dialog')).toContainText(/ask/i)
 })
 
@@ -147,7 +147,7 @@ test('a sheet chunk that keeps failing: the reload message is on screen', async 
   await page.route('**/assets/ChatSheet-*.js', (route) => route.abort('failed'))
   const loads = countLoads(page)
   await page.goto(`/${ID.tripPlan}`)
-  const ask = page.getByRole('button', { name: ASK })
+  const ask = page.getByRole('button', ASK)
   await ask.click()
   await expect.poll(loads).toBeGreaterThan(1)
   await page.waitForTimeout(3500)
@@ -161,7 +161,7 @@ test('opening a not-yet-loaded sheet while offline keeps the app on screen', asy
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await context.setOffline(true)
-  await page.getByRole('button', { name: ASK }).click()
+  await page.getByRole('button', ASK).click()
   await page.waitForTimeout(4000)
   await expect(page.getByRole('heading', { name: 'Alpine Planning', includeHidden: true })).toBeAttached({ timeout: 2_000 })
   // The app says so itself, where it can be seen, and carries on when the connection is back.

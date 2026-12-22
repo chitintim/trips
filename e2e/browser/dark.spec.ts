@@ -67,8 +67,6 @@ const dialog = (page: Page) => page.getByRole('dialog').last()
 interface Extra {
   /** Changes the data or the clock before the page loads. */
   before?: (page: Page, mock: MockBackend) => void | Promise<void>
-  /** Needs the redesign. */
-  after?: boolean
   /** A short sheet or screen has little to read. */
   atLeast?: number
 }
@@ -99,7 +97,6 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
       await p.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
       await expect(p.getByRole('dialog', { name: 'Add' })).toBeVisible()
     },
-    { after: true },
   ],
   [
     'a question',
@@ -107,7 +104,7 @@ const screens: Array<[string, Who, string, (page: Page) => Promise<void>, Extra?
     `${T}?open=question:${ID.qStay}`,
     async (p) => expect(dialog(p).getByText('Lodge by the lifts').first()).toBeVisible(),
     // Answered already, so the link opens the question itself and not the answer flow.
-    { after: true, before: (_page, mock) => void mock.db.option_votes.push({ ...mock.db.option_votes[0], id: 'vote-pat', option_id: ID.optA, user_id: ID.pat }) },
+    { before: (_page, mock) => void mock.db.option_votes.push({ ...mock.db.option_votes[0], id: 'vote-pat', option_id: ID.optA, user_id: ID.pat }) },
   ],
 ]
 

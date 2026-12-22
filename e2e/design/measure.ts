@@ -1,5 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed page data */
-/** Runs inside the page: describes a screen in numbers for reviewers who cannot see it. Must be self-contained. */
+/**
+ * Runs inside the page: describes a screen in numbers for reviewers who cannot see it. Must be self-contained.
+ *
+ * The rules are those of 352475b, with four exclusions, each because the thing counted is not a fault of ours. What an exclusion takes out is kept in
+ * `original` (the numbers without any) and counted in `excluded`, so check.mjs can say how much each one removed and `--original` can run without them.
+ *
+ *  1. Avatar discs (--disc) are left out of the app's colours: the colour is the person's own choice, mixed. The target always said "without avatars".
+ *  2. Shadows with no offset and no blur are rings (a disc's separator, a focus or chosen outline): an outline, not depth.
+ *  3. The map library's own corners and its pair of zoom buttons: not ours to draw.
+ *  4. Crowding measures a target by its visible part: what a scrolling box or a pinned bar hides cannot be tapped by mistake. It only ever takes a pair
+ *     out, never puts one in, so a pair in which one part scrolls and the other does not still counts unless clipping alone brings them together.
+ */
 export function measure() {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -61,8 +72,11 @@ export function measure() {
     ;(colours[c] ??= { text: 0, background: 0, border: 0 })[kind]++
   }
   const radii: Record<string, number> = {}
+  const radiiOriginal: Record<string, number> = {}
+  const excluded = { discColourElements: 0, rings: 0, mapCorners: 0, zoomPairs: 0, hiddenPairs: 0 }
   const borders: Record<string, number> = {}
   const shadows: Record<string, number> = {}
+  const shadowsOriginal: Record<string, number> = {}
   for (const el of all) {
     const s = getComputedStyle(el)
     const text = ownText(el) || (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) ? (el as HTMLInputElement).value || el.getAttribute('placeholder') || '' : '')
@@ -76,8 +90,11 @@ export function measure() {
       colour(c, 'text')
     }
     colour(hex(s.backgroundColor), 'background')
-    // The map library draws its own corners.
-    if (s.borderTopLeftRadius !== '0px' && !el.closest('.leaflet-container')) bump(radii, s.borderTopLeftRadius)
+    if (s.borderTopLeftRadius !== '0px') {
+      bump(radiiOriginal, s.borderTopLeftRadius)
+      if (el.closest('.leaflet-container')) excluded.mapCorners++
+      else bump(radii, s.borderTopLeftRadius)
+    }
     const sides = (['Top', 'Right', 'Bottom', 'Left'] as const).filter((k) => parseFloat((s as any)[`border${k}Width`]) > 0 && (s as any)[`border${k}Style`] !== 'none' && hex((s as any)[`border${k}Color`]))
     if (sides.length) {
       const k = sides[0]
@@ -88,9 +105,10 @@ export function measure() {
     // Tailwind writes unused ring/shadow layers as transparent zero shadows: drop them.
     if (s.boxShadow !== 'none') {
       const real = s.boxShadow.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => !/^(rgba\(0, 0, 0, 0\)|transparent)/.test(x) && !/(rgba\(0, 0, 0, 0\)) 0px 0px 0px 0px/.test(x))
-      // A shadow with no offset and no blur is a ring (a disc's separator, a focus or chosen outline), not depth.
       const depth = real.filter((x) => !/ 0px 0px 0px -?[\d.]+px( inset)?$/.test(x))
+      if (real.length) bump(shadowsOriginal, real.join(', '))
       if (depth.length) bump(shadows, depth.join(', '))
+      if (depth.length < real.length) excluded.rings++
     }
   }
 
@@ -115,12 +133,6 @@ export function measure() {
   // interactive elements and crowding
   const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"]'
   const targets = all.filter((el) => el.matches(selector) && !el.closest('.leaflet-control-attribution'))
-  // The part of the page that moves: what scrolls under a bar or a sheet's pinned button is not crowding it, a scroll takes it away.
-  const scroller = (el: Element) => {
-    for (let n: Element | null = el.parentElement; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1) return n
-    // Under an open sheet the page behind does not move.
-    return !dialog && document.documentElement.scrollHeight > vh + 1 ? document.documentElement : null
-  }
   // A tick box or radio inside its own <label> is pressed by pressing the label, so the label is the target.
   const targetRect = (el: Element) => {
     const own = el.getBoundingClientRect()
@@ -145,38 +157,60 @@ export function measure() {
     const g = a.closest(group)
     return !!g && g === b.closest(group) && Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1
   }
-  // What can be seen of a target now: a sheet's scrolling body cuts off what is under its pinned button.
-  const shownPart = targets.map((el, i) => {
-    const r = interactive[i]
-    let top = r.y - scrollY
-    let bottom = top + r.h
-    for (let n: Element | null = el.parentElement; n && n !== document.body; n = n.parentElement) {
-      if (getComputedStyle(n).overflowY === 'visible') continue
-      const box = n.getBoundingClientRect()
-      top = Math.max(top, box.top)
-      bottom = Math.min(bottom, box.bottom)
-    }
-    return { y: top + scrollY, h: bottom - top }
+  // What can be seen of a target now: inside every box that cuts it off (a sheet's scrolling body, a strip of tabs), and not under a pinned bar.
+  const pinnedBars = all.filter((el) => {
+    const s = getComputedStyle(el)
+    if (s.position !== 'fixed' && s.position !== 'sticky') return false
+    const r = el.getBoundingClientRect()
+    return r.width >= vw * 0.6 && r.height <= vh * 0.6
   })
+  const visiblePart = targets.map((el) => {
+    const own = targetRect(el)
+    let { left, right, top, bottom } = own
+    for (let n: Element | null = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const s = getComputedStyle(n)
+      const box = n.getBoundingClientRect()
+      if (s.overflowX !== 'visible') {
+        left = Math.max(left, box.left)
+        right = Math.min(right, box.right)
+      }
+      if (s.overflowY !== 'visible') {
+        top = Math.max(top, box.top)
+        bottom = Math.min(bottom, box.bottom)
+      }
+    }
+    if (!pinned(el)) {
+      for (const bar of pinnedBars) {
+        const b = bar.getBoundingClientRect()
+        if (bar.contains(el) || b.right <= left || b.left >= right || b.bottom <= top || b.top >= bottom) continue
+        if (b.top + b.height / 2 < vh / 2) top = Math.max(top, b.bottom)
+        else bottom = Math.min(bottom, b.top)
+      }
+    }
+    // Rounded as the whole rectangle is, so that a target nothing cuts off measures the same both ways.
+    return { x: round(left), y: round(top + scrollY), w: round(right - left), h: round(bottom - top) }
+  })
+  const distance = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+    Math.hypot(Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)), Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h)))
   const crowded: any[] = []
+  const crowdedOriginal: any[] = []
   for (let i = 0; i < targets.length; i++) {
     for (let j = i + 1; j < targets.length; j++) {
       if (targets[i].contains(targets[j]) || targets[j].contains(targets[i])) continue
-      if (shownPart[i].h <= 0 || shownPart[j].h <= 0) continue
-      const a = { ...interactive[i], ...shownPart[i] }
-      const b = { ...interactive[j], ...shownPart[j] }
+      const a = interactive[i]
+      const b = interactive[j]
       const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w))
       const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
       const gap = Math.hypot(dx, dy)
       // Content scrolled under a pinned bar is not crowding it (that is what behindBars looks at).
-      const pi = pinned(targets[i])
-      const pj = pinned(targets[j])
-      if (pi !== pj && (dx === 0 && dy === 0)) continue
-      const moves = (el: Element, pin: Element | null) => (pin ? scroller(el) !== null && pin.contains(scroller(el)!) : scroller(el) !== null)
-      if (moves(targets[i], pi) !== moves(targets[j], pj)) continue
-      // The map library's own zoom buttons sit together by design.
-      if (targets[i].closest('.leaflet-control') && targets[j].closest('.leaflet-control')) continue
-      if (gap < 7.5 && !together(targets[i], targets[j])) crowded.push({ a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 })
+      if (dx === 0 && dy === 0 && pinned(targets[i]) !== pinned(targets[j])) continue
+      if (gap >= 8 || together(targets[i], targets[j])) continue
+      const pair = { a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 }
+      crowdedOriginal.push(pair)
+      const [va, vb] = [visiblePart[i], visiblePart[j]]
+      if (targets[i].closest('.leaflet-control') && targets[j].closest('.leaflet-control')) excluded.zoomPairs++
+      else if (va.w <= 0 || va.h <= 0 || vb.w <= 0 || vb.h <= 0 || distance(va, vb) >= 8) excluded.hiddenPairs++
+      else crowded.push(pair)
     }
   }
   const small = interactive.filter((t) => !t.inSentence && (t.w < 43.5 || t.h < 43.5))
@@ -302,12 +336,72 @@ export function measure() {
     }
   }
   const appColours = new Set<string>()
+  const appColoursOriginal = new Set<string>()
   for (const el of all) {
-    if (el.closest('.leaflet-container, [data-avatar], [style*="background"], [style*="--disc"]') || el.tagName.toLowerCase() === 'svg') continue
+    if (el.closest('.leaflet-container, [data-avatar], [style*="background"]') || el.tagName.toLowerCase() === 'svg') continue
     const s = getComputedStyle(el)
     const found = [ownText(el) ? hex(s.color) : null, hex(s.backgroundColor)]
     for (const k of ['Top', 'Right', 'Bottom', 'Left'] as const) if (parseFloat((s as any)[`border${k}Width`]) > 0 && (s as any)[`border${k}Style`] !== 'none') found.push(hex((s as any)[`border${k}Color`]))
-    for (const c of found) if (c) appColours.add(c)
+    const disc = !!el.closest('[style*="--disc"]')
+    if (disc) excluded.discColourElements++
+    for (const c of found) {
+      if (!c) continue
+      appColoursOriginal.add(c)
+      if (!disc) appColours.add(c)
+    }
+  }
+  const offTokens = (from: Set<string>) => [...from].filter((c) => !tokenValues.has(c)).sort()
+
+  // Loading rows and blocks still on the page: there should be none unless the screen is about loading.
+  const loadingRows =
+    document.querySelectorAll('[role="status"][aria-label="Loading"]').length + all.filter((el) => /^Loading(…|\.\.\.)$/.test(ownText(el))).length
+
+  // Words broken over two lines. A web address may break anywhere, any word may break at a hyphen, and at 320 a word of more than 16 letters may
+  // break. Chinese and Japanese break between any two characters, so they are not words here.
+  const address = /:\/\/|^www\.|^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/|$)/i
+  const brokenWords: Array<{ word: string; text: string }> = []
+  const range = document.createRange()
+  for (const el of all) {
+    if (el.closest('.leaflet-container') || el.tagName.toLowerCase() === 'svg') continue
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3) continue
+      const text = node.textContent ?? ''
+      for (const token of text.matchAll(/\S+/g)) {
+        if (address.test(token[0])) continue
+        for (const part of token[0].matchAll(/[^\-\u2010\u2012-\u2014]+/g)) {
+          const word = part[0]
+          if (!/[\p{L}\p{N}]/u.test(word) || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) continue
+          if (vw <= 320 && (word.match(/\p{L}/gu)?.length ?? 0) > 16) continue
+          const start = token.index! + part.index!
+          range.setStart(node, start)
+          range.setEnd(node, start + word.length)
+          const lines = [...range.getClientRects()].filter((r) => r.width > 0.5)
+          if (lines.some((r) => r.top >= Math.min(...lines.map((l) => l.bottom)) - 1)) brokenWords.push({ word: word.slice(0, 40), text: text.replace(/\s+/g, ' ').trim().slice(0, 80) })
+        }
+      }
+    }
+  }
+
+  // Where the content starts and ends: the outer edges of the cards, notices and wide buttons in <main>. Words alone say nothing about the right edge,
+  // and a wrapper with no paint of its own says nothing about either.
+  let edges = null as { left: number; right: number } | null
+  const main = dialog ? null : document.querySelector('main')
+  if (main) {
+    const pageColour = hex(getComputedStyle(document.body).backgroundColor)
+    const movesSideways = (el: Element) => {
+      for (let n: Element | null = el.parentElement; n && n !== main; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth + 1) return true
+      return false
+    }
+    for (const el of all) {
+      if (el === main || !main.contains(el) || el.closest('.leaflet-container') || pinned(el) || movesSideways(el)) continue
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      if (r.width < Math.min(vw, 672) * 0.5 || r.height < 24) continue
+      const background = hex(s.backgroundColor)
+      const boxed = (['Top', 'Right', 'Bottom', 'Left'] as const).every((k) => parseFloat((s as any)[`border${k}Width`]) > 0 && hex((s as any)[`border${k}Color`]))
+      if (!boxed && (!background || background === pageColour)) continue
+      edges = { left: Math.min(edges?.left ?? r.left, round(r.left)), right: Math.max(edges?.right ?? r.right, round(r.right)) }
+    }
   }
 
   return {
@@ -315,7 +409,12 @@ export function measure() {
     smallText,
     longSmallText,
     appColours: [...appColours].sort(),
-    offTokenColours: [...appColours].filter((c) => !tokenValues.has(c)).sort(),
+    offTokenColours: offTokens(appColours),
+    loadingRows,
+    brokenWords,
+    edges,
+    excluded,
+    original: { appColours: [...appColoursOriginal].sort(), offTokenColours: offTokens(appColoursOriginal), shadows: shadowsOriginal, radii: radiiOriginal, crowdedPairs: crowdedOriginal },
     viewport: { width: vw, height: vh },
     pageHeight: document.documentElement.scrollHeight,
     horizontalPageOverflow: document.documentElement.scrollWidth > vw,

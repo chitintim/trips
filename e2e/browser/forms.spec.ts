@@ -7,7 +7,6 @@ import { test, expect, signIn, ID } from '../support/test'
 import { openAdd, openAddExpense, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
-/** Set by the integrator once every redesign package is in: what needs the new screens runs only then. */
 
 interface Sheet {
   name: string
@@ -15,8 +14,6 @@ interface Sheet {
   target: string
   /** Opens the sheet, fills it in and returns the save button. */
   fill: (page: Page) => Promise<Locator>
-  /** Opened from the bottom bar's Add, so it needs the redesign. */
-  after?: boolean
 }
 
 const dialog = (page: Page) => page.getByRole('dialog').last()
@@ -38,7 +35,7 @@ const SHEETS: Sheet[] = [
     target: 'rest/trip_actions',
     fill: async (page) => {
       await page.goto(`${T}?open=todos-all`)
-      await dialog(page).getByRole('button', { name: /new to-do|add to-do|add a to-do|^\+/i }).first().click()
+      await dialog(page).getByRole('button', { name: 'New to-do' }).click()
       await dialog(page).getByRole('textbox', { name: /^Title/ }).fill('Pack the boots')
       return dialog(page).locator('button[type="submit"]')
     },
@@ -59,7 +56,7 @@ const SHEETS: Sheet[] = [
     target: 'rpc/save_booking',
     fill: async (page) => {
       await page.goto(`${T}?tab=console`)
-      await dialog(page).getByRole('tab', { name: /Bookings/ }).or(dialog(page).getByRole('radio', { name: /Bookings/ })).click()
+      await dialog(page).getByRole('tab', { name: /Bookings/ }).click()
       await dialog(page).getByRole('button', { name: /track/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /What did you book/ }).fill('Lodge deposit')
       return dialog(page).getByRole('button', { name: /^(save|add|track)/i }).last()
@@ -82,15 +79,13 @@ const SHEETS: Sheet[] = [
     target: 'rpc/create_trip_invitation',
     fill: async (page) => {
       await page.goto(`${T}/people`)
-      // "Invite" in the bottom bar before the redesign, the "Invite someone" row after it.
-      await page.getByRole('button', { name: /^Invite( someone)?\b/ }).filter({ visible: true }).first().click()
+      await page.getByRole('button', { name: /^Invite someone/ }).filter({ visible: true }).first().click()
       return dialog(page).getByRole('button', { name: 'Make an invite link' })
     },
   },
   {
     name: 'to-do from Add',
     target: 'rest/trip_actions',
-    after: true,
     fill: async (page) => {
       await page.goto(T)
       await openAdd(page, 'To-do')
@@ -101,7 +96,6 @@ const SHEETS: Sheet[] = [
   {
     name: 'note from Add',
     target: 'rest/trip_notes',
-    after: true,
     fill: async (page) => {
       await page.goto(T)
       await openAdd(page, 'Note')
@@ -112,10 +106,9 @@ const SHEETS: Sheet[] = [
 ]
 
 /** Sheets that are only measured (their saves are not the point here). */
-const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void>; after?: boolean }> = [
+const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
   ...(['Something that’s happening', 'An idea'] as const).map((what) => ({
     name: what.toLowerCase(),
-    after: true,
     open: async (page: Page) => {
       await page.goto(T)
       await openAdd(page, what)
@@ -140,7 +133,7 @@ const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void>; a
     name: 'ask',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: /^Ask( the assistant)?$/ }).click()
+      await page.getByRole('button', { name: 'Ask the assistant', exact: true }).click()
       await expect(dialog(page).locator('textarea')).toBeVisible()
     },
   },

@@ -2,7 +2,7 @@
 /** After the run: index.json for the shots, and one summary across every screen's measurements. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { MEASUREMENTS, SHOTS } from './out'
+import { MEASUREMENTS, SHOTS, TRIP_SET } from './out'
 
 const add = (m: Map<string, { n: number; screens: Set<string> }>, key: string, n: number, screen: string) => {
   const v = m.get(key) ?? { n: 0, screens: new Set<string>() }
@@ -17,8 +17,9 @@ export default function summarise() {
   if (!fs.existsSync(parts)) return
   const index = fs.readdirSync(parts).sort().flatMap((f) => JSON.parse(fs.readFileSync(path.join(parts, f), 'utf8')))
   index.sort((a: any, b: any) => a.file.localeCompare(b.file))
-  fs.writeFileSync(path.join(SHOTS, 'index.json'), JSON.stringify(index, null, 2))
+  fs.writeFileSync(path.join(SHOTS, TRIP_SET ? `index-${TRIP_SET}.json` : 'index.json'), JSON.stringify(index, null, 2))
   fs.rmSync(parts, { recursive: true, force: true })
+  if (TRIP_SET) return
 
   const files = fs.readdirSync(MEASUREMENTS).filter((f) => f.endsWith('.json')).sort()
   if (files.length === 0) return

@@ -365,6 +365,7 @@ test.describe('receipts, settling up and the list', () => {
     })
     await expect.poll(filled).toEqual(['Itemise · 1 item read'])
     await editor(page).getByRole('button', { name: 'Just split the total' }).click()
+    await page.mouse.move(0, 0) // "Add" comes up under the pointer, and a button under it is drawn pressed
     await expect.poll(filled).toEqual([await submit(page).textContent()])
   })
 
@@ -399,7 +400,9 @@ test.describe('receipts, settling up and the list', () => {
     await page.getByRole('button', { name: 'Close' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByText('Balances are frozen.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Open Settle up/ })).toBeVisible()
+    // Not square and nothing can be recorded: the one button is all there is.
+    await expect(page.getByRole('button', { name: 'Settle up', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Open Settle up/ })).toHaveCount(0)
   })
 
   test('square on a finished trip that is not frozen: Settle up is one tap away', async ({ page, mock }) => {
@@ -507,4 +510,183 @@ test.describe('receipts, settling up and the list', () => {
       })
     }
   }
+})
+
+// ---------------------------------------------------------------------------
+// What a scan brought goes with its receipt, and the items' currency is what is saved
+// ---------------------------------------------------------------------------
+
+const yen = () =>
+  parsedReceipt({
+    currency: 'JPY', total: 2000, subtotal: 2000, line_items: [],
+    v2: {
+      receipt: {
+        vendor_name: 'Fixture Noodle Bar', receipt_date: null, currency: 'JPY', total: 2000, subtotal: 2000, tip: null, rounding_adjustment: null, tax: [], discounts: [], service_charge: null,
+        line_items: [{ name_original: 'Ramen', name_english: null, quantity: 1, unit_price: 2000, line_total: 2000, discounts: [], printed_field: 'both' }],
+      },
+      reconciliation: { reconciled: true },
+    },
+  })
+const readsYen = (mock: MockBackend) => mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: yen() }, times: 1 })
+const itemise = (page: Page) => editor(page).getByRole('button', { name: /^Itemise ·/ })
+
+/** The buttons in the open sheet that stand out: filled, or tonal. */
+const mainButtons = (page: Page) =>
+  editor(page).evaluate((d) => {
+    const probe = document.createElement('i')
+    probe.style.background = 'var(--action)'
+    d.append(probe)
+    const action = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return [...d.querySelectorAll('button')]
+      .filter((b) => !b.hasAttribute('aria-pressed') && (getComputedStyle(b).backgroundColor === action || b.hasAttribute('data-tonal')))
+      .map((b) => (b.textContent ?? '').trim())
+  })
+
+async function typedThenScannedYen(page: Page, mock: MockBackend) {
+  readsYen(mock)
+  await money(page, mock)
+  await openAddExpense(page)
+  await editor(page).getByRole('textbox', { name: 'Amount' }).fill('20')
+  await scanInForm(page)
+  await expect(itemise(page)).toBeVisible({ timeout: 15_000 })
+}
+
+for (const [how, replace] of [
+  ['removed', async (page: Page) => editor(page).getByRole('button', { name: 'Remove receipt' }).click()],
+  ['replaced by a picked file', async (page: Page) => editor(page).locator('input[aria-label="Receipt"]').setInputFiles({ name: 'other.pdf', mimeType: 'application/pdf', buffer: PDF_BYTES })],
+  [
+    'removed, and the next scan fails',
+    async (page: Page, mock: MockBackend) => {
+      await editor(page).getByRole('button', { name: 'Remove receipt' }).click()
+      mock.override({ match: (t) => t === 'functions/parse-receipt', status: 500, body: { error: 'x' } })
+      await scanInForm(page)
+      await page.getByRole('button', { name: 'Enter it yourself instead' }).click()
+    },
+  ],
+] as const) {
+  test(`a scanned receipt that is ${how} takes its items with it`, async ({ page, mock }) => {
+    await typedThenScannedYen(page, mock)
+    await replace(page, mock)
+    await expect(itemise(page)).toHaveCount(0)
+    await expect(editor(page).getByRole('textbox', { name: 'Amount' })).toHaveValue('20')
+    await editor(page).getByRole('button', { name: /^Split equally/ }).click()
+    await editor(page).getByRole('button', { name: /^Itemised/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
+    await expect(sheet.getByRole('textbox', { name: 'Item name' })).toHaveValue('')
+    await expect(sheet).not.toContainText('¥')
+  })
+}
+
+for (const [choice, currency, shown] of [
+  ['JPY, as on the receipt', 'JPY', '¥2,000'],
+  ['GBP', 'GBP', '£2,000.00'],
+] as const) {
+  test(`a currency changed after the scan is asked about, and "${choice}" saves what the screen shows`, async ({ page, mock }) => {
+    readsYen(mock)
+    mock.override({ match: (t) => t === 'rpc/create_itemised_expense', body: { id: ID.expReceipt, code: 'CLAIMABC', description: 'x', replayed: false } })
+    await money(page, mock)
+    await openAddExpense(page)
+    await scanInForm(page)
+    await expect(itemise(page)).toBeVisible({ timeout: 15_000 })
+    await editor(page).getByRole('button', { name: /^Currency: / }).click()
+    await editor(page).getByRole('textbox', { name: 'Search currency' }).fill('GBP')
+    await editor(page).getByRole('button', { name: /^GBP/ }).last().click()
+    await itemise(page).click()
+    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
+    await expect(sheet.getByText('This receipt was read in JPY, but the expense is in GBP. Which is right?')).toBeVisible()
+    const save = sheet.getByRole('button', { name: 'Save, then who had what' })
+    await expect(save).toHaveAttribute('data-tonal', '')
+    await expect.poll(() => mainButtons(page)).toEqual(['Save, then who had what'])
+    await save.click()
+    await expect(sheet.getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+    expect(mock.writesTo('rpc/create_itemised_expense')).toHaveLength(0)
+
+    await sheet.getByRole('button', { name: choice, exact: true }).click()
+    await expect(sheet).not.toContainText('Which is right?')
+    await expect(sheet).toContainText(shown)
+    await save.click()
+    await expect.poll(() => mock.writesTo('rpc/create_itemised_expense').length).toBe(1)
+    const body = JSON.stringify(mock.writesTo('rpc/create_itemised_expense')[0].body)
+    expect(body).toContain('"amount":2000')
+    expect(body).toContain(`"currency":"${currency}"`)
+  })
+}
+
+test('a scan with no total and no shop leaves a restored amount and title', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: parsedReceipt({ vendor_name: '', total: 0, subtotal: 0, receipt_date: '', line_items: [] }) } })
+  await money(page, mock)
+  await openAddExpense(page)
+  await editor(page).getByRole('textbox', { name: 'Amount' }).fill('55.20')
+  await editor(page).getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
+  await page.waitForTimeout(600)
+  page.on('dialog', (d) => void d.accept())
+  await page.reload()
+  await openAddExpense(page)
+  await scanInForm(page)
+  await expect(editor(page).getByText('Receipt attached')).toBeVisible({ timeout: 15_000 })
+  await expect(editor(page).getByRole('textbox', { name: 'Amount' })).toHaveValue('55.20')
+  await expect(editor(page).getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift passes')
+  await expect(editor(page).getByText('Restored your unsaved expense')).toBeVisible()
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [390, 320]) {
+    test(`after a scan one button stands out in each state, at ${width}px, ${scheme}`, async ({ page, mock }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 700 })
+      readsYen(mock)
+      await money(page, mock)
+      await openAddExpense(page)
+      await scanInForm(page)
+      await expect(itemise(page)).toBeVisible({ timeout: 15_000 })
+      const toEnd = () => editor(page).getByText('Scan or attach a receipt').or(editor(page).getByText('Receipt attached')).scrollIntoViewIfNeeded()
+      const check = async (expected: RegExp) => {
+        for (const scroll of [async () => {}, toEnd]) {
+          await scroll()
+          await page.mouse.move(0, 0) // a filled button under the pointer is drawn pressed
+          await expect.poll(async () => (await mainButtons(page)).join(' | ')).toMatch(expected)
+          await expect(editor(page).locator('[data-sheet-footer] button').first()).toBeInViewport()
+        }
+      }
+      await check(/^Itemise · 1 item read$/)
+      await expect(editor(page).locator('button[type="submit"]')).toHaveCount(0)
+      // A double tap answers the question and does not go on to save.
+      await editor(page).getByRole('button', { name: 'Just split the total' }).dblclick()
+      await page.waitForTimeout(300)
+      expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
+      await check(/^Add ¥2,000/)
+      await expect(itemise(page)).toBeVisible()
+      await editor(page).getByRole('button', { name: /^Split equally/ }).click()
+      // Four ways on one line, and itemising as a row under them.
+      const tops = await Promise.all(['Equal', 'Custom', '%', 'Shares'].map(async (name) => (await editor(page).getByRole('button', { name, exact: true }).boundingBox())!.y))
+      expect(new Set(tops.map(Math.round)).size).toBe(1)
+      await expect(editor(page).getByRole('button', { name: /^Itemised / })).toBeVisible()
+      await itemise(page).click()
+      await expect.poll(() => mainButtons(page)).toEqual(['Save, then who had what'])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+    })
+  }
+}
+
+test('spend per day skips the days with nothing and says how many there were', async ({ page, mock }) => {
+  await money(page, mock)
+  await page.getByRole('button', { name: /By category and day/ }).click()
+  const list = page.getByRole('list', { name: 'Spending per day' })
+  await expect(list).toBeVisible()
+  await expect(list).not.toContainText('£0.00')
+  await expect(page.getByText(/^No spending on \d+ days?$/)).toBeVisible()
+})
+
+test('receipts: a PDF is a named tile, not a broken picture, and a file that cannot be fetched says so', async ({ page, mock }) => {
+  const [first, second] = mock.db.expenses.filter((e) => e.trip_id === ID.tripPlan)
+  Object.assign(first, { receipt_url: 'x/one.pdf', description: 'A PDF receipt' })
+  Object.assign(second, { receipt_url: 'x/gone.png', description: 'A lost receipt' })
+  mock.override({ match: (t) => t.includes('sign') && t.includes('gone'), status: 404, body: { message: 'not found' } })
+  await money(page, mock)
+  await page.getByRole('button', { name: /By category and day/ }).click()
+  const pdf = page.getByRole('button', { name: 'A PDF receipt', exact: true })
+  await expect(pdf).toBeVisible()
+  await expect(pdf.locator('img')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Couldn't load\. Tap to try again.*A lost receipt/ })).toBeVisible()
 })

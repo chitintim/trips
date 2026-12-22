@@ -46,6 +46,7 @@ export interface OneScreenFormProps {
   moneyLockedNote?: string
 }
 
+// one-primary: the pinned "Itemise" and the pinned "Add" are the two sides of one condition, never on screen together.
 /**
  * The one screen for adding or editing an expense. Amount and "What was it for?"
  * are always visible; Who paid, Split, Day and Category are rows that open in
@@ -267,7 +268,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             ))}
           </div>
         )}
-        <div className="border-t border-[var(--border-subtle)]">{props.receiptSlot}</div>
+        <div className="row-line">{props.receiptSlot}</div>
         {props.historySlot}
       </div>
 
@@ -288,7 +289,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
             </Button>
           </div>
         ) : (
-          <Button type="submit" form={formId} variant="primary" fullWidth missing={problem} isLoading={isSaving}>
+          // "Add" comes up where "Just split the total" was: the second tap of a double tap must not save.
+          <Button type="submit" form={formId} variant="primary" fullWidth missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
             {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
           </Button>
         )}

@@ -34,6 +34,10 @@ export interface EditorSession {
   /** What the form said before Itemise took the receipt's amount and currency (null = it took nothing). */
   beforeItemise: { values: Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'fxRateOverride'>; changed: ReadonlySet<OwnedField> } | null
   itemiseDismissed: boolean
+  /** The person set how it is split in this sitting: that answers a later receipt's question too. */
+  splitChosen: boolean
+  /** A receipt has been read into this form since the last photo that was not. */
+  readOnce: boolean
   /** A photo was attached without being read after one that had been: the first one's items and notes are gone, and the form says so. */
   readDropped: boolean
 }
@@ -56,7 +60,7 @@ export interface Step extends EditorState {
 }
 
 export function newSession(restored: boolean, scan: ScanData | null): EditorSession {
-  return { changed: new Set(), editedHere: false, restored, showRestored: restored, scan, offer: null, read: null, currencyChosen: false, beforeItemise: null, itemiseDismissed: false, readDropped: false }
+  return { changed: new Set(), editedHere: false, restored, showRestored: restored, scan, offer: null, read: null, currencyChosen: false, beforeItemise: null, itemiseDismissed: false, splitChosen: false, readOnce: scan !== null, readDropped: false }
 }
 
 const forgotten = (session: EditorSession): EditorSession => ({ ...session, scan: null, offer: null, read: null, beforeItemise: null, itemiseDismissed: false })
@@ -97,6 +101,7 @@ export function step(state: EditorState, event: EditorEvent): Step {
       const changed = new Set(session.changed)
       fieldsChanged(patch).forEach((f) => changed.add(f))
       const money = 'amount' in patch || 'currency' in patch || 'fxRateOverride' in patch
+      const split = 'splitMode' in patch || 'splitEntries' in patch || 'participantIds' in patch
       return {
         draft: { ...draft, ...patch },
         session: {
@@ -106,7 +111,8 @@ export function step(state: EditorState, event: EditorEvent): Step {
           currencyChosen: session.currencyChosen || 'currency' in patch,
           beforeItemise: money ? null : session.beforeItemise,
           // Changing how it is split answers the receipt's question.
-          itemiseDismissed: session.itemiseDismissed || 'splitMode' in patch || 'splitEntries' in patch || 'participantIds' in patch,
+          itemiseDismissed: session.itemiseDismissed || split,
+          splitChosen: session.splitChosen || split,
         },
       }
     }
@@ -125,7 +131,8 @@ export function step(state: EditorState, event: EditorEvent): Step {
           read: { amount: parsed.total > 0 ? String(parsed.total) : '', currency: parsed.currency || merged.draft.currency },
           currencyChosen: false,
           beforeItemise: null,
-          itemiseDismissed: false,
+          itemiseDismissed: session.splitChosen,
+          readOnce: true,
           readDropped: false,
           showRestored: session.showRestored && (kept(current.amount, merged.draft.amount) || kept(current.description, merged.draft.description)),
         },
@@ -136,7 +143,7 @@ export function step(state: EditorState, event: EditorEvent): Step {
     case 'attachUnread':
       return {
         draft: { ...draft, receiptPath: event.path },
-        session: { ...forgotten(session), readDropped: session.readDropped || session.scan !== null },
+        session: { ...forgotten(session), readOnce: false, readDropped: session.readDropped || session.readOnce },
         dropItems: 'scanned',
       }
     case 'pickFile':

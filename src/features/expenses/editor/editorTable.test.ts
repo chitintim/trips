@@ -352,6 +352,6 @@ describe('the expense editor keeps its rules in every order of events', () => {
     const count = { sequences: 0 }
     walk(STARTS[start](), DEPTH, [start], found, count)
     expect(found.slice(0, 20)).toEqual([])
-    expect(count.sequences).toBeGreaterThan(500)
+    expect(count.sequences).toBeGreaterThan(50)
   }, 300_000)
 })

@@ -23,7 +23,7 @@ export function ExpenseHistoryNote({ tripId, expenseId, currency, tripTimeZone, 
   if (!line) return null
   const changes = [...rows].reverse().map((r) => describeExpenseChange(r, ctx)).filter((c) => c.lines.length > 0 || c.headline.endsWith('added this'))
   return (
-    <div className="border-t border-[var(--border-subtle)]">
+    <div className="row-line">
       <Row leading={<Icon name="clock" />} title="See changes" meta={line} onClick={() => setOpen(true)} aria-haspopup="dialog" />
       <Modal isOpen={open} onClose={() => setOpen(false)} title="Changes to this expense" size="sm">
         <ol className="space-y-4">

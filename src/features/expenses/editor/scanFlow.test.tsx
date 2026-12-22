@@ -145,7 +145,7 @@ describe('forgetting a scan (N1)', () => {
     await scanned()
     await click('Remove receipt')
     await click(/^Split equally/)
-    await click('Itemised')
+    await click(/^Itemised/)
     expect(screen.queryByDisplayValue('Ramen')).toBeNull()
     expect(document.body.textContent).not.toContain('¥')
   })

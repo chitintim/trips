@@ -2,7 +2,7 @@
 /** The money flows, end to end against the mock. The people flows are in people.spec.ts. */
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, ID, type Problems } from '../support/test'
-import { PNG_1PX, type MockBackend } from '../support/mock'
+import { PNG_1PX, parsedReceipt, type MockBackend } from '../support/mock'
 import { openAddExpense, openDayGroups } from '../support/app'
 
 const T = `/${ID.tripPlan}`
@@ -19,6 +19,27 @@ async function scan(page: Page) {
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
   await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+}
+
+/** From the open Add expense form: its receipt row, then a photo. */
+async function scanInForm(page: Page) {
+  await editor(page).getByRole('button', { name: /Scan or attach a receipt/ }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
+  await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+}
+
+/** Paid by Pat, and split without Gina. */
+async function choosePayerAndPeople(page: Page) {
+  await editor(page).getByRole('button', { name: /^Paid by / }).click()
+  await editor(page).getByRole('radio', { name: 'Pat Participant' }).click()
+  await editor(page).getByRole('button', { name: /^Split (equally|by) / }).click()
+  await editor(page).getByRole('button', { name: /Gina Going/ }).click()
+}
+
+const saved = async (mock: MockBackend) => {
+  await expect.poll(() => mock.writesTo('rpc/save_expense').length).toBe(1)
+  return mock.writesTo('rpc/save_expense')[0].body
 }
 
 async function expectScanPrefill(page: Page) {
@@ -109,6 +130,58 @@ test.describe('scan a receipt', () => {
     await scan(page)
     await expectScanPrefill(page)
     expect(problems.csp).toEqual([])
+  })
+})
+
+test.describe('a scan from the open form keeps what was entered', () => {
+  test('payer, people and title stay; the untouched amount is filled', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await choosePayerAndPeople(page)
+    await editor(page).getByRole('textbox', { name: 'What was it for?' }).fill('Our ramen night')
+    await scanInForm(page)
+    await expect(editor(page).getByRole('textbox', { name: 'Amount' })).toHaveValue(/^18\.4/, { timeout: 15_000 })
+    await expect(editor(page).getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Our ramen night')
+    await expect(editor(page).getByRole('button', { name: /^Paid by Pat Participant/ })).toBeVisible()
+    await editor(page).locator('button[type="submit"]').click()
+    const body = await saved(mock)
+    expect(body.p_expense).toMatchObject({ paid_by: ID.pat, description: 'Our ramen night', amount: 18.4 })
+    const users = body.p_splits.map((s: any) => s.user_id)
+    expect(users).toContain(ID.pat)
+    expect(users).not.toContain(ID.gina)
+    expect(body.p_expense.receipt_url).toBeTruthy()
+  })
+
+  test('a custom split and a typed amount stay, and the other amount is offered', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await editor(page).getByRole('textbox', { name: 'Amount' }).fill('20')
+    await choosePayerAndPeople(page)
+    await editor(page).getByRole('button', { name: 'Custom', exact: true }).click()
+    await editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' }).fill('15')
+    await scanInForm(page)
+    await expect(editor(page).getByText('The receipt says £18.40.')).toBeVisible({ timeout: 15_000 })
+    await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('20')
+    await expect(editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' })).toHaveValue('15')
+    await editor(page).getByRole('button', { name: 'Use that amount' }).click()
+    await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.4')
+    await expect(editor(page).getByText('The receipt says')).toHaveCount(0)
+    await expect(editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' })).toHaveValue('15')
+  })
+
+  test('a second scan follows the same rules', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await choosePayerAndPeople(page)
+    await scanInForm(page)
+    await expectScanPrefill(page)
+    mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: parsedReceipt({ vendor_name: 'Second Shop', total: 7, subtotal: 7, line_items: [] }) } })
+    await editor(page).getByRole('button', { name: 'Remove receipt' }).click()
+    await scanInForm(page)
+    await expect(editor(page).getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Second Shop', { timeout: 15_000 })
+    await expect(editor(page).getByRole('textbox', { name: 'Amount' })).toHaveValue('7')
+    await expect(editor(page).getByRole('button', { name: /^Paid by Pat Participant/ })).toBeVisible()
+    await expect(editor(page).getByRole('button', { name: /^Itemise ·/ })).toHaveCount(0)
   })
 })
 

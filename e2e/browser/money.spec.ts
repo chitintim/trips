@@ -29,6 +29,12 @@ async function scanInForm(page: Page) {
   await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
 }
 
+async function chooseEuro(page: Page) {
+  await editor(page).getByRole('button', { name: /^Currency: / }).click()
+  await editor(page).getByRole('textbox', { name: 'Search currency' }).fill('EUR')
+  await editor(page).getByRole('button', { name: /EUR/ }).last().click()
+}
+
 /** Paid by Pat, and split without Gina. */
 async function choosePayerAndPeople(page: Page) {
   await editor(page).getByRole('button', { name: /^Paid by / }).click()
@@ -163,10 +169,53 @@ test.describe('a scan from the open form keeps what was entered', () => {
     await expect(editor(page).getByText('The receipt says £18.40.')).toBeVisible({ timeout: 15_000 })
     await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('20')
     await expect(editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' })).toHaveValue('15')
-    await editor(page).getByRole('button', { name: 'Use that amount' }).click()
+    await editor(page).getByRole('button', { name: 'Use receipt values' }).click()
     await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.4')
     await expect(editor(page).getByText('The receipt says')).toHaveCount(0)
     await expect(editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' })).toHaveValue('15')
+  })
+
+  test('an emptied title and a chosen currency stay through a scan', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    const title = editor(page).getByRole('textbox', { name: 'What was it for?' })
+    await title.fill('x')
+    await title.fill('')
+    await chooseEuro(page)
+    await scanInForm(page)
+    await expect(editor(page).getByRole('textbox', { name: 'Amount' })).toHaveValue(/^18\.4/, { timeout: 15_000 })
+    await expect(title).toHaveValue('')
+    await expect(editor(page).getByRole('button', { name: 'Currency: EUR' })).toBeVisible()
+    await editor(page).getByRole('button', { name: 'Use receipt values' }).click()
+    await expect(title).toHaveValue(/Fixture Noodle Bar/)
+    await expect(editor(page).getByRole('button', { name: 'Currency: GBP' })).toBeVisible()
+  })
+
+  test('Itemise takes the receipt currency, says so, and Undo puts the form back', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await chooseEuro(page)
+    await editor(page).getByRole('textbox', { name: 'Amount' }).fill('20')
+    await scanInForm(page)
+    await editor(page).getByRole('button', { name: /^Itemise ·/ }).click({ timeout: 15_000 })
+    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
+    await expect(sheet.getByText('The amount and currency now come from the receipt.')).toBeVisible()
+    await sheet.getByRole('button', { name: 'Undo' }).click()
+    await expect(editor(page).getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('20')
+    await expect(editor(page).getByRole('button', { name: 'Currency: EUR' })).toBeVisible()
+  })
+
+  test('a second photo that is not read says the first one\'s items are gone', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await scanInForm(page)
+    await expectScanPrefill(page)
+    await editor(page).getByRole('button', { name: 'Remove receipt' }).click()
+    await editor(page).getByRole('button', { name: /Scan or attach a receipt/ }).click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Just attach it' }).click()
+    await (await chooser).setFiles({ name: 'other.pdf', mimeType: 'application/pdf', buffer: PDF_BYTES })
+    await expect(editor(page).getByText("This photo wasn't read, so the first receipt's items and notes were cleared.")).toBeVisible()
   })
 
   test('a second scan follows the same rules', async ({ page, mock }) => {
@@ -330,9 +379,9 @@ test.describe('receipts, settling up and the list', () => {
     await editor(page).getByRole('button', { name: 'Custom', exact: true }).click()
     await editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' }).fill('100')
     await expect(submit(page)).toHaveText('Add expense')
-    await expect(editor(page).getByText('£18,300.00 still to share out')).toBeVisible()
+    await expect(editor(page).getByText('£18,300.00 still to share out').first()).toBeVisible()
     await editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' }).fill('19000')
-    await expect(editor(page).getByText('£600.00 too much')).toBeVisible()
+    await expect(editor(page).getByText('£600.00 too much').first()).toBeVisible()
     await submit(page).click()
     expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
   })

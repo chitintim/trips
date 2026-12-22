@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { emptyWizardDraft, type ExpenseWizardDraft } from './wizardState'
-import { fieldsChanged, mergeScanIntoDraft, type OwnedField } from './mergeScan'
+import { fieldsChanged, mergeScanIntoDraft, stillOffered, type OwnedField } from './mergeScan'
 
 const blank = emptyWizardDraft({ today: '2026-03-05', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: ['me', 'marcus', 'gina'] })
 const parsed = { vendor_name: 'Izakaya Hana', total: 1840, currency: 'JPY', receipt_date: '2026-03-02', expense_category: 'food', line_items: [] } as unknown as ParsedReceiptData
@@ -16,9 +16,9 @@ const merge = (current: Partial<ExpenseWizardDraft>, changed: OwnedField[] = [],
 
 describe('mergeScanIntoDraft', () => {
   it('fills an untouched form and keeps the id it is saved under', () => {
-    const { draft, receiptSays } = merge({})
+    const { draft, offer } = merge({})
     expect(draft).toMatchObject({ clientId: blank.clientId, description: 'Izakaya Hana', vendorName: 'Izakaya Hana', amount: '1840', currency: 'JPY', paymentDate: '2026-03-02', category: 'food', receiptPath: 'me/r.pdf', paidBy: 'me' })
-    expect(receiptSays).toBeNull()
+    expect(offer).toBeNull()
   })
 
   it('never touches payer, people, split or shares', () => {
@@ -41,20 +41,36 @@ describe('mergeScanIntoDraft', () => {
     expect(merge(mine).draft).toMatchObject({ description: 'Izakaya Hana', amount: '1840', currency: 'JPY', paymentDate: '2026-03-02', category: 'food' })
   })
 
-  it('an emptied box is filled again', () => {
-    expect(merge({ description: ' ', amount: '' }, ['title', 'amount']).draft).toMatchObject({ description: 'Izakaya Hana', amount: '1840', currency: 'JPY' })
+  it('a box emptied on purpose stays empty, and the receipt is offered', () => {
+    const { draft, offer } = merge({ description: '', amount: '' }, ['title', 'amount'])
+    expect(draft).toMatchObject({ description: '', amount: '', currency: 'JPY' })
+    expect(offer?.values).toMatchObject({ description: 'Izakaya Hana', amount: '1840', currency: 'JPY' })
+  })
+
+  it('a chosen currency is not taken over, with or without an amount', () => {
+    const { draft, offer } = merge({ currency: 'EUR' }, ['currency'])
+    expect(draft).toMatchObject({ currency: 'EUR', amount: '1840' })
+    expect(offer?.values).toMatchObject({ amount: '1840', currency: 'JPY' })
+  })
+
+  it('a chosen currency is offered back when the receipt has no total', () => {
+    const { offer } = merge({ amount: '20', currency: 'GBP' }, ['amount'], { ...parsed, total: 0 })
+    expect(offer?.values).toMatchObject({ currency: 'JPY' })
+    expect(offer?.values.amount).toBeUndefined()
   })
 
   it.each([
-    ['another amount', '20', 'JPY', { amount: '1840', currency: 'JPY', keptCurrency: 'JPY' }],
-    ['another currency', '1840', 'GBP', { amount: '1840', currency: 'JPY', keptCurrency: 'GBP' }],
-    ['the same amount, written differently', '1,840', 'JPY', null],
-  ])('says what the receipt says for %s', (_name, amount, currency, says) => {
-    expect(merge({ amount, currency }, ['amount']).receiptSays).toEqual(says)
+    ['another amount', '20', 'JPY', true],
+    ['another currency', '1840', 'GBP', true],
+    ['the same amount, written differently', '1,840', 'JPY', false],
+  ])('offers the receipt amount for %s', (_name, amount, currency, offered) => {
+    expect(merge({ amount, currency }, ['amount', 'currency']).offer?.values.amount).toBe(offered ? '1840' : undefined)
   })
 
-  it('says nothing when the receipt has no total', () => {
-    expect(merge({ amount: '20' }, ['amount'], { ...parsed, total: 0 }).receiptSays).toBeNull()
+  it('drops from the offer what the form has since come to say', () => {
+    const { draft, offer } = merge(mine, ['title', 'amount', 'date'])
+    expect(stillOffered({ ...draft, amount: '1840', currency: 'JPY' }, offer!)).not.toHaveProperty('amount')
+    expect(stillOffered(draft, offer!)).toMatchObject({ amount: '1840', description: 'Izakaya Hana', paymentDate: '2026-03-02' })
   })
 
   it('keeps an own rate only for the currency it was typed for', () => {

@@ -32,7 +32,7 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
-import { mergeScanIntoDraft, fieldsChanged, differs, type OwnedField, type ReceiptSays } from './mergeScan'
+import { mergeScanIntoDraft, stillOffered, fieldsChanged, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
@@ -95,6 +95,8 @@ export interface ExpenseEditorWizardProps {
  * submission's values leak in (Form & Flow Standard point 2); this
  * component itself never has to reset internal state on open/close.
  */
+const listWords = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
+
 // one-primary: the frozen and closed screens are different sheets, never on screen together.
 export function ExpenseEditorWizard({
   isOpen,
@@ -239,7 +241,18 @@ export function ExpenseEditorWizard({
 
   // A scan read while the form is open is merged into it, once per photo. (A form opened with one already starts from it.)
   const takenScan = useRef(initialParsedData ? initialReceiptPath : null)
-  const [receiptSays, setReceiptSays] = useState<ReceiptSays | null>(null)
+  const [receiptOffer, setReceiptOffer] = useState<ReceiptOffer | null>(null)
+  /** The last receipt read into this form: what Itemise takes, and the currency the form had when it arrived. */
+  const [receiptRead, setReceiptRead] = useState<{ amount: string; currency: string; keptCurrency: string } | null>(null)
+  /** What the form said before Itemise took the receipt's amount and currency (null = it took nothing). */
+  const [beforeItemise, setBeforeItemise] = useState<{ values: Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'fxRateOverride'>; changed: Set<OwnedField> } | null>(null)
+  /** A photo was attached without being read after one that had been: the first one's items and notes are gone, and the form says so. */
+  const [readDropped, setReadDropped] = useState(false)
+  const forgetReceiptRead = () => {
+    setReceiptOffer(null)
+    setReceiptRead(null)
+    setBeforeItemise(null)
+  }
   useEffect(() => {
     if (isEditMode || !initialParsedData || takenScan.current === initialReceiptPath) return
     takenScan.current = initialReceiptPath
@@ -249,7 +262,10 @@ export function ExpenseEditorWizard({
     const fresh = isRestored && !editedHere.current ? newExpenseClientId() : null
     const merged = mergeScanIntoDraft({ current: fresh ? { ...draft, clientId: fresh } : draft, blank: withDefaultPayer(initialValue, user?.id), parsed: initialParsedData, receiptPath: initialReceiptPath, changed: changedHere.current })
     setDraft(merged.draft)
-    setReceiptSays(merged.receiptSays)
+    setReceiptOffer(merged.offer)
+    setReceiptRead({ amount: initialParsedData.total > 0 ? String(initialParsedData.total) : '', currency: initialParsedData.currency || merged.draft.currency, keptCurrency: merged.draft.currency })
+    setBeforeItemise(null)
+    setReadDropped(false)
     setReceiptFile(null)
     setItemiseChoiceDismissed(false)
     setShowRestored(false)
@@ -263,8 +279,9 @@ export function ExpenseEditorWizard({
   useEffect(() => {
     if (!attachedPath) return
     clearStoredDraft(itemizedDraftKey)
+    if (takenScan.current !== null) setReadDropped(true)
     takenScan.current = null
-    setReceiptSays(null)
+    forgetReceiptRead()
     setReceiptFile(null)
     setIsDirty(true)
     setDraft((prev) => ({ ...prev, receiptPath: attachedPath }))
@@ -287,6 +304,8 @@ export function ExpenseEditorWizard({
     setIsDirty(false)
     setShowRestored(false)
     changedHere.current.clear()
+    forgetReceiptRead()
+    setReadDropped(false)
   }
 
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !isSaving)
@@ -641,14 +660,34 @@ export function ExpenseEditorWizard({
     return emptyItemizedDraft(draft.currency)
   }, [wasItemized, editingExpense, isEditMode, parsedReceipt, draft.currency])
 
-  // The items are the receipt's, so is their currency: where the person's own (kept at the scan) differs, itemising takes the receipt's amount and currency.
+  /** Receipt values put in the form are the receipt's, not typed: a later scan may replace them. */
+  const takeFromReceipt = (values: Partial<ExpenseWizardDraft>) => {
+    fieldsChanged(values).forEach((f) => changedHere.current.delete(f))
+    setIsDirty(true)
+    setDraft((prev) => ({ ...prev, ...values, ...(values.currency && values.currency !== prev.currency && { fxRateOverride: null }) }))
+  }
+
+  // The items are the receipt's, so is their currency: itemising takes the receipt's amount and currency, and says so with Undo. A currency changed after
+  // the scan is the person's correction of the receipt and stays.
   const openItemized = () => {
-    if (receiptSays && receiptSays.currency !== receiptSays.keptCurrency && draft.currency === receiptSays.keptCurrency) takeReceiptAmount()
+    if (receiptRead && draft.currency === receiptRead.keptCurrency) {
+      const { amount, currency } = receiptRead
+      if (draft.currency !== currency || (amount !== '' && differs(draft, amount, currency))) {
+        setBeforeItemise({ values: { amount: draft.amount, currency: draft.currency, fxRateOverride: draft.fxRateOverride }, changed: new Set(changedHere.current) })
+        takeFromReceipt({ currency, ...(amount !== '' && { amount }) })
+        setReceiptRead({ ...receiptRead, keptCurrency: currency })
+      }
+    }
     setShowItemized(true)
   }
-  const takeReceiptAmount = () => {
-    if (!receiptSays) return
-    patchDraft({ amount: receiptSays.amount, currency: receiptSays.currency, ...(receiptSays.currency !== draft.currency && { fxRateOverride: null }) })
+  // Back to the form as it was: the items are in the receipt's currency, so undoing also leaves the items screen.
+  const undoItemiseTake = () => {
+    if (!beforeItemise) return
+    setDraft((prev) => ({ ...prev, ...beforeItemise.values }))
+    changedHere.current = beforeItemise.changed
+    setReceiptRead((read) => read && { ...read, keptCurrency: beforeItemise.values.currency })
+    setBeforeItemise(null)
+    setShowItemized(false)
   }
 
   const noItemsParsedNotice = !isEditMode && !!parsedReceipt && parsedReceipt.line_items.length === 0
@@ -670,6 +709,7 @@ export function ExpenseEditorWizard({
           e.target.value = ''
           if (!file) return
           setIsDirty(true)
+          forgetReceiptRead()
           setReceiptFile(file)
         }}
       />
@@ -705,7 +745,7 @@ export function ExpenseEditorWizard({
           action={
             <>
               <IconButton icon="upload" label="Replace receipt" onClick={() => pickInput.current?.click()} />
-              <IconButton icon="delete" label="Remove receipt" onClick={() => patchDraft({ receiptPath: null })} className="ml-2" />
+              <IconButton icon="delete" label="Remove receipt" onClick={() => { forgetReceiptRead(); patchDraft({ receiptPath: null }) }} className="ml-2" />
             </>
           }
         />
@@ -794,6 +834,20 @@ export function ExpenseEditorWizard({
         <ItemizedEditorScreen
           initialDraft={itemizedSeed}
           noItemsParsedNotice={noItemsParsedNotice}
+          notice={
+            beforeItemise ? (
+              <Banner
+                role="status"
+                action={
+                  <Button type="button" variant="quiet" size="sm" onClick={undoItemiseTake}>
+                    Undo
+                  </Button>
+                }
+              >
+                The amount and currency now come from the receipt.
+              </Banner>
+            ) : null
+          }
           // Audit #3b: Back used to bypass the unsaved-changes guard
           // entirely (a direct setShowItemized(false)) -- route it through
           // the same confirmClose the modal's own onClose uses, so
@@ -858,20 +912,34 @@ export function ExpenseEditorWizard({
         {notes.check && <p>{notes.check}</p>}
       </Banner>
     ) : null
-  const otherAmountSlot =
-    receiptSays && differs(draft, receiptSays.amount, receiptSays.currency) ? (
+  const offered = receiptOffer ? stillOffered(draft, receiptOffer) : {}
+  const offeredWords = [
+    offered.description !== undefined || offered.vendorName !== undefined ? 'name' : null,
+    offered.paymentDate !== undefined ? 'day' : null,
+    offered.category !== undefined ? 'category' : null,
+    offered.amount === undefined && offered.currency !== undefined ? 'currency' : null,
+  ].filter((word): word is string => word !== null)
+  // Only an amount, currency, name or day is worth interrupting for: a category is guessed.
+  const offerSlot =
+    offered.amount !== undefined || offered.currency !== undefined || offered.description !== undefined || offered.paymentDate !== undefined ? (
       <Banner
         tone="warn"
         role="status"
         action={
-          <Button type="button" variant="secondary" size="sm" onClick={takeReceiptAmount}>
-            Use that amount
+          <Button type="button" variant="secondary" size="sm" onClick={() => { takeFromReceipt(offered); setReceiptOffer(null) }}>
+            Use receipt values
           </Button>
         }
       >
-        The receipt says {formatMoney(Number(receiptSays.amount), receiptSays.currency)}.
+        {offered.amount !== undefined && <p>The receipt says {formatMoney(Number(offered.amount), offered.currency ?? draft.currency)}.</p>}
+        {offeredWords.length > 0 && <p>Its {listWords(offeredWords)} {offeredWords.length > 1 ? 'differ' : 'differs'} from yours.</p>}
       </Banner>
     ) : null
+  const droppedSlot = readDropped ? (
+    <Banner tone="warn" role="status">
+      This photo wasn't read, so the first receipt's items and notes were cleared.
+    </Banner>
+  ) : null
   const restoredSlot = showRestored ? (
     <Banner
       role="status"
@@ -885,12 +953,13 @@ export function ExpenseEditorWizard({
     </Banner>
   ) : null
   const topSlot =
-    staleNoticeEl || scanNoteSlot || otherAmountSlot || choiceSlot || restoredSlot ? (
+    staleNoticeEl || scanNoteSlot || offerSlot || droppedSlot || choiceSlot || restoredSlot ? (
       <div className="space-y-3">
         {restoredSlot}
         {staleNoticeEl}
         {scanNoteSlot}
-        {otherAmountSlot}
+        {offerSlot}
+        {droppedSlot}
         {choiceSlot}
       </div>
     ) : undefined

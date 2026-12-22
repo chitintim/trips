@@ -40,6 +40,8 @@ export interface ItemizedEditorScreenProps {
   isSaving?: boolean
   /** True when a receipt WAS parsed but came back with zero line items -- the UI must say so rather than silently showing one blank row as if nothing had been attempted (Form & Flow Standard: no dead-empty states). */
   noItemsParsedNotice?: boolean
+  /** Something the form wants said at the top of this screen. */
+  notice?: ReactNode
   /**
    * Bridges edits made in here up to the parent wizard's own `isDirty`
    * (audit finding #3a) -- without this, itemizing a receipt and then
@@ -88,6 +90,7 @@ export function ItemizedEditorScreen({
   onPreviewClear,
   isSaving,
   noItemsParsedNotice,
+  notice,
   onDirty,
   draftKey,
   draftEnabled = true,
@@ -204,6 +207,7 @@ export function ItemizedEditorScreen({
 
   return (
     <div className="space-y-4" ref={rootRef}>
+      {notice}
       {noItemsParsedNotice && (
         <Banner tone="warn">No line items were read from this receipt. Add them below, or go back and scan it again.</Banner>
       )}

@@ -19,6 +19,7 @@ import { ExpenseFeed } from '../expenses-tab/ExpenseFeed'
 import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
 import { SettleUpTab } from '../settle-up/SettleUpTab'
 import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
+import { usePendingPayment } from '../settle-up/pay/pendingPayment'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
@@ -55,6 +56,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
   const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
   const inputsSettled = useMoneyInputsSettled(trip.id)
+  const pendingPayment = usePendingPayment(trip.id, user?.id)
 
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -105,6 +107,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
   const [recordOpen, setRecordOpen] = useState(false)
 
+  // "Did you pay?" holds the filled button unless a payment is waiting for you to confirm.
+  const asking = !archived && !!pendingPayment && toConfirm.length === 0
+
   const openAdd = () => {
     setAddKey((k) => k + 1)
     setAdding(true)
@@ -134,7 +139,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   return (
     <div className="space-y-6">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
-      {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
+      {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} />}
 
       {toConfirm.map((s, i) => (
         <PaymentToConfirmCard
@@ -159,7 +164,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         baseCurrency={trip.base_currency}
         frozen={isFrozen}
         inputsSettled={inputsSettled}
-        settleIsSecondary={toConfirm.length > 0}
+        settleIsSecondary={toConfirm.length > 0 || asking}
         tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
         onRecordPayment={moneyLocked ? null : () => setRecordOpen(true)}
         onSettleUp={() => {

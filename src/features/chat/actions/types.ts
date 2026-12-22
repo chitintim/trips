@@ -11,6 +11,7 @@ import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSe
 import type { ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import type { ChatDeps } from './deps'
 import type { IconName } from '../../../components/ui'
+import type { PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
 
 /** One person on the trip as the cards need them. */
 export interface LivePerson {
@@ -99,6 +100,8 @@ export interface ExecOutcome {
   doneText: string
 }
 
+export type DuplicateChoice = 'same' | 'anyway'
+
 export interface ActionModule {
   /** Cheap shape check of `params`. A card whose params fail it shows no Confirm. */
   validate(params: Record<string, unknown>): boolean
@@ -113,6 +116,8 @@ export interface ActionModule {
   execute(action: ChatActionEnvelope, ctx: ExecCtx): Promise<ExecOutcome>
   /** Reverse a finished action from its stored `result`. Absent = no Undo for this kind. */
   undo?(action: ChatActionEnvelope, ctx: ExecCtx): Promise<void>
+  /** After `execute` refused because the thing seems to be on record already (nothing written): the person's answer. */
+  resolveDuplicate?(action: ChatActionEnvelope, ctx: ExecCtx, choice: DuplicateChoice, existing: PossibleDuplicate): Promise<ExecOutcome>
   /** Offer Undo on a reviewed card too (the underlying screen can take the change back). */
   undoInReview?: boolean
   /** Refresh what the write changes. */

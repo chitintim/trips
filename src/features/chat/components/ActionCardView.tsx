@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button, Icon } from '../../../components/ui'
 import type { CardPhase } from '../lib/confirmFlow'
 import type { CardView } from '../actions/types'
@@ -22,13 +23,15 @@ export interface ActionCardViewProps {
   /** A stuck card asks "Did this go through?": these two answer it (without them the old single Dismiss is shown). */
   onWentThrough?: () => void
   onDidNot?: () => void
+  /** A question that must be answered before anything is written: it takes the place of the buttons and the status lines. */
+  question?: ReactNode
   /** The trip is read-only: say why, and offer no button (the database refuses Confirm, Not now and Undo alike). */
   readOnlyReason?: string
   /** Only the newest open card in the sheet has a filled button; older ones are outlined. */
   primary?: boolean
 }
 
-const TERMINAL_TEXT: Partial<Record<CardPhase, string>> = {
+const TERMINAL_TEXT: Partial<Record<CardPhase | 'asking', string>> = {
   dismissed: 'Not now. Nothing was changed.',
   expired: 'This suggestion has expired. Ask me again if you still want it.',
   edited: 'You changed this on its own screen instead.',
@@ -42,7 +45,9 @@ const WARN = 'mt-2 rounded-control bg-[var(--surface-warn-soft)] px-3 py-2 text-
  * never from anything the model wrote). The change as a sentence; on the review tier, every fact under it; then Not now and
  * the button named for the action. A finished card shrinks to the sentence and how it ended.
  */
-export function ActionCardView(p: ActionCardViewProps) {
+export function ActionCardView(props: ActionCardViewProps) {
+  // while a question shows, the card draws its facts and the question only
+  const p = props.question && !props.readOnlyReason ? { ...props, phase: 'asking' as const } : props
   const live = p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off'
   const canConfirm = (p.phase === 'proposed' || p.phase === 'blocked') && !p.invalid
   const review = p.tier === 'review'
@@ -119,6 +124,7 @@ export function ActionCardView(p: ActionCardViewProps) {
         </>
       )}
 
+      {p.phase === 'asking' && <div className="mt-3">{p.question}</div>}
       {live && p.readOnlyReason && (
         <p role="status" className="mt-2 text-body text-[var(--text-secondary)]">
           {p.readOnlyReason}

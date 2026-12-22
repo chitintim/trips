@@ -30,7 +30,7 @@ describe('useRecordPayment', () => {
     })
     expect(supabaseMock.rpc).toHaveBeenCalledTimes(1)
     expect(supabaseMock.rpc).toHaveBeenCalledWith('record_payment', {
-      p_trip_id: TRIP, p_to_user: 'sam', p_amount: 40, p_note: 'cash', p_client_id: CID, p_from_user: null, p_method: 'Cash', p_paid_on: '2026-12-20', p_confirm_over: false,
+      p_trip_id: TRIP, p_to_user: 'sam', p_amount: 40, p_note: 'cash', p_client_id: CID, p_from_user: null, p_method: 'Cash', p_paid_on: '2026-12-20', p_confirm_over: false, p_ask_duplicate: false,
     })
     await waitFor(() => expect(invalidate).toHaveBeenCalled())
     const keys = invalidate.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))

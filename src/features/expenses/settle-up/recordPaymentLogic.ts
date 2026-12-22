@@ -68,6 +68,15 @@ export function overDebtWarning(figuresOwesMinor: number, currency: string, dire
     : `That is more than the ${formatMoneyMinor(figuresOwesMinor, currency)} ${who} in total. Record it anyway if it is right.`
 }
 
+/** The question's first line. `mine` = the record on file is the viewer's own. */
+export const duplicateTitle = (name: string, mine: boolean) => `${mine ? 'You' : name} already recorded this payment`
+
+/** Where that payment stands. `receiverName` is null when the viewer is the one receiving it. */
+export function duplicateStatusLine(status: string, receiverName: string | null): string {
+  if (status === 'confirmed') return 'It is confirmed and counted in the balances.'
+  return receiverName === null ? 'It is waiting for you to confirm it. “It’s the same one” confirms it.' : `It is waiting for ${receiverName} to confirm it.`
+}
+
 /** A refusal in plain words (by the database's hint). Never a raw message. */
 export function recordPaymentErrorMessage(err: unknown): string {
   const e = err as { hint?: string; message?: string } | null

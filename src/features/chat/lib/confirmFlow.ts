@@ -3,9 +3,10 @@ import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 import { moduleFor } from '../actions'
-import { ALREADY_RECORDED } from '../actions/recordPayment'
+import { ALREADY_RECORDED, CONFIRMED_EXISTING } from '../actions/recordPayment'
 import { rsvpDoneText } from '../actions/rsvp'
-import type { ExecCtx, LiveData } from '../actions/types'
+import type { DuplicateChoice, ExecCtx, LiveData } from '../actions/types'
+import { duplicateOf, type PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
 import { ACTIONS_OFF_MESSAGE, ChatRpcError, type ChatRpc } from './chatApi'
 import type { ChatActionEnvelope } from './payload'
 
@@ -20,6 +21,8 @@ export type ConfirmOutcome =
   | { kind: 'not_proposed'; action: ChatActionEnvelope | null }
   | { kind: 'expired'; action: ChatActionEnvelope | null }
   | { kind: 'stale'; reason: string }
+  /** It seems to be on record already: nothing was written and the action stays open until the person answers (`resolveDuplicate`). `message`: their answer did not go through. */
+  | { kind: 'duplicate'; existing: PossibleDuplicate; message?: string }
   | { kind: 'invalid' }
   | { kind: 'failed'; message: string; action: ChatActionEnvelope | null }
   /** The bookkeeping call failed before anything ran (cap reached, signed out, not deployed): nothing was changed. */
@@ -88,6 +91,8 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
     try {
       outcome = await mod.execute(action, ctx)
     } catch (err) {
+      const existing = duplicateOf(err)
+      if (existing && mod.resolveDuplicate) return { kind: 'duplicate', existing }
       const message = failureMessage(err)
       reportError(err, action.kind === 'add_expense' ? 'createExpense' : `chat:${action.kind}`) // these writes no longer go through a mutation, so the global error reporter would never see them
       refreshAfterRefusal(ctx.queryClient as QueryClient, ctx.tripId, err)
@@ -107,6 +112,36 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
       finishedAction = (await rpc.finish(action.id, true, outcome.result)).action
     } catch {
       /* the write happened; only the bookkeeping failed. Report success. */
+    }
+    return { kind: 'done', result: outcome.result, doneText: outcome.doneText, action: finishedAction }
+  } finally {
+    inFlight.delete(action.id)
+  }
+}
+
+/** The person's answer to "already recorded": then, and only then, is anything written, and the action is closed. */
+export async function resolveDuplicate(action: ChatActionEnvelope, choice: DuplicateChoice, existing: PossibleDuplicate, { rpc, ctx }: ConfirmDeps): Promise<ConfirmOutcome> {
+  const mod = moduleFor(action.kind)
+  if (!mod?.resolveDuplicate) return { kind: 'invalid' }
+  if (inFlight.has(action.id)) return { kind: 'busy' }
+  inFlight.add(action.id)
+  try {
+    await ctx.refresh().catch(() => undefined)
+    if (ctx.live().archived) return { kind: 'duplicate', existing, message: ARCHIVED_REFUSAL }
+    let outcome
+    try {
+      outcome = await mod.resolveDuplicate(action, ctx, choice, existing)
+    } catch (err) {
+      reportError(err, `chat:${action.kind}`)
+      mod.invalidate(ctx)
+      return { kind: 'duplicate', existing, message: failureMessage(err) }
+    }
+    mod.invalidate(ctx)
+    let finishedAction: ChatActionEnvelope | null = null
+    try {
+      finishedAction = (await rpc.finish(action.id, true, outcome.result)).action
+    } catch {
+      /* the write happened (or none was wanted); only the bookkeeping failed */
     }
     return { kind: 'done', result: outcome.result, doneText: outcome.doneText, action: finishedAction }
   } finally {
@@ -235,7 +270,7 @@ export function outcomeLine(action: ChatActionEnvelope): string | null {
     case 'rsvp':
       return rsvpDoneText(action)
     case 'record_payment':
-      return action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
+      return action.result?.confirmed_existing === true ? CONFIRMED_EXISTING : action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
     case 'edit_todo':
       return 'To-do updated.'
     default:

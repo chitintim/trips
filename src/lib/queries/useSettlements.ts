@@ -67,6 +67,12 @@ interface PaymentChange {
 const setPaymentStatus = (settlementId: string, from: string, to: string, details: Record<string, unknown> = {}) =>
   moneyRpc<PaymentChange>('set_payment_status', { p_settlement_id: settlementId, p_from: from, p_to: to, p_details: details })
 
+/** The receiver's "Confirm received" outside a screen (the trip assistant): the same write and the same email as useUpdateSettlementStatus. Only the receiver calls it. */
+export async function confirmReceivedPayment(queryClient: ReturnType<typeof useQueryClient>, tripId: string, settlementId: string): Promise<void> {
+  const { payment, changed } = await setPaymentStatus(settlementId, 'marked_paid', 'confirmed')
+  if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'confirmed')
+}
+
 export interface UpdateSettlementStatusVars {
   settlementId: string
   status: string

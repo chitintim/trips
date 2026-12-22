@@ -64,7 +64,8 @@ SET LOCAL statement_timeout = '120s';
 --   _receipt_begin, reitemize_expense, respond_to_receipt, _receipt_token_lookup   REPLACED (live bodies + one check): a person taken off the trip can no longer act.
 --   DELETED ACCOUNTS are not this file's job: 20261223120000_data_rights guards the money tables themselves (users.deleted_at), so every function here and every direct write is covered. Without
 --                         that file no account can be deleted.
---   record_payment        REPLACED (live body + one flag): "possible_duplicate" names the same payment recorded by the other person in the last 10 minutes. Nothing is blocked.
+--   record_payment        REPLACED (live body + one argument, p_ask_duplicate, default false): when true and the same payment was recorded in the last 10 minutes it writes NOTHING and refuses
+--                         with hint possible_duplicate (the screen then asks). Left out, as by a tab open on today's front end, it behaves as before. The 9-argument signature is dropped.
 --   client_direct_writes  now also counts direct writes to expenses, expense_allocation_links, settlements and settlement_carryovers (part B's gate reads it).
 --
 -- RE-RUNNABLE: CREATE OR REPLACE / DROP TRIGGER IF EXISTS / idempotent grants. ROLLBACK: supabase/rehearsal/20261223150000_money_rpcs_rollback.sql.
@@ -74,11 +75,16 @@ DECLARE
   v_missing text;
 BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY[
-      'public.save_expense(jsonb,jsonb,uuid,timestamptz)', 'public.restore_expense(uuid)', 'public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean)',
+      'public.save_expense(jsonb,jsonb,uuid,timestamptz)', 'public.restore_expense(uuid)',
       'public._receipt_begin(uuid,boolean)', 'public.reitemize_expense(uuid,jsonb,jsonb,boolean)', 'public.respond_to_receipt(uuid,text)', 'public._receipt_token_lookup(text)',
       'public._reitemize_num(jsonb,text,integer,numeric)', 'public._expense_may_change_payer(uuid,uuid)', 'public._expense_creator(uuid)', 'public._trip_frozen_raw(uuid)',
       'public._settlement_can_manage(uuid,uuid)', 'public.is_trip_participant(uuid,uuid)', 'public.is_trip_organizer(uuid,uuid)', 'public.can_view_trip(uuid,uuid)',
       'public.currency_exponent(text)', 'public.count_client_direct_write()', 'public.guard_settlement_party_update()']) AS s WHERE to_regprocedure(s) IS NULL;
+  -- record_payment: the 9-argument one of 20261222180000 on a first run, this file's 10-argument one when it is run again
+  IF to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean)') IS NULL
+     AND to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)') IS NULL THEN
+    v_missing := concat_ws(', ', v_missing, 'public.record_payment');
+  END IF;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'money rpcs migration: these functions are missing (apply the wave-1 and second-release migrations first): %', v_missing;
   END IF;
@@ -1376,11 +1382,13 @@ END
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- record_payment: the live body (20261222180000) plus "possible_duplicate" in the answer (and in the over-debt refusal's detail). Same arguments.
+-- record_payment: the live body (20261222180000) plus p_ask_duplicate, "detect before write". One function only (PostgREST chooses by argument names, so two would be ambiguous):
+-- the old signature is dropped and a caller that leaves the new argument out gets today's behaviour.
 -- ---------------------------------------------------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.record_payment(uuid, uuid, numeric, text, uuid, uuid, text, date, boolean);
 CREATE OR REPLACE FUNCTION public.record_payment(
   p_trip_id uuid, p_to_user uuid, p_amount numeric, p_note text, p_client_id uuid,
-  p_from_user uuid DEFAULT NULL, p_method text DEFAULT NULL, p_paid_on date DEFAULT NULL, p_confirm_over boolean DEFAULT false)
+  p_from_user uuid DEFAULT NULL, p_method text DEFAULT NULL, p_paid_on date DEFAULT NULL, p_confirm_over boolean DEFAULT false, p_ask_duplicate boolean DEFAULT false)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -1470,14 +1478,20 @@ BEGIN
       USING ERRCODE = 'P0001', HINT = 'frozen';
   END IF;
 
-  -- THE SAME PAYMENT FROM BOTH PHONES (payer and receiver each recording it): the second is NOT blocked (two equal payments are normal), it is pointed out. The lock above makes the second
-  -- caller see the first row. Reported when somebody ELSE recorded the same payer, receiver, amount and currency on this trip in the last 10 minutes.
-  SELECT jsonb_build_object('id', s.id, 'status', s.status, 'recorded_by', s.created_by, 'recorded_by_name', coalesce(u.full_name, u.first_name, 'Someone'), 'recorded_at', s.created_at)
-    INTO v_dup
-    FROM public.settlements s LEFT JOIN public.users u ON u.id = s.created_by
-   WHERE s.trip_id = p_trip_id AND s.from_user_id = v_from AND s.to_user_id = v_to AND s.amount = p_amount AND coalesce(s.currency, v_base) = v_base
-     AND s.created_by IS DISTINCT FROM v_uid AND s.created_at > now() - interval '10 minutes'
-   ORDER BY s.created_at DESC, s.id LIMIT 1;
+  -- THE SAME PAYMENT TWICE (both phones, the screen and the assistant): when the caller asks, look BEFORE writing. The lock above puts callers for this trip in a queue, so the second of two
+  -- simultaneous ones sees the first. A likely duplicate = same payer, receiver, amount and currency on this trip, recorded (by either of them, the caller included) in the last 10 minutes.
+  -- The refusal writes nothing: no row, no activity line; the caller sends no email. "Record anyway" calls again with the flag false and a new client id.
+  IF coalesce(p_ask_duplicate, false) THEN
+    SELECT jsonb_build_object('id', s.id, 'status', s.status, 'recorded_by', s.created_by, 'recorded_by_name', coalesce(u.full_name, u.first_name, 'Someone'), 'recorded_at', s.created_at)
+      INTO v_dup
+      FROM public.settlements s LEFT JOIN public.users u ON u.id = s.created_by
+     WHERE s.trip_id = p_trip_id AND s.from_user_id = v_from AND s.to_user_id = v_to AND s.amount = p_amount AND coalesce(s.currency, v_base) = v_base
+       AND s.status IN ('marked_paid', 'confirmed') AND s.created_at > now() - interval '10 minutes'
+     ORDER BY s.created_at DESC, s.id LIMIT 1;
+    IF v_dup IS NOT NULL THEN
+      RAISE EXCEPTION 'This payment is already recorded' USING ERRCODE = 'P0001', HINT = 'possible_duplicate', DETAIL = v_dup::text;
+    END IF;
+  END IF;
 
   -- what the payer owes right now: the ledger (it counts confirmed payments) less payments already sent and waiting for confirmation
   SELECT coalesce(sum(l.net_minor), 0) INTO v_net FROM public.trip_ledger_minor(p_trip_id) l WHERE l.user_id = v_from;
@@ -1488,7 +1502,7 @@ BEGIN
   v_cap := v_owes + ceil(v_owes / 10);
   IF v_amt_minor > v_cap AND NOT coalesce(p_confirm_over, false) THEN
     RAISE EXCEPTION 'That is more than % (and 10%% on top). Record it anyway if it is right.', CASE WHEN v_uid = v_from THEN 'you owe' ELSE 'they owe' END
-      USING ERRCODE = 'P0001', HINT = 'over_debt', DETAIL = jsonb_build_object('owes_minor', v_owes, 'amount_minor', v_amt_minor, 'possible_duplicate', v_dup)::text;
+      USING ERRCODE = 'P0001', HINT = 'over_debt', DETAIL = jsonb_build_object('owes_minor', v_owes, 'amount_minor', v_amt_minor)::text;
   END IF;
 
   -- the payer's record waits for the receiver; the receiver's own record needs nobody else (it only lowers what they are owed)
@@ -1507,7 +1521,7 @@ BEGIN
           jsonb_build_object('type', 'settlement', 'id', v_row.id, 'label', v_fname || ' → ' || v_tname),
           jsonb_build_object('recorded_by_hand', true, 'amount', p_amount, 'currency', v_base));
 
-  RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', false, 'owes_minor', v_owes, 'possible_duplicate', v_dup);
+  RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', false, 'owes_minor', v_owes);
 END
 $fn$;
 
@@ -1542,6 +1556,8 @@ REVOKE ALL ON FUNCTION public.set_payment_status(uuid, text, text, jsonb) FROM P
 GRANT EXECUTE ON FUNCTION public.set_payment_status(uuid, text, text, jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.dispute_payment(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.dispute_payment(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.record_payment(uuid, uuid, numeric, text, uuid, uuid, text, date, boolean, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.record_payment(uuid, uuid, numeric, text, uuid, uuid, text, date, boolean, boolean) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.add_settlement_carryover(uuid, uuid, uuid, uuid, numeric, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.add_settlement_carryover(uuid, uuid, uuid, uuid, numeric, text) TO authenticated;
 
@@ -1748,6 +1764,14 @@ BEGIN
   PERFORM pg_temp.good('pay.dispute', pg_temp.rh_call(p, format('select public.dispute_payment(%L::uuid)', v_pay)));
   PERFORM pg_temp.bad('pay.payer_cannot_confirm', pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')), NULL);
   PERFORM pg_temp.good('pay.confirm', pg_temp.rh_call(p, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')));
+  -- the same payment again: a screen that asks first is refused and nothing is written; a tab open on today's front end (nine named arguments) is not asked and writes, as today
+  PERFORM pg_temp.bad('pay.asked_first', pg_temp.rh_call(b, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true, p_ask_duplicate => true)', t, p, gen_random_uuid(), b, 'Cash')), 'possible_duplicate');
+  PERFORM pg_temp.rh_rec('pay.asked_first_wrote_nothing', (SELECT count(*) = 1 FROM public.settlements WHERE trip_id = t AND from_user_id = b AND to_user_id = p AND amount = 5));
+  PERFORM pg_temp.good('pay.old_client_from_payer', pg_temp.rh_call(b, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true)', t, p, gen_random_uuid(), b, 'Cash')));
+  PERFORM pg_temp.good('pay.old_client_from_receiver', pg_temp.rh_call(p, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true)', t, p, gen_random_uuid(), b, 'Cash')));
+  PERFORM pg_temp.rh_rec('pay.old_client_both_written', (SELECT count(*) = 3 FROM public.settlements WHERE trip_id = t AND from_user_id = b AND to_user_id = p AND amount = 5));
+  PERFORM pg_temp.rh_rec('pay.one_signature', (SELECT count(*) = 1 FROM pg_proc WHERE proname = 'record_payment' AND pronamespace = 'public'::regnamespace));
+  PERFORM pg_temp.rh_rec('pay.anon_cannot', NOT has_function_privilege('anon', 'public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)', 'EXECUTE'));
   PERFORM pg_temp.good('carry.add', pg_temp.rh_call(o, format('select to_jsonb(public.add_settlement_carryover(%L::uuid, %L::uuid, %L::uuid, %L::uuid, 4, %L))', t, pg_temp.u('src'), b, p, 'GBP')));
   UPDATE public.trips SET settlement_snapshot = '{}'::jsonb WHERE id = t;
   PERFORM pg_temp.bad('frozen.delete', pg_temp.rh_call(p, format('select public.delete_expense(%L::uuid)', e1)), 'frozen');

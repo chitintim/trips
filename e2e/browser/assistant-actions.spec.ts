@@ -117,6 +117,42 @@ test('a confirmed card stays confirmed when the assistant is opened again, and a
   await expect(card.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
 })
 
+const onRecord = (mock: MockBackend) =>
+  mock.override({
+    match: (t) => t === 'rpc/record_payment',
+    status: 400,
+    times: 1,
+    body: { code: 'P0001', hint: 'possible_duplicate', message: 'This payment is already recorded', details: JSON.stringify({ id: '00000000-0000-4000-9000-00000000f001', status: 'marked_paid', recorded_by: ID.olive, recorded_by_name: 'Olive Organiser', recorded_at: new Date().toISOString() }) },
+  })
+
+test('record a payment that is already on record: the card asks, nothing is written or sent, "the same one" closes it', async ({ page, mock }) => {
+  const card = await propose(page, mock, paymentCard(mock))
+  onRecord(mock)
+  await card.getByRole('button', { name: 'Record payment' }).click()
+  await expect(card).toContainText('Olive Organiser already recorded this payment')
+  await expect(card.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
+  expect(mock.writesTo('rpc/finish_chat_action')).toHaveLength(0)
+  expect(mock.writesTo('functions/payment-notice')).toHaveLength(0)
+  await card.getByRole('button', { name: 'It’s the same one' }).click()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  expect(mock.writesTo('rpc/record_payment')).toHaveLength(1)
+  expect(mock.writesTo('functions/payment-notice')).toHaveLength(0)
+})
+
+test('"Record anyway" from a card records under its own id', async ({ page, mock }) => {
+  mock.override({ match: (t) => t === 'rpc/record_payment', status: 200, body: { id: '00000000-0000-4000-9000-00000000e001', status: 'marked_paid', amount: 10, replayed: false } })
+  const card = await propose(page, mock, paymentCard(mock))
+  // the first matching override wins, so the refusal goes in front
+  onRecord(mock)
+  mock.overrides.unshift(mock.overrides.pop()!)
+  await card.getByRole('button', { name: 'Record payment' }).click()
+  await card.getByRole('button', { name: 'Record anyway' }).click()
+  await expect(card).toHaveAttribute('data-phase', 'done')
+  const sent = mock.writesTo('rpc/record_payment').map((w) => w.body as { p_client_id: string; p_ask_duplicate: boolean })
+  expect(sent.map((s) => s.p_ask_duplicate)).toEqual([true, false])
+  expect(sent[1].p_client_id).not.toBe(sent[0].p_client_id)
+})
+
 test('an expired card says so and offers no Confirm', async ({ page, mock }) => {
   const card = await propose(page, mock, { ...paymentCard(mock), expires_at: new Date(Date.now() - 1000).toISOString() } as Proposal)
   await expect(card).toContainText('This suggestion has expired.')

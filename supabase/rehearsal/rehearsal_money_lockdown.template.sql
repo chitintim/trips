@@ -142,6 +142,14 @@ BEGIN
   PERFORM pg_temp.good('pay.dispute', pg_temp.rh_call(p, format('select public.dispute_payment(%L::uuid)', v_pay)));
   PERFORM pg_temp.bad('pay.payer_cannot_confirm', pg_temp.rh_call(b, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')), NULL);
   PERFORM pg_temp.good('pay.confirm', pg_temp.rh_call(p, format('select public.set_payment_status(%L::uuid, %L, %L)', v_pay, 'marked_paid', 'confirmed')));
+  -- the same payment again: a screen that asks first is refused and nothing is written; a tab open on today's front end (nine named arguments) is not asked and writes, as today
+  PERFORM pg_temp.bad('pay.asked_first', pg_temp.rh_call(b, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true, p_ask_duplicate => true)', t, p, gen_random_uuid(), b, 'Cash')), 'possible_duplicate');
+  PERFORM pg_temp.rh_rec('pay.asked_first_wrote_nothing', (SELECT count(*) = 1 FROM public.settlements WHERE trip_id = t AND from_user_id = b AND to_user_id = p AND amount = 5));
+  PERFORM pg_temp.good('pay.old_client_from_payer', pg_temp.rh_call(b, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true)', t, p, gen_random_uuid(), b, 'Cash')));
+  PERFORM pg_temp.good('pay.old_client_from_receiver', pg_temp.rh_call(p, format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 5, p_note => NULL, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => %L, p_paid_on => NULL, p_confirm_over => true)', t, p, gen_random_uuid(), b, 'Cash')));
+  PERFORM pg_temp.rh_rec('pay.old_client_both_written', (SELECT count(*) = 3 FROM public.settlements WHERE trip_id = t AND from_user_id = b AND to_user_id = p AND amount = 5));
+  PERFORM pg_temp.rh_rec('pay.one_signature', (SELECT count(*) = 1 FROM pg_proc WHERE proname = 'record_payment' AND pronamespace = 'public'::regnamespace));
+  PERFORM pg_temp.rh_rec('pay.anon_cannot', NOT has_function_privilege('anon', 'public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)', 'EXECUTE'));
   PERFORM pg_temp.good('carry.add', pg_temp.rh_call(o, format('select to_jsonb(public.add_settlement_carryover(%L::uuid, %L::uuid, %L::uuid, %L::uuid, 4, %L))', t, pg_temp.u('src'), b, p, 'GBP')));
   UPDATE public.trips SET settlement_snapshot = '{}'::jsonb WHERE id = t;
   PERFORM pg_temp.bad('frozen.delete', pg_temp.rh_call(p, format('select public.delete_expense(%L::uuid)', e1)), 'frozen');

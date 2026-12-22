@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Banner, Button, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
-import { useQueryClient } from '@tanstack/react-query'
-import { duplicateOf, notifyRecordedPayment, overDebtFigures, useRecordPayment, useRemoveRecordedPayment, type RecordPaymentResult } from '../../../../lib/queries/useRecordPayment'
+import { duplicateOf, overDebtFigures, useRecordPayment, type PossibleDuplicate } from '../../../../lib/queries/useRecordPayment'
+import { newExpenseClientId } from '../../editor/clientId'
 import { DuplicatePaymentQuestion } from '../DuplicatePaymentQuestion'
 import { useTripActivityLog } from '../../../organizer/lib/activity'
 import { fromMinorUnits, toMinorUnits } from '../../../../lib/money/minorUnits'
@@ -30,9 +30,9 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
   const [warning, setWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
-  const [duplicate, setDuplicate] = useState<{ who: string; saved: RecordPaymentResult | null } | null>(null)
-  const remove = useRemoveRecordedPayment(tripId)
-  const queryClient = useQueryClient()
+  const [duplicate, setDuplicate] = useState<{ existing: PossibleDuplicate; confirmOver: boolean } | null>(null)
+  // set by "Record anyway": the new id it is saved under, kept so that a retry records it once
+  const anywayId = useRef<string | null>(null)
 
   const row = settlementId ? settlements?.find((s) => s.id === settlementId) : undefined
   // Marked from elsewhere, removed, or its amount changed by a new freeze: the question is out of date.
@@ -48,10 +48,13 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
     showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
     onDone?.()
   }
-  const failed = (err: unknown) => {
+  const failed = (err: unknown, confirmOver: boolean) => {
     busy.current = false
-    const other = duplicateOf(err)
-    if (other) return setDuplicate({ who: other.recorded_by_name, saved: null })
+    const existing = duplicateOf(err)
+    if (existing) {
+      setWarning(null)
+      return setDuplicate({ existing, confirmOver })
+    }
     const figures = overDebtFigures(err)
     if (figures) setWarning(overDebtWarning(figures.owesMinor, currency, 'i_paid', toName))
     else setError(recordPaymentErrorMessage(err))
@@ -77,36 +80,24 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
       )
     } else {
       record.mutate(
-        { toUserId: pending.toUserId, amountMajor: fromMinorUnits(amountMinor, currency), note: null, method, clientId: pending.clientId, confirmOver },
-        {
-          onSuccess: (res) => {
-            if (!res.possible_duplicate || confirmOver) return done()
-            busy.current = false
-            setDuplicate({ who: res.possible_duplicate.recorded_by_name, saved: res })
-          },
-          onError: failed,
-        }
+        { toUserId: pending.toUserId, amountMajor: fromMinorUnits(amountMinor, currency), note: null, method, clientId: anywayId.current ?? pending.clientId, confirmOver, askDuplicate: !anywayId.current },
+        { onSuccess: done, onError: (err) => failed(err, confirmOver) }
       )
     }
   }
 
   const working = updateStatus.isPending || record.isPending
+  // I am the payer here, so "the same one" has nothing to confirm and writes nothing
   const sameOne = () => {
-    const finish = () => {
-      clearPayment()
-      showToast({ type: 'success', message: 'Kept as one payment' })
-      onDone?.()
-    }
-    if (!duplicate?.saved) return finish()
-    remove.mutate(duplicate.saved.id, { onSuccess: finish, onError: () => setError('Couldn’t take yours off. Remove it on Settle up, or try again.') })
+    clearPayment()
+    showToast({ type: 'success', message: 'Nothing new was recorded' })
+    onDone?.()
   }
   const anyway = () => {
-    if (!duplicate?.saved) {
-      setDuplicate(null)
-      return yes(true)
-    }
-    notifyRecordedPayment(queryClient, tripId, duplicate.saved)
-    done()
+    if (!duplicate) return
+    anywayId.current = newExpenseClientId()
+    setDuplicate(null)
+    yes(duplicate.confirmOver)
   }
   return (
     <div role="region" aria-label="Did you pay?" className="space-y-2">
@@ -122,7 +113,7 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
             {error}
           </p>
         )}
-        {duplicate && <DuplicatePaymentQuestion who={duplicate.who} busy={working || remove.isPending} onSame={sameOne} onAnyway={anyway} />}
+        {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={sameOne} onAnyway={anyway} />}
         <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
           <Button type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
             {warning ? 'Record it anyway' : 'Yes, mark as paid'}

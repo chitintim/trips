@@ -1,4 +1,5 @@
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { isDeletedMember } from '../../../lib/deletedMember'
 import { receiptPeopleIds } from '../../../lib/todos/computeTodos'
 import type { Expense } from '../../../types'
 import { displayNames } from './claimNames'
@@ -50,7 +51,8 @@ export function peopleOnReceipt(
   opts: TaggingOptions = {},
 ): ReceiptPerson[] {
   const ids = taggedUserIds(expense, participants, claims, opts)
-  const tagged = participants.filter((p) => ids.has(p.user_id))
+  // the database's rule: a deleted account takes no new share; it stays only as the payer or where it already holds a claim
+  const tagged = participants.filter((p) => ids.has(p.user_id) && (!isDeletedMember(p) || p.user_id === expense.paid_by || claims.some((c) => c.user_id === p.user_id)))
   const names = displayNames(tagged.map((p) => ({ id: p.user_id, fullName: p.user.full_name, email: p.user.email })))
   return tagged.map((p) => ({ id: p.user_id, label: names.get(p.user_id)!.label, fullName: names.get(p.user_id)!.full, participant: p }))
 }

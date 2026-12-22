@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button, Input, Modal, Select, SelectionAvatars, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -106,7 +107,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
   const dueDate = ov.due ?? ''
   const patch = (p: Partial<typeof ov>) => setOv((prev) => ({ ...prev, ...p }))
 
-  const assignable = (participantsData ?? []).filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled' && p.user_id !== user?.id)
+  const assignable = offerable(participantsData ?? []).filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled' && p.user_id !== user?.id)
   const assignedTo = who === 'me' ? (user?.id ?? null) : who
 
   const form = { sectionId: section.id, own, optionId: selectedId, putOnPlan, date, startTime, bookTodo, assignedTo, dueDate }

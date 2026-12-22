@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import {
   Modal,
   Button,
@@ -317,7 +318,7 @@ function StatusModalBody({
   }
 
   const confirmedParticipants = participants.filter((p) => p.confirmation_status === 'confirmed' && p.user_id !== participant.user_id)
-  const selectableParticipants = participants.filter((p) => p.user_id !== participant.user_id)
+  const selectableParticipants = offerable(participants, participant.conditional_user_ids ?? []).filter((p) => p.user_id !== participant.user_id)
 
   const isCircularDependency = (userId: string): boolean => {
     const target = participants.find((p) => p.user_id === userId)

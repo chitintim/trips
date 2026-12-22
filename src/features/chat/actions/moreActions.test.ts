@@ -346,11 +346,11 @@ describe('a second card for the same thing writes nothing', () => {
 describe('an archived trip', () => {
   it('refuses Confirm on a card made before it was archived, writes nothing and never begins it', async () => {
     const { ctx, d } = mkCtx(live({ archived: true }))
-    const r = rpc()
-    const out = await confirmAction(envelope('claim_items', claimParams, { basis: claimBasis }), { rpc: r, ctx })
+    const begin = vi.fn()
+    const out = await confirmAction(envelope('claim_items', claimParams, { basis: claimBasis }), { rpc: { ...rpc(), begin }, ctx })
     expect(out).toEqual({ kind: 'stale', reason: 'This trip is archived, so it can’t be changed.' })
     expect(writes(d)).toBe(0)
-    expect(r.begin).not.toHaveBeenCalled()
+    expect(begin).not.toHaveBeenCalled()
   })
 
   it('offers no Undo', () => {

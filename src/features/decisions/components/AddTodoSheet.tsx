@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { Button, Input, Modal, Select, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
@@ -82,7 +83,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
           onChange={(e) => setAssignedTo(e.target.value)}
           placeholder="Everyone"
           fullWidth
-          options={participants.map((p) => ({
+          options={offerable(participants).map((p) => ({
             value: p.user_id,
             label: p.user?.full_name || p.user?.email || 'Unknown',
           }))}

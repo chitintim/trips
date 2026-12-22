@@ -1,4 +1,5 @@
 import { tripZone } from '../../../lib/time'
+import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Modal, Button, useToast, ConfirmDiscardSheet } from '../../../components/ui'
@@ -109,7 +110,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   const patch = <K extends 'happening' | 'question' | 'idea'>(key: K, p: Partial<AddFormState[K]>) =>
     setValues((prev) => ({ ...prev, [key]: { ...prev[key], ...p } }))
 
-  const attendees = (participants || [])
+  const attendees = offerable(participants || [])
     .filter((p) => p.active)
     .map((p) => ({ id: p.user_id, name: p.user?.full_name || p.user?.email || 'Someone' }))
 

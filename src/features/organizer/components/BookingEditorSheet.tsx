@@ -1,4 +1,5 @@
 import { dateNote } from '../../../lib/tripWindow'
+import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { Modal, Button, Input, TextArea, Select, useToast, ConfirmDiscardSheet, Chip } from '../../../components/ui'
@@ -191,7 +192,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   /** The expense that goes with the booking: paid by you, split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
   const buildExpense = async (amount: number, currency: string, title: string, vendor: string | null) => {
     // Same in-scope rule as new-expense defaults, cost per person and vote counts.
-    const activeIds = inScopePeople(participants ?? [], trip.confirmation_enabled === true).map((p) => p.user_id)
+    const activeIds = inScopePeople(offerable(participants ?? []), trip.confirmation_enabled === true).map((p) => p.user_id)
     const date = values.bookingDate || todayLocal()
     const fx = await resolveExpenseFxFields({ amountMajor: amount, currency, baseCurrency, paymentDate: date })
     if (fx.lookupFailed) return null

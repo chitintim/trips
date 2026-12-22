@@ -1,4 +1,5 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
+import { isDeletedMember } from '../../../lib/deletedMember'
 import { tripZone } from '../../../lib/time/tripToday'
 import { useMemo } from 'react'
 import { type QueryClient } from '@tanstack/react-query'
@@ -47,7 +48,7 @@ export function buildLive(i: Inputs): LiveData {
     tripZone: tripZone(i.trip),
     canManage: i.canManage,
     todoWho: i.todoWho,
-    roster: (i.participants ?? []).map((p) => ({ user_id: p.user_id, name: fullName(p), active: p.active !== false, confirmation_status: p.confirmation_status ?? null })),
+    roster: (i.participants ?? []).map((p) => ({ user_id: p.user_id, name: fullName(p), active: p.active !== false && !isDeletedMember(p), confirmation_status: p.confirmation_status ?? null })),
     sections: i.sections ?? [],
     votes: i.votes ?? [],
     passes: i.passes,

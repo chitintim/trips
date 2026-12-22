@@ -1,4 +1,5 @@
 import { formatDay } from '../../../lib/time'
+import { offerable } from '../../../lib/deletedMember'
 import { useMemo, useState } from 'react'
 import { Badge, Button, Modal, useToast } from '../../../components/ui'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -173,7 +174,7 @@ function ManageBody({
 
   const waitingPeople = (() => {
     const waitingIds = new Set(
-      participants
+      offerable(participants)
         .filter((p) => p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled')
         .map((p) => p.user_id)
     )

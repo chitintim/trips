@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { Modal, Button, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
@@ -146,7 +147,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const handleClose = () => confirmClose(onClose)
 
   const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy
-  const activeParticipants = (participants ?? []).filter((p) => p.active !== false)
+  // someone already on the entry stays on the list (and can be taken off); a deleted member is offered nowhere else
+  const activeParticipants = offerable(participants ?? [], event?.participant_ids ?? []).filter((p) => p.active !== false)
   const allSelected = values.participantIds === null
   const currencyChoices = Array.from(new Set([values.costCurrency, tripCurrency, 'GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD']))
   const costAmountNumber = Number(values.costAmount)

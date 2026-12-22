@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
@@ -85,7 +86,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   const { data: payees } = usePayees(isOpen && !frozen && form.direction === 'i_paid' && form.otherUserId ? [form.otherUserId] : [])
 
-  const others = participants.filter((p) => p.active && p.user_id !== user?.id)
+  const others = offerable(participants).filter((p) => p.active && p.user_id !== user?.id)
   const otherName = (id: string) => {
     const u = others.find((p) => p.user_id === id)?.user
     return u?.full_name?.split(' ')[0] || u?.first_name || 'them'

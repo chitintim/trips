@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { Button, Input, Modal, Select, TextArea } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ADD_TODO_LABEL, NEW_TODO_LABEL, WHO_ANYONE, WHO_EVERYONE } from '../lib/todoLabels'
@@ -37,11 +38,11 @@ export function TodoFormModal({ isOpen, onClose, editingSource, values, updateFi
     () => [
       ...(allowEveryone ? [{ value: 'everyone', label: WHO_EVERYONE }] : []),
       ...(allowAnyone ? [{ value: 'anyone', label: WHO_ANYONE }] : []),
-      ...participants
+      ...offerable(participants, [values.personId])
         .filter((p) => p.active !== false)
         .map((p) => ({ value: personSelectValue(p.user_id), label: p.user?.full_name || p.user?.email || 'Unknown' })),
     ],
-    [participants, allowAnyone, allowEveryone]
+    [participants, allowAnyone, allowEveryone, values.personId]
   )
 
   const sectionOptions = useMemo(() => [{ value: '', label: 'None' }, ...sections.map((s) => ({ value: s.id, label: s.title }))], [sections])

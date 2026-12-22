@@ -1,4 +1,5 @@
 import { Chip, UserAvatar } from '../../../components/ui'
+import { offerable } from '../../../lib/deletedMember'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 
 export interface ParticipantChipRowProps {
@@ -16,7 +17,7 @@ export interface ParticipantChipRowProps {
 export function ParticipantChipRow({ participants, selectedUserIds, onToggle, disabled }: ParticipantChipRowProps) {
   return (
     <div className="flex flex-wrap gap-2">
-      {participants.map((p) => {
+      {offerable(participants, selectedUserIds).map((p) => {
         const selected = selectedUserIds.includes(p.user_id)
         return (
           <Chip

@@ -14,6 +14,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **organiser** | organizer, trip runner, admin (when you mean a trip organiser), host | Badge: "Organiser". The site-wide admin is "admin" and appears only on admin screens. |
 | **person** / **people** | participant(s), attendee(s), user(s), member(s), guest, friend | "Who's coming" is the heading for the list; "N people" for counts. Admin screens may say "Users". |
 | **Add a person** | Add participant, Add Participant, Invite (as a button on the People space) | "Invite" is only the verb inside an invitation flow ("Send invitation"). |
+| **Deleted member** | Former account, anonymous, removed user | Someone whose account was deleted. Shown on the records that already hold them; never offered for anything new. "Former member" is only the fallback for a person the app cannot name at all. |
 | **Your travel** | Travel details, Your travel details, Travel info | Everywhere: the card, the screen, the button ("Add your travel"), deep link labels. |
 
 ## Questions, answers, options

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { offerable } from '../../../lib/deletedMember'
 import { Input, Button, UserAvatar } from '../../../components/ui'
 import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
@@ -161,7 +162,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           payerName,
           <div role="radiogroup" aria-label="Who paid?" className="flex flex-wrap gap-2">
             {props.moneyLockedNote && <p className="w-full text-xs text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
-            {participants.map((p) => (
+            {offerable(participants, [draft.paidBy]).map((p) => (
               <button
                 key={p.user_id}
                 type="button"

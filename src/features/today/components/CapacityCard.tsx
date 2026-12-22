@@ -25,6 +25,8 @@ export interface CapacityCardProps {
 export function CapacityCard({ trip, participants, myParticipant, confirmedCount, onOpenStatusModal }: CapacityCardProps) {
   const standing = useMyRsvpStanding(trip, participants, myParticipant?.user_id)
   const replied = !!myParticipant?.confirmation_status && myParticipant.confirmation_status !== 'pending'
+  // With reply tracking off the trip keeps its old capacity and reply-by date (so switching back on restores them); they are not shown.
+  if (trip.confirmation_enabled !== true) return null
   return (
     <Card>
       <Card.Content className="space-y-3">
@@ -43,7 +45,7 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
         {standing && (
           <RsvpStandingNotice standing={standing} tripName={trip.name} onAnswer={(a) => onOpenStatusModal(a)} />
         )}
-        {trip.confirmation_enabled && replied && !(standing && standingReplacesAnswerButton(standing)) && (
+        {replied && !(standing && standingReplacesAnswerButton(standing)) && (
           <Button variant="secondary" fullWidth onClick={() => onOpenStatusModal()}>
             {rsvpButtonLabel(myParticipant?.confirmation_status)}
           </Button>

@@ -9,11 +9,12 @@
  */
 
 import { supabase } from './supabase'
-import { RECEIPT_MAX_PDF_BYTES, RECEIPT_MAX_PDF_MB } from './receiptParsing'
+import { RECEIPT_MAX_PDF_BYTES, RECEIPT_MAX_PDF_BYTES_UNKNOWN_PAGES, RECEIPT_MAX_PDF_MB, RECEIPT_MAX_PDF_PAGES } from './receiptParsing'
+import { readPdfPageCount } from './pdfPages'
 
 /** Progress and file details are for the developer's console only: a production console shows nothing about a receipt. */
 const devLog = (...args: unknown[]) => {
-  if (import.meta.env.DEV) devLog(...args)
+  if (import.meta.env.DEV) console.log(...args)
 }
 
 // Final size after compression. Must stay below the server's raw image cap
@@ -86,13 +87,10 @@ async function convertHeicToJpeg(file: File): Promise<File> {
  * §16 code-splitting target).
  */
 async function compressImage(file: File): Promise<File> {
-  // Don't compress PDFs
+  // Don't compress PDFs (their size was checked on the way in)
   if (isPdfFile(file)) {
-    // Check PDF size
-    const pdfSizeMB = file.size / 1024 / 1024
-    if (pdfSizeMB > RECEIPT_MAX_PDF_MB) {
-      throw new ReceiptUploadError(`This PDF is too large to scan (${pdfSizeMB.toFixed(1)} MB). Use one under ${RECEIPT_MAX_PDF_MB} MB, or enter it yourself.`, false)
-    }
+    const contents = await checkPdfContents(file)
+    if (!contents.ok) throw new ReceiptUploadError(contents.message, false)
     return file
   }
 
@@ -187,6 +185,22 @@ export function checkReceiptFile(file: { name: string; type: string; size: numbe
     }
   } else if (mb > MAX_ORIGINAL_FILE_SIZE_MB) {
     return { ok: false, message: `This photo is too big to scan (${mb.toFixed(1)} MB). Try a screenshot or a smaller photo, or enter it yourself.` }
+  }
+  return { ok: true }
+}
+
+/**
+ * The server's two rules that need the file's contents: at most 100 pages, and when the page count cannot be read
+ * from the file, at most 4 MB. The server measures the stored file's own bytes, so no base64 allowance applies.
+ */
+export async function checkPdfContents(file: Blob): Promise<ReceiptFileCheck> {
+  const pages = readPdfPageCount(new Uint8Array(await file.arrayBuffer()))
+  if (pages != null && pages > RECEIPT_MAX_PDF_PAGES) {
+    return { ok: false, message: `This PDF is too long to scan (${pages} pages; the most is ${RECEIPT_MAX_PDF_PAGES}). Use a shorter one, or enter it yourself.` }
+  }
+  if (pages == null && file.size > RECEIPT_MAX_PDF_BYTES_UNKNOWN_PAGES) {
+    const mb = (file.size / 1024 / 1024).toFixed(1)
+    return { ok: false, message: `This PDF is too large to scan (${mb} MB). Use one under ${RECEIPT_MAX_PDF_BYTES_UNKNOWN_PAGES / 1024 / 1024} MB, or enter it yourself.` }
   }
   return { ok: true }
 }

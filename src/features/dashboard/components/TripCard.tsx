@@ -74,7 +74,7 @@ export function TripCard({ trip }: TripCardProps) {
                 ⏳ {daysToGo === 0 ? 'Today' : `${daysToGo} day${daysToGo === 1 ? '' : 's'} to go`}
               </Badge>
             )}
-            {isUpcoming && trip.confirmation_deadline && <Deadline date={replyByEnd(trip.confirmation_deadline) ?? trip.confirmation_deadline} kind="deadline" size="sm" />}
+            {isUpcoming && trip.confirmation_enabled === true && trip.confirmation_deadline && <Deadline date={replyByEnd(trip.confirmation_deadline) ?? trip.confirmation_deadline} kind="deadline" size="sm" />}
             <span className="text-xs text-[var(--text-muted)]">{confirmedCountLabel(trip)}</span>
           </div>
         </Card.Content>

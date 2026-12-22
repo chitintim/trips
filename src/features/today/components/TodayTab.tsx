@@ -23,6 +23,7 @@ import { KeyBookingsCard } from './KeyBookingsCard'
 import { YourTodosCard } from './YourTodosCard'
 import { OrganiserSummaryCard } from './OrganiserSummaryCard'
 import { CapacityCard } from './CapacityCard'
+import { LeftoverNoticeCard } from '../../organizer'
 import { tripStageRank } from '../../../lib/tripStage'
 import { todayLocal } from '../../../lib/localDate'
 import type { Trip, TripStatus } from '../../../types'
@@ -107,7 +108,7 @@ export function TodayTab({
           {todos}
           {yourTravel}
           {yourCost}
-          <OrganizerMessageCard message={trip.confirmation_message} />
+          {trip.confirmation_enabled === true && <OrganizerMessageCard message={trip.confirmation_message} />}
           <CapacityCard
             trip={trip}
             participants={brief.participants}
@@ -222,6 +223,7 @@ export function TodayTab({
           }}
         />
       )}
+      <LeftoverNoticeCard tripId={trip.id} />
       {layout}
 
       {brief.myParticipant && (

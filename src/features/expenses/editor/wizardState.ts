@@ -155,6 +155,37 @@ export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: Parsed
 }
 
 /** Number of lines the scan read (v2 receipt preferred, legacy list as fallback). */
+export interface ScanNotes {
+  /** Why the items and the total disagree. */
+  reconciliation: string | null
+  /** What to check because the scan was unsure of it. */
+  check: string | null
+}
+
+/** Below this the scan is shown as hard to read. Same threshold the server uses for a single line. */
+const LOW_CONFIDENCE = 0.7
+
+/** The warnings to show under a scanned receipt, in plain words. */
+export function scanNotes(parsed: ParsedReceiptData | null | undefined): ScanNotes {
+  if (!parsed) return { reconciliation: null, check: null }
+  const reconciled = parsed.v2?.reconciliation.reconciled ?? parsed.total_matches
+  const reconciliation =
+    parsed.reconciliation_note ??
+    (reconciled === false ? 'The items we read do not add up to the receipt total. Please check them against the photo before you save.' : null)
+  let check: string | null = null
+  const lines = parsed.review_lines ?? []
+  if (parsed.overall_confidence != null && parsed.overall_confidence < LOW_CONFIDENCE) {
+    check = 'This receipt was hard to read. Please check the total and the items against the photo.'
+  } else if (lines.length === 1) {
+    check = `Please check item ${lines[0]} against the photo.`
+  } else if (lines.length > 5) {
+    check = `Please check ${lines.length} of the items against the photo.`
+  } else if (lines.length > 1) {
+    check = `Please check items ${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]} against the photo.`
+  }
+  return { reconciliation, check }
+}
+
 export function parsedLineCount(parsed: ParsedReceiptData | null | undefined): number {
   if (!parsed) return 0
   return parsed.v2?.receipt.line_items.length ?? parsed.line_items?.length ?? 0

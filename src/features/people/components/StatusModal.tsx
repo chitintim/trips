@@ -610,7 +610,7 @@ function StatusModalBody({
             {status === 'confirmed' && (
               <div className="bg-[var(--surface-warn-soft)] border-2 border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-4">
                 <h3 className="text-sm font-semibold text-warn-900 mb-2">What "I'm in" means</h3>
-                {trip?.confirmation_message && (
+                {trip?.confirmation_enabled === true && trip.confirmation_message && (
                   <div className="mb-3 prose prose-sm max-w-none text-warn-900">
                     <ReactMarkdown remarkPlugins={[remarkBreaks]}>{trip.confirmation_message}</ReactMarkdown>
                   </div>
@@ -621,7 +621,7 @@ function StatusModalBody({
                       <strong>{costLine.label}</strong> {costLine.figure} {costLine.note}
                     </li>
                   )}
-                  {trip?.confirmation_deadline && (
+                  {trip?.confirmation_enabled === true && trip.confirmation_deadline && (
                     <li>
                       Reply by {formatReplyByDate(trip.confirmation_deadline)}.
                     </li>

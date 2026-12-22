@@ -42,7 +42,7 @@ import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajo
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { emptyItemizedDraft, fromReceiptParseResult, fromExpenseLineItems, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -586,6 +586,7 @@ export function ExpenseEditorWizard({
       ) : (
         <input
           type="file"
+          aria-label="Receipt"
           accept={RECEIPT_ACCEPT}
           onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
           className="text-sm"
@@ -740,17 +741,27 @@ export function ExpenseEditorWizard({
           Just split the total
         </Button>
       </div>
-      {reconciliation && (
+      {reconciliation?.reconciled && (
         <p className="text-xs text-[var(--text-muted)]" role="status">
-          {reconciliation.reconciled ? '✓ Items add up to the printed total' : `⚠ ${reconciliation.explanation}`}
+          ✓ Items add up to the printed total
         </p>
       )}
     </div>
   ) : undefined
+  // Shown whether or not there is a split choice: a scan that read only the total still needs saying.
+  const notes = scanNotes(isEditMode ? null : initialParsedData)
+  const scanNoteSlot =
+    notes.reconciliation || notes.check ? (
+      <div className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-warn-900" role="status">
+        {notes.reconciliation && <p>{notes.reconciliation}</p>}
+        {notes.check && <p>{notes.check}</p>}
+      </div>
+    ) : null
   const topSlot =
-    staleNoticeEl || choiceSlot ? (
+    staleNoticeEl || scanNoteSlot || choiceSlot ? (
       <div className="space-y-3">
         {staleNoticeEl}
+        {scanNoteSlot}
         {choiceSlot}
       </div>
     ) : undefined

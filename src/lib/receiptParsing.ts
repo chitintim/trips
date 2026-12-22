@@ -43,6 +43,12 @@ export interface ParsedReceiptData {
   }>
   total_matches: boolean
   calculation_notes?: string
+  /** Plain words for the person when the items do not add up to the total (absent when they do). */
+  reconciliation_note?: string
+  /** 0-1: how sure the model is that it read the whole receipt. */
+  overall_confidence?: number
+  /** line_number of every line to check against the photo. */
+  review_lines?: number[]
   /**
    * v2 addition (parse-receipt rewrite, see supabase/functions/parse-receipt/index.ts
    * `toLegacyShape`): the edge function ALWAYS includes this alongside the
@@ -61,6 +67,10 @@ export interface ParsedReceiptData {
 /** Largest PDF the scanner accepts. Mirrors MAX_PDF_BYTES in supabase/functions/parse-receipt/fileType.ts. */
 export const RECEIPT_MAX_PDF_BYTES = 10 * 1024 * 1024
 export const RECEIPT_MAX_PDF_MB = RECEIPT_MAX_PDF_BYTES / 1024 / 1024
+/** Most pages the scanner accepts. Mirrors MAX_PDF_PAGES there. */
+export const RECEIPT_MAX_PDF_PAGES = 100
+/** Cap for a PDF whose page count cannot be read from the file. Mirrors MAX_PDF_BYTES_UNKNOWN_PAGES there. */
+export const RECEIPT_MAX_PDF_BYTES_UNKNOWN_PAGES = 4 * 1024 * 1024
 
 /** Error codes returned by the parse-receipt edge function (see _shared/aiError.ts). */
 export type ReceiptParseErrorCode =

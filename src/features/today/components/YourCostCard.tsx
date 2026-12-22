@@ -65,8 +65,10 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const view = buildYourCostView(model)
   const showRows = openOverride ?? view.defaultOpen
   const hasDetail = view.rows.length > 0
-  const organizerHref = safeExternalUrl(trip.full_cost_link)
-  const organizerLabel = organizerLinkLabel(trip.full_cost_link)
+  // The link belongs to the reply-tracking settings: kept on the trip when tracking is off, but not shown.
+  const fullCostLink = trip.confirmation_enabled === true ? trip.full_cost_link : null
+  const organizerHref = safeExternalUrl(fullCostLink)
+  const organizerLabel = organizerLinkLabel(fullCostLink)
 
   return (
     <Card>

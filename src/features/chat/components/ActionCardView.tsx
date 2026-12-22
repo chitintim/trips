@@ -106,7 +106,7 @@ export function ActionCardView(p: ActionCardViewProps) {
       {TERMINAL_TEXT[p.phase] && <p className="mt-2 text-sm text-[var(--text-muted)]">{TERMINAL_TEXT[p.phase]}</p>}
       {p.phase === 'stuck' && (
         <div className="mt-2">
-          <p role="alert" className="text-sm text-warn-800 dark:text-warn-200">
+          <p role="alert" className="text-sm text-[var(--text-warn-on-soft)]">
             {p.message}
           </p>
           {p.onWentThrough && p.onDidNot ? (

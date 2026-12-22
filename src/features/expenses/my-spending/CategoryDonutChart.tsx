@@ -53,7 +53,7 @@ export function CategoryDonutChart({ entries, currency, size = 160 }: CategoryDo
         <text x="50" y="47" textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--text-primary, #111827)">
           {formatMoney(total, currency)}
         </text>
-        <text x="50" y="58" textAnchor="middle" fontSize="6" fill="var(--text-muted, #6b7280)">
+        <text x="50" y="59" textAnchor="middle" fontSize="7" fill="var(--text-muted, #6b7280)">
           total
         </text>
       </svg>

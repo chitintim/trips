@@ -644,7 +644,7 @@ function TripDetailScreen() {
                   <button
                     type="button"
                     onClick={() => setChatOpen(true)}
-                    className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-accent-700 dark:text-accent-400 hover:bg-accent-50 dark:hover:bg-accent-950 rounded-[var(--radius-md)] transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-[var(--text-accent)] hover:bg-[var(--surface-accent-soft)] rounded-[var(--radius-md)] transition-colors"
                     aria-label="Ask the assistant"
                   >
                     <span aria-hidden="true">{chatEntryConfig.icon}</span>
@@ -747,10 +747,10 @@ function TripDetailScreen() {
                   {formatDateRange(trip.start_date, trip.end_date)}
                 </span>
                 {countdown && (
-                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400 font-medium">{countdown}</span>
+                  <span className="flex items-center gap-1 text-[var(--text-accent)] font-medium">{countdown}</span>
                 )}
                 {setOffText && (
-                  <span className="flex items-center gap-1 text-accent-700 dark:text-accent-400">{setOffText}</span>
+                  <span className="flex items-center gap-1 text-[var(--text-accent)]">{setOffText}</span>
                 )}
               </div>
 

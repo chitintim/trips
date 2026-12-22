@@ -23,6 +23,12 @@ export function placesLine(places: TripPlaces): string {
   return parts.join(' · ')
 }
 
+/** A trip's row in the admin table: the same words as everywhere, or "8 going" without a limit. */
+export function placesCell(going: number, capacity: number | null): string {
+  if (!capacity) return `${going} going`
+  return placesLine({ capacity, going, waitlisted: 0, free: capacity - going })
+}
+
 /** "12 invited for 8 places", or '' when there is room for everybody who is still in the picture. */
 export function invitedLine(invited: number, capacity: number | null): string {
   if (capacity === null || invited <= capacity) return ''

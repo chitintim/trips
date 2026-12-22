@@ -342,7 +342,6 @@ test('finished and square: the one statement also says that an email will follow
 })
 
 test('a note and the organiser’s message never show a full address', async ({ page, mock }) => {
-  test.fixme(process.env.FIXES2 !== '1', 'needs G1')
   await signIn(page, mock, 'participant')
   const address = 'https://example.test/villa-welcome-pack'
   mock.db.trip_notes.push({ id: '00000000-0000-4000-8000-000000009911', trip_id: ID.tripPlan, user_id: ID.olive, note_type: 'note', content: `Read this first ${address}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })

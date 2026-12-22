@@ -1,7 +1,7 @@
 // one-primary: each admin tab and each sheet has one; only one of them is on screen
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
-import { dashboardCapacityLabel } from '../lib/capacityText'
+import { placesCell } from '../features/people/lib/peopleWords'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -107,7 +107,7 @@ export function Dashboard() {
               onClick={() => (isAdmin ? setAccountOpen(true) : setProfileModalOpen(true))}
               aria-label="Profile"
               aria-haspopup="dialog"
-              className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--action)]"
+              className="-mr-2 flex h-11 w-11 items-center justify-center rounded-control text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--action)]"
             >
               <UserAvatar avatarData={currentUser} size="sm" />
             </button>
@@ -311,7 +311,7 @@ function AdminTripsTab() {
               key: 'going',
               header: 'Going',
               numeric: true,
-              cell: (trip) => (isConfirmationEnabled(trip) ? dashboardCapacityLabel(trip.confirmed_count, trip.capacity_limit) : '—'),
+              cell: (trip) => (isConfirmationEnabled(trip) ? placesCell(trip.confirmed_count, trip.capacity_limit) : '—'),
             },
           ]}
           actions={(trip) => (

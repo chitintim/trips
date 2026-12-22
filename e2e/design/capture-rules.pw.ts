@@ -47,15 +47,12 @@ test('44: the picture shows the live address', async ({ page, mock }) => {
 // Sheets opened from another sheet. The one underneath must not look out above the one on top.
 for (const nn of [26, 72, 116, 117, 127]) {
   test(`${nn}: no second sheet shows behind the first`, async ({ page, mock }) => {
-    test.fixme(process.env.FIXES2 !== '1', 'needs G1')
     await openScreen(page, mock, screen(nn))
     expect(await page.evaluate(sheetBehind)).toBe(0)
   })
 }
 
-test('126: no blank receipt', async ({ page, mock }, info) => {
-  // WebKit draws a PDF in an <img>; Chromium does not, until the gallery stops putting one there.
-  test.fixme(info.project.name === 'chromium-phone' && process.env.FIXES2 !== '1', 'needs G5')
+test('126: no blank receipt', async ({ page, mock }) => {
   await openScreen(page, mock, screen(126))
   // The gallery is at the end of the sheet.
   await page.evaluate(scrollSheet, true)

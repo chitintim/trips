@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { invitedLine, offerEndsSoon, offerEndsWords, placesLine, queueWords, replyByLine, replyByWords, standingLineWords, standingTagWords } from './peopleWords'
+import { invitedLine, offerEndsSoon, offerEndsWords, placesCell, placesLine, queueWords, replyByLine, replyByWords, standingLineWords, standingTagWords } from './peopleWords'
 import type { RsvpStanding } from './rsvpStanding'
 
 describe('people words', () => {
@@ -12,6 +12,8 @@ describe('people words', () => {
     expect(placesLine({ capacity: 8, going: 9, waitlisted: 0, free: -1 })).toBe('Full · 8 places for 9 going')
   })
   it('tells an organiser when more are invited than fit', () => {
+    expect(placesCell(8, 12)).toBe('8 of 12 places taken')
+    expect(placesCell(2, null)).toBe('2 going')
     expect(invitedLine(12, 8)).toBe('12 invited for 8 places')
     expect(invitedLine(8, 8)).toBe('')
     expect(invitedLine(12, null)).toBe('')

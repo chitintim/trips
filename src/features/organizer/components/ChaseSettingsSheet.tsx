@@ -264,7 +264,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           what was sent, and what was not, in the Emails tab.
         </p>
 
-        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+        <div className="inset-line space-y-2 pt-4">
           <span className="block text-body font-medium text-[var(--text-primary)]">What the assistant may do on its own</span>
           <div className="space-y-2">
             <label className="flex min-h-11 cursor-pointer items-start gap-3">

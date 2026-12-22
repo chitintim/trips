@@ -1,7 +1,7 @@
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Modal, Button, Icon, IconButton, Input, SheetForm, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Icon, Input, SheetForm, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -152,10 +152,16 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
         <div className="space-y-2">
           <p className="text-meta font-semibold text-[var(--text-secondary)]">Other ways to pay you</p>
           {rails.map((rail, i) => (
-            <div key={i} className="flex items-end gap-2">
-              <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
-              <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
-              <IconButton icon="close" label="Remove" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))} />
+            <div key={i}>
+              <div className="flex items-end gap-2">
+                <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
+                <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
+              </div>
+              <div className="flex justify-end">
+                <Button type="button" variant="quiet" size="sm" onClick={() => setRails((prev) => prev.filter((_, x) => x !== i))}>
+                  Remove
+                </Button>
+              </div>
             </div>
           ))}
           <Button variant="secondary" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={() => setRails((prev) => [...prev, { label: '', value: '' }])}>

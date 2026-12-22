@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import { Modal, Button, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
+import { Modal, Button, Input, TextArea, Select, SheetForm, useToast, LABEL_CLASS } from '../../../components/ui'
 import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
@@ -183,7 +183,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h3 className="text-meta font-semibold text-[var(--text-primary)]">Enable confirmation tracking</h3>
+            <h3 className={LABEL_CLASS}>Enable confirmation tracking</h3>
             <p className="text-body text-[var(--text-secondary)]">
               Turn this on when you need firm commitments before booking. People answer "Are you coming?". "I'm in" means they share the costs you book.
             </p>
@@ -242,7 +242,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
 
         {isReopening && values.confirmationEnabled && (
           <fieldset className="space-y-2">
-            <legend className="text-meta font-semibold text-[var(--text-primary)]">
+            <legend className={LABEL_CLASS}>
               {describeResetCount(existingCount)} from the previous round
             </legend>
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">

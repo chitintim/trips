@@ -552,7 +552,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
               </span>
             </label>
           )}
-          <div className="flex flex-wrap justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+          <div className="flex flex-wrap justify-end gap-3 inset-line pt-3">
             <Button variant="secondary" onClick={() => setCancelStep(false)} disabled={isSaving}>
               Not now
             </Button>

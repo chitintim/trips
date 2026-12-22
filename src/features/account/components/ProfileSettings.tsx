@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Select } from '../../../components/ui'
+import { Banner, Select, LABEL_CLASS } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, todayInZone } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -127,7 +127,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
       )}
       {!!trips.data?.length && (
         <fieldset>
-          <legend className="text-body font-semibold text-[var(--text-primary)]">Reminder emails by trip</legend>
+          <legend className={LABEL_CLASS}>Reminder emails by trip</legend>
           <ul>
             {trips.data.map((t) => (
               <li key={t.trip_id} className="flex items-center gap-3">

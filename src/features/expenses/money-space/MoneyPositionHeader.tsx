@@ -180,7 +180,7 @@ export function MoneyPositionHeader({
         )}
       </div>
 
-      <div className="border-t border-[var(--border-subtle)]">
+      <div className="inset-line">
         {view?.settleHint && (
           <Row
             leading={<Icon name="warning" />}

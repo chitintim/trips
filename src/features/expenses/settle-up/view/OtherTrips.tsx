@@ -66,7 +66,7 @@ export function OtherTripsDisclosure({
   onFold: (candidate: Candidate) => void
 }) {
   return (
-    <div className="border-t border-[var(--border-subtle)]">
+    <div className="inset-line">
       <Disclosure title="Unsettled from other trips" meta={`${candidates.length} ${candidates.length === 1 ? 'balance' : 'balances'} you can fold in`}>
         <p className="px-4 pb-2 text-meta text-[var(--text-muted)]">
           Balances left over on earlier trips. They are not part of this trip&apos;s balances or to-dos unless you fold them in.

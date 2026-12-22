@@ -12,6 +12,7 @@ import { ANON_KEY, APP_BIND, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/suppo
 export default defineConfig({
   testDir: './e2e/browser',
   outputDir: './test-results/browser',
+  globalSetup: './e2e/support/buildGuard.ts',
   timeout: 30_000,
   expect: { timeout: 7_000 },
   fullyParallel: true,

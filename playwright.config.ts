@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
+import { APP_PORT } from './e2e/support/env'
+
+// A port of this checkout's own (see e2e/support/env.ts), so the run never meets another worktree's server.
+const PORT = Number(process.env.E2E_SMOKE_PORT ?? APP_PORT + 1000)
 
 /**
  * Playwright smoke config (WSH QA gate, plan §16 "Playwright smoke" CI
@@ -27,7 +31,7 @@ export default defineConfig({
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -40,9 +44,9 @@ export default defineConfig({
   webServer: {
     // The e2e specs still address the app under /trips/, so the dev server is pinned to that base here.
     // (Production is served from "/"; flip this and e2e/*.spec.ts together.)
-    command: 'VITE_BASE=/trips/ npm run dev -- --port 5173 --strictPort',
-    url: 'http://localhost:5173/trips/',
-    reuseExistingServer: !process.env.CI,
+    command: `VITE_BASE=/trips/ npm run dev -- --port ${PORT} --strictPort`,
+    url: `http://localhost:${PORT}/trips/`,
+    reuseExistingServer: false,
     timeout: 30_000,
     stdout: 'pipe',
     stderr: 'pipe',

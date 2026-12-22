@@ -4,7 +4,8 @@
  * function call gets a limit:
  *   - 20 s for everything by default;
  *   - 60 s for storage uploads (/storage/v1/object);
- *   - 90 s for receipt scanning (/functions/v1/parse-receipt) and reading a pasted or shared booking (/functions/v1/ingest: the model alone may take 60 s);
+ *   - 145 s for receipt scanning (/functions/v1/parse-receipt: the server's own budget for one scan is 135 s);
+ *   - 90 s for reading a pasted or shared booking (/functions/v1/ingest: the model alone may take 60 s);
  *   - 150 s for Organise with AI (/functions/v1/reorganize-plan), 60 s for a nudge draft and for the receipt emails (one send per person);
  *   - none for the assistant's streaming reply (/functions/v1/trip-chat): a stream is allowed to run for as long as it keeps talking.
  *
@@ -19,7 +20,7 @@ import { networkStatus } from './networkStatus'
 
 export const DEFAULT_TIMEOUT_MS = 20_000
 export const UPLOAD_TIMEOUT_MS = 60_000
-export const RECEIPT_SCAN_TIMEOUT_MS = 90_000
+export const RECEIPT_SCAN_TIMEOUT_MS = 145_000
 export const INGEST_TIMEOUT_MS = 90_000
 export const REORGANIZE_TIMEOUT_MS = 150_000
 export const SLOW_FUNCTION_TIMEOUT_MS = 60_000

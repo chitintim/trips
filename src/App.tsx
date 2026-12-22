@@ -15,6 +15,7 @@ import { lazyWithRetry } from './lib/lazyWithRetry'
 const ClaimPage = lazyWithRetry(() => import('./features/expenses/claims/ClaimPage').then((m) => ({ default: m.ClaimPage })))
 const ConfirmPaymentPage = lazyWithRetry(() => import('./features/payments').then((m) => ({ default: m.ConfirmPaymentPage })))
 const ReceiptClaimPage = lazyWithRetry(() => import('./features/receipts').then((m) => ({ default: m.ReceiptClaimPage })))
+const UnsubscribePage = lazyWithRetry(() => import('./features/unsubscribe/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })))
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
 const TripDetail = lazyWithRetry(() => import('./pages/TripDetail').then((m) => ({ default: m.TripDetail })))
 const SharePage = lazyWithRetry(() => import('./pages/SharePage').then((m) => ({ default: m.SharePage })))
@@ -58,6 +59,9 @@ function App() {
 
             {/* Public: the personal link in the "tell us what you had" receipt email (token is the credential) */}
             <Route path="/receipt" element={<ReceiptClaimPage />} />
+
+            {/* Public: "stop these emails" in reminder emails (token is the credential; opening it changes nothing) */}
+            <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
             {/* Protected Routes */}
             <Route

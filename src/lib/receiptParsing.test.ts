@@ -88,6 +88,6 @@ describe('describeScanFailure', () => {
     expect(isReceiptScanCancelled(abort)).toBe(true)
     expect(isReceiptScanCancelled(new Error('x'))).toBe(false)
     expect(describeScanFailure(abort).code).toBe('timeout')
-    expect(RECEIPT_SCAN_TIMEOUT_MS).toBe(115_000)
+    expect(RECEIPT_SCAN_TIMEOUT_MS).toBe(145_000)
   })
 })

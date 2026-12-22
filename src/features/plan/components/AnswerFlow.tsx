@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Button, ProgressBar } from '../../../components/ui'
+import { Modal, Badge, Button, ProgressBar } from '../../../components/ui'
 import { readableTitle } from '../../../lib/readableTitle'
-import { AnswerControl, HOW_TO_ANSWER, useQuestionAnswers, type AnswerMode } from '../../decisions'
+import { AnswerControl, HOW_TO_ANSWER, SHAPE_LABEL, useQuestionAnswers, type AnswerMode } from '../../decisions'
+import { CARD_CHIP } from '../../decisions/lib/questionCardModel'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { freezeFlowIds, resolveFlowSteps, progressLabel, canAdvance, summariseFlow, type StepRecord } from '../lib/answerFlow'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
@@ -139,15 +142,22 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
     topRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
 
-  const info = [card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')
+  const info = [card.shape === 'own' ? 'Your own choice' : SHAPE_LABEL.group, card.counts.label, card.deadline?.label, control.gate.disabledLabel].filter(Boolean).join(' · ')
+  // "Needs your answer" until answered, then "Answered". Nothing is asked for while to-dos wait for the reply, or on an archived trip.
+  const { holding } = useTodos(trip.id)
+  const asks = card.chip?.label === CARD_CHIP.needsAnswer
+  const chip = asks && (holding || tripWriteState(trip).readOnly) ? null : card.chip
 
   return (
     <div ref={topRef} className="space-y-4">
       <div className="space-y-2">
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <p className="text-meta text-[var(--text-secondary)]" aria-live="polite">
-            Question {progress}
-          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-meta text-[var(--text-secondary)]" aria-live="polite">
+              Question {progress}
+            </p>
+            {chip && <Badge variant={chip.tone}>{chip.label}</Badge>}
+          </div>
           {onBack && (
             <Button variant="quiet" size="sm" onClick={onBack}>
               Back
@@ -161,12 +171,12 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
       <div className="space-y-1">
         <h3 className="break-words text-heading text-[var(--text-primary)]">{readableTitle(section.title).text}</h3>
         {section.description && <p className="break-words text-body text-[var(--text-secondary)]">{section.description}</p>}
-        {info && <p className="text-meta text-[var(--text-muted)]">{info}</p>}
+        <p className="text-meta text-[var(--text-muted)]">{info}</p>
       </div>
 
       {!closed && <p className="text-body font-semibold text-[var(--text-primary)]">{HOW_TO_ANSWER[control.mode]}</p>}
 
-      <AnswerControl trip={trip} section={section} hideInstruction quiet />
+      <AnswerControl trip={trip} section={section} hideInstruction hideClosedLabel quiet />
     </div>
   )
 }

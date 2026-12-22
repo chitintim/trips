@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import type { LatLngBoundsExpression, LatLngTuple } from 'leaflet'
-import { Banner, Button, Card, Disclosure, EmptyState, Row, Skeleton } from '../../../components/ui'
+import { Banner, Button, Card, Disclosure, EmptyState, Icon, Row, Skeleton } from '../../../components/ui'
 import { usePlaces, type Place } from '../../../lib/queries/usePlaces'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { PlacePicker } from '../../places'
@@ -11,7 +11,7 @@ import { colorForDayIndex, OUTSIDE_PIN_COLOR } from '../../places/lib/mapMarkers
 import { useIconMarkup } from '../../places/lib/useIconMarkup'
 import { placesWithoutCoordinates } from '../../places/lib/unpinnedPlaces'
 import { placeDate } from '../../../lib/tripWindow'
-import { diffDays } from '../../../lib/time'
+import { diffDays, formatDay } from '../../../lib/time'
 import { CATEGORY_CONFIG } from '../../timeline/lib/categoryConfig'
 import type { PlanItem } from '../lib/planItems'
 import { selectMapItems } from '../lib/questionsModel'
@@ -103,6 +103,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
         const isSolid = item.stage === 'decided' || item.stage === 'booked'
         return { item, place, color, icon, isSolid, outside }
       })
+      .sort((a, b) => `${a.item.date ?? '9999'} ${a.item.startTime ?? ''}`.localeCompare(`${b.item.date ?? '9999'} ${b.item.startTime ?? ''}`))
   }, [mapItems, placesById, trip.start_date, trip.end_date])
 
   const points: LatLngTuple[] = useMemo(() => pins.map((p) => [p.place.lat!, p.place.lng!] as LatLngTuple), [pins])
@@ -217,6 +218,19 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
           </div>
         )}
       </div>
+      {/* Everything pinned, in words: it is all there when the map's pictures are not, and a pin need not be found to open it. */}
+      <Card noPadding data-testid="map-list">
+        {pins.map(({ item, place, icon, isSolid, outside }) => (
+          <Row
+            key={item.id}
+            leading={<Icon name={icon} size={20} />}
+            title={readableTitle(item.title).text}
+            meta={[outside, item.date ? formatDay(item.date) : 'No day yet', place.name, isSolid ? null : 'Proposed'].filter(Boolean).join(' · ')}
+            aria-haspopup="dialog"
+            onClick={() => onOpenItem(item)}
+          />
+        ))}
+      </Card>
       <UnpinnedPlacesSection places={unpinnedPlaces} onFix={setFixPlace} />
       {fixer}
     </div>

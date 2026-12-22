@@ -126,8 +126,9 @@ for (const scheme of ['light', 'dark'] as const) {
       fill(mock)
       await page.goto(`${T}/people`)
       await expect(page.getByRole('heading', { name: '3 going' })).toBeVisible()
-      await expect(page.getByText('Full', { exact: true })).toBeVisible()
-      await expect(page.getByText('3 of 3 places taken · 1 on the waitlist', { exact: true })).toBeVisible()
+      await expect(page.getByText('Full · 3 of 3 places taken · 1 on the waitlist', { exact: true })).toBeVisible()
+      // "Full" is said once, at the start of that line.
+      await expect(page.getByText('Full', { exact: true })).toHaveCount(0)
       await expect(page.getByText('4 invited for 3 places')).toHaveCount(0)
       await expect(page.getByText(/invited for 3 places$/)).toBeVisible()
       await expect(page.getByText('“Keen if a bed frees up”')).toBeVisible()
@@ -244,4 +245,79 @@ test('"Reset replies" is a red outline, then its own sheet with the last step fi
   const sheet = page.getByRole('dialog', { name: 'Reset replies' })
   await expect(sheet.getByRole('button', { name: 'Reset 4 replies' })).toBeVisible()
   expect(mock.writesTo('rpc/reset_trip_confirmations')).toHaveLength(0)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [390, 320]) {
+    test(`the first step of the reply sheet says who pays if you drop out, ${width}px ${scheme}`, async ({ page, mock }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.emulateMedia({ colorScheme: scheme })
+      await signIn(page, mock, 'nora')
+      mock.db.trips[0].capacity_limit = 10
+      await page.goto(`${T}/people`)
+      await page.getByRole('button', { name: /\(you\)/ }).click()
+      const money = editor(page).getByText("The organiser will book for you, and some of it is non-refundable. You're responsible for your share of those costs, even if you drop out later.", { exact: true })
+      await expect(money).toBeVisible()
+      // Whole: nothing is cut off and nothing runs off the side.
+      expect(await money.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().right <= innerWidth])).toEqual([0, 0, true])
+    })
+  }
+}
+
+test('one wording for places, on People and on Today', async ({ page, mock }) => {
+  await signIn(page, mock, 'nora')
+  for (const [limit, line] of [
+    [12, '3 of 12 places taken · 1 on the waitlist'],
+    [3, 'Full · 3 of 3 places taken · 1 on the waitlist'],
+    [4, '3 of 4 places taken · 1 on the waitlist · a free place is held for the waitlist'],
+  ] as const) {
+    mock.db.trips[0].capacity_limit = limit
+    await page.goto(`${T}/people`)
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.locator('main').getByText(/places? left/)).toHaveCount(0)
+    const bar = page.getByTestId('places-bar').getByRole('progressbar', { includeHidden: true })
+    await expect(bar).toHaveAttribute('aria-valuenow', '3')
+    await expect(bar).toHaveAttribute('aria-valuemax', String(limit))
+    // Today asks her, or says the trip is full: the same line either way.
+    await page.goto(T)
+    await expect(page.locator('main').getByText(line, { exact: true })).toBeVisible()
+  }
+  mock.db.trips[0].capacity_limit = null
+  await page.goto(`${T}/people`)
+  await expect(page.getByRole('heading', { name: '3 going' })).toBeVisible()
+  await expect(page.getByTestId('places-bar')).toHaveCount(0)
+})
+
+test('your own row is "View my answer" when you are going, "Update my answer" otherwise, with the answer beneath', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}/people`)
+  await expect(page.getByRole('button', { name: /^View my answer\s*You're going$/ })).toBeVisible()
+  member(mock, ID.olive).confirmation_status = 'declined'
+  await page.goto(`${T}/people`)
+  await expect(page.getByRole('button', { name: /^Update my answer\s*You're not going$/ })).toBeVisible()
+})
+
+for (const width of [390, 320]) {
+  test(`the invite sheet ends in an outlined "Done" at ${width}px`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await signIn(page, mock)
+    await page.goto(`${T}/people`)
+    await page.getByRole('button', { name: /^Invite someone/ }).click()
+    const done = editor(page).getByRole('button', { name: 'Done', exact: true })
+    await expect(done).toBeInViewport({ ratio: 1 })
+    await expect(done).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(editor(page).getByText('Changes save as you make them.')).toBeVisible()
+    await done.click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+}
+
+test('the group labels in Reply tracking look like every other label', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(`${T}/people`)
+  await page.getByRole('button', { name: /^Reply tracking/ }).click()
+  const sheet = editor(page)
+  const look = (l: ReturnType<typeof sheet.getByText>) => l.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight])
+  const label = await look(sheet.getByText('Capacity limit (optional)'))
+  expect(await look(sheet.getByRole('heading', { name: 'Enable confirmation tracking' }))).toEqual(label)
 })

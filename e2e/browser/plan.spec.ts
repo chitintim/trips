@@ -298,3 +298,85 @@ test('a title that is only a web address is read as words, with its link apart',
   await expect(ideas.getByRole('link', { name: 'example.test' })).toHaveAttribute('href', url)
   await expect(page.getByText(/https:\/\//)).toHaveCount(0)
 })
+
+test.describe('a map without pictures', () => {
+  const refuse = (page: Page) => page.route(/tile\.openstreetmap\.org/, (route) => route.abort())
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const width of [390, 320]) {
+      test(`the Map tab lists everything pinned, and a tap opens it, ${width}px ${scheme}`, async ({ page, mock }) => {
+        const place = mock.db.places[0]
+        addEvent(mock, 1, 'Supper', day(61), { category: 'dining', place_id: place.id, start_time: '19:00:00' })
+        await page.setViewportSize({ width, height: 800 })
+        await page.emulateMedia({ colorScheme: scheme })
+        await signIn(page, mock)
+        await refuse(page)
+        await page.goto(`${T}/plan`)
+        await lens(page, 'Map')
+        const list = page.getByTestId('map-list')
+        await expect(list.getByRole('button')).toHaveCount(await page.locator('.trips-pin').count())
+        const row = list.getByRole('button', { name: /^Supper/ })
+        await expect(row).toContainText(place.name)
+        await expect(row).toContainText(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/)
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        expect(await sideways(page)).toBe(0)
+        await row.click()
+        await expect(page.getByRole('dialog', { name: 'Supper' })).toBeVisible()
+      })
+    }
+  }
+
+  test('the small map goes when its pictures do not come; the place and its links stay', async ({ page, mock }) => {
+    await signIn(page, mock)
+    await refuse(page)
+    await openDays(page)
+    const refused = page.waitForEvent('requestfailed', (r) => r.url().includes('tile.openstreetmap.org'))
+    await page.getByRole('button', { name: /^09:00 Fly out/ }).click()
+    await refused
+    const sheet = page.getByRole('dialog', { name: 'Fly out' })
+    await expect(sheet.getByRole('link', { name: 'Directions' })).toBeVisible()
+    await expect(sheet.getByRole('link', { name: 'Open in Maps' })).toBeVisible()
+    await expect(sheet.locator('.leaflet-container')).toHaveCount(0)
+    await expect(sheet.getByTestId('place-map')).toHaveCount(0)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the one pin of the small map is the action colour, ${scheme}`, async ({ page, mock }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await signIn(page, mock)
+      await openDays(page)
+      await page.getByRole('button', { name: /^09:00 Fly out/ }).click()
+      const dot = page.getByRole('dialog').locator('.trips-pin div div').first()
+      await expect(dot).toBeAttached()
+      const [bg, action] = await dot.evaluate((el) => {
+        const probe = document.createElement('span')
+        probe.style.backgroundColor = 'var(--action)'
+        document.body.append(probe)
+        const a = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return [getComputedStyle(el).backgroundColor, a]
+      })
+      expect(bg).toBe(action)
+    })
+  }
+})
+
+for (const width of [390, 320]) {
+  test(`a suggested check-in says "Add it" and "Dismiss" on one line at ${width}px`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 800 })
+    mock.db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Chalet accommodation', status: 'booked', vendor: null, confirmation_ref: null, amount: 900, currency: 'GBP', booking_date: day(60), end_date: day(67), notes: null, option_id: null, timeline_event_id: null, expense_id: null, cancellation_deadline: null, created_at: new Date().toISOString() })
+    await signIn(page, mock)
+    await openDays(page)
+    const add = page.getByRole('button', { name: 'Add it: Add a check-in event?' })
+    const dismiss = page.getByRole('button', { name: 'Dismiss: Add a check-in event?' })
+    await expect(add).toHaveText('Add it')
+    await expect(dismiss).toHaveText('Dismiss')
+    const [a, d] = [(await add.boundingBox())!, (await dismiss.boundingBox())!]
+    expect(Math.abs(a.y - d.y)).toBeLessThan(1)
+    expect(Math.min(a.height, d.height, a.width, d.width)).toBeGreaterThanOrEqual(44)
+    expect(await sideways(page)).toBe(0)
+    await add.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  })
+}

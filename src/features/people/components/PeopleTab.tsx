@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { Badge, Button, Card, EmptyState, Icon, Modal, Row, Skeleton, type IconName } from '../../../components/ui'
+import { Button, Card, EmptyState, Icon, Modal, ProgressBar, Row, Skeleton, type IconName } from '../../../components/ui'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -28,6 +28,7 @@ import { getWaitlistQueue, type QueueParticipant } from '../lib/waitlist'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT, rsvpChipFor, type RsvpChip } from '../lib/rsvpLabels'
 import { invitedLine, offerEndsSoon, offerEndsWords, placesLine, replyByLine } from '../lib/peopleWords'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
+import { rsvpButtonLabel } from '../lib/rsvpButtonLabel'
 
 interface PeopleTabProps {
   tripId: string
@@ -135,7 +136,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const places = tripPlaces(trip, people)
   const headline = confirmationEnabled ? `${places.going} going` : `${people.length} ${people.length === 1 ? 'person' : 'people'}`
   const summary = confirmationEnabled ? placesLine(places) : ''
-  const full = confirmationEnabled && places.free !== null && places.free <= 0
+  const limit = confirmationEnabled ? places.capacity : null
   const invited = confirmationEnabled && isOrganizer ? invitedLine(stillInvitedCount(people), places.capacity) : ''
   const replyBy = confirmationEnabled ? replyByLine(trip.confirmation_deadline, trip) : null
   const alone = people.length === 1 && people[0].user_id === user?.id
@@ -191,10 +192,13 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="text-title text-[var(--text-primary)]">{headline}</h2>
-          {full && <Badge variant="neutral">Full</Badge>}
-        </div>
+        <h2 className="text-title text-[var(--text-primary)]">{headline}</h2>
+        {/* The line under it says the same in words, so the bar is for the eye. */}
+        {limit !== null && (
+          <div className="py-1" data-testid="places-bar" aria-hidden="true">
+            <ProgressBar size="sm" value={places.going} max={limit} />
+          </div>
+        )}
         {(summary || invited || replyBy || alone) && (
           <p className="text-meta text-[var(--text-secondary)]">
             {summary && <span className="block">{summary}</span>}
@@ -238,14 +242,9 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           {me && reply && (
             <Row
               leading={<Icon name={myOffer ? 'ticket' : reply.icon} />}
-              title={myOffer ? 'A place is offered to you' : reply.title}
-              meta={
-                readOnly
-                  ? undefined
-                  : offerExpires
-                    ? `Answer now: ${offerEndsWords(offerExpires)}`
-                    : 'Change your answer'
-              }
+              // What the tap does, with your answer beneath. On an archived trip there is nothing to tap, so the answer is the title.
+              title={myOffer ? 'A place is offered to you' : readOnly ? reply.title : rsvpButtonLabel(me.confirmation_status)}
+              meta={readOnly ? undefined : offerExpires ? `Answer now: ${offerEndsWords(offerExpires)}` : reply.title}
               metaTone={!readOnly && offerExpires && offerEndsSoon(offerExpires) ? 'warn' : undefined}
               onClick={readOnly ? undefined : () => openStatus(me)}
             />

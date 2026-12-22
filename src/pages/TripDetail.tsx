@@ -1,21 +1,20 @@
 import { friendlyMessage } from '../lib/errors/friendlyError'
-import { formatDateRange, useTripToday } from '../lib/time'
+import { useTripToday } from '../lib/time'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
 import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tripNavigation'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { Button, Icon, Spinner, Skeleton, Modal, useToast, type IconName } from '../components/ui'
+import { Banner, Button, Icon, IconButton, Skeleton, Modal, useToast, type IconName } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
 import { AddParticipantModal } from '../components'
 import { ProfileModal } from '../components/ProfileModal'
 import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
-import { signOutAndLeave } from '../lib/signOut'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
-import { AppShell, StageRail, TodoPill } from '../components/layout'
-import type { AppShellTabItem } from '../components/layout'
+import { AppShell, TripHeader, TripMenu } from '../components/layout'
+import type { AppShellTabItem, TripMenuEntry } from '../components/layout'
 import { useTrip, useParticipants, useCurrentUserRow, type ParticipantWithUser } from '../lib/queries/useTrip'
 import { CreateTripWizard } from '../features/dashboard'
 import { useTripRealtime } from '../lib/queries/useTripRealtime'
@@ -28,12 +27,8 @@ import { useExpenses } from '../lib/queries/useExpenses'
 import { useSettlements } from '../lib/queries/useSettlements'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
-import { getTripStatusLabel } from '../lib/tripStatus'
 import { effectiveTripStage } from '../lib/tripStage'
-import { daysUntil } from '../lib/dates'
 import { useElementHeight } from '../lib/useElementHeight'
-import { earliestOwnTravelDate } from '../features/people/lib/travelDetails'
-import { setOffLine } from '../features/people/lib/setOffLine'
 import {
   planDeepLink,
   deepLinkMustWait,
@@ -52,27 +47,29 @@ import {
 import { todayTabConfig } from '../features/today'
 import { planTabConfig, AddToPlanSheet, AnswerFlow } from '../features/plan'
 import { useAddIntents } from '../features/plan/lib/useAddToPlanSave'
-import type { PlanFocus } from '../features/plan'
+import type { AddIntent, PlanFocus } from '../features/plan'
 import { QuestionManageSheet } from '../features/decisions'
 import { peopleTabConfig, StatusModal, TravelDetailsSheet } from '../features/people'
 import { OPEN_QUICK_CAPTURE_EVENT } from '../features/timeline'
 import { OrganizerConsole } from '../features/organizer'
-import { ActionsSheet } from '../features/actions'
+import type { ConsoleView } from '../features/organizer/components/OrganizerConsole'
+import { ActionsSheet, NewTodoSheet } from '../features/actions'
+import { NoteComposer } from '../features/notes'
+import { AddSheet } from '../features/add/AddSheet'
+import { addSheetItems, type AddSheetKey } from '../features/add/lib/addSheetItems'
+import { ConfirmationSettingsSheet } from '../features/people/components/ConfirmationSettingsSheet'
 import { retroConfig } from '../features/retrospective'
-import { chatEntryConfig, LazyChatSheet } from '../features/chat'
+import { LazyChatSheet } from '../features/chat'
 import { useChatAvailability } from '../features/chat/lib/useChatSettings'
 import { AssistantTripSettings } from '../features/chat/components/AssistantTripSettings'
 import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
-import { ADD_EXPENSE_LABEL } from '../features/expenses/quick-capture/addExpenseEntry'
 import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
 import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
 
 /**
- * v2.1 navigation (UX_REDESIGN.md): four spaces only — Today · Plan ·
- * Money · People — plus a context-aware FAB. The in-page tab strip is GONE;
- * the mobile bottom bar holds exactly the four spaces, the desktop sidebar
- * adds Console (organizers). Console, Recap and Chat are launched surfaces
- * (sheets), not tabs.
+ * Four spaces only (Today, Plan, Money, People) and one Add slot that means the same everywhere (features/add).
+ * The phone's bottom bar holds those five; the desktop sidebar adds Organiser tools. Organiser tools, Recap and Ask
+ * are sheets, not tabs.
  */
 const SPACE_IDS: SpaceId[] = ['today', 'plan', 'money', 'people']
 
@@ -106,6 +103,8 @@ const LEGACY_TAB_TO_SPACE: Record<string, SpaceId> = {
 
 /** DOM id Today puts on its "Your to-dos" card (read by the todos deep link and the Today button). */
 const YOUR_TODOS_ANCHOR_ID = 'your-todos'
+
+const CONSOLE_VIEWS: readonly ConsoleView[] = ['waiting', 'bookings', 'activity', 'emails']
 
 /** How long a pending ?open= waits for the trip's data before giving up with a toast. */
 const DEEP_LINK_DATA_TIMEOUT_MS = 8000
@@ -185,8 +184,8 @@ function TripDetailScreen() {
     screen: null,
     nonce: 0,
   })
-  // One to-do engine for the whole screen: the header pill, the FAB and the
-  // ?open= router all read this, so they can never disagree with Today.
+  // One to-do engine for the whole screen: the Today tab's count and the
+  // ?open= router read this, so they can never disagree with Today.
   const { allTodos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(tripId)
   const { showToast } = useToast()
   const { data: sectionsData } = useSections(tripId)
@@ -214,8 +213,9 @@ function TripDetailScreen() {
   const archived = write.archived
   const [lifecycleSheet, setLifecycleSheet] = useState<LifecycleSheet | null>(null)
   const setHidden = useSetTripHidden()
-  // The Add entry shows whenever the Add menu would offer something (organisers: everything; members who are coming: their own plans and ideas).
-  const canAdd = useAddIntents(trip).intents.length > 0
+  // What may go on the plan (organisers: everything; members who are coming: their own plans and ideas).
+  const { intents: addIntents, isMember } = useAddIntents(trip)
+  const canAddToPlan = addIntents.length > 0
 
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [addParticipantModalOpen, setAddParticipantModalOpen] = useState(false)
@@ -229,25 +229,24 @@ function TripDetailScreen() {
   const [recapOpen, setRecapOpen] = useState(restoredSheet === 'recap')
   const [actionsOpen, setActionsOpen] = useState(restoredSheet === 'todos')
   const [actionsInitialSegment, setActionsInitialSegment] = useState<'actions' | 'bring'>('actions')
-  const [overflowOpen, setOverflowOpen] = useState(false)
+  const [consoleView, setConsoleView] = useState<ConsoleView>('waiting')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [replyTrackingOpen, setReplyTrackingOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  const [newTodoOpen, setNewTodoOpen] = useState(false)
+  const [noteOpen, setNoteOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
-  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
-  const [signingOut, setSigningOut] = useState(false)
-  // Shadow under the header once the page has moved (the trip details scroll away beneath it).
-  const [scrolled, setScrolled] = useState(false)
   const [headerRef, headerHeight] = useElementHeight()
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [travelDetailsOpen, setTravelDetailsOpen] = useState(false)
   const [addToPlanOpen, setAddToPlanOpen] = useState(false)
   // Organiser setup "Ask the group your first question" opens the sheet in vote mode.
   const [addToPlanAsQuestion, setAddToPlanAsQuestion] = useState(false)
+  // Picked in the Add sheet: the form opens on that kind.
+  const [addToPlanIntent, setAddToPlanIntent] = useState<AddIntent | undefined>(undefined)
   const [quickCaptureOpenCount, setQuickCaptureOpenCount] = useState(0)
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false)
-  const overflowRef = useRef<HTMLDivElement>(null)
-  const overflowTriggerRef = useRef<HTMLButtonElement>(null)
-  const overflowMenuRef = useRef<HTMLDivElement>(null)
-
   const refetchTripData = () => {
     if (!tripId) return
     queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
@@ -269,13 +268,6 @@ function TripDetailScreen() {
     if (!url.searchParams.has('sheet')) return
     url.searchParams.delete('sheet')
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-  }, [])
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
   useEffect(() => {
@@ -405,6 +397,7 @@ function TripDetailScreen() {
         // Participants cannot save to the plan, so the link opens nothing for them.
         if (!isOrganizer) break
         setAddToPlanAsQuestion(sheet.asQuestion === true)
+        setAddToPlanIntent(undefined)
         setAddToPlanOpen(true)
         break
       case 'scroll-todos':
@@ -453,14 +446,16 @@ function TripDetailScreen() {
     const attempt = () => {
       const el = document.getElementById(YOUR_TODOS_ANCHOR_ID)
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        el.style.scrollMarginTop = 'calc(var(--header-h, 0px) + 8px)'
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
         // Brief highlight so the link gives feedback even when already in view or empty.
         const prev = {
           shadow: el.style.boxShadow,
           transition: el.style.transition,
         }
         el.style.transition = 'box-shadow 300ms ease'
-        el.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.55)'
+        el.style.boxShadow = '0 0 0 3px var(--action)'
         setTimeout(() => {
           el.style.boxShadow = prev.shadow
           setTimeout(() => (el.style.transition = prev.transition), 350)
@@ -488,43 +483,22 @@ function TripDetailScreen() {
     return () => window.removeEventListener(OPEN_QUICK_CAPTURE_EVENT, handler)
   }, [])
 
-  // Header overflow menu: close on outside click or Escape, move focus into
-  // the menu on open, restore it to the ••• trigger on close.
-  useEffect(() => {
-    if (!overflowOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (overflowRef.current && !overflowRef.current.contains(e.target as Node)) setOverflowOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setOverflowOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKeyDown)
-    overflowMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    const trigger = overflowTriggerRef.current
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKeyDown)
-      trigger?.focus()
-    }
-  }, [overflowOpen])
-
-  // The trip's own date; re-renders only when it changes, so the header and stage move on at midnight.
+  // The trip's own date; re-renders only when it changes, so the stage moves on at midnight.
   const today = useTripToday(trip)
-  const countdown = trip ? getCountdown(trip.start_date, trip.end_date, today) : null
-  const setOffText =
-    trip && countdown && daysUntil(trip.start_date, today) > 0
-      ? setOffLine(earliestOwnTravelDate(timelineData ?? [], user?.id), trip.start_date, today)
-      : null
   const effectiveStage = useMemo(() => (trip ? effectiveTripStage(trip, today) : 'gathering_interest'), [trip, today])
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center">
-        <Spinner size="lg" />
+      <div className="min-h-screen bg-[var(--surface-page)]">
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-safe">
+          <div className="flex min-h-14 items-center gap-2 px-1">
+            <IconButton icon="back" label="Back to your trips" onClick={leaveTrip} />
+            <Skeleton variant="text" lines={1} width={160} />
+          </div>
+        </div>
+        <main className="mx-auto px-4 py-6 md:max-w-[44rem]">
+          <Skeleton variant="list" lines={5} />
+        </main>
       </div>
     )
   }
@@ -543,42 +517,6 @@ function TripDetailScreen() {
     setQuickCaptureOpen(true)
   }
 
-  // -------------------------------------------------------------------------
-  // The contextual sixth nav slot (UX redesign 5.1). One rule, one action per
-  // space: "Add" on Plan, "＋ Add expense" on Money, "Invite" on People
-  // (organisers only), "Your to-dos" on Today when there are any. Otherwise
-  // the slot is simply absent.
-  // -------------------------------------------------------------------------
-  const goToTodos = () => {
-    goSpace('today')
-    setTodosScrollNonce((n) => n + 1)
-  }
-
-  const fabForSpace = (): { icon: IconName; label: string; onClick: () => void } | null => {
-    switch (activeSpace) {
-      case 'plan':
-        // Organizers add anything; participants only suggest ideas (server-checked RPC); everyone else gets no Add entry.
-        return !canAdd
-          ? null
-          : {
-              icon: 'add',
-              label: 'Add',
-              onClick: () => {
-                setAddToPlanAsQuestion(false)
-                setAddToPlanOpen(true)
-              },
-            }
-      case 'money':
-        return write.moneyLocked ? null : { icon: 'add', label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
-      case 'people':
-        return isOrganizer ? { icon: 'person-add', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
-      case 'today':
-      default:
-        // No action on Today: the to-dos are one tap away in the header, and the middle slot stays an empty placeholder.
-        return null
-    }
-  }
-  const fab = archived ? null : fabForSpace()
   const lifecycleEntries = lifecycleMenu({
     archived,
     finished: isTripFinished(trip),
@@ -597,31 +535,92 @@ function TripDetailScreen() {
     }
   }
 
-  const toShellTab = (id: SpaceId): AppShellTabItem => ({
-    key: id,
-    label: SPACE_META[id].label,
-    icon: <Icon name={SPACE_META[id].icon} />,
-    isActive: activeSpace === id,
-    onClick: () => goSpace(id),
+  const finished = isTripFinished(trip)
+  const addItems = addSheetItems({
+    intents: addIntents,
+    isMember,
+    canManage: isOrganizer,
+    archived,
+    moneyLocked: !!write.moneyLocked,
+    finished,
+    me: myParticipant,
   })
 
-  const shellTabs: AppShellTabItem[] = SPACE_IDS.map(toShellTab)
-  // Desktop sidebar: the four spaces + Console for organizers (a launched
-  // sheet, not a space — isActive is never true for it).
-  const sidebarTabs: AppShellTabItem[] = [
-    ...shellTabs,
-    ...(isOrganizer
-      ? [
-          {
-            key: 'console',
-            label: 'Organiser tools',
-            icon: <Icon name="tools" size={20} />,
-            isActive: false,
-            onClick: () => setConsoleOpen(true),
-          } satisfies AppShellTabItem,
-        ]
-      : []),
+  const pickAdd = (key: AddSheetKey) => {
+    if (key === 'expense') openQuickCapture()
+    else if (key === 'todo') setNewTodoOpen(true)
+    else if (key === 'note') setNoteOpen(true)
+    else {
+      setAddToPlanAsQuestion(false)
+      setAddToPlanIntent(key)
+      setAddToPlanOpen(true)
+    }
+  }
+
+  const openConsole = (view?: ConsoleView) => {
+    // Some callers pass this straight to onClick, so anything that is not a view means the first one.
+    setConsoleView(view && CONSOLE_VIEWS.includes(view) ? view : 'waiting')
+    setConsoleOpen(true)
+  }
+
+  // Only what an organiser may change is offered on a trip that can be changed.
+  const menuGroups: TripMenuEntry[][] = [
+    [
+      ...(isOrganizer
+        ? ([
+            { key: 'console', icon: 'tools', label: 'Organiser tools', onSelect: () => openConsole() },
+            ...(archived
+              ? []
+              : ([
+                  { key: 'edit', icon: 'edit', label: 'Edit trip', onSelect: () => setEditModalOpen(true) },
+                  { key: 'replies', icon: 'people', label: 'Reply tracking', onSelect: () => setReplyTrackingOpen(true) },
+                ] satisfies TripMenuEntry[])),
+            ...(!archived && chatAvailability?.canManage
+              ? ([{ key: 'assistant', icon: 'settings', label: 'Assistant settings', onSelect: () => setAssistantSettingsOpen(true) }] satisfies TripMenuEntry[])
+              : []),
+            ...(trip.status === 'trip_completed' ? ([{ key: 'recap', icon: 'flag', label: 'Recap', onSelect: () => setRecapOpen(true) }] satisfies TripMenuEntry[]) : []),
+          ] satisfies TripMenuEntry[])
+        : []),
+      { key: 'calendar', icon: 'plan', label: 'Add to your calendar', onSelect: () => setCalendarOpen(true) },
+      { key: 'profile', icon: 'person', label: 'Profile', onSelect: () => setProfileOpen(true) },
+    ],
+    lifecycleEntries.map((entry) => ({
+      key: entry.key,
+      icon: entry.icon,
+      label: entry.label,
+      danger: entry.key === 'delete',
+      onSelect: () => {
+        if (entry.key === 'hide') void toggleHidden()
+        else setLifecycleSheet(entry.key)
+      },
+    })),
   ]
+
+  const toShellTab = (id: SpaceId): AppShellTabItem => {
+    // The count is Today's: hidden at 0 and until it has loaded.
+    const count = id === 'today' && todoCount ? todoCount : undefined
+    return {
+      key: id,
+      label: SPACE_META[id].label,
+      icon: <Icon name={SPACE_META[id].icon} />,
+      isActive: activeSpace === id,
+      count,
+      overdue: count !== undefined && todosOverdue,
+      ariaLabel: count !== undefined ? `${SPACE_META[id].label}, ${count} ${count === 1 ? 'to-do' : 'to-dos'}${todosOverdue ? ', some overdue' : ''}` : undefined,
+      onClick: () => {
+        // Tapping Today while on Today goes to the to-dos.
+        if (id === 'today' && activeSpace === 'today') {
+          if (document.getElementById(YOUR_TODOS_ANCHOR_ID)) setTodosScrollNonce((n) => n + 1)
+        } else goSpace(id)
+      },
+    }
+  }
+
+  const shellTabs: AppShellTabItem[] = SPACE_IDS.map(toShellTab)
+  // Desktop sidebar only: Organiser tools (a sheet, not a space, so never active).
+  const sidebarExtras: AppShellTabItem[] = isOrganizer
+    ? [{ key: 'console', label: 'Organiser tools', icon: <Icon name="tools" />, onClick: () => openConsole() }]
+    : []
 
   const chatContext = activeSpace === 'money' ? (moneyInitialScreen.screen ?? 'expenses') : activeSpace
 
@@ -630,220 +629,52 @@ function TripDetailScreen() {
     <div style={{ '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
       <AppShell
         tabs={shellTabs}
-        sidebarTabs={sidebarTabs}
-        onQuickAdd={fab?.onClick}
-        quickAddIcon={fab ? <Icon name={fab.icon} /> : undefined}
-        quickAddLabel={fab?.label}
+        sidebarExtras={sidebarExtras}
+        onAdd={addItems.length > 0 ? () => setAddOpen(true) : undefined}
         sidebarHeader={
-          <button
-            type="button"
-            onClick={leaveTrip}
-            className="flex items-center gap-2 min-h-11 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
+          <Button variant="quiet" fullWidth leftIcon={<Icon name="back" size={20} />} onClick={leaveTrip}>
             Back to your trips
-          </button>
+          </Button>
         }
       >
-        {/* Header (no wrapper element, so the sticky row below can stick for the whole page). The title row is the only sticky part (title, to-dos, Ask, menu); the place, dates and stage scroll
-            away under it, so on a phone the trip is not buried under a tall header. */}
-        <>
-          <div
-            ref={headerRef}
-            data-trip-header
-            className={`sticky top-0 z-sticky bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] transition-shadow ${scrolled ? 'shadow-sm' : ''}`}
-          >
-            <div className="max-w-6xl mx-auto px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={leaveTrip}
-                  className="inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors md:hidden"
-                  aria-label="Back to your trips"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-                <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] truncate md:pl-2">{trip.name}</h1>
-              </div>
-              <div className="flex gap-1 flex-shrink-0 items-center">
-                {/* One to-do count on every space; hidden at 0, red if overdue. */}
-                {todoCount !== undefined && todoCount > 0 && (
-                  <TodoPill count={todoCount} hasOverdue={todosOverdue} onClick={goToTodos} />
-                )}
-                {/* Ask AI — header entry point, all screens */}
-                {chatOn && !archived && (
-                  <button
-                    type="button"
-                    onClick={() => setChatOpen(true)}
-                    className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-[var(--text-accent)] hover:bg-[var(--surface-accent-soft)] rounded-[var(--radius-md)] transition-colors"
-                    aria-label="Ask the assistant"
-                  >
-                    <span>{chatEntryConfig.label}</span>
-                  </button>
-                )}
-                <div className="relative" ref={overflowRef}>
-                  <Button
-                    ref={overflowTriggerRef}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setOverflowOpen((v) => !v)}
-                    aria-haspopup="menu"
-                    aria-expanded={overflowOpen}
-                    aria-label="Trip menu"
-                  >
-                    <span aria-hidden="true">•••</span>
-                  </Button>
-                  {overflowOpen && (
-                    <div
-                      ref={overflowMenuRef}
-                      role="menu"
-                      aria-label="Trip menu"
-                      className="absolute right-0 mt-1 w-52 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] shadow-lg py-1"
-                    >
-                      {isOrganizer && (
-                        <>
-                          <MenuItem
-                            icon="tools"
-                            label="Organiser tools"
-                            onClick={() => {
-                              setOverflowOpen(false)
-                              setConsoleOpen(true)
-                            }}
-                          />
-                          <MenuItem
-                            icon="edit"
-                            label="Edit trip"
-                            onClick={() => {
-                              setOverflowOpen(false)
-                              setEditModalOpen(true)
-                            }}
-                          />
-                          {chatAvailability?.canManage && (
-                            <MenuItem
-                              icon="settings"
-                              label="Assistant settings"
-                              onClick={() => {
-                                setOverflowOpen(false)
-                                setAssistantSettingsOpen(true)
-                              }}
-                            />
-                          )}
-                          {trip.status === 'trip_completed' && (
-                            <MenuItem
-                              icon="flag"
-                              label="Recap"
-                              onClick={() => {
-                                setOverflowOpen(false)
-                                setRecapOpen(true)
-                              }}
-                            />
-                          )}
-                          <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
-                        </>
-                      )}
-                      {lifecycleEntries.map((entry) => (
-                        <MenuItem
-                          key={entry.key}
-                          icon={entry.icon}
-                          label={entry.label}
-                          onClick={() => {
-                            setOverflowOpen(false)
-                            if (entry.key === 'hide') void toggleHidden()
-                            else setLifecycleSheet(entry.key)
-                          }}
-                        />
-                      ))}
-                      {lifecycleEntries.length > 0 && <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />}
-                      <MenuItem
-                        icon="plan"
-                        label="Add to your calendar"
-                        onClick={() => {
-                          setOverflowOpen(false)
-                          setCalendarOpen(true)
-                        }}
-                      />
-                      <MenuItem
-                        icon="person"
-                        label="Profile"
-                        onClick={() => {
-                          setOverflowOpen(false)
-                          setProfileOpen(true)
-                        }}
-                      />
-                      <MenuItem
-                        icon="leave"
-                        label="Sign out"
-                        onClick={() => {
-                          setOverflowOpen(false)
-                          setSignOutConfirmOpen(true)
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-[var(--surface-raised)]/90 border-b border-[var(--border-subtle)]">
-            <div className="max-w-6xl mx-auto px-4 py-3">
-              {/* Trip Details Row */}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--text-secondary)] mb-3">
-                <span className="flex items-center gap-1">
-                  <span className="text-base" aria-hidden="true">📍</span>
-                  {trip.location}
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="text-base" aria-hidden="true">📅</span>
-                  {formatDateRange(trip.start_date, trip.end_date)}
-                </span>
-                {countdown && (
-                  <span className="flex items-center gap-1 text-[var(--text-accent)] font-medium">{countdown}</span>
-                )}
-                {setOffText && (
-                  <span className="flex items-center gap-1 text-[var(--text-accent)]">{setOffText}</span>
-                )}
-              </div>
-
-              {/* Stage rail — driven by the EFFECTIVE stage (date-upgraded). */}
-              <div className="flex items-center gap-3">
-                <StageRail status={effectiveStage} compact />
-                <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
-                  {getTripStatusLabel(effectiveStage)}
-                </span>
-              </div>
-            </div>
-          </div>
-        </>
+        {/* No wrapper element, so the header can stick for the whole page. */}
+        <TripHeader
+          ref={headerRef}
+          name={trip.name}
+          onBack={leaveTrip}
+          onAsk={chatOn && !archived ? () => setChatOpen(true) : undefined}
+          menuOpen={menuOpen}
+          onMenu={() => setMenuOpen(true)}
+        />
 
         {archived && (
-          <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] px-4 py-2 text-center text-sm text-[var(--text-warn-on-soft)]">
-            <span>{ARCHIVED_BANNER}</span>
-            {write.canUnarchive && (
-              <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setLifecycleSheet('archive')}>
-                Unarchive
-              </Button>
-            )}
+          <div className="mx-auto px-4 pt-4 md:max-w-[44rem]">
+            <Banner
+              tone="warn"
+              role="status"
+              action={
+                write.canUnarchive ? (
+                  <Button variant="secondary" size="sm" onClick={() => setLifecycleSheet('archive')}>
+                    Unarchive
+                  </Button>
+                ) : undefined
+              }
+            >
+              {ARCHIVED_BANNER}
+            </Banner>
           </div>
         )}
 
-        {/* Space content — one error boundary per space. `position:relative`
-            makes this the bounded content scroll container (UX_REDESIGN
-            "Systemic layering" §2): in-content sticky elements cap at z-30,
-            always under the z-sticky chrome above. */}
-        <div className="relative max-w-6xl mx-auto px-4 py-6">
-          {activeSpace === 'today' && (
+        {/* Space content, one error boundary per space. `relative`: in-content sticky elements stay under the chrome. */}
+        <div className={`relative mx-auto px-4 py-6 ${activeSpace === 'money' ? 'md:max-w-[67rem]' : 'md:max-w-[44rem]'}`}>
+        {activeSpace === 'today' && (
             <ErrorBoundary label="Today">
               <todayTabConfig.Component
                 trip={trip}
                 effectiveStage={effectiveStage}
                 isOrganizer={isOrganizer}
                 onNavigate={(spaceId) => goSpace(LEGACY_TAB_TO_SPACE[spaceId] ?? 'today')}
-                onOpenConsole={() => setConsoleOpen(true)}
+                onOpenConsole={openConsole}
                 onOpenRecap={() => setRecapOpen(true)}
                 onQuickCapture={openQuickCapture}
                 onOpenActions={(segment) => {
@@ -890,7 +721,17 @@ function TripDetailScreen() {
         onGone={() => navigate('/', { replace: true })}
       />
 
-      {/* Ask AI sheet — header button opens this; lazy-mounted on first open.
+      <SheetKeyScope sheetKey="menu">
+        <TripMenu isOpen={menuOpen} onClose={() => setMenuOpen(false)} groups={menuGroups} />
+      </SheetKeyScope>
+
+      {replyTrackingOpen && (
+        <SheetKeyScope sheetKey="replies">
+          <ConfirmationSettingsSheet isOpen onClose={() => setReplyTrackingOpen(false)} tripId={trip.id} isOrganizer={isOrganizer} />
+        </SheetKeyScope>
+      )}
+
+      {/* Ask sheet: the header's button opens this; lazy-mounted on first open.
           Matches the recap panel's Skeleton fallback below rather than a
           blank flash. (LazyChatSheet also wraps its lazy chunk in its own
           inner Suspense — see features/chat/index.tsx — so this outer one is
@@ -924,18 +765,18 @@ function TripDetailScreen() {
       )}
 
       {/* Organizer Console — a full-screen sheet now, launched from Today's
-          blockers strip, the header overflow and the desktop sidebar. */}
+          Organising list, the trip menu and the desktop sidebar. */}
       {isOrganizer && consoleOpen && (
         <Modal isOpen={consoleOpen} onClose={() => setConsoleOpen(false)} size="xl" title="Organiser tools" historyKey="console">
           <ErrorBoundary label="Organiser tools">
-            <OrganizerConsole tripId={trip.id} initialView="waiting" />
+            <OrganizerConsole tripId={trip.id} initialView={consoleView} />
           </ErrorBoundary>
         </Modal>
       )}
 
       {/* Recap — entry card lives on Today (completed); component stays reachable here. */}
       {recapOpen && (
-        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Trip recap" historyKey="recap">
+        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Recap" historyKey="recap">
           <ErrorBoundary label="Recap">
             <Suspense fallback={<Skeleton variant="card" height={420} />}>
               <retroConfig.Component tripId={trip.id} />
@@ -994,10 +835,24 @@ function TripDetailScreen() {
         </SheetKeyScope>
       )}
 
-      {/* FAB targets */}
-      {canAdd && (
-        <SheetKeyScope sheetKey="add">
-          <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} />
+      {/* The bottom bar's Add, and what it opens. */}
+      <SheetKeyScope sheetKey="add">
+        <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} items={addItems} onPick={pickAdd} />
+      </SheetKeyScope>
+
+      {canAddToPlan && (
+        <SheetKeyScope sheetKey="add-to-plan">
+          <AddToPlanSheet isOpen={addToPlanOpen} onClose={() => setAddToPlanOpen(false)} trip={trip} defaultIsVote={addToPlanAsQuestion} initialIntent={addToPlanIntent} />
+        </SheetKeyScope>
+      )}
+
+      <SheetKeyScope sheetKey="new-todo">
+        <NewTodoSheet tripId={trip.id} isOpen={newTodoOpen} onClose={() => setNewTodoOpen(false)} />
+      </SheetKeyScope>
+
+      {noteOpen && (
+        <SheetKeyScope sheetKey="note">
+          <NoteComposer tripId={trip.id} defaultType="note" onPosted={() => setNoteOpen(false)} onCancel={() => setNoteOpen(false)} />
         </SheetKeyScope>
       )}
 
@@ -1048,7 +903,7 @@ function TripDetailScreen() {
         />
       </SheetKeyScope>
 
-      {/* Profile and sign out, reachable from inside a trip. */}
+      {/* Profile (with Sign out) and the calendar link, reachable from inside a trip. */}
       <CalendarLinkSheet readOnly={archived} tripId={trip.id} isOpen={calendarOpen} onClose={() => setCalendarOpen(false)} />
       {currentUserRow && (
         <ProfileModal
@@ -1058,66 +913,11 @@ function TripDetailScreen() {
           onUpdate={() => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user?.id) })}
         />
       )}
-      <Modal isOpen={signOutConfirmOpen} onClose={() => setSignOutConfirmOpen(false)} size="sm" title="Sign out?">
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">You'll need to sign in again to get back to your trips.</p>
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={() => setSignOutConfirmOpen(false)} disabled={signingOut}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              isLoading={signingOut}
-              onClick={async () => {
-                setSigningOut(true)
-                const { error } = await signOutAndLeave()
-                if (error) {
-                  setSigningOut(false)
-                  showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
-                }
-              }}
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
-  )
-}
-
-function MenuItem({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className="flex w-full min-h-11 items-center gap-2 px-3 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
-      onClick={onClick}
-    >
-      <Icon name={icon} size={20} />
-      {label}
-    </button>
   )
 }
 
 function nameOf(participants: ParticipantWithUser[], userId: string | undefined): string {
   const p = participants.find((x) => x.user_id === userId)
   return p?.user.full_name?.split(' ')[0] || 'them'
-}
-
-// Countdown to trip (date-aware: quiet once the trip is over)
-function getCountdown(startDate: string, endDate: string, today: string): string | null {
-  const diffDays = daysUntil(startDate, today)
-
-  if (diffDays < 0 && daysUntil(endDate, today) < 0) {
-    return null // the stage label next to the rail already says "Finished"
-  } else if (diffDays < 0) {
-    return 'Trip in progress'
-  } else if (diffDays === 0) {
-    return 'Trip starts today'
-  } else if (diffDays === 1) {
-    return 'Trip starts tomorrow'
-  } else {
-    return `${diffDays} days until trip`
-  }
 }

@@ -1,230 +1,85 @@
-import { HTMLAttributes, forwardRef } from 'react'
+import { HTMLAttributes, ButtonHTMLAttributes, forwardRef, type ReactNode } from 'react'
+import { Icon } from '../../ui'
+import { countText, countTone } from '../countBadge'
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
 export interface BottomNavProps extends HTMLAttributes<HTMLElement> {
-  /**
-   * Nav items
-   */
-  children: React.ReactNode
+  children: ReactNode
 }
 
-export interface BottomNavItemProps extends HTMLAttributes<HTMLButtonElement> {
-  /**
-   * Icon element
-   */
-  icon: React.ReactNode
-
-  /**
-   * Label text
-   */
+export interface BottomNavItemProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  icon: ReactNode
   label: string
-
-  /**
-   * Whether this item is active
-   */
   isActive?: boolean
-
-  /**
-   * Click handler
-   */
-  onClick?: () => void
-
-  /**
-   * Link href (if using as link)
-   */
-  href?: string
-
-  /**
-   * Show notification badge
-   */
-  badge?: boolean | number
+  /** A number on the icon; nothing is drawn for 0 or undefined. */
+  count?: number
+  /** The count is red: something in it is overdue. */
+  overdue?: boolean
 }
 
-export interface BottomNavFabProps extends HTMLAttributes<HTMLButtonElement> {
-  /**
-   * Icon element (defaults to a "+" glyph if omitted)
-   */
-  icon?: React.ReactNode
+export type BottomNavAddProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
-  /**
-   * Accessible label
-   */
-  label?: string
-
-  onClick?: () => void
-}
+const SLOT =
+  'relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-control text-label focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]'
 
 // ============================================================================
-// MAIN COMPONENT
+// COMPONENT
 // ============================================================================
 
-const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(
-  ({ children, className = '', ...props }, ref) => {
-    return (
-      <nav
-        ref={ref}
-        aria-label="Trip sections"
-        className={`
-          fixed bottom-0 left-0 right-0
-          bg-[var(--surface-raised)] border-t border-[var(--border-subtle)]
-          md:hidden
-          z-sticky
-          pb-safe
-          ${className}
-        `.trim().replace(/\s+/g, ' ')}
-        {...props}
-      >
-        <div className="relative flex items-stretch justify-around h-16 px-1">
-          {children}
-        </div>
-      </nav>
-    )
-  }
-)
-
+/** The phone's bottom bar: five equal slots, solid, its height `--nav-h` plus the home bar's safe area. */
+const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(({ children, className = '', ...props }, ref) => (
+  <nav
+    ref={ref}
+    aria-label="Trip sections"
+    className={`fixed inset-x-0 bottom-0 z-sticky h-[calc(var(--nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] pb-safe md:hidden ${className}`.trim()}
+    {...props}
+  >
+    <div className="grid h-full grid-cols-5 gap-2 px-2">{children}</div>
+  </nav>
+))
 BottomNavRoot.displayName = 'BottomNav'
 
-// ============================================================================
-// ITEM COMPONENT
-// ============================================================================
-
 const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
-  (
-    {
-      icon,
-      label,
-      isActive = false,
-      onClick,
-      href,
-      badge = false,
-      className = '',
-      ...props
-    },
-    ref
-  ) => {
-    const baseStyles = `
-      relative
-      flex flex-col items-center justify-center
-      flex-1
-      py-2 px-2 min-h-11
-      rounded-[var(--radius-sm)]
-      transition-colors duration-150
-      text-[11px] font-medium
-      ${isActive
-        ? 'text-accent-600 dark:text-accent-400'
-        : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-      }
-    `
-
-    const content = (
-      <>
-        <div className="relative mb-0.5">
-          <div className="w-6 h-6">
-            {icon}
-          </div>
-
-          {badge && (
-            <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-4 h-4 px-1 text-[11px] font-bold text-white bg-danger-500 rounded-full">
-              {typeof badge === 'number' ? (badge > 99 ? '99+' : badge) : ''}
-            </span>
-          )}
-        </div>
-
-        <span className="leading-none">{label}</span>
-      </>
-    )
-
-    if (href) {
-      return (
-        <a
-          href={href}
-          className={`${baseStyles} ${className}`.trim()}
-          aria-current={isActive ? 'page' : undefined}
-        >
-          {content}
-        </a>
-      )
-    }
-
-    return (
-      <button
-        ref={ref}
-        type="button"
-        onClick={onClick}
-        className={`${baseStyles} ${className}`.trim()}
-        aria-current={isActive ? 'page' : undefined}
-        {...props}
-      >
-        {content}
-      </button>
-    )
-  }
+  ({ icon, label, isActive = false, count, overdue = false, className = '', ...props }, ref) => (
+    <button
+      ref={ref}
+      type="button"
+      className={`${SLOT} ${isActive ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-muted)]'} ${className}`.trim()}
+      aria-current={isActive ? 'page' : undefined}
+      {...props}
+    >
+      {icon}
+      {!!count && (
+        <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-1 h-5 min-w-5 rounded-full px-1 text-center text-label font-bold leading-5 ${countTone(overdue)}`}>
+          {countText(count)}
+        </span>
+      )}
+      <span>{label}</span>
+    </button>
+  )
 )
-
 BottomNavItem.displayName = 'BottomNav.Item'
 
-// ============================================================================
-// FAB SLOT (centered, raised "+" quick-capture button)
-// ============================================================================
+/** The middle slot: always "Add", always the same sheet. */
+const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', ...props }, ref) => (
+  <button ref={ref} type="button" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-action)] ${className}`.trim()} {...props}>
+    <span aria-hidden="true" className="inline-flex h-6 w-9 items-center justify-center rounded-full bg-[var(--action-soft)]">
+      <Icon name="add" size={20} />
+    </span>
+    <span>Add</span>
+  </button>
+))
+BottomNavAdd.displayName = 'BottomNav.Add'
 
-const BottomNavFab = forwardRef<HTMLButtonElement, BottomNavFabProps>(
-  ({ icon, label = 'Add', onClick, className = '', ...props }, ref) => {
-    // The whole middle slot is the button, so the visible label under the round icon is part of the tap target.
-    return (
-      <button
-        ref={ref}
-        type="button"
-        onClick={onClick}
-        className={`
-          relative flex-1 flex flex-col items-center justify-end pb-1.5
-          text-[11px] font-medium leading-none text-accent-700 dark:text-accent-300
-          ${className}
-        `.trim().replace(/\s+/g, ' ')}
-        {...props}
-      >
-        <span
-          aria-hidden="true"
-          className="
-            absolute -top-5 left-1/2 -translate-x-1/2
-            inline-flex items-center justify-center
-            w-14 h-14 rounded-full
-            bg-accent-600 text-white
-            shadow-lg shadow-accent-600/30
-            transition-all duration-150
-            ring-4 ring-[var(--surface-raised)]
-          "
-        >
-          {icon ?? (
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-            </svg>
-          )}
-        </span>
-        <span className="relative">{label}</span>
-      </button>
-    )
-  }
-)
-
-BottomNavFab.displayName = 'BottomNav.Fab'
-
-// ============================================================================
-// PLACEHOLDER (keeps the bar at five slots when there is no action)
-// ============================================================================
-
-const BottomNavPlaceholder = () => <div className="flex-1" aria-hidden="true" />
-
+/** Keeps the bar at five slots when there is nothing to add, so the tabs do not move. */
+const BottomNavPlaceholder = () => <div aria-hidden="true" data-nav-placeholder="" />
 BottomNavPlaceholder.displayName = 'BottomNav.Placeholder'
-
-// ============================================================================
-// EXPORTS
-// ============================================================================
 
 export const BottomNav = Object.assign(BottomNavRoot, {
   Item: BottomNavItem,
-  Fab: BottomNavFab,
+  Add: BottomNavAdd,
   Placeholder: BottomNavPlaceholder,
 })

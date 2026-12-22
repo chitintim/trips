@@ -48,7 +48,7 @@ export function StageRail({ status, compact = false, className = '', ...props }:
 
   return (
     <div
-      className={`flex items-center gap-0.5 ${className}`}
+      className={`flex items-center gap-1 ${className}`}
       role="list"
       aria-label="Trip stage"
       {...props}
@@ -59,7 +59,7 @@ export function StageRail({ status, compact = false, className = '', ...props }:
         const isUpcoming = currentIndex >= 0 && i > currentIndex
 
         return (
-          <div key={stage.status} role="listitem" className="flex items-center gap-0.5 min-w-0">
+          <div key={stage.status} role="listitem" className="flex items-center gap-1 min-w-0">
             <div
               className="flex flex-col items-center gap-1 shrink-0"
               title={stage.label}
@@ -68,16 +68,16 @@ export function StageRail({ status, compact = false, className = '', ...props }:
                 className={`
                   rounded-full shrink-0 transition-colors duration-200
                   ${compact ? 'w-1.5 h-1.5' : 'w-2 h-2'}
-                  ${isDone ? 'bg-accent-500' : ''}
-                  ${isCurrent ? 'bg-accent-600 ring-2 ring-accent-200 dark:ring-accent-800' : ''}
+                  ${isDone ? 'bg-[var(--action)]' : ''}
+                  ${isCurrent ? 'bg-[var(--action)] ring-2 ring-[var(--action-soft)]' : ''}
                   ${isUpcoming ? 'bg-[var(--border-default)]' : ''}
                 `.trim().replace(/\s+/g, ' ')}
                 aria-current={isCurrent ? 'step' : undefined}
               />
               {!compact && (
                 <span
-                  className={`text-[11px] font-medium leading-none whitespace-nowrap hidden sm:block ${
-                    isCurrent ? 'text-accent-700 dark:text-accent-300' : 'text-[var(--text-muted)]'
+                  className={`text-label font-medium leading-none whitespace-nowrap hidden sm:block ${
+                    isCurrent ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   {stage.label}
@@ -86,7 +86,7 @@ export function StageRail({ status, compact = false, className = '', ...props }:
             </div>
             {i < STAGES.length - 1 && (
               <span
-                className={`h-px w-3 sm:w-5 shrink-0 ${isDone ? 'bg-accent-500' : 'bg-[var(--border-subtle)]'}`}
+                className={`h-px w-3 sm:w-5 shrink-0 ${isDone ? 'bg-[var(--action)]' : 'bg-[var(--border-subtle)]'}`}
                 aria-hidden="true"
               />
             )}

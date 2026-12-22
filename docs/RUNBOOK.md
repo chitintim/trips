@@ -229,7 +229,7 @@ The exchange-rate job's cron secret needs no command here: cron section 8a (step
 | 11 | `receipt-claim` | `--no-verify-jwt` | bad token 400 | Same |
 | — | `auto-chase` | | **NOT yet: it waits for the front end** (its emails link to `/unsubscribe`, and it starts in `dry_run`). Step (6). | The live reminder job keeps running |
 
-`nudge-draft` and `admin-invitation-account` are unchanged (14 functions in all).
+`admin-invitation-account` is unchanged (14 functions in all). `nudge-draft`, and `ingest` with a photo or PDF, have their own gates in 1.8.
 
 #### (5) Front end
 
@@ -288,6 +288,45 @@ Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `no
 | `live` | all | all |
 
 A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. Do not stay in `digest_preview` longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode: follow cron statement 7 in its order.
+
+---
+
+### 1.8 Deploy gates: a photo or PDF through `ingest`, and `nudge-draft` (real requests)
+
+Neither has been proven on live: `ingest` has only ever been checked there with links and pasted text, and `nudge-draft` has not run since July. Offline tests cannot show that the model API accepts a request, so after **every** deploy of either function run its gate. It costs a few cents and counts against your own daily limits. The test trip is `17c173d4-4200-461c-bd1c-c34d995e2210`.
+
+1. Open `https://trips.fontem.ai`, signed in as the organiser, open the browser console and paste this helper. It draws its own picture and writes its own one-page PDF, so no file is needed, and it keeps your sign-in token in the page.
+
+```js
+const TRIP = '17c173d4-4200-461c-bd1c-c34d995e2210'
+const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
+const call = async (name, body) => {
+  const r = await fetch(`https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  console.log(name, r.status, await r.json())
+}
+const lines = ['ZZ TEST CAFE', '2027-01-05', '2 x Coffee      6.00', '1 x Cake        4.50', 'TOTAL GBP      10.50']
+const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 })
+const g = canvas.getContext('2d')
+g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400); g.fillStyle = '#000'; g.font = '28px monospace'
+lines.forEach((l, i) => g.fillText(l, 40, 60 + i * 60))
+const photo = canvas.toDataURL('image/png').split(',')[1]
+const stream = 'BT /F1 16 Tf 40 340 Td 24 TL ' + lines.map((l) => `(${l}) Tj T*`).join(' ') + ' ET'
+const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>']
+let doc = '%PDF-1.4\n'
+const at = objs.map((o, i) => { const offset = doc.length; doc += `${i + 1} 0 obj\n${o}\nendobj\n`; return offset })
+const xref = doc.length
+doc += `xref\n0 6\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+const pdf = btoa(doc)
+```
+
+2. **`ingest`, photo:** `await call('ingest', { trip_id: TRIP, image_base64: photo, image_media_type: 'image/png' })`
+3. **`ingest`, PDF:** `await call('ingest', { trip_id: TRIP, image_base64: pdf, image_media_type: 'application/pdf' })`
+   Pass for 2 and 3: status 200, `result.classification` is `receipt`, total 10.5 GBP, a `proposal_id`. Dismiss the two cards in the trip's chat.
+4. **`nudge-draft`** (a reminder to yourself; with no entity id nothing needs to be waiting): `await call('nudge-draft', { trip_id: TRIP, target_user_id: session.user.id, blocker_type: 'unvoted_poll' })`
+   Pass: status 200 and `data.message` is a short message ending in the trip's link. Nothing is sent to anyone.
+5. For each: one new `ai_usage` row, and no `API error` or `Stream API error` in the function's logs. A `400` from the model API shows there with its message. On any failure redeploy the previous version of that function.
+
+The app itself only sends `ingest` a photo through the Android share sheet (the share target accepts images, not PDFs), so also share one photo from a phone once after the front end is released.
 
 ---
 

@@ -117,6 +117,16 @@ const FILE_PAIRS = [
   }],
 ]
 
+/** The one "what is on the plan" derivation (the Plan screen and the assistant's get_plan). */
+FILE_PAIRS.push(['src/features/plan/lib/planList.ts', 'supabase/functions/_shared/plan/planList.ts', 'plan-list', {
+  '../../../types': '../todos/deps/timelineEvent',
+  '../../../types/database.types': '../todos/deps/json',
+  '../../decisions/lib/decisionShapes': '../todos/deps/decisionShapes',
+  '../../decisions/lib/resolveDecision': '../todos/deps/resolveDecision',
+  '../../people/lib/travelDetails': '../todos/deps/travelDetails',
+  '../../../lib/time/ymd': '../time/ymd',
+}])
+
 /**
  * Edge files that carry only some functions of a frontend file. The named
  * top-level `export function`s must match exactly (comments/whitespace aside).

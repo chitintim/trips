@@ -10,6 +10,7 @@
  *
  * No React, no vote logic: answering is QuestionCard / AnswerControl / useAnswer.
  */
+import { selectDaysItems } from './planList'
 import {
   buildQuestionCardModel,
   type CardInput,
@@ -170,31 +171,8 @@ export interface DaysItems {
   notScheduled: PlanItem[]
 }
 
-/**
- * The Days lens shows what is happening, not what is being asked. Options of
- * open (or losing) questions never appear; they live in Questions. An option
- * appears only when its question is decided and it is the winner, or when it
- * is booked. Winners without a date go to `notScheduled`.
- */
-export function selectDaysItems(items: ReadonlyArray<PlanItem>, decidedSectionIds: ReadonlySet<string>): DaysItems {
-  const scheduled: PlanItem[] = []
-  const notScheduled: PlanItem[] = []
-  for (const item of items) {
-    if (item.idKind === 'event') {
-      scheduled.push(item)
-      continue
-    }
-    const decidedWinner = item.isUnscheduledWinner && !!item.sectionId && decidedSectionIds.has(item.sectionId)
-    const booked = item.stage === 'booked'
-    if (!decidedWinner && !booked) continue
-    if (decidedWinner && !booked) {
-      // A decided winner with no event yet is "not scheduled", whatever date the option proposes.
-      notScheduled.push(item)
-    } else if (item.date) scheduled.push(item)
-    else notScheduled.push(item)
-  }
-  return { scheduled, notScheduled }
-}
+// The rule itself is shared with the assistant (planList.ts).
+export { selectDaysItems }
 
 /**
  * What the Map lens pins. Like the Days lens it never shows the options that LOST a decided question (they used to stay on the map as hollow

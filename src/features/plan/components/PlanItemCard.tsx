@@ -46,7 +46,7 @@ export function PlanItemCard({ item, place, onOpen, checkDate = false, subline =
   const meta = cancelled ? 'Booking cancelled, needs rebooking' : timeClash ? clashText(clashesWith) : details
   return (
     <Row
-      leading={<RowTime date={date} time={start ?? (item.allDay ? 'All day' : null)} />}
+      leading={<RowTime date={date} month={checkDate} time={start ?? (item.allDay ? 'All day' : null)} />}
       title={item.title}
       meta={meta || undefined}
       metaTone={cancelled ? 'danger' : timeClash || checkDate ? 'warn' : 'muted'}

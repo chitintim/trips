@@ -10,7 +10,7 @@ import { useTimeline, useMaterializeMilestone } from '../../../lib/queries/useTi
 import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { formatDayHeader, generateDateRange } from '../../timeline/lib/dayGrouping'
-import { boardDays } from '../../../lib/tripWindow'
+import { addDays, boardDays } from '../../../lib/tripWindow'
 import { useTripToday } from '../../../lib/time'
 import { getMyTravelEvents, travelLegSummary, isMainTravelLeg } from '../../people/lib/travelDetails'
 import { isViewerOut } from '../../decisions/lib/answerModel'
@@ -333,6 +333,19 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     )
   }
 
+  // People travel and plan things a few days either side of the trip: a way in at each end of the list, whether or not anything is there yet.
+  // The Add sheet opens on the day just outside, and any date can be picked from there.
+  const addBefore = canAdd ? (
+    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.start_date, -1))}>
+      Add something before the trip
+    </Button>
+  ) : null
+  const addAfter = canAdd ? (
+    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.end_date, 1))}>
+      Add something after the trip
+    </Button>
+  ) : null
+
   const unplaced = days.notScheduled
   const unplacedTitle = notScheduledHeading(finished, unplaced.length)
   const placing =
@@ -375,10 +388,12 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       {empty ? (
         <>
           {placing}
+          {addBefore}
           <EmptyState
             title="Nothing planned yet."
             action={canAdd ? <Button onClick={() => setAddOnDate(onTrip ? today : trip.start_date)}>Add something</Button> : undefined}
           />
+          {addAfter}
         </>
       ) : (
         <>
@@ -394,11 +409,10 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
               </div>
             )
           ) : (
-            <>
-              {placing}
-              {outsideSection('Before the trip', before)}
-            </>
+            placing
           )}
+          {addBefore}
+          {!onTrip && outsideSection('Before the trip', before)}
           {blocks.map((block, i) => (
             // On the trip today comes first; what still needs placing follows it.
             <Fragment key={block.kind === 'day' ? block.date : block.from}>
@@ -407,6 +421,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
             </Fragment>
           ))}
           {outsideSection('After the trip', after)}
+          {addAfter}
         </>
       )}
 

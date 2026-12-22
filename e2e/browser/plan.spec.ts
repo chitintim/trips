@@ -130,3 +130,78 @@ test.describe('the map in dark mode', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   })
 })
+
+test.describe('either side of the trip', () => {
+  // The trip runs from day 60 to day 67.
+  const before = day(58)
+  const after = day(68)
+
+  /** The two database functions a person who is coming saves through; the mock keeps what they send. */
+  function acceptMySaves(mock: MockBackend) {
+    let n = 40
+    const keep = (title: string, date: string, extra: Record<string, unknown>) =>
+      addEvent(mock, n++, title, date, { participant_ids: [ID.pat], created_by: ID.pat, ...extra })
+    mock.override({
+      match: (target, _method, body) => {
+        if (target !== 'rpc/save_my_plan_item') return false
+        const item = (body as { p_item: { title: string; date: string } }).p_item
+        keep(item.title, item.date, { all_day: true, start_time: null })
+        return true
+      },
+      body: {},
+    })
+    mock.override({
+      match: (target, _method, body) => {
+        if (target !== 'rpc/set_my_travel') return false
+        for (const leg of (body as { p_legs: Array<{ direction: 'arrival' | 'departure'; date: string; time: string | null }> }).p_legs) {
+          keep(`Pat ${leg.direction === 'arrival' ? 'arrives' : 'departs'}`, leg.date, {
+            category: 'flight',
+            start_time: leg.time,
+            metadata: { travel_details: true, direction: leg.direction },
+          })
+        }
+        return true
+      },
+      body: { legs: [] },
+    })
+  }
+
+  async function addFrom(page: Page, button: 'before' | 'after', title: string, date: string) {
+    await page.getByRole('button', { name: `Add something ${button} the trip` }).click()
+    const sheet = page.getByRole('dialog')
+    const happening = sheet.getByRole('button', { name: /Something.*happening/ })
+    if (await happening.isVisible().catch(() => false)) await happening.click()
+    await sheet.getByRole('textbox', { name: /^What/ }).fill(title)
+    const picker = sheet.getByLabel(/^Day/)
+    await expect(picker).not.toHaveAttribute('min', /./)
+    await expect(picker).not.toHaveAttribute('max', /./)
+    await picker.fill(date)
+    await sheet.getByRole('button', { name: 'Add to plan' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  test('a person who is coming adds plans and flights two days before and one day after, and they show in order', async ({ page, mock }) => {
+    acceptMySaves(mock)
+    await signIn(page, mock, 'participant')
+    await openDays(page)
+    await addFrom(page, 'before', 'Airport hotel', before)
+    await addFrom(page, 'after', 'Museum on the way home', after)
+
+    await page.goto(`${T}?open=travel-details`)
+    const sheet = page.getByRole('dialog')
+    await sheet.getByLabel('Arrive on').fill(before)
+    await sheet.getByLabel('Leave on').fill(after)
+    await sheet.getByRole('button', { name: /^Save/ }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await openDays(page)
+    const headings = await page.locator('[data-plan-day-header] h2').allTextContents()
+    expect(headings[0]).toBe('Before the trip')
+    expect(headings.at(-1)).toBe('After the trip')
+    const beforeSection = page.getByRole('region', { name: 'Before the trip' })
+    for (const title of ['Airport hotel', 'Pat arrives']) await expect(beforeSection.getByRole('button', { name: new RegExp(title) })).toBeVisible()
+    const afterSection = page.getByRole('region', { name: 'After the trip' })
+    for (const title of ['Museum on the way home', 'Pat departs']) await expect(afterSection.getByRole('button', { name: new RegExp(title) })).toBeVisible()
+    await expect(page.getByText('Check the date')).toHaveCount(0)
+  })
+})

@@ -18,15 +18,10 @@ export interface DeadlineProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'ch
    */
   kind?: 'deadline' | 'vote' | 'offer' | 'cancellation'
 
-  /**
-   * Compact: icon + short text only (e.g. for inline chips in dense lists).
-   * Non-compact adds a touch more padding/weight for header use.
-   */
+  /** Accepted; the words look the same. */
   compact?: boolean
 
-  /**
-   * Size
-   */
+  /** Accepted; the words look the same. */
   size?: 'sm' | 'md'
 }
 
@@ -42,8 +37,8 @@ const PASSED_LABEL: Record<NonNullable<DeadlineProps['kind']>, string> = {
 }
 
 /**
- * Urgency bucket driving color: passed (gray), danger (≤2 days), warn
- * (≤7 days), neutral otherwise. Thresholds come from the shared
+ * Urgency bucket: passed (drawn red), urgent (≤2 days, amber), soon
+ * (≤7 days) and normal (both muted). Thresholds come from the shared
  * deadlineUrgency helper in lib/dates so every countdown chip (this
  * component, action-row badges, Today chips) agrees on when things turn
  * amber/red.
@@ -81,41 +76,22 @@ export function formatDeadlineLabel(date: string, kind: DeadlineProps['kind'] = 
 // ============================================================================
 
 const urgencyStyles: Record<ReturnType<typeof getDeadlineUrgency>, string> = {
-  passed: 'bg-[var(--surface-sunken)] text-[var(--text-muted)] border-[var(--border-subtle)]',
-  urgent: 'bg-[var(--surface-danger-soft)] text-[var(--text-danger-on-soft)] border-[var(--border-danger-soft)]',
-  soon: 'bg-[var(--surface-warn-soft)] text-[var(--text-warn-on-soft)] border-[var(--border-warn-soft)]',
-  normal: 'bg-[var(--surface-sunken)] text-[var(--text-secondary)] border-[var(--border-default)]',
-}
-
-const urgencyIcon: Record<ReturnType<typeof getDeadlineUrgency>, string> = {
-  passed: '⏹️',
-  urgent: '⏰',
-  soon: '⏳',
-  normal: '📅',
+  passed: 'text-[var(--text-danger)]',
+  urgent: 'text-[var(--text-warn)]',
+  soon: 'text-[var(--text-muted)]',
+  normal: 'text-[var(--text-muted)]',
 }
 
 /**
- * Reusable deadline/countdown chip: color-coded by urgency (danger inside
- * 24h or passed, warn inside 3 days, neutral otherwise). Used for
- * confirmation_deadline, planning_sections.vote_deadline, waitlist offer
- * expiry, and booking cancellation_deadline — anywhere a countdown was
- * previously computed ad-hoc inline.
+ * How long is left, in plain words: muted, amber within 2 days, red once passed. Used for confirmation_deadline, planning_sections.vote_deadline,
+ * waitlist offer expiry and booking cancellation_deadline. `compact` and `size` are accepted and look the same.
  */
 export const Deadline = forwardRef<HTMLSpanElement, DeadlineProps>(
-  ({ date, kind = 'deadline', compact = false, size = 'md', className = '', ...props }, ref) => {
-    const now = useNow().getTime() // this small chip ticks on its own, so "3h left" moves and it turns "passed" on time
-    const urgency = getDeadlineUrgency(date, now)
-    const label = formatDeadlineLabel(date, kind, now)
-    const sizeStyles = size === 'sm' ? 'text-xs px-2 py-0.5 gap-1' : 'text-sm px-2.5 py-1 gap-1.5'
-
+  ({ date, kind = 'deadline', compact: _compact, size: _size, className = '', ...props }, ref) => {
+    const now = useNow().getTime() // this ticks on its own, so "3h left" moves and it turns "passed" on time
     return (
-      <span
-        ref={ref}
-        className={`inline-flex items-center rounded-[var(--radius-full)] border font-medium whitespace-nowrap ${sizeStyles} ${urgencyStyles[urgency]} ${className}`.trim()}
-        {...props}
-      >
-        <span aria-hidden="true">{urgencyIcon[urgency]}</span>
-        <span>{compact ? label : label}</span>
+      <span ref={ref} className={`text-meta font-medium ${urgencyStyles[getDeadlineUrgency(date, now)]} ${className}`.trim()} {...props}>
+        {formatDeadlineLabel(date, kind, now)}
       </span>
     )
   }

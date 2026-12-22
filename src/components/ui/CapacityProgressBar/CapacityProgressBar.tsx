@@ -70,83 +70,56 @@ export function CapacityProgressBar({
     ? Math.min(100, (pipelineTotal / capacityLimit) * 100)
     : 0
 
-  // Determine color based on capacity
-  const getBarColor = () => {
-    if (!capacityLimit) return 'bg-accent-500'
-    if (confirmedCount >= capacityLimit) return 'bg-danger-500'
-    if (confirmedPercentage >= 80) return 'bg-warn-500'
-    return 'bg-success-500'
-  }
+  // Full is amber, not red: nothing has failed.
+  const barColor = !capacityLimit ? 'bg-[var(--action)]' : confirmedPercentage >= 80 ? 'bg-[var(--text-warn)]' : 'bg-[var(--action)]'
 
-  const getBarBgColor = () => {
-    if (!capacityLimit) return 'bg-[var(--border-accent-soft)]'
-    if (confirmedCount >= capacityLimit) return 'bg-[var(--border-danger-soft)]'
-    if (confirmedPercentage >= 80) return 'bg-[var(--border-warn-soft)]'
-    return 'bg-[var(--border-success-soft)]'
-  }
-
-  const getPipelineColor = () => {
-    if (!capacityLimit) return 'bg-accent-300'
-    if (confirmedCount >= capacityLimit) return 'bg-danger-300'
-    if (confirmedPercentage >= 80) return 'bg-warn-300'
-    return 'bg-success-300'
-  }
-
-  // Size classes
   const sizeClasses = {
-    sm: 'h-1.5',
+    sm: 'h-1',
     md: 'h-2',
     lg: 'h-3',
   }
 
-  const textSizeClasses = {
-    sm: 'text-xs',
-    md: 'text-sm',
-    lg: 'text-base',
-  }
-
-
   return (
     <div className={`space-y-2 ${className}`} {...props}>
       {/* Progress Bar */}
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         {/* Bar */}
         {capacityLimit && (
-          <div className={`relative w-full ${getBarBgColor()} rounded-full overflow-hidden ${sizeClasses[size]}`}>
+          <div className={`relative w-full bg-[var(--surface-sunken)] rounded-full overflow-hidden ${sizeClasses[size]}`}>
             {/* Pipeline (conditional) - lighter color */}
             {conditionalCount > 0 && (
               <div
-                className={`absolute inset-y-0 left-0 ${getPipelineColor()} rounded-full transition-all duration-300 ease-out`}
+                className={`absolute inset-y-0 left-0 bg-[var(--border-control)] rounded-full transition-all duration-300 ease-out`}
                 style={{ width: `${pipelinePercentage}%` }}
               />
             )}
             {/* Confirmed - solid color on top */}
             <div
-              className={`relative ${getBarColor()} ${sizeClasses[size]} rounded-full transition-all duration-300 ease-out`}
+              className={`relative ${barColor} ${sizeClasses[size]} rounded-full transition-all duration-300 ease-out`}
               style={{ width: `${confirmedPercentage}%` }}
             />
           </div>
         )}
 
         {/* Simplified text - single line */}
-        <div className={`flex items-center justify-between ${textSizeClasses[size]}`}>
+        <div className={`flex items-center justify-between gap-3 text-meta`}>
           <span className="font-medium text-[var(--text-primary)]">
             {capacityLine(confirmedCount, capacityLimit || null)}
           </span>
           {conditionalCount > 0 && (
-            <span className="text-sm text-[var(--text-muted)]">
+            <span className="text-meta text-[var(--text-muted)]">
               +{conditionalCount} not sure
             </span>
           )}
         </div>
 
         {invitedOverCapacityNote(invitedCount, capacityLimit) && (
-          <div className="text-xs text-[var(--text-muted)]">{invitedOverCapacityNote(invitedCount, capacityLimit)}</div>
+          <div className="text-meta text-[var(--text-muted)]">{invitedOverCapacityNote(invitedCount, capacityLimit)}</div>
         )}
 
         {/* Waitlist indicator */}
         {waitlistCount > 0 && (
-          <div className="text-xs text-[var(--text-muted)]">
+          <div className="text-meta text-[var(--text-muted)]">
             {waitlistCount} on the waitlist
           </div>
         )}

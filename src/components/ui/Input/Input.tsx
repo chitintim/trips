@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, forwardRef, useId } from 'react'
+import { InputHTMLAttributes, forwardRef, useId, useState } from 'react'
 import { inputHints } from './inputHints'
 import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, isDateLikeType } from './inputClasses'
 
@@ -59,7 +59,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       helperText,
       error,
       success,
-      size = 'md',
+      size: _size,
       leftAddon,
       rightAddon,
       fullWidth = true,
@@ -82,54 +82,47 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const baseStyles = `
       block
       w-full
-      rounded-[var(--radius-md)]
+      rounded-control
       border
       bg-[var(--surface-raised)]
+      text-body
       text-[var(--text-primary)]
       transition-colors duration-150
       placeholder:text-[var(--text-muted)]
-      focus:outline-none focus:ring-2 focus:ring-offset-0
+      focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
       disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
     `
 
-    const sizeStyles = {
-      sm: 'h-9 px-3 text-sm',
-      md: 'h-11 px-3.5 text-base',
-      lg: 'h-12 px-4 text-lg',
-    }
+    // Every size is 48px high with 16px text; `size` is still accepted.
+    const sizeStyles = 'h-12 px-3'
+    const addonPaddingStyles = { left: 'pl-[40px]', right: 'pr-[48px]' }
 
-    const addonPaddingStyles = {
-      left: { sm: 'pl-9', md: 'pl-10', lg: 'pl-12' },
-      right: { sm: 'pr-9', md: 'pr-10', lg: 'pr-12' },
-    }
+    // A date or time box with nothing in it shows its placeholder in the muted colour. An uncontrolled one is followed by hand.
+    const dateLike = isDateLikeType(props.type)
+    const [typed, setTyped] = useState(String(props.defaultValue ?? ''))
+    const empty = dateLike && String(props.value ?? typed) === ''
 
-    const stateStyles = hasError
-      ? 'border-danger-500 focus:border-danger-500 focus:ring-danger-500'
-      : hasSuccess
-      ? 'border-success-500 focus:border-success-500 focus:ring-success-500'
-      : 'border-[var(--border-default)] focus:border-accent-500 focus:ring-accent-500'
+    const stateStyles = hasError ? 'border-[var(--text-danger)]' : hasSuccess ? 'border-[var(--text-success)]' : 'border-[var(--border-control)]'
 
     const inputClasses = `
       ${baseStyles}
-      ${sizeStyles[size]}
-      ${leftAddon ? addonPaddingStyles.left[size] : ''}
-      ${rightAddon ? addonPaddingStyles.right[size] : ''}
-      ${isDateLikeType(props.type) ? DATE_LIKE_INPUT_CLASSES : ''}
+      ${sizeStyles}
+      ${leftAddon ? addonPaddingStyles.left : ''}
+      ${rightAddon ? addonPaddingStyles.right : ''}
+      ${dateLike ? DATE_LIKE_INPUT_CLASSES : ''}
+      ${empty ? 'text-[var(--text-muted)]!' : ''}
       ${stateStyles}
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
-    const addonBaseStyles = 'absolute top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-[var(--text-muted)]'
-    const addonSizeStyles = { sm: 'text-sm', md: 'text-base', lg: 'text-lg' }
-    const leftAddonPosition = { sm: 'left-3', md: 'left-3', lg: 'left-4' }
-    const rightAddonPosition = { sm: 'right-3', md: 'right-3', lg: 'right-4' }
+    const addonBaseStyles = 'absolute top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-body text-[var(--text-muted)]'
 
     return (
       <div className={`${fullWidth ? 'w-full' : 'w-auto'} ${INPUT_WRAPPER_CLASSES}`}>
         {label && (
           <label
             htmlFor={inputId}
-            className="block text-sm font-medium text-[var(--text-secondary)] mb-1.5"
+            className="mb-1 block text-meta font-semibold text-[var(--text-primary)]"
           >
             {label}
           </label>
@@ -138,7 +131,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <div className="relative min-w-0">
           {leftAddon && (
             <div
-              className={`${addonBaseStyles} ${addonSizeStyles[size]} ${leftAddonPosition[size]}`}
+              className={`${addonBaseStyles} left-3`}
               aria-hidden="true"
             >
               {leftAddon}
@@ -157,11 +150,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             }
             {...inputHints(props)}
             {...props}
+            onChange={(e) => {
+              if (dateLike) setTyped(e.target.value)
+              props.onChange?.(e)
+            }}
           />
 
           {rightAddon && (
             <div
-              className={`${addonBaseStyles} ${addonSizeStyles[size]} ${rightAddonPosition[size]}`}
+              className={`${addonBaseStyles} right-3`}
               aria-hidden="true"
             >
               {rightAddon}
@@ -170,13 +167,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         </div>
 
         {hasError && (
-          <p id={errorId} className="mt-1.5 text-sm text-[var(--text-danger)]" role="alert">
+          <p id={errorId} className="mt-1 text-meta text-[var(--text-danger)]" role="alert">
             {error}
           </p>
         )}
 
         {!hasError && helperText && (
-          <p id={helperId} className="mt-1.5 text-sm text-[var(--text-muted)]">
+          <p id={helperId} className="mt-1 text-meta text-[var(--text-muted)]">
             {helperText}
           </p>
         )}

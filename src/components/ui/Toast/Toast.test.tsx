@@ -81,12 +81,12 @@ describe('ToastProvider', () => {
     expect(screen.queryByText('First')).toBeNull()
   })
 
-  it('has a close button of at least 44 px (min-h-11 / min-w-11) that dismisses at once', () => {
+  it('has a close button of at least 44 px (h-11 / w-11) that dismisses at once', () => {
     mount()
     act(() => show({ type: 'error', message: 'Bad' }))
     const close = screen.getByLabelText('Dismiss notification')
-    expect(close.className).toMatch(/min-h-11/)
-    expect(close.className).toMatch(/min-w-11/)
+    expect(close.className).toMatch(/\bh-11\b/)
+    expect(close.className).toMatch(/\bw-11\b/)
     fireEvent.click(close)
     expect(screen.queryByText('Bad')).toBeNull()
   })

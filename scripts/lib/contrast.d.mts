@@ -20,3 +20,4 @@ export function evaluate(
   css: string,
   overrides?: { light?: Record<string, string>; dark?: Record<string, string> }
 ): { results: PairResult[]; failures: PairResult[] }
+export function deltaE(rgb1: readonly number[], rgb2: readonly number[]): number

@@ -37,6 +37,8 @@ export const RULES = [
   [/Tim's Trip Planner|\bTrip Planner\b/, 'Trips (emails only keep the long name)', 'App'],
   [/\bretrospective\b/i, 'Recap', 'Plan and trip'],
   [/\bsettlement\b/i, 'Settle up / payment', 'Money'],
+  [/\blog ?out\b|\bsign(ed)? off\b|\blogout\b/i, 'Sign out', 'Today, adding and the menu'],
+  [/\b(latest|all) announcements\b|\blatest announcement\b/i, 'Latest note / All notes', 'Plan and trip'],
 ]
 // Title Case on two or more words in a button or heading, e.g. "Save Changes", "Add Participant" (known offenders only, to stay quiet).
 const TITLE_CASE = /\b(Save Changes|Add Participant|Select User|Add Option|Add Expense|Add Person)\b/

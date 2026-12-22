@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { TRIP_HUES } from '../lib/tripColour'
-import { evaluate, hslToRgb, parseCss, ratio, themeVars } from '../../scripts/lib/contrast.mjs'
+import { deltaE, evaluate, parseCss, ratio, resolveColor, themeVars } from '../../scripts/lib/contrast.mjs'
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
 
@@ -51,11 +51,44 @@ describe('design token contrast (src/index.css)', () => {
 })
 
 describe('trip colours on the date tile', () => {
-  // The hue is set per trip, so the CSS rule holds a var() the checker cannot resolve: read its saturation and lightness and try all six hues.
-  const tiles = [...css.matchAll(/--trip: hsl\(var\(--trip-h\) ([\d.]+)% ([\d.]+)%\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const)
+  const rules = parseCss(css)
+  const tileColours = (theme: 'light' | 'dark') => {
+    const vars = themeVars(rules, theme)
+    return TRIP_HUES.map((hue) => ({ hue, rgb: resolveColor(`var(--trip-${hue})`, vars) }))
+  }
+  // What the tile must not be mistaken for: the action colour and every status colour (owed, owe, warning, danger, success).
+  const TAKEN = ['--action', '--action-pressed', '--text-action', '--danger', '--text-danger', '--text-warn', '--text-success', '--text-primary']
 
-  it('white text passes on every trip colour, light and dark', () => {
-    expect(tiles.length).toBe(3) // light, dark by OS setting, dark by class
-    for (const [s, l] of tiles) for (const hue of TRIP_HUES) expect(ratio([255, 255, 255], hslToRgb(hue, s, l)), `hue ${hue} ${s}% ${l}%`).toBeGreaterThanOrEqual(4.5)
+  it('there is one token for each hue in tripColour, and white passes on each, light and dark', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect(Object.keys(themeVars(rules, theme)).filter((k) => /^--trip-\d+$/.test(k)).sort()).toEqual(TRIP_HUES.map((h) => `--trip-${h}`).sort())
+      for (const { hue, rgb } of tileColours(theme)) expect(ratio([255, 255, 255], rgb), `hue ${hue} ${theme}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('every pair of trip colours is at least CIEDE2000 20 apart', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const tiles = tileColours(theme)
+      tiles.forEach((a, i) => tiles.slice(i + 1).forEach((b) => expect(deltaE(a.rgb, b.rgb), `${a.hue} and ${b.hue}, ${theme}`).toBeGreaterThanOrEqual(20)))
+    }
+  })
+
+  it('every trip colour is at least CIEDE2000 25 from the action colour and the status colours, in both themes', () => {
+    const themes = ['light', 'dark'] as const
+    for (const tileTheme of themes) {
+      for (const theme of themes) {
+        const vars = themeVars(rules, theme)
+        for (const token of TAKEN) {
+          const other = resolveColor(`var(${token})`, vars)
+          for (const { hue, rgb } of tileColours(tileTheme)) expect(deltaE(rgb, other), `${hue} (${tileTheme}) and ${token} (${theme})`).toBeGreaterThanOrEqual(25)
+        }
+      }
+    }
+  })
+
+  it('measures colour difference as published (Sharma test pairs, to the eye)', () => {
+    expect(deltaE([0, 0, 0], [0, 0, 0])).toBe(0)
+    expect(deltaE([0, 0, 0], [255, 255, 255])).toBeCloseTo(100, 0)
+    expect(deltaE([255, 0, 0], [0, 255, 0])).toBeCloseTo(86.6, 0)
   })
 })

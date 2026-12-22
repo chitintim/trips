@@ -1,7 +1,9 @@
-import { HTMLAttributes, ReactNode, forwardRef, useEffect, useId, useRef, useState } from 'react'
+import { HTMLAttributes, ReactNode, forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isTopModal, registerModal } from './modalStack'
 import { ClearSheetKey } from './SheetKeyScope'
+import { SheetFooterContext } from './sheetFooterContext'
+import { Icon } from '../Icon'
 import { useSheetKey } from './sheetKeyContext'
 import { OfflineBanner } from '../../layout/OfflineBanner'
 
@@ -231,6 +233,16 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
 
     const keyboardInset = useKeyboardInset(isOpen)
 
+    // A SheetForm inside draws its button in the footer; the footer's line and padding appear while something is in it.
+    const [footerNode, setFooterNode] = useState<HTMLDivElement | null>(null)
+    const [claims, setClaims] = useState(0)
+    const claim = useCallback(() => {
+      setClaims((n) => n + 1)
+      return () => setClaims((n) => n - 1)
+    }, [])
+    const sheetFooter = useMemo(() => ({ node: footerNode, claim }), [footerNode, claim])
+    const hasFooter = !!footer || claims > 0
+
     // Swipe down on the handle to close (80 px or more). The Close button stays for anyone who cannot drag.
     const dragStart = useRef<number | null>(null)
     const [dragY, setDragY] = useState(0)
@@ -262,7 +274,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       <div
         ref={rootRef}
         data-modal-root=""
-        className="fixed inset-x-0 top-0 z-modal overflow-y-auto bg-[var(--surface-overlay)] backdrop-blur-[2px] animate-[fable-fade-in_0.15s_ease-out]"
+        className="fixed inset-x-0 top-0 z-modal overflow-y-auto bg-[var(--surface-overlay)] animate-[fable-fade-in_0.15s_ease-out]"
         style={{ bottom: keyboardInset }}
         onClick={handleBackdropClick}
         role="dialog"
@@ -282,14 +294,13 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               }
             }}
             className={`
-              relative w-full bg-[var(--surface-raised)] text-[var(--text-primary)]
-              rounded-t-[var(--radius-xl)] md:rounded-[var(--radius-lg)]
-              shadow-xl
+              relative w-full bg-[var(--surface-sheet)] text-[var(--text-primary)]
+              rounded-t-sheet md:rounded-sheet
+              shadow-float
               max-h-[92dvh] md:max-h-[90dvh]
               flex flex-col
-              ${footer ? '' : 'pb-safe'}
               ${sizeMaxWidthClass[size]}
-              animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-fast)_var(--ease-spring)]
+              animate-[fable-sheet-up_var(--duration-base)_var(--ease-spring)] md:animate-[fable-scale-in_var(--duration-base)_var(--ease-spring)]
               ${className}
             `.trim().replace(/\s+/g, ' ')}
             tabIndex={-1}
@@ -307,18 +318,13 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               }}
               aria-hidden="true"
             >
-              <div className="mx-auto h-1.5 w-10 rounded-full bg-[var(--border-default)]" />
+              <div className="mx-auto h-1 w-[40px] rounded-full bg-[var(--border-default)]" />
             </div>
 
             {(title || showCloseButton) && (
-              <div className="flex items-center justify-between px-5 sm:px-6 py-2 border-b border-[var(--border-subtle)] shrink-0">
+              <div className="flex shrink-0 items-center gap-2 pt-2 pb-1 pl-[20px] pr-2">
                 {title && (
-                  <h2
-                    id={titleId}
-                    ref={titleRef}
-                    tabIndex={-1}
-                    className="text-lg font-semibold text-[var(--text-primary)] outline-none"
-                  >
+                  <h2 id={titleId} ref={titleRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-heading text-[var(--text-primary)] outline-none">
                     {title}
                   </h2>
                 )}
@@ -328,24 +334,10 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
                     type="button"
                     onClick={onClose}
                     disabled={closeDisabled}
-                    className="disabled:opacity-40 disabled:cursor-not-allowed ml-auto -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
+                    className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label="Close"
                   >
-                    <svg
-                      className="w-5 h-5"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth={2}
-                      stroke="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M6 18L18 6M6 6l12 12"
-                      />
-                    </svg>
+                    <Icon name="close" />
                   </button>
                 )}
               </div>
@@ -356,15 +348,21 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               <OfflineBanner />
             </div>
 
-            <div className="px-5 sm:px-6 py-5 sm:py-6 overflow-y-auto flex-1 min-h-0 scroll-pt-4">
-              <ClearSheetKey>{children}</ClearSheetKey>
+            <div className={`min-h-0 flex-1 overflow-y-auto scroll-pt-4 px-[20px] pt-2 ${hasFooter ? 'pb-[20px]' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]'}`}>
+              <SheetFooterContext.Provider value={sheetFooter}>
+                <ClearSheetKey>{children}</ClearSheetKey>
+              </SheetFooterContext.Provider>
             </div>
 
-            {footer && (
-              <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] px-5 sm:px-6 py-3 pb-safe">
-                {footer}
-              </div>
-            )}
+            {/* Pinned under the scrolling body: what was passed as `footer`, then a SheetForm's button. */}
+            <div
+              data-sheet-footer=""
+              hidden={!hasFooter}
+              className={hasFooter ? 'shrink-0 space-y-3 border-t border-[var(--border-subtle)] px-[20px] pt-3 pb-[max(env(safe-area-inset-bottom),16px)]' : undefined}
+            >
+              {footer}
+              <div ref={setFooterNode} className="empty:hidden" />
+            </div>
           </div>
         </div>
       </div>

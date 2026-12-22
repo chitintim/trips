@@ -48,6 +48,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **Plan** | itinerary, timeline, schedule | Days view stays "Days". "Add to plan", "Put it on the plan". |
 | **Trip stages** | | Who's coming, Planning, Ready to go, On the trip, Finished. The same five everywhere (create wizard, edit, badges). Timing badge: "Happening now" (lower-case n). |
 | **Notes** | Announcements (inside a trip), Post (as a noun) | The site-wide popup from the admin is an "Announcement" and only that. |
+| **Latest note**, **All notes** | Latest announcement, All announcements, Updates | The section on Today and the link to the rest. Inside a trip never "Announcement". |
 | **Recap** | Retrospective, Trip recap | |
 
 ## Money
@@ -64,6 +65,22 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **payment** | transfer, settlement (to a person) | Money moving between two people. "Record a payment", "Payment details". |
 | **Received** | Confirmed (for a payment), Paid and received | Status of a payment the other person has confirmed. "Mark paid" and "Confirm received" stay as the two buttons. |
 | **Your share** | My spending | Only once the trip's costs are final. Before that: "Your cost". |
+| **Planned so far** | So far (by itself), Estimated total, Your cost so far | The estimate shown to somebody who has not replied. |
+| **Planned for you** | So far (by itself), Your estimate | The estimate shown to somebody who is coming. |
+| **Your share of expenses so far** | Spent so far, So far (by itself) | What is in Money. |
+| **You owe**, **You're owed**, **All square** | You are owed, Settled, Nothing owed, Balance | The three positions. Who pays whom is a sentence: "Priya Raman pays you £1,205.45". |
+
+## Today, adding and the menu
+
+| Use | Instead of | Notes |
+|---|---|---|
+| **Add** | New, Create, Quick add, the floating button | The bottom bar's button and its sheet. Its rows, in this order: **Expense**, **Something that's happening**, **A question for the group**, **An idea**, **To-do**, **Note**. |
+| **Invite someone** | Invite a person, Add a person (as the row) | The row on People. The sheet it opens stays titled "Add a person". |
+| **Organising** | Organiser summary, Organiser actions, Admin | The organiser's list on Today. |
+| **After you reply** | Held, Later, Blocked | Where to-dos wait until you say whether you are coming: "6 to-dos are waiting. They only matter if you're coming." |
+| **Trip menu** | Settings, More, Actions | The sheet behind the header's menu button. |
+| **Profile** | Account, My account, Settings (for yourself) | Everything about you. |
+| **Sign out** | Log out, Logout, Sign off | It is in Profile. |
 
 ## The assistant
 
@@ -85,8 +102,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 ## Style rules
 
 - **Sentence case** for every button, heading, title and menu item: "Save changes", "Add person", not "Save Changes". Proper nouns keep their capitals.
-- **Plus glyph:** an "add" button that is only an icon uses `+`. A button with text does not repeat it ("Add option", not "+ Add option").
-- **Close and Cancel:** a view sheet (read only, or saved as you go) has **Close**. A form with unsaved input has **Cancel** and a save button named for what it does ("Save", "Add", "Send").
+- **Plus:** an "add" button that is only an icon draws the `add` icon. A button with words has no plus, in the words or beside them ("Add expense", not "+ Add expense").
+- **Close and Cancel:** a sheet has an X. A form's only pinned button is named for what it does ("Save changes", "Add to plan", "Send"); there is no Cancel. The X asks before throwing typing away. An "Are you sure?" step has the action and "Keep it" or "Not now".
 - **Errors:** "Couldn't save the expense. Try again." Say what failed, then what to do. Never "Could not", "Failed to", "Unexpected error", "Something went wrong", "malformed", and never a raw message from the database or the network. Where the reason helps, put it after: "Couldn't save the expense. Check your connection and try again."
 - **Success:** the past tense and the thing ("Expense saved"). No exclamation marks, no "Got it!".
 - **Dashes:** a spaced dash ( – ) in titles, never a spaced hyphen ( - ).

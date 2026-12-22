@@ -2,6 +2,7 @@ import { deviceZone, formatDate, todayInZone } from '../../../lib/time'
 import { HTMLAttributes, useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { UserAvatar, type AvatarProps } from '../Avatar'
+import { IconButton } from '../IconButton'
 
 // ============================================================================
 // TYPES
@@ -106,18 +107,9 @@ export function SelectionAvatars({
   // own classes directly, so no cascade conflict, no need to route through
   // a component default.
   const sizeClasses = {
-    sm: {
-      overflow: 'w-6 h-6 text-xs',
-      label: 'text-xs',
-    },
-    md: {
-      overflow: 'w-8 h-8 text-xs',
-      label: 'text-sm',
-    },
-    lg: {
-      overflow: 'w-10 h-10 text-sm',
-      label: 'text-base',
-    },
+    sm: { overflow: 'w-6 h-6', label: 'text-meta' },
+    md: { overflow: 'w-8 h-8', label: 'text-meta' },
+    lg: { overflow: 'w-10 h-10', label: 'text-body' },
   }
 
   const classes = sizeClasses[size]
@@ -240,7 +232,7 @@ export function SelectionAvatars({
               avatarData={user}
               alt={displayName}
               size={avatarSize}
-              className="ring-2 ring-white"
+              className="ring-2 ring-[var(--surface-raised)]"
               title={displayName}
             />
           )
@@ -249,7 +241,7 @@ export function SelectionAvatars({
         {/* Overflow Badge */}
         {overflowCount > 0 && (
           <div
-            className={`${classes.overflow} rounded-full flex items-center justify-center bg-[var(--surface-sunken)] text-[var(--text-secondary)] font-medium ring-2 ring-white`}
+            className={`${classes.overflow} rounded-full flex items-center justify-center bg-[var(--surface-sunken)] text-label font-semibold text-[var(--text-secondary)] ring-2 ring-[var(--surface-raised)]`}
             title={`+${overflowCount} more ${overflowCount === 1 ? 'person' : 'people'}`}
           >
             +{overflowCount}
@@ -275,25 +267,15 @@ export function SelectionAvatars({
         <div
           ref={popoverRef}
           data-selection-popover
-          className="z-popover bg-[var(--surface-raised)] rounded-lg shadow-xl border border-[var(--border-subtle)] overflow-y-auto"
+          className="z-popover overflow-y-auto rounded-card bg-[var(--surface-sheet)] shadow-float"
           style={popoverStyle}
         >
           {/* Header */}
-          <div className="sticky top-0 bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between rounded-t-lg">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-sheet)] py-1 pl-4 pr-1">
+            <h3 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">
               Who {entityLabel} ({selections.length})
             </h3>
-            <button
-              ref={closeRef}
-              type="button"
-              onClick={closeAndReturn}
-              className="text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors p-1"
-              aria-label="Close"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+            <IconButton ref={closeRef} icon="close" label="Close" onClick={closeAndReturn} />
           </div>
 
           {/* List */}
@@ -305,16 +287,16 @@ export function SelectionAvatars({
               return (
                 <div
                   key={selection.id}
-                  className="px-4 py-3 hover:bg-[var(--surface-sunken)] transition-colors"
+                  className="px-4 py-3"
                 >
                   <div className="flex items-center gap-3">
                     <UserAvatar avatarData={user} alt={displayName} size="md" className="flex-shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-[var(--text-primary)] truncate">
+                      <div className="break-words text-body font-medium text-[var(--text-primary)]">
                         {displayName}
                       </div>
                       {selection.selected_at && (
-                        <div className="text-xs text-[var(--text-muted)]">
+                        <div className="text-meta text-[var(--text-muted)]">
                           {formatTimestamp(selection.selected_at)}
                         </div>
                       )}

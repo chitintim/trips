@@ -24,7 +24,9 @@ export const RULES = [
   ['dark', /(?<![\w-])dark:[\w-]+/g, 'nothing: the tokens change by themselves in dark mode'],
   ['hex', /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}(?:[0-9a-fA-F]{2})?)?(?![\w-])/g, 'a token'],
   ['radius', /(?<![\w-])rounded(?:-(?:sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?(?![\w-])/g, 'rounded-badge / control / card / sheet / full'],
-  ['capitals', /(?<![\w-])uppercase(?![\w-])/g, 'sentence case'],
+  ['capitals', /(?<![\w-])(?:uppercase|tracking-wide(?:r|st)?)(?![\w-])/g, 'sentence case, normal letter spacing'],
+  ['weight', /(?<![\w-])font-(?:thin|extralight|light|extrabold|black)(?![\w-])/g, 'font-medium / semibold / bold'],
+  ['cut', /(?<![\w-])(?:truncate(?=[\s"'`])|line-clamp-\d+)(?![\w-])/g, 'break-words: nothing is cut with "…"'],
   ['see-through', /(?<![\w-])backdrop-blur[\w[\]-]*/g, 'solid bars'],
   ['depth', /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)(?![\w-])/g, 'nothing on cards; shadow-float on sheets and messages'],
   ['spacing', /(?<![\w-])-?(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y|space-x|space-y)-(?:0\.5|1\.5|2\.5|3\.5|5|7|9|10|11|14)(?![\w.-])/g, 'steps 1, 2, 3, 4, 6, 8 (4, 8, 12, 16, 24, 32px)'],
@@ -62,7 +64,7 @@ export function checkText(text, file = 'x.tsx') {
       if (exempt.includes(rule)) continue
       for (const m of line.matchAll(re)) {
         if (rule === 'hex' && !/['"`(\s:[]$/.test(line.slice(0, m.index))) continue
-        if (['size', 'palette', 'radius', 'capitals', 'depth', 'spacing'].includes(rule) && !/['"`]/.test(line) && !/^[\s\w:[\]()./-]+$/.test(line)) continue
+        if (['size', 'palette', 'radius', 'capitals', 'weight', 'cut', 'depth', 'spacing'].includes(rule) && !/['"`]/.test(line) && !/^[\s\w:[\]()./-]+$/.test(line)) continue
         out.push({ line: i + 1, rule, found: m[0], use })
       }
     }

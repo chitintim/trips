@@ -20,18 +20,22 @@ const STATUS_WORD: Record<string, string> = { reserved: 'Not paid yet', paid: 'P
 export function bookingDetails(
   booking: Pick<Booking, 'status' | 'vendor' | 'confirmation_ref' | 'refundable' | 'expense_id' | 'timeline_event_id'>,
   shown: { amount?: string | null; date?: string | null; place?: string | null }
-): string {
+): string[] {
+  // Two lines: what was bought, then when, where and what it is linked to. One run of them all was too long to read at 14px.
+  const line = (parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' · ')
   return [
+    line([
     STATUS_WORD[booking.status] ?? null,
     shown.amount,
     booking.vendor,
     booking.confirmation_ref ? `ref ${booking.confirmation_ref}` : null,
+    ]),
+    line([
     shown.date,
     booking.refundable ? 'refundable' : null,
     shown.place,
     booking.expense_id ? 'Expense linked' : null,
     booking.timeline_event_id ? 'On the plan' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+    ]),
+  ].filter(Boolean)
 }

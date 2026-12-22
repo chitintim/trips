@@ -108,13 +108,13 @@ function SidebarLink({ tab }: { tab: AppShellTabItem }) {
       aria-label={tab.ariaLabel}
       aria-current={tab.isActive ? 'page' : undefined}
       className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-body focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${
-        tab.isActive ? 'bg-[var(--surface-sunken)] font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)]'
+        tab.isActive ? 'bg-[var(--surface-sunken)] font-semibold text-[var(--text-primary)]' : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)]'
       }`}
     >
       {tab.icon}
       <span className="min-w-0 flex-1 break-words text-left">{tab.label}</span>
       {!!tab.count && (
-        <span aria-hidden="true" data-count="" className={`h-5 min-w-5 rounded-full px-1 text-center text-label font-bold leading-5 ${countTone(!!tab.overdue)}`}>
+        <span aria-hidden="true" data-count="" className={`h-5 min-w-5 rounded-full px-1 text-center text-label font-semibold leading-5 ${countTone(!!tab.overdue)}`}>
           {countText(tab.count)}
         </span>
       )}

@@ -47,13 +47,13 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
     <button
       ref={ref}
       type="button"
-      className={`${SLOT} ${isActive ? 'font-bold text-[var(--text-primary)]' : 'font-medium text-[var(--text-muted)]'} ${className}`.trim()}
+      className={`${SLOT} ${isActive ? 'font-semibold text-[var(--text-primary)]' : 'font-medium text-[var(--text-muted)]'} ${className}`.trim()}
       aria-current={isActive ? 'page' : undefined}
       {...props}
     >
       {icon}
       {!!count && (
-        <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-1 h-5 min-w-5 rounded-full px-1 text-center text-label font-bold leading-5 ${countTone(overdue)}`}>
+        <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-1 h-5 min-w-5 rounded-full px-1 text-center text-label font-semibold leading-5 ${countTone(overdue)}`}>
           {countText(count)}
         </span>
       )}

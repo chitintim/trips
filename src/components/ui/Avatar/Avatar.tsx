@@ -65,8 +65,8 @@ const sizeStyles = {
   sm: 'w-8 h-8 text-body',
   md: 'w-10 h-10 text-heading',
   lg: 'w-12 h-12 text-heading',
-  xl: 'w-16 h-16 text-title',
-  '2xl': 'w-20 h-20 text-title',
+  xl: 'w-16 h-16 text-title !font-bold',
+  '2xl': 'w-20 h-20 text-title !font-bold',
 }
 
 const initial = (name: string) => name.charAt(0).toLocaleUpperCase('en-GB') || '?'

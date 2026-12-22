@@ -13,7 +13,11 @@ process.env.VITE_SUPABASE_ANON_KEY ??= 'test-anon-key-not-real'
 // setTimeout, setInterval and promises keep running normally, so async tests are unaffected.
 // A test that needs the real clock calls vi.useRealTimers() inside the test (the pin comes back before the next test).
 // A test that needs another "now" calls vi.setSystemTime(...) itself or vi.useFakeTimers() with its own options.
+import { configure } from '@testing-library/dom'
 import { afterEach, beforeEach, vi } from 'vitest'
+
+// What `findBy` and `waitFor` wait at most for something that is coming (see testTimeout in vitest.config.ts).
+configure({ asyncUtilTimeout: 10_000 })
 
 // VITEST_PIN_NOW (an ISO instant) moves the pin for a one-off "what if it were later" run; CI never sets it.
 export const PINNED_NOW = new Date(process.env.VITEST_PIN_NOW || '2026-11-16T12:00:00Z')

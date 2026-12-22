@@ -64,14 +64,14 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
         key={booking.id}
         title={booking.title}
         meta={
-          deadlineText ? (
+          deadlineText || details.length ? (
             <>
-              <span className={left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>{deadlineText}</span>
-              {details && <span className="block">{details}</span>}
+              {deadlineText && <span className={left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>{deadlineText}</span>}
+              {details.map((line) => (
+                <span key={line} className="block">{line}</span>
+              ))}
             </>
-          ) : (
-            details || undefined
-          )
+          ) : undefined
         }
         trailing={cancelled ? <Badge variant="neutral">Cancelled</Badge> : <Badge variant="success">Booked</Badge>}
         aria-haspopup="dialog"

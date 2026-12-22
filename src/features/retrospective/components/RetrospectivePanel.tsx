@@ -234,7 +234,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
             <Card noPadding>
               {stats.byCategory.map((c) => {
                 const meta = categoryMeta(c.category)
-                return <Row key={c.category} leading={<Icon name={meta.icon} />} title={meta.label} meta={<Bar value={c.amountMinor} max={maxCategory} />} trailing={money(c.amountMinor)} />
+                return <Row key={c.category} leading={<Icon name={meta.icon} />} title={<span className="flex flex-wrap justify-between gap-x-3"><span>{meta.label}</span><span className="tabular-nums">{money(c.amountMinor)}</span></span>} meta={<Bar value={c.amountMinor} max={maxCategory} />} />
               })}
             </Card>
           </Section>

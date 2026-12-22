@@ -33,7 +33,7 @@ export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing,
     <div className="flex flex-wrap items-center row-line">
       {row}
       {canMaterialize && (
-        <span className="ml-auto mr-2 flex py-1 pl-2">
+        <span className="ml-auto mr-2 flex pb-2 pt-1 pl-2">
           <Button variant="quiet" size="sm" aria-label={`Make it an event: ${title}`} disabled={isMaterializing} onClick={() => onMaterialize(milestone)}>
             Make it an event
           </Button>

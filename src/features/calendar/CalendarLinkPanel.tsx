@@ -164,7 +164,7 @@ export function CalendarLinkPanel({
     )
   } else if (current) {
     footer = (
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="flex flex-wrap justify-center gap-3">
         {!shown && !readOnly && <Button type="button" variant="secondary" onClick={() => setConfirmNew(true)}>Make a new link</Button>}
         <Button type="button" variant="danger-quiet" onClick={() => setConfirmOff(true)}>Turn this link off</Button>
       </div>

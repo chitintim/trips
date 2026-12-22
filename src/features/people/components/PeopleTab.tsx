@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { Button, Card, EmptyState, Icon, Modal, Row, Skeleton, type IconName } from '../../../components/ui'
+import { Badge, Button, Card, EmptyState, Icon, Modal, Row, Skeleton, type IconName } from '../../../components/ui'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -13,6 +13,7 @@ import { DependencyGraph } from './DependencyGraph'
 import { WaitlistPanel } from './WaitlistPanel'
 import { StatusModal } from './StatusModal'
 import { ManageParticipantSheet } from './ManageParticipantSheet'
+import { ConfirmationSettingsSheet } from './ConfirmationSettingsSheet'
 import { AddParticipantModal } from '../../../components/AddParticipantModal'
 import { isOwnTravelRow } from '../lib/myTravel'
 import { getMyTravelEvents, getMyExtraTravelLegs, travelEventFlightRef, travelEventAirportCode, travelLegSummary } from '../lib/travelDetails'
@@ -21,11 +22,11 @@ import { formatDay, tripToday } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
 import { ReminderEmailsCard, type ReminderRow } from './ReminderEmailsCard'
 import { useRsvpStandings } from '../lib/useRsvpStanding'
-import { standingReplacesAnswerButton } from '../lib/peopleSummary'
+import { standingReplacesAnswerButton, stillInvitedCount } from '../lib/peopleSummary'
 import { tripPlaces } from '../lib/rsvpStanding'
 import { getWaitlistQueue, type QueueParticipant } from '../lib/waitlist'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT, rsvpChipFor, type RsvpChip } from '../lib/rsvpLabels'
-import { offerEndsWords, placesLine, replyByWords } from '../lib/peopleWords'
+import { invitedLine, offerEndsSoon, offerEndsWords, placesLine, replyByLine } from '../lib/peopleWords'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
 
 interface PeopleTabProps {
@@ -43,11 +44,12 @@ const MY_REPLY: Record<Exclude<RsvpChip, 'no-reply'>, { title: string; icon: Ico
 }
 
 /**
- * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; "Who's waiting on whom" opens
- * in a sheet; reply tracking is set from the trip menu.
+ * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; "Who's waiting on whom" (when
+ * somebody is waiting) and "Reply tracking" (organisers; also in the trip menu) open in sheets.
  *
  * Everything about replies is gated on trip.confirmation_enabled (via isConfirmationEnabled): without it this is a plain list of people and your travel.
  */
+// one-primary: the filled "Invite someone" shows only once you have replied; the "Are you coming?" card only before.
 export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const { user } = useAuth()
   const { data: trip, isLoading: tripLoading, isError: tripError, refetch: refetchTrip } = useTrip(tripId)
@@ -65,6 +67,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const [addParticipantOpen, setAddParticipantOpen] = useState(false)
   const [manageParticipant, setManageParticipant] = useState<ParticipantWithUser | null>(null)
   const [waitingOpen, setWaitingOpen] = useState(false)
+  const [trackingOpen, setTrackingOpen] = useState(false)
 
   const myTravel = useMemo(() => getMyTravelEvents(timelineEvents, user?.id), [timelineEvents, user?.id])
   const myExtraCount = useMemo(() => {
@@ -96,7 +99,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
 
   if (tripLoading || participantsLoading) {
     return (
-      <div className="mx-auto max-w-2xl space-y-6 p-4">
+      <div className="space-y-6">
         <Skeleton variant="text" lines={2} />
         <Card>
           <Skeleton variant="list" lines={2} />
@@ -110,7 +113,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
 
   if (tripError || participantsError || !trip) {
     return (
-      <div className="p-4">
+      <div>
         <EmptyState
           title="Couldn't load this trip's people."
           action={
@@ -132,7 +135,9 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const places = tripPlaces(trip, people)
   const headline = confirmationEnabled ? `${places.going} going` : `${people.length} ${people.length === 1 ? 'person' : 'people'}`
   const summary = confirmationEnabled ? placesLine(places) : ''
-  const replyBy = confirmationEnabled ? replyByWords(trip.confirmation_deadline, trip) : null
+  const full = confirmationEnabled && places.free !== null && places.free <= 0
+  const invited = confirmationEnabled && isOrganizer ? invitedLine(stillInvitedCount(people), places.capacity) : ''
+  const replyBy = confirmationEnabled ? replyByLine(trip.confirmation_deadline, trip) : null
   const alone = people.length === 1 && people[0].user_id === user?.id
 
   const chip = me && confirmationEnabled ? rsvpChipFor(me.confirmation_status) : null
@@ -146,9 +151,11 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const waitingCount = confirmationEnabled
     ? people.filter((p) => p.confirmation_status === 'conditional' && (p.conditional_type === 'users' || p.conditional_type === 'both')).length
     : 0
-  const showWaiting = confirmationEnabled && (isOrganizer || waitingCount > 0)
-  const showWaitlist = confirmationEnabled && (isOrganizer || places.waitlisted > 0)
+  const showWaiting = waitingCount > 0
+  const showWaitlist = confirmationEnabled && (places.waitlisted > 0 || (isOrganizer && places.capacity !== null))
   const canInvite = isOrganizer && !readOnly
+  // Alone on the trip, inviting is the thing to do: a filled button, unless the reply is still to be given (one filled button on a screen).
+  const inviteButton = canInvite && alone && !notReplied
   const manage = isOrganizer && !readOnly ? (p: ParticipantWithUser) => setManageParticipant(p) : undefined
 
   const travelLine = (verb: 'Arrive' | 'Leave', e: NonNullable<typeof myTravel.arrival>) =>
@@ -177,18 +184,31 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
     'Add when you arrive and leave'
   )
 
+  const canTrack = isOrganizer && !readOnly
   const hasRows = !!me || canInvite || showWaiting
+  const offerExpires = myOffer?.participant.waitlist_offer_expires_at
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-4">
+    <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-title text-[var(--text-primary)]">{headline}</h2>
-        {(summary || replyBy || alone) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-title text-[var(--text-primary)]">{headline}</h2>
+          {full && <Badge variant="neutral">Full</Badge>}
+        </div>
+        {(summary || invited || replyBy || alone) && (
           <p className="text-meta text-[var(--text-secondary)]">
             {summary && <span className="block">{summary}</span>}
-            {replyBy && <span className="block">{replyBy}</span>}
+            {invited && <span className="block">{invited}</span>}
+            {replyBy && <span className={`block ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : ''}`}>{replyBy.text}</span>}
             {alone && <span className="block">Nobody else is on this trip yet.</span>}
           </p>
+        )}
+        {inviteButton && (
+          <div className="pt-2">
+            <Button fullWidth onClick={() => setAddParticipantOpen(true)}>
+              Invite someone
+            </Button>
+          </div>
         )}
       </div>
 
@@ -210,7 +230,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       )}
 
       {!readOnly && confirmationEnabled && me && myStanding && (
-        <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={(a) => openStatus(me, a)} />
+        <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={(a) => openStatus(me, a)} primary={notReplied} />
       )}
 
       {hasRows && (
@@ -222,23 +242,33 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
               meta={
                 readOnly
                   ? undefined
-                  : myOffer?.participant.waitlist_offer_expires_at
-                    ? `Answer now: ${offerEndsWords(myOffer.participant.waitlist_offer_expires_at)}`
+                  : offerExpires
+                    ? `Answer now: ${offerEndsWords(offerExpires)}`
                     : 'Change your answer'
               }
+              metaTone={!readOnly && offerExpires && offerEndsSoon(offerExpires) ? 'warn' : undefined}
               onClick={readOnly ? undefined : () => openStatus(me)}
             />
           )}
           {me && <Row leading={<Icon name="plane" />} title="Your travel" meta={travelMeta} onClick={readOnly ? undefined : onOpenTravel} />}
           {me && !readOnly && <ReminderEmailsCard tripId={tripId} me={me as unknown as ReminderRow} />}
-          {canInvite && (
+          {canInvite && !inviteButton && (
             <Row leading={<Icon name="person-add" />} title="Invite someone" meta="Send them a link to this trip" onClick={() => setAddParticipantOpen(true)} />
+          )}
+          {canTrack && (
+            <Row
+              leading={<Icon name="settings" />}
+              title="Reply tracking"
+              meta="Who is asked, places and the reply-by date"
+              onClick={() => setTrackingOpen(true)}
+              aria-haspopup="dialog"
+            />
           )}
           {showWaiting && (
             <Row
               leading={<Icon name="people" />}
               title="Who's waiting on whom"
-              meta={waitingCount === 0 ? 'Nobody is waiting on anybody' : waitingCount === 1 ? '1 person is waiting' : `${waitingCount} people are waiting`}
+              meta={waitingCount === 1 ? '1 person is waiting' : `${waitingCount} people are waiting`}
               onClick={() => setWaitingOpen(true)}
               aria-haspopup="dialog"
             />
@@ -287,6 +317,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Who's waiting on whom" size="md">
         <DependencyGraph participants={people} />
       </Modal>
+
+      {isOrganizer && <ConfirmationSettingsSheet isOpen={trackingOpen} onClose={() => setTrackingOpen(false)} tripId={tripId} isOrganizer />}
 
       {isOrganizer && (
         <AddParticipantModal

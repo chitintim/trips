@@ -6,6 +6,7 @@ import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/us
 import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
 import { ResetConfirmationsSheet } from './ResetConfirmationsSheet'
+import { looksLikeWebAddress } from '../lib/linkField'
 import { ROUGH_COST_LABEL, ROUGH_COST_HELP } from '../lib/roughCost'
 import { countResettableConfirmations, describeResetCount } from '../lib/resetConfirmations'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
@@ -67,6 +68,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   const waitlistedCount = (participants ?? []).filter((p) => p.confirmation_status === 'waitlist').length
   const waitlistQuestion = waitlistOnTrackingOffQuestion(waitlistedCount)
   const [resetOpen, setResetOpen] = useState(false)
+  const [linkError, setLinkError] = useState('')
   // Only meaningful when re-opening confirmation that was closed with answers still on file.
   const [reopenMode, setReopenMode] = useState<'keep' | 'fresh'>('keep')
   const existingCount = countResettableConfirmations(participants ?? [])
@@ -84,6 +86,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   useEffect(() => {
     if (isOpen && trip) {
       setReopenMode('keep')
+      setLinkError('')
       setValues({
         confirmationEnabled: trip.confirmation_enabled || false,
         confirmationMessage: trip.confirmation_message || '',
@@ -120,6 +123,11 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
     if (values.confirmationEnabled) {
       if (values.capacityLimit && (parseInt(values.capacityLimit, 10) <= 0 || isNaN(parseInt(values.capacityLimit, 10)))) {
         showToast({ type: 'error', message: 'Capacity limit must be a positive number' })
+        return
+      }
+      if (values.fullCostLink.trim() && !looksLikeWebAddress(values.fullCostLink)) {
+        setLinkError("That isn't a web address. Try one like www.example.com.")
+        document.getElementById('reply-tracking-link')?.focus()
         return
       }
     }
@@ -211,7 +219,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
               step="any"
               value={values.estimatedCost}
               onChange={(e) => updateField('estimatedCost', e.target.value)}
-              placeholder="500"
+              placeholder="e.g. 500"
             />
             <Select
               label="Currency"
@@ -271,9 +279,18 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             <Input
               label="Link to more details (optional), e.g. the booking page"
               helperText="Opens outside the app, labelled with its website address."
-              type="url"
+              id="reply-tracking-link"
+              // Not type="url": the browser's check refuses a stored "www.villa.com" and blocks the whole save. looksLikeWebAddress is the check.
+              type="text"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
               value={values.fullCostLink}
-              onChange={(e) => updateField('fullCostLink', e.target.value)}
+              error={linkError || undefined}
+              onChange={(e) => {
+                setLinkError('')
+                updateField('fullCostLink', e.target.value)
+              }}
               placeholder="https://..."
             />
 
@@ -298,10 +315,10 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         {trip?.confirmation_enabled && existingCount > 0 && (
           <div className="space-y-2">
             <p className="text-body text-[var(--text-secondary)]">
-              Booking fell through? Clear {describeResetCount(existingCount)} and start a new round.
+              Booking fell through? Reset {describeResetCount(existingCount)} and start a new round.
             </p>
-            <Button variant="secondary" fullWidth onClick={() => setResetOpen(true)}>
-              Reset confirmations
+            <Button variant="danger-outline" fullWidth onClick={() => setResetOpen(true)}>
+              Reset replies
             </Button>
           </div>
         )}

@@ -326,14 +326,14 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
             value={m.flightRef}
             error={errs.flightRef}
             onChange={(e) => updateMain(direction, { flightRef: e.target.value })}
-            placeholder={arrival ? 'BA 2704' : 'BA 2705'}
+            placeholder={arrival ? 'e.g. BA 2704' : 'e.g. BA 2705'}
           />
           <Input
             label="Airport code (optional)"
             value={m.airportCode}
             error={errs.airportCode}
             onChange={(e) => updateMain(direction, { airportCode: e.target.value.toUpperCase().slice(0, 3) })}
-            placeholder={arrival ? 'LHR' : 'JFK'}
+            placeholder={arrival ? 'e.g. LHR' : 'e.g. JFK'}
             maxLength={3}
           />
         </div>
@@ -382,7 +382,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
                 value={x.title}
                 error={xe.title}
                 maxLength={60}
-                placeholder="Flight to Tokyo"
+                placeholder="e.g. Flight to Tokyo"
                 onChange={(e) => updateExtra(list, i, { title: e.target.value })}
               />
               <div className="grid grid-cols-2 gap-3">

@@ -1,7 +1,7 @@
 import type { ConfirmationStatus } from '../../../lib/queries/useConfirmations'
 
 /**
- * Statuses a "Reset confirmations" wipes back to pending. Must mirror the
+ * Statuses "Reset replies" wipes back to pending. Must mirror the
  * reset_trip_confirmations RPC (20261116090000_reset_trip_confirmations.sql):
  * 'cancelled' (they left) and 'pending' (nothing to wipe) are never touched,
  * 'declined' only when explicitly included.
@@ -30,5 +30,5 @@ export function countDeclined(participants: readonly ResettableParticipant[]): n
 }
 
 export function describeResetCount(count: number): string {
-  return `${count} ${count === 1 ? 'confirmation' : 'confirmations'}`
+  return `${count} ${count === 1 ? 'reply' : 'replies'}`
 }

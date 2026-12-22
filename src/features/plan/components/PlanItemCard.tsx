@@ -4,6 +4,7 @@ import { useQuestionAnswers } from '../../decisions'
 import { planItemStatus } from '../lib/itemSheet'
 import { isTripFinished } from '../../../lib/answers/answers'
 import { PlaceChip } from '../../places/components/PlaceChip'
+import { StatusChip } from './StatusChip'
 import { CATEGORY_CONFIG, formatTimeRange } from '../../timeline/lib/categoryConfig'
 import type { PlanItem } from '../lib/planItems'
 import type { Tables } from '../../../types/database.types'
@@ -128,15 +129,15 @@ export function PlanItemCard({
             {category.emoji}
           </span>
         )}
-        {item.stage === 'booked' && (
-          <span className="shrink-0 text-xs" aria-hidden="true" title="Booked">
-            🧾
-          </span>
+        {item.stage === 'booked' && !item.booking?.cancelled && (
+          <StatusChip icon="🧾" tone="success">
+            Booked
+          </StatusChip>
         )}
         {item.booking?.cancelled && (
-          <span className="shrink-0 text-xs" aria-hidden="true" title="Booking cancelled — needs rebooking">
-            ⚠️
-          </span>
+          <StatusChip icon="⚠️" tone="danger" title="Booking cancelled — needs rebooking">
+            Cancelled
+          </StatusChip>
         )}
         {item.price && <PriceTag price={item.price} size="inline" compact className="shrink-0" />}
         {checkDate && (
@@ -145,9 +146,9 @@ export function PlanItemCard({
           </span>
         )}
         {timeClash && (
-          <span className="shrink-0 text-xs" aria-hidden="true" title="Time clash">
-            ⏰
-          </span>
+          <StatusChip icon="⏰" tone="warning" title="Two things at the same time">
+            Time clash
+          </StatusChip>
         )}
       </div>
     )

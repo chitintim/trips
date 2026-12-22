@@ -47,8 +47,22 @@ const trip = { start_date: '2026-08-01', end_date: '2026-08-05' }
 describe('bookingLooksLikeAccommodation / bookingLooksLikeFlight', () => {
   it('detects accommodation vocabulary in title/vendor/notes', () => {
     expect(bookingLooksLikeAccommodation(booking({ id: 'b1', title: 'Chalet Rosalp' }))).toBe(true)
-    expect(bookingLooksLikeAccommodation(booking({ id: 'b2', title: 'Dinner', vendor: 'Hotel Ibis restaurant' }))).toBe(true)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b2', title: 'Hotel Ibis', notes: 'sea view' }))).toBe(true)
     expect(bookingLooksLikeAccommodation(booking({ id: 'b3', title: 'Airport transfer' }))).toBe(false)
+  })
+
+  it('does not take a meal or a ticket for a stay just because a word matches', () => {
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b4', title: 'Dinner at The Inn' }))).toBe(false)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b5', title: 'Dinner', vendor: 'Hotel Ibis restaurant' }))).toBe(false)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b6', title: 'Ski lesson', notes: 'meet in the room by the lift' }))).toBe(false)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b7', title: 'The Old Inn, Keswick' }))).toBe(true)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b8', title: 'Double room' }))).toBe(true)
+    expect(bookingLooksLikeAccommodation(booking({ id: 'b9', title: 'Innsbruck transfer' }))).toBe(false)
+  })
+
+  it('does not take a pick-up at a terminal named in the notes for a flight', () => {
+    expect(bookingLooksLikeFlight(booking({ id: 'b1', title: 'Airport pick-up', notes: 'Meet at Terminal 2' }))).toBe(false)
+    expect(bookingLooksLikeFlight(booking({ id: 'b2', title: 'Terminal 5 lounge' }))).toBe(true)
   })
 
   it('detects flight vocabulary', () => {
@@ -96,9 +110,32 @@ describe('deriveMilestones', () => {
     const span = milestones.find((m) => m.kind === 'accommodation_span')
     expect(span).toBeTruthy()
     expect(span!.date).toBe('2026-08-01')
-    expect(span!.endDate).toBe('2026-08-05')
+    expect(span!.endDate).toBe('2026-08-02') // no check-out date: one night, not the rest of the trip
     expect(span!.isSpan).toBe(true)
     expect(span!.sourceBookingId).toBe('b1')
+  })
+
+  it('ends the span on the booking\'s own check-out date when it has one', () => {
+    const bookings = [{ ...booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' }), end_date: '2026-08-04' }]
+    const span = deriveMilestones({ trip, bookings, events: [] }).find((m) => m.kind === 'accommodation_span')
+    expect(span!.endDate).toBe('2026-08-04')
+  })
+
+  it('ignores a check-out date before the start and falls back to one night', () => {
+    const bookings = [{ ...booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-03' }), end_date: '2026-08-01' }]
+    const span = deriveMilestones({ trip, bookings, events: [] }).find((m) => m.kind === 'accommodation_span')
+    expect(span!.endDate).toBe('2026-08-04')
+  })
+
+  it('a cancelled booking drives no banner and no day marker', () => {
+    const bookings = [
+      booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01', status: 'cancelled' }),
+      booking({ id: 'b2', title: 'BA456 flight', booking_date: '2026-08-01', status: 'cancelled' }),
+      booking({ id: 'b3', title: 'Hotel Two', booking_date: '2026-08-02', status: 'reserved' }),
+    ]
+    const milestones = deriveMilestones({ trip, bookings, events: [] })
+    expect(milestones.filter((m) => m.sourceBookingId === 'b1' || m.sourceBookingId === 'b2')).toEqual([])
+    expect(milestones.find((m) => m.sourceBookingId === 'b3')?.kind).toBe('accommodation_span')
   })
 
   it('produces a flight day marker (not a span) from a booking that looks like a flight', () => {

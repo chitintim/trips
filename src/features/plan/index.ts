@@ -16,6 +16,9 @@ import { PlanTab, type PlanTabProps } from './components/PlanTab'
 export { PlanTab } from './components/PlanTab'
 export type { PlanTabProps, PlanFocus } from './components/PlanTab'
 
+export { pickNowNext } from './lib/nowNext'
+export type { NowNext, WallClockNow } from './lib/nowNext'
+
 export { PlanBoard } from './components/PlanBoard'
 export type { PlanBoardProps } from './components/PlanBoard'
 

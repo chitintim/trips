@@ -92,8 +92,9 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
     if (!isOpen) return
     setPickedPlace(null)
     if (defaultIsVote) setValues((prev) => ({ ...prev, intent: 'question' }))
-    // A day's "+" (or "Add something before the trip") must win over a restored draft's day.
-    if (defaultDate) setValues((prev) => ({ ...prev, happening: { ...prev.happening, day: defaultDate } }))
+    // A day's "+" (or "Add something before the trip") must win over a restored draft's day, and it opens the chooser (what do you want to add to that
+    // day?), not whatever form an earlier draft was left on, which used to be "A question for the group".
+    if (defaultDate) setValues((prev) => ({ ...prev, intent: defaultIsVote ? 'question' : null, happening: { ...prev.happening, day: defaultDate } }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, defaultIsVote, defaultDate])
 

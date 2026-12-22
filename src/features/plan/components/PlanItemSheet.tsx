@@ -16,6 +16,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useAuth } from '../../../hooks/useAuth'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { dateNote } from '../../../lib/tripWindow'
+import { formatDay, formatDateTime, tripZone } from '../../../lib/time'
 import { isTravelDetailsEvent } from '../../people/lib/travelDetails'
 import { isMyPlanItem, saveMyPlanItem, myPlanItemErrorMessage } from '../lib/myPlanItems'
 import { actualFromExpenses, matchOptionExpenses } from '../../../lib/cost/yourCost'
@@ -164,7 +165,13 @@ export function PlanItemSheet({
     if (action === 'edit_event') setEditEventOpen(true)
     else if (action === 'edit_option') setEditOptionOpen(true)
     else if (action === 'edit_booking') setEditBookingOpen(true)
-    else if (action === 'schedule') setScheduleOpen(true)
+    else if (action === 'schedule') {
+      // One plan event per decided option: if one already exists (made a moment ago, here or by another organiser), say so instead of making a second.
+      if (item.optionId && (events || []).some((e) => e.source_option_id === item.optionId)) {
+        showToast({ type: 'info', message: 'Already on the plan', description: 'It will show on its day in a moment.' })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) })
+      } else setScheduleOpen(true)
+    }
     else if (action === 'mark_booked') setMarkBookedOpen(true)
     else if (action === 'delete') setConfirmingDelete(true)
   }
@@ -212,7 +219,7 @@ export function PlanItemSheet({
             )}
             {item.date && (
               <Badge variant="neutral" size="sm">
-                {new Date(`${item.date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                {formatDay(item.date)}
                 {timeRange ? ` · ${timeRange}` : ''}
               </Badge>
             )}
@@ -341,7 +348,7 @@ export function PlanItemSheet({
                 {item.booking.vendor && <span>Vendor: {item.booking.vendor}</span>}
                 {item.booking.confirmationRef && <span>Ref: {item.booking.confirmationRef}</span>}
                 {item.booking.cancellationDeadline && (
-                  <span>Free cancellation until {new Date(item.booking.cancellationDeadline).toLocaleString()}</span>
+                  <span>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</span>
                 )}
                 {item.booking.amount != null && (
                   <span>

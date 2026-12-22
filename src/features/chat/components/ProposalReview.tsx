@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -15,6 +15,7 @@ import {
   type ParsedActionEntry,
   type RefMap,
 } from '../lib/applyProposal'
+import { claimProposalAction, readAppliedEntries, recordProposalCreated, releaseProposalAction } from '../lib/proposalClaims'
 import { ProposalActionEditSheet } from './ProposalActionEditSheet'
 import type { ProposedAction } from '../../../shared/contracts/aiProposal'
 import type { Trip } from '../../../types'
@@ -68,17 +69,36 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
   const describeCtx = useMemo(() => ({ optionTitles, sectionTitles }), [optionTitles, sectionTitles])
 
   // idempotency_key -> real id for create_section actions applied earlier
-  // in this same review session (see applyProposal.ts's RefMap/resolveRef) —
-  // a plain mutable ref (not state) since it's bookkeeping for the apply
-  // calls, not something that should trigger a re-render on its own.
+  // (see applyProposal.ts's RefMap/resolveRef) — a plain mutable ref (not
+  // state) since it's bookkeeping for the apply calls, not something that
+  // should trigger a re-render on its own. It is seeded from the ids the
+  // server remembers (ai_proposals.applied_keys), so a "ref:" still
+  // resolves after a reload or on another device.
   const refsRef = useRef<RefMap>(new Map())
+  const serverApplied = useMemo(() => readAppliedEntries((proposal as { applied_keys?: unknown }).applied_keys), [proposal])
+  for (const applied of serverApplied) if (applied.createdId && !refsRef.current.has(applied.key)) refsRef.current.set(applied.key, applied.createdId)
 
   const [statuses, setStatuses] = useState<Record<string, CardStatus>>(() => {
-    const applied = loadAppliedKeys(proposal.id)
+    const local = loadAppliedKeys(proposal.id)
     const initial: Record<string, CardStatus> = {}
-    for (const entry of entries) initial[entry.key] = applied.has(entry.key) ? 'applied' : 'pending'
+    for (const entry of entries) initial[entry.key] = local.has(entry.key) || serverApplied.some((a) => a.key === entry.key) ? 'applied' : 'pending'
     return initial
   })
+  // Another device (or organiser) applied an action while this one was open: its card turns to "Applied" here too.
+  useEffect(() => {
+    if (serverApplied.length === 0) return
+    setStatuses((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const applied of serverApplied) {
+        if (next[applied.key] === 'pending') {
+          next[applied.key] = 'applied'
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [serverApplied])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [overrides, setOverrides] = useState<Record<string, ProposedAction>>({})
   const [editingKey, setEditingKey] = useState<string | null>(null)
@@ -119,15 +139,29 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
     const action = effectiveAction(entry)
     if (!action || !user) return false
     setStatus(entry.key, 'applying')
+    let claim: Awaited<ReturnType<typeof claimProposalAction>> | null = null
     try {
+      // Claim first: if another device already applied this one, nothing is written twice.
+      claim = await claimProposalAction(proposal.id, entry.key)
+      if (claim === 'already') {
+        saveAppliedKey(proposal.id, entry.key)
+        showToast({ type: 'info', message: 'Already done', description: 'This change was already approved, here or on another device.' })
+        queryClient.invalidateQueries({ queryKey: queryKeys.proposals(trip.id) })
+        return true
+      }
       const createdRef = await applyAction(action, { tripId: trip.id, userId: user.id, baseCurrency: trip.base_currency || 'GBP' }, refsRef.current)
-      if (createdRef) refsRef.current.set(action.idempotency_key, createdRef.id)
+      if (createdRef) {
+        refsRef.current.set(action.idempotency_key, createdRef.id)
+        if (claim === 'claimed') await recordProposalCreated(proposal.id, entry.key, createdRef.id)
+      }
       saveAppliedKey(proposal.id, entry.key)
       const desc = describeAction(action, describeCtx)
       showToast({ type: 'success', message: `${desc.title} — done`, description: desc.summary })
       queryClient.invalidateQueries({ queryKey: queryKeys.trip(trip.id) })
       return true
     } catch (err) {
+      // The write did not happen: give the claim back so the card can be tried again.
+      if (claim === 'claimed') await releaseProposalAction(proposal.id, entry.key)
       setErrors((prev) => ({ ...prev, [entry.key]: (err as Error).message }))
       showToast({ type: 'error', message: 'Could not apply change', description: (err as Error).message })
       return false
@@ -260,6 +294,13 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
                       )}
                       <Button size="sm" variant="ghost" onClick={() => handleDiscard(entry)}>
                         Discard
+                      </Button>
+                    </div>
+                  )}
+                  {status === 'error' && action && (
+                    <div className="mt-2">
+                      <Button size="sm" variant="secondary" onClick={() => handleApprove(entry)}>
+                        Try again
                       </Button>
                     </div>
                   )}

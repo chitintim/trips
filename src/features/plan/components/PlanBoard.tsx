@@ -11,6 +11,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { formatDayHeader } from '../../timeline/lib/dayGrouping'
 import { addDays, boardDays } from '../../../lib/tripWindow'
+import { useTripToday } from '../../../lib/time'
 import { getMyTravelEvents, travelLegSummary, isMainTravelLeg } from '../../people/lib/travelDetails'
 import { isViewerOut } from '../../decisions/lib/answerModel'
 import { PlanItemCard } from './PlanItemCard'
@@ -27,6 +28,8 @@ import { selectDaysItems } from '../lib/questionsModel'
 import {
   groupTravelForDay,
   mergeDayEntries,
+  outUserIds,
+  withoutOutTravel,
   type DayTravelGrouping,
   type TravelUserLike,
 } from '../lib/travelGrouping'
@@ -114,12 +117,18 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
 
   const placesById = useMemo(() => new Map((places || []).map((p) => [p.id, p])), [places])
 
+  // The raw timeline rows by id: the plan items carry no metadata or travellers, so travel is read from these.
+  const eventsById = useMemo(() => new Map((events || []).map((e) => [e.id, e])), [events])
+
   // What is happening: events, booked items and decided winners. Options of
-  // open questions never show here.
+  // open questions never show here. People who are out (declined, cancelled,
+  // removed) keep no travel rows on the plan: "Dana arrives" for someone who
+  // is not coming is noise, and counts towards a transfer nobody needs.
+  const outIds = useMemo(() => outUserIds(participants ?? []), [participants])
   const days = useMemo(() => {
     const decidedIds = new Set((sections || []).filter((s) => s.status === 'completed').map((s) => s.id))
-    return selectDaysItems(items, decidedIds)
-  }, [items, sections])
+    return selectDaysItems(withoutOutTravel(items, eventsById, outIds), decidedIds)
+  }, [items, sections, eventsById, outIds])
   const shown = days.scheduled
 
   const dayDates = useMemo(
@@ -131,7 +140,6 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   // Same-flight/same-minute travel consolidation (travelGrouping.ts):
   // display-level only — the per-person DB rows are untouched, each day
   // just swaps N near-identical "X arrives" cards for one grouped row.
-  const eventsById = useMemo(() => new Map((events || []).map((e) => [e.id, e])), [events])
   const travelUsersById = useMemo<Map<string, TravelUserLike>>(
     () =>
       new Map(
@@ -186,9 +194,9 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   const companionSuggestions = useMemo(() => {
     if (!isOrganizer) return []
     const transferSuggestions = suggestTransfers(bookings || [], items, flightTimesByBookingId)
-    const accommodationSuggestions = suggestAccommodationEvents(bookings || [], items, materializedKeys, trip.end_date)
+    const accommodationSuggestions = suggestAccommodationEvents(bookings || [], items, materializedKeys)
     return [...transferSuggestions, ...accommodationSuggestions].filter((s) => !dismissedSuggestionKeys.has(s.key))
-  }, [isOrganizer, bookings, items, flightTimesByBookingId, materializedKeys, trip.end_date, dismissedSuggestionKeys])
+  }, [isOrganizer, bookings, items, flightTimesByBookingId, materializedKeys, dismissedSuggestionKeys])
 
   const timeClashFlags = useMemo(() => detectTimeClashes(shown), [shown])
   const clashedIds = useMemo(() => clashedItemIds(timeClashFlags), [timeClashFlags])
@@ -252,9 +260,10 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
 
   // Display density (UPGRADE_MASTER_PLAN.md §13 build brief, no AI): busy
   // or past days collapse their decided/booked items behind a summary line
-  // by default. `today` is computed once per render rather than per day —
-  // cheap and keeps every day's density check consistent within one paint.
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  // by default. `today` is the trip's own calendar day (not the UTC day, which
+  // is yesterday for part of every morning east of Greenwich) and rolls over by
+  // itself at midnight, so a phone left open overnight still collapses yesterday.
+  const today = useTripToday({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null })
   const toggleExpandedDenseDay = (date: string) => {
     setExpandedDenseDays((prev) => {
       const next = new Set(prev)

@@ -22,8 +22,7 @@
  *  dates up to a week either side are normal, see src/lib/tripWindow.ts.)
  */
 import type { PlanItem } from './planItems'
-import type { Booking } from '../../../lib/queries/useBookings'
-import { bookingLooksLikeAccommodation, bookingLooksLikeFlight } from './derivedMilestones'
+import { bookingLooksLikeAccommodation, bookingLooksLikeFlight, bookingStayEnd, isLiveBooking, type PlanBooking } from './derivedMilestones'
 
 export type CompanionSuggestionKind = 'suggest_transfer' | 'suggest_checkin' | 'suggest_checkout'
 
@@ -81,9 +80,10 @@ function addMinutes(date: string, minutes: number): { date: string; time: number
  * time at all still gets a same-day suggestion since "when exactly" isn't
  * knowable, and the prefill leaves the time blank for the user to fill).
  */
-export function suggestTransfers(bookings: Booking[], items: PlanItem[], flightTimesByBookingId: Map<string, string | null>): CompanionSuggestion[] {
+export function suggestTransfers(bookings: PlanBooking[], items: PlanItem[], flightTimesByBookingId: Map<string, string | null>): CompanionSuggestion[] {
   const suggestions: CompanionSuggestion[] = []
   for (const booking of bookings) {
+    if (!isLiveBooking(booking)) continue
     if (!booking.booking_date) continue
     if (!bookingLooksLikeFlight(booking)) continue
 
@@ -121,13 +121,13 @@ export function suggestTransfers(bookings: Booking[], items: PlanItem[], flightT
  * the same thing).
  */
 export function suggestAccommodationEvents(
-  bookings: Booking[],
+  bookings: PlanBooking[],
   items: PlanItem[],
-  materializedDerivedKeys: Set<string>,
-  tripEndDate: string
+  materializedDerivedKeys: Set<string>
 ): CompanionSuggestion[] {
   const suggestions: CompanionSuggestion[] = []
   for (const booking of bookings) {
+    if (!isLiveBooking(booking)) continue
     if (!booking.booking_date) continue
     if (!bookingLooksLikeAccommodation(booking)) continue
 
@@ -146,8 +146,10 @@ export function suggestAccommodationEvents(
       })
     }
 
+    // The check-out day is the booking's own end date, or one night after check-in when it has none (never the last day of the trip).
+    const checkoutDate = bookingStayEnd(booking) ?? booking.booking_date
     const alreadyCheckout = items.some(
-      (i) => i.category === 'accommodation' && i.date === tripEndDate && (i.stage === 'decided' || i.stage === 'booked') && i.id !== booking.timeline_event_id
+      (i) => i.category === 'accommodation' && i.date === checkoutDate && (i.stage === 'decided' || i.stage === 'booked') && i.id !== booking.timeline_event_id
     )
     if (!alreadyCheckout) {
       suggestions.push({
@@ -155,7 +157,7 @@ export function suggestAccommodationEvents(
         kind: 'suggest_checkout',
         title: 'Add a check-out event?',
         description: `Put "${booking.title}" check-out on the plan too.`,
-        prefill: { title: `Check out: ${booking.title}`, category: 'accommodation', event_date: tripEndDate },
+        prefill: { title: `Check out: ${booking.title}`, category: 'accommodation', event_date: checkoutDate },
         sourceBookingId: booking.id,
       })
     }

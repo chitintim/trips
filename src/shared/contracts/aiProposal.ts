@@ -16,6 +16,9 @@
 import { z } from 'zod'
 import { UuidSchema, DateOnlySchema } from './common'
 
+/** A 24-hour clock time, "19:00" (seconds are tolerated, "19:00:00", because the database prints them that way). Anything else ("7pm", "evening") would only fail at the database when approved, so it is refused here. */
+const TimeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'Use a 24-hour time such as 19:00')
+
 /** Caller-supplied key so re-applying the same proposal batch is a no-op. */
 const IdempotencyKeySchema = z.string().min(1).max(128)
 
@@ -46,8 +49,8 @@ export const CreateEventActionSchema = z.object({
   trip_id: UuidSchema,
   title: z.string().min(1).max(200),
   event_date: DateOnlySchema,
-  start_time: z.string().nullable().optional(),
-  end_time: z.string().nullable().optional(),
+  start_time: TimeOfDaySchema.nullable().optional(),
+  end_time: TimeOfDaySchema.nullable().optional(),
   all_day: z.boolean().optional(),
   category: z
     .enum(['flight', 'accommodation', 'transport', 'activity', 'dining', 'transfer', 'meeting_point', 'free_time', 'other'])
@@ -101,8 +104,8 @@ export const UpdateEventActionSchema = z.object({
   event_id: UuidSchema,
   title: z.string().min(1).max(200).optional(),
   event_date: DateOnlySchema.optional(),
-  start_time: z.string().nullable().optional(),
-  end_time: z.string().nullable().optional(),
+  start_time: TimeOfDaySchema.nullable().optional(),
+  end_time: TimeOfDaySchema.nullable().optional(),
   location: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
 })

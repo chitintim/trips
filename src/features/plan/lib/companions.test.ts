@@ -100,13 +100,13 @@ describe('suggestTransfers', () => {
 describe('suggestAccommodationEvents', () => {
   it('suggests check-in and check-out when neither exists', () => {
     const bookings = [booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' })]
-    const suggestions = suggestAccommodationEvents(bookings, [], new Set(), '2026-08-05')
+    const suggestions = suggestAccommodationEvents(bookings, [], new Set())
     expect(suggestions.map((s) => s.kind).sort()).toEqual(['suggest_checkin', 'suggest_checkout'])
   })
 
   it('skips check-in when already materialized as a derived milestone', () => {
     const bookings = [booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' })]
-    const suggestions = suggestAccommodationEvents(bookings, [], new Set(['accommodation_span:b1']), '2026-08-05')
+    const suggestions = suggestAccommodationEvents(bookings, [], new Set(['accommodation_span:b1']))
     expect(suggestions.find((s) => s.kind === 'suggest_checkin')).toBeUndefined()
     expect(suggestions.find((s) => s.kind === 'suggest_checkout')).toBeTruthy()
   })
@@ -114,13 +114,27 @@ describe('suggestAccommodationEvents', () => {
   it('skips check-in when a real accommodation item already exists that day', () => {
     const bookings = [booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' })]
     const items = [item({ id: 'e1', category: 'accommodation', date: '2026-08-01', stage: 'decided' })]
-    const suggestions = suggestAccommodationEvents(bookings, items, new Set(), '2026-08-05')
+    const suggestions = suggestAccommodationEvents(bookings, items, new Set())
     expect(suggestions.find((s) => s.kind === 'suggest_checkin')).toBeUndefined()
+  })
+
+  it('puts the check-out on the booking\'s own end date, or one night after check-in when it has none (never the last day of the trip)', () => {
+    const withEnd = suggestAccommodationEvents([{ ...booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' }), end_date: '2026-08-04' }], [], new Set())
+    expect(withEnd.find((s) => s.kind === 'suggest_checkout')?.prefill.event_date).toBe('2026-08-04')
+    const without = suggestAccommodationEvents([booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01' })], [], new Set())
+    expect(without.find((s) => s.kind === 'suggest_checkout')?.prefill.event_date).toBe('2026-08-02')
+  })
+
+  it('ignores a cancelled booking: no check-in, no check-out, no transfer', () => {
+    const stay = booking({ id: 'b1', title: 'Chalet Rosalp', booking_date: '2026-08-01', status: 'cancelled' })
+    const flight = booking({ id: 'b2', title: 'BA456 flight', booking_date: '2026-08-01', status: 'cancelled' })
+    expect(suggestAccommodationEvents([stay], [], new Set())).toHaveLength(0)
+    expect(suggestTransfers([flight], [], new Map())).toHaveLength(0)
   })
 
   it('ignores non-accommodation bookings', () => {
     const bookings = [booking({ id: 'b1', title: 'BA456 flight', booking_date: '2026-08-01' })]
-    expect(suggestAccommodationEvents(bookings, [], new Set(), '2026-08-05')).toHaveLength(0)
+    expect(suggestAccommodationEvents(bookings, [], new Set())).toHaveLength(0)
   })
 })
 

@@ -45,6 +45,8 @@ describe('addFlow', () => {
     expect(guessCategory('Flight to Tokyo')).toBe('flight')
     expect(guessCategory('Dinner at Kumo')).toBe('dining')
     expect(guessCategory('Airport shuttle')).toBe('transfer')
+    expect(guessCategory('Shinkansen to Nagano')).toBe('transport')
+    expect(guessCategory('Tram to the old town')).toBe('transport')
     expect(guessCategory('Something odd')).toBe('other')
   })
 

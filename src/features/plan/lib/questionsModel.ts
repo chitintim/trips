@@ -138,7 +138,11 @@ export interface QuestionsEmptyState {
  * Empty states (5.8). Only called when there is nothing to list.
  * `allClear` is the separate, positive state: questions exist but none is open.
  */
-export function questionsEmptyState(isOrganizer: boolean): QuestionsEmptyState {
+export function questionsEmptyState(isOrganizer: boolean, tripFinished = false): QuestionsEmptyState {
+  // A finished trip has nothing to ask: no "Ask the group" button that opens a chooser with nothing useful in it.
+  if (tripFinished) {
+    return { title: 'No questions were asked.', description: 'This trip is over, so nothing is waiting on an answer.', showAsk: false, showStarters: false }
+  }
   return {
     title: 'No questions yet.',
     description: "When the group needs to decide something, it'll show up here.",
@@ -190,4 +194,17 @@ export function selectDaysItems(items: ReadonlyArray<PlanItem>, decidedSectionId
     else notScheduled.push(item)
   }
   return { scheduled, notScheduled }
+}
+
+/**
+ * What the Map lens pins. Like the Days lens it never shows the options that LOST a decided question (they used to stay on the map as hollow
+ * "(proposed)" pins for ever), but unlike it, options of a still-open question do show (hollow, "proposed"): the map is where people look at where
+ * the choices are.
+ */
+export function selectMapItems(items: ReadonlyArray<PlanItem>, decidedSectionIds: ReadonlySet<string>): PlanItem[] {
+  return items.filter((item) => {
+    if (item.idKind === 'event') return true
+    if (!item.sectionId || !decidedSectionIds.has(item.sectionId)) return true
+    return item.isUnscheduledWinner || item.stage === 'booked'
+  })
 }

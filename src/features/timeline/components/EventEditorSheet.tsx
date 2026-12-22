@@ -96,9 +96,11 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const tripId = trip.id
   const tripCurrency = trip.base_currency || trip.accommodation_cost_currency || 'GBP'
   const isEditing = !!event
-  const { canManageTrip } = useTripPermissions(trip)
+  const { canManageTrip, isLoading: permissionsLoading } = useTripPermissions(trip)
   const queryClient = useQueryClient()
   // A member's own just-me item (or a new one): saved through the RPC, no attendees, no cost.
+  // While who-can-do-what is still loading `canManageTrip` is false for everyone, which would send an organiser's first save down the "just me" path
+  // (an own-only row, no cost, no attendees). Saving waits for the answer instead.
   const memberMode = !canManageTrip
   const memberMayEdit = !memberMode || !event || (!!user && isMyPlanItem(event, user.id))
   const [memberBusy, setMemberBusy] = useState(false)
@@ -168,7 +170,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   }
 
   const handleSave = async () => {
-    if (!user) return
+    if (!user || permissionsLoading) return
     if (!values.title.trim()) {
       showToast({ type: 'error', message: 'Please enter a title' })
       return
@@ -429,7 +431,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
             <Button variant="ghost" onClick={handleClose} disabled={isSaving}>
               Cancel
             </Button>
-            <Button onClick={handleSave} isLoading={isSaving}>
+            <Button onClick={handleSave} isLoading={isSaving || permissionsLoading}>
               {isEditing ? 'Save event' : 'Add event'}
             </Button>
           </div>

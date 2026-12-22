@@ -4,7 +4,7 @@
 // timeline under the CALLER's JWT -> asks MODEL_REORGANIZE_PLAN (claude-sonnet-5-5, effort medium) for a batch of
 // ProposedAction suggestions against the full aiProposal contract (create/
 // update/move sections & options, never a silent delete) -> chunks the
-// result into <=20-action proposals (<=60 actions total) -> inserts each
+// result into proposals of about 20 actions (<=60 actions total; a new question and the actions that point at it always stay in one proposal) -> inserts each
 // as a pending ai_proposals row under the caller's JWT, same review-before-
 // write pipeline as ingest/chat (plan §13.2/3: AI never writes directly).
 //
@@ -26,6 +26,7 @@ import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/
 import { createMessageStreamed, extractText, MODEL_REORGANIZE_PLAN } from '../_shared/anthropic.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
+import { chunkActions } from './chunkActions.ts'
 import { MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, referencedIdsAreKnown, snapshotIds, snapshotItemCount, type SnapshotIds } from './snapshotIds.ts'
 import { ProposalSchema, ProposedActionSchema, ProposedActionJsonSchema, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
 
@@ -68,13 +69,6 @@ interface RequestBody {
 function truncate(text: string | null | undefined, max = 600): string | null {
   if (!text) return null
   return text.length > max ? `${text.slice(0, max)}…` : text
-}
-
-/** Chunks a flat action list into groups of at most `size` -- the "multi-proposal chunking is the server's job" rule from the aiProposal contract doc. */
-function chunkActions(actions: ProposedAction[], size: number): ProposedAction[][] {
-  const chunks: ProposedAction[][] = []
-  for (let i = 0; i < actions.length; i += size) chunks.push(actions.slice(i, i + size))
-  return chunks
 }
 
 /**

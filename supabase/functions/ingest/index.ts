@@ -21,7 +21,7 @@ import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/
 import { createMessage, extractText, MODEL_INGEST, type AnthropicContentBlock } from '../_shared/anthropic.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
 import { logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
-import { IngestResultSchema, IngestResultJsonSchema, type IngestResult } from '../_shared/contracts/ingestResult.ts'
+import { IngestResultSchema, IngestResultJsonSchema, fromWireIngest, type IngestResult } from '../_shared/contracts/ingestResult.ts'
 import { ProposalSchema, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
 import { reconcileReceipt } from '../_shared/receiptReconciliation.ts'
 import { countPdfPages } from '../parse-receipt/fileType.ts'
@@ -155,8 +155,8 @@ Deno.serve(async (req) => {
     const admin = serviceClient()
     const response = await withAiBudget(admin, { userId: user.id, tripId: trip_id, feature: 'ingest', estimateUsd: ingestEstimateUsd(file, pdfPages) }, async (tally) => {
       modelStarted = true
-      // The hand-written IngestResultJsonSchema uses oneOf (anyOf-family is supported by structured outputs); we validate with Zod
-      // afterwards regardless, so a schema drift fails loudly rather than silently.
+      // The schema is the wire shape the API accepts (fromWireIngest undoes it); Zod validates afterwards, so a schema
+      // drift fails loudly rather than silently.
       const r = await createMessage({
         model: MODEL_INGEST,
         max_tokens: 8192,
@@ -185,7 +185,7 @@ Deno.serve(async (req) => {
 
     let result: IngestResult
     try {
-      result = IngestResultSchema.parse(JSON.parse(extractText(response)))
+      result = IngestResultSchema.parse(fromWireIngest(JSON.parse(extractText(response))))
     } catch (parseError) {
       if (parseError instanceof AiCallError) throw parseError
       throw new AiCallError('unreadable', 'response did not match IngestResult', "We couldn't make sense of that. Try pasting less, or add it by hand.")

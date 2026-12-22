@@ -827,7 +827,20 @@ BEGIN
     INSERT INTO _rh_ctx VALUES ('compare', left(v_cmp, 3800));
     PERFORM pg_temp.rh_rec('sweep.every_trip_sums_to_zero', v_bad = 0, format('%s trips checked; not zero: %s %s', v_trips, v_bad, left(v_unsum, 120)));
     PERFORM pg_temp.rh_rec('sweep.old_vs_new', true, format('people whose balance differs: %s in %s trips, largest difference %s minor units (listed after COMPARE)', v_diff_people, v_diff_trips, v_maxdiff));
-    PERFORM pg_temp.rh_rec('sweep.wrapper_equals_ledger', NOT EXISTS (SELECT 1 FROM _cmp c WHERE (SELECT w.net_minor FROM public.trip_participant_balance_minor(c.trip, c.usr) w) <> c.new_minor), 'trip_participant_balance_minor equals the ledger for every person');
+    -- The wrapper is the exact ledger, except on a FROZEN trip, where a person within the tolerance (one minor unit, plus one per expense in another currency they are in) reads as 0.
+    PERFORM pg_temp.rh_rec('sweep.wrapper_equals_ledger', count(*) FILTER (WHERE w.net_minor IS DISTINCT FROM x.want) = 0,
+        format('wrong: %s of %s people; frozen-trip rounding read as settled: %s', count(*) FILTER (WHERE w.net_minor IS DISTINCT FROM x.want), count(*), count(*) FILTER (WHERE x.want <> x.new_minor)))
+      FROM (
+        SELECT c.trip, c.usr, c.new_minor,
+               CASE WHEN t.settlement_snapshot IS NOT NULL AND abs(c.new_minor) <= 1 + (
+                      SELECT count(*) FROM public.expenses e WHERE e.trip_id = c.trip AND e.currency IS DISTINCT FROM t.base_currency AND e.fx_rate IS NOT NULL
+                        AND (e.paid_by = c.usr
+                             OR EXISTS (SELECT 1 FROM public.expense_splits sp WHERE sp.expense_id = e.id AND sp.user_id = c.usr)
+                             OR EXISTS (SELECT 1 FROM public.expense_item_claims k WHERE k.expense_id = e.id AND k.user_id = c.usr)))
+                    THEN 0 ELSE c.new_minor END AS want
+        FROM _cmp c JOIN public.trips t ON t.id = c.trip
+      ) x
+      LEFT JOIN LATERAL public.trip_participant_balance_minor(x.trip, x.usr) w ON true;
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('sweep', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;

@@ -14,7 +14,7 @@ import {
 } from '../_shared/anthropic.ts'
 import { AiCallError } from '../_shared/aiError.ts'
 import { reconcileReceipt, buildRepairPrompt, type ReconciliationResult } from '../_shared/receiptReconciliation.ts'
-import { ReceiptParseResultSchema, type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
+import { ReceiptParseResultSchema, fromWireReceipt, type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
 import { buildReceiptRequest } from './receiptRequest.ts'
 
 export interface PipelineConfig {
@@ -51,7 +51,7 @@ export function addUsage(a: AnthropicUsage, b: AnthropicUsage): AnthropicUsage {
 /** JSON + schema validation of the model's text; any failure is the coded 'unreadable'. */
 export function parseReceiptText(text: string): ReceiptParseResult {
   try {
-    return ReceiptParseResultSchema.parse(JSON.parse(text))
+    return ReceiptParseResultSchema.parse(fromWireReceipt(JSON.parse(text)))
   } catch {
     throw new AiCallError('unreadable', 'response did not match ReceiptParseResult')
   }

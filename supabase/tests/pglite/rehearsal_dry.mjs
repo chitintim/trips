@@ -89,6 +89,19 @@ const chatSettings = !!process.env.REH_FILE && process.env.REH_FILE.startsWith('
 await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true)`, [TT, U(chatSettings ? 10 : 1), U(2)])
 if (process.env.FROZEN) await db.query(`update trips set settlement_snapshot='{"transactions":[]}' where id=$1`, [TT])
 await db.query(`insert into notifications(trip_id,user_id,kind,dedupe_key) values ($1,$2,'action_due_7d','existing:1')`, [TT, U(1)])
+// The ledger rehearsal sweeps EVERY trip, and live has a frozen trip whose ledger is a few pence out (rounding from before ledger v2): the check must accept the wrapper's 0 there,
+// and still demand the exact ledger for a person outside the tolerance. GBP trip, one EUR 30.00 expense at 0.85 split three ways (850p each), one GBP 5.00 expense:
+// U(2) paid 2p short, U(3) 2p over (both within the tolerance of 2); U(4) still owes 500p and U(1) is owed it (both outside).
+if (process.env.REH_FILE?.startsWith('20261221130000')) {
+  const F = 'f0f0f0f0-0000-4000-8000-000000000001'
+  await db.query(`insert into trips(id,name,created_by,base_currency) values ($1,'frozen with rounding drift',$2,'GBP')`, [F, U(1)])
+  for (const [amount, currency, rate, who] of [[30, 'EUR', 0.85, [1, 2, 3]], [10, 'GBP', null, [1, 4]]]) {
+    const id = (await db.query(`insert into expenses(trip_id,paid_by,amount,currency,description,fx_rate) values ($1,$2,$3,$4,'drift fixture',$5) returning id`, [F, U(1), amount, currency, rate])).rows[0].id
+    for (const u of who) await db.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,$3)`, [id, U(u), amount / who.length])
+  }
+  for (const [from, amount] of [[2, 8.48], [3, 8.52]]) await db.query(`insert into settlements(trip_id,from_user_id,to_user_id,amount,currency,status,settled_at,created_by) values ($1,$2,$3,$4,'GBP','confirmed',now(),$2)`, [F, U(from), U(1), amount])
+  await db.query(`update trips set settlement_snapshot='{"transactions":[]}' where id=$1`, [F])
+}
 const snap = async () => JSON.stringify([
   (await db.query(`select (select count(*) from expenses) e, (select count(*) from expense_line_items) li, (select count(*) from expense_item_claims) c, (select count(*) from activity_feed) a, (select count(*) from notifications) n, (select settlement_snapshot is not null from trips where id='${TT}') frozen`)).rows[0],
   (await db.query(`select count(*)::int n, md5(string_agg(proname||pg_get_function_identity_arguments(oid)||md5(prosrc), ',' order by proname, oid::text)) m from pg_proc where pronamespace='public'::regnamespace`)).rows[0],

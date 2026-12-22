@@ -14,7 +14,7 @@
  *   happens in code, not the model -- this schema only describes shape.
  */
 import { z } from 'zod'
-import { CurrencyCodeSchema, DateOnlySchema, ConfidenceSchema } from './common'
+import { CurrencyCodeSchema, DateOnlySchema, ConfidenceSchema, blanksToNull, dropBlanks, isRecord } from './common'
 
 export const LineItemDiscountSchema = z.object({
   amount: z.number().nullable().optional(),
@@ -102,53 +102,70 @@ export type ServiceCharge = z.infer<typeof ServiceChargeSchema>
 export type ReceiptParseResult = z.infer<typeof ReceiptParseResultSchema>
 
 /**
- * Hand-written JSON Schema mirror of ReceiptParseResultSchema, for passing
- * to Claude's structured-output `output_config: {format: {type: "json_schema"}}`.
- * Kept in sync manually with the Zod schema above (no zod-to-json-schema
- * dependency) -- update both together.
+ * Hand-written JSON Schema for Claude's structured output `output_config: {format: {type: "json_schema"}}`.
+ * It is the WIRE shape, not the contract: text the model cannot see is "" (see fromWireReceipt), and only numbers
+ * that may be missing are optional, listed after the required properties. Kept in step with the Zod schema above
+ * by hand; _shared/apiSchemas.test.ts checks the API's rules (no minimum/maximum, closed objects, and the limits
+ * of 24 optional properties and 16 unions per request).
  */
+const TEXT = { type: 'string' } as const
+const NUMBER = { type: 'number' } as const
+
 export const ReceiptParseResultJsonSchema = {
   name: 'ReceiptParseResult',
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['document_kind', 'overall_confidence', 'expense_category', 'vendor_name', 'receipt_date', 'currency', 'line_items', 'subtotal', 'total'],
+    required: [
+      'document_kind',
+      'overall_confidence',
+      'expense_category',
+      'vendor_name',
+      'vendor_name_english',
+      'vendor_address',
+      'receipt_date',
+      'currency',
+      'line_items',
+      'tax',
+      'discounts',
+      'subtotal',
+      'total',
+      'confidence',
+      'notes',
+    ],
     properties: {
-      document_kind: { type: 'string', enum: ['receipt', 'not_a_receipt', 'unreadable'] },
-      overall_confidence: { type: ['number', 'null'] },
-      expense_category: { type: ['string', 'null'], enum: ['food', 'accommodation', 'transport', 'activities', 'equipment', 'other', null] },
-      vendor_name: { type: ['string', 'null'] },
-      vendor_name_english: { type: ['string', 'null'] },
-      vendor_address: { type: ['string', 'null'] },
-      receipt_date: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      document_kind: { type: 'string', enum: DocumentKindSchema.options },
+      overall_confidence: NUMBER,
+      expense_category: { type: 'string', enum: ReceiptCategorySchema.options },
+      vendor_name: TEXT,
+      vendor_name_english: TEXT,
+      vendor_address: TEXT,
+      receipt_date: { type: 'string', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' },
       currency: { type: 'string', pattern: '^[A-Z]{3}$' },
       line_items: {
         type: 'array',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['line_number', 'name_original', 'quantity', 'unit_price', 'line_total', 'printed_field'],
+          required: ['line_number', 'name_original', 'name_english', 'quantity', 'unit_price', 'line_total', 'printed_field', 'discounts'],
           properties: {
             line_number: { type: 'integer' },
-            name_original: { type: 'string' },
-            name_english: { type: ['string', 'null'] },
-            quantity: { type: 'number' },
-            unit_price: { type: 'number' },
-            line_total: { type: 'number' },
+            name_original: TEXT,
+            name_english: TEXT,
+            quantity: NUMBER,
+            unit_price: NUMBER,
+            line_total: NUMBER,
             printed_field: { type: 'string', enum: ['unit_price', 'line_total', 'both', 'ambiguous'] },
             discounts: {
               type: 'array',
               items: {
                 type: 'object',
                 additionalProperties: false,
-                properties: {
-                  amount: { type: ['number', 'null'] },
-                  percent: { type: ['number', 'null'] },
-                  reason: { type: ['string', 'null'] },
-                },
+                required: ['reason'],
+                properties: { reason: TEXT, amount: NUMBER, percent: NUMBER },
               },
             },
-            confidence: { type: 'number' },
+            confidence: NUMBER,
           },
         },
       },
@@ -157,55 +174,60 @@ export const ReceiptParseResultJsonSchema = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['amount', 'inclusive'],
-          properties: {
-            label: { type: 'string' },
-            rate: { type: ['number', 'null'] },
-            amount: { type: 'number' },
-            inclusive: { type: 'boolean' },
-          },
+          required: ['label', 'amount', 'inclusive'],
+          properties: { label: TEXT, amount: NUMBER, inclusive: { type: 'boolean' }, rate: NUMBER },
         },
       },
-      service_charge: {
-        type: ['object', 'null'],
-        additionalProperties: false,
-        required: ['auto'],
-        properties: {
-          amount: { type: ['number', 'null'] },
-          percent: { type: ['number', 'null'] },
-          auto: { type: 'boolean' },
-        },
-      },
-      tip: { type: ['number', 'null'] },
       discounts: {
         type: 'array',
         items: {
           type: 'object',
           additionalProperties: false,
-          properties: {
-            label: { type: 'string' },
-            amount: { type: ['number', 'null'] },
-            percent: { type: ['number', 'null'] },
-          },
+          required: ['label'],
+          properties: { label: TEXT, amount: NUMBER, percent: NUMBER },
         },
       },
-      rounding_adjustment: { type: ['number', 'null'] },
       subtotal: { type: ['number', 'null'] },
-      total: { type: 'number' },
+      total: NUMBER,
       confidence: {
         type: 'array',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['field', 'confidence'],
-          properties: {
-            field: { type: 'string' },
-            confidence: { type: 'number' },
-            note: { type: 'string' },
-          },
+          required: ['field', 'confidence', 'note'],
+          properties: { field: TEXT, confidence: NUMBER, note: TEXT },
         },
       },
-      notes: { type: ['string', 'null'] },
+      notes: TEXT,
+      service_charge: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['auto'],
+        properties: { auto: { type: 'boolean' }, amount: NUMBER, percent: NUMBER },
+      },
+      tip: NUMBER,
+      rounding_adjustment: NUMBER,
     },
   },
 } as const
+
+/** The model's JSON (wire shape) as the input of ReceiptParseResultSchema. Validates nothing itself. */
+export function fromWireReceipt(raw: unknown): unknown {
+  const receipt = blanksToNull(raw, ['vendor_name', 'vendor_name_english', 'vendor_address', 'receipt_date', 'notes'])
+  if (!isRecord(receipt)) return receipt
+  // "Did not say" is null in the contract, never a missing key.
+  receipt.overall_confidence ??= null
+  receipt.expense_category ??= null
+  const each = (list: unknown, fn: (item: unknown) => unknown) => (Array.isArray(list) ? list.map(fn) : list)
+  if ('line_items' in receipt) {
+    receipt.line_items = each(receipt.line_items, (item) => {
+      const line = blanksToNull(item, ['name_english'])
+      if (isRecord(line) && 'discounts' in line) line.discounts = each(line.discounts, (d) => blanksToNull(d, ['reason']))
+      return line
+    })
+  }
+  if ('tax' in receipt) receipt.tax = each(receipt.tax, (t) => dropBlanks(t, ['label']))
+  if ('discounts' in receipt) receipt.discounts = each(receipt.discounts, (d) => dropBlanks(d, ['label']))
+  if ('confidence' in receipt) receipt.confidence = each(receipt.confidence, (c) => dropBlanks(c, ['note']))
+  return receipt
+}

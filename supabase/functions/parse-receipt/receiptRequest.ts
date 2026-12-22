@@ -39,8 +39,9 @@ CORE PRINCIPLES
 8. Record your confidence (0-1) for uncertain fields in the \`confidence\` array, and use \`notes\` for anything unusual you noticed. Set \`overall_confidence\` (0-1) to how sure you are that you read the WHOLE receipt, total included, correctly (0.9+ for a clear, complete receipt). Set \`expense_category\` to the one best category for the whole receipt: food (restaurants, cafes, bars, groceries, takeaway), accommodation, transport (taxi, train, fuel, parking, flights), activities (tickets, tours, lessons, passes), equipment (gear, rentals, shop goods) or other. Judge by what was bought, not by letters inside words.
 9. Do NOT perform any arithmetic reconciliation yourself, and do NOT adjust any number you read from the receipt to make totals match -- report exactly what is printed, even if it looks internally inconsistent. A separate verification pass handles reconciliation.
 10. The currency must be a 3-letter ISO 4217 code inferred from symbols/context (¥ + Japanese text -> JPY, € -> EUR, £ -> GBP, $ + US context -> USD, etc).
-11. \`receipt_date\` must be YYYY-MM-DD, or null if no date is visible.
-12. If the receipt is a PDF (e.g. an emailed invoice), read it the same way as an image.
+11. \`receipt_date\` must be YYYY-MM-DD, or an empty string if no date is visible.
+12. For any text the receipt does not show (vendor address, an English name, a note), write an empty string; for a number it does not show (a tip, a service charge, a rounding adjustment, a percentage), leave the property out. \`subtotal\` is null when none is printed. Never write 0 or a guess instead.
+13. If the receipt is a PDF (e.g. an emailed invoice), read it the same way as an image.
 
 Return ONLY the structured ReceiptParseResult -- no prose commentary outside the schema.`
 
@@ -48,7 +49,7 @@ const USER_INSTRUCTION = 'Extract this receipt into the ReceiptParseResult schem
 
 /** Appended when a reply was cut off at the output ceiling: the same receipt, written shorter. */
 export const COMPACT_INSTRUCTION =
-  'Your previous reply was cut off because it was too long. Extract the same receipt again in compact form: omit name_english, omit the confidence array and notes, leave out line-level discounts that are also in the totals, and keep name_original short (at most 40 characters). Do not leave out any legible line, and keep every amount exactly as printed.'
+  'Your previous reply was cut off because it was too long. Extract the same receipt again in compact form: write an empty string for name_english and notes, return an empty confidence array, return an empty discounts list for a line whose discount is also in the totals, and keep name_original short (at most 40 characters). Do not leave out any legible line, and keep every amount exactly as printed.'
 
 export interface ReceiptRequestConfig {
   model?: string

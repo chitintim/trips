@@ -273,7 +273,7 @@ Rollback of anything found: the layer it belongs to (section 2), front end first
 2. Then turn open sign-up OFF (section 9), last. Previous front end: its sign-up page stops working ("Signups are currently disabled"), which is why it goes last. Rollback: switch it back on.
 3. On a real phone: a HEIC photo twice (receipt and avatar), a receipt PDF, the back gesture with sheets and a half-typed form, airplane mode then open a trip, lock for an hour and unlock, the Android share target.
 4. Set the time zone of each upcoming trip (Trip settings); Japow 2027 is `Asia/Tokyo`.
-5. The sign-in and verification code emails (Supabase Auth templates, unchanged by this release) still say "Trips"; say if they should say "Tim's Trip Planner" like the other emails.
+5. Paste the three sign-in, sign-up and password reset email templates (section 10).
 6. Delete the two synthetic receipt PDFs in the `receipts` bucket when convenient.
 
 Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `node scripts/check-live-drift.mjs --live`, and refresh old tabs before reading anything into odd behaviour.
@@ -489,3 +489,88 @@ One edge to know: a person whose account exists but was **never confirmed** cann
 **Roll back.** Turn **Allow new users to sign up** back on (immediate, no deploy). Nothing else needs undoing: the new page keeps working in both positions. To retire the function, redeploy the previous front end first, then `functions delete invite-signup`. If the function misbehaves, switching sign-up back on only re-opens the door it was meant to close, so prefer fixing forward and keep the setting off.
 
 **Watch it.** Function logs show `[invite-signup]` lines (never an address or a code). Rate limits are in `supabase/functions/invite-signup/logic.ts` (`RATE`). Sign-up emails count against the project's email limits: with Supabase's built-in mail server the limit is very low, so use the custom SMTP that is already set up.
+
+---
+
+## 10. Sign-in, sign-up and password reset emails (Supabase Auth templates)
+
+These three emails are sent by Supabase Auth, not by the app, so their wording lives in the dashboard: **Authentication, Emails, Templates**. For each row, open the template, paste the subject into **Subject** and the HTML into the message body (source view), and save. `supabase/templates/` holds the same text; a deploy does not change the hosted emails. Change no other setting. The sender name is the SMTP setting **Sender name**: `Tim's Trip Planner`.
+
+The first two carry a 6-digit code and no link (a mail scanner that opens a link would use the code up). The password reset is a link, because the app's reset page takes a link and has no field for a code. It only works while `https://trips.fontem.ai/reset-password` is in **URL Configuration, Redirect URLs** (it is what the app asks for today).
+
+### "Magic Link" ("Email me a code" on the sign-in page)
+
+Subject:
+
+```
+{{ .Token }} is your Tim's Trip Planner sign-in code
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Your sign-in code</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to sign in:</p>
+      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
+    </div>
+  </body>
+</html>
+```
+
+### "Confirm signup" (joining with an invitation code, and "Send the code again")
+
+Subject:
+
+```
+{{ .Token }} is your Tim's Trip Planner verification code
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Your verification code</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to finish creating your account:</p>
+      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
+    </div>
+  </body>
+</html>
+```
+
+### "Reset Password" ("Forgot password")
+
+Subject:
+
+```
+Reset your Tim's Trip Planner password
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Reset your password</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Someone asked to reset the password for this email address.</p>
+      <p style="margin:0 0 20px;text-align:center;"><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f2933;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Set a new password</a></p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">The link works once and expires in one hour. If you did not ask for it, you can ignore this email: your password stays as it is.</p>
+    </div>
+  </body>
+</html>
+```
+
+**Check:** ask for each one for your own address (sign-in code; "Forgot password"; for "Confirm signup", step 3 of section 9) and see that the code or button is there.

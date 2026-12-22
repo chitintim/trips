@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, Button, Input, SegmentedControl, Select, Stepper, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Icon, IconButton, Input, SegmentedControl, Select, SheetForm, Stepper, useToast, ConfirmDiscardSheet, type MissingField } from '../../../components/ui'
 import { useCreateTrip, useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { TRIP_DATES_SECTION_TITLE } from '../../today'
@@ -159,20 +159,16 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   const canLeaveBasics = basicsReason === null
   const canLeaveDates = datesReason === null
 
+  // What the step's button says when something is not filled in yet, and the field it moves to.
+  const basicsMissing: MissingField | null = basicsReason ? { text: basicsReason, field: name.trim() ? 'trip-location' : 'trip-name' } : null
+  const badChoice = candidates.findIndex((c, i) => !validRange(c) && (i < 2 || !!c.start || !!c.end))
+  const datesField =
+    datesMode === 'vote' && !editTrip ? (badChoice < 0 ? undefined : `trip-${candidates[badChoice].start ? 'to' : 'from'}-${badChoice}`) : startDate ? 'trip-end' : 'trip-start'
+  const datesMissing: MissingField | null = datesReason ? { text: datesReason, field: datesField } : null
+
   const goNext = () => {
-    if (step === 'basics') {
-      if (basicsReason) {
-        showToast({ type: 'error', message: basicsReason })
-        return
-      }
-      setStep('dates')
-    } else if (step === 'dates') {
-      if (datesReason) {
-        showToast({ type: 'error', message: datesReason })
-        return
-      }
-      setStep('extras')
-    }
+    if (step === 'basics') setStep('dates')
+    else if (step === 'dates') setStep('extras')
   }
 
   // Editing: would the stage picked go back past where the dates put the trip? Then a tick is needed first.
@@ -181,12 +177,11 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   const zoneChoices = editTrip && editTz === '' ? [NOT_SET_ZONE, ...zones] : zones
   const editReason = editTrip ? basicsReason ?? datesReason ?? (backwards && !ackBackwards ? 'Tick the box to move the trip back a stage, or pick a later stage.' : null) : null
 
+  const editMissing: MissingField | null =
+    editTrip && editReason ? basicsMissing ?? datesMissing ?? { text: editReason, field: 'trip-back-ack' } : null
+
   const handleSaveEdit = async () => {
-    if (!editTrip) return
-    if (editReason) {
-      showToast({ type: 'error', message: editReason })
-      return
-    }
+    if (!editTrip || editReason) return
     // Only what the person changed: the stage the daily job moved on, and dates someone else just set, are not written back over.
     const changed = changedTripColumns(editTrip as unknown as Parameters<typeof changedTripColumns>[0], {
       name,
@@ -253,7 +248,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   }
 
   // The guard runs one save at a time: a second tap while the first is running does nothing (the id above covers a retry after it finished or failed)
-  const handleSubmit = () => void guard.run(editTrip ? handleSaveEdit : handleCreate)
+  const handleSubmit = () => guard.run(editTrip ? handleSaveEdit : handleCreate)
 
   const updateCandidate = (index: number, patch: Partial<CandidateRange>) => {
     setCandidates((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)))
@@ -270,31 +265,23 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
   )
 
   const publicToggle = (
-    <label className="flex items-start gap-3 cursor-pointer">
-      <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="mt-1 w-5 h-5 accent-accent-600" />
-      <span className="text-sm text-[var(--text-primary)]">Make this trip publicly visible (anyone with an account can see and ask to join)</span>
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+      <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+      <span className="text-body text-[var(--text-primary)]">Make this trip publicly visible (anyone with an account can see and ask to join)</span>
     </label>
   )
-
-  /** Why a button is off, said under it (never a silently dead button). */
-  const reasonNote = (id: string, reason: string | null) =>
-    reason ? (
-      <p id={id} role="status" className="text-right text-xs text-[var(--text-muted)]">
-        {reason}
-      </p>
-    ) : null
 
   if (editTrip) {
     const stageHint = STAGE_CHOICES.find((c) => c.value === status)?.hint
     return (
       <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Edit trip">
-        <div className="space-y-4">
-          <Input label="Trip name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-          <Input label="Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-            <Input label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
-          </div>
+        <SheetForm onSubmit={handleSubmit} submitLabel="Save changes" pending={saving} missing={editMissing} autoFocusSingleField={false}>
+          <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
+          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+              <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+              <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+            </div>
           {zoneSelect}
           <Select
             label="Trip stage"
@@ -307,22 +294,13 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             helperText={stageHint}
           />
           {backwards && (
-            <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-warning-300 bg-warning-50 p-3 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
-              <input type="checkbox" checked={ackBackwards} onChange={(e) => setAckBackwards(e.target.checked)} className="mt-0.5 h-5 w-5 accent-accent-600" />
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-card bg-[var(--surface-warn-soft)] p-3 text-body text-[var(--text-primary)]">
+              <input id="trip-back-ack" type="checkbox" checked={ackBackwards} onChange={(e) => setAckBackwards(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
               <span>The dates already put this trip further along than that. Tick to move it back anyway.</span>
             </label>
           )}
           {publicToggle}
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={handleClose} disabled={saving}>
-              Cancel
-            </Button>
-            <Button onClick={handleSubmit} isLoading={saving} disabled={!!editReason} aria-describedby={editReason ? 'wizard-reason' : undefined}>
-              Save changes
-            </Button>
-          </div>
-          {reasonNote('wizard-reason', editReason)}
-        </div>
+        </SheetForm>
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
       </Modal>
     )
@@ -330,27 +308,29 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Create a new trip">
-      <div className="space-y-5">
+      <div className="space-y-4">
         <Stepper steps={STEPS} current={step} size="sm" />
 
         {step === 'basics' && (
-          <div className="space-y-4">
-            <Input label="Trip name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Chamonix 2027" required autoFocus />
-            <Input label="Location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Chamonix, France" required />
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="ghost" onClick={handleClose}>
-                Cancel
-              </Button>
-              <Button onClick={goNext} disabled={!canLeaveBasics} aria-describedby={basicsReason ? 'wizard-reason' : undefined}>
-                Next
-              </Button>
-            </div>
-            {reasonNote('wizard-reason', basicsReason)}
-          </div>
+          <SheetForm key="basics" onSubmit={goNext} submitLabel="Next" missing={basicsMissing}>
+            <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Chamonix 2027" required autoFocus />
+            <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Chamonix, France" required />
+          </SheetForm>
         )}
 
         {step === 'dates' && (
-          <div className="space-y-4">
+          <SheetForm
+            key="dates"
+            onSubmit={goNext}
+            submitLabel="Next"
+            missing={datesMissing}
+            autoFocusSingleField={false}
+            extraActions={
+              <Button type="button" variant="quiet" onClick={() => setStep('basics')} disabled={saving}>
+                Back
+              </Button>
+            }
+          >
             <SegmentedControl
               fullWidth
               value={datesMode}
@@ -362,67 +342,57 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             />
 
             {datesMode === 'fixed' ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-                <Input label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
-              </div>
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+              <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+              <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+            </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm text-[var(--text-secondary)]">
+                <p className="text-body text-[var(--text-secondary)]">
                   Add the date choices — a "{TRIP_DATES_SECTION_TITLE}" question goes up for the group, and you set the final dates from the winner.
                 </p>
                 {candidates.map((c, i) => (
                   <div key={i} className="flex items-end gap-2">
-                    <div className="grid grid-cols-2 gap-2 flex-1 min-w-0">
-                      <Input label={i === 0 ? 'From' : undefined} type="date" value={c.start} onChange={(e) => updateCandidate(i, { start: e.target.value })} />
-                      <Input label={i === 0 ? 'To' : undefined} type="date" value={c.end} onChange={(e) => updateCandidate(i, { end: e.target.value })} />
+                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+                      <Input id={`trip-from-${i}`} label={i === 0 ? 'From' : undefined} aria-label={`From, choice ${i + 1}`} type="date" value={c.start} onChange={(e) => updateCandidate(i, { start: e.target.value })} />
+                      <Input id={`trip-to-${i}`} label={i === 0 ? 'To' : undefined} aria-label={`To, choice ${i + 1}`} type="date" value={c.end} onChange={(e) => updateCandidate(i, { end: e.target.value })} />
                     </div>
                     {candidates.length > 2 && (
-                      <Button variant="ghost" size="sm" onClick={() => setCandidates((prev) => prev.filter((_, idx) => idx !== i))} aria-label={`Remove option ${i + 1}`}>
-                        ✕
-                      </Button>
+                      <IconButton icon="close" label={`Remove option ${i + 1}`} onClick={() => setCandidates((prev) => prev.filter((_, idx) => idx !== i))} />
                     )}
                   </div>
                 ))}
                 {candidates.length < 5 && (
-                  <Button variant="ghost" size="sm" onClick={() => setCandidates((prev) => [...prev, { start: '', end: '' }])}>
-                    + Add another option
+                  <Button variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={() => setCandidates((prev) => [...prev, { start: '', end: '' }])}>
+                    Add another option
                   </Button>
                 )}
               </div>
             )}
 
             {zoneSelect}
-
-            <div className="flex justify-between gap-3 pt-2">
-              <Button variant="ghost" onClick={() => setStep('basics')}>
-                Back
-              </Button>
-              <Button onClick={goNext} disabled={!canLeaveDates} aria-describedby={datesReason ? 'wizard-reason' : undefined}>
-                Next
-              </Button>
-            </div>
-            {reasonNote('wizard-reason', datesReason)}
-          </div>
+          </SheetForm>
         )}
 
         {step === 'extras' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+          <SheetForm
+            key="extras"
+            onSubmit={handleSubmit}
+            submitLabel="Create trip"
+            pending={saving}
+            autoFocusSingleField={false}
+            extraActions={
+              <Button type="button" variant="quiet" onClick={() => setStep('dates')} disabled={saving}>
+                Back
+              </Button>
+            }
+          >
+            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
               <Input label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
             {publicToggle}
-
-            <div className="flex justify-between gap-3 pt-2">
-              <Button variant="ghost" onClick={() => setStep('dates')} disabled={saving}>
-                Back
-              </Button>
-              <Button onClick={handleSubmit} isLoading={saving}>
-                Create trip
-              </Button>
-            </div>
-          </div>
+          </SheetForm>
         )}
       </div>
 

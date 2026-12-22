@@ -109,15 +109,15 @@ export function sharedLink(payload: SharePayload): string | null {
 export type ShareOutcome = 'auto_applied' | 'staged_organiser' | 'staged_participant' | 'option'
 
 /** The words under the result. Plain, and honest about who has to approve. */
-export function shareOutcomeCopy(outcome: ShareOutcome): { icon: string; text: string } {
+export function shareOutcomeCopy(outcome: ShareOutcome): { icon: 'done' | 'send' | 'link'; text: string } {
   switch (outcome) {
     case 'auto_applied':
-      return { icon: '⚡', text: 'Added to the plan automatically. You can delete it from the trip if that was a mistake.' }
+      return { icon: 'done', text: 'Added to the plan automatically. You can delete it from the trip if that was a mistake.' }
     case 'staged_participant':
-      return { icon: '✅', text: 'Sent to the organisers to review. Nothing is added to the plan until one of them approves it.' }
+      return { icon: 'send', text: 'Sent to the organisers to review. Nothing is added to the plan until one of them approves it.' }
     case 'option':
-      return { icon: '🔗', text: 'This looks like an option to compare. Open the trip, go to Plan and use "Paste a link" to add it.' }
+      return { icon: 'link', text: 'This looks like an option to compare. Open the trip, go to Plan and use "Paste a link" to add it.' }
     default:
-      return { icon: '✅', text: 'Saved for your review. Nothing is added until you approve it in the trip chat.' }
+      return { icon: 'done', text: 'Saved for your review. Nothing is added until you approve it in the trip chat.' }
   }
 }

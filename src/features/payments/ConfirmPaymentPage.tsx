@@ -4,26 +4,28 @@ import { Button, Card, Skeleton } from '../../components/ui'
 import { COPY, type PaymentSummary } from './confirmPaymentState'
 import { useConfirmPayment } from './useConfirmPayment'
 import { APP_BASE } from '../../lib/appPath'
+import { PublicShell } from '../auth/PublicShell'
+import { OUTLINED_LINK } from '../auth/linkStyles'
 import { applyNoReferrer, captureToken, cleanConfirmPath, safeSessionStorage } from './paymentTokenStore'
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-      <Card className="max-w-md w-full">
-        <Card.Content className="py-8 space-y-4 text-center">{children}</Card.Content>
+    <PublicShell centred>
+      <Card>
+        <Card.Content className="space-y-4 text-center">{children}</Card.Content>
       </Card>
-    </main>
+    </PublicShell>
   )
 }
 
 function OpenTrip({ payment }: { payment: PaymentSummary | null }) {
   return payment ? (
-    <Link to={`/${payment.tripId}`} className="inline-block">
-      <Button variant="secondary">{COPY.openTrip(payment.tripName)}</Button>
+    <Link to={`/${payment.tripId}`} className={OUTLINED_LINK}>
+      <span className="break-words">{COPY.openTrip(payment.tripName)}</span>
     </Link>
   ) : (
-    <Link to="/" className="inline-block">
-      <Button variant="secondary">Open Trips</Button>
+    <Link to="/" className={OUTLINED_LINK}>
+      Open Trips
     </Link>
   )
 }
@@ -64,10 +66,10 @@ export function ConfirmPaymentPage() {
     const { payment, answer } = state
     return (
       <Shell>
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">{COPY.forLine(payment.receiverName)}</p>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">{COPY.headline(payment)}</h1>
-        {payment.note && <p className="text-sm text-[var(--text-secondary)]">&ldquo;{payment.note}&rdquo;</p>}
-        <p className="text-sm text-[var(--text-secondary)]">{COPY.checkFirst}</p>
+        <p className="break-words text-meta font-medium text-[var(--text-muted)]">{COPY.forLine(payment.receiverName)}</p>
+        <h1 className="break-words text-heading text-[var(--text-primary)]">{COPY.headline(payment)}</h1>
+        {payment.note && <p className="break-words text-body text-[var(--text-secondary)]">&ldquo;{payment.note}&rdquo;</p>}
+        <p className="text-body text-[var(--text-secondary)]">{COPY.checkFirst}</p>
         {answer === null ? (
           <div className="space-y-2 pt-2">
             <Button fullWidth onClick={confirm} disabled={busy} isLoading={state.posting === 'confirm'}>
@@ -89,9 +91,9 @@ export function ConfirmPaymentPage() {
             >
               {answer === 'yes' ? COPY.yesButton(payment) : COPY.noButton(payment)}
             </Button>
-            <button type="button" onClick={change} disabled={busy} className="text-sm text-[var(--text-muted)] underline disabled:opacity-50">
+            <Button variant="quiet" onClick={change} disabled={busy}>
               {COPY.changeAnswer}
-            </button>
+            </Button>
           </div>
         )}
       </Shell>
@@ -103,14 +105,14 @@ export function ConfirmPaymentPage() {
     const p = state.payment
     return (
       <Shell>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]" role="status">
+        <h1 className="break-words text-heading text-[var(--text-primary)]" role="status">
           {state.reason === 'disputed' ? COPY.told(payer) : state.reason === 'asked_again' ? COPY.askedAgain(payer) : COPY.retracted(payer)}
         </h1>
-        {state.reason === 'disputed' && <p className="text-sm text-[var(--text-secondary)]">{COPY.toldHelp(payer)}</p>}
-        {state.reason === 'asked_again' && <p className="text-sm text-[var(--text-secondary)]">{COPY.askedAgainHelp}</p>}
+        {state.reason === 'disputed' && <p className="text-body text-[var(--text-secondary)]">{COPY.toldHelp(payer)}</p>}
+        {state.reason === 'asked_again' && <p className="text-body text-[var(--text-secondary)]">{COPY.askedAgainHelp}</p>}
         {state.reason === 'asked_again' && p?.settlementId ? (
-          <Link to={`/${p.tripId}?open=payment:${p.settlementId}`} className="inline-block">
-            <Button variant="secondary">{COPY.openPayment}</Button>
+          <Link to={`/${p.tripId}?open=payment:${p.settlementId}`} className={OUTLINED_LINK}>
+            {COPY.openPayment}
           </Link>
         ) : (
           <OpenTrip payment={p} />
@@ -123,7 +125,7 @@ export function ConfirmPaymentPage() {
     const payer = state.payment?.payerName ?? 'The payer'
     return (
       <Shell>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]" role="status">
+        <h1 className="break-words text-heading text-[var(--text-primary)]" role="status">
           {state.result === 'confirmed' ? COPY.confirmedLine(payer) : COPY.disputedLine(payer)}
         </h1>
         <OpenTrip payment={state.payment} />
@@ -134,7 +136,7 @@ export function ConfirmPaymentPage() {
   if (state.kind === 'dead') {
     return (
       <Shell>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">{state.reason === 'no_token' ? COPY.noToken : COPY[state.reason]}</h1>
+        <h1 className="break-words text-heading text-[var(--text-primary)]">{state.reason === 'no_token' ? COPY.noToken : COPY[state.reason]}</h1>
         <OpenTrip payment={state.reason === 'invalid' || state.reason === 'no_token' ? null : state.payment} />
       </Shell>
     )
@@ -142,7 +144,7 @@ export function ConfirmPaymentPage() {
 
   return (
     <Shell>
-      <h1 className="text-lg font-semibold text-[var(--text-primary)]" role="alert">
+      <h1 className="text-heading text-[var(--text-primary)]" role="alert">
         {state.kind === 'rate_limited' ? COPY.rateLimited : COPY.error}
       </h1>
       {state.kind === 'error' && state.retry === 'load' && (

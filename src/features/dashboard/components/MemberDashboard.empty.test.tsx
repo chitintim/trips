@@ -9,7 +9,6 @@ vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } 
 vi.mock('../../../lib/queries/useTrip', async (actual) => ({ ...(await actual<typeof import('../../../lib/queries/useTrip')>()), useTrips: () => ({ data: trips(), isLoading: false }) }))
 vi.mock('./TripCard', () => ({ TripCard: ({ trip }: { trip: { name: string } }) => <p>{trip.name}</p> }))
 vi.mock('./CreateTripWizard', () => ({ CreateTripWizard: () => null }))
-vi.mock('./LandingRedirectPrompt', () => ({ LandingRedirectPrompt: () => null }))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { MemberDashboard } from './MemberDashboard'

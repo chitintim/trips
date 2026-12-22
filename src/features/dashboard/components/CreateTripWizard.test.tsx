@@ -34,15 +34,20 @@ const next = () => fireEvent.click(screen.getByRole('button', { name: /^next$/i 
 beforeEach(() => resetSupabaseMock())
 
 describe('CreateTripWizard (create)', () => {
-  it('"Next" is off until the basics are in, and says what is missing', () => {
+  it('"Next" stays solid, says what is missing when tapped, and goes on once the basics are in', () => {
     renderWizard()
-    expect((screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByRole('status').textContent).toMatch(/name/i)
+    const button = () => screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement
+    expect(button().disabled).toBe(false)
+    next()
+    expect(screen.getByRole('alert').textContent).toMatch(/name/i)
+    expect(document.activeElement?.id).toBe('trip-name')
     type(/trip name/i, 'Chamonix 2027')
-    expect(screen.getByRole('status').textContent).toBe('Say where the trip is.')
+    next()
+    expect(screen.getByRole('alert').textContent).toBe('Say where the trip is.')
     type(/location/i, 'Chamonix, France')
-    expect((screen.getByRole('button', { name: /^next$/i }) as HTMLButtonElement).disabled).toBe(false)
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    next()
+    expect(screen.getByLabelText(/start date/i)).toBeTruthy()
   })
 
   it('two quick taps on "Create trip" make ONE create_trip_v2 call with one id and the trip zone, then open the trip', async () => {
@@ -93,7 +98,8 @@ describe('CreateTripWizard (create)', () => {
     type(/location/i, 'France')
     next()
     fireEvent.click(screen.getByRole('tab', { name: /let the group choose/i }))
-    expect(screen.getByRole('status').textContent).toMatch(/at least two/i)
+    next()
+    expect(screen.getByRole('alert').textContent).toMatch(/at least two/i)
     const dates = Array.from(document.querySelectorAll('input[type="date"]')) as HTMLInputElement[]
     ;[['2027-04-05', '2027-04-09'], ['2027-03-01', '2027-03-05']].forEach(([from, to], i) => {
       fireEvent.change(dates[i * 2], { target: { value: from } })
@@ -150,8 +156,9 @@ describe('CreateTripWizard (edit)', () => {
     const underway = { ...trip, status: 'trip_ongoing', start_date: '2026-11-14', end_date: '2026-11-20' } as unknown as Trip
     renderWizard({ editTrip: underway })
     fireEvent.change(screen.getByLabelText(/trip stage/i), { target: { value: 'booking_details' } })
-    expect((screen.getByRole('button', { name: /save changes/i }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
     expect(screen.getByText(/tick the box to move the trip back/i)).toBeTruthy()
+    expect(updates).toHaveLength(0)
     fireEvent.click(screen.getByRole('checkbox', { name: /move it back anyway/i }))
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(updates).toHaveLength(1))

@@ -4,7 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
 import { NewVersionBanner } from './components/NewVersionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Spinner, ToastProvider } from './components/ui'
+import { Skeleton, ToastProvider } from './components/ui'
 import { authRoutes } from './features/auth/routes'
 import { AnnouncementGate } from './features/announcements'
 import { lazyWithRetry } from './lib/lazyWithRetry'
@@ -21,8 +21,8 @@ const SharePage = lazyWithRetry(() => import('./pages/SharePage').then((m) => ({
 
 function RouteFallback() {
   return (
-    <div className="flex justify-center p-12" role="status" aria-label="Loading">
-      <Spinner />
+    <div className="mx-auto max-w-2xl p-4">
+      <Skeleton variant="list" lines={4} />
     </div>
   )
 }

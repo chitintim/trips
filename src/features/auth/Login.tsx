@@ -1,8 +1,10 @@
+// one-primary: one form is shown at a time
 import { useState, FormEvent } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
-import { Button, Input, Card, SegmentedControl } from '../../components/ui'
+import { Banner, Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
+import { PLAIN_LINK } from './linkStyles'
 import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
@@ -123,7 +125,7 @@ export function Login() {
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to continue planning">
       <Card>
-        <Card.Content className="space-y-5">
+        <Card.Content className="space-y-4">
           <SegmentedControl
             fullWidth
             value={mode}
@@ -144,9 +146,9 @@ export function Login() {
           {mode === 'password' && (
             <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
               {error && (
-                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+                <Banner tone="danger" role="alert">
                   {error}
-                </div>
+                </Banner>
               )}
               <Input
                 id="login-email"
@@ -191,7 +193,7 @@ export function Login() {
                 error={passwordError ?? undefined}
               />
               <div className="text-right">
-                <Link to="/forgot-password" className="text-sm text-[var(--text-accent)] hover:underline">
+                <Link to="/forgot-password" className={PLAIN_LINK}>
                   Forgot password?
                 </Link>
               </div>
@@ -204,11 +206,11 @@ export function Login() {
           {mode === 'otp' && otpStep === 'request' && (
             <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+                <Banner tone="danger" role="alert">
                   {otpError}
-                </div>
+                </Banner>
               )}
-              <p className="text-sm text-[var(--text-secondary)]">
+              <p className="text-body text-[var(--text-secondary)]">
                 We'll email you a 6-digit code — no password needed.
               </p>
               <Input
@@ -240,14 +242,15 @@ export function Login() {
           {mode === 'otp' && otpStep === 'verify' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+                <Banner tone="danger" role="alert">
                   {otpError}
-                </div>
+                </Banner>
               )}
-              <p className="text-sm text-[var(--text-secondary)]">
+              <p className="break-words text-body text-[var(--text-secondary)]">
                 Enter the code sent to <strong>{otpEmail}</strong>
               </p>
               <Input
+                id="login-code"
                 label="6-digit code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -259,37 +262,43 @@ export function Login() {
                 disabled={otpLoading}
                 autoFocus
               />
-              <Button type="submit" variant="primary" fullWidth isLoading={otpLoading} disabled={otpCode.length !== 6}>
+              <Button
+                type="submit"
+                variant="primary"
+                fullWidth
+                isLoading={otpLoading}
+                missing={otpCode.length !== 6 ? { text: 'Enter the 6-digit code.', field: 'login-code' } : null}
+              >
                 Verify & sign in
               </Button>
-              <button
-                type="button"
+              <Button
+                variant="quiet"
+                fullWidth
                 onClick={() => {
                   setOtpStep('request')
                   setOtpCode('')
                   setOtpError(null)
                 }}
-                className="w-full text-center text-sm text-[var(--text-secondary)] hover:underline"
                 disabled={otpLoading}
               >
                 Use a different email
-              </button>
+              </Button>
             </form>
           )}
         </Card.Content>
 
         <Card.Footer>
-          <p className="text-center text-sm text-[var(--text-secondary)]">
+          <p className="w-full text-center text-body text-[var(--text-secondary)]">
             Don't have an account?{' '}
             {/* Someone sent here from an invitation who turns out to have no account keeps the code. */}
-            <Link to={signupPathFor(location.state)} className="text-[var(--text-accent)] font-medium hover:underline">
+            <Link to={signupPathFor(location.state)} className={PLAIN_LINK}>
               Sign up with invitation code
             </Link>
           </p>
         </Card.Footer>
       </Card>
 
-      <p className="text-center text-xs text-[var(--text-muted)] mt-6">
+      <p className="text-center text-meta text-[var(--text-muted)]">
         This app is invitation-only. Contact your organiser for an access code.
       </p>
     </AuthLayout>

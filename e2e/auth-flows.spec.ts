@@ -71,17 +71,21 @@ test.describe('email-code login', () => {
     expect(otpCalls.length).toBe(1)
     expect(otpCalls[0]).toContain('test@example.com')
 
+    // Never grey: tapped too soon, it says what is missing and goes to the field.
     const verify = page.getByRole('button', { name: /verify & sign in/i })
-    await expect(verify).toBeDisabled()
+    await expect(verify).toBeEnabled()
+    await verify.click()
+    await expect(page.getByText('Enter the 6-digit code.')).toBeVisible()
+    await expect(code).toBeFocused()
 
     await code.fill('12ab34')
     await expect(code).toHaveValue('1234') // non-digits stripped
-    await expect(verify).toBeDisabled()
+    await expect(page.getByText('Enter the 6-digit code.')).toBeVisible()
 
     await code.fill('')
     await code.pressSequentially('1234567890')
     await expect(code).toHaveValue('123456') // maxLength 6
-    await expect(verify).toBeEnabled()
+    await expect(page.getByText('Enter the 6-digit code.')).toHaveCount(0)
   })
 })
 

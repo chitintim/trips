@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   selectLandingTrip,
-  hasSeenLandingRedirectPrompt,
-  markLandingRedirectPromptSeen,
   orderDashboardTrips,
   isMyTrip,
 } from './landing'
@@ -35,7 +33,7 @@ describe('isMyTrip', () => {
     expect(isMyTrip({ ...trip({ is_public: true, created_by: OTHER }), is_member: false }, ME)).toBe(false)
   })
 
-  it('a member of a public trip gets it in the landing offer and the main list, not the "other public trips" list', () => {
+  it('a member of a public trip gets it and the main list, not the "other public trips" list', () => {
     const joined = { ...trip({ id: 'joined', is_public: true, created_by: OTHER, start_date: '2026-07-08', end_date: '2026-07-12' }), is_member: true }
     const browsing = { ...trip({ id: 'browsing', is_public: true, created_by: OTHER, start_date: '2026-07-08', end_date: '2026-07-12' }), is_member: false }
     expect(selectLandingTrip([browsing, joined], ME, TODAY)?.id).toBe('joined')
@@ -76,46 +74,15 @@ describe('selectLandingTrip', () => {
   })
 })
 
-describe('landing redirect prompt session guard', () => {
-  const fakeStorage = () => {
-    const map = new Map<string, string>()
-    return {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-    }
-  }
-
-  it('prompts once per session: unseen until marked, then seen', () => {
-    const storage = fakeStorage()
-    expect(hasSeenLandingRedirectPrompt(storage)).toBe(false)
-    markLandingRedirectPromptSeen(storage)
-    expect(hasSeenLandingRedirectPrompt(storage)).toBe(true)
-  })
-
-  it('fails closed (never prompts) when session storage is unavailable or throwing', () => {
-    expect(hasSeenLandingRedirectPrompt(null)).toBe(true)
-    const throwing = {
-      getItem: () => {
-        throw new Error('denied')
-      },
-      setItem: () => {
-        throw new Error('denied')
-      },
-    }
-    expect(hasSeenLandingRedirectPrompt(throwing)).toBe(true)
-    expect(() => markLandingRedirectPromptSeen(throwing)).not.toThrow()
-  })
-})
-
 describe('orderDashboardTrips', () => {
-  it('orders with-actions → ongoing → upcoming, past separated', () => {
+  it('orders under way → upcoming by date, past separated; something waiting moves nothing up', () => {
     const withActions = trip({ id: 'actions', start_date: '2026-10-01', end_date: '2026-10-05' })
     const ongoing = trip({ id: 'ongoing', start_date: '2026-07-05', end_date: '2026-07-10' })
     const upcoming = trip({ id: 'upcoming', start_date: '2026-08-01', end_date: '2026-08-05' })
     const past = trip({ id: 'past', status: 'trip_completed', start_date: '2026-01-01', end_date: '2026-01-05' })
 
     const result = orderDashboardTrips([past, upcoming, ongoing, withActions], { actions: 2 }, TODAY)
-    expect(result.active.map((t) => t.id)).toEqual(['actions', 'ongoing', 'upcoming'])
+    expect(result.active.map((t) => t.id)).toEqual(['ongoing', 'upcoming', 'actions'])
     expect(result.past.map((t) => t.id)).toEqual(['past'])
   })
 

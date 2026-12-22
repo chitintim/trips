@@ -1,3 +1,4 @@
+// one-primary: each admin tab and each sheet has one; only one of them is on screen
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { dashboardCapacityLabel } from '../lib/capacityText'
@@ -8,7 +9,6 @@ import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { supabase } from '../lib/supabase'
-import { signOutAndLeave } from '../lib/signOut'
 import { appPath } from '../lib/appPath'
 import { searchAndPage } from '../features/dashboard/lib/adminPaging'
 import { bucketAndSortTrips, invitationDisplayStatus, type InvitationDisplayStatus } from '../features/dashboard/lib/adminConsole'
@@ -18,9 +18,11 @@ import {
   Card,
   ConfirmDiscardSheet,
   EmptyState,
+  Icon,
   Input,
   Modal,
   Select,
+  SheetForm,
   Skeleton,
   StatCard,
   Tabs,
@@ -60,37 +62,20 @@ export function Dashboard() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const scrollDirection = useScrollDirection()
-  const { showToast } = useToast()
   const [activeTab, setActiveTab] = useState<AdminTab>('health')
-  const [signingOut, setSigningOut] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
-  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
 
   const { data: currentUser, isLoading } = useCurrentUserRow(user?.id)
   const isAdmin = currentUser?.role === 'admin'
 
-  const handleSignOut = async () => {
-    setSignOutConfirmOpen(false)
-    try {
-      setSigningOut(true)
-      // Clears this device's saved traces of the person, signs out, and replaces the page with the login page.
-      const { error } = await signOutAndLeave()
-      if (error) {
-        showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
-        setSigningOut(false)
-      }
-    } catch (err) {
-      showToast({ type: 'error', message: "Couldn't sign out", description: (err as Error)?.message || 'Please try again' })
-      setSigningOut(false)
-    }
-  }
-
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[var(--surface-page)] p-4">
-        <div className="mx-auto max-w-7xl space-y-4 pt-8">
-          <Skeleton variant="card" height={56} />
-          <Skeleton variant="card" height={160} />
+        <div className="mx-auto max-w-2xl space-y-4 pt-16">
+          <Skeleton variant="card" height={180} />
+          <Card>
+            <Skeleton variant="list" lines={3} />
+          </Card>
         </div>
       </div>
     )
@@ -100,39 +85,25 @@ export function Dashboard() {
     <div className="min-h-screen bg-[var(--surface-page)]">
       {/* Header */}
       <header
-        className={`sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-sm transition-transform duration-300 ease-in-out ${
+        className={`sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
           scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
         }`}
       >
-        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-accent-600 font-semibold text-white">
-                T
-              </span>
-              <div>
-                <h1 className="text-xl font-bold text-[var(--text-primary)]">
-                  <span className="sm:hidden">Trips</span>
-                  <span className="hidden sm:inline">Trips</span>
-                </h1>
-                {isAdmin && <span className="text-xs font-medium text-accent-600 dark:text-accent-400">Admin</span>}
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              {currentUser && (
-                <button
-                  onClick={() => setProfileModalOpen(true)}
-                  className="flex items-center gap-2 text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-                >
-                  <UserAvatar avatarData={currentUser} size="sm" />
-                  <span className="hidden sm:inline">{currentUser.full_name || user?.email}</span>
-                </button>
-              )}
-              <Button variant="secondary" size="sm" onClick={() => setSignOutConfirmOpen(true)} isLoading={signingOut}>
-                Sign out
-              </Button>
-            </div>
+        <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-2xl'}`}>
+          <div className="flex items-baseline gap-2">
+            <h1 className="text-body font-semibold text-[var(--text-primary)]">Trips</h1>
+            {isAdmin && <span className="text-meta text-[var(--text-muted)]">Admin</span>}
           </div>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              aria-label="Profile"
+              className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--action)]"
+            >
+              <UserAvatar avatarData={currentUser} size="sm" />
+            </button>
+          )}
         </div>
 
         {isAdmin && (
@@ -141,12 +112,12 @@ export function Dashboard() {
               <Tabs value={activeTab} onChange={(v) => setActiveTab(v as AdminTab)}>
                 <Tabs.List>
                   <Tabs.Tab value="health"><AdminHealthTabLabel /></Tabs.Tab>
-                  <Tabs.Tab value="trips">🏔️ Trips</Tabs.Tab>
-                  <Tabs.Tab value="users">👥 Users</Tabs.Tab>
-                  <Tabs.Tab value="invitations">🎫 Invitations</Tabs.Tab>
-                  <Tabs.Tab value="announcements">📢 Announcements</Tabs.Tab>
-                  <Tabs.Tab value="aiUsage">✨ AI usage</Tabs.Tab>
-                  <Tabs.Tab value="assistant">🤖 Assistant</Tabs.Tab>
+                  <Tabs.Tab value="trips">Trips</Tabs.Tab>
+                  <Tabs.Tab value="users">Users</Tabs.Tab>
+                  <Tabs.Tab value="invitations">Invitations</Tabs.Tab>
+                  <Tabs.Tab value="announcements">Announcements</Tabs.Tab>
+                  <Tabs.Tab value="aiUsage">AI usage</Tabs.Tab>
+                  <Tabs.Tab value="assistant">Assistant</Tabs.Tab>
                 </Tabs.List>
               </Tabs>
             </div>
@@ -155,7 +126,7 @@ export function Dashboard() {
       </header>
 
       {/* Main */}
-      <main className={isAdmin ? 'mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8' : 'py-4'}>
+      <main className={isAdmin ? 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8' : 'py-4'}>
         {isAdmin ? (
           <>
             {activeTab === 'health' && <AdminHealthTab />}
@@ -180,20 +151,6 @@ export function Dashboard() {
           onUpdate={() => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user?.id) })}
         />
       )}
-
-      <Modal isOpen={signOutConfirmOpen} onClose={() => setSignOutConfirmOpen(false)} size="sm" title="Sign out?">
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">You'll need to sign in again to get back to your trips.</p>
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={() => setSignOutConfirmOpen(false)} disabled={signingOut}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={handleSignOut} isLoading={signingOut}>
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   )
 }
@@ -238,27 +195,28 @@ function AdminTripsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Trips</h2>
-          <p className="text-sm text-[var(--text-secondary)]">Every trip on the platform</p>
+          <h2 className="text-title text-[var(--text-primary)]">Trips</h2>
+          <p className="text-body text-[var(--text-secondary)]">Every trip on the platform</p>
         </div>
-        <Button onClick={openCreate}>+ Create trip</Button>
+        <Button variant={buckets.ordered.length === 0 ? 'secondary' : 'primary'} leftIcon={<Icon name="add" size={20} />} onClick={openCreate}>
+          Create trip
+        </Button>
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <StatCard label="Ongoing" value={String(buckets.ongoing.length)} icon={<span>🎿</span>} size="sm" />
-        <StatCard label="Upcoming" value={String(buckets.upcoming.length)} icon={<span>📅</span>} size="sm" />
-        <StatCard label="Past" value={String(buckets.past.length)} icon={<span>🏁</span>} size="sm" />
+        <StatCard label="Ongoing" value={String(buckets.ongoing.length)} icon={<Icon name="mountain" />} size="sm" />
+        <StatCard label="Upcoming" value={String(buckets.upcoming.length)} icon={<Icon name="plan" />} size="sm" />
+        <StatCard label="Past" value={String(buckets.past.length)} icon={<Icon name="flag" />} size="sm" />
       </div>
 
       {buckets.ordered.length === 0 ? (
         <Card>
           <Card.Content className="py-12">
             <EmptyState
-              icon="🏔️"
               title="No trips yet"
-              description="Create the first trip to start organizing an adventure."
+              description="Create the first trip to start organising an adventure."
               action={<Button onClick={openCreate}>Create your first trip</Button>}
             />
           </Card.Content>
@@ -272,7 +230,7 @@ function AdminTripsTab() {
                   {['Trip', 'Stage', 'Dates', 'Going', ''].map((h, i) => (
                     <th
                       key={i}
-                      className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
                     >
                       {h}
                     </th>
@@ -290,7 +248,7 @@ function AdminTripsTab() {
                     >
                       <td className="px-4 py-3">
                         <p className="font-medium text-[var(--text-primary)]">{trip.name}</p>
-                        <p className="text-xs text-[var(--text-muted)]">📍 {trip.location}</p>
+                        <p className="text-meta text-[var(--text-muted)]">{trip.location}</p>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
@@ -309,17 +267,18 @@ function AdminTripsTab() {
                           )}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                         {formatDate(trip.start_date)} – {formatDate(trip.end_date)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                         {isConfirmationEnabled(trip)
-                          ? `👥 ${dashboardCapacityLabel(trip.confirmed_count, trip.capacity_limit)}`
+                          ? dashboardCapacityLabel(trip.confirmed_count, trip.capacity_limit)
                           : '—'}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <div className="flex justify-end gap-2">
                         <Button
-                          variant="ghost"
+                          variant="quiet"
                           size="sm"
                           disabled={isArchived(trip)}
                           title={isArchived(trip) ? 'Archived: unarchive the trip to edit it' : undefined}
@@ -332,9 +291,8 @@ function AdminTripsTab() {
                           Edit
                         </Button>
                         <Button
-                          variant="ghost"
+                          variant="danger-quiet"
                           size="sm"
-                          className="text-[var(--text-danger)]"
                           onClick={(e) => {
                             e.stopPropagation()
                             setDeletingTrip(trip)
@@ -342,6 +300,7 @@ function AdminTripsTab() {
                         >
                           Delete trip
                         </Button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -373,7 +332,7 @@ function AdminTripsTab() {
 function AdminPager({ found, noun, onPage }: { found: { rows: unknown[]; total: number; page: number; pages: number }; noun: string; onPage: (page: number) => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-[var(--text-muted)]" role="status">
+      <p className="text-body text-[var(--text-muted)]" role="status">
         {found.total === 0 ? `No ${noun} match your search.` : `${found.total} ${noun} · page ${found.page} of ${found.pages}`}
       </p>
       {found.pages > 1 && (
@@ -445,19 +404,19 @@ function AdminUsersTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Users</h2>
-        <p className="text-sm text-[var(--text-secondary)]">Everyone with an account, and their trips</p>
+        <h2 className="text-title text-[var(--text-primary)]">Users</h2>
+        <p className="text-body text-[var(--text-secondary)]">Everyone with an account, and their trips</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Users" value={String(users?.length ?? 0)} icon={<span>👥</span>} size="sm" />
-        <StatCard label="Admins" value={String(admins.length)} icon={<span>🛡️</span>} size="sm" />
+        <StatCard label="Users" value={String(users?.length ?? 0)} icon={<Icon name="people" />} size="sm" />
+        <StatCard label="Admins" value={String(admins.length)} icon={<Icon name="shield" />} size="sm" />
       </div>
 
       {(users ?? []).length === 0 ? (
         <Card>
           <Card.Content className="py-12">
-            <EmptyState icon="👥" title="No users yet" description="New signups will appear here." />
+            <EmptyState title="No users yet" description="New signups will appear here." />
           </Card.Content>
         </Card>
       ) : (
@@ -480,7 +439,7 @@ function AdminUsersTab() {
                   {['User', 'Role', 'Trips', 'Joined', ''].map((h, i) => (
                     <th
                       key={i}
-                      className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
                     >
                       {h}
                     </th>
@@ -494,8 +453,8 @@ function AdminUsersTab() {
                       <div className="flex items-center gap-3">
                         <UserAvatar avatarData={u} size="sm" />
                         <div className="min-w-0">
-                          <p className="truncate font-medium text-[var(--text-primary)]">{u.full_name || 'Unnamed user'}</p>
-                          <p className="truncate text-xs text-[var(--text-muted)]">{u.email}</p>
+                          <p className="break-words font-medium text-[var(--text-primary)]">{u.full_name || 'Unnamed user'}</p>
+                          <p className="break-all text-meta text-[var(--text-muted)]">{u.email}</p>
                         </div>
                       </div>
                     </td>
@@ -509,21 +468,23 @@ function AdminUsersTab() {
                         </Badge>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                    <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                       {tripCounts?.get(u.id) ?? 0}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                    <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                       {formatDate(u.created_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => setSelectedUser(u)}>
+                      <div className="flex justify-end gap-2">
+                      <Button variant="quiet" size="sm" onClick={() => setSelectedUser(u)}>
                         View trips
                       </Button>
                       {u.role !== 'admin' && (
-                        <Button variant="ghost" size="sm" onClick={() => toggleTest(u)} isLoading={setTest.isPending && setTest.variables?.userId === u.id}>
+                        <Button variant="quiet" size="sm" onClick={() => toggleTest(u)} isLoading={setTest.isPending && setTest.variables?.userId === u.id}>
                           {(u as { is_test?: boolean }).is_test ? 'Not a test account' : 'Mark as test'}
                         </Button>
                       )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -621,26 +582,27 @@ function AdminInvitationsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Invitations</h2>
-          <p className="text-sm text-[var(--text-secondary)]">Codes that let new people join</p>
+          <h2 className="text-title text-[var(--text-primary)]">Invitations</h2>
+          <p className="text-body text-[var(--text-secondary)]">Codes that let new people join</p>
         </div>
-        <Button onClick={openCreate}>+ Create invitation</Button>
+        <Button variant={(invitations ?? []).length === 0 ? 'secondary' : 'primary'} leftIcon={<Icon name="add" size={20} />} onClick={openCreate}>
+          Create invitation
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Active" value={String(counts.active)} icon={<span>🟢</span>} size="sm" />
-        <StatCard label="Pending email" value={String(counts.pending_verification)} icon={<span>✉️</span>} size="sm" />
-        <StatCard label="Completed" value={String(counts.completed)} icon={<span>✅</span>} size="sm" />
-        <StatCard label="Expired" value={String(counts.expired)} icon={<span>⌛</span>} size="sm" />
+        <StatCard label="Active" value={String(counts.active)} icon={<Icon name="clock" />} size="sm" />
+        <StatCard label="Pending email" value={String(counts.pending_verification)} icon={<Icon name="mail" />} size="sm" />
+        <StatCard label="Completed" value={String(counts.completed)} icon={<Icon name="done" />} size="sm" />
+        <StatCard label="Expired" value={String(counts.expired)} icon={<Icon name="clock" />} size="sm" />
       </div>
 
       {(invitations ?? []).length === 0 ? (
         <Card>
           <Card.Content className="py-12">
             <EmptyState
-              icon="🎫"
               title="No invitations yet"
               description="Create an invitation code so new people can sign up and join a trip."
               action={<Button onClick={openCreate}>Create first invitation</Button>}
@@ -667,7 +629,7 @@ function AdminInvitationsTab() {
                   {['Code', 'Status', 'Account', 'Expires', 'Created', ''].map((h, i) => (
                     <th
                       key={i}
-                      className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
                     >
                       {h}
                     </th>
@@ -680,7 +642,7 @@ function AdminInvitationsTab() {
                   const badge = INVITATION_BADGE[status]
                   return (
                     <tr key={invitation.invitation_id} className="transition-colors hover:bg-[var(--surface-sunken)]">
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-sm text-[var(--text-primary)]">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-body text-[var(--text-primary)]">
                         {invitation.code}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
@@ -691,10 +653,10 @@ function AdminInvitationsTab() {
                       <td className="px-4 py-3">
                         {invitation.account_user_id ? (
                           <div className="min-w-0 space-y-1">
-                            <p className="truncate font-medium text-[var(--text-primary)]">
+                            <p className="break-words font-medium text-[var(--text-primary)]">
                               {invitation.account_full_name || 'Unnamed user'}
                             </p>
-                            <p className="truncate text-xs text-[var(--text-muted)]">{invitation.account_email}</p>
+                            <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
                             <div className="flex flex-wrap gap-1">
                               {accountStatusBadges(invitation).map((b) => (
                                 <Badge key={b.label} variant={b.variant} size="sm">
@@ -704,26 +666,26 @@ function AdminInvitationsTab() {
                             </div>
                           </div>
                         ) : (
-                          <span className="text-xs text-[var(--text-muted)]">No account yet</span>
+                          <span className="text-meta text-[var(--text-muted)]">No account yet</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                         {invitation.expires_at ? formatDate(invitation.expires_at) : 'Never'}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
                         {formatDate(invitation.invitation_created_at)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="flex flex-wrap justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-2">
                           {invitation.account_user_id && (
-                            <Button variant="ghost" size="sm" onClick={() => setManagingUserId(invitation.account_user_id)}>
+                            <Button variant="quiet" size="sm" onClick={() => setManagingUserId(invitation.account_user_id)}>
                               Manage account
                             </Button>
                           )}
-                          <Button variant="ghost" size="sm" onClick={() => copyLink(invitation.code)}>
+                          <Button variant="quiet" size="sm" onClick={() => copyLink(invitation.code)}>
                             Copy link
                           </Button>
-                          <Button variant="ghost" size="sm" className="text-[var(--text-danger)]" onClick={() => setPendingDelete(invitation)}>
+                          <Button variant="danger-quiet" size="sm" onClick={() => setPendingDelete(invitation)}>
                             Delete
                           </Button>
                         </div>
@@ -744,14 +706,14 @@ function AdminInvitationsTab() {
       {pendingDelete && (
         <Modal isOpen onClose={() => setPendingDelete(null)} size="sm" title="Delete this invitation?">
           <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="break-words text-body text-[var(--text-secondary)]">
               {invitationStatus(pendingDelete) === 'active'
                 ? `"${pendingDelete.code}" is still active and can be used to sign up — once deleted, the code stops working.`
                 : `Delete ${invitationStatus(pendingDelete).replace(/_/g, ' ')} invitation "${pendingDelete.code}"? This can't be undone.`}
             </p>
             <div className="flex justify-end gap-3">
-              <Button variant="ghost" onClick={() => setPendingDelete(null)}>
-                Cancel
+              <Button variant="quiet" onClick={() => setPendingDelete(null)}>
+                Keep it
               </Button>
               <Button variant="danger" onClick={handleDelete} isLoading={deleteInvitation.isPending}>
                 Delete invitation
@@ -796,10 +758,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
   const handleClose = () => confirmClose(onClose)
 
   const handleCreate = async () => {
-    if (!values.tripId) {
-      showToast({ type: 'error', message: 'Pick a trip for the invitation' })
-      return
-    }
+    if (!values.tripId) return
     const expiresAt = new Date()
     expiresAt.setDate(expiresAt.getDate() + parseInt(values.expiresInDays, 10))
     try {
@@ -826,21 +785,30 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
     <Modal isOpen={isOpen} onClose={createdCode ? onClose : handleClose} size="md" title="Create invitation">
       {createdCode ? (
         <div className="space-y-4">
-          <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-4 text-center">
-            <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Invitation code</p>
-            <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">{createdCode}</p>
-            <p className="mt-2 break-all text-xs text-[var(--text-muted)]">{invitationLink(createdCode)}</p>
+          <div className="rounded-card bg-[var(--surface-sunken)] p-4 text-center">
+            <p className="text-meta text-[var(--text-muted)]">Invitation code</p>
+            <p className="mt-1 break-all font-mono text-title text-[var(--text-primary)]">{createdCode}</p>
+            <p className="mt-2 break-all text-meta text-[var(--text-muted)]">{invitationLink(createdCode)}</p>
           </div>
           <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="quiet" onClick={onClose}>
               Done
             </Button>
-            <Button onClick={handleCopyCreated}>📋 Copy link</Button>
+            <Button leftIcon={<Icon name="copy" size={20} />} onClick={handleCopyCreated}>
+              Copy link
+            </Button>
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <SheetForm
+          onSubmit={handleCreate}
+          submitLabel="Create invitation"
+          pending={createInvitation.isPending}
+          missing={values.tripId ? null : { text: 'Pick a trip for the invitation.', field: 'invite-trip' }}
+          autoFocusSingleField={false}
+        >
           <Select
+            id="invite-trip"
             label="Trip"
             value={values.tripId}
             onChange={(e) => updateField('tripId', e.target.value)}
@@ -849,7 +817,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
               ...trips.map((t) => ({ value: t.id, label: t.name })),
             ]}
           />
-          <div className="grid grid-cols-2 items-end gap-3">
+          <div className="grid grid-cols-1 items-end gap-3 min-[360px]:grid-cols-2">
             <Select
               label="Expires in"
               value={values.expiresInDays}
@@ -868,15 +836,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
               disabled
             />
           </div>
-          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-            <Button variant="ghost" onClick={handleClose} disabled={createInvitation.isPending}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreate} isLoading={createInvitation.isPending}>
-              Create invitation
-            </Button>
-          </div>
-        </div>
+        </SheetForm>
       )}
 
       <ConfirmDiscardSheet

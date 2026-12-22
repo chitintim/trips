@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, Skeleton } from '../../components/ui'
 import { APP_BASE } from '../../lib/appPath'
+import { PublicShell } from '../auth/PublicShell'
+import { PLAIN_LINK } from '../auth/linkStyles'
 import { applyNoReferrer, safeSessionStorage } from '../payments/paymentTokenStore'
 import { captureUnsubscribeToken } from './unsubscribeToken'
 import { useUnsubscribe, type UnsubscribeState } from './useUnsubscribe'
@@ -41,19 +43,19 @@ export function UnsubscribePage() {
   const { title, detail } = words(state)
 
   return (
-    <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-      <Card className="max-w-md w-full">
-        <Card.Content className="py-8 space-y-4 text-center">
+    <PublicShell centred>
+      <Card>
+        <Card.Content className="space-y-4 text-center">
           {state.kind === 'loading' ? (
             <>
               <p className="sr-only" role="status">Loading</p>
               <Skeleton variant="text" lines={2} />
-              <Skeleton variant="card" height={44} />
+              <Skeleton variant="card" height={48} />
             </>
           ) : (
             <>
-              <h1 className="text-lg font-semibold text-[var(--text-primary)]" role={state.kind === 'error' ? 'alert' : 'status'}>{title}</h1>
-              {detail && <p className="text-sm text-[var(--text-secondary)]">{detail}</p>}
+              <h1 className="break-words text-heading text-[var(--text-primary)]" role={state.kind === 'error' ? 'alert' : 'status'}>{title}</h1>
+              {detail && <p className="text-body text-[var(--text-secondary)]">{detail}</p>}
               {state.kind === 'confirm' && (
                 <Button fullWidth onClick={() => void send('stop')} isLoading={state.busy}>Stop these emails</Button>
               )}
@@ -63,11 +65,11 @@ export function UnsubscribePage() {
               {state.kind === 'error' && (
                 <Button fullWidth variant="secondary" onClick={() => void send(state.retry)}>Try again</Button>
               )}
-              <Link to="/" className="inline-block text-sm text-[var(--text-secondary)] underline">Open Trips</Link>
+              <Link to="/" className={PLAIN_LINK}>Open Trips</Link>
             </>
           )}
         </Card.Content>
       </Card>
-    </main>
+    </PublicShell>
   )
 }

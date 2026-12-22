@@ -277,7 +277,7 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     await signUpToVerifyStep()
     expect(rpcNames()).toEqual([]) // nothing is used before the address is proven
     await verify()
-    await click(/got it/i)
+    await click('Continue')
     await at('/trip-9')
     expect(rpcNames()).toEqual(accepts(kind))
     expect(server.uses).toBe(1)
@@ -288,7 +288,7 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     server.drop = { fn: spendingFn(kind), after }
     await verify()
     await click('Try again')
-    await click(/got it/i)
+    await click('Continue')
     expect(server.uses).toBe(1)
     expect(rpcNames()).toEqual(accepts(kind, 2))
   })
@@ -299,7 +299,7 @@ describe.each(KINDS)('brand new, types the emailed code (%s code)', (kind) => {
     await verify()
     await screen.findByRole('button', { name: 'Try again' })
     await verify()
-    await click(/got it/i)
+    await click('Continue')
     expect(server.uses).toBe(1)
   })
 })
@@ -310,7 +310,7 @@ describe('brand new, code tied to no trip', () => {
     server.tripId = null
     await signUpToVerifyStep()
     await verify()
-    await click(/got it/i)
+    await click('Continue')
     await at('/')
     expect(rpcNames()).toEqual(accepts('personal'))
     expect(server.uses).toBe(1)

@@ -1,0 +1,850 @@
+-- ROLLBACK of 20261223150000_money_rpcs.sql. ONLY after the front end has been rolled back to one that writes directly, and after part B's rollback if B was applied.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
+DROP TRIGGER IF EXISTS trg_count_direct_expenses ON public.expenses;
+DROP TRIGGER IF EXISTS trg_count_direct_claim_links ON public.expense_allocation_links;
+DROP TRIGGER IF EXISTS trg_count_direct_settlements ON public.settlements;
+DROP TRIGGER IF EXISTS trg_count_direct_carryovers ON public.settlement_carryovers;
+DROP FUNCTION IF EXISTS public.create_itemised_expense(jsonb,jsonb,text,uuid);
+DROP FUNCTION IF EXISTS public.ensure_claim_link(uuid,text);
+DROP FUNCTION IF EXISTS public.convert_to_plain_expense(uuid,jsonb,jsonb,timestamptz);
+DROP FUNCTION IF EXISTS public.delete_expense(uuid);
+DROP FUNCTION IF EXISTS public.set_payment_status(uuid,text,text,jsonb);
+DROP FUNCTION IF EXISTS public.dispute_payment(uuid);
+DROP FUNCTION IF EXISTS public.add_settlement_carryover(uuid,uuid,uuid,uuid,numeric,text);
+
+CREATE OR REPLACE FUNCTION public.save_expense(p_expense jsonb, p_splits jsonb, p_client_id uuid, p_expected_updated_at timestamptz DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_allowed constant text[] := ARRAY['trip_id', 'paid_by', 'amount', 'currency', 'description', 'category', 'vendor_name', 'location', 'payment_date', 'receipt_url', 'receipt_date',
+                                     'place_id', 'option_id', 'booking_id', 'participant_ids', 'fx_rate', 'fx_rate_date', 'base_currency_amount', 'rate_source'];
+  -- what a frozen trip still lets people fix: wording, category, receipt, date, links (never money, people or splits)
+  v_cosmetic constant text[] := ARRAY['description', 'category', 'vendor_name', 'location', 'receipt_url', 'receipt_date', 'payment_date', 'place_id', 'option_id', 'booking_id'];
+  v_unknown text;
+  v_old public.expenses%ROWTYPE;
+  v_new public.expenses%ROWTYPE;
+  v_exists boolean := false;
+  v_trip uuid;
+  v_base text;
+  v_exp integer;
+  v_is_admin boolean;
+  v_n integer;
+  v_sum numeric;
+  v_item jsonb;
+  v_norm jsonb := '[]'::jsonb;
+  v_before jsonb;
+  v_user uuid;
+  v_amt numeric;
+  v_type text;
+  v_have_splits boolean := false;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_changed_money boolean;
+  v_in_amount numeric;    -- the amount / rate / base amount exactly as sent: jsonb_populate_record squeezes them into the columns' numeric(10,2) / (10,6) and would hide an overflow or a lost decimal
+  v_in_fx numeric;
+  v_in_base numeric;
+BEGIN
+  -- ---- who / what
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to save an expense.' USING ERRCODE = '42501', HINT = 'not_signed_in';
+  END IF;
+  IF p_client_id IS NULL THEN
+    RAISE EXCEPTION 'This expense has no id. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  IF p_expense IS NULL OR jsonb_typeof(p_expense) <> 'object' THEN
+    RAISE EXCEPTION 'That expense could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  IF p_splits IS NOT NULL AND jsonb_typeof(p_splits) <> 'array' THEN
+    RAISE EXCEPTION 'The split could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_splits';
+  END IF;
+  SELECT k INTO v_unknown FROM jsonb_object_keys(p_expense) AS k WHERE k <> ALL (v_allowed) LIMIT 1;
+  IF v_unknown IS NOT NULL THEN
+    RAISE EXCEPTION 'That expense has a field this version cannot save (%). Reload the page and try again.', v_unknown USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  v_is_admin := EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin');
+
+  -- ---- the numbers as sent, checked against what the live columns can hold (numeric(10,2): under 100,000,000; fx_rate numeric(10,6): under 10,000) BEFORE they are squeezed into a row
+  BEGIN
+    IF jsonb_typeof(p_expense -> 'amount') IN ('number', 'string') THEN v_in_amount := (p_expense ->> 'amount')::numeric; END IF;
+    IF jsonb_typeof(p_expense -> 'fx_rate') IN ('number', 'string') THEN v_in_fx := (p_expense ->> 'fx_rate')::numeric; END IF;
+    IF jsonb_typeof(p_expense -> 'base_currency_amount') IN ('number', 'string') THEN v_in_base := (p_expense ->> 'base_currency_amount')::numeric; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'Something in that expense could not be read (a date, a number or a list). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END;
+  IF v_in_amount IS NOT NULL AND (v_in_amount <= 0 OR v_in_amount >= 100000000) THEN
+    RAISE EXCEPTION 'Enter an amount greater than 0 and under 100,000,000.' USING ERRCODE = '22023', HINT = 'bad_amount';
+  END IF;
+  IF v_in_fx IS NOT NULL AND (v_in_fx <= 0 OR v_in_fx >= 10000) THEN
+    RAISE EXCEPTION 'The exchange rate must be greater than 0 and under 10,000.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
+  IF v_in_base IS NOT NULL AND (v_in_base < 0 OR v_in_base >= 100000000) THEN
+    RAISE EXCEPTION 'That amount in the trip''s currency is out of range. Check the amount and the exchange rate.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
+
+  -- ---- replay: the expense exists and no edit stamp was sent = the same create sent again (a retry or a double tap)
+  SELECT * INTO v_old FROM public.expenses e WHERE e.id = p_client_id;
+  v_exists := FOUND;
+  IF v_exists AND p_expected_updated_at IS NULL THEN
+    IF public._expense_creator(p_client_id) = v_uid AND (NOT (p_expense ? 'trip_id') OR (p_expense ->> 'trip_id') = v_old.trip_id::text) THEN
+      RETURN jsonb_build_object('id', v_old.id, 'created', false, 'replayed', true, 'updated_at', v_old.updated_at);
+    END IF;
+    RAISE EXCEPTION 'That expense already exists. Reload the page to see it.' USING ERRCODE = 'P0001', HINT = 'expense_exists';
+  END IF;
+
+  IF v_exists THEN
+    -- ---- UPDATE: lock the row, then work on the locked copy
+    SELECT * INTO v_old FROM public.expenses e WHERE e.id = p_client_id FOR UPDATE;
+    v_trip := v_old.trip_id;
+    IF p_expense ? 'trip_id' AND (p_expense ->> 'trip_id') IS DISTINCT FROM v_trip::text THEN
+      RAISE EXCEPTION 'An expense cannot be moved to another trip.' USING ERRCODE = '22023', HINT = 'bad_expense';
+    END IF;
+    IF NOT (public.is_trip_participant(v_trip, v_uid) OR v_is_admin) THEN
+      RAISE EXCEPTION 'You are not on this trip, so you cannot change its expenses.' USING ERRCODE = '42501', HINT = 'not_member';
+    END IF;
+    IF v_old.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+      RAISE EXCEPTION 'Someone else changed this expense while you were editing it. Reload it and make your change again.' USING ERRCODE = 'P0001', HINT = 'stale';
+    END IF;
+    BEGIN
+      v_new := jsonb_populate_record(v_old, p_expense - 'trip_id');
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'Something in that expense could not be read (a date, a number or a list). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+    END;
+    v_new.id := v_old.id; v_new.trip_id := v_old.trip_id;
+  ELSE
+    -- ---- CREATE
+    BEGIN
+      v_trip := (p_expense ->> 'trip_id')::uuid;
+      v_new := jsonb_populate_record(NULL::public.expenses, p_expense);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'Something in that expense could not be read (a date, a number or a list). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+    END;
+    IF v_trip IS NULL THEN
+      RAISE EXCEPTION 'That expense is not linked to a trip. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_expense';
+    END IF;
+    IF NOT public.is_trip_participant(v_trip, v_uid) THEN
+      RAISE EXCEPTION 'You are not on this trip, so you cannot add expenses to it.' USING ERRCODE = '42501', HINT = 'not_member';
+    END IF;
+    v_new.id := p_client_id; v_new.trip_id := v_trip;
+    v_new.category := coalesce(v_new.category, 'other');
+    IF v_new.paid_by IS NULL OR v_new.payment_date IS NULL OR v_new.currency IS NULL OR v_new.amount IS NULL OR v_new.description IS NULL THEN
+      RAISE EXCEPTION 'An expense needs an amount, a currency, a description, a date and who paid.' USING ERRCODE = '22023', HINT = 'bad_expense';
+    END IF;
+  END IF;
+
+  SELECT t.base_currency INTO v_base FROM public.trips t WHERE t.id = v_trip;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That trip no longer exists.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+
+  -- ---- values (a missing or blank value is a plain message with a hint, never a raw database error)
+  IF v_new.description IS NULL OR btrim(v_new.description) = '' THEN
+    RAISE EXCEPTION 'Say what the expense was for, in 500 characters or fewer.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  IF v_new.currency IS NULL OR btrim(v_new.currency) = '' OR v_new.paid_by IS NULL OR v_new.payment_date IS NULL OR v_new.category IS NULL THEN
+    RAISE EXCEPTION 'An expense needs an amount, a currency, a description, a date and who paid.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  v_new.description := btrim(v_new.description);
+  IF char_length(v_new.description) > 500 THEN
+    RAISE EXCEPTION 'Say what the expense was for, in 500 characters or fewer.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  IF char_length(coalesce(v_new.vendor_name, '')) > 200 OR char_length(coalesce(v_new.location, '')) > 200 THEN
+    RAISE EXCEPTION 'The shop name or the place is too long (200 characters at most).' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  IF v_new.currency !~ '^[A-Z]{3}$' THEN
+    RAISE EXCEPTION 'The currency must be a three-letter code such as GBP.' USING ERRCODE = '22023', HINT = 'bad_expense';
+  END IF;
+  v_exp := public.currency_exponent(v_new.currency);
+  IF v_new.amount IS NULL OR v_new.amount <= 0 OR v_new.amount >= 100000000 THEN
+    RAISE EXCEPTION 'Enter an amount greater than 0 and under 100,000,000.' USING ERRCODE = '22023', HINT = 'bad_amount';
+  END IF;
+  -- the decimals that can be kept: the currency's own, but never more than the column holds (numeric(10,2): two)
+  IF scale(coalesce(v_in_amount, v_new.amount)) > least(v_exp, 2) AND coalesce(v_in_amount, v_new.amount) <> round(coalesce(v_in_amount, v_new.amount), least(v_exp, 2)) THEN
+    RAISE EXCEPTION '% amounts can be saved with at most % decimal places, so that amount cannot be saved as it is.', v_new.currency, least(v_exp, 2) USING ERRCODE = '22023', HINT = 'bad_amount';
+  END IF;
+  IF v_new.fx_rate IS NOT NULL AND (v_new.fx_rate <= 0 OR v_new.fx_rate >= 10000) THEN
+    RAISE EXCEPTION 'The exchange rate must be greater than 0 and under 10,000.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
+  IF v_new.base_currency_amount IS NOT NULL AND (v_new.base_currency_amount < 0 OR v_new.base_currency_amount >= 100000000) THEN
+    RAISE EXCEPTION 'That amount in the trip''s currency is out of range. Check the amount and the exchange rate.' USING ERRCODE = '22023', HINT = 'bad_fx';
+  END IF;
+
+  -- ---- the exchange rate: never blanked, and a new foreign currency must bring its own rate
+  IF v_exists AND v_new.currency <> v_base AND v_new.fx_rate IS NULL AND (v_old.fx_rate IS NOT NULL OR v_new.currency <> v_old.currency) THEN
+    RAISE EXCEPTION 'Couldn''t get the exchange rate. Check your connection or enter the rate yourself.' USING ERRCODE = '22023', HINT = 'fx_rate_required';
+  END IF;
+  IF v_exists AND v_new.currency <> v_old.currency AND v_new.currency <> v_base AND NOT (p_expense ? 'fx_rate') THEN
+    RAISE EXCEPTION 'Couldn''t get the exchange rate. Check your connection or enter the rate yourself.' USING ERRCODE = '22023', HINT = 'fx_rate_required';
+  END IF;
+
+  -- ---- frozen trip: create refused; an edit may change only the details columns, and never the splits
+  IF public._trip_frozen_for_write(v_trip) THEN
+    IF NOT v_exists THEN
+      RAISE EXCEPTION 'Balances are frozen while people settle up, so expenses can''t be added or changed. An organizer can unfreeze them in Settle up.' USING ERRCODE = 'P0001', HINT = 'frozen';
+    END IF;
+    IF p_splits IS NOT NULL OR (to_jsonb(v_new) - v_cosmetic - 'updated_at') IS DISTINCT FROM (to_jsonb(v_old) - v_cosmetic - 'updated_at') THEN
+      RAISE EXCEPTION 'Balances are frozen while people settle up, so expenses can''t be added or changed. An organizer can unfreeze them in Settle up.' USING ERRCODE = 'P0001', HINT = 'frozen';
+    END IF;
+  END IF;
+
+  -- ---- closed receipt: the money, payer, people and rate are final until the payer reopens it
+  IF v_exists AND v_old.claims_closed_at IS NOT NULL THEN
+    v_changed_money := v_new.amount IS DISTINCT FROM v_old.amount OR v_new.currency IS DISTINCT FROM v_old.currency OR v_new.paid_by IS DISTINCT FROM v_old.paid_by
+                       OR v_new.participant_ids IS DISTINCT FROM v_old.participant_ids OR v_new.fx_rate IS DISTINCT FROM v_old.fx_rate
+                       OR v_new.base_currency_amount IS DISTINCT FROM v_old.base_currency_amount OR p_splits IS NOT NULL;
+    IF v_changed_money THEN
+      RAISE EXCEPTION 'The leftovers on this receipt have already been shared; ask the person who paid to reopen it' USING ERRCODE = 'P0001', HINT = 'claims_closed';
+    END IF;
+  END IF;
+
+  -- ---- payer
+  IF v_exists AND v_new.paid_by IS DISTINCT FROM v_old.paid_by AND NOT (public._expense_may_change_payer(v_old.id, v_uid)) THEN
+    RAISE EXCEPTION 'Only the person who paid, the person who added the expense or an organiser can change who paid.' USING ERRCODE = '42501', HINT = 'payer_locked';
+  END IF;
+  IF (NOT v_exists OR v_new.paid_by IS DISTINCT FROM v_old.paid_by)
+     AND NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = v_new.paid_by AND coalesce(tp.active, true)) THEN
+    RAISE EXCEPTION 'The person who paid must be someone on this trip.' USING ERRCODE = '22023', HINT = 'not_member';
+  END IF;
+
+  -- ---- splits: normalise, check people, check the sum in minor units
+  IF p_splits IS NOT NULL THEN
+    v_have_splits := true;
+    IF jsonb_array_length(p_splits) = 0 OR jsonb_array_length(p_splits) > 200 THEN
+      RAISE EXCEPTION 'Pick at least one person to split the expense between.' USING ERRCODE = '22023', HINT = 'bad_splits';
+    END IF;
+    FOR v_item IN SELECT value FROM jsonb_array_elements(p_splits) LOOP
+      BEGIN
+        v_user := (v_item ->> 'user_id')::uuid;
+        v_amt := (v_item ->> 'amount')::numeric;
+        v_type := coalesce(nullif(v_item ->> 'split_type', ''), 'equal');
+        PERFORM v_type::public.split_type;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE EXCEPTION 'The split could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_splits';
+      END;
+      IF v_user IS NULL OR v_amt IS NULL OR v_amt <= 0 OR v_amt >= 100000000 THEN
+        RAISE EXCEPTION 'Everyone in a split needs an amount greater than 0 and under 100,000,000.' USING ERRCODE = '22023', HINT = 'bad_splits';
+      END IF;
+      IF v_user = ANY (v_seen) THEN
+        RAISE EXCEPTION 'The same person is in the split twice.' USING ERRCODE = '22023', HINT = 'bad_splits';
+      END IF;
+      v_seen := v_seen || v_user;
+      IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = v_user AND coalesce(tp.active, true))
+         AND NOT (v_exists AND EXISTS (SELECT 1 FROM public.expense_splits s WHERE s.expense_id = v_old.id AND s.user_id = v_user)) THEN
+        RAISE EXCEPTION 'Everyone in the split must be someone on this trip.' USING ERRCODE = '22023', HINT = 'not_member';
+      END IF;
+      v_norm := v_norm || jsonb_build_array(jsonb_build_object('user_id', v_user, 'amount', v_amt, 'split_type', v_type,
+                                                                'percentage', nullif(v_item ->> 'percentage', '')::numeric, 'shares', nullif(v_item ->> 'shares', '')::numeric,
+                                                                'base_currency_amount', nullif(v_item ->> 'base_currency_amount', '')::numeric));
+    END LOOP;
+    SELECT coalesce(jsonb_agg(x ORDER BY x ->> 'user_id'), '[]'::jsonb), coalesce(sum((x ->> 'amount')::numeric), 0), count(*)
+      INTO v_norm, v_sum, v_n FROM jsonb_array_elements(v_norm) x;
+  ELSIF v_exists AND NOT coalesce(v_new.ai_parsed, false) AND (v_new.amount IS DISTINCT FROM v_old.amount OR v_new.currency IS DISTINCT FROM v_old.currency) THEN
+    -- the amount of a plain expense moved but no new split came with it: the old split would no longer add up
+    RAISE EXCEPTION 'The amount changed, so the split has to be sent with it. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_splits';
+  ELSIF NOT v_exists AND NOT coalesce(v_new.ai_parsed, false) THEN
+    RAISE EXCEPTION 'Pick at least one person to split the expense between.' USING ERRCODE = '22023', HINT = 'bad_splits';
+  END IF;
+  IF v_have_splits AND abs(v_sum - v_new.amount) > 0.5 * power(10::numeric, -v_exp) * v_n THEN
+    RAISE EXCEPTION 'The split adds up to % but the expense is %. Adjust the split so it matches.', v_sum, v_new.amount USING ERRCODE = '22023', HINT = 'splits_dont_add_up';
+  END IF;
+
+  -- ---- hand the old / new splits to the history trigger (only when they really changed)
+  IF v_have_splits THEN
+    IF v_exists THEN
+      SELECT coalesce(jsonb_agg(jsonb_build_object('user_id', s.user_id, 'amount', s.amount, 'split_type', s.split_type::text, 'percentage', s.percentage, 'shares', s.shares,
+                                                   'base_currency_amount', s.base_currency_amount) ORDER BY s.user_id::text), '[]'::jsonb)
+        INTO v_before FROM public.expense_splits s WHERE s.expense_id = v_old.id;
+    ELSE
+      v_before := '[]'::jsonb;
+    END IF;
+    IF v_before IS DISTINCT FROM v_norm THEN
+      PERFORM set_config('app.save_expense_splits', jsonb_build_object('before', v_before, 'after', v_norm)::text, true);
+    END IF;
+  END IF;
+
+  -- ---- write
+  IF NOT v_exists THEN
+    INSERT INTO public.expenses (id, trip_id, paid_by, amount, currency, description, category, vendor_name, location, payment_date, receipt_url, receipt_date, place_id, option_id,
+                                 booking_id, participant_ids, fx_rate, fx_rate_date, base_currency_amount, rate_source)
+    VALUES (v_new.id, v_new.trip_id, v_new.paid_by, v_new.amount, v_new.currency, v_new.description, v_new.category, v_new.vendor_name, v_new.location, v_new.payment_date, v_new.receipt_url,
+            v_new.receipt_date, v_new.place_id, v_new.option_id, v_new.booking_id, v_new.participant_ids, v_new.fx_rate, v_new.fx_rate_date, v_new.base_currency_amount, v_new.rate_source)
+    ON CONFLICT (id) DO NOTHING;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF v_n = 0 THEN
+      -- a parallel call with the same id won the race: this is the replay
+      PERFORM set_config('app.save_expense_splits', '', true);
+      SELECT * INTO v_old FROM public.expenses e WHERE e.id = p_client_id;
+      IF FOUND AND v_old.trip_id = v_trip AND public._expense_creator(p_client_id) = v_uid THEN
+        RETURN jsonb_build_object('id', v_old.id, 'created', false, 'replayed', true, 'updated_at', v_old.updated_at);
+      END IF;
+      RAISE EXCEPTION 'That expense already exists. Reload the page to see it.' USING ERRCODE = 'P0001', HINT = 'expense_exists';
+    END IF;
+  ELSE
+    UPDATE public.expenses e SET
+      paid_by = v_new.paid_by, amount = v_new.amount, currency = v_new.currency, description = v_new.description, category = v_new.category, vendor_name = v_new.vendor_name,
+      location = v_new.location, payment_date = v_new.payment_date, receipt_url = v_new.receipt_url, receipt_date = v_new.receipt_date, place_id = v_new.place_id,
+      option_id = v_new.option_id, booking_id = v_new.booking_id, participant_ids = v_new.participant_ids, fx_rate = v_new.fx_rate, fx_rate_date = v_new.fx_rate_date,
+      base_currency_amount = v_new.base_currency_amount, rate_source = v_new.rate_source
+    WHERE e.id = v_old.id;
+  END IF;
+
+  IF v_have_splits THEN
+    DELETE FROM public.expense_splits s WHERE s.expense_id = v_new.id AND NOT (s.user_id = ANY (v_seen));
+    INSERT INTO public.expense_splits (expense_id, user_id, amount, split_type, percentage, shares, base_currency_amount)
+    SELECT v_new.id, (x ->> 'user_id')::uuid, (x ->> 'amount')::numeric, (x ->> 'split_type')::public.split_type, nullif(x ->> 'percentage', '')::numeric,
+           nullif(x ->> 'shares', '')::numeric, nullif(x ->> 'base_currency_amount', '')::numeric
+      FROM jsonb_array_elements(v_norm) x
+    ON CONFLICT (expense_id, user_id) DO UPDATE SET amount = EXCLUDED.amount, split_type = EXCLUDED.split_type, percentage = EXCLUDED.percentage, shares = EXCLUDED.shares,
+                                                    base_currency_amount = EXCLUDED.base_currency_amount;
+  END IF;
+
+  -- the trigger carries the split change when the expense row itself changed; if it did not (a split-only edit), record it here
+  -- (a failure here is only a lost history row: it is reported as a warning and the save still goes through, like the trigger's)
+  IF nullif(current_setting('app.save_expense_splits', true), '') IS NOT NULL THEN
+    BEGIN
+      INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after)
+      VALUES (v_new.id, v_trip, v_uid, 'update', jsonb_build_object('splits', (current_setting('app.save_expense_splits', true)::jsonb) -> 'before'),
+              jsonb_build_object('splits', (current_setting('app.save_expense_splits', true)::jsonb) -> 'after'));
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'expense_history not written (split-only edit, expense %, trip %): % [%]; the save was NOT blocked', v_new.id, v_trip, SQLERRM, SQLSTATE;
+    END;
+    PERFORM set_config('app.save_expense_splits', '', true);
+  END IF;
+
+  SELECT e.updated_at INTO v_new.updated_at FROM public.expenses e WHERE e.id = v_new.id;
+  RETURN jsonb_build_object('id', v_new.id, 'created', NOT v_exists, 'replayed', false, 'updated_at', v_new.updated_at);
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public._receipt_begin(p_expense_id uuid, p_manager_only boolean)
+ RETURNS expenses
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_exp public.expenses;
+  v_frozen boolean;
+  v_service boolean := false;
+BEGIN
+  -- The future deadline job runs as the service role (no user): only for the manager-only RPC (share_receipt_leftovers).
+  IF v_uid IS NULL AND p_manager_only AND coalesce(auth.role(), '') = 'service_role' THEN
+    v_service := true;
+  END IF;
+  IF v_uid IS NULL AND NOT v_service THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501', HINT = 'auth';
+  END IF;
+  IF p_expense_id IS NULL THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+
+  SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  IF NOT v_service AND NOT (v_exp.paid_by = v_uid OR public._settlement_can_manage(v_exp.trip_id, v_uid)) THEN
+    -- Not the payer or a manager: only set_receipt_claims lets a tagged person in (p_manager_only = false), and it
+    -- then restricts what they may do (see there).
+    IF p_manager_only OR NOT (v_uid = ANY (public._receipt_tagged(p_expense_id))) THEN
+      RAISE EXCEPTION 'Only the person who paid, or a trip organizer, can do this; people on the receipt can share their own items'
+        USING ERRCODE = '42501', HINT = 'forbidden';
+    END IF;
+  END IF;
+
+  -- Same lock freeze_settlements takes, then a per-expense lock (released at commit/rollback).
+  PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || v_exp.trip_id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('receipt_claims:' || p_expense_id::text, 0));
+
+  -- Re-read after the locks: another session may have changed the row, or frozen the trip, while we waited.
+  SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  SELECT t.settlement_snapshot IS NOT NULL INTO v_frozen FROM public.trips t WHERE t.id = v_exp.trip_id;
+  IF coalesce(v_frozen, false) THEN
+    RAISE EXCEPTION 'Balances are frozen for this trip. Ask an organizer to unfreeze before changing who had what.'
+      USING ERRCODE = 'P0001', HINT = 'frozen';
+  END IF;
+  -- PHASE 2 (the only change to this phase-1 body): a CLOSED receipt (the leftovers were applied) is final for claim edits. set_receipt_claims (p_manager_only = false)
+  -- refuses for everyone, managers included; a manager reopens it first (reopen_receipt_claims). The manager-only callers (share, send, extend, apply, reopen) are unaffected.
+  IF NOT p_manager_only AND v_exp.claims_closed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'The leftovers on this receipt have already been shared; ask the person who paid to reopen it' USING ERRCODE = 'P0001', HINT = 'claims_closed';
+  END IF;
+  IF NOT (coalesce(v_exp.ai_parsed, false) AND v_exp.status IS NOT NULL
+          AND EXISTS (SELECT 1 FROM public.expense_line_items li WHERE li.expense_id = p_expense_id)) THEN
+    RAISE EXCEPTION 'This expense isn''t itemised' USING ERRCODE = '22023', HINT = 'not_itemised';
+  END IF;
+  -- amount_owed is numeric(10,2): a currency with 3 decimals (KWD, BHD ...) could not be split exactly, so it is refused rather than rounded.
+  IF public.currency_exponent(v_exp.currency) > 2 THEN
+    RAISE EXCEPTION 'Receipts in % can''t be split between people here yet', v_exp.currency USING ERRCODE = '22023', HINT = 'currency_unsupported';
+  END IF;
+  RETURN v_exp;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reitemize_expense(p_expense_id uuid, p_header jsonb, p_lines jsonb, p_preview boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_exp public.expenses;
+  v_hdr jsonb := CASE WHEN p_header IS NULL OR jsonb_typeof(p_header) = 'null' THEN '{}'::jsonb ELSE p_header END;
+  v_frozen boolean;
+  v_was_itemised boolean;
+  v_cur text;
+  v_digits integer;
+  v_pw numeric;
+  v_n integer;
+  i integer;
+  v_el jsonb;
+  v_id uuid;
+  v_old public.expense_line_items;
+  v_name text;
+  v_qty numeric; v_up numeric; v_sub numeric; v_tax numeric; v_svc numeric; v_disc numeric; v_tot numeric;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_pos_id uuid[] := ARRAY[]::uuid[];
+  v_pos_changed boolean[] := ARRAY[]::boolean[];
+  v_pos_totchg boolean[] := ARRAY[]::boolean[];
+  v_line_ids uuid[] := ARRAY[]::uuid[];
+  v_amount numeric := 0;
+  v_description text; v_vendor text; v_category public.expense_category; v_pdate date; v_paid_by uuid; v_pids uuid[]; v_receipt text;
+  v_fx numeric; v_fxdate date; v_rsrc text;
+  v_x uuid;
+  v_removed uuid[];
+  v_changed_ids uuid[] := ARRAY[]::uuid[];
+  v_kept_unch uuid[] := ARRAY[]::uuid[];
+  v_any_change boolean := false;
+  v_line_change boolean := false;
+  v_who_changed boolean := false;
+  v_base text;
+  v_reconfirm uuid[];
+  v_needs_link boolean;
+  v_old_skip text;
+  v_has_leftover boolean;
+  v_leftovers_cleared boolean := false;
+  v_kept_claims integer;
+  v_cleared_claims integer;
+  v_cleared_users uuid[];
+  v_status text;
+  v_result jsonb;
+  v_ids uuid[]; v_qs bigint[]; v_sumq bigint; v_bigq bigint; v_bigt bigint; v_target bigint; v_floor bigint[]; v_rem numeric[]; v_left bigint; v_best integer; v_bestrem numeric; k integer;
+  v_picked boolean[];
+  r record;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501', HINT = 'auth';
+  END IF;
+  IF p_expense_id IS NULL THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  IF NOT (v_exp.paid_by = v_uid OR public._settlement_can_manage(v_exp.trip_id, v_uid)) THEN
+    RAISE EXCEPTION 'Only the person who paid, or a trip organizer, can do this' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  IF jsonb_typeof(v_hdr) <> 'object' OR p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' THEN
+    RAISE EXCEPTION 'Header must be an object and lines a list' USING ERRCODE = '22023', HINT = 'bad_input';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || v_exp.trip_id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('receipt_claims:' || p_expense_id::text, 0));
+  SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  SELECT t.settlement_snapshot IS NOT NULL INTO v_frozen FROM public.trips t WHERE t.id = v_exp.trip_id;
+  IF coalesce(v_frozen, false) THEN
+    RAISE EXCEPTION 'Balances are frozen for this trip. Ask an organizer to unfreeze before changing who had what.' USING ERRCODE = 'P0001', HINT = 'frozen';
+  END IF;
+  IF v_exp.claims_closed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'The leftovers on this receipt have already been shared; it can no longer be re-itemised' USING ERRCODE = 'P0001', HINT = 'claims_closed';
+  END IF;
+  v_was_itemised := coalesce(v_exp.ai_parsed, false) AND EXISTS (SELECT 1 FROM public.expense_line_items li WHERE li.expense_id = p_expense_id);
+
+  -- ---- header validation -------------------------------------------------------------------------------------------------------------
+  BEGIN
+    v_cur := CASE WHEN v_hdr ? 'currency' AND jsonb_typeof(v_hdr -> 'currency') = 'string' THEN upper(btrim(v_hdr ->> 'currency')) ELSE v_exp.currency END;
+    IF v_cur !~ '^[A-Z]{3}$' THEN
+      RAISE EXCEPTION 'currency must be a 3-letter code' USING ERRCODE = '22023', HINT = 'bad_header';
+    END IF;
+    IF public.currency_exponent(v_cur) > 2 THEN
+      RAISE EXCEPTION 'Receipts in % can''t be split between people here yet', v_cur USING ERRCODE = '22023', HINT = 'currency_unsupported';
+    END IF;
+    v_description := CASE WHEN v_hdr ? 'description' THEN btrim(coalesce(v_hdr ->> 'description', '')) ELSE v_exp.description END;
+    IF v_description = '' THEN
+      RAISE EXCEPTION 'description is required' USING ERRCODE = '22023', HINT = 'bad_header';
+    END IF;
+    v_vendor := CASE WHEN v_hdr ? 'vendor_name' THEN nullif(btrim(coalesce(v_hdr ->> 'vendor_name', '')), '') ELSE v_exp.vendor_name END;
+    v_category := CASE WHEN v_hdr ? 'category' AND jsonb_typeof(v_hdr -> 'category') = 'string' THEN (v_hdr ->> 'category')::public.expense_category ELSE v_exp.category END;
+    v_pdate := CASE WHEN v_hdr ? 'payment_date' AND jsonb_typeof(v_hdr -> 'payment_date') = 'string' THEN (v_hdr ->> 'payment_date')::date ELSE v_exp.payment_date END;
+    v_paid_by := CASE WHEN v_hdr ? 'paid_by' AND jsonb_typeof(v_hdr -> 'paid_by') = 'string' THEN (v_hdr ->> 'paid_by')::uuid ELSE v_exp.paid_by END;
+    IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_exp.trip_id AND tp.user_id = v_paid_by) THEN
+      RAISE EXCEPTION 'The payer must be on this trip' USING ERRCODE = '22023', HINT = 'bad_header';
+    END IF;
+    IF v_hdr ? 'participant_ids' THEN
+      IF jsonb_typeof(v_hdr -> 'participant_ids') = 'null' THEN
+        v_pids := NULL;
+      ELSIF jsonb_typeof(v_hdr -> 'participant_ids') = 'array' THEN
+        SELECT coalesce(array_agg(DISTINCT x::uuid), ARRAY[]::uuid[]) INTO v_pids FROM jsonb_array_elements_text(v_hdr -> 'participant_ids') AS t(x);
+        IF cardinality(v_pids) = 0 THEN
+          v_pids := NULL;
+        END IF;
+        FOREACH v_x IN ARRAY coalesce(v_pids, ARRAY[]::uuid[]) LOOP
+          IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_exp.trip_id AND tp.user_id = v_x) THEN
+            RAISE EXCEPTION 'Everyone on the receipt must be on this trip' USING ERRCODE = '22023', HINT = 'bad_header';
+          END IF;
+        END LOOP;
+      ELSE
+        RAISE EXCEPTION 'participant_ids must be a list or null' USING ERRCODE = '22023', HINT = 'bad_header';
+      END IF;
+    ELSE
+      v_pids := v_exp.participant_ids;
+    END IF;
+    v_receipt := CASE WHEN v_hdr ? 'receipt_url' THEN nullif(btrim(coalesce(v_hdr ->> 'receipt_url', '')), '') ELSE v_exp.receipt_url END;
+    v_rsrc := CASE WHEN v_hdr ? 'rate_source' THEN nullif(btrim(coalesce(v_hdr ->> 'rate_source', '')), '') ELSE v_exp.rate_source END;
+    v_fxdate := CASE WHEN v_hdr ? 'fx_rate_date' THEN (v_hdr ->> 'fx_rate_date')::date ELSE v_exp.fx_rate_date END;
+    IF v_hdr ? 'fx_rate' THEN
+      v_fx := round((v_hdr ->> 'fx_rate')::numeric, 6);
+      IF v_fx IS NOT NULL AND (v_fx <= 0 OR v_fx >= 10000) THEN
+        RAISE EXCEPTION 'fx_rate must be above zero' USING ERRCODE = '22023', HINT = 'bad_header';
+      END IF;
+    ELSE
+      v_fx := v_exp.fx_rate;
+    END IF;
+    -- A currency change must not keep the OLD rate: the new currency needs its own rate (none needed when it is the trip's base currency).
+    IF v_cur <> v_exp.currency THEN
+      SELECT t.base_currency INTO v_base FROM public.trips t WHERE t.id = v_exp.trip_id;
+      IF NOT (v_hdr ? 'fx_rate') OR v_fx IS NULL THEN
+        IF v_cur = coalesce(v_base, v_cur) THEN
+          v_fx := NULL;
+        ELSE
+          RAISE EXCEPTION 'A new currency needs an exchange rate' USING ERRCODE = '22023', HINT = 'bad_header';
+        END IF;
+      END IF;
+      IF NOT (v_hdr ? 'fx_rate_date') THEN v_fxdate := NULL; END IF;
+      IF NOT (v_hdr ? 'rate_source') THEN v_rsrc := NULL; END IF;
+    END IF;
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format OR datetime_field_overflow THEN
+    RAISE EXCEPTION 'A header value is not valid' USING ERRCODE = '22023', HINT = 'bad_header';
+  END;
+  v_digits := public.currency_exponent(v_cur);
+  IF v_digits > 2 THEN
+    RAISE EXCEPTION 'Receipts in % can''t be split between people here yet', v_cur USING ERRCODE = '22023', HINT = 'currency_unsupported';
+  END IF;
+  v_pw := power(10::numeric, v_digits);
+
+  -- ---- lines validation + classification ---------------------------------------------------------------------------------------------
+  v_n := jsonb_array_length(p_lines);
+  IF v_n = 0 OR v_n > 500 THEN
+    RAISE EXCEPTION 'A receipt needs between 1 and 500 lines' USING ERRCODE = '22023', HINT = 'bad_line';
+  END IF;
+  FOR i IN 1..v_n LOOP
+    v_el := p_lines -> (i - 1);
+    IF jsonb_typeof(v_el) <> 'object' THEN
+      RAISE EXCEPTION 'Each line must be an object' USING ERRCODE = '22023', HINT = 'bad_line';
+    END IF;
+    BEGIN
+      v_id := CASE WHEN jsonb_typeof(v_el -> 'id') = 'string' THEN (v_el ->> 'id')::uuid ELSE NULL END;
+      v_name := btrim(coalesce(v_el ->> 'name_original', ''));
+      IF v_name = '' THEN
+        RAISE EXCEPTION 'Each line needs a name' USING ERRCODE = '22023', HINT = 'bad_line';
+      END IF;
+      IF jsonb_typeof(v_el -> 'quantity') NOT IN ('number', 'string') THEN
+        RAISE EXCEPTION 'Each line needs a quantity' USING ERRCODE = '22023', HINT = 'bad_line';
+      END IF;
+      v_qty := round((v_el ->> 'quantity')::numeric, 2);
+      IF v_qty <= 0 OR v_qty >= 100000000 THEN
+        RAISE EXCEPTION 'A quantity must be above zero' USING ERRCODE = '22023', HINT = 'bad_line';
+      END IF;
+      v_up := public._reitemize_num(v_el, 'unit_price', 2, NULL);
+      v_sub := public._reitemize_num(v_el, 'subtotal', v_digits, NULL);
+      v_tax := public._reitemize_num(v_el, 'tax_amount', v_digits, 0);
+      v_svc := public._reitemize_num(v_el, 'service_amount', v_digits, 0);
+      v_disc := public._reitemize_num(v_el, 'line_discount_amount', v_digits, 0);
+      v_tot := public._reitemize_num(v_el, 'total_amount', v_digits, NULL);
+    EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+      RAISE EXCEPTION 'A line value is not valid' USING ERRCODE = '22023', HINT = 'bad_line';
+    END;
+    v_amount := v_amount + v_tot;
+    IF v_id IS NOT NULL THEN
+      IF v_id = ANY (v_seen) THEN
+        RAISE EXCEPTION 'A line is listed twice' USING ERRCODE = '22023', HINT = 'bad_line';
+      END IF;
+      v_seen := v_seen || v_id;
+      SELECT * INTO v_old FROM public.expense_line_items li WHERE li.id = v_id AND li.expense_id = p_expense_id;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'A line doesn''t belong to this expense' USING ERRCODE = '22023', HINT = 'bad_line';
+      END IF;
+      v_pos_id := v_pos_id || v_id;
+      v_pos_changed := v_pos_changed || (NOT (v_cur = v_exp.currency AND btrim(v_old.name_original) = v_name
+                                              AND round(v_old.quantity * 100) = round(v_qty * 100)
+                                              AND round(v_old.subtotal * v_pw) = round(v_sub * v_pw)));
+      v_pos_totchg := v_pos_totchg || (round(v_old.total_amount * v_pw) <> round(v_tot * v_pw));
+    ELSE
+      v_pos_id := v_pos_id || NULL::uuid;
+      v_pos_changed := v_pos_changed || true;
+      v_pos_totchg := v_pos_totchg || true;
+    END IF;
+  END LOOP;
+  IF v_amount >= 100000000 THEN
+    RAISE EXCEPTION 'The total is too large' USING ERRCODE = '22023', HINT = 'bad_line';
+  END IF;
+
+  SELECT coalesce(array_agg(li.id), ARRAY[]::uuid[]) INTO v_removed FROM public.expense_line_items li WHERE li.expense_id = p_expense_id AND NOT (li.id = ANY (v_seen));
+  FOR i IN 1..v_n LOOP
+    IF v_pos_id[i] IS NOT NULL THEN
+      IF v_pos_changed[i] THEN
+        v_changed_ids := v_changed_ids || v_pos_id[i];
+      ELSE
+        v_kept_unch := v_kept_unch || v_pos_id[i];
+      END IF;
+    END IF;
+    IF v_pos_changed[i] OR v_pos_totchg[i] THEN
+      v_any_change := true;
+    END IF;
+  END LOOP;
+  IF cardinality(v_removed) > 0 THEN
+    v_any_change := true;
+  END IF;
+  -- adding, changing, removing a line or changing any total: everyone's "That's everything" no longer stands
+  v_line_change := v_any_change;
+  -- who is on the receipt changed (payer or explicit list): leftovers and table-item splits were computed over the OLD set
+  v_who_changed := v_paid_by <> v_exp.paid_by
+    OR (CASE WHEN v_pids IS NULL THEN NULL ELSE ARRAY(SELECT x FROM unnest(v_pids) AS x ORDER BY x) END)
+       IS DISTINCT FROM (CASE WHEN v_exp.participant_ids IS NULL THEN NULL ELSE ARRAY(SELECT x FROM unnest(v_exp.participant_ids) AS x ORDER BY x) END);
+  IF v_who_changed THEN
+    v_any_change := true;
+  END IF;
+
+  -- counts and people BEFORE writing (the same code answers preview and real; they count OWN claim rows only)
+  SELECT count(*) FILTER (WHERE cl.line_item_id = ANY (v_kept_unch)),
+         count(*) FILTER (WHERE cl.line_item_id = ANY (v_changed_ids) OR cl.line_item_id = ANY (v_removed)),
+         coalesce(array_agg(DISTINCT cl.user_id) FILTER (WHERE cl.line_item_id = ANY (v_changed_ids) OR cl.line_item_id = ANY (v_removed)), ARRAY[]::uuid[])
+    INTO v_kept_claims, v_cleared_claims, v_cleared_users
+  FROM public.expense_item_claims cl WHERE cl.expense_id = p_expense_id AND cl.quantity_claimed - cl.leftover_quantity > 0;
+  SELECT coalesce(array_agg(x ORDER BY x), ARRAY[]::uuid[]) INTO v_cleared_users FROM unnest(v_cleared_users) AS x;
+  SELECT EXISTS (SELECT 1 FROM public.expense_item_claims cl WHERE cl.expense_id = p_expense_id AND (cl.leftover_quantity > 0 OR cl.leftover_amount > 0)) INTO v_has_leftover;
+  v_leftovers_cleared := v_has_leftover AND v_any_change;
+
+  -- ---- the writes (a preview runs them for real inside a sub-transaction that is rolled back) ----------------------------------------------
+  BEGIN
+    v_old_skip := current_setting('receipt.skip_done_clear', true);
+    PERFORM set_config('receipt.skip_done_clear', 'on', true);   -- the answers are handled explicitly below
+    -- 1. leftover parts are derived: take them out when anything changes
+    IF v_leftovers_cleared THEN
+      PERFORM public._receipt_strip_leftovers(p_expense_id);
+      UPDATE public.expenses SET leftover_mode = NULL, leftover_user_id = NULL WHERE id = p_expense_id;
+    END IF;
+    -- 2. claims on changed lines, then the removed lines
+    DELETE FROM public.expense_item_claims WHERE expense_id = p_expense_id AND (line_item_id = ANY (v_changed_ids) OR line_item_id = ANY (v_removed));
+    DELETE FROM public.expense_line_items WHERE expense_id = p_expense_id AND id = ANY (v_removed);
+    -- 3. get the kept rows out of the way of the final numbering
+    UPDATE public.expense_line_items SET line_number = line_number + 100000 WHERE expense_id = p_expense_id;
+    -- 4 + 5. kept rows in place, new rows inserted, in p_lines order
+    FOR i IN 1..v_n LOOP
+      v_el := p_lines -> (i - 1);
+      v_name := btrim(v_el ->> 'name_original');
+      v_qty := round((v_el ->> 'quantity')::numeric, 2);
+      v_up := coalesce((v_el ->> 'unit_price')::numeric, 0);
+      v_sub := (v_el ->> 'subtotal')::numeric;
+      v_tax := coalesce((v_el ->> 'tax_amount')::numeric, 0);
+      v_svc := coalesce((v_el ->> 'service_amount')::numeric, 0);
+      v_disc := coalesce((v_el ->> 'line_discount_amount')::numeric, 0);
+      v_tot := (v_el ->> 'total_amount')::numeric;
+      IF v_pos_id[i] IS NOT NULL THEN
+        UPDATE public.expense_line_items
+           SET name_original = v_name, name_english = nullif(btrim(coalesce(v_el ->> 'name_english', '')), ''), quantity = v_qty, unit_price = v_up, subtotal = v_sub,
+               tax_amount = v_tax, service_amount = v_svc, line_discount_amount = v_disc, total_amount = v_tot, line_number = i,
+               line_discount_percent = CASE WHEN v_pos_changed[i] THEN 0 ELSE line_discount_percent END,
+               shared_by_all = CASE WHEN v_pos_changed[i] THEN false ELSE shared_by_all END
+         WHERE id = v_pos_id[i];
+        v_line_ids := v_line_ids || v_pos_id[i];
+      ELSE
+        INSERT INTO public.expense_line_items (expense_id, line_number, name_original, name_english, quantity, unit_price, subtotal, tax_amount, service_amount, line_discount_amount, total_amount)
+        VALUES (p_expense_id, i, v_name, nullif(btrim(coalesce(v_el ->> 'name_english', '')), ''), v_qty, v_up, v_sub, v_tax, v_svc, v_disc, v_tot)
+        RETURNING id INTO v_id;
+        v_line_ids := v_line_ids || v_id;
+      END IF;
+    END LOOP;
+    -- 6. header (an itemised expense owns its split through lines and claims, not expense_splits)
+    DELETE FROM public.expense_splits WHERE expense_id = p_expense_id;
+    UPDATE public.expenses
+       SET description = v_description, vendor_name = v_vendor, category = v_category, payment_date = v_pdate, paid_by = v_paid_by, participant_ids = v_pids,
+           receipt_url = v_receipt, currency = v_cur, fx_rate = v_fx, fx_rate_date = v_fxdate, rate_source = v_rsrc,
+           amount = v_amount, base_currency_amount = CASE WHEN v_fx IS NULL THEN NULL ELSE round(v_amount * v_fx, 2) END,
+           ai_parsed = true, status = CASE WHEN v_was_itemised THEN coalesce(status, 'unallocated'::public.expense_status) ELSE 'unallocated'::public.expense_status END
+     WHERE id = p_expense_id;
+    -- 7. money on unchanged lines whose total changed follows the new total (penny rule)
+    FOR r IN
+      SELECT li.id AS lid, li.quantity AS lq, round(li.total_amount * v_pw)::bigint AS t
+      FROM public.expense_line_items li
+      WHERE li.id = ANY (v_kept_unch) AND li.id = ANY (SELECT v_pos_id[g] FROM generate_subscripts(v_pos_id, 1) AS g WHERE v_pos_totchg[g])
+      ORDER BY li.line_number
+    LOOP
+      SELECT array_agg(c.id ORDER BY c.user_id), array_agg(round(c.quantity_claimed * 100)::bigint ORDER BY c.user_id)
+        INTO v_ids, v_qs FROM public.expense_item_claims c WHERE c.line_item_id = r.lid;
+      CONTINUE WHEN v_ids IS NULL;
+      SELECT sum(q) INTO v_sumq FROM unnest(v_qs) AS q;
+      v_bigq := round(r.lq * 100)::bigint;
+      v_bigt := r.t;
+      v_target := CASE WHEN v_sumq >= v_bigq - 1 THEN v_bigt ELSE round(v_bigt::numeric * v_sumq / v_bigq)::bigint END;
+      v_floor := ARRAY[]::bigint[];
+      v_rem := ARRAY[]::numeric[];
+      v_left := v_target;
+      FOR k IN 1..cardinality(v_ids) LOOP
+        v_floor := v_floor || floor(v_target::numeric * v_qs[k] / v_sumq)::bigint;
+        v_rem := v_rem || (v_target::numeric * v_qs[k] - floor(v_target::numeric * v_qs[k] / v_sumq) * v_sumq);
+        v_left := v_left - v_floor[k];
+      END LOOP;
+      v_picked := array_fill(false, ARRAY[cardinality(v_ids)]);
+      WHILE v_left > 0 LOOP
+        v_best := 0;
+        v_bestrem := -1;
+        FOR k IN 1..cardinality(v_ids) LOOP
+          IF NOT v_picked[k] AND v_rem[k] > v_bestrem THEN
+            v_best := k;
+            v_bestrem := v_rem[k];
+          END IF;
+        END LOOP;
+        EXIT WHEN v_best = 0;
+        v_floor[v_best] := v_floor[v_best] + 1;
+        v_picked[v_best] := true;
+        v_left := v_left - 1;
+      END LOOP;
+      FOR k IN 1..cardinality(v_ids) LOOP
+        UPDATE public.expense_item_claims SET amount_owed = v_floor[k]::numeric / v_pw WHERE id = v_ids[k];
+      END LOOP;
+    END LOOP;
+    -- table items kept as they were are re-split over whoever is on the receipt NOW (a changed payer or list, or a changed total)
+    IF v_any_change THEN
+      PERFORM public._receipt_resplit_table_items(p_expense_id);
+    END IF;
+    -- answers: any line change means everybody must look again (their "That's everything" is deleted and they are returned in reconfirm_user_ids);
+    -- a header-only change that moved the payer clears a stale "I wasn't there" of the new payer
+    v_reconfirm := ARRAY[]::uuid[];
+    IF v_line_change THEN
+      SELECT coalesce(array_agg(rs.user_id ORDER BY rs.user_id), ARRAY[]::uuid[]) INTO v_reconfirm
+      FROM public.expense_claim_responses rs WHERE rs.expense_id = p_expense_id AND rs.response = 'done';
+      DELETE FROM public.expense_claim_responses WHERE ctid IN (SELECT rsp.ctid FROM public.expense_claim_responses rsp
+        WHERE rsp.expense_id = p_expense_id AND rsp.response = 'done' FOR UPDATE SKIP LOCKED);   -- never wait on a row somebody is answering right now (deadlock)
+    END IF;
+    DELETE FROM public.expense_claim_responses WHERE expense_id = p_expense_id AND response = 'not_there' AND user_id = v_paid_by;
+    PERFORM set_config('receipt.skip_done_clear', coalesce(v_old_skip, ''), true);
+    v_needs_link := NOT EXISTS (SELECT 1 FROM public.expense_allocation_links l WHERE l.expense_id = p_expense_id);
+    -- 8. LAST: the dust-tolerant status, after the live AFTER trigger fired for every claim write above
+    v_status := public._receipt_refresh_status(p_expense_id);
+    v_result := jsonb_build_object(
+      'expense_id', p_expense_id, 'kept_claims', v_kept_claims, 'cleared_claims', v_cleared_claims, 'cleared_user_ids', to_jsonb(v_cleared_users),
+      'leftovers_cleared', v_leftovers_cleared, 'line_ids', to_jsonb(v_line_ids), 'status', v_status, 'amount', v_amount, 'preview', coalesce(p_preview, false),
+      'reconfirm_user_ids', to_jsonb(v_reconfirm), 'needs_link', v_needs_link);
+    IF coalesce(p_preview, false) THEN
+      RAISE EXCEPTION 'preview rollback' USING ERRCODE = 'RB001';
+    END IF;
+    INSERT INTO public.activity_feed (trip_id, actor, verb, entity, metadata)
+    VALUES (v_exp.trip_id, v_uid, 'expense_reitemised',
+            jsonb_build_object('type', 'expense', 'id', p_expense_id, 'label', v_description),
+            jsonb_build_object('kept_claims', v_kept_claims, 'cleared_claims', v_cleared_claims, 'cleared_user_ids', to_jsonb(v_cleared_users),
+                               'leftovers_cleared', v_leftovers_cleared, 'lines', v_n, 'was_itemised', v_was_itemised));
+  EXCEPTION
+    WHEN SQLSTATE 'RB001' THEN
+      NULL;   -- preview: everything above is rolled back; v_result already holds the answer
+    WHEN check_violation THEN
+      RAISE EXCEPTION 'A line value breaks a rule of the receipt table (too long, or out of range)' USING ERRCODE = '22023', HINT = 'bad_line';
+    WHEN numeric_value_out_of_range THEN
+      RAISE EXCEPTION 'An amount is too large' USING ERRCODE = '22023', HINT = 'bad_input';
+  END;
+  RETURN v_result;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.respond_to_receipt(p_expense_id uuid, p_response text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_trip uuid;
+  v_state jsonb;
+  v_resp text := lower(btrim(coalesce(p_response, '')));
+  v_cur text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501', HINT = 'auth';
+  END IF;
+  IF v_resp NOT IN ('done', 'not_there', 'undo') THEN
+    RAISE EXCEPTION 'Unknown answer' USING ERRCODE = '22023', HINT = 'bad_input';
+  END IF;
+  SELECT e.trip_id INTO v_trip FROM public.expenses e WHERE e.id = p_expense_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || v_trip::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('receipt_claims:' || p_expense_id::text, 0));
+  v_state := public._receipt_response_state(p_expense_id, v_uid);
+  IF v_state IS NULL THEN
+    RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  IF coalesce((v_state ->> 'frozen')::boolean, false) THEN
+    RAISE EXCEPTION 'Balances are frozen for this trip. Ask an organizer to unfreeze before changing who had what.' USING ERRCODE = 'P0001', HINT = 'frozen';
+  END IF;
+  IF coalesce((v_state ->> 'closed')::boolean, false) THEN
+    RAISE EXCEPTION 'The leftovers on this receipt have already been shared' USING ERRCODE = 'P0001', HINT = 'claims_closed';
+  END IF;
+  IF coalesce((v_state ->> 'deadline_passed')::boolean, false) THEN
+    RAISE EXCEPTION 'The deadline for this receipt has passed' USING ERRCODE = 'P0001', HINT = 'deadline_passed';
+  END IF;
+  SELECT r.response INTO v_cur FROM public.expense_claim_responses r WHERE r.expense_id = p_expense_id AND r.user_id = v_uid;
+  IF v_resp = 'undo' THEN
+    DELETE FROM public.expense_claim_responses WHERE expense_id = p_expense_id AND user_id = v_uid;
+  ELSE
+    INSERT INTO public.expense_claim_responses (expense_id, user_id, response) VALUES (p_expense_id, v_uid, v_resp)
+    ON CONFLICT (expense_id, user_id) DO UPDATE SET response = excluded.response, responded_at = now();
+  END IF;
+  RETURN jsonb_build_object('expense_id', p_expense_id, 'response', CASE WHEN v_resp = 'undo' THEN NULL ELSE v_resp END, 'previous', v_cur, 'changed', v_cur IS DISTINCT FROM CASE WHEN v_resp = 'undo' THEN NULL ELSE v_resp END);
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._receipt_token_lookup(p_hash text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  tok public.receipt_claim_tokens;
+BEGIN
+  IF p_hash IS NULL OR p_hash = '' THEN
+    RETURN jsonb_build_object('result', 'not_found');
+  END IF;
+  SELECT * INTO tok FROM public.receipt_claim_tokens t WHERE t.token_hash = p_hash;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('result', 'not_found');
+  END IF;
+  RETURN jsonb_build_object(
+    'result', CASE WHEN tok.used_at IS NOT NULL THEN 'revoked'
+                   WHEN NOT EXISTS (SELECT 1 FROM public.expenses e JOIN public.trip_participants tp ON tp.trip_id = e.trip_id AND tp.user_id = tok.user_id
+                                    WHERE e.id = tok.expense_id
+                                      AND ((coalesce(tp.active, true) AND coalesce(tp.confirmation_status::text, '') NOT IN ('declined', 'cancelled'))
+                                           OR tok.user_id = ANY (coalesce(e.participant_ids, ARRAY[]::uuid[])))) THEN 'revoked'   -- an explicit list wins
+                   WHEN tok.expires_at <= now() THEN 'expired' ELSE 'ok' END,
+    'expense_id', tok.expense_id, 'user_id', tok.user_id);
+END
+$function$;
+
+DROP FUNCTION IF EXISTS public._removed_from_trip(uuid, uuid);
+NOTIFY pgrst, 'reload schema';
+COMMIT;

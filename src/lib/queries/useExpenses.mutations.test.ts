@@ -17,7 +17,7 @@ vi.mock('../reportError', () => ({ reportError: vi.fn() }))
 type RpcCall = { fn: string; args: Record<string, unknown> }
 const rpcCalls: RpcCall[] = []
 let rpcResult: { data: unknown; error: { message: string; code?: string; hint?: string } | null } = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
-let deleteSelectReturns: unknown[] = [{ id: 'row-1' }]
+
 const tableCalls: string[] = []
 
 vi.mock('../supabase', () => ({
@@ -26,14 +26,11 @@ vi.mock('../supabase', () => ({
       rpcCalls.push({ fn, args })
       return Promise.resolve(rpcResult)
     },
-    from: (table: string) => ({
-      delete: () => ({
-        eq: () => {
-          tableCalls.push(`${table}.delete`)
-          return { select: async () => ({ data: deleteSelectReturns, error: null }) }
-        },
-      }),
-    }),
+    // no money write may go to a table: any attempt is recorded
+    from: (table: string) => {
+      tableCalls.push(table)
+      return {}
+    },
   },
 }))
 
@@ -49,7 +46,6 @@ const splits: SplitRow[] = [
 beforeEach(() => {
   rpcCalls.length = 0
   tableCalls.length = 0
-  deleteSelectReturns = [{ id: 'row-1' }]
   rpcResult = { data: { id: 'exp-1', created: true, replayed: false, updated_at: 'T1' }, error: null }
 })
 
@@ -132,16 +128,19 @@ describe('saveExpense', () => {
   })
 })
 
-describe('useDeleteExpense zero-row guard', () => {
-  it('throws when the delete matches no rows (RLS-blocked or already deleted)', async () => {
-    deleteSelectReturns = []
-    const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
-    await expect(hook.mutationFn('exp-1')).rejects.toThrow("You don't have permission to delete this expense, or it no longer exists.")
-  })
-
-  it('succeeds when the delete matches a row', async () => {
+describe('useDeleteExpense', () => {
+  it('asks delete_expense and touches no table', async () => {
+    rpcResult = { data: { deleted: true, already: false }, error: null }
     const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
     await expect(hook.mutationFn('exp-1')).resolves.toBeUndefined()
+    expect(rpcCalls).toEqual([{ fn: 'delete_expense', args: { p_expense_id: 'exp-1' } }])
+    expect(tableCalls).toEqual([])
+  })
+
+  it('throws the refusal with its hint', async () => {
+    rpcResult = { data: null, error: { message: 'Only the person who paid or an organiser can delete this expense.', code: '42501', hint: 'not_allowed' } }
+    const hook = useDeleteExpense('trip-1') as unknown as MutationConfig<string>
+    await expect(hook.mutationFn('exp-1')).rejects.toMatchObject({ hint: 'not_allowed' })
   })
 })
 

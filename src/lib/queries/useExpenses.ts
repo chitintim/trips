@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import { Expense, ExpenseSplit, ExpenseInsert, ExpenseUpdate, User } from '../../types'
+import { Expense, ExpenseSplit, ExpenseInsert, User } from '../../types'
 import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { fetchAll, type PageResult } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { USER_PUBLIC_COLUMNS } from './userColumns'
 import { fetchSettlements } from './readSettlements'
-import { assertRowsAffected } from './assertRowsAffected'
+import { moneyRpc } from './moneyRpc'
 import { toMinorUnits } from '../money'
 import { refreshAfterRefusal } from '../writeRefusals'
 import { resolveExpenseFxFields, FxLookupError } from '../fx/resolveExpenseFxFields'
@@ -259,14 +259,12 @@ export function useUpdateExpense(tripId: string) {
   })
 }
 
-/** Pending-state (non-optimistic) delete. */
+/** Pending-state (non-optimistic) delete. `delete_expense` keeps the whole expense, so it can be put back (`restore_expense`). */
 export function useDeleteExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (expenseId: string) => {
-      const { data, error } = await supabase.from('expenses').delete().eq('id', expenseId).select('id')
-      if (error) throw error
-      assertRowsAffected(data, "You don't have permission to delete this expense, or it no longer exists.")
+      await moneyRpc('delete_expense', { p_expense_id: expenseId })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
@@ -274,10 +272,8 @@ export function useDeleteExpense(tripId: string) {
 }
 
 /**
- * Create an itemized (AI-parsed receipt) expense: expense row (status
- * 'unallocated', ai_parsed true) + line items + a shareable allocation
- * link, with cleanup-on-failure mirroring ItemizedSplitWizard's try/catch
- * rollback (orphaned expense/line-items/link deleted if any step fails).
+ * Create an itemised (AI-parsed receipt) expense: the expense, its items and its claim link in one all-or-nothing call. The database adds up the
+ * total from the items. Pass the same `clientId` on a retry: the second call answers with the first expense and writes nothing.
  */
 export function useCreateItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
@@ -286,58 +282,27 @@ export function useCreateItemizedExpense(tripId: string) {
       expense,
       lineItems,
       allocationCode,
-      createdBy,
+      clientId,
     }: {
       expense: Omit<ExpenseInsert, 'trip_id'>
       lineItems: Omit<TablesInsert<'expense_line_items'>, 'expense_id'>[]
       allocationCode: string
-      createdBy: string
-    }) => {
-      const { data: expenseData, error: expenseError } = await supabase
-        .from('expenses')
-        .insert({ trip_id: tripId, ...expense })
-        .select()
-        .single()
-      if (expenseError) throw expenseError
-
-      try {
-        const rows: TablesInsert<'expense_line_items'>[] = lineItems.map((item) => ({
-          expense_id: expenseData.id,
-          ...item,
-        }))
-        const { error: lineItemsError } = await supabase.from('expense_line_items').insert(rows)
-        if (lineItemsError) throw lineItemsError
-
-        const { error: linkError } = await supabase.from('expense_allocation_links').insert({
-          expense_id: expenseData.id,
-          trip_id: tripId,
-          code: allocationCode,
-          expires_at: null,
-          created_by: createdBy,
-        })
-        if (linkError) throw linkError
-      } catch (innerError) {
-        await supabase.from('expense_allocation_links').delete().eq('expense_id', expenseData.id)
-        await supabase.from('expense_line_items').delete().eq('expense_id', expenseData.id)
-        await supabase.from('expenses').delete().eq('id', expenseData.id)
-        throw innerError
-      }
-
-      return expenseData
-    },
+      clientId?: string
+    }) =>
+      moneyRpc<{ id: string; code: string; description: string; replayed: boolean }>('create_itemised_expense', {
+        p_expense: { ...expense, trip_id: tripId },
+        p_lines: lineItems,
+        p_code: allocationCode,
+        p_client_id: clientId ?? newExpenseClientId(),
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
-    onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
+    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }
 
 /**
- * Convert an itemized expense BACK to a regular
- * equal/custom/percentage/shares split. Refuses (throws, so the caller's
- * toast surfaces it) if any items have already been claimed -- silently
- * discarding people's claims would be a correctness bug. The UI is
- * expected to gate this earlier (SplitStep's mode-change guard) so this is
- * the defensive last line, e.g. against a claim landing via the public
- * claim-link page in the moment between the guard check and save.
+ * Convert an itemised expense back to a plain split, in one call. The database refuses once anybody has claimed an item (silently discarding people's
+ * claims would be a correctness bug) and when someone else changed the expense since the form was opened.
  */
 export function useConvertFromItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
@@ -346,42 +311,22 @@ export function useConvertFromItemizedExpense(tripId: string) {
       expenseId,
       expense,
       splits,
+      expectedUpdatedAt,
     }: {
       expenseId: string
-      expense: ExpenseUpdate
+      expense: Record<string, unknown>
       splits: SplitRow[]
+      expectedUpdatedAt: string
     }) => {
-      const { data: existingClaims, error: claimsCheckError } = await supabase
-        .from('expense_item_claims')
-        .select('id')
-        .eq('expense_id', expenseId)
-        .limit(1)
-      if (claimsCheckError) throw claimsCheckError
-      if (existingClaims && existingClaims.length > 0) {
-        throw new Error('Items on this expense have already been claimed — remove those claims before switching off itemised split.')
-      }
-
-      const { data: updateRows, error: updateError } = await supabase
-        .from('expenses')
-        .update(expense)
-        .eq('id', expenseId)
-        .select('id')
-      if (updateError) throw updateError
-      assertRowsAffected(updateRows, "You don't have permission to edit this expense, or it no longer exists.")
-
-      const { error: linkDelError } = await supabase.from('expense_allocation_links').delete().eq('expense_id', expenseId)
-      if (linkDelError) throw linkDelError
-      const { error: lineItemsDelError } = await supabase.from('expense_line_items').delete().eq('expense_id', expenseId)
-      if (lineItemsDelError) throw lineItemsDelError
-
-      if (splits.length > 0) {
-        const rows: TablesInsert<'expense_splits'>[] = splits.map((s) => ({ expense_id: expenseId, ...s }))
-        const { error: splitsError } = await supabase.from('expense_splits').upsert(rows, { onConflict: 'expense_id,user_id' })
-        if (splitsError) throw splitsError
-      }
+      await moneyRpc('convert_to_plain_expense', {
+        p_expense_id: expenseId,
+        p_expense: Object.fromEntries(Object.entries(expense).filter(([, v]) => v !== undefined)),
+        p_splits: splits,
+        p_expected_updated_at: expectedUpdatedAt,
+      })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
-    onError: (err) => refreshAfterRefusal(queryClient, tripId, err),
+    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }
 

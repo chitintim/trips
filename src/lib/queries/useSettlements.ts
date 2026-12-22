@@ -7,6 +7,7 @@ import { sharedRead } from './sharedRead'
 import { fetchSettlements } from './readSettlements'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { toRpcError } from './useDecide'
+import { moneyRpc } from './moneyRpc'
 import { invokePaymentNotice, notifyPaymentEventAndRefresh, shouldNotifyPaymentEvent } from './notifyPaymentEvent'
 import type { FreezeSuggestionPayload } from '../../features/expenses/settle-up/settlementFreeze'
 
@@ -57,6 +58,15 @@ export function expectedPriorStatus(next: string): 'suggested' | 'marked_paid' |
   return null
 }
 
+/** What `set_payment_status` and `dispute_payment` answer. `changed: false` = it was already like that (a double tap, another screen): nobody is emailed again. */
+interface PaymentChange {
+  payment: Settlement
+  changed: boolean
+}
+
+const setPaymentStatus = (settlementId: string, from: string, to: string, details: Record<string, unknown> = {}) =>
+  moneyRpc<PaymentChange>('set_payment_status', { p_settlement_id: settlementId, p_from: from, p_to: to, p_details: details })
+
 export interface UpdateSettlementStatusVars {
   settlementId: string
   status: string
@@ -70,50 +80,32 @@ export interface UpdateSettlementStatusVars {
  * payment_method/notes/settled_at) -> 'confirmed' (by recipient). Optimistic
  * for snappy taps.
  *
- * RLS is the actual gate on who may do this (see the
- * settlements_two_party_lifecycle migration): the payer may only move
- * suggested -> marked_paid on their own row, the payee only marked_paid ->
- * confirmed. When RLS (or the guard trigger) filters the row out,
- * PostgREST returns success with zero rows affected -- no PostgrestError --
- * so `.select().maybeSingle()` and an explicit throw on a null result are
- * what make that failure visible instead of a silent optimistic-then-
- * reverted "bounce".
+ * The database is the gate on who may do this (set_payment_status and the settlement lifecycle guard): the payer may only move
+ * suggested -> marked_paid on their own row, the payee only marked_paid -> confirmed. A change that was already made answers
+ * `changed: false` (idempotent); anything else is refused with a plain sentence.
  */
 export function useUpdateSettlementStatus(tripId: string) {
   const queryClient = useQueryClient()
   return useOptimisticMutation<Settlement, UpdateSettlementStatusVars, Settlement[]>({
     mutationFn: async ({ settlementId, status, payment_method, notes, settled_at }) => {
-      const patch: Record<string, unknown> = { status }
-      if (payment_method !== undefined) patch.payment_method = payment_method
-      if (notes !== undefined) patch.notes = notes
-      if (settled_at !== undefined) patch.settled_at = settled_at
+      const details: Record<string, unknown> = {}
+      if (payment_method !== undefined) details.payment_method = payment_method
+      if (notes !== undefined) details.notes = notes
+      if (settled_at !== undefined) details.settled_at = settled_at
 
-      // Transition the existing row (never insert a new one), and only from
-      // the status the lifecycle allows: a double tap or a second tab then
-      // matches zero rows instead of re-applying the change.
-      const expectedPrior = expectedPriorStatus(status)
-      let query = supabase.from('settlements').update(patch).eq('id', settlementId)
-      if (expectedPrior) query = query.eq('status', expectedPrior)
-      const { data, error } = await query.select().maybeSingle()
-      if (error) throw error
-      if (data) {
+      // Transition the existing row, and only from the status the lifecycle allows.
+      const { payment, changed } = await setPaymentStatus(settlementId, expectedPriorStatus(status) ?? 'marked_paid', status, details)
+      if (changed) {
         // Fire-and-forget email to the other party; never delays or fails the mutation.
         void supabase.auth
           .getUser()
           .then(({ data: auth }) => {
-            const event = shouldNotifyPaymentEvent({ newStatus: data.status, actorId: auth.user?.id, receiverId: data.to_user_id })
-            if (event) void notifyPaymentEventAndRefresh(queryClient, tripId, data.id, event)
+            const event = shouldNotifyPaymentEvent({ newStatus: payment.status, actorId: auth.user?.id, receiverId: payment.to_user_id })
+            if (event) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, event)
           })
           .catch(() => undefined)
-        return data
       }
-      // Zero rows: either the row is already in the requested state (the same
-      // action was submitted twice -- treat as success, idempotent) or RLS /
-      // the lifecycle guard filtered it out.
-      const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlementId).maybeSingle()
-      if (readError) throw readError
-      if (current && current.status === status) return current
-      throw new Error("This payment couldn't be updated — it may have changed, or you don't have permission.")
+      return payment
     },
     queryKey: () => queryKeys.settlements(tripId),
     updater: (settlements, { settlementId, status, payment_method, notes, settled_at }) =>
@@ -138,9 +130,15 @@ export function useUpdateSettlementStatus(tripId: string) {
 export function useCreateSettlementCarryover(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: Omit<TablesInsert<'settlement_carryovers'>, 'trip_id'>) => {
-      const { error } = await supabase.from('settlement_carryovers').insert({ trip_id: tripId, ...input })
-      if (error) throw error
+    mutationFn: async (input: Omit<TablesInsert<'settlement_carryovers'>, 'trip_id' | 'created_by'>) => {
+      await moneyRpc('add_settlement_carryover', {
+        p_trip_id: tripId,
+        p_source_trip_id: input.source_trip_id,
+        p_from_user_id: input.from_user_id,
+        p_to_user_id: input.to_user_id,
+        p_amount: input.amount,
+        p_currency: input.currency,
+      })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.settlementCarryovers(tripId) })
@@ -258,20 +256,8 @@ export function useSettleOnBehalf(tripId: string) {
   return useMutation({
     mutationFn: async ({ settlement, to, actorId, payerName, receiverName, batch }: SettleOnBehalfVars): Promise<{ row: Settlement; logged: boolean }> => {
       const from = settlement.status
-      const { data, error } = await supabase
-        .from('settlements')
-        .update({ status: to })
-        .eq('id', settlement.id)
-        .eq('status', from)
-        .select()
-        .maybeSingle()
-      if (error) throw toRpcError(error, "Couldn't record this payment")
-      if (!data) {
-        const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlement.id).maybeSingle()
-        if (readError) throw readError
-        if (current && current.status === to) return { row: current, logged: true } // already done elsewhere
-        throw new Error("This payment couldn't be updated: it may have changed, or you don't have permission.")
-      }
+      const { payment: data, changed } = await setPaymentStatus(settlement.id, from, to)
+      if (!changed) return { row: data, logged: true } // already done elsewhere
       // Only a payment recorded as paid asks the receiver to confirm; recording
       // it as received (single or batch) sends nothing.
       if (to === 'marked_paid') void notifyPaymentEventAndRefresh(queryClient, tripId, data.id, 'paid')
@@ -315,23 +301,9 @@ export function useReceiverDisputeReceipt(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (settlementId: string): Promise<Settlement> => {
-      const { data, error } = await supabase
-        .from('settlements')
-        .update({ receipt_disputed_at: new Date().toISOString() })
-        .eq('id', settlementId)
-        .eq('status', 'marked_paid')
-        .is('receipt_disputed_at', null)
-        .select()
-        .maybeSingle()
-      if (error) throw toRpcError(error, "Couldn't tell the payer")
-      if (data) {
-        void notifyPaymentEventAndRefresh(queryClient, tripId, data.id, 'disputed')
-        return data
-      }
-      const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlementId).maybeSingle()
-      if (readError) throw readError
-      if (current && current.status === 'marked_paid' && current.receipt_disputed_at) return current // already said
-      throw new Error("This payment has changed, so it couldn't be updated. Reload to see where it stands.")
+      const { payment, changed } = await moneyRpc<PaymentChange>('dispute_payment', { p_settlement_id: settlementId })
+      if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'disputed')
+      return payment
     },
     onSettled: () => invalidateSettlementState(queryClient, tripId),
   })
@@ -373,22 +345,10 @@ export function useRetractPayment(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (settlementId: string): Promise<Settlement> => {
-      const { data, error } = await supabase
-        .from('settlements')
-        .update({ status: 'suggested' }) // the database resets the details and the flag, and stamps last_retracted_at
-        .eq('id', settlementId)
-        .eq('status', 'marked_paid')
-        .select()
-        .maybeSingle()
-      if (error) throw toRpcError(error, "Couldn't undo this payment")
-      if (data) {
-        void notifyPaymentEventAndRefresh(queryClient, tripId, data.id, 'retracted')
-        return data
-      }
-      const { data: current, error: readError } = await supabase.from('settlements').select().eq('id', settlementId).maybeSingle()
-      if (readError) throw readError
-      if (current && current.status === 'suggested') return current
-      throw new Error("This payment couldn't be undone: it may have been confirmed, or you don't have permission.")
+      // the database resets the details and the flag, and stamps last_retracted_at
+      const { payment, changed } = await setPaymentStatus(settlementId, 'marked_paid', 'suggested')
+      if (changed) void notifyPaymentEventAndRefresh(queryClient, tripId, payment.id, 'retracted')
+      return payment
     },
     onSettled: () => invalidateSettlementState(queryClient, tripId),
   })

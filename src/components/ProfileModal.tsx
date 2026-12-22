@@ -10,6 +10,8 @@ import { processAndUploadAvatar } from '../lib/avatarUpload'
 import { resolveAvatar, type AvatarIconName } from './ui/Avatar'
 import { AvatarData, User, UserUpdate } from '../types'
 import { friendlyMessage } from '../lib/errors/friendlyError'
+import { ProfileSettings } from '../features/account/components/ProfileSettings'
+import { MyDataSection } from '../features/account/components/MyDataSection'
 
 interface ProfileModalProps {
   isOpen: boolean
@@ -404,6 +406,11 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           </Button>
         </div>
       </form>
+
+      <div className="mt-6 space-y-6">
+        <ProfileSettings userId={user.id} />
+        <MyDataSection userId={user.id} />
+      </div>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

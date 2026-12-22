@@ -1,0 +1,260 @@
+/**
+ * "Download my data": everything the signed-in person can already see about THEMSELVES, built in the browser. Row level security is the guard; every query
+ * here ALSO filters to the person, and only the fields named below are copied out, so nobody else's email, payment details or private chat can end up in the file.
+ * Money uses the same ledger as the screens (computeBalances / expenseLedgerLines), so the totals match the app to the penny.
+ */
+import { supabase } from '../../../lib/supabase'
+import { fetchAll, type PageResult } from '../../../lib/queries/fetchAll'
+import { fromMinorUnits } from '../../../lib/money'
+import { csvEscape } from '../../expenses/lib/csvExport'
+import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
+
+export const RECEIPT_LINK_SECONDS = 7 * 24 * 60 * 60
+
+/* The export reads tables and columns the generated types do not all know, so rows are typed loosely and every field that leaves is picked by name. */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = Record<string, any>
+type Query = any
+
+export interface MyExpense {
+  date: string | null
+  description: string
+  category: string | null
+  amount: number
+  currency: string
+  you_paid: boolean
+  /** Your share in the trip's currency; null when the expense has no exchange rate yet. */
+  your_share: number | null
+}
+
+export interface MyPayment {
+  direction: 'you paid' | 'paid to you'
+  other_person: string
+  amount: number
+  currency: string | null
+  status: string
+  date: string | null
+  method: string | null
+  note: string | null
+}
+
+export interface MyTrip {
+  name: string
+  location: string | null
+  start_date: string | null
+  end_date: string | null
+  currency: string
+  your_role: string
+  your_reply: string | null
+  your_reply_note: string | null
+  reminders_off_for_this_trip: boolean
+  still_on_the_trip: boolean
+  /** Null when you are no longer on the trip (its money is no longer visible to you). */
+  your_money: { you_paid: number; your_share: number; balance: number; balance_means: string } | null
+  expenses: MyExpense[]
+  payments: MyPayment[]
+}
+
+export interface MyData {
+  about: { made_at: string; what_this_is: string }
+  profile: Row
+  trips: MyTrip[]
+  votes_and_answers: Row[]
+  to_dos: Row[]
+  travel_and_plans: Row[]
+  notes_and_comments: Row[]
+  assistant_chat: Row[]
+  reminders_sent_to_you: Row[]
+  your_receipt_files: { file: string; link: string | null; link_expires_after_days: number }[]
+}
+
+const pick = (row: Row, keys: string[]): Row => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]))
+
+/** Every row of one query, page by page. `build` must order by something unique. */
+function all(build: () => Query): Promise<Row[]> {
+  return fetchAll<Row>((from, to) => build().range(from, to) as PromiseLike<PageResult<Row>>)
+}
+
+const table = (name: string): Query => (supabase as any).from(name)
+
+async function tripMoney(tripId: string, me: string, base: string, names: (ids: string[]) => Promise<Map<string, string>>) {
+  const [expenseRows, settlements, carryovers, participants, tripRows] = await Promise.all([
+    all(() => table('expenses').select('*, splits:expense_splits(*), line_items:expense_line_items(*), claims:expense_item_claims(*)').eq('trip_id', tripId).order('created_at').order('id')),
+    all(() => table('settlements').select('*').eq('trip_id', tripId).order('created_at').order('id')),
+    all(() => table('settlement_carryovers').select('*').eq('trip_id', tripId).order('created_at').order('id')),
+    all(() => table('trip_participants').select('user_id').eq('trip_id', tripId).order('user_id')),
+    all(() => table('trips').select('id, settlement_snapshot').eq('id', tripId).order('id')),
+  ])
+  const expenses = expenseRows.map((e) => ({ ...e, splits: e.splits ?? [], line_items: e.line_items ?? [], claims: e.claims ?? [], allocation_link: null })) as unknown as ExpenseWithDetails[]
+  const settled = settlements as unknown as Settlement[]
+  const carried = carryovers as unknown as SettlementCarryover[]
+  const ids = withMoneyParticipants(participants.map((p) => p.user_id as string), expenses, settled, base, carried)
+  const computed = computeBalances(expenses, settled, ids, base, carried)
+  const balances = tripRows[0]?.settlement_snapshot != null ? settleFrozenDrift(computed.balances, expenses, settled, base) : computed.balances
+  const mine = balances.find((b) => b.userId === me)
+  const major = (minor: number) => fromMinorUnits(minor, base)
+
+  const myExpenses: MyExpense[] = []
+  for (const e of expenses) {
+    const lines = expenseLedgerLines(e, base)
+    const share = lines?.owed.get(me)
+    const involved = lines ? share !== undefined : e.splits.some((s) => s.user_id === me) || e.claims.some((c) => c.user_id === me)
+    if (e.paid_by !== me && !involved) continue
+    myExpenses.push({
+      date: e.payment_date ?? null,
+      description: e.description,
+      category: e.category ?? null,
+      amount: Number(e.amount),
+      currency: e.currency,
+      you_paid: e.paid_by === me,
+      your_share: lines ? major(share ?? 0) : null,
+    })
+  }
+
+  const mineSettled = settlements.filter((s) => s.from_user_id === me || s.to_user_id === me)
+  const who = await names(mineSettled.map((s) => (s.from_user_id === me ? s.to_user_id : s.from_user_id) as string))
+  const payments: MyPayment[] = mineSettled.map((s) => ({
+    direction: s.from_user_id === me ? 'you paid' : 'paid to you',
+    other_person: who.get(s.from_user_id === me ? s.to_user_id : s.from_user_id) ?? 'Someone',
+    amount: Number(s.amount),
+    currency: s.currency ?? base,
+    status: s.status,
+    date: s.settled_at ?? null,
+    method: s.payment_method ?? null,
+    note: s.notes ?? null,
+  }))
+
+  const balance = mine?.netBalanceMinor ?? 0
+  return {
+    money: {
+      you_paid: major(mine?.totalPaidMinor ?? 0),
+      your_share: major(mine?.totalOwedMinor ?? 0),
+      balance: major(balance),
+      balance_means: balance > 0 ? 'you are owed this' : balance < 0 ? 'you owe this' : 'settled',
+    },
+    expenses: myExpenses,
+    payments,
+  }
+}
+
+export async function collectMyData(userId: string, now: Date = new Date()): Promise<MyData> {
+  const me = userId
+  const known = new Map<string, string>()
+  const names = async (ids: string[]) => {
+    const missing = [...new Set(ids)].filter((id) => !known.has(id))
+    if (missing.length) {
+      // names only: never another person's email or payment details
+      for (const u of await all(() => table('users').select('id, full_name, first_name').in('id', missing).order('id'))) known.set(u.id, u.full_name || u.first_name || 'Someone')
+    }
+    return known
+  }
+
+  const [profileRows, memberships] = await Promise.all([
+    all(() => table('users').select('*').eq('id', me).order('id')),
+    all(() =>
+      table('trip_participants')
+        .select('*, trips(id, name, location, start_date, end_date, base_currency)')
+        .eq('user_id', me)
+        .order('trip_id')
+    ),
+  ])
+
+  const trips: MyTrip[] = []
+  // one trip at a time: gentle on the database, and a person has few trips
+  for (const m of memberships) {
+    const t: Row = m.trips ?? {}
+    const base = t.base_currency || 'GBP'
+    const active = m.active !== false
+    const money = active ? await tripMoney(m.trip_id, me, base, names) : null
+    trips.push({
+      name: t.name ?? 'Trip',
+      location: t.location ?? null,
+      start_date: t.start_date ?? null,
+      end_date: t.end_date ?? null,
+      currency: base,
+      your_role: m.role,
+      your_reply: m.confirmation_status ?? null,
+      your_reply_note: m.confirmation_note ?? null,
+      reminders_off_for_this_trip: !!m.reminders_muted,
+      still_on_the_trip: active,
+      your_money: money?.money ?? null,
+      expenses: money?.expenses ?? [],
+      payments: money?.payments ?? [],
+    })
+  }
+
+  const [votes, selections, passes, completions, actions, checklists, plans, notes, comments, chat, reminders] = await Promise.all([
+    all(() => table('option_votes').select('rank, created_at, options(title, planning_sections(title))').eq('user_id', me).order('id')),
+    all(() => table('selections').select('selected_at, options(title, planning_sections(title))').eq('user_id', me).order('id')),
+    all(() => table('question_passes').select('kind, created_at, section_id').eq('user_id', me).order('section_id')),
+    all(() => table('trip_action_completions').select('completed_at, action_id').eq('user_id', me).order('action_id')),
+    all(() => table('trip_actions').select('id, title, notes, due_date, completed_at, assigned_to, created_by').or(`assigned_to.eq.${me},created_by.eq.${me}`).order('id')),
+    all(() => table('trip_checklists').select('id, title, done, done_at, assigned_to, created_by').or(`assigned_to.eq.${me},created_by.eq.${me}`).order('id')),
+    all(() => table('trip_timeline_events').select('id, event_date, start_time, end_time, title, description, category, location').contains('participant_ids', [me]).order('event_date').order('id')),
+    all(() => table('trip_notes').select('note_type, content, created_at').eq('user_id', me).order('id')),
+    all(() => table('comments').select('content, created_at').eq('user_id', me).order('id')),
+    all(() => table('trip_chat_messages').select('role, content, created_at').or(`thread_user_id.eq.${me},user_id.eq.${me}`).order('created_at').order('id')),
+    all(() => table('notifications').select('kind, title, sent_at, channel').eq('user_id', me).order('sent_at').order('id')),
+  ])
+
+  // structured payment details arrive with their own migration; before it there is nothing to read
+  const handles = await table('payment_handles').select('handles').eq('user_id', me).maybeSingle()
+
+  const listed = await supabase.storage.from('receipts').list(me, { limit: 1000 })
+  if (listed.error) throw listed.error
+  const paths = (listed.data ?? []).filter((f) => f.id !== null).map((f) => `${me}/${f.name}`)
+  const signed = paths.length ? await supabase.storage.from('receipts').createSignedUrls(paths, RECEIPT_LINK_SECONDS) : { data: [], error: null }
+  if (signed.error) throw signed.error
+  const links = new Map((signed.data ?? []).map((s) => [s.path, s.signedUrl || null]))
+
+  const answer = (kind: string, r: Row): Row => ({ kind, question: r.options?.planning_sections?.title ?? null, answer: r.options?.title ?? null, rank: r.rank ?? null, when: r.created_at ?? r.selected_at ?? null })
+  return {
+    about: {
+      made_at: now.toISOString(),
+      what_this_is: 'Everything this app holds about you that you can see yourself. Other people appear by name only, where a payment is between you and them.',
+    },
+    profile: {
+      ...pick(profileRows[0] ?? {}, ['full_name', 'first_name', 'last_name', 'email', 'avatar_url', 'avatar_data', 'payment_details', 'time_zone', 'email_notifications_enabled', 'created_at']),
+      payment_handles: handles.data?.handles ?? null,
+    },
+    trips,
+    votes_and_answers: [...votes.map((v) => answer('vote', v)), ...selections.map((s) => answer('answer', s)), ...passes.map((p) => ({ kind: 'passed', question: null, answer: p.kind, rank: null, when: p.created_at }))],
+    to_dos: [
+      ...actions.map((a) => ({ ...pick(a, ['title', 'notes', 'due_date', 'completed_at']), for_you: a.assigned_to === me, added_by_you: a.created_by === me, you_ticked_it: completions.some((c) => c.action_id === a.id) })),
+      ...checklists.map((c) => ({ ...pick(c, ['title', 'done', 'done_at']), for_you: c.assigned_to === me, added_by_you: c.created_by === me })),
+      ...completions.filter((c) => !actions.some((a) => a.id === c.action_id)).map((c) => ({ title: null, you_ticked_it: true, completed_at: c.completed_at })),
+    ],
+    travel_and_plans: plans.map((p) => pick(p, ['event_date', 'start_time', 'end_time', 'title', 'description', 'category', 'location'])),
+    notes_and_comments: [...notes.map((n) => ({ kind: n.note_type, text: n.content, when: n.created_at })), ...comments.map((c) => ({ kind: 'comment', text: c.content, when: c.created_at }))],
+    assistant_chat: chat.map((c) => pick(c, ['role', 'content', 'created_at'])),
+    reminders_sent_to_you: reminders.map((n) => pick(n, ['kind', 'title', 'sent_at', 'channel'])),
+    your_receipt_files: paths.map((p) => ({ file: p.slice(p.indexOf('/') + 1), link: links.get(p) ?? null, link_expires_after_days: RECEIPT_LINK_SECONDS / 86400 })),
+  }
+}
+
+/** One trip's expenses and payments as a spreadsheet. */
+export function tripCsv(trip: MyTrip): string {
+  const row = (values: Array<string | number | null>) => values.map(csvEscape).join(',')
+  return [
+    row(['Kind', 'Date', 'What', 'Category or method', 'Amount', 'Currency', 'You paid', 'Your share', 'Share currency', 'Status']),
+    ...trip.expenses.map((e) => row(['Expense', e.date, e.description, e.category, e.amount, e.currency, e.you_paid ? 'yes' : 'no', e.your_share, trip.currency, ''])),
+    ...trip.payments.map((p) => row(['Payment', p.date, `${p.direction === 'you paid' ? 'To' : 'From'} ${p.other_person}`, p.method, p.amount, p.currency, p.direction === 'you paid' ? 'yes' : 'no', '', '', p.status])),
+  ].join('\n')
+}
+
+export function fileName(text: string): string {
+  return text.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'trip'
+}
+
+export function downloadJson(name: string, data: unknown): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}

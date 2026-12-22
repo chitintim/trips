@@ -27,6 +27,7 @@ import {
   useToast,
 } from '../components/ui'
 import { ProfileModal } from '../components/ProfileModal'
+import { RemoveTestAccounts } from '../features/admin/components/RemoveTestAccounts'
 import { ViewUserTripsModal } from '../components/ViewUserTripsModal'
 import { ManageInvitationAccountSheet } from '../components/ManageInvitationAccountSheet'
 import { MemberDashboard, CreateTripWizard } from '../features/dashboard'
@@ -159,6 +160,7 @@ export function Dashboard() {
             {activeTab === 'health' && <AdminHealthTab />}
             {activeTab === 'trips' && <AdminTripsTab />}
             {activeTab === 'users' && <AdminUsersTab />}
+            {activeTab === 'users' && <RemoveTestAccounts />}
             {activeTab === 'invitations' && <AdminInvitationsTab />}
             {activeTab === 'announcements' && <AdminAnnouncementsTab />}
             {activeTab === 'aiUsage' && <AdminAiUsageTab />}

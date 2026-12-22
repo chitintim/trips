@@ -435,14 +435,26 @@ Deno.test('maxRetries: 0 disables the retry', async () => {
   } finally { m.restore() }
 })
 
-Deno.test('never logs prompts, keys or response bodies', async () => {
-  const m = mockFetch([apiError(500, 'api_error', 'SECRET PROMPT TEXT leaked in error'), apiError(400, 'invalid_request_error', 'sk-test-key SECRET PROMPT TEXT')])
+Deno.test('never logs prompts or keys; the API message is logged only for a fault in the request', async () => {
+  const m = mockFetch([
+    apiError(500, 'api_error', 'SECRET PROMPT TEXT leaked in error'),
+    apiError(400, 'invalid_request_error', 'Schema is too complex for compilation. sk-test-key'),
+  ])
   try {
     await codeOf(createMessage(opts().o))
     const all = m.logged.join('\n')
     assert(!all.includes('SECRET PROMPT TEXT'))
     assert(!all.includes('sk-test-key'))
     assertStringIncludes(all, '500')
+    assertStringIncludes(all, '400 invalid_request_error  Schema is too complex for compilation. [key]')
+  } finally { m.restore() }
+})
+
+Deno.test('createMessageStream: logs why a request was refused', async () => {
+  const m = mockFetch([apiError(400, 'invalid_request_error', 'max_tokens: too large')])
+  try {
+    await assertRejects(() => createMessageStream(opts().o), AiCallError)
+    assertStringIncludes(m.logged.join('\n'), 'max_tokens: too large')
   } finally { m.restore() }
 })
 

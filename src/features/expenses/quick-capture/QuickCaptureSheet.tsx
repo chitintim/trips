@@ -188,6 +188,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
         trip={trip}
         participants={participants}
         allExpenses={allExpenses}
+        draftOwnerId={user?.id}
         initialReceiptPath={state.receiptPath}
         initialParsedData={state.parsed}
         initialParsedReceipt={state.parsed?.v2?.receipt ?? null}

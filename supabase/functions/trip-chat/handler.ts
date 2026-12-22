@@ -102,6 +102,8 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
   const preflight = handleCorsPreflight(req)
   if (preflight) return preflight
 
+  // The turn's time budget counts from the moment the request arrives.
+  const arrived = Date.now()
   try {
     const client = deps.callerClient(req)
     const user = await requireUser(client)
@@ -217,9 +219,13 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       ]
       const tools = buildToolDefs()
 
-      // Store the user message before calling the AI. A duplicate (retry after a failed turn) is fine.
+      // Store the user message before calling the AI. A retry of a turn that failed finds it already there and takes it over, so
+      // that two retries arriving together cannot both run the model.
       const rowBase = history.private ? { thread_user_id: user.id, turn_id: turnId } : {}
-      const ins = await admin.from('trip_chat_messages').insert({ trip_id: tripId, user_id: user.id, role: 'user', content: message, ...rowBase })
+      const earlier = history.private && clientTurnId ? await claimStoredTurn(admin, tripId, user.id, clientTurnId, deps.now()) : 'none'
+      if (earlier === 'theirs') throw new TurnRunningError()
+      if (earlier === 'mine') userRowStored = true
+      const ins = earlier === 'mine' ? { error: null } : await admin.from('trip_chat_messages').insert({ trip_id: tripId, user_id: user.id, role: 'user', content: message, ...rowBase })
       if (!ins.error) userRowStored = true
       else if ((ins.error as { code?: string }).code === '23505') {
         // Lost a race with the same turn in another request: that one answers; this one pays nothing and waits for its reply.
@@ -230,7 +236,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       const totalUsage: AnthropicUsage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
       const state = { model: deps.model }
       const t0 = Date.now()
-      const deadlineAt = t0 + (deps.deadlineMs ?? TURN_DEADLINE_MS)
+      const deadlineAt = arrived + (deps.deadlineMs ?? TURN_DEADLINE_MS)
       let tFirstText: number | null = null
 
       const executeTool = async (tu: ToolUse): Promise<ToolOutcome> => {
@@ -389,10 +395,31 @@ async function turnRunningElsewhere(client: SupabaseClient, tripId: string, user
   const { data, error } = await client.from('trip_chat_messages').select('created_at, metadata')
     .eq('trip_id', tripId).eq('thread_user_id', userId).eq('turn_id', turnId).eq('role', 'user').maybeSingle()
   if (error || !data) return false
-  const row = data as { created_at?: string; metadata?: { failed?: boolean } | null }
+  return stillRunning(data as StoredUserRow, now)
+}
+
+interface StoredUserRow { id?: string; created_at?: string; metadata?: { failed?: boolean; retry_at?: string } | null }
+
+function stillRunning(row: StoredUserRow, now: Date): boolean {
   if (row.metadata?.failed) return false
-  const age = now.getTime() - new Date(row.created_at ?? 0).getTime()
-  return age < TURN_IN_FLIGHT_MS
+  const started = row.metadata?.retry_at ?? row.created_at ?? 0
+  return now.getTime() - new Date(started).getTime() < TURN_IN_FLIGHT_MS
+}
+
+/**
+ * The stored message of a turn that is being sent again. 'mine': it failed or was abandoned and this request has taken it
+ * over (compare-and-set, so only one retry can). 'theirs': another request has it. 'none': there is no such message.
+ */
+async function claimStoredTurn(admin: SupabaseClient, tripId: string, userId: string, turnId: string, now: Date): Promise<'mine' | 'theirs' | 'none'> {
+  const { data, error } = await admin.from('trip_chat_messages').select('id, created_at, metadata')
+    .eq('trip_id', tripId).eq('thread_user_id', userId).eq('turn_id', turnId).eq('role', 'user').maybeSingle()
+  if (error || !data) return 'none'
+  const row = data as StoredUserRow
+  if (stillRunning(row, now)) return 'theirs'
+  let claim = admin.from('trip_chat_messages').update({ metadata: { retry_at: now.toISOString() } }).eq('id', row.id!)
+  claim = row.metadata?.failed ? claim.eq('metadata->>failed', 'true') : row.metadata?.retry_at ? claim.eq('metadata->>retry_at', row.metadata.retry_at) : claim.is('metadata', null)
+  const won = await claim.select('id')
+  return !won.error && (won.data as unknown[] | null)?.length ? 'mine' : 'theirs'
 }
 
 /**

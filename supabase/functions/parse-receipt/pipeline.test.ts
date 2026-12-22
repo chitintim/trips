@@ -97,3 +97,20 @@ Deno.test('a billed failing repair call still adds its usage to the result', asy
   const r = await runReceiptPipeline(FILE, { call: f.call })
   assertEquals([r.repairAttempted, r.repairAdopted, r.usage.input_tokens, r.usage.output_tokens], [true, false, 130, 8242])
 })
+
+Deno.test('a first call that runs out of time is not repeated: the short form is asked for, once', async () => {
+  const slow = new BilledAiCallError(new AiCallError('busy', 'timeout after 75000ms', undefined, 504), { input_tokens: 900, output_tokens: 0 }, 'claude-sonnet-5-5')
+  const f = fake([slow, reply(receipt(8), { input_tokens: 100, output_tokens: 50 })])
+  const r = await runReceiptPipeline(FILE, { call: f.call })
+  assertEquals([r.compactRetry, f.seen.length, r.usage.input_tokens, r.usage.output_tokens], [true, 2, 1000, 50])
+  assert(f.seen.every((o) => o.retryTimeouts === false))
+})
+
+Deno.test('a repair pass replays the first answer in the shape the model writes', async () => {
+  const first = { ...receipt(9.5), document_kind: 'receipt' as const, overall_confidence: 0.7, expense_category: 'food' as const }
+  const f = fake([reply(first), reply(receipt(8))])
+  await runReceiptPipeline(FILE, { call: f.call })
+  const replayed = JSON.parse(f.seen[1].messages[1].content as string)
+  assert(!('document_kind' in replayed) && !('expense_category' in replayed))
+  assertEquals(replayed.confidence.map((c: { field: string }) => c.field), ['document_kind', 'overall', 'expense_category'])
+})

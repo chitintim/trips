@@ -37,14 +37,18 @@ import { type AnthropicContentBlock } from '../_shared/anthropic.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
 import { toLegacyShape } from './legacyShape.ts'
-import { checkReceiptFile, countPdfPages, isOwnReceiptPath, toBase64 } from './fileType.ts'
+import { checkReceiptFile, isOwnReceiptPath, pdfPagesForEstimate, toBase64 } from './fileType.ts'
 import { runReceiptPipeline } from './pipeline.ts'
 import { refundIfUnbilled } from './refund.ts'
 
-/** Whole-parse budget (first pass + retry + repair) so we fail cleanly before the edge worker limit. */
-const PARSE_BUDGET_MS = 120_000
+/**
+ * Time limits, inside the platform's: a function must answer within 150 s or the gateway drops the request. The budget
+ * is counted from the moment the request arrives. One call gets at most 75 s; a first call still writing then is not
+ * repeated, the short form is asked for instead, in the 60 s that are left.
+ */
+const PARSE_BUDGET_MS = 135_000
 /** Per model call. */
-const CALL_TIMEOUT_MS = 70_000
+const CALL_TIMEOUT_MS = 75_000
 
 Deno.serve(async (req) => {
   const preflight = handleCorsPreflight(req)
@@ -54,6 +58,7 @@ Deno.serve(async (req) => {
   let tokenConsumed = false
   let userId: string | null = null
   let modelRan = false
+  const deadlineAt = Date.now() + PARSE_BUDGET_MS
 
   try {
     supabaseClient = callerClient(req)
@@ -95,13 +100,13 @@ Deno.serve(async (req) => {
 
     // Hold the dollars (an image 0.15, a PDF 0.05 a page, at most 20 pages' worth), parse, write the real cost to ai_usage, settle.
     const estimateUsd = mediaType === 'application/pdf'
-      ? Math.round(Math.min(20, Math.max(1, countPdfPages(bytes))) * AI_ESTIMATE_USD.receiptPdfPage * 100) / 100
+      ? Math.round(Math.min(20, Math.max(1, pdfPagesForEstimate(bytes))) * AI_ESTIMATE_USD.receiptPdfPage * 100) / 100
       : AI_ESTIMATE_USD.receiptImage
     const result = await withAiBudget(serviceClient(), { userId: user.id, tripId, feature: 'parse_receipt', estimateUsd }, async (tally) => {
       let r: Awaited<ReturnType<typeof runReceiptPipeline>>
       try {
         r = await runReceiptPipeline(fileBlock, {
-          control: { timeoutMs: CALL_TIMEOUT_MS, deadlineAt: Date.now() + PARSE_BUDGET_MS },
+          control: { timeoutMs: CALL_TIMEOUT_MS, deadlineAt },
         })
       } catch (pipelineError) {
         // A call the API charged for but that failed (max_tokens, refusal, unparseable) still costs money.

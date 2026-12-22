@@ -5,7 +5,7 @@
 //   { action: 'check',  code }                                  -> is this code usable? (no account created, nothing written)
 //   { action: 'signup', code, email, first_name, last_name, avatar_data? }
 //        -> creates the auth user UNCONFIRMED and WITHOUT a password (service role, auth.admin.createUser; the Auth setting
-//           "Allow new users to sign up" does not apply to the admin API) and has Supabase email a 6-digit code
+//           "Allow new users to sign up" does not apply to the admin API) and has Supabase email a 6-digit code after answering
 //           (auth.resend type 'signup', which also ignores that setting). The person proves the address by entering the
 //           code (verifyOtp type 'email'); only then are they signed in. Password mode sets the password AFTER that
 //           (updateUser), so nobody can pre-register someone else's address with a password they know.
@@ -15,7 +15,8 @@
 // code). Until then a code can be 'checked' by many people; the accept step is the one that is single-use / counted.
 //
 // Never reveals whether an address already has an account: an address that exists answers exactly like a new one
-// ({ status: 'verify', email_sent: true }); an existing UNCONFIRMED account just gets a fresh confirmation code.
+// ({ status: 'verify', email_sent: true }) and in the same time; an existing UNCONFIRMED account gets a fresh confirmation
+// code, and a random password in place of whatever was set on it.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { sha256Hex } from '../_shared/paymentToken.ts'
 import { clientIp, isAllowedOrigin } from '../_shared/paymentNoticeCore.ts'
@@ -33,6 +34,43 @@ export interface Deps {
   admin: SupabaseClient
   origins: string[]
   now: () => Date
+  /** Keeps work running after the answer has gone (EdgeRuntime.waitUntil). Without it the work is awaited. */
+  background?: (work: Promise<unknown>) => void
+}
+
+/** Counts one attempt against a limit; 'unavailable' when it cannot be counted (fail closed). */
+async function rateHit(admin: SupabaseClient, key: string, cfg: { limit: number; windowSeconds: number }): Promise<'ok' | 'too_many' | 'unavailable'> {
+  const { data, error } = await admin.rpc('payment_confirm_rate_hit', { p_key: await sha256Hex(key), p_limit: cfg.limit, p_window_seconds: cfg.windowSeconds })
+  if (error) {
+    console.error('[invite-signup] rate limit check failed')
+    return 'unavailable'
+  }
+  return data === true ? 'ok' : 'too_many'
+}
+
+/**
+ * The email for a sign-up whose account is new, or was there already. Runs after the answer, so the answer takes the same
+ * time whether the address is new, unconfirmed or confirmed.
+ */
+async function sendSignupCode(admin: SupabaseClient, email: string, existed: boolean): Promise<void> {
+  try {
+    if (existed) {
+      const { data: row } = await admin.from('users').select('id').eq('email', email).maybeSingle()
+      if (!row?.id) return
+      const { data: got } = await admin.auth.admin.getUserById(row.id as string)
+      if (!got?.user || got.user.email_confirmed_at) return // a confirmed account gets nothing
+      // Never confirmed: whoever made it may not own the address, so any password they chose is replaced before the owner confirms it.
+      const { error: passwordError } = await admin.auth.admin.updateUserById(row.id as string, { password: `${crypto.randomUUID()}Aa1!` })
+      if (passwordError) {
+        console.error('[invite-signup] password reset failed:', passwordError.code ?? passwordError.status ?? '')
+        return
+      }
+    }
+    const { error } = await admin.auth.resend({ type: 'signup', email })
+    if (error) console.error('[invite-signup] resend failed:', error.code ?? error.status ?? '')
+  } catch {
+    console.error('[invite-signup] sending the code failed')
+  }
 }
 
 function headersFor(origin: string): Record<string, string> {
@@ -68,19 +106,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!parsed.ok) return fail(parsed.code)
     const r = parsed.value
 
-    // Rate limits (fixed windows, hashed keys, fail closed). Per IP, per code and, for sign-up, per email address.
+    // Rate limits (fixed windows, hashed keys, fail closed). Per IP and per code; per email address once the code is known good.
     const hits: Array<[string, { limit: number; windowSeconds: number }]> = [
       [`signup:ip:${clientIp(req.headers)}:${r.action}`, r.action === 'check' ? RATE.ipCheck : RATE.ipSignup],
       [`signup:code:${r.code}`, RATE.code],
     ]
-    if (r.action === 'signup') hits.push([`signup:email:${r.email}`, RATE.email])
     for (const [key, cfg] of hits) {
-      const { data, error } = await admin.rpc('payment_confirm_rate_hit', { p_key: await sha256Hex(key), p_limit: cfg.limit, p_window_seconds: cfg.windowSeconds })
-      if (error) {
-        console.error('[invite-signup] rate limit check failed')
-        return fail('unavailable')
-      }
-      if (data !== true) return fail('too_many')
+      const hit = await rateHit(admin, key, cfg)
+      if (hit !== 'ok') return fail(hit)
     }
 
     // Lock-out after many wrong guesses at one code (same rule as validate_invitation_code).
@@ -103,6 +136,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (r.action === 'check') return send({ status: 'valid', ...base })
 
     // --- sign-up ---
+    // Counted only now: otherwise anyone, with a made-up code, could use up an address's allowance and block its sign-up.
+    const emailHit = await rateHit(admin, `signup:email:${r.email}`, RATE.email)
+    if (emailHit !== 'ok') return fail(emailHit)
     const meta: Record<string, unknown> = { first_name: r.firstName, last_name: r.lastName, full_name: `${r.firstName} ${r.lastName}` }
     if (r.avatarData) meta.avatar_data = r.avatarData
     const { error: createError } = await admin.auth.admin.createUser({ email: r.email!, email_confirm: false, user_metadata: meta })
@@ -113,23 +149,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         console.error('[invite-signup] createUser failed:', createError.code ?? createError.status ?? '')
         return fail('unavailable')
       }
-      // The address already has an account. Same answer as for a new one. If that account never confirmed (an earlier
-      // attempt, a typo'd inbox fixed since), send a fresh code; a confirmed account gets nothing.
-      const { data: existing } = await admin.from('users').select('id').eq('email', r.email!).maybeSingle()
-      if (existing?.id) {
-        const { data: got } = await admin.auth.admin.getUserById(existing.id as string)
-        if (got?.user && !got.user.email_confirmed_at) {
-          const { error } = await admin.auth.resend({ type: 'signup', email: r.email! })
-          if (error) console.error('[invite-signup] resend failed:', error.code ?? error.status ?? '')
-        }
-      }
-      return send({ status: 'verify', email_sent: true, ...base })
     }
-
-    const { error: resendError } = await admin.auth.resend({ type: 'signup', email: r.email! })
-    if (resendError) console.error('[invite-signup] resend failed:', resendError.code ?? resendError.status ?? '')
-    // The account exists even when the email failed: the page offers "Send the code again".
-    return send({ status: 'verify', email_sent: !resendError, ...base })
+    // The same answer for every address, sent without waiting for the mail server. The page offers "Send the code again".
+    const work = sendSignupCode(admin, r.email!, !!createError)
+    if (deps.background) deps.background(work)
+    else await work
+    return send({ status: 'verify', email_sent: true, ...base })
   } catch {
     console.error('[invite-signup] unexpected failure')
     return fail('unavailable')

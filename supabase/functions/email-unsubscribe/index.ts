@@ -1,6 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { serviceClient } from '../_shared/supabaseClients.ts'
+import { appBaseUrl } from '../_shared/appUrl.ts'
 import { unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
 import { handleUnsubscribe, type UnsubscribeStore } from './handler.ts'
 
@@ -27,4 +28,4 @@ function storeFor(db: SupabaseClient): UnsubscribeStore {
   }
 }
 
-Deno.serve((req) => handleUnsubscribe(req, { secret: unsubscribeSecret(), store: storeFor(serviceClient()) }))
+Deno.serve((req) => handleUnsubscribe(req, { secret: unsubscribeSecret(), store: storeFor(serviceClient()), appBaseUrl: appBaseUrl() }))

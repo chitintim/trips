@@ -317,3 +317,61 @@ Deno.test('the unsubscribe links are left out when the secret is not set, and no
   assertEquals(w.sender.sent[0].unsubscribeUrl, undefined)
   assert(!w.sender.sent[0].text.includes('Stop all reminder emails'))
 })
+
+const ENDED = () => baseTrip({ status: 'trip_ongoing', start_date: '2026-12-01', end_date: '2026-12-10' })
+
+Deno.test('a dry run asked for in the request changes nothing a person could notice; only the run log is written', async () => {
+  for (const mode of ['live', 'digest_preview', 'dry_run'] as const) {
+    const w = world({ trips: [ENDED()] }, { mode })
+    const r = await w.run({ dry_run: true }) as { stages_moved: unknown[]; receipt_passes: unknown }
+    assertEquals(w.sender.attempts, 0)
+    assertEquals(r.stages_moved.length, 1, 'it still says what it would move')
+    assertEquals(r.receipt_passes, { skipped_reason: 'dry_run_requested' })
+    assertEquals(w.db.rows('trips')[0].status, 'trip_ongoing')
+    assertEquals([...new Set(w.db.writes.map((x) => JSON.stringify(x).includes('reminder_run_log')))], [true], 'no other table is written')
+  }
+})
+
+Deno.test('dry_run mode still does the housekeeping the once-a-day job did (stage sync), and sends nothing', async () => {
+  const w = world({ trips: [ENDED()] }, { mode: 'dry_run' })
+  await w.run()
+  assertEquals(w.db.rows('trips')[0].status, 'trip_completed')
+  assertEquals(w.sender.attempts, 0)
+})
+
+Deno.test('digest_preview: the daily email is only planned, but "We have an answer" and waitlist offers are sent', async () => {
+  const held = world({}, { mode: 'digest_preview' })
+  const r = await held.run() as { mode: string; planned: unknown[] }
+  assertEquals([r.mode, r.planned.length, held.sender.attempts], ['digest_preview', 1, 0])
+  assertEquals(held.db.rows('notifications').length, 0)
+  assertEquals(held.db.rows('reminder_run_log')[0].plan.length, 1)
+
+  // A full trip with a free place: the offer is written and emailed as in live.
+  const offer = world({
+    trips: [baseTrip({ confirmation_enabled: true, capacity_limit: 2 })], trip_actions: [],
+    trip_participants: [person(TRIP, SAM, { role: 'organizer' }), person(TRIP, KAI, { confirmation_status: 'waitlist' })],
+  }, { mode: 'digest_preview' })
+  await offer.run()
+  assertEquals(offer.sender.sent.map((m) => m.toEmail), ['kai@example.invalid'])
+  assert(offer.db.rows('trip_participants').find((p) => p.user_id === KAI)!.waitlist_offer_expires_at)
+})
+
+Deno.test('a retried email whose content is unchanged carries the same Idempotency-Key and body; changed content gets a new key', async () => {
+  const restore = quiet()
+  const attempt = async (hour: string, change?: (w: ReturnType<typeof world>) => void) => {
+    const w = world()
+    change?.(w)
+    w.at(`2026-12-22T${hour}:00Z`)
+    await w.run()
+    return w.sender.sent[0]
+  }
+  const a = await attempt('08:30')
+  const b = await attempt('09:45')
+  assertEquals([b.idempotencyKey, b.html, b.unsubscribeUrl], [a.idempotencyKey, a.html, a.unsubscribeUrl])
+  const c = await attempt('09:45', (w) => { w.db.rows('trip_actions')[0].title = 'Book the flights' })
+  assert(c.idempotencyKey !== a.idempotencyKey)
+  assert(a.idempotencyKey!.length <= 256)
+  assertStringIncludes(a.text, 'https://trips.example/unsubscribe#t=')
+  assert(!a.html!.includes('functions/v1/email-unsubscribe'), 'people are never sent to the function: it cannot show a page')
+  restore()
+})

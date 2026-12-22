@@ -7,4 +7,7 @@ import { handle } from './handler.ts'
 const APP_BASE_URL = (Deno.env.get('APP_BASE_URL') ?? 'https://trips.fontem.ai').replace(/\/$/, '')
 const ORIGINS = allowedOrigins(APP_BASE_URL, Deno.env.get('INVITE_SIGNUP_ALLOWED_ORIGINS'))
 
-Deno.serve((req) => handle(req, { admin: serviceClient(), origins: ORIGINS, now: () => new Date() }))
+const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime
+const background = runtime?.waitUntil ? (p: Promise<unknown>) => runtime.waitUntil!(p) : undefined
+
+Deno.serve((req) => handle(req, { admin: serviceClient(), origins: ORIGINS, now: () => new Date(), background }))

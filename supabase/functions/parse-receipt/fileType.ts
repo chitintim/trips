@@ -109,6 +109,11 @@ export function countPdfPages(bytes: Uint8Array): number {
   return readPdfPageCount(bytes) ?? 0
 }
 
+/** Pages to hold money for. A PDF whose pages cannot be counted is judged by its size, 200 kB to a page (4 MB = 20 pages). */
+export function pdfPagesForEstimate(bytes: Uint8Array): number {
+  return readPdfPageCount(bytes) ?? Math.ceil(bytes.length / (200 * 1024))
+}
+
 /** Chunked base64 (avoids huge argument lists and quadratic string growth). */
 export function toBase64(bytes: Uint8Array): string {
   const parts: string[] = []

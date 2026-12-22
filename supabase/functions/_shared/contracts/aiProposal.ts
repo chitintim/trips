@@ -196,10 +196,16 @@ export const ProposedActionSchema = z.discriminatedUnion('type', [
 
 export type ProposedAction = z.infer<typeof ProposedActionSchema>
 
+/**
+ * The most actions one proposal may hold. A new question and everything that points at it must travel together
+ * (reorganize-plan/chunkActions.ts), so this has to cover everything one run can suggest; the column has no limit.
+ */
+export const MAX_PROPOSAL_ACTIONS = 60
+
 export const ProposalSchema = z.object({
   trip_id: UuidSchema,
   source_text: z.string().nullable().optional(),
-  actions: z.array(ProposedActionSchema).min(1).max(20),
+  actions: z.array(ProposedActionSchema).min(1).max(MAX_PROPOSAL_ACTIONS),
 })
 
 export type Proposal = z.infer<typeof ProposalSchema>

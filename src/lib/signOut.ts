@@ -10,7 +10,7 @@ import { queryClient } from './queries/queryClient'
 import { appPath } from './appPath'
 
 /** Key prefixes the app writes to localStorage for a signed-in person. */
-export const LOCAL_STORAGE_PREFIXES = ['trips:', 'trips.', 'trips-chat-undone', 'proposal-applied:']
+export const LOCAL_STORAGE_PREFIXES = ['draft:', 'trips:', 'trips.', 'trips-chat-undone', 'proposal-applied:']
 /** Key prefixes the app writes to sessionStorage for a signed-in person (form drafts, tokens, view state). */
 export const SESSION_STORAGE_PREFIXES = [
   'draft:',
@@ -31,7 +31,7 @@ export const SESSION_STORAGE_PREFIXES = [
  *   wipe  trips:companion-dismissals:*, trips.today.dismissed.*   cards this person dismissed (the next person on a shared phone must see theirs)
  *   wipe  trips.announcements.session-dismissed, trips.landing.redirect-prompted   what this person has already been shown
  *   wipe  trips-chat-undone, proposal-applied:*   which of this person's assistant actions were undone / applied
- *   wipe  draft:*, confirm-payment-*, receipt-claim-*, retro-recap:*, plan-expanded-days:*, expenseFeed:*   drafts, payment and receipt tokens, view state
+ *   wipe  draft:* (form drafts, kept in localStorage), confirm-payment-*, receipt-claim-*, retro-recap:*, plan-expanded-days:*, expenseFeed:*   drafts, payment and receipt tokens, view state
  * Not touched at all (no matching prefix): the sign-in itself, app-update-reload-attempt, chunk-reload-attempted, theme.
  */
 export const KEEP_ON_SIGN_OUT = ['trips:install-prompt-dismissed', 'trips:avatar-refresh-hint-dismissed'] as const

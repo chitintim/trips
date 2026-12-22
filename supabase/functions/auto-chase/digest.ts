@@ -8,8 +8,9 @@
 //   5. opt-out      users.email_notifications_enabled = false: nothing is sent, one "skipped" line explains it in the organiser's log
 //   6. claim        the person's day lock `digest:<user>:<local date>` and every item row are claimed (pending) before anything is sent
 //   7. send, then   sent / failed on every row. A failed row never counts (not toward a cap, not as the day's email) and is tried again next hour
-// A dry run does steps 1-5 and records what WOULD be sent; it claims and sends nothing.
-import { unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
+// A dry run does steps 1-5 and records what WOULD be sent; it claims and sends nothing. digest_preview (the release
+// window) sends only the "We have an answer" items and records the rest.
+import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
 import { renderDigestEmail, type DigestTripSection } from '../_shared/emailTemplate.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { hourInQuietHours } from '../_shared/chaseSettings.ts'
@@ -18,7 +19,7 @@ import { decideEmailSuppression } from './emailSuppression.ts'
 import { digestWindowOpen, localDate, localHour, localTimeText, recipientZone, zoneTimeLabel } from './localTime.ts'
 import { type UserRow, firstNameOf, loadUsers } from './loaders.ts'
 import { digestLockKey, DIGEST_LOCK_KIND, itemDedupeKey } from './schedule.ts'
-import { claimNotification, finishNotification, isPermanentFailure, isSentRow, PENDING_STALE_MS, sendSafely, defaultSleep } from './send.ts'
+import { claimNotification, contentKey, finishNotification, isPermanentFailure, isSentRow, PENDING_STALE_MS, sendSafely, defaultSleep } from './send.ts'
 import type { ChaseItem, Counts, Db, EmailSender, PlannedEmail, RunOptions, SendableItem, TripCtx } from './types.ts'
 import { isDry } from './types.ts'
 
@@ -68,13 +69,6 @@ export async function applyCaps(db: Db, items: ChaseItem[]): Promise<{ sendable:
   return { sendable, escalations }
 }
 
-/** Small stable hash for the provider's idempotency key: the same set of items always gives the same key. */
-export async function shortHash(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text)
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return [...digest.slice(0, 5)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
 export interface DigestInput {
   items: ChaseItem[]
   trips: Map<string, TripCtx>
@@ -112,7 +106,7 @@ export async function composeDigest(
     let s = sectionsByTrip.get(i.tripId)
     if (!s) {
       s = section(i, opts.appBaseUrl)
-      s.muteUrl = await unsubscribeUrlFor({ userId, tripId: i.tripId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
+      s.muteUrl = unsubscribePageUrl(await unsubscribeUrlFor({ userId, tripId: i.tripId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl)
       sectionsByTrip.set(i.tripId, s)
     }
     if (i.decision) (s.decisions ??= []).push({ headline: i.decision.headline, details: i.decision.details, link: i.deepLink })
@@ -126,7 +120,7 @@ export async function composeDigest(
   const appUrl = only
     ? only.actionRows.length + only.otherLines.length === 0 && only.decisions?.length === 1 ? only.decisions[0].link : (only.todosLink as string)
     : opts.appBaseUrl
-  const unsubscribeUrl = await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
+  const unsubscribeUrl = unsubscribePageUrl(await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl)
   return renderDigestEmail({
     greetingName: firstNameOf(user) ?? 'there',
     sections,
@@ -143,6 +137,7 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
   }
   const planned: PlannedEmail[] = []
   const dry = isDry(opts)
+  const preview = opts.mode === 'digest_preview'
   const sleep = opts.sleep ?? defaultSleep
 
   const { sendable, escalations } = await applyCaps(db, input.items)
@@ -199,18 +194,25 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
     if (!suppression.canSend) {
       if (suppression.skipReason === 'opt_out') {
         counts.users_opted_out++
-        if (!dry) await recordSkippedDay(db, now, uid, lockKey, items[0], 'opted_out')
+        if (!dry && !preview) await recordSkippedDay(db, now, uid, lockKey, items[0], 'opted_out')
       } else if (suppression.skipReason === 'no_email') counts.users_no_address++
       else counts.users_no_provider++
       continue
     }
 
     const tripNames = new Map(items.map((i) => [i.tripId, i.tripName]))
-    if (dry) {
-      const rendered = await composeDigest(user, uid, zone, items, opts, tripNames)
+    // Only planned: everything in a dry run; in digest_preview everything but "We have an answer", which is sent because
+    // the question is only announced for a day or so and would otherwise never be.
+    const held = dry ? items : preview ? items.filter((i) => !i.decision) : []
+    if (held.length > 0) {
+      const rendered = await composeDigest(user, uid, zone, held, opts, tripNames)
       counts.emails_would_send++
-      planned.push({ user_id: uid, kind: 'digest', trip_ids: [...new Set(items.map((i) => i.tripId))], kinds: [...new Set(items.map((i) => i.kind))], items: rendered.itemCount, subject: rendered.subject, local_date: date, local_time: localTimeText(now, zone), zone })
-      continue
+      planned.push({ user_id: uid, kind: 'digest', trip_ids: [...new Set(held.map((i) => i.tripId))], kinds: [...new Set(held.map((i) => i.kind))], items: rendered.itemCount, subject: rendered.subject, local_date: date, local_time: localTimeText(now, zone), zone })
+    }
+    if (dry) continue
+    if (preview) {
+      items = items.filter((i) => !!i.decision)
+      if (items.length === 0) continue
     }
 
     // Step 6: claim the day, then every item.
@@ -235,17 +237,16 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
 
     // Step 7: send, then record what happened on every row.
     const rendered = await composeDigest(user, uid, zone, items, opts, tripNames)
-    const keyHash = await shortHash(claimedItems.map((c) => itemDedupeKey(c.item, c.item.seq)).sort().join('|'))
     const unsubscribeUrl = await unsubscribeUrlFor({ userId: uid, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
-    const sent = await sendSafely(sender, {
+    const message = {
       toEmail: user!.email as string,
       toName: user?.full_name ?? undefined,
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
-      idempotencyKey: `digest:${uid}:${date}:${keyHash}`,
       unsubscribeUrl: unsubscribeUrl ?? undefined,
-    })
+    }
+    const sent = await sendSafely(sender, { ...message, idempotencyKey: await contentKey(`digest:${uid}:${date}`, message) })
     const finishedAt = new Date()
     const status = sent.ok ? 'sent' : 'failed'
     const detail = sent.ok ? null : sent.detail

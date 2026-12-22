@@ -115,6 +115,8 @@ export interface CallControl {
   deadlineAt?: number
   /** Retries after the first attempt, on retryable failures only. Default 1. */
   maxRetries?: number
+  /** false: a timed-out attempt is not repeated (the caller asks for something shorter instead). Other retries still run. */
+  retryTimeouts?: boolean
   /** Test seam for the backoff sleep. */
   sleep?: (ms: number) => Promise<void>
 }
@@ -260,19 +262,33 @@ export function classifyHttpFailure(status: number, errType: string | null, errM
   return new AiCallError('unknown', detail)
 }
 
-async function readHttpFailure(response: Response): Promise<RetryableFailure | AiCallError> {
-  let errType: string | null = null
-  let errMessage: string | null = null
+/**
+ * The log line for a failed call. For a 4xx the API's own error message is the only thing that says what is wrong with
+ * the request (it names a field path or a schema rule), so it is logged, on one line, cut short and with anything
+ * key-shaped removed. Request bodies, prompts, page text and keys are never logged, nor is any other response body.
+ */
+function logApiError(label: string, response: Response, errType: string | null, errMessage: string | null): void {
+  const requestFault = response.status >= 400 && response.status < 500 && response.status !== 429 && errType !== null
+  const message = requestFault && errMessage ? errMessage.replace(/sk-[A-Za-z0-9_-]+/g, '[key]').replace(/\s+/g, ' ').slice(0, 500) : ''
+  console.error(label, response.status, errType ?? '', response.headers.get('request-id') ?? '', ...(message ? [message] : []))
+}
+
+async function readErrorBody(response: Response): Promise<{ errType: string | null; errMessage: string | null }> {
   try {
     const parsed = JSON.parse(await response.text())
-    errType = typeof parsed?.error?.type === 'string' ? parsed.error.type : null
-    errMessage = typeof parsed?.error?.message === 'string' ? parsed.error.message : null
+    return {
+      errType: typeof parsed?.error?.type === 'string' ? parsed.error.type : null,
+      errMessage: typeof parsed?.error?.message === 'string' ? parsed.error.message : null,
+    }
   } catch {
-    // body unreadable: classify on status alone
+    return { errType: null, errMessage: null } // body unreadable: classify on status alone
   }
+}
+
+async function readHttpFailure(response: Response): Promise<RetryableFailure | AiCallError> {
+  const { errType, errMessage } = await readErrorBody(response)
   const ra = Number(response.headers.get('retry-after'))
-  // Log status + error type only: never bodies, prompts or keys.
-  console.error('[anthropic] API error:', response.status, errType ?? '', response.headers.get('request-id') ?? '')
+  logApiError('[anthropic] API error:', response, errType, errMessage)
   return classifyHttpFailure(response.status, errType, errMessage, Number.isFinite(ra) && response.headers.get('retry-after') !== null ? ra : null)
 }
 
@@ -318,6 +334,9 @@ export function extractText(resp: Pick<AnthropicResponse, 'content'>): string {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/** How the `detail` of a timed-out call starts. */
+export const TIMEOUT_DETAIL = 'timeout after'
+
 /**
  * Runs `attempt` with a per-attempt timeout signal and the retry policy:
  * `maxRetries` (default 1) more tries on RetryableFailure, 1-2 s jittered
@@ -339,7 +358,9 @@ async function withRetry<T>(opts: CallControl, defaultTimeoutMs: number, attempt
       else if (isTimeoutError(err)) {
         // The request reached the API; the model may have run (and been charged) before we gave up.
         tally?.noteTimeout()
-        failure = new RetryableFailure(new AiCallError('busy', `timeout after ${timeout}ms`, undefined, 504))
+        const timedOut = new AiCallError('busy', `${TIMEOUT_DETAIL} ${timeout}ms`, undefined, 504)
+        if (opts.retryTimeouts === false) throw timedOut
+        failure = new RetryableFailure(timedOut)
       }
       else if (err instanceof TypeError) failure = new RetryableFailure(new AiCallError('busy', 'network error', undefined, 503))
       else throw new AiCallError('unknown', err instanceof Error ? err.name : 'error')
@@ -460,16 +481,16 @@ export async function createMessageStream(opts: AnthropicRequestOptions): Promis
     method: 'POST',
     headers: postHeaders(opts),
     body: JSON.stringify(buildMessageBody(opts, opts.model ?? MODEL_TRIP_CHAT, true)),
-    // Generous stream deadline: aborts the whole SSE stream if the model
-    // stalls, before the edge runtime's worker limit does it uncleanly.
-    signal: AbortSignal.timeout(120_000),
+    // Aborts the whole SSE stream if the model stalls, before the edge runtime's worker limit does it uncleanly, and
+    // never past the caller's own deadline (`deadlineAt`).
+    signal: AbortSignal.timeout(opts.deadlineAt != null ? Math.max(1_000, Math.min(120_000, opts.deadlineAt - Date.now())) : 120_000),
   })
 
   if (!response.ok) {
-    // Status only: the upstream body is neither logged nor passed on (it can echo request
-    // content and is not for end users). Callers get a coded, user-safe AiCallError.
-    await response.body?.cancel().catch(() => {})
-    console.error('[anthropic] Stream API error:', response.status)
+    // The upstream body is never passed on (it can echo request content and is not for end
+    // users); only the log gets the type and, for a fault in the request, the message.
+    const { errType, errMessage } = await readErrorBody(response)
+    logApiError('[anthropic] Stream API error:', response, errType, errMessage)
     const ra = Number(response.headers.get('retry-after'))
     const c = classifyHttpFailure(response.status, null, null, Number.isFinite(ra) && response.headers.get('retry-after') !== null ? ra : null)
     throw c instanceof RetryableFailure ? c.final : c

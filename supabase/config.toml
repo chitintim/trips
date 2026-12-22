@@ -454,3 +454,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/invite-signup/deno.json"
 entrypoint = "./functions/invite-signup/index.ts"
+
+# PUBLIC on purpose: the signed link token is the credential (see functions/email-unsubscribe/handler.ts).
+[functions.email-unsubscribe]
+enabled = true
+verify_jwt = false
+import_map = "./functions/email-unsubscribe/deno.json"
+entrypoint = "./functions/email-unsubscribe/index.ts"

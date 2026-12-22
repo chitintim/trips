@@ -63,7 +63,7 @@ jobs:
           npx -y deno@2 test --no-lock --allow-read --node-modules-dir=none supabase/functions || rc=$?
           rm -f deno.lock
           exit $rc
-      - name: Edge function type check (deno check, all 12 index.ts)
+      - name: Edge function type check (deno check, all 14 index.ts)
         run: |
           rc=0
           npx -y deno@2 check --no-lock --node-modules-dir=none supabase/functions/*/index.ts || rc=$?

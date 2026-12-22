@@ -70,7 +70,7 @@ Deploy one at a time, from the repository root, after the migration is recorded.
 npx -y supabase@latest functions deploy <name> --remote=vrmhwfrpdaiovulornli --use-api
 ```
 
-Add `--yes` in a non-interactive shell and `--no-verify-jwt` **only** for the two public functions (`payment-confirm`, `receipt-claim`); `supabase/config.toml` carries the `verify_jwt` setting of each. The 12 functions: `admin-invitation-account`, `auto-chase`, `ingest`, `nudge-draft`, `parse-receipt`, `payment-confirm`, `payment-notice`, `receipt-claim`, `receipt-notice`, `refresh-fx-rates`, `reorganize-plan`, `trip-chat`.
+Add `--yes` in a non-interactive shell and `--no-verify-jwt` **only** for the public functions (`payment-confirm`, `receipt-claim`, `email-unsubscribe`, `invite-signup`); `supabase/config.toml` carries the `verify_jwt` setting of each. The 14 functions: `admin-invitation-account`, `auto-chase`, `email-unsubscribe`, `ingest`, `invite-signup`, `nudge-draft`, `parse-receipt`, `payment-confirm`, `payment-notice`, `receipt-claim`, `receipt-notice`, `refresh-fx-rates`, `reorganize-plan`, `trip-chat`.
 
 **Order for the wave-1 release** (migrations B, C, H, E, D first, in that order; the front end as in section 1.4). Run each command from the repository root with `--remote=vrmhwfrpdaiovulornli --use-api --yes` as above, one function at a time. Before the first deploy, record the current versions (`list_edge_functions`) for rollback.
 
@@ -159,6 +159,45 @@ This is the single source for releasing the five wave-1 migrations (B, C, H, E, 
 
 ---
 
+### 1.7 Second release (the thirteen later packages): the one list to follow
+
+Start only after the wave-1 release (1.6) is complete and checked. Same ground rules as 1.6: one step at a time, quiet hour, each migration as pre-flight (read-only) then rollback-only rehearsal then apply then record. Never push the front end before all eight migrations are applied.
+
+**Migrations (apply order), and what people on the wave-1 front end notice after each**
+
+| # | Migration (`supabase/migrations/`) | Pre-flight / rehearsal / rollback (`supabase/rehearsal/`) | On the wave-1 front end |
+|---|---|---|---|
+| 1 | `20261222090000_atomic_creates` | preflight, rehearsal; rollback in the file header | Nothing. Edits to expenses, bookings and questions now always move `updated_at`. |
+| 2 | `20261222100000_admin_health` | preflight, rehearsal | Nothing. Adds `health_ping` (the one new function signed-out visitors can call). |
+| 3 | `20261222110000_questions_one_scope_rule` | preflight, rehearsal | People who are out no longer count in decisions. |
+| 4 | `20261222120000_plan_apply` (needs 1) | preflight, rehearsal; rollback in the file. **Refuses if two plan entries already point at one option: run the pre-flight first.** | A stale tab's "Put on the plan" for an option already there gets a duplicate error instead of a second entry. |
+| 5 | `20261222130000_dashboard_rpc` | preflight, rehearsal | Nothing. Then run `20261222130000_dashboard_indexes_concurrent.sql` **one statement at a time**. |
+| 6 | `20261222140000_people_waitlist_invites` (needs 1) | preflight, rehearsal, rollback | A full trip really is full; the last organiser cannot be removed or demoted; people are removed, never deleted. |
+| 7 | `20261222150000_reminders` | preflight, rehearsal | Nothing. New trips default to reminders on. |
+| 8 | `20261222180000_money_ux` | preflight, rehearsal, rollback | Nothing until the new front end records a payment by hand. |
+
+**Before the functions**
+1. `npx supabase secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref vrmhwfrpdaiovulornli`. Once. Never regenerate it: every emailed unsubscribe link would stop working.
+2. A working `ANTHROPIC_API_KEY` locally, then the chat evaluation (`scripts/eval-trip-chat.ts --run`) and one real call each for `parse-receipt` and `ingest` (their prompts or tool text changed).
+
+**Edge functions, in this order** (record the current versions first; 1.3 has the commands)
+1. `ingest` (canary), `parse-receipt`, `reorganize-plan`, `refresh-fx-rates`.
+2. `trip-chat`: one real message on the unfinished test trip straight away; roll back if it fails.
+3. `email-unsubscribe` (**new**, `--no-verify-jwt`), `invite-signup` (**new**, `--no-verify-jwt`).
+4. `payment-notice`, `payment-confirm` (`--no-verify-jwt`), `receipt-notice`, `receipt-claim` (`--no-verify-jwt`).
+5. `auto-chase` last. It starts in **`dry_run`: from this moment no reminder emails go out** until step 9. Pick the day accordingly.
+`nudge-draft` and `admin-invitation-account` did not change.
+
+**Then**
+6. Push the front end (the deploy gates run as usual). Test on the unfinished test trip: add, delete and undo an expense; record a payment; book something; make an invite link and open it signed out.
+7. Sign-up: one real sign-up with a new address (section 9). Leave "Allow new users to sign up" ON until it has worked.
+8. Cron: run `20261222150000_reminders_cron_cutover.sql` statements 1 and 2 (hourly, still `dry_run`).
+9. After about 24 hours read what it would have sent (statement 3). If right, statement 4 (`live`). Kill switch: statement 5.
+10. Turn open sign-up off (section 9), LAST.
+11. Regenerate `src/types/database.types.ts`; run `node scripts/check-live-drift.mjs --live`. Refresh tabs still on the old front end before reading anything into odd behaviour.
+
+---
+
 ## 2. Rollback, layer by layer
 
 Decide quickly: **roll back the layer that broke, not all three.** Because migrations are additive, the front end and functions are the usual thing to undo.
@@ -190,7 +229,9 @@ Each is reversible. Write down the value you replaced before you change it.
   `insert into public.trip_chat_settings (trip_id, chat, actions) values ('<trip id>', 'off', 'off') on conflict (trip_id) do update set chat = 'off', actions = 'off';`
 - **Cards already on screen** can still be confirmed only while actions are on for that trip; setting actions off refuses Confirm with a plain message.
 
-### 3.2 All reminder emails (the daily job)
+### 3.2 All reminder emails (the hourly job)
+After the second release the engine has its own master switch: `update public.reminder_engine_config set mode = 'off';` stops everything (also the stage sync, auto-decide and receipt deadlines), `'dry_run'` sends nothing and logs what it would send to `reminder_run_log`, `'live'` sends. The per-trip switches are in docs/REMINDERS.md. The statements below stop the job itself.
+
 The per-trip switch (`trips.chase_settings.enabled`) does not cover everything: action reminders and receipt reminders run even when it is off. The real master switch is the schedule.
 ```sql
 -- off (keeps the job and its command, including the token, intact):
@@ -221,7 +262,7 @@ Pages: GitHub, repository Settings, Pages, unpublish, or push a maintenance `ind
 
 ## 4. Check the daily reminder run
 
-The job `auto-chase-daily` fires at **09:00 UTC** every day (09:00 in the UK in winter, 10:00 in summer). It sends one HTTP request to the `auto-chase` function. `refresh-fx-rates-daily` runs at 16:30 UTC on weekdays.
+The job `auto-chase-daily` fires at **09:00 UTC** every day until the second release's cron cut-over, and **every hour** after it (a person's email then goes out in the first run at or after 08:00 on their own clock; read `select run_at, mode, ok, counts, error from public.reminder_run_log order by run_at desc limit 30;`). It sends one HTTP request to the `auto-chase` function. `refresh-fx-rates-daily` runs at 16:30 UTC on weekdays.
 
 Read-only, in the SQL editor or with `db query --read-only`:
 ```sql
@@ -266,13 +307,14 @@ Values live only in Supabase (Edge Function secrets, vault, `app_secrets`) and i
 | Name | Used by | Notes |
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | every function | Provided by Supabase; do not set. |
+| `UNSUBSCRIBE_SECRET` | `email-unsubscribe`, `auto-chase`, the email senders | At least 16 random characters; signs unsubscribe links. Without it the links are left out. Changing it breaks every link already emailed. |
 | `ANTHROPIC_API_KEY` | `trip-chat`, `parse-receipt`, `ingest`, `nudge-draft`, `reorganize-plan` | The only AI key. |
 | `TRIP_CHAT_MODEL` (or `MODEL_TRIP_CHAT`), `CLAUDE_MODEL_*` | the matching function | Optional model overrides; see the README "AI models" table. |
 | `TRIP_CHAT_ACTIONS` | `trip-chat` | `off` is a ceiling over the database setting; anything else defers to it. |
 | `RESEND_API_KEY`, `RESEND_FROM` | `auto-chase`, `payment-notice`, `payment-confirm`, `receipt-notice` | Email, first choice. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | same four | Email fallback if Resend is not set. |
 | `APP_BASE_URL` | `auto-chase`, `nudge-draft`, `payment-notice`, `payment-confirm`, `receipt-notice`, `receipt-claim` | Used to build links in emails and to allow the site's origin. |
-| `PAYMENT_CONFIRM_ALLOWED_ORIGINS`, `RECEIPT_CLAIM_ALLOWED_ORIGINS`, `INVITE_SIGNUP_ALLOWED_ORIGINS` | the three public functions | Optional extra browser origins, comma-separated. `invite-signup` also reads `APP_BASE_URL`. |
+| `PAYMENT_CONFIRM_ALLOWED_ORIGINS`, `RECEIPT_CLAIM_ALLOWED_ORIGINS`, `INVITE_SIGNUP_ALLOWED_ORIGINS` | the public functions | Optional extra browser origins, comma-separated. `invite-signup` also reads `APP_BASE_URL`. |
 | `app_secrets` row `auto_chase_cron_secret` | `auto-chase` and the cron job | Sent by the job in the `x-cron-secret` header; the function checks it. |
 | Service-role key inside the two cron commands | `cron.job` | Stored in the job text. Rotating the service key means editing both jobs: `select cron.alter_job(<jobid>, command := $$...$$);`. |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, variable `VITE_BASE` | GitHub Actions build | Public by nature (they ship in the web app), but keep them in Actions settings. |
@@ -314,7 +356,18 @@ Do not paste the connection string into a file or commit it. Strip `ALTER ... OW
 
 **What and why.** Today anyone with an email address can create an account straight from the browser, so "invitation only" is only a screen in the app (SEC-10). The fix: the sign-up page calls the public function `invite-signup`, which checks the code on the server and creates the account with the service role; then the owner turns off **Allow new users to sign up** in Supabase.
 
-**How it works, so the settings below make sense.** `invite-signup` (no migration needed) rate limits by address, by code and by email, checks the code (exists, not cancelled, not used up, not expired, not locked out; single-use admin codes and multi-use organiser links both work), then creates the account **unconfirmed and with no password** and has Supabase email a 6-digit code. The person types the code, which proves the address is theirs and signs them in. In "Set a password" mode the password is saved only after that. The invitation is used up after the code is verified, by the same accept step as before (it becomes one call, `redeem_invitation`, when the atomic-writes change lands; nothing here changes when it does).
+**How it works, so the settings below make sense.** `invite-signup` (no migration needed) rate limits by address, by code and by email, checks the code (exists, not cancelled, not used up, not expired, not locked out; single-use admin codes and multi-use organiser links both work), then creates the account **unconfirmed and with no password** and has Supabase email a 6-digit code. The person types the code, which proves the address is theirs and signs them in. In "Set a password" mode the password is saved only after that. The invitation is used up after the code is verified, by the one accept step the whole app uses (`src/features/auth/lib/acceptInvitation.ts`).
+
+**How each invitation is accepted** (exactly one call uses it; every call is all-or-nothing and safe to repeat by the same person, so a failure never burns a code)
+
+| Who opens the invitation | Single-use admin code | Organiser's multi-use link |
+|---|---|---|
+| Signed in already | `/join/CODE` button: `join_trip_via_link` answers "not a link" and writes nothing, then `redeem_invitation` | `/join/CODE` button: `join_trip_via_link` |
+| Has an account, signed out | `/join/CODE` -> Sign in -> back to `/join/CODE`, then as above | the same |
+| New person | `/signup?code=` -> `invite-signup` (checks, never uses up) -> emailed 6-digit code -> `redeem_invitation` (after the same first call) | `/signup?code=` -> `invite-signup` -> emailed code -> `join_trip_via_link` |
+| New person who clicks the emailed link instead | `AuthCallback` runs the same accept; on failure it lands on `/join/CODE` | the same |
+
+`redeem_invitation` refuses a multi-use link, so a switched-off or full link cannot be used through it.
 
 **Why turning the setting off does not break the function.** Supabase's documentation says only that "only existing users can sign in" when the setting is off ([Auth general configuration](https://supabase.com/docs/guides/auth/general-configuration)). The source of the Auth server (open source, github.com/supabase/auth, `internal/api`) shows exactly where the switch is read: only in `signup.go`, the self-service sign-up route (`signUp`, and `signInWithOtp` when it would create a person). The admin create-user route (`admin.go`), resend (`resend.go`), code verification (`verify.go`), password sign-in and password reset do not read it. So these keep working with the setting off: the function, signing in with a password, "Email me a code" for a **confirmed** person, password reset, and entering the signup code.
 One edge to know: a person whose account exists but was **never confirmed** cannot use "Email me a code" on the sign-in page while the setting is off (Auth treats them as a new person and refuses, `magic_link.go`). The sign-up page's "Send the code again" button (resend) works for them, and so does an organiser's "resend confirmation" in the admin tools.

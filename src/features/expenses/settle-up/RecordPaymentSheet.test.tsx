@@ -8,7 +8,7 @@ vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } 
 vi.mock('../../../lib/queries/useTrip', () => ({
   useParticipants: () => ({
     data: [
-      { user_id: 'me', active: true, user: { full_name: 'Tim Lam' } },
+      { user_id: 'me', active: true, user: { full_name: 'Ada Lovelace' } },
       { user_id: 'sam', active: true, user: { full_name: 'Sam Jones' } },
     ],
   }),

@@ -2,7 +2,6 @@ import { Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
-import { InstallPrompt } from './components/InstallPrompt'
 import { NewVersionBanner } from './components/NewVersionBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Spinner, ToastProvider } from './components/ui'
@@ -42,7 +41,6 @@ function App() {
     <ToastProvider>
       <Router basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <AuthCallback />
-        <InstallPrompt />
         <NewVersionBanner />
         {/* Site-wide one-time announcement popup — app-shell level so it
             shows on the dashboard and trip pages alike (renders nothing

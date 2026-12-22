@@ -24,7 +24,6 @@ export const SESSION_STORAGE_PREFIXES = [
 ]
 /**
  * Keys under the prefixes above that are pure device preferences, so they SURVIVE sign-out (decided key by key):
- *   keep  trips:install-prompt-dismissed        (sessionStorage) "don't show the install banner again": about the device, no personal data
  *   keep  trips:avatar-refresh-hint-dismissed   (localStorage)   one-time "refresh your avatar" hint, a yes/no flag with no content
  * Everything else under the prefixes is wiped, on purpose, because it records what THIS person did or holds their data:
  *   wipe  trips:pending-signup            first and last name and invitation of a half-finished signup (would be applied to the NEXT person who signs in)
@@ -34,7 +33,7 @@ export const SESSION_STORAGE_PREFIXES = [
  *   wipe  draft:* (form drafts, kept in localStorage), confirm-payment-*, receipt-claim-*, retro-recap:*, plan-expanded-days:*, expenseFeed:*   drafts, payment and receipt tokens, view state
  * Not touched at all (no matching prefix): the sign-in itself, app-update-reload-attempt, chunk-reload-attempted, theme.
  */
-export const KEEP_ON_SIGN_OUT = ['trips:install-prompt-dismissed', 'trips:avatar-refresh-hint-dismissed'] as const
+export const KEEP_ON_SIGN_OUT = ['trips:avatar-refresh-hint-dismissed'] as const
 export const SHARE_TARGET_CACHE = 'trips-share-target-v1'
 
 type KeyedStore = Pick<Storage, 'length' | 'key' | 'removeItem'>

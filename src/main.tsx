@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './lib/queries/queryClient'
+import { blockInstallBanner } from './lib/blockInstallBanner'
 import { installRefreshOnReturn } from './lib/queries/refreshOnReturn'
 import { registerShareTargetSw } from './lib/registerShareTargetSw'
 import { reportError } from './lib/reportError'
@@ -48,6 +49,7 @@ setTimeout(rearmChunkReload, 60_000)
 
 // Fresh data when a tab or the phone app comes back, and when another tab saved something (see refreshOnReturn.ts).
 installRefreshOnReturn(queryClient)
+blockInstallBanner()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -89,7 +89,6 @@ export { StageRail } from './layout/StageRail'
 export type { StageRailProps } from './layout/StageRail'
 
 
-export { InstallPrompt } from './InstallPrompt'
 
 // ============================================================================
 // FEATURE COMPONENTS

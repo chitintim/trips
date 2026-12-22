@@ -47,13 +47,13 @@ describe('what sign-out keeps and wipes (key by key)', () => {
       'trips-chat-undone': '[]',
       'proposal-applied:p1': '[]',
     })
-    const session = fakeStore({ 'trips:install-prompt-dismissed': '1', 'trips.announcements.session-dismissed': '[]', 'trips.landing.redirect-prompted': '1', 'draft:x': '{}' })
+    const session = fakeStore({ 'trips.announcements.session-dismissed': '[]', 'trips.landing.redirect-prompted': '1', 'draft:x': '{}' })
     vi.stubGlobal('window', { localStorage: local, sessionStorage: session, location: { replace: vi.fn() } })
     vi.stubGlobal('caches', { delete: async () => true })
     await clearLocalTraces()
     expect(Object.keys(local.data)).toEqual(['trips:avatar-refresh-hint-dismissed'])
-    expect(Object.keys(session.data)).toEqual(['trips:install-prompt-dismissed'])
-    expect([...KEEP_ON_SIGN_OUT]).toEqual(['trips:install-prompt-dismissed', 'trips:avatar-refresh-hint-dismissed'])
+    expect(Object.keys(session.data)).toEqual([])
+    expect([...KEEP_ON_SIGN_OUT]).toEqual(['trips:avatar-refresh-hint-dismissed'])
   })
 })
 

@@ -86,7 +86,6 @@ export async function signIn(page: Page, mock: MockBackend, who: Who = 'organise
       window.localStorage.setItem(key, value)
       // One-time prompts that would sit over the screen under test.
       window.sessionStorage.setItem('trips-redirect-prompted', '1')
-      window.sessionStorage.setItem('trips:install-prompt-dismissed', '1')
     },
     { key: STORAGE_KEY, value: JSON.stringify(session) }
   )

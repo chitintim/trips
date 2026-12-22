@@ -1,6 +1,7 @@
 import { useState, FormEvent } from 'react'
 import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
+import { HomeScreenHelp } from './HomeScreenHelp'
 import { AvatarIconPicker } from './AvatarIconPicker'
 import { AvatarPhotoPicker } from './AvatarPhotoPicker'
 import { supabase } from '../lib/supabase'
@@ -381,6 +382,8 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
             </span>
           </span>
         </label>
+
+        <HomeScreenHelp />
 
         {/* Buttons */}
         <div className="flex gap-3 justify-end pt-4">

@@ -39,12 +39,12 @@ const run = (replies: Array<AnthropicResponse | Error>) => {
   return { f, p: runReceiptPipeline(FILE, { call: f.call }) }
 }
 
-Deno.test('request: 16,000 tokens, breakpoint on the file block (the repair reads it from the cache), no "never empty" rule', () => {
+Deno.test('request: 16,000 tokens, no cache write on the file, no "never empty" rule', () => {
   const req = buildReceiptRequest(FILE)
   assertEquals(req.max_tokens, RECEIPT_MAX_TOKENS)
   assertEquals(RECEIPT_MAX_TOKENS, 16000)
   const content = req.messages[0].content as Array<{ type: string; cache_control?: unknown; text?: string }>
-  assertEquals(content[0].cache_control, { type: 'ephemeral' })
+  assertEquals(content[0].cache_control, undefined)
   const sys = (req.system as Array<{ text: string }>)[0].text
   assert(!sys.includes('NEVER be an empty array'))
   assert(sys.includes('NEVER invent'))

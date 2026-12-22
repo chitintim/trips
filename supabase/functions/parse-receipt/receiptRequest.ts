@@ -9,7 +9,7 @@ import {
   type CallControl,
   type ClaudeEffort,
 } from '../_shared/anthropic.ts'
-import { ReceiptParseResultJsonSchema, type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
+import { ReceiptParseResultJsonSchema, WHOLE_RECEIPT_FIELDS, type ReceiptParseResult } from '../_shared/contracts/receiptParseResult.ts'
 
 /**
  * Typical output is ~3k tokens (incl. low-effort thinking); a 24-line receipt fits in 8k but an 80-line supermarket or
@@ -24,8 +24,8 @@ export const RECEIPT_SYSTEM_PROMPT = `You are an expert receipt-parsing assistan
 
 CORE PRINCIPLES
 
-0. First decide \`document_kind\`: "receipt" (a till receipt, itemised bill, card slip, or emailed invoice for a purchase), "not_a_receipt" (a menu, a selfie or scenery, a bank or payment screenshot with no purchase, a ticket, a document of another kind), or "unreadable" (a receipt so blurred, dark, cut off or small that you cannot read the total). When it is not "receipt", return empty line_items, total 0 and currency "XXX", set overall_confidence low, and say why in notes. Never make up a receipt.
-1. Extract EVERY line item that is actually legible. Do not summarize or omit legible items, including small ones. NEVER invent an item name, price or quantity: if you cannot read a line, leave it out or give it a low \`confidence\` with \`name_original\` exactly as much as you can read (for example "[illegible]"), never a plausible guess. If you can read the total but none of the items, return a single line item named "[items not legible]" with that total and a low confidence, and say so in notes. Only one receipt may be extracted: if the picture shows two or more separate receipts, extract none of them: set document_kind to "unreadable" and say "more than one receipt" in notes. If the receipt is cut off (partial: the top, the bottom or the total is missing), extract what is visible, set overall_confidence at or below 0.5, set total to the printed total if visible and otherwise to the sum of the legible lines, and say which part is missing in notes. A multi-page PDF is one receipt: read every page and do not count a repeated subtotal twice. A rotated, curled or handwritten receipt is read the same way; lower the confidence of anything you are unsure of.
+0. First decide the document kind: "receipt" (a till receipt, itemised bill, card slip, or emailed invoice for a purchase), "not_a_receipt" (a menu, a selfie or scenery, a bank or payment screenshot with no purchase, a ticket, a document of another kind), or "unreadable" (a receipt so blurred, dark, cut off or small that you cannot read the total). When it is not "receipt", return empty line_items, total 0 and currency "XXX", give a low overall confidence, and say why in notes. Never make up a receipt.
+1. Extract EVERY line item that is actually legible. Do not summarize or omit legible items, including small ones. NEVER invent an item name, price or quantity: if you cannot read a line, leave it out or give it a low \`confidence\` with \`name_original\` exactly as much as you can read (for example "[illegible]"), never a plausible guess. If you can read the total but none of the items, return a single line item named "[items not legible]" with that total and a low confidence, and say so in notes. Only one receipt may be extracted: if the picture shows two or more separate receipts, extract none of them: answer the document kind "unreadable" and say "more than one receipt" in notes. If the receipt is cut off (partial: the top, the bottom or the total is missing), extract what is visible, give an overall confidence of 0.5 or less, set total to the printed total if visible and otherwise to the sum of the legible lines, and say which part is missing in notes. A multi-page PDF is one receipt: read every page and do not count a repeated subtotal twice. A rotated, curled or handwritten receipt is read the same way; lower the confidence of anything you are unsure of.
 2. For each line item, determine whether the printed number next to the quantity is a UNIT PRICE or a LINE TOTAL, and record which in \`printed_field\`:
    - If a receipt shows "2x ¥900" and the line reads ¥1800, the printed number is more likely the line total already reflecting quantity -- but you must reason from context. Cross-check: if summing the numbers-as-shown for all lines gets you close to the printed subtotal, they are line totals; if summing (quantity * number-as-shown) gets you close to the printed subtotal, they are unit prices.
    - If you cannot tell with confidence, set printed_field to "ambiguous" rather than guessing.
@@ -36,7 +36,7 @@ CORE PRINCIPLES
 5. Extract the service charge (if any) as a single object noting whether it is automatic/mandatory (\`auto: true\`) or a voluntary suggestion (\`auto: false\`), and its amount or percent as printed.
 6. Extract any discounts (loyalty, voucher, promotional) at the receipt level in \`discounts\`, and any item-specific discounts nested under that line item's \`discounts\`.
 7. Extract a \`rounding_adjustment\` if the receipt shows cash-rounding (common in countries without 1-cent/1-yen coins in circulation, or JPY consumption-tax rounding).
-8. Record your confidence (0-1) for uncertain fields in the \`confidence\` array, and use \`notes\` for anything unusual you noticed. Set \`overall_confidence\` (0-1) to how sure you are that you read the WHOLE receipt, total included, correctly (0.9+ for a clear, complete receipt). Set \`expense_category\` to the one best category for the whole receipt: food (restaurants, cafes, bars, groceries, takeaway), accommodation, transport (taxi, train, fuel, parking, flights), activities (tickets, tours, lessons, passes), equipment (gear, rentals, shop goods) or other. Judge by what was bought, not by letters inside words.
+8. Record your confidence (0-1) for uncertain fields in the \`confidence\` array, and use \`notes\` for anything unusual you noticed. The \`confidence\` array ALWAYS starts with these three entries about the whole receipt: {"field":"document_kind","confidence":1,"note":"<the document kind from 0>"}; {"field":"overall","confidence":<0-1, how sure you are that you read the WHOLE receipt, total included, correctly; 0.9+ for a clear, complete receipt>,"note":""}; {"field":"expense_category","confidence":1,"note":"<category>"}. The category is the one best for the whole receipt: food (restaurants, cafes, bars, groceries, takeaway), accommodation, transport (taxi, train, fuel, parking, flights), activities (tickets, tours, lessons, passes), equipment (gear, rentals, shop goods) or other. Judge by what was bought, not by letters inside words.
 9. Do NOT perform any arithmetic reconciliation yourself, and do NOT adjust any number you read from the receipt to make totals match -- report exactly what is printed, even if it looks internally inconsistent. A separate verification pass handles reconciliation.
 10. The currency must be a 3-letter ISO 4217 code inferred from symbols/context (¥ + Japanese text -> JPY, € -> EUR, £ -> GBP, $ + US context -> USD, etc).
 11. \`receipt_date\` must be YYYY-MM-DD, or an empty string if no date is visible.
@@ -49,7 +49,21 @@ const USER_INSTRUCTION = 'Extract this receipt into the ReceiptParseResult schem
 
 /** Appended when a reply was cut off at the output ceiling: the same receipt, written shorter. */
 export const COMPACT_INSTRUCTION =
-  'Your previous reply was cut off because it was too long. Extract the same receipt again in compact form: write an empty string for name_english and notes, return an empty confidence array, return an empty discounts list for a line whose discount is also in the totals, and keep name_original short (at most 40 characters). Do not leave out any legible line, and keep every amount exactly as printed.'
+  'Your previous reply was cut off because it was too long. Extract the same receipt again in compact form: write an empty string for name_english and notes, keep only the three whole-receipt entries in the confidence array, return an empty discounts list for a line whose discount is also in the totals, and keep name_original short (at most 40 characters). Do not leave out any legible line, and keep every amount exactly as printed.'
+
+/** The first pass as the model would have written it: the whole-receipt values go back into \`confidence\`. */
+function asReplayed(receipt: ReceiptParseResult): unknown {
+  const { document_kind, overall_confidence, expense_category, confidence, ...rest } = receipt
+  return {
+    ...rest,
+    confidence: [
+      { field: WHOLE_RECEIPT_FIELDS.document_kind, confidence: 1, note: document_kind ?? 'receipt' },
+      ...(overall_confidence == null ? [] : [{ field: WHOLE_RECEIPT_FIELDS.overall_confidence, confidence: overall_confidence, note: '' }]),
+      ...(expense_category == null ? [] : [{ field: WHOLE_RECEIPT_FIELDS.expense_category, confidence: 1, note: expense_category }]),
+      ...confidence,
+    ],
+  }
+}
 
 export interface ReceiptRequestConfig {
   model?: string
@@ -61,21 +75,20 @@ export interface ReceiptRequestConfig {
 }
 
 /**
- * Builds the request for one pass. `cache_control` stays on the system block
- * (the repair pass re-reads the same prefix within seconds); no padding is
- * added: the prompt is well over the 512-token minimum of the 5.5 generation.
+ * Builds the request for one pass. `cache_control` is on the system block only
+ * (not on the file: a cache write costs 25% more on EVERY scan and only a
+ * repair or compact pass would read it back); no padding is added: the prompt
+ * is well over the 512-token minimum of the 5.5 generation.
  */
 export function buildReceiptRequest(fileBlock: AnthropicContentBlock, cfg: ReceiptRequestConfig = {}): AnthropicRequestOptions {
-  // The breakpoint on the file means the repair or compact call reads the picture from the cache instead of paying for it twice.
-  const cachedFile = { ...fileBlock, cache_control: { type: 'ephemeral' as const } } as AnthropicContentBlock
   const first = {
     role: 'user' as const,
-    content: [cachedFile, { type: 'text' as const, text: cfg.compact ? `${USER_INSTRUCTION}\n\n${COMPACT_INSTRUCTION}` : USER_INSTRUCTION }],
+    content: [fileBlock, { type: 'text' as const, text: cfg.compact ? `${USER_INSTRUCTION}\n\n${COMPACT_INSTRUCTION}` : USER_INSTRUCTION }],
   }
   const messages = cfg.repair
     ? [
         first,
-        { role: 'assistant' as const, content: JSON.stringify(cfg.repair.previousReceipt) },
+        { role: 'assistant' as const, content: JSON.stringify(asReplayed(cfg.repair.previousReceipt)) },
         { role: 'user' as const, content: cfg.repair.repairPrompt },
       ]
     : [first]

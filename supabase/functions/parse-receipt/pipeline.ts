@@ -7,6 +7,7 @@ import {
   billedUsageOf,
   createMessageStreamed,
   extractText,
+  TIMEOUT_DETAIL,
   type AnthropicContentBlock,
   type AnthropicUsage,
   type CallControl,
@@ -65,6 +66,10 @@ function hitOutputCeiling(err: unknown): boolean {
   return err instanceof AiCallError && (err.detail ?? '').includes('max_tokens')
 }
 
+function timedOut(err: unknown): boolean {
+  return err instanceof AiCallError && (err.detail ?? '').startsWith(TIMEOUT_DETAIL)
+}
+
 /** A picture that is not a usable receipt: refused with plain words and no repair call (the first call was charged). */
 function refusalFor(parsed: ReceiptParseResult): AiCallError | null {
   const kind = parsed.document_kind ?? 'receipt'
@@ -77,7 +82,8 @@ function refusalFor(parsed: ReceiptParseResult): AiCallError | null {
 
 export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: PipelineConfig = {}): Promise<PipelineResult> {
   const call = cfg.call ?? createMessageStreamed
-  const base = { model: cfg.model, effort: cfg.effort, control: cfg.control }
+  // A reply too long to finish in time would time out again if simply repeated: no call here is retried after a timeout.
+  const base = { model: cfg.model, effort: cfg.effort, control: { ...cfg.control, retryTimeouts: false } }
 
   let first: Awaited<ReturnType<typeof call>>
   let usage: AnthropicUsage = { input_tokens: 0, output_tokens: 0 }
@@ -86,8 +92,9 @@ export async function runReceiptPipeline(fileBlock: AnthropicContentBlock, cfg: 
     first = await call(buildReceiptRequest(fileBlock, base))
     usage = { ...first.usage }
   } catch (err) {
-    if (!hitOutputCeiling(err)) throw err
-    // A long receipt filled the whole reply: that call was charged, so keep its usage and ask once for the short form.
+    if (!hitOutputCeiling(err) && !timedOut(err)) throw err
+    // A long receipt filled the whole reply, or was still being written when time ran out: that call was charged, so
+    // keep what is known of its usage and ask once for the short form.
     const billed = billedUsageOf(err)
     if (billed) usage = { ...billed.usage }
     compactRetry = true

@@ -123,14 +123,30 @@ function grammarSize(node: unknown): { properties: number; objectChoices: number
   return size
 }
 
+// The receipt schema parse-receipt sent at 534f6aa, the largest one KNOWN to compile on live. These are its measures,
+// written down so that growing the schema cannot raise its own ceiling. Raise them only after a real request with the
+// bigger schema has succeeded (docs/RUNBOOK.md 1.7, gate 1).
+const PROVEN = { properties: 40, optional: 11, unions: 1, enumValues: 4, bytes: 2192 }
+
+function enumValues(node: unknown): number {
+  if (Array.isArray(node)) return node.reduce((n: number, v) => n + enumValues(v), 0)
+  if (!isObj(node)) return 0
+  return Object.entries(node).reduce((n, [k, v]) => n + (k === 'enum' ? (v as unknown[]).length : enumValues(v)), 0)
+}
+
 Deno.test('no output format can outgrow the grammar compiler', () => {
-  // The API's limit is not published. The receipt schema is proven to compile on live, so it is the ceiling; a schema
-  // that needs more than that, or offers a choice of object shapes, goes in the prompt (promptedJson.ts) instead.
-  const ceiling = grammarSize(ReceiptParseResultJsonSchema.schema).properties
+  // The API's limit is not published, so anything bigger than the proven schema, or offering a choice of object
+  // shapes, goes in the prompt (promptedJson.ts) or in existing fields instead.
   for (const [name, { schema }] of Object.entries(OUTPUT_SCHEMAS)) {
     const { properties, objectChoices } = grammarSize(schema)
+    const { optional, unions } = check(schema, name)
+    const size = { properties, optional, unions, enumValues: enumValues(schema), bytes: JSON.stringify(schema).length }
     assertEquals(objectChoices, 0, `${name}: a choice between object shapes`)
-    assert(properties <= ceiling, `${name}: ${properties} properties (proven: ${ceiling})`)
+    // Enum values are compared for the receipt schema only: the nudge schema is a tenth its size and has six, on live.
+    for (const k of Object.keys(PROVEN) as (keyof typeof PROVEN)[]) {
+      if (k === 'enumValues' && name !== 'ReceiptParseResultJsonSchema') continue
+      assert(size[k] <= PROVEN[k], `${name}: ${k} ${size[k]} (proven: ${PROVEN[k]})`)
+    }
   }
   for (const [name, { schema }] of Object.entries(PROMPTED_SCHEMAS)) {
     assert(grammarSize(schema).objectChoices > 0, `${name}: has no choice of shapes, so it could be a format again`)

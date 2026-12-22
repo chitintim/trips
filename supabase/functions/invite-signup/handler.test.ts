@@ -17,7 +17,7 @@ interface Mock {
 }
 
 function setup(m: Mock) {
-  const calls = { rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
+  const calls = { updates: [] as Array<[string, Record<string, unknown>]>, rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
   const admin = {
     rpc(fn: string, args: Record<string, unknown>) {
       calls.rpc.push([fn, args])
@@ -42,6 +42,7 @@ function setup(m: Mock) {
     auth: {
       admin: {
         createUser(a: Record<string, unknown>) { calls.create.push(a); return Promise.resolve({ data: {}, error: m.createError ?? null }) },
+        updateUserById(id: string, a: Record<string, unknown>) { calls.updates.push([id, a]); return Promise.resolve({ error: null }) },
         getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null } }, error: null }) },
       },
       resend(a: Record<string, unknown>) { calls.resend.push(a); return Promise.resolve({ error: m.resendError ?? null }) },
@@ -107,9 +108,9 @@ Deno.test('signup: creates an unconfirmed, passwordless user with metadata, then
   assertEquals(calls.resend, [{ type: 'signup', email: 'new@example.com' }])
 })
 
-Deno.test('signup: the email could not be sent -> still verify, email_sent false', async () => {
+Deno.test('signup: the answer does not depend on the mail server', async () => {
   const { run } = setup({ invitation: INV, resendError: { code: 'over_email_send_rate_limit' } })
-  assertEquals((await (await run(SIGNUP)).json()).email_sent, false)
+  assertEquals((await (await run(SIGNUP)).json()).email_sent, true)
 })
 
 Deno.test('signup: existing CONFIRMED address answers like a new one and sends nothing', async () => {
@@ -122,6 +123,9 @@ Deno.test('signup: existing UNCONFIRMED address gets a fresh code, same answer',
   const { run, calls } = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false })
   assertEquals((await (await run(SIGNUP)).json()).status, 'verify')
   assertEquals(calls.resend.length, 1)
+  // Whatever password was set on the unconfirmed account is replaced before its owner confirms it.
+  assertEquals(calls.updates.length, 1)
+  assertEquals([calls.updates[0][0], typeof calls.updates[0][1].password, Object.keys(calls.updates[0][1])], ['u9', 'string', ['password']])
 })
 
 Deno.test('signup: bad address, bad names, unknown createUser failure', async () => {
@@ -136,6 +140,7 @@ Deno.test('signup is refused (and creates nothing) for a bad code', async () => 
   const { run, calls } = setup({ invitation: { ...INV, used_by: 'u', current_uses: 1 } })
   assertEquals((await (await run(SIGNUP)).json()).code, 'used')
   assertEquals(calls.create.length, 0)
+  assertEquals(calls.rateKeys.length, 2, 'the address allowance is not spent on a code that does not work')
 })
 
 Deno.test('rate limits: per ip, per code, per email; hashed keys; fail closed', async () => {

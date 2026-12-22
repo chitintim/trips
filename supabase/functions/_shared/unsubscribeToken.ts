@@ -90,7 +90,11 @@ export function unsubscribeSecret(): string | null {
   return v.length >= MIN_SECRET_LENGTH ? v : null
 }
 
-/** `<functions base>/email-unsubscribe?t=<token>`, or null when the secret or the base address is missing. */
+/**
+ * `<functions base>/email-unsubscribe?t=<token>`, or null when the secret or the base address is missing. This is the
+ * one-click address for the List-Unsubscribe HEADER only; people are sent to unsubscribePageUrl. The token is the same
+ * every time for the same person and scope (no time in it unless `now` is given), so a retried email has the same body.
+ */
 export async function unsubscribeUrlFor(args: {
   userId: string
   tripId?: string
@@ -106,10 +110,19 @@ export async function unsubscribeUrlFor(args: {
     base = supa ? `${supa}/functions/v1` : null
   }
   if (!base) return null
-  const issuedAt = Math.floor((args.now ?? new Date()).getTime() / 1000)
+  const issuedAt = args.now ? Math.floor(args.now.getTime() / 1000) : 0
   const token = await signUnsubscribeToken(
     args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : { userId: args.userId, scope: 'all', issuedAt },
     secret,
   )
   return `${base.replace(/\/+$/, '')}/email-unsubscribe?t=${token}`
+}
+
+/**
+ * The link for the email's footer: the app's own page, with the token in the fragment (never sent to a server). The
+ * functions domain serves HTML as plain text, so the page cannot live in the function.
+ */
+export function unsubscribePageUrl(oneClickUrl: string | null, appBaseUrl: string): string | null {
+  const token = oneClickUrl?.split('?t=')[1]
+  return token ? `${appBaseUrl.replace(/\/+$/, '')}/unsubscribe#t=${token}` : null
 }

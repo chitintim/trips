@@ -4,7 +4,7 @@
 // original message in Gmail. Every open dated to-do relevant to the person is included, regardless of reminder window.
 import { renderDigestEmail, type DigestActionRow } from '../_shared/emailTemplate.ts'
 import { jsonResponse } from '../_shared/errors.ts'
-import { unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
+import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
 import { tripToday, tripZone } from '../_shared/time/tripToday.ts'
 import { actionDueChipLabel, actionReminderStage, effectiveActionDueDate } from './actionDueDate.ts'
 import { dueDateLabel, readClosedSectionIds, readSectionVoters, stageChipTone } from './collectActions.ts'
@@ -79,7 +79,7 @@ export async function handleTestDigest(
     }],
     appUrl: emailLink(opts.appBaseUrl, trip.id, DEEP_LINKS.todos()),
     zoneNote: `Dates are on ${zoneTimeLabel(zone)}'s calendar.`,
-    footer: { unsubscribeUrl, profileUrl: `${opts.appBaseUrl}/` },
+    footer: { unsubscribeUrl: unsubscribePageUrl(unsubscribeUrl, opts.appBaseUrl), profileUrl: `${opts.appBaseUrl}/` },
   })
   if (!sender.available) {
     return jsonResponse({ success: false, error: 'no email provider configured (RESEND_API_KEY / BREVO_API_KEY unset)', subject: rendered.subject, text_preview: rendered.text })

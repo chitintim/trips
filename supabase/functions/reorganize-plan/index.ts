@@ -30,7 +30,7 @@ import { chunkActions } from './chunkActions.ts'
 import { MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_ITEMS, referencedIdsAreKnown, snapshotIds, snapshotItemCount, type SnapshotIds } from './snapshotIds.ts'
 import { parseJsonAnswer } from '../_shared/promptedJson.ts'
 import { buildReorganizeRequest, withoutNulls } from './modelRequest.ts'
-import { ProposalSchema, ProposedActionSchema, fromWireAction, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
+import { MAX_PROPOSAL_ACTIONS, ProposalSchema, ProposedActionSchema, fromWireAction, type ProposedAction } from '../_shared/contracts/aiProposal.ts'
 
 /**
  * Whole-call budget for the model (first attempt + the one retry), measured from when the
@@ -39,7 +39,7 @@ import { ProposalSchema, ProposedActionSchema, fromWireAction, type ProposedActi
  * attempt plus a retry used to be able to run past it.
  */
 const MODEL_BUDGET_MS = 135_000
-const MAX_ACTIONS_TOTAL = 60
+const MAX_ACTIONS_TOTAL = MAX_PROPOSAL_ACTIONS
 const MAX_ACTIONS_PER_PROPOSAL = 20
 /** Action types that carry a `trip_id` field the model is asked to fill in -- always force-overwritten with the request's real trip_id before validation, never trusted from the model (same defensive posture as nudge-draft's deep_link). */
 const TRIP_ID_ACTION_TYPES = new Set(['create_event', 'create_booking_draft', 'create_expense_draft', 'create_section'])

@@ -3,8 +3,10 @@
 // dates say so, deciding a question at its deadline, applying a receipt's claim deadline, writing a waitlist offer).
 //
 // ONE RUN, in this order (each step is fail-soft: a step that fails is logged and the next one still runs):
-//   0. mode          reminder_engine_config.mode: 'off' (do nothing), 'dry_run' (the default: everything below, but NO email, NO claim rows, NO waitlist
-//                    writes; what WOULD be sent is returned and logged), 'live'. A request body {"dry_run": true} forces a dry run.
+//   0. mode          reminder_engine_config.mode: 'off' (do nothing); 'dry_run' (the default: NO email, NO claim rows, NO waitlist writes; steps 1 and
+//                    the receipt deadlines still happen, as the once-a-day job before this one did; what WOULD be sent is returned and logged);
+//                    'digest_preview' (for the release window: as live, but the daily email is only planned, except "We have an answer"); 'live'.
+//                    A request body {"dry_run": true} forces a dry run that changes NOTHING at all (only its own reminder_run_log row).
 //   1. what moves by itself   stage sync, auto-decide (state only; the "we have an answer" email is announced later by the daily email)
 //   2. waitlist      clear expired offers, offer a free place to the next person, email every live offer that has no email yet (own email, not held for 08:00)
 //   3. reminders     collect every open loop, apply caps, mutes, opt-outs, quiet hours; send each person's ONE email for the day when it is due on THEIR clock
@@ -120,13 +122,15 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
   const planned: PlannedEmail[] = []
   const runStarted = Date.now()
   try {
-    if (mode === 'live') await giveUpOldAttempts(db, now)
+    if (mode !== 'dry_run') await giveUpOldAttempts(db, now)
 
     const trips = await loadTrips(db, now)
     // 1. what moves by itself
-    const stagesMoved = await runStageSync(db, now, trips)
+    // In dry_run the dates are read on the UTC calendar, as the once-a-day job did.
+    const utcToday = now.toISOString().slice(0, 10)
+    const stagesMoved = await runStageSync(db, now, mode === 'dry_run' ? trips.map((t) => ({ ...t, today: utcToday })) : trips, { dry: forcedDry })
     for (const m of stagesMoved) { const t = trips.find((x) => x.id === m.trip_id); if (t) t.status = m.to }
-    const autoDecide = await autoDecidePass(db, now, trips)
+    const autoDecide = await autoDecidePass(db, now, trips, { dry: forcedDry })
 
     const participants = await loadParticipants(db, trips.map((t) => t.id))
 
@@ -139,7 +143,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
     planned.push(...reminders.planned)
 
     // 4. receipts
-    const receipts = await runReceipts(db, sender, now, opts)
+    const receipts = forcedDry ? { skipped_reason: 'dry_run_requested' } : await runReceipts(db, sender, now, opts)
 
     const result: RunResult = {
       success: true,
@@ -157,7 +161,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
       email_channel_available: sender.available,
       planned,
     }
-    await writeRunLog(db, { mode, ok: true, counts: summaryCounts(result), plan: mode === 'dry_run' ? planned : null, error: null }, now)
+    await writeRunLog(db, { mode, ok: true, counts: summaryCounts(result), plan: mode === 'live' ? null : planned, error: null }, now)
     console.log('[auto-chase] run done', JSON.stringify({ mode, ms: Date.now() - runStarted, ...summaryCounts(result) }))
     return result
   } catch (e) {

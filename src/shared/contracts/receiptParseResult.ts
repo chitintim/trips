@@ -117,9 +117,6 @@ export const ReceiptParseResultJsonSchema = {
     type: 'object',
     additionalProperties: false,
     required: [
-      'document_kind',
-      'overall_confidence',
-      'expense_category',
       'vendor_name',
       'vendor_name_english',
       'vendor_address',
@@ -134,9 +131,6 @@ export const ReceiptParseResultJsonSchema = {
       'notes',
     ],
     properties: {
-      document_kind: { type: 'string', enum: DocumentKindSchema.options },
-      overall_confidence: NUMBER,
-      expense_category: { type: 'string', enum: ReceiptCategorySchema.options },
       vendor_name: TEXT,
       vendor_name_english: TEXT,
       vendor_address: TEXT,
@@ -211,13 +205,41 @@ export const ReceiptParseResultJsonSchema = {
   },
 } as const
 
+/**
+ * What the model says about the WHOLE receipt (its kind, how sure it is, its category) travels as entries of the
+ * `confidence` array, not as properties of their own: the output schema must stay no bigger than the one proven to
+ * compile on the API (a bigger one is refused, 400 "The compiled grammar is too large", and every scan fails).
+ */
+export const WHOLE_RECEIPT_FIELDS = { document_kind: 'document_kind', overall_confidence: 'overall', expense_category: 'expense_category' } as const
+
+/** Takes those entries out of `confidence` and puts them where the contract has them. A property already there wins. */
+function liftWholeReceiptEntries(receipt: Record<string, unknown>): void {
+  if (Array.isArray(receipt.confidence)) {
+    receipt.confidence = receipt.confidence.filter((entry) => {
+      if (!isRecord(entry)) return true
+      const word = typeof entry.note === 'string' ? entry.note.trim().toLowerCase() : ''
+      if (entry.field === WHOLE_RECEIPT_FIELDS.document_kind) {
+        if (DocumentKindSchema.safeParse(word).success) receipt.document_kind ??= word
+      } else if (entry.field === WHOLE_RECEIPT_FIELDS.expense_category) {
+        if (ReceiptCategorySchema.safeParse(word).success) receipt.expense_category ??= word
+      } else if (entry.field === WHOLE_RECEIPT_FIELDS.overall_confidence) {
+        if (ConfidenceSchema.safeParse(entry.confidence).success) receipt.overall_confidence ??= entry.confidence
+      } else return true
+      return false
+    })
+  }
+  // The prompt's answer for "not a receipt" (no currency, no total, no lines), in case the kind was left out.
+  if (receipt.document_kind === undefined && receipt.currency === 'XXX' && receipt.total === 0) receipt.document_kind = 'not_a_receipt'
+  // "Did not say" is null in the contract, never a missing key.
+  receipt.overall_confidence ??= null
+  receipt.expense_category ??= null
+}
+
 /** The model's JSON (wire shape) as the input of ReceiptParseResultSchema. Validates nothing itself. */
 export function fromWireReceipt(raw: unknown): unknown {
   const receipt = blanksToNull(raw, ['vendor_name', 'vendor_name_english', 'vendor_address', 'receipt_date', 'notes'])
   if (!isRecord(receipt)) return receipt
-  // "Did not say" is null in the contract, never a missing key.
-  receipt.overall_confidence ??= null
-  receipt.expense_category ??= null
+  liftWholeReceiptEntries(receipt)
   const each = (list: unknown, fn: (item: unknown) => unknown) => (Array.isArray(list) ? list.map(fn) : list)
   if ('line_items' in receipt) {
     receipt.line_items = each(receipt.line_items, (item) => {

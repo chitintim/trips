@@ -90,3 +90,13 @@ describe('callRpc', () => {
     expect(result.error).toEqual({ message: 'a plain string throw' })
   })
 })
+
+describe('callRpc error detail', () => {
+  it("keeps the server's code, hint, details and status so friendlyError can use them", async () => {
+    fakeSupabase.rpc.mockImplementationOnce(() =>
+      Promise.resolve({ data: null, error: { message: 'No', code: 'P0001', hint: 'stale', details: 'd' }, status: 400 } as never),
+    )
+    const res = await callRpc('x', {})
+    expect(res.error).toEqual({ message: 'No', code: 'P0001', hint: 'stale', details: 'd', status: 400 })
+  })
+})

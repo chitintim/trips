@@ -52,3 +52,19 @@ describe('Button: size', () => {
     expect(cls).toContain('before:-inset-0.5')
   })
 })
+
+describe('Button type', () => {
+  it('does not submit a form unless it says type="submit"', () => {
+    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())
+    render(
+      <form onSubmit={onSubmit}>
+        <Button>Plain</Button>
+        <Button type="submit">Send</Button>
+      </form>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Plain' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+})

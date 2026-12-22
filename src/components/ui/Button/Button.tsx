@@ -174,6 +174,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <button
         ref={ref}
+        // A button submits a form only when it says so: an unmarked one inside a sheet must never save it by accident.
+        type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
         className={buttonClasses}

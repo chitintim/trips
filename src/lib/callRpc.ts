@@ -3,7 +3,8 @@ import { reportError } from './reportError'
 
 export interface CallRpcResult<T> {
   data: T | null
-  error: { message: string } | null
+  /** The parts `friendlyError` reads: PostgREST's code, hint and details and the HTTP status, where the server sent them. */
+  error: { message: string; code?: string; hint?: string; details?: string; status?: number } | null
 }
 
 /**
@@ -36,10 +37,14 @@ export interface CallRpcResult<T> {
  */
 export async function callRpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<CallRpcResult<T>> {
   try {
-    const { data, error } = await supabase.rpc(fn as never, args as never)
+    const { data, error, status } = await supabase.rpc(fn as never, args as never)
     if (error) {
       reportError(error, `rpc:${fn}`)
-      return { data: null, error: { message: error.message } }
+      const { message, code, hint, details } = error as { message: string; code?: string; hint?: string; details?: string }
+      return {
+        data: null,
+        error: { message, ...(code && { code }), ...(hint && { hint }), ...(details && { details }), ...(status && { status }) },
+      }
     }
     return { data: data as T, error: null }
   } catch (err) {

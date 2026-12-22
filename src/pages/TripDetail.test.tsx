@@ -233,20 +233,20 @@ describe('landmarks, titles and the bottom bar', () => {
 })
 
 describe('trip loading', () => {
-  it('a failed load says so and offers Retry (it is not "Trip not found")', async () => {
+  it("a failed load says so and offers another try (it is not \"we can't find it\")", async () => {
     tripQuery.state = { data: undefined, isLoading: false, isError: true, error: new Error('network') }
     mount('/t1')
     await settle()
-    expect(screen.getByText("Couldn't load this trip")).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(screen.getByText("We couldn't load this trip")).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(refetchTrip).toHaveBeenCalled()
-    expect(screen.queryByText('Trip not found')).toBeNull()
+    expect(screen.queryByText("We can't find this trip")).toBeNull()
   })
 
   it('a real "no such trip" answer says not found', async () => {
     tripQuery.state = { data: undefined, isLoading: false, isError: true, error: Object.assign(new Error('x'), { code: 'PGRST116' }) }
     mount('/t1')
     await settle()
-    expect(screen.getByText('Trip not found')).toBeTruthy()
+    expect(screen.getByText("We can't find this trip")).toBeTruthy()
   })
 })

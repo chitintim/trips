@@ -19,7 +19,7 @@ const ICON: Record<string, string> = { not_found: '🔍', no_access: '🔒', off
 export function LoadFailure({ error, onRetry, onBack, backLabel = 'Back to your trips' }: LoadFailureProps) {
   const view = classifyLoadFailure(error ?? null)
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
+    <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
       <Card className="max-w-md">
         <Card.Content className="py-12">
           <EmptyState
@@ -43,6 +43,6 @@ export function LoadFailure({ error, onRetry, onBack, backLabel = 'Back to your 
           />
         </Card.Content>
       </Card>
-    </div>
+    </main>
   )
 }

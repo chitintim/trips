@@ -4,12 +4,13 @@ import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
 import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tripNavigation'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { Button, Card, Spinner, EmptyState, Skeleton, Modal, useToast } from '../components/ui'
+import { Button, Spinner, Skeleton, Modal, useToast } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
 import { AddParticipantModal } from '../components'
 import { ProfileModal } from '../components/ProfileModal'
 import { signOutAndLeave } from '../lib/signOut'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { LoadFailure } from '../components/LoadFailure'
 import { AppShell, StageRail, TodoPill } from '../components/layout'
 import type { AppShellTabItem } from '../components/layout'
 import { getTripAccentStyle } from '../components/layout/tripAccent'
@@ -118,11 +119,6 @@ const DEEP_LINK_UNKNOWN_TOAST = "That link didn't open anything."
 export function TripDetail() {
   const { tripId } = useParams<{ tripId: string }>()
   return <TripDetailScreen key={tripId} />
-}
-
-/** Room for the trip's "has this loaded" decision: only a real "no such trip" answer says not found. */
-function isNotFoundError(error: unknown): boolean {
-  return (error as { code?: string } | null)?.code === 'PGRST116'
 }
 
 function TripDetailScreen() {
@@ -511,52 +507,9 @@ function TripDetailScreen() {
     )
   }
 
-  // A failed load (offline, a hiccup) is not the same as "no such trip": say so, and let them try again.
-  if (!trip && tripError && !isNotFoundError(tripErrorValue)) {
-    return (
-      <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-        <Card className="max-w-md">
-          <Card.Content className="py-12">
-            <EmptyState
-              icon="📡"
-              title="Couldn't load this trip"
-              description="Check your connection and try again."
-              action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button variant="primary" onClick={() => refetchTrip()}>
-                    Retry
-                  </Button>
-                  <Button variant="secondary" onClick={leaveTrip}>
-                    Back to your trips
-                  </Button>
-                </div>
-              }
-            />
-          </Card.Content>
-        </Card>
-      </main>
-    )
-  }
-
+  // A failed load (offline, a hiccup) is not the same as "no such trip": LoadFailure says which, and offers Retry only where it can help.
   if (!trip) {
-    return (
-      <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-        <Card className="max-w-md">
-          <Card.Content className="py-12">
-            <EmptyState
-              icon="❌"
-              title="Trip not found"
-              description="The trip you're looking for doesn't exist or you don't have access to it."
-              action={
-                <Button variant="primary" onClick={leaveTrip}>
-                  Back to your trips
-                </Button>
-              }
-            />
-          </Card.Content>
-        </Card>
-      </main>
-    )
+    return <LoadFailure error={tripError ? tripErrorValue : null} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
   }
 
   const openQuickCapture = () => {

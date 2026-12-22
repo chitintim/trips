@@ -81,7 +81,7 @@ BEGIN
       RETURN;
     END IF;
     FOR v_n IN 1..3 LOOP
-      INSERT INTO public.trip_participants (trip_id, user_id, role, confirmation_status) VALUES (v_trip, v_ids[v_n], (CASE WHEN v_n = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role, 'confirmed');
+      INSERT INTO public.trip_participants (trip_id, user_id, role, confirmation_status) VALUES (v_trip, v_ids[v_n], (CASE WHEN v_n = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role, 'pending');
     END LOOP;
     INSERT INTO _rh_ctx VALUES ('org', v_ids[1]::text), ('pay', v_ids[2]::text), ('rcv', v_ids[3]::text), ('out', v_ids[4]::text);
     PERFORM pg_temp.rh_rec('setup.people', (SELECT count(*) FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = ANY (v_ids[1:3]) AND tp.active) = 3
@@ -111,6 +111,8 @@ BEGIN
     PERFORM pg_temp.rh_rec('struct.privileges', v_ok, 'record_payment / delete_recorded_payment / restore_expense: signed-in people and the service, not anon, not public');
     PERFORM pg_temp.rh_rec('struct.guards_closed', NOT has_function_privilege('authenticated', 'public.guard_recorded_payment()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_settlement_insert()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.log_expense_change()', 'EXECUTE'), 'the guard / trigger functions are not callable through the API');
+    PERFORM pg_temp.rh_rec('struct.creator_private', NOT has_function_privilege('authenticated', 'public._expense_creator(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public._expense_creator(uuid)', 'EXECUTE')
+      AND has_function_privilege('authenticated', 'public._expense_may_change_payer(uuid,uuid)', 'EXECUTE'), 'who added an expense is not readable through the API; the payer rule still runs for signed-in writers');
     PERFORM pg_temp.rh_rec('struct.definer', (SELECT bool_and(p.prosecdef AND p.proconfig::text LIKE '%search_path%') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('record_payment', 'delete_recorded_payment', 'restore_expense')), 'SECURITY DEFINER with a pinned search_path');
     PERFORM pg_temp.rh_rec('struct.columns', (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'settlements' AND column_name IN ('recorded_adhoc', 'client_id')) = 2
       AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.settlements'::regclass AND tgname = 'trigger_guard_recorded_payment'), 'two new columns and the guard trigger');
@@ -191,6 +193,23 @@ BEGIN
     PERFORM pg_temp.rh_rec('7e.ledger_as_before', pg_temp.rh_net(v_trip, v_pay) = v_net0, format('net before %s now %s', v_net0, pg_temp.rh_net(v_trip, v_pay)));
     v_r := pg_temp.rh_call(v_rcv, 'authenticated', format('select public.restore_expense(%L)', v_exp));
     PERFORM pg_temp.rh_rec('7f.second_tap', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,already}')::boolean, coalesce(v_r ->> 'hint', 'ok'));
+
+    -- 8. a delete by the system (no signed-in person, so no actor on the history row): a bystander still may not put it back
+    PERFORM set_config('request.jwt.claims', '{}', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    DELETE FROM public.expenses WHERE id = v_exp;
+    v_r := pg_temp.rh_call(v_pay, 'authenticated', format('select public.restore_expense(%L)', v_exp));
+    PERFORM pg_temp.rh_rec('8a.system_delete_bystander', (SELECT h.actor IS NULL FROM public.expense_history h WHERE h.expense_id = v_exp AND h.action = 'delete' ORDER BY h.seq DESC LIMIT 1)
+      AND NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'not_allowed' AND NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = v_exp), coalesce(v_r ->> 'hint', 'it worked'));
+
+    -- 9. someone in the split is taken off the trip after the delete: restoring would put debt back on them, so it is refused
+    PERFORM set_config('request.jwt.claims', '{}', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_pay;
+    v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.restore_expense(%L)', v_exp));
+    PERFORM pg_temp.rh_rec('9a.removed_person', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'person_gone' AND NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = v_exp), coalesce(v_r ->> 'hint', 'it worked'));
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('flows', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 100));
   END;

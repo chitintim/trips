@@ -272,6 +272,12 @@
     eq('save_booking: a participant cannot create a booking', hint(await SB(2, BK(), null, null, id(3005))), 'not_organizer')
     eq('save_booking: an outsider cannot create a booking', hint(await SB(9, BK(), null, null, id(3006))), 'not_organizer')
     eq('save_booking: an unknown booking field is refused', hint(await SB(1, BK({ booked_by: U(9) }), null, null, id(3007))), 'bad_booking')
+    // L6: a plan entry id that belongs to another trip is not linked to this booking
+    await jwt(null); await db.query(`insert into trip_timeline_events(id, trip_id, event_date, title, created_by) values ($1,$2,'2027-01-10','Theirs',$3)`, [id(3190), TB, U(3)])
+    const foreign = await SB(1, BK(), { id: id(3190), title: 'Ours', event_date: '2027-01-10' }, null, id(3009))
+    eq('save_booking: a plan entry id of another trip is refused', hint(foreign), 'exists')
+    eq('... and no booking is left pointing at it', [await cnt('bookings', 'id=$1', [id(3009)]), await cnt('bookings', 'timeline_event_id=$1', [id(3190)])], [0, 0])
+    await jwt(null); await db.query(`delete from trip_timeline_events where id=$1`, [id(3190)])
     eq('save_booking: an unknown expense envelope key is refused', hint(await SB(1, BK(), null, { id: id(3205), expense: {}, extra: 1 }, id(3008))), 'bad_booking')
     eq('save_booking: a bad date is refused plainly', hint(await SB(1, BK({ booking_date: 'not a date' }), null, null, id(3009))), 'bad_booking')
     eq('save_booking: a blank title is refused', hint(await SB(1, BK({ title: ' ' }), null, null, id(3010))), 'bad_booking')

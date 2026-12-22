@@ -28,6 +28,12 @@
     CREATE TRIGGER trigger_trip_participants_updated_at BEFORE UPDATE ON trip_participants FOR EACH ROW EXECUTE FUNCTION update_trip_participants_updated_at();
     ALTER TABLE invitations ADD COLUMN IF NOT EXISTS created_by uuid;
   `)
+  // the two CHECK constraints live has on replies (NOT VALID: rows the older parts left behind are not re-checked; every write from here on is)
+  await ownx(`
+    ALTER TABLE trip_participants DROP CONSTRAINT IF EXISTS confirmed_at_only_when_confirmed, DROP CONSTRAINT IF EXISTS conditional_date_future;
+    ALTER TABLE trip_participants ADD CONSTRAINT confirmed_at_only_when_confirmed CHECK ((confirmation_status = 'confirmed' AND confirmed_at IS NOT NULL) OR (confirmation_status <> 'confirmed' AND confirmed_at IS NULL)) NOT VALID;
+    ALTER TABLE trip_participants ADD CONSTRAINT conditional_date_future CHECK (conditional_date IS NULL OR conditional_date >= CURRENT_DATE - interval '1 day') NOT VALID;
+  `)
   for (let i = 1; i <= 30; i++) await own(`insert into users(id,role,full_name,first_name,last_name,email) values ($1,'member',$2,$3,'Test','p'||$4||'@example.invalid') on conflict (id) do nothing`, [P(i), 'Person ' + i, 'P' + i, i])
   const mkTrip = async (n, { cap = null, tracking = true, creator = 11 } = {}) => {
     await own(`insert into trips(id,name,created_by,confirmation_enabled,capacity_limit) values ($1,$2,$3,$4,$5) on conflict (id) do nothing`, [TR(n), 'People ' + n, U(creator), tracking, cap])
@@ -95,7 +101,7 @@
       const idn = parseInt(p.id.slice(1), 10)
       const offer = p.offer === 'live' ? `now() + interval '1 hour'` : p.offer === 'expired' ? `now() - interval '1 hour'` : 'null'
       const joined = p.joined === undefined ? 'null' : `timestamptz '2027-03-01 12:00:00+00' + interval '${p.joined} minutes'`
-      await own(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status,waitlisted_at,waitlist_offer_expires_at) values ($1,$2,'participant',$3,$4,${joined},${offer})`, [trip, P(idn), p.active !== false, p.status])
+      await own(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status,waitlisted_at,waitlist_offer_expires_at,confirmed_at) values ($1,$2,'participant',$3,$4,${joined},${offer},${p.status === 'confirmed' ? 'now()' : 'null'})`, [trip, P(idn), p.active !== false, p.status])
     }
     await ownx(`ALTER TABLE trip_participants ENABLE TRIGGER trigger_enforce_capacity`)
     const actor = P(parseInt(c.actor.slice(1), 10))
@@ -387,19 +393,65 @@
   }
 
   // ======================================================================================================================================
+  // 7b. A removed or stepped-down organiser keeps no powers and no links (even the trip's creator)
+  // ======================================================================================================================================
+  {
+    const C = await mkTrip(252, { creator: 1 })
+    await addRow(C, P(1), 'organizer', 'confirmed'); await addRow(C, P(2), 'organizer', 'confirmed'); await addRow(C, P(4), 'organizer', 'confirmed'); await addRow(C, P(3), 'participant', 'confirmed')
+    await own(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values ($1,$2,'organizer',true,'pending') on conflict do nothing`, [C, U(10)])
+    const link = async u => (await call(u, `select * from create_trip_invitation($1, 10, 14)`, [C])).r
+    const l1 = await link(301), l2 = await link(302), l4 = await link(304), la = await link(10)
+    const state = async l => (await own1(`select revoked_at is not null r, expires_at <= now() e, status::text s from invitations where id=$1`, [l.invitation_id]))
+    // demotion
+    ok('links: an organiser steps another down', !(await call(302, `select set_participant_role($1,$2,'participant') j`, [C, P(4)])).e)
+    eq('links: the stepped-down organiser\'s link is switched off', await state(l4), { r: true, e: true, s: 'expired' })
+    eq('links: the others stay live', [(await state(l1)).r, (await state(l2)).r, (await state(la)).r], [false, false, false])
+    await fails('links: joining with the switched-off one is refused', 306, `select join_trip_via_link($1) j`, [l4.code], { hint: 'revoked' })
+    await fails('links: the stepped-down organiser cannot make another', 304, `select * from create_trip_invitation($1)`, [C], { hint: 'not_organizer' })
+    // removal of the trip's CREATOR
+    ok('links: the creator is removed', !(await as(302, `update trip_participants set active=false where trip_id=$1 and user_id=$2`, [C, P(1)])).e)
+    eq('links: the removed creator\'s link is switched off', (await state(l1)).r, true)
+    eq('links: the other organiser\'s link still works', (await call(306, `select join_trip_via_link($1) j`, [l2.code])).r?.j.joined, true)
+    await fails('removed creator: cannot make a link', 301, `select * from create_trip_invitation($1)`, [C], { hint: 'not_organizer' })
+    await fails('removed creator: cannot list them', 301, `select * from list_trip_invitations($1)`, [C], { hint: 'not_organizer' })
+    await fails('removed creator: cannot switch one off', 301, `select revoke_invitation($1) j`, [l2.invitation_id], { hint: 'not_organizer' })
+    await fails('removed creator: cannot list names', 301, `select 1 from list_addable_people($1)`, [C], { hint: 'not_organizer' })
+    await fails('removed creator: cannot add anyone', 301, `select add_trip_participant($1,$2) j`, [C, P(5)], { hint: 'not_organizer' })
+    await fails('removed creator: cannot make themselves or anyone an organiser', 301, `select set_participant_role($1,$2,'organizer') j`, [C, P(3)], { hint: 'not_organizer' })
+    await fails('removed creator: cannot offer a place', 301, `select offer_waitlist_place($1,$2) j`, [C, P(3)], { hint: 'not_organizer' })
+    await fails('removed creator: cannot withdraw an offer', 301, `select withdraw_waitlist_offer($1,$2) j`, [C, P(3)], { hint: 'not_organizer' })
+    await fails('removed creator: cannot ask who is next', 301, `select next_waitlist_candidate($1) j`, [C], { hint: 'not_organizer' })
+    // a site admin's links are not the trip's to switch off
+    await as(302, `update trip_participants set active=false where trip_id=$1 and user_id=$2`, [C, U(10)])
+    eq('links: a site admin taken off the trip keeps their link (they can manage every trip anyway)', (await state(la)).r, false)
+    // the system removing someone switches their link off too
+    const l2b = await link(302)
+    await own(`update trip_participants set active=false where trip_id=$1 and user_id=$2`, [C, P(2)])
+    eq('links: removal by the system switches them off too', [(await state(l2)).r, (await state(l2b)).r], [true, true])
+  }
+
+  // ======================================================================================================================================
   // 8. GRANTS and the combined shape
   // ======================================================================================================================================
   {
     const fx = await own(`select p.proname n, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s,
        exists (select 1 from pg_proc p2, aclexplode(coalesce(p2.proacl, acldefault('f', p2.proowner))) x where p2.oid = p.oid and x.grantee = 0 and x.privilege_type = 'EXECUTE') pub
        from pg_proc p where p.pronamespace='public'::regnamespace and p.proname = any ($1::text[])`, [['_capacity_check', 'enforce_capacity_limit', 'guard_participant_waitlist_columns', 'guard_last_organiser', 'guard_link_invitation_update',
-      'offer_waitlist_place', 'withdraw_waitlist_offer', 'set_participant_role', 'list_addable_people', 'add_trip_participant', 'create_trip_invitation', 'revoke_invitation', 'list_trip_invitations', 'join_trip_via_link', 'next_waitlist_candidate', 'lapse_expired_waitlist_offers']])
-    eq('grants: all 16 functions exist', fx.length, 16)
+      'offer_waitlist_place', 'withdraw_waitlist_offer', 'set_participant_role', 'list_addable_people', 'add_trip_participant', 'create_trip_invitation', 'revoke_invitation', 'list_trip_invitations', 'join_trip_via_link', 'next_waitlist_candidate', 'lapse_expired_waitlist_offers', '_assert_active_manager', 'revoke_links_of_former_organiser']])
+    eq('grants: all 18 functions exist', fx.length, 18)
     eq('grants: none is open to anon or PUBLIC', fx.filter(f => f.a || f.pub).map(f => f.n), [])
-    eq('grants: the trigger functions and the internal check are for nobody through the API', fx.filter(f => ['_capacity_check', 'enforce_capacity_limit', 'guard_participant_waitlist_columns', 'guard_last_organiser', 'guard_link_invitation_update'].includes(f.n) && f.u).map(f => f.n), [])
+    eq('grants: the trigger functions and the internal check are for nobody through the API', fx.filter(f => ['_capacity_check', 'enforce_capacity_limit', 'guard_participant_waitlist_columns', 'guard_last_organiser', 'guard_link_invitation_update', '_assert_active_manager', 'revoke_links_of_former_organiser'].includes(f.n) && f.u).map(f => f.n), [])
     eq('grants: lapse_expired_waitlist_offers is for the system only', fx.filter(f => f.n === 'lapse_expired_waitlist_offers').map(f => [f.u, f.s]), [[false, true]])
     eq('grants: every app-facing function is granted to signed-in people and the service role', fx.filter(f => ['offer_waitlist_place', 'set_participant_role', 'list_addable_people', 'create_trip_invitation', 'revoke_invitation', 'list_trip_invitations', 'join_trip_via_link'].includes(f.n)).every(f => f.u && f.s), true)
     eq('grants: the capacity trigger is the new one, on insert and on status / active changes', (await own1(`select pg_get_triggerdef(oid) d from pg_trigger where tgname='trigger_enforce_capacity' and tgrelid='trip_participants'::regclass`)).d.includes('UPDATE OF confirmation_status, active'), true)
+  }
+
+  // ---- L3: running 090000 again now would put back a redeem_invitation that accepts switched-off links
+  {
+    let msg = null
+    try { await jwt(null); await db.exec(fs.readFileSync(M + '20261222090000_atomic_creates.sql', 'utf8')) } catch (e) { msg = e.message }
+    ok('re-running 090000 after people is refused', !!msg && /would undo it/.test(msg), msg)
+    eq('... redeem_invitation still refuses links', (await own1(`select prosrc ~ 'multi_use' m from pg_proc where proname='redeem_invitation'`)).m, true)
   }
 
   // ---- the rollback file puts the old trigger body back; the migration then applies again

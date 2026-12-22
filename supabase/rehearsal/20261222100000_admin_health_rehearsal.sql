@@ -52,6 +52,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261222100000_admin_health.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- ADMIN HEALTH (W2-F, finding ids OPS-12, NTF-5, AI-16, PPL-22, PRD-4, NOTIFY-06, HEALTH).
 -- Goal: the site admin learns about failures before the people on the trips do.

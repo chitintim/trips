@@ -59,6 +59,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261222180000_money_ux.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- Money UX additions (work package W5-B): record a payment any time, undo a deleted expense.
 --
@@ -75,8 +76,13 @@ SET LOCAL lock_timeout = '5s';
 --   * guard_settlement_insert       REPLACED (live body + one transaction-local door for record_payment, same style as app.save_expense_splits). Nothing else changes.
 --   * log_expense_change            REPLACED (W1-E body + the delete branch now also keeps the receipt's line items, claims and every split column).
 --   * restore_expense(id)           NEW RPC. Puts a deleted expense back from its expense_history row ("Undo"), with its splits, and for an itemised receipt its items
---                                    and claims. Same people as deletion (the payer, an organiser, a site admin; also whoever deleted it). Up to 30 days after the delete.
---                                    Refused while the trip is frozen (hint 'frozen'), never silently.
+--                                    and claims, the answers people gave on the claim page and the booking's link back to it (claim LINKS and their tokens are credentials and are not put
+--                                    back: send the receipt again). Same people as deletion (the payer, an organiser, a site admin; also whoever deleted it); every check is null-safe
+--                                    and denies by default (a delete made by the system records no person). Up to 30 days after the delete. Refused while the trip is frozen
+--                                    (hint 'frozen'), and when the payer, anyone in the split or anyone with a claim is no longer on the trip (hint 'person_gone'): restoring would put
+--                                    debt on somebody who can neither see nor settle it.
+--   * _expense_creator(uuid)        no longer callable by signed-in people (it handed out an expense's creator to anyone holding the id); only definer functions call it.
+--   * _expense_may_change_payer(uuid, uuid)  REPLACED: a signed-in caller can only ask about themselves (asking about others answered the same question).
 --
 -- DESIGN CHOICES (the plan said soft delete with expenses.deleted_at): NOT done. A soft delete would have to be filtered out of every read (the ledger function, the
 --   freeze, the assistant tools, the exports, five client queries): one missed place counts a deleted expense in somebody's balance. expense_history already keeps every deleted
@@ -118,7 +124,8 @@ BEGIN
   IF to_regprocedure('public.trip_ledger_minor(uuid)') IS NULL OR to_regprocedure('public._trip_frozen_raw(uuid)') IS NULL
      OR to_regprocedure('public.currency_exponent(text)') IS NULL OR to_regprocedure('public.is_trip_participant(uuid,uuid)') IS NULL
      OR to_regprocedure('public.is_trip_organizer(uuid,uuid)') IS NULL OR to_regprocedure('public._settlement_can_manage(uuid,uuid)') IS NULL
-     OR to_regprocedure('public.log_expense_change()') IS NULL OR to_regprocedure('public.guard_settlement_insert()') IS NULL THEN
+     OR to_regprocedure('public.log_expense_change()') IS NULL OR to_regprocedure('public.guard_settlement_insert()') IS NULL
+     OR to_regprocedure('public._expense_creator(uuid)') IS NULL OR to_regprocedure('public._expense_may_change_payer(uuid,uuid)') IS NULL THEN
     RAISE EXCEPTION 'money ux migration: trip_ledger_minor / _trip_frozen_raw / currency_exponent / is_trip_participant / is_trip_organizer / _settlement_can_manage / log_expense_change / guard_settlement_insert are missing (apply the wave-1 migrations first)';
   END IF;
   -- the names this migration creates must be free or ours
@@ -245,7 +252,7 @@ BEGIN
   END IF;
   v_exp := public.currency_exponent(v_base);
 
-  IF NOT public.is_trip_participant(p_trip_id, v_uid) THEN
+  IF NOT coalesce(public.is_trip_participant(p_trip_id, v_uid), false) THEN
     RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_member';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = CASE WHEN v_uid = v_from THEN v_to ELSE v_from END) THEN
@@ -257,6 +264,13 @@ BEGIN
   END IF;
   IF p_amount <> round(p_amount, v_exp) THEN
     RAISE EXCEPTION '% has % decimal place(s); the amount has more', v_base, v_exp USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  -- settlements.amount is numeric(10,2) on live: anything it cannot hold exactly is refused here, never rounded silently (a 3-decimal currency) or failed with a wrong message
+  IF p_amount <> round(p_amount, 2) THEN
+    RAISE EXCEPTION 'A recorded payment can have at most 2 decimal places' USING ERRCODE = '22023', HINT = 'amount';
+  END IF;
+  IF p_amount > 99999999.99 THEN
+    RAISE EXCEPTION 'That amount is too large to record. The most is 99,999,999.99.' USING ERRCODE = '22023', HINT = 'amount';
   END IF;
   v_amt_minor := round(p_amount * power(10::numeric, v_exp));
 
@@ -271,7 +285,7 @@ BEGIN
   -- the same request sent twice answers with the first row
   SELECT * INTO v_row FROM public.settlements s WHERE s.trip_id = p_trip_id AND s.client_id = p_client_id;
   IF FOUND THEN
-    IF v_row.created_by <> v_uid THEN
+    IF v_row.created_by IS DISTINCT FROM v_uid THEN
       RAISE EXCEPTION 'That payment id is already used' USING ERRCODE = '23505', HINT = 'client_id_taken';
     END IF;
     RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', true, 'owes_minor', NULL);
@@ -350,14 +364,15 @@ BEGIN
     RAISE EXCEPTION 'This payment came from the suggested list, so it cannot be removed here' USING ERRCODE = '42501', HINT = 'not_recorded';
   END IF;
 
+  -- every test is null-safe and the answer is "no" unless something says "yes"
   v_admin := EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin');
-  v_org := public.is_trip_organizer(v_row.trip_id, v_uid);
-  IF NOT (v_admin OR public.is_trip_participant(v_row.trip_id, v_uid)) THEN
+  v_org := coalesce(public.is_trip_organizer(v_row.trip_id, v_uid), false);
+  IF NOT (v_admin OR coalesce(public.is_trip_participant(v_row.trip_id, v_uid), false)) THEN
     RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
-  IF NOT (v_admin OR v_org
+  IF NOT coalesce(v_admin OR v_org
           OR (v_row.status = 'marked_paid' AND (v_row.from_user_id = v_uid OR v_row.created_by = v_uid))
-          OR (v_row.status = 'confirmed' AND v_row.created_by = v_uid AND v_row.created_at > now() - interval '24 hours')) THEN
+          OR (v_row.status = 'confirmed' AND v_row.created_by = v_uid AND v_row.created_at > now() - interval '24 hours'), false) THEN
     RAISE EXCEPTION 'You cannot remove this payment. Ask an organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   IF public._trip_frozen_raw(v_row.trip_id) THEN
@@ -395,6 +410,8 @@ DECLARE
   v_splits jsonb;
   v_items jsonb;
   v_claims jsonb;
+  v_responses jsonb;
+  v_bookings jsonb;
   v_raw text;
 BEGIN
   -- THE WHOLE LOGGING BODY FAILS OPEN: whatever goes wrong in here is reported as a warning and the person's write goes ahead (see the header).
@@ -433,7 +450,16 @@ BEGIN
           INTO v_splits FROM public.expense_splits s WHERE s.expense_id = OLD.id;
         SELECT coalesce(jsonb_agg(to_jsonb(li) ORDER BY li.line_number, li.id), '[]'::jsonb) INTO v_items FROM public.expense_line_items li WHERE li.expense_id = OLD.id;
         SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.line_item_id, c.user_id, c.id), '[]'::jsonb) INTO v_claims FROM public.expense_item_claims c WHERE c.expense_id = OLD.id;
-        v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits, 'line_items', v_items, 'claims', v_claims);
+        v_responses := '[]'::jsonb;
+        v_bookings := '[]'::jsonb;
+        IF to_regclass('public.expense_claim_responses') IS NOT NULL THEN
+          SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.user_id), '[]'::jsonb) INTO v_responses FROM public.expense_claim_responses r WHERE r.expense_id = OLD.id;
+        END IF;
+        -- BEFORE DELETE: the ON DELETE SET NULL on bookings.expense_id has not happened yet
+        IF to_regclass('public.bookings') IS NOT NULL THEN
+          SELECT coalesce(jsonb_agg(b.id ORDER BY b.id), '[]'::jsonb) INTO v_bookings FROM public.bookings b WHERE b.expense_id = OLD.id;
+        END IF;
+        v_before := (to_jsonb(OLD) - 'ai_parsed_data') || jsonb_build_object('splits', v_splits, 'line_items', v_items, 'claims', v_claims, 'responses', v_responses, 'booking_ids', v_bookings);
         INSERT INTO public.expense_history (expense_id, trip_id, actor, action, before, after) VALUES (OLD.id, OLD.trip_id, auth.uid(), 'delete', v_before, NULL);
       END IF;
     END IF;
@@ -474,12 +500,13 @@ BEGIN
   v_trip := h.trip_id;
 
   -- the same people who could delete it (its payer, an organiser, a site admin), and whoever did delete it
-  IF NOT (h.actor = v_uid OR (v_before ->> 'paid_by')::uuid = v_uid OR public.is_trip_organizer(v_trip, v_uid)
+  -- h.actor is NULL when the system deleted it (the SQL editor, the service role): NULL must never read as "yes"
+  IF NOT (coalesce(h.actor = v_uid, false) OR coalesce((v_before ->> 'paid_by')::uuid = v_uid, false) OR coalesce(public.is_trip_organizer(v_trip, v_uid), false)
           OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
     RAISE EXCEPTION 'You cannot restore this expense. Ask the person who paid, or an organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   -- someone taken off the trip can no longer change its money, whatever they paid or deleted before
-  IF NOT (public.is_trip_participant(v_trip, v_uid) OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
+  IF NOT (coalesce(public.is_trip_participant(v_trip, v_uid), false) OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
     RAISE EXCEPTION 'You are not on this trip' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
 
@@ -502,15 +529,49 @@ BEGIN
     RAISE EXCEPTION 'This receipt was deleted before undo existed, so its items were not kept and it cannot be restored' USING ERRCODE = 'P0001', HINT = 'too_old';
   END IF;
 
+  -- Never put money back on somebody who has left: the payer, everyone in the split and everyone with a claim must still be on the trip and active.
+  -- (Deleting the expense may be exactly what let an organiser remove them.) Refuse, and say what to do.
+  IF EXISTS (
+    SELECT 1 FROM (
+      SELECT v_before ->> 'paid_by' AS uid
+      UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(coalesce(v_before -> 'splits', '[]'::jsonb)) x
+      UNION SELECT x ->> 'user_id' FROM jsonb_array_elements(coalesce(v_before -> 'claims', '[]'::jsonb)) x
+    ) who
+    WHERE NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id::text = who.uid AND tp.active)
+  ) THEN
+    RAISE EXCEPTION 'Someone on this expense is no longer on the trip, so it cannot be put back. An organiser can add them again first, or you can enter the expense again without them.'
+      USING ERRCODE = 'P0001', HINT = 'person_gone';
+  END IF;
+
+  -- things the expense pointed at that have been deleted since: restored without the link rather than refused
+  IF v_before ->> 'option_id' IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.options o WHERE o.id = (v_before ->> 'option_id')::uuid) THEN v_before := v_before - 'option_id'; END IF;
+  END IF;
+  IF v_before ->> 'booking_id' IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.id = (v_before ->> 'booking_id')::uuid) THEN v_before := v_before - 'booking_id'; END IF;
+  END IF;
+  IF v_before ->> 'place_id' IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.places p WHERE p.id = (v_before ->> 'place_id')::uuid) THEN v_before := v_before - 'place_id'; END IF;
+  END IF;
+
   BEGIN
-    INSERT INTO public.expenses SELECT (jsonb_populate_record(NULL::public.expenses, v_before - 'splits' - 'line_items' - 'claims')).*;
+    INSERT INTO public.expenses SELECT (jsonb_populate_record(NULL::public.expenses, v_before - 'splits' - 'line_items' - 'claims' - 'responses' - 'booking_ids')).*;
     INSERT INTO public.expense_splits (expense_id, user_id, amount, split_type, percentage, shares, base_currency_amount)
       SELECT p_expense_id, s.user_id, s.amount, coalesce(s.split_type, 'equal'::public.split_type), s.percentage, s.shares, s.base_currency_amount
         FROM jsonb_populate_recordset(NULL::public.expense_splits, coalesce(v_before -> 'splits', '[]'::jsonb)) s;
     INSERT INTO public.expense_line_items SELECT (jsonb_populate_record(NULL::public.expense_line_items, i)).* FROM jsonb_array_elements(coalesce(v_before -> 'line_items', '[]'::jsonb)) i;
     INSERT INTO public.expense_item_claims SELECT (jsonb_populate_record(NULL::public.expense_item_claims, c)).* FROM jsonb_array_elements(coalesce(v_before -> 'claims', '[]'::jsonb)) c;
+    -- after the claims (a claim written for someone else clears their "done"), and in ONE statement so the receipt is recalculated once, with every answer present
+    IF jsonb_array_length(coalesce(v_before -> 'responses', '[]'::jsonb)) > 0 THEN
+      INSERT INTO public.expense_claim_responses SELECT (jsonb_populate_record(NULL::public.expense_claim_responses, r)).* FROM jsonb_array_elements(v_before -> 'responses') r;
+    END IF;
+    IF jsonb_array_length(coalesce(v_before -> 'booking_ids', '[]'::jsonb)) > 0 THEN
+      UPDATE public.bookings b SET expense_id = p_expense_id
+       WHERE b.trip_id = v_trip AND b.expense_id IS NULL AND b.id::text IN (SELECT jsonb_array_elements_text(v_before -> 'booking_ids'));
+    END IF;
   EXCEPTION WHEN foreign_key_violation THEN
-    RAISE EXCEPTION 'Someone on this expense is no longer on the app, so it cannot be restored' USING ERRCODE = 'P0001', HINT = 'person_gone';
+    -- the people were checked above and the optional links were dropped, so this is a record that no longer exists (an account, or who added a claim)
+    RAISE EXCEPTION 'Something this expense referred to no longer exists, so it cannot be restored' USING ERRCODE = 'P0001', HINT = 'person_gone';
   END;
 
   v_label := v_before ->> 'description';
@@ -519,6 +580,26 @@ BEGIN
   RETURN jsonb_build_object('restored', true, 'already', false, 'id', p_expense_id);
 END
 $fn$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 8. Who added an expense is not for anyone who merely holds its id (wave-1 helpers, narrowed)
+-- ---------------------------------------------------------------------------------------------------------------------
+-- May p_uid change who paid? Same answer as before, but a signed-in caller can only ask about themselves (the trigger and save_expense always do).
+CREATE OR REPLACE FUNCTION public._expense_may_change_payer(p_expense_id uuid, p_uid uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT p_uid IS NOT NULL AND (auth.uid() IS NULL OR p_uid = auth.uid()) AND EXISTS (
+    SELECT 1 FROM public.expenses e
+     WHERE e.id = p_expense_id
+       AND (e.paid_by = p_uid
+            OR public._expense_creator(e.id) = p_uid
+            OR public.is_trip_organizer(e.trip_id, p_uid)
+            OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role::text = 'admin')))
+$$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Grants (explicit)
@@ -531,6 +612,11 @@ REVOKE ALL ON FUNCTION public.restore_expense(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.restore_expense(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.guard_recorded_payment() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.guard_settlement_insert() FROM PUBLIC, anon, authenticated;
+-- called only from inside definer functions (save_expense, _expense_may_change_payer), which run as their owner; no client or edge function calls it
+REVOKE ALL ON FUNCTION public._expense_creator(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._expense_creator(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public._expense_may_change_payer(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._expense_may_change_payer(uuid, uuid) TO authenticated, service_role;
 -- ===== END MIGRATION =====
 
 -- ===== 0b. the people ===========================================================================================================================================
@@ -553,7 +639,7 @@ BEGIN
       RETURN;
     END IF;
     FOR v_n IN 1..3 LOOP
-      INSERT INTO public.trip_participants (trip_id, user_id, role, confirmation_status) VALUES (v_trip, v_ids[v_n], (CASE WHEN v_n = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role, 'confirmed');
+      INSERT INTO public.trip_participants (trip_id, user_id, role, confirmation_status) VALUES (v_trip, v_ids[v_n], (CASE WHEN v_n = 1 THEN 'organizer' ELSE 'participant' END)::public.participant_role, 'pending');
     END LOOP;
     INSERT INTO _rh_ctx VALUES ('org', v_ids[1]::text), ('pay', v_ids[2]::text), ('rcv', v_ids[3]::text), ('out', v_ids[4]::text);
     PERFORM pg_temp.rh_rec('setup.people', (SELECT count(*) FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = ANY (v_ids[1:3]) AND tp.active) = 3
@@ -583,6 +669,8 @@ BEGIN
     PERFORM pg_temp.rh_rec('struct.privileges', v_ok, 'record_payment / delete_recorded_payment / restore_expense: signed-in people and the service, not anon, not public');
     PERFORM pg_temp.rh_rec('struct.guards_closed', NOT has_function_privilege('authenticated', 'public.guard_recorded_payment()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.guard_settlement_insert()', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.log_expense_change()', 'EXECUTE'), 'the guard / trigger functions are not callable through the API');
+    PERFORM pg_temp.rh_rec('struct.creator_private', NOT has_function_privilege('authenticated', 'public._expense_creator(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public._expense_creator(uuid)', 'EXECUTE')
+      AND has_function_privilege('authenticated', 'public._expense_may_change_payer(uuid,uuid)', 'EXECUTE'), 'who added an expense is not readable through the API; the payer rule still runs for signed-in writers');
     PERFORM pg_temp.rh_rec('struct.definer', (SELECT bool_and(p.prosecdef AND p.proconfig::text LIKE '%search_path%') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('record_payment', 'delete_recorded_payment', 'restore_expense')), 'SECURITY DEFINER with a pinned search_path');
     PERFORM pg_temp.rh_rec('struct.columns', (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'settlements' AND column_name IN ('recorded_adhoc', 'client_id')) = 2
       AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.settlements'::regclass AND tgname = 'trigger_guard_recorded_payment'), 'two new columns and the guard trigger');
@@ -663,6 +751,23 @@ BEGIN
     PERFORM pg_temp.rh_rec('7e.ledger_as_before', pg_temp.rh_net(v_trip, v_pay) = v_net0, format('net before %s now %s', v_net0, pg_temp.rh_net(v_trip, v_pay)));
     v_r := pg_temp.rh_call(v_rcv, 'authenticated', format('select public.restore_expense(%L)', v_exp));
     PERFORM pg_temp.rh_rec('7f.second_tap', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,already}')::boolean, coalesce(v_r ->> 'hint', 'ok'));
+
+    -- 8. a delete by the system (no signed-in person, so no actor on the history row): a bystander still may not put it back
+    PERFORM set_config('request.jwt.claims', '{}', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    DELETE FROM public.expenses WHERE id = v_exp;
+    v_r := pg_temp.rh_call(v_pay, 'authenticated', format('select public.restore_expense(%L)', v_exp));
+    PERFORM pg_temp.rh_rec('8a.system_delete_bystander', (SELECT h.actor IS NULL FROM public.expense_history h WHERE h.expense_id = v_exp AND h.action = 'delete' ORDER BY h.seq DESC LIMIT 1)
+      AND NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'not_allowed' AND NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = v_exp), coalesce(v_r ->> 'hint', 'it worked'));
+
+    -- 9. someone in the split is taken off the trip after the delete: restoring would put debt back on them, so it is refused
+    PERFORM set_config('request.jwt.claims', '{}', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_pay;
+    v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.restore_expense(%L)', v_exp));
+    PERFORM pg_temp.rh_rec('9a.removed_person', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'person_gone' AND NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = v_exp), coalesce(v_r ->> 'hint', 'it worked'));
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('flows', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 100));
   END;

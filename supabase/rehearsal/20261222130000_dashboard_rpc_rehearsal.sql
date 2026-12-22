@@ -60,6 +60,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261222130000_dashboard_rpc.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- Dashboard in one call: my_dashboard(). Part of the performance package (W3-D): the dashboard used to load every trip's whole data set (about 17 requests per trip) just to
 -- draw a badge, plus two count requests per trip for "going". This one call returns, for every trip the person can see, the trip row, their own place on it, the head counts and

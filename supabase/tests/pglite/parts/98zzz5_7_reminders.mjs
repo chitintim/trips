@@ -1,5 +1,5 @@
 // ======================================================================================================================================
-// REMINDERS (20261222150000): notifications.status/title/detail, trip_participants.reminders_muted, reminder_engine_config, reminder_run_log, the new-trip chase_settings default.
+// REMINDERS (20261222150000): notifications.status/title/detail, trip_participants.reminders_muted, reminder_engine_config, reminder_run_log, the new-trip chase_settings default (set by the cut-over, NOT the migration).
 // Stubs: base.mjs has notifications / trips / trip_participants without the new columns; trips.chase_settings is added here as on live (jsonb, nullable, no default).
 // Runs after the wave-1 parts and the combined grants part (sorted order); the migration is additive.
 // ======================================================================================================================================
@@ -58,12 +58,29 @@
   ], [1, 0])
   eq('indexes exist', (await q1r(`select count(*)::int n from pg_indexes where schemaname='public' and indexname in ('notifications_user_kind_entity_idx','notifications_trip_sent_at_idx','notifications_open_status_idx','reminder_run_log_run_at_idx')`)).n, 4)
 
-  // ---- trips.chase_settings default
+  // ---- trips.chase_settings: the migration sets NO default (the old auto-chase ignores dry_run and would email a new trip); the cut-over statement does
+  eq('the migration sets no default on chase_settings', (await q1r(`select column_default from information_schema.columns where table_schema='public' and table_name='trips' and column_name='chase_settings'`)).column_default, null)
+  ok('the migration never names a chase_settings default', !/chase_settings\s+set\s+default/i.test(migSql.replace(/--.*$/gm, '')))
+  const TPRE = '10000000-0000-0000-0000-000000970004'
+  await db.query(`insert into trips(id, name, created_by) values ($1,'Between migration and cut-over',$2)`, [TPRE, U(1)])
+  eq('a trip made after the migration has no reminder settings', (await q1r(`select chase_settings from trips where id=$1`, [TPRE])).chase_settings, null)
+  const viaRpc = async id => {
+    const r = await call(1, `select create_trip_v2($1::jsonb, $2::jsonb, $3::uuid) j`, [JSON.stringify({ name: 'Wizard trip', location: 'Lisbon', start_date: '2027-05-01', end_date: '2027-05-04' }), JSON.stringify({ ranges: [{ start: '2027-05-01', end: '2027-05-04' }, { start: '2027-06-01', end: '2027-06-04' }] }), id])
+    if (r.e) return { error: r.e.message }
+    const cs = (await db.query(`select chase_settings from trips where id=$1`, [id])).rows[0].chase_settings
+    return { enabled: cs?.enabled ?? null, pending: cs?.dates_pending ?? null }
+  }
+  await jwt(null)
+  eq('create_trip_v2 does not switch reminders on by itself before the cut-over', await viaRpc('10000000-0000-0000-0000-000000970005'), { enabled: null, pending: true })
+  const setDefault = /^alter table public\.trips alter column chase_settings set default .*;$/mi.exec(CUT)?.[0]
+  ok('the cut-over file sets the default, after the switch to live', !!setDefault && CUT.indexOf(setDefault) > CUT.indexOf("mode = 'live'"))
+  await jwt(null); await db.exec(setDefault)
   await db.query(`insert into trips(id, name, created_by) values ($1,'New trip',$2)`, [TNEW, U(1)])
-  eq('a NEW trip gets reminders on by default (and automatic decisions off)', (await q1r(`select (chase_settings = '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb) same from trips where id=$1`, [TNEW])).same, true)
+  eq('after the cut-over a NEW trip gets reminders on by default (and automatic decisions off)', (await q1r(`select (chase_settings = '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb) same from trips where id=$1`, [TNEW])).same, true)
   await db.query(`insert into trips(id, name, created_by, chase_settings) values ($1,'Explicit trip',$2,'{"dates_pending": true}')`, [TEXP, U(1)])
   eq('an explicit chase_settings on insert wins over the default', (await q1r(`select chase_settings from trips where id=$1`, [TEXP])).chase_settings, { dates_pending: true })
-  eq('the old trip still has NULL settings (a changed default never rewrites rows)', (await q1r(`select chase_settings from trips where id=$1`, [TOLD])).chase_settings, null)
+  eq('older trips still have NULL settings (a changed default never rewrites rows)', (await q1r(`select count(*)::int n from trips where id = any($1::uuid[]) and chase_settings is null`, [[TOLD, TPRE]])).n, 2)
+  eq('rollback step 7b: dropping the default', (await db.exec(`alter table public.trips alter column chase_settings drop default`), (await q1r(`select column_default from information_schema.columns where table_name='trips' and column_name='chase_settings' and table_schema='public'`)).column_default), null)
 
   // ---- trip_participants.reminders_muted
   eq('a participant row inserted the old way is not muted', (await q1r(`with i as (insert into trip_participants(trip_id, user_id, role) values ($1,$2,'participant') returning reminders_muted) select reminders_muted from i`, [TNEW, U(2)])).reminders_muted, false)
@@ -73,6 +90,9 @@
   await fails('a second config row is impossible (id false)', null, `insert into reminder_engine_config(id) values (false)`, [], { code: '23514' })
   await fails('a second config row is impossible (id true again)', null, `insert into reminder_engine_config(id) values (true)`, [], { code: '23505' })
   await fails('bad mode refused', null, `update reminder_engine_config set mode='maybe'`, [], { code: '23514' })
+  eq('digest_preview is accepted', (await call('svc', `update reminder_engine_config set mode='digest_preview' returning mode`)).r?.mode, 'digest_preview')
+  await call('svc', `update reminder_engine_config set mode='dry_run'`)
+  ok('cutover file: digest_preview comes after the migration and before the hourly schedule, and before live', CUT.indexOf("set mode = 'digest_preview'") > 0 && CUT.indexOf("set mode = 'digest_preview'") < CUT.indexOf("'0 * * * *'") && CUT.indexOf("'0 * * * *'") < CUT.indexOf("set mode = 'live'"))
   await fails('bad hour refused', null, `update reminder_engine_config set digest_hour=24`, [], { code: '23514' })
 
   // ---- grants and RLS
@@ -95,5 +115,6 @@
     const sel = (Array.isArray(res) ? res : [res]).filter(r => r?.rows)
     eq('preflight A (after): 3 columns, 1 muted column, 2 tables, 0 wrong types', [sel[0].rows[0].a_notification_columns, sel[0].rows[0].b_muted_column, sel[0].rows[0].c_tables, sel[0].rows[0].d_wrong_type].map(Number), [3, 1, 2, 0])
   }
-  ok('cutover file: hourly schedule, live switch, kill switch and rollback are all there', ['0 * * * *', "mode = 'live'", "mode = 'off'", 'active := false', "'0 9 * * *'"].every(s => CUT.includes(s)))
+  ok('cutover file: hourly schedule, live switch, default, kill switch and rollback are all there', ['0 * * * *', "mode = 'live'", "mode = 'off'", 'active := false', "'0 9 * * *'", 'drop default'].every(s => CUT.includes(s)))
+  ok('cutover file: the rollback restores the once-a-day schedule before the redeploy, with the job off', CUT.indexOf('drop default') < CUT.lastIndexOf("'0 9 * * *'") && CUT.lastIndexOf("'0 9 * * *'") < CUT.indexOf('redeploy the previous'))
 }

@@ -23,7 +23,8 @@ async function liveState() {
   await bootstrapBase(db)
   for (const f of ['20261124090000_receipt_claims_v2.sql', '20261126090000_receipt_deadline_tokens.sql', '20261128090000_freeze_enforcement.sql', '20261128100000_own_claims_rpc.sql']) await db.exec(fs.readFileSync(M + f, 'utf8'))
   await db.exec(`ALTER TABLE expense_splits ADD CONSTRAINT expense_splits_expense_id_user_id_key UNIQUE (expense_id, user_id);
-    ALTER TABLE expenses ALTER COLUMN amount TYPE numeric, ALTER COLUMN base_currency_amount TYPE numeric, ALTER COLUMN fx_rate TYPE numeric`)
+    ALTER TABLE expense_splits ALTER COLUMN amount TYPE numeric(10,2), ALTER COLUMN base_currency_amount TYPE numeric(10,2);
+    ALTER TABLE settlements ALTER COLUMN amount TYPE numeric(10,2)`)   // money is numeric(10,2) on live
   // settlement_carryovers is a live-only table (no repo migration): the stub the ledger part uses
   await db.exec(`CREATE TABLE IF NOT EXISTS settlement_carryovers (id uuid primary key default gen_random_uuid(), trip_id uuid not null references trips(id) on delete cascade, source_trip_id uuid not null references trips(id) on delete cascade,
     from_user_id uuid not null references users(id), to_user_id uuid not null references users(id), amount numeric not null, currency text not null, created_by uuid not null references users(id), created_at timestamptz not null default now(),

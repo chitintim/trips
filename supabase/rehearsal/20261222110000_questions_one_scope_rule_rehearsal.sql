@@ -59,6 +59,7 @@ $rh$;
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261222110000_questions_one_scope_rule.sql) =====
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 -- Questions: ONE rule for who counts. W3-A (findings PLN-7, PLN-16 d, PLN-18, OPS-11).
 --
@@ -421,7 +422,7 @@ BEGIN
     IF NOT v_own AND p_option_id IS NOT NULL AND v_stamp = p_option_id::text THEN
       IF p_put_on_plan IS NULL AND p_book_todo IS NULL THEN
         SELECT e.id INTO v_event_id FROM public.trip_timeline_events e
-         WHERE e.source_option_id = p_option_id ORDER BY e.created_at LIMIT 1;
+         WHERE e.source_option_id = p_option_id AND e.trip_id = v_trip_id ORDER BY e.created_at LIMIT 1;
         RETURN jsonb_build_object(
           'section_id', p_section_id, 'option_id', p_option_id, 'event_id', v_event_id,
           'action_id', NULLIF(v_meta ->> 'followup_action_id', ''), 'tied', false, 'already_decided', true);
@@ -480,7 +481,7 @@ BEGIN
   IF p_put_on_plan IS NOT NULL AND jsonb_typeof(p_put_on_plan) = 'object' THEN
     SELECT e.id INTO v_event_id
       FROM public.trip_timeline_events e
-     WHERE e.source_option_id = p_option_id ORDER BY e.created_at LIMIT 1;
+     WHERE e.source_option_id = p_option_id AND e.trip_id = v_trip_id ORDER BY e.created_at LIMIT 1;
 
     IF FOUND THEN
       v_event_reused := true;
@@ -567,7 +568,7 @@ BEGIN
     END IF;
     IF v_event_id IS NULL THEN
       SELECT e.id INTO v_event_id FROM public.trip_timeline_events e
-       WHERE e.source_option_id = p_option_id ORDER BY e.created_at LIMIT 1;
+       WHERE e.source_option_id = p_option_id AND e.trip_id = v_trip_id ORDER BY e.created_at LIMIT 1;
     END IF;
     IF v_action_id IS NULL AND v_followup IS NOT NULL THEN
       SELECT a.id INTO v_action_id FROM public.trip_actions a WHERE a.id::text = v_followup AND a.trip_id = v_trip_id;

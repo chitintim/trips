@@ -12,8 +12,13 @@ SELECT
 SELECT e.source_option_id, count(*) AS events, array_agg(e.id ORDER BY e.created_at) AS event_ids, array_agg(e.event_date ORDER BY e.created_at) AS dates, min(e.title) AS title
 FROM public.trip_timeline_events e
 WHERE e.source_option_id IS NOT NULL
-GROUP BY e.source_option_id
+GROUP BY e.trip_id, e.source_option_id
 HAVING count(*) > 1;
+
+-- B2. Plan events that point at an option of ANOTHER trip (informational: left as they are; the migration only refuses new ones). Expected 0.
+SELECT count(*) AS b2_cross_trip_events
+FROM public.trip_timeline_events e JOIN public.options o ON o.id = e.source_option_id JOIN public.planning_sections s ON s.id = o.section_id
+WHERE s.trip_id <> e.trip_id;
 
 -- C. Information: how many proposals exist (applied_keys starts empty on all of them), and how many bookings could use a check-out date
 SELECT

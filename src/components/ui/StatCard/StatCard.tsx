@@ -65,39 +65,23 @@ export const StatCard = forwardRef<HTMLDivElement, StatCardProps>(
     const isGood = deltaInverse ? deltaDirection === 'down' : deltaDirection === 'up'
     const isBad = deltaInverse ? deltaDirection === 'up' : deltaDirection === 'down'
 
-    const deltaColor = isGood
-      ? 'text-success-600 dark:text-success-400'
-      : isBad
-      ? 'text-danger-600 dark:text-danger-400'
-      : 'text-[var(--text-muted)]'
+    const deltaColor = isGood ? 'text-[var(--text-success)]' : isBad ? 'text-[var(--text-danger)]' : 'text-[var(--text-muted)]'
 
     return (
-      <div
-        ref={ref}
-        className={`
-          rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-sm
-          ${size === 'sm' ? 'p-3.5' : 'p-5'}
-          ${className}
-        `.trim().replace(/\s+/g, ' ')}
-        {...props}
-      >
+      <div ref={ref} className={`rounded-card bg-[var(--surface-raised)] p-4 ${className}`.trim()} {...props}>
         <div className="flex items-start justify-between gap-2">
-          <span className={`font-medium text-[var(--text-secondary)] ${size === 'sm' ? 'text-xs' : 'text-sm'}`}>
-            {label}
-          </span>
+          <span className="text-meta font-medium text-[var(--text-secondary)]">{label}</span>
           {icon && (
-            <span className="text-accent-600 dark:text-accent-400 shrink-0" aria-hidden="true">
+            <span className="shrink-0 text-[var(--text-muted)]" aria-hidden="true">
               {icon}
             </span>
           )}
         </div>
 
-        <div className={`font-semibold text-[var(--text-primary)] tabular-nums tracking-tight ${size === 'sm' ? 'text-xl mt-1' : 'text-2xl mt-1.5'}`}>
-          {value}
-        </div>
+        <div className={`mt-1 break-words tabular-nums text-[var(--text-primary)] ${size === 'sm' ? 'text-heading' : 'text-title'}`}>{value}</div>
 
         {delta && (
-          <div className={`mt-1 text-xs font-medium ${deltaColor}`}>
+          <div className={`mt-1 text-meta font-medium ${deltaColor}`}>
             {deltaDirection === 'up' && '↑ '}
             {deltaDirection === 'down' && '↓ '}
             {delta}

@@ -57,10 +57,10 @@ const STATUS_CONFIG: Record<
     variant: 'neutral',
   },
   declined: {
-    variant: 'error',
+    variant: 'neutral',
   },
   cancelled: {
-    variant: 'error',
+    variant: 'neutral',
   },
 }
 

@@ -109,6 +109,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const noteId = useId()
     const [showMissing, setShowMissing] = useState(false)
+    // Once it has been filled in, a later gap waits for the next tap before saying so again.
+    if (!missing && showMissing) setShowMissing(false)
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
       if (missing) {
         e.preventDefault() // a submit button must not submit either

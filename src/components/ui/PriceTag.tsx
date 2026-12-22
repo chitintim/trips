@@ -30,9 +30,9 @@ export interface PriceTagProps {
 }
 
 const SIZES: Record<PriceTagSize, { headline: string; basis: string; reserve: string }> = {
-  card: { headline: 'text-sm', basis: 'text-xs', reserve: 'min-h-[2.25rem]' },
-  inline: { headline: 'text-sm', basis: 'text-xs', reserve: 'min-h-[1.25rem]' },
-  detail: { headline: 'text-lg', basis: 'text-sm', reserve: 'min-h-[3rem]' },
+  card: { headline: 'text-body', basis: 'text-meta', reserve: 'min-h-[2.75rem]' },
+  inline: { headline: 'text-body', basis: 'text-meta', reserve: 'min-h-[1.5rem]' },
+  detail: { headline: 'text-heading', basis: 'text-meta', reserve: 'min-h-[3rem]' },
 }
 
 export function PriceTag({ price, text, size = 'card', compact = false, showSensitivity, reserveSpace = false, className = '' }: PriceTagProps) {
@@ -45,7 +45,7 @@ export function PriceTag({ price, text, size = 'card', compact = false, showSens
   const s = SIZES[size]
   const spoken = priceSpokenText({ headline, basisLine, sensitivityLine, certainty: price?.certainty })
 
-  const headlineEl = <span className={`${s.headline} font-semibold text-[var(--text-primary)]`}>{headline}</span>
+  const headlineEl = <span className={`${s.headline} font-semibold tabular-nums text-[var(--text-primary)]`}>{headline}</span>
   const basisEl = !compact && basisLine ? <span className={`${s.basis} text-[var(--text-muted)]`}>{basisLine}</span> : null
 
   return (

@@ -10,7 +10,7 @@ export function isDateLikeType(type: string | undefined): boolean {
 
 // min-w-0 / max-w-full: iOS gives these inputs an intrinsic minimum width that
 // otherwise pushes them past their grid column.
-export const DATE_LIKE_INPUT_CLASSES = 'min-w-0 max-w-full text-left'
+export const DATE_LIKE_INPUT_CLASSES = 'min-w-0 max-w-full text-center'
 
 // The grid/flex item is this wrapper, whose min-width:auto is what let the
 // column blow out, so it must always be shrinkable.

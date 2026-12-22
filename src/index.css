@@ -285,6 +285,20 @@
 
   --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
 
+  /* The chosen segment: a raised tile in light; in dark it needs a lighter fill and an outline to be seen. */
+  --segment-on: #ffffff;
+  --segment-ring: transparent;
+
+  /* The six trip colours, one per hue in src/lib/tripColour.ts. The same in both themes: white passes on all of them, every pair is at least
+     CIEDE2000 20 apart and each is at least 25 from the action colour and from every status colour (src/styles/contrast.test.ts). */
+  --trip-212: hsl(212 86% 46%);
+  --trip-222: hsl(222 53% 29%);
+  --trip-262: hsl(262 90% 50%);
+  --trip-266: hsl(266 25% 52%);
+  --trip-320: hsl(320 59% 26%);
+  --trip-324: hsl(324 82% 46%);
+  --on-trip: #ffffff;
+
   /* Layout */
   --bar-h: 56px;
   --nav-h: 64px;
@@ -340,6 +354,8 @@
     --surface-warn-soft: #382b12;
 
     --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
+    --segment-on: #4d473f;
+    --segment-ring: #8f8678;
   }
 }
 
@@ -377,6 +393,8 @@
   --surface-warn-soft: #382b12;
 
   --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
+  --segment-on: #4d473f;
+  --segment-ring: #8f8678;
 }
 
 :root.light {
@@ -413,23 +431,20 @@
   --surface-warn-soft: #faefd9;
 
   --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
+  --segment-on: #ffffff;
+  --segment-ring: transparent;
 }
 
 /* ====================================================================== */
 /* A trip's own colour: the date tile and nothing else.                    */
 /* ------------------------------------------------------------------------
- * A custom property is resolved on the element that declares it, so a
- * :root rule would give every trip the same hue. It is declared on the
- * element that carries --trip-h instead (components/ui/DateTile).
+ * The element says which of the six with --trip-tile (tripHueStyle). A custom
+ * property is resolved on the element that declares it, so --trip is declared
+ * there and never on :root, or every trip would get the same colour.
  * ====================================================================== */
 [data-trip-hue] {
-  --trip: hsl(var(--trip-h) 48% 40%);
-  --on-trip: #ffffff;
+  --trip: var(--trip-tile);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) [data-trip-hue] { --trip: hsl(var(--trip-h) 38% 42%); }
-}
-:root.dark [data-trip-hue] { --trip: hsl(var(--trip-h) 38% 42%); }
 
 /* Dark-mode safety net for the palette utilities.
  * The 50/100 tints and 600-900 text steps are light-theme values. In dark
@@ -648,7 +663,7 @@ body {
   }
 
   input::-webkit-date-and-time-value {
-    text-align: left;
+    text-align: center;
     margin: 0;
     min-height: 1.25em;
   }
@@ -668,16 +683,69 @@ body {
     appearance: none;
     display: flex;
     align-items: center;
+    justify-content: center;
     min-height: 2.25rem; /* empty iOS date inputs otherwise collapse */
   }
 }
 
-/* Toasts from sm: up sit bottom-right, which is where a large sheet keeps its Save button. While a sheet is open they go to the top middle
-   instead (components/ui/Toast/toastLayout.ts). Unlayered on purpose, so it wins over the utility classes. */
+/* ====================================================================== */
+/* The map (Leaflet is global CSS, loaded after this file, hence `html`).  */
+/* ------------------------------------------------------------------------
+ * In dark mode only the picture tiles are inverted: pins, popups and buttons
+ * sit in other panes and keep their own colours.
+ * ====================================================================== */
+html .leaflet-container {
+  background: var(--surface-sunken);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
+}
+:root.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);
+}
+html .leaflet-popup-content-wrapper,
+html .leaflet-popup-tip {
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+}
+html .leaflet-container a.leaflet-popup-close-button {
+  width: var(--tap);
+  height: var(--tap);
+  line-height: var(--tap);
+  color: var(--text-muted);
+}
+html .leaflet-container .leaflet-bar {
+  border: 1px solid var(--border-default);
+}
+html .leaflet-container .leaflet-bar a {
+  width: var(--tap);
+  height: var(--tap);
+  line-height: var(--tap);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border-bottom-color: var(--border-subtle);
+}
+html .leaflet-container .leaflet-bar a.leaflet-disabled {
+  color: var(--text-muted);
+}
+html .leaflet-container .leaflet-control-attribution {
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+html .leaflet-container a {
+  color: var(--text-action);
+}
+
+/* Toasts sit at the bottom, above the tab bar (components/ui/Toast/toastLayout.ts). A sheet keeps its Save button down there, so while one is
+   open they go to the top instead. Unlayered on purpose, so it wins over the utility classes. */
+body:has([aria-modal='true']) .toast-stack {
+  top: calc(env(safe-area-inset-top) + 0.75rem);
+  bottom: auto;
+}
 @media (min-width: 640px) {
   body:has([aria-modal='true']) .toast-stack {
     top: 1rem;
-    bottom: auto;
     left: 50%;
     right: auto;
     width: min(24rem, calc(100vw - 2rem));

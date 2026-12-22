@@ -41,17 +41,17 @@ export interface ProgressBarProps extends HTMLAttributes<HTMLDivElement> {
 // ============================================================================
 
 const sizeStyles = {
-  sm: 'h-1.5',
+  sm: 'h-1',
   md: 'h-2',
   lg: 'h-3',
 }
 
 const variantStyles = {
-  accent: 'bg-accent-500',
-  success: 'bg-success-500',
-  warn: 'bg-warn-500',
-  danger: 'bg-danger-500',
-  neutral: 'bg-neutral-400',
+  accent: 'bg-[var(--action)]',
+  success: 'bg-[var(--text-success)]',
+  warn: 'bg-[var(--text-warn)]',
+  danger: 'bg-[var(--danger)]',
+  neutral: 'bg-[var(--border-control)]',
 }
 
 export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
@@ -73,20 +73,20 @@ export const ProgressBar = forwardRef<HTMLDivElement, ProgressBarProps>(
     return (
       <div ref={ref} className={className} {...props}>
         {(label || showValue) && (
-          <div className="flex items-center justify-between mb-1.5 text-sm">
+          <div className="flex items-center justify-between mb-2 text-meta">
             {label && <span className="font-medium text-[var(--text-primary)]">{label}</span>}
             {showValue && <span className="text-[var(--text-muted)]">{Math.round(pct)}%</span>}
           </div>
         )}
         <div
-          className={`w-full rounded-[var(--radius-full)] bg-[var(--surface-sunken)] overflow-hidden ${sizeStyles[size]}`}
+          className={`w-full rounded-full bg-[var(--surface-sunken)] overflow-hidden ${sizeStyles[size]}`}
           role="progressbar"
           aria-valuenow={value}
           aria-valuemin={0}
           aria-valuemax={max}
         >
           <div
-            className={`h-full rounded-[var(--radius-full)] transition-all duration-300 ease-out ${variantStyles[variant]}`}
+            className={`h-full rounded-full transition-all duration-300 ease-out ${variantStyles[variant]}`}
             style={{ width: `${pct}%` }}
           />
         </div>

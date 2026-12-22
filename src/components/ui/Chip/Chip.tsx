@@ -1,4 +1,5 @@
 import { HTMLAttributes, forwardRef } from 'react'
+import { Icon } from '../Icon'
 
 // ============================================================================
 // TYPES
@@ -25,9 +26,7 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
    */
   icon?: React.ReactNode
 
-  /**
-   * Size
-   */
+  /** Accepted; every chip is 44px high. */
   size?: 'sm' | 'md'
 
   disabled?: boolean
@@ -38,34 +37,11 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
 // ============================================================================
 
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
-  (
-    {
-      selected = false,
-      onClick,
-      onDismiss,
-      icon,
-      size = 'md',
-      disabled,
-      className = '',
-      children,
-      ...props
-    },
-    ref
-  ) => {
-    // Visible heights are 32px (sm) and 36px (md); the ::before extends the
-    // tap area to 44px without changing the look. Keep 8px between chips so
-    // neighbouring tap areas do not overlap.
-    const sizeStyles = {
-      sm: 'h-8 text-xs gap-1 before:-inset-y-1.5',
-      md: 'h-9 text-sm gap-1.5 before:-inset-y-1',
-    }
-    const padStyles = {
-      sm: onDismiss ? 'pl-2.5 pr-1' : 'px-2.5',
-      md: onDismiss ? 'pl-3 pr-1.5' : 'px-3',
-    }
+  ({ selected = false, onClick, onDismiss, icon, size: _size, disabled, className = '', children, ...props }, ref) => {
     const stateStyles = selected
-      ? 'bg-accent-600 border-accent-600 text-white'
-      : 'bg-[var(--surface-raised)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)]'
+      ? 'border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)] font-semibold'
+      : 'border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] font-medium hover:bg-[var(--surface-sunken)]'
+    const shared = 'border text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40'
 
     const body = (
       <button
@@ -74,21 +50,13 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
         disabled={disabled}
         onClick={onClick}
         aria-pressed={selected}
-        className={`
-          relative before:absolute before:inset-x-0 before:content-['']
-          inline-flex items-center rounded-[var(--radius-full)] border font-medium
-          transition-colors duration-150
-          disabled:opacity-40 disabled:cursor-not-allowed
-          ${sizeStyles[size]}
-          ${onDismiss ? 'rounded-r-none border-r-0' : ''}
-          ${padStyles[size]}
-          ${stateStyles}
-          ${onDismiss ? '' : className}
-        `.trim().replace(/\s+/g, ' ')}
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 py-2 text-left ${shared} ${stateStyles} ${
+          onDismiss ? 'rounded-l-full border-r-0 pl-4 pr-2' : `rounded-full px-4 ${className}`
+        }`.trim()}
         {...props}
       >
         {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
-        <span>{children}</span>
+        <span className="min-w-0 break-words">{children}</span>
       </button>
     )
 
@@ -97,25 +65,16 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
     // The remove control is a sibling button, never nested inside the chip
     // button (nested interactive elements confuse screen readers and taps).
     return (
-      <span className={`inline-flex items-stretch ${className}`}>
+      <span className={`inline-flex max-w-full items-stretch ${className}`.trim()}>
         {body}
         <button
           type="button"
           disabled={disabled}
           onClick={onDismiss}
           aria-label="Remove"
-          className={`
-            relative before:absolute before:inset-x-0 before:content-[''] ${size === 'sm' ? 'before:-inset-y-1.5' : 'before:-inset-y-1'}
-            shrink-0 inline-flex items-center justify-center rounded-r-[var(--radius-full)] border border-l-0 pl-0.5 pr-2
-            ${size === 'sm' ? 'h-8' : 'h-9'}
-            disabled:opacity-40 disabled:cursor-not-allowed
-            ${stateStyles}
-            ${selected ? 'hover:bg-accent-700' : 'hover:bg-[var(--border-subtle)]'}
-          `.trim().replace(/\s+/g, ' ')}
+          className={`inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-r-full border-l-0 ${shared} ${stateStyles}`}
         >
-          <svg className={size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5'} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
+          <Icon name="close" size={20} />
         </button>
       </span>
     )

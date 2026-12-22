@@ -1,5 +1,7 @@
-import { FormEvent, ReactNode, useEffect, useRef } from 'react'
+import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, type MissingField } from '../Button'
+import { SheetFooterContext } from '../Modal/sheetFooterContext'
 
 export interface SheetFormProps {
   /** Runs on Enter in a field or a tap on the submit button. May be async: a second submit is ignored until it settles. */
@@ -13,10 +15,10 @@ export interface SheetFormProps {
   /** Only for "not possible now" (offline, balances frozen). For an incomplete form use `missing`. */
   submitDisabled?: boolean
   submitVariant?: 'primary' | 'danger'
-  /** Text on the secondary button. Shown only together with onCancel. */
+  /** Not drawn any more: a sheet's X closes it. Kept so that callers still compile; give the Modal the same handler. */
   cancelLabel?: string
   onCancel?: () => void
-  /** Extra controls on the left of the action row (e.g. a "Delete" button). They must set type="button". */
+  /** Extra controls under the main button (e.g. a "Delete" button). They must set type="button". */
   extraActions?: ReactNode
   /**
    * Focus the field on open when the sheet has exactly one. Sheets with several
@@ -35,7 +37,7 @@ const FIELD_SELECTOR =
  *
  *  - It is a real <form>, so the keyboard's Go/Done key submits.
  *  - A ref guard drops a second submit while the first is still running (a double tap or Enter then tap saves once).
- *  - The action row is sticky at the bottom of the sheet's scrolling body, so Save is never below the fold or the keyboard.
+ *  - The button is full width, pinned in the sheet's footer, so Save is never below the fold or the keyboard. Outside a sheet it sits under the fields.
  *  - The last text field gets enterKeyHint="done" and the others "next", unless the field already sets one.
  *  - A sheet with a single field focuses it on open; a sheet with several does not.
  */
@@ -46,8 +48,6 @@ export function SheetForm({
   missing,
   submitDisabled = false,
   submitVariant = 'primary',
-  cancelLabel = 'Cancel',
-  onCancel,
   extraActions,
   autoFocusSingleField = true,
   className = '',
@@ -56,6 +56,11 @@ export function SheetForm({
   const formRef = useRef<HTMLFormElement>(null)
   const runningRef = useRef(false)
   const focusedRef = useRef(false)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  const formId = useId()
+  const footer = useContext(SheetFooterContext)
+  const claim = footer?.claim
+  useLayoutEffect(() => claim?.(), [claim])
 
   // Runs after every render because sheets reveal fields ("Add booking details").
   useEffect(() => {
@@ -77,6 +82,11 @@ export function SheetForm({
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (runningRef.current || pending) return
+    // Enter can submit without the button having been tapped: let the button say what is missing.
+    if (missing) {
+      submitRef.current?.click()
+      return
+    }
     runningRef.current = true
     try {
       await onSubmit()
@@ -85,20 +95,20 @@ export function SheetForm({
     }
   }
 
+  const actions = (
+    <div className="flex flex-col gap-2">
+      {/* The button can be drawn outside the <form> (in the sheet's footer), so it names its form. */}
+      <Button ref={submitRef} type="submit" form={formId} fullWidth variant={submitVariant} isLoading={pending} disabled={submitDisabled} missing={missing}>
+        {submitLabel}
+      </Button>
+      {extraActions && <div className="flex flex-wrap items-center justify-center gap-2">{extraActions}</div>}
+    </div>
+  )
+
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className={`flex flex-col gap-4 ${className}`.trim()}>
+    <form ref={formRef} id={formId} onSubmit={handleSubmit} className={`flex flex-col gap-4 ${className}`.trim()}>
       <div className="space-y-4">{children}</div>
-      <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] pb-safe pt-3">
-        {extraActions && <div className="mr-auto flex items-center gap-2">{extraActions}</div>}
-        {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
-            {cancelLabel}
-          </Button>
-        )}
-        <Button type="submit" variant={submitVariant} isLoading={pending} disabled={submitDisabled} missing={missing}>
-          {submitLabel}
-        </Button>
-      </div>
+      {footer ? footer.node && createPortal(actions, footer.node) : actions}
     </form>
   )
 }

@@ -12,6 +12,12 @@ describe('design check', () => {
     expect(rules(`<span>🧾</span>`)).toEqual(['emoji'])
     expect(rules(`<Button>A</Button>\n<Button variant="primary">B</Button>`)).toEqual(['one-primary'])
   })
+  it('finds cut text, odd weights and spread capitals', () => {
+    expect(rules(`<p className="truncate">x</p>`)).toEqual(['cut'])
+    expect(rules(`<p className="line-clamp-2">x</p>`)).toEqual(['cut'])
+    expect(rules(`<p className="font-extrabold tracking-wider">x</p>`)).toEqual(['capitals', 'weight'])
+    expect(rules(`const truncate = (s: string) => s\nexport { truncate }`)).toEqual([])
+  })
   it('accepts the design system', () => {
     expect(rules(`<p className="rounded-card p-4 text-meta text-[var(--text-muted)]">x</p>`)).toEqual([])
     expect(rules(`<Button onClick={() => go()}>A</Button>\n<Button variant="secondary">B</Button>`)).toEqual([])

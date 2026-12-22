@@ -108,11 +108,12 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
         disabled={disabled}
         onClick={() => onChange(value)}
         className={`
-          relative shrink-0 min-h-11 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap
+          relative shrink-0 min-h-11 px-3 py-2 text-body font-medium whitespace-nowrap
           transition-colors duration-150
+          focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]
           disabled:opacity-40 disabled:cursor-not-allowed
           ${isActive
-            ? 'text-accent-700 dark:text-accent-300'
+            ? 'text-[var(--text-action)]'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }
           ${className}
@@ -122,7 +123,7 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
         {children}
         <span
           className={`absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-colors duration-150 ${
-            isActive ? 'bg-accent-600' : 'bg-transparent'
+            isActive ? 'bg-[var(--action)]' : 'bg-transparent'
           }`}
           aria-hidden="true"
         />

@@ -10,7 +10,7 @@ export interface SkeletonProps extends HTMLAttributes<HTMLDivElement> {
    * - text: a single line of text (or multiple with `lines`)
    * - card: a rectangular block sized like a card
    * - avatar: a circle sized like an Avatar
-   * - list: a stacked list of row skeletons (icon + two lines)
+   * - list: a card of 56px rows (icon + two lines), the shape a list of Rows takes
    */
   variant?: 'text' | 'card' | 'avatar' | 'list'
 
@@ -60,7 +60,7 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
           ref={ref}
           role="status"
           aria-label="Loading"
-          className={`rounded-[var(--radius-lg)] ${shimmer} ${className}`}
+          className={`rounded-card ${shimmer} ${className}`}
           style={{ width: width ?? '100%', height: height ?? 120, ...style }}
           {...props}
         />
@@ -69,13 +69,13 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
 
     if (variant === 'list') {
       return (
-        <div ref={ref} role="status" aria-label="Loading" className={`space-y-3 ${className}`} {...props}>
+        <div ref={ref} role="status" aria-label="Loading" className={`overflow-hidden rounded-card bg-[var(--surface-raised)] ${className}`} style={style} {...props}>
           {Array.from({ length: lines }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3">
-              <div className={`rounded-full shrink-0 ${shimmer}`} style={{ width: 40, height: 40 }} />
+            <div key={i} data-row="" className="flex min-h-14 items-center gap-3 border-t border-[var(--border-subtle)] px-4 py-3 first:border-t-0">
+              <div className={`h-6 w-6 shrink-0 rounded-full ${shimmer}`} />
               <div className="flex-1 space-y-2">
-                <div className={`rounded-[var(--radius-xs)] ${shimmer}`} style={{ width: '60%', height: 12 }} />
-                <div className={`rounded-[var(--radius-xs)] ${shimmer}`} style={{ width: '35%', height: 10 }} />
+                <div className={`h-3 w-3/5 rounded-badge ${shimmer}`} />
+                <div className={`h-3 w-1/3 rounded-badge ${shimmer}`} />
               </div>
             </div>
           ))}
@@ -89,7 +89,7 @@ export const Skeleton = forwardRef<HTMLDivElement, SkeletonProps>(
         {Array.from({ length: lines }).map((_, i) => (
           <div
             key={i}
-            className={`rounded-[var(--radius-xs)] ${shimmer}`}
+            className={`rounded-badge ${shimmer}`}
             style={{
               width: width ?? (i === lines - 1 && lines > 1 ? '70%' : '100%'),
               height: 12,

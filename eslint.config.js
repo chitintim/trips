@@ -91,4 +91,12 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Icons are named by meaning through components/ui/Icon, the only place that draws from the icon set.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/components/ui/Icon/**'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: 'lucide-react', message: 'Use <Icon name="..." /> from components/ui. Add the drawing to components/ui/Icon/icons.ts.' }] }],
+    },
+  },
 )

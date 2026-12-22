@@ -26,7 +26,7 @@ export interface SpinnerProps extends HTMLAttributes<HTMLDivElement> {
 // ============================================================================
 
 const sizeStyles = {
-  xs: 'w-3.5 h-3.5 border-2',
+  xs: 'w-3 h-3 border-2',
   sm: 'w-4 h-4 border-2',
   md: 'w-6 h-6 border-2',
   lg: 'w-8 h-8 border-[3px]',
@@ -34,9 +34,10 @@ const sizeStyles = {
 }
 
 const variantStyles = {
-  primary: 'border-accent-200 border-t-accent-600',
-  secondary: 'border-warn-200 border-t-warn-600',
-  white: 'border-white/30 border-t-white',
+  primary: 'border-[var(--border-default)] border-t-[var(--action)]',
+  secondary: 'border-[var(--border-default)] border-t-[var(--text-warn)]',
+  // For use on a filled button: takes the colour of the words around it.
+  white: 'border-[color-mix(in_srgb,currentColor_30%,transparent)] border-t-[currentColor]',
   neutral: 'border-[var(--border-subtle)] border-t-[var(--text-secondary)]',
 }
 

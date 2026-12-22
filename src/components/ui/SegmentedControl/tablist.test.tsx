@@ -27,11 +27,11 @@ describe('SegmentedControl keyboard', () => {
     expect(onChange).toHaveBeenLastCalledWith('a')
   })
 
-  it('only the selected segment is in the tab order and the control can wrap', () => {
+  it('only the selected segment is in the tab order and the control never wraps', () => {
     render(<SegmentedControl options={options} value="c" onChange={() => {}} />)
     expect(screen.getByRole('tab', { name: 'Gamma' }).tabIndex).toBe(0)
     expect(screen.getByRole('tab', { name: 'Alpha' }).tabIndex).toBe(-1)
-    expect(screen.getByRole('tablist').className).toContain('flex-wrap')
+    expect(screen.getByRole('tablist').className).toContain('flex-nowrap')
     expect(screen.getByRole('tablist').className).toContain('max-w-full')
   })
 })

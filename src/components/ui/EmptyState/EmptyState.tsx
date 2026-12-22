@@ -50,32 +50,13 @@ export const EmptyState = forwardRef<HTMLDivElement, EmptyStateProps>(
     ref
   ) => {
     return (
-      <div
-        ref={ref}
-        className={`flex flex-col items-center justify-center text-center ${compact ? 'py-8 px-4' : 'py-14 px-6'} ${className}`}
-        {...props}
-      >
-        {icon && (
-          <div className={`flex items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--text-muted)] ${compact ? 'w-12 h-12 mb-3 text-xl' : 'w-16 h-16 mb-4 text-2xl'}`}>
-            {icon}
-          </div>
-        )}
-
-        <h3 className={`font-semibold text-[var(--text-primary)] ${compact ? 'text-base mb-1' : 'text-lg mb-2'}`}>
-          {title}
-        </h3>
-
-        {description && (
-          <p className="text-sm text-[var(--text-secondary)] max-w-sm mb-6">
-            {description}
-          </p>
-        )}
-
-        {action && (
-          <div className="flex items-center gap-3">
-            {action}
-          </div>
-        )}
+      <div ref={ref} className={`flex flex-col items-center justify-center gap-3 px-4 text-center ${compact ? 'py-6' : 'py-8'} ${className}`} {...props}>
+        {icon && <div className="flex text-[var(--text-muted)]">{icon}</div>}
+        <div className="max-w-sm break-words">
+          <h3 className="text-body font-medium text-[var(--text-primary)]">{title}</h3>
+          {description && <p className="text-meta text-[var(--text-muted)]">{description}</p>}
+        </div>
+        {action && <div className="flex items-center gap-3">{action}</div>}
       </div>
     )
   }

@@ -40,7 +40,7 @@ export function LinkifiedText({ text, className, as = 'span' }: LinkifiedTextPro
               key={i}
               type="button"
               onClick={() => navigate(segment.href)}
-              className="text-accent-700 dark:text-accent-400 underline underline-offset-2 hover:text-accent-600"
+              className="text-[var(--text-action)] underline underline-offset-2"
             >
               {segment.label}
             </button>
@@ -52,7 +52,7 @@ export function LinkifiedText({ text, className, as = 'span' }: LinkifiedTextPro
             href={segment.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-accent-700 dark:text-accent-400 underline underline-offset-2 break-all hover:text-accent-600"
+            className="text-[var(--text-action)] underline underline-offset-2 break-all"
           >
             {segment.label}
           </a>

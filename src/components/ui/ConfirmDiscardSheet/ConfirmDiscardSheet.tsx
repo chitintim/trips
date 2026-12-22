@@ -41,9 +41,9 @@ export function ConfirmDiscardSheet({
       showCloseButton={false}
       closeOnBackdropClick={false}
     >
-      <p className="text-sm text-[var(--text-secondary)]">{message}</p>
+      <p className="text-body text-[var(--text-secondary)]">{message}</p>
 
-      <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+      <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <Button variant="secondary" onClick={onKeep}>
           Keep editing
         </Button>

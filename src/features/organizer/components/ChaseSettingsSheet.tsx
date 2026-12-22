@@ -78,22 +78,20 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
+  const wholeNumber = (text: string) => /^\s*\d+\s*$/.test(text)
+  const missing = !wholeNumber(values.delayHours)
+    ? { text: 'Wait: whole hours, 0 or more.', field: 'chase-delay' }
+    : !wholeNumber(values.maxReminders) || Number(values.maxReminders) < 1
+      ? { text: 'Reminders: a whole number, 1 or more.', field: 'chase-max' }
+      : // Only for a number typed now: a larger one already stored must not stop the other settings being saved.
+        Number(values.maxReminders) > 10 && values.maxReminders !== seed.maxReminders
+        ? { text: 'Use 10 reminders or fewer.', field: 'chase-max' }
+        : null
+
   const handleSave = async () => {
+    if (missing) return
     const delay = parseInt(values.delayHours, 10)
     const maxReminders = parseInt(values.maxReminders, 10)
-    if (Number.isNaN(delay) || delay < 0) {
-      showToast({ type: 'error', message: 'Delay hours must be a non-negative number' })
-      return
-    }
-    if (Number.isNaN(maxReminders) || maxReminders < 1) {
-      showToast({ type: 'error', message: 'Max reminders must be at least 1' })
-      return
-    }
-    // Only for a number typed now: a larger one already stored must not stop the other settings being saved.
-    if (maxReminders > 10 && values.maxReminders !== seed.maxReminders) {
-      showToast({ type: 'error', message: 'Max reminders must be 10 or fewer' })
-      return
-    }
     const settings: ChaseSettings = {
       enabled: values.enabled,
       paused: values.paused,
@@ -135,7 +133,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Reminder settings">
-      <SheetForm onSubmit={handleSave} submitLabel="Save settings" pending={updateTrip.isPending} autoFocusSingleField={false}>
+      <SheetForm onSubmit={handleSave} submitLabel="Save settings" pending={updateTrip.isPending} missing={missing} autoFocusSingleField={false}>
         <label className="flex min-h-11 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
@@ -208,14 +206,16 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
 
         <div className="grid grid-cols-2 items-end gap-3">
           <Input
+            id="chase-delay"
             label="Wait before the first reminder (hours)"
-            // Not type="number": the browser's own checks would block a save. handleSave checks what is typed.
+            // Not type="number": the browser's own checks would block a save. `missing` checks what is typed.
             inputMode="numeric"
             value={values.delayHours}
             onChange={(e) => updateField('delayHours', e.target.value)}
             helperText="How long an item stays open before chasing"
           />
           <Input
+            id="chase-max"
             label="Max reminders per item"
             inputMode="numeric"
             value={values.maxReminders}

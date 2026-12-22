@@ -3,6 +3,7 @@ import { Banner, ConfirmDiscardSheet, Input, Modal, SheetForm } from '../../../c
 import { supabase } from '../../../lib/supabase'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { validateEmail } from '../../auth/lib/validation'
 
 /**
  * Changing the sign-in email is its own sheet: it goes through supabase.auth.updateUser(), which only sends a confirmation link and does NOT touch
@@ -50,7 +51,13 @@ export function EmailAddressSheet({ email, onClose }: { email: string; onClose: 
         onSubmit={send}
         submitLabel="Send confirmation"
         pending={sending}
-        missing={newEmail.trim() ? null : { text: 'Add your new email address.', field: 'new-email' }}
+        missing={
+          !newEmail.trim()
+            ? { text: 'Add your new email address.', field: 'new-email' }
+            : validateEmail(newEmail)
+              ? { text: 'Enter a valid email address.', field: 'new-email' }
+              : null
+        }
         autoFocusSingleField={false}
       >
         <p className="break-words text-body text-[var(--text-primary)]">

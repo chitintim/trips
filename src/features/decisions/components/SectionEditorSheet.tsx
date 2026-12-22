@@ -123,7 +123,11 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
+  // Only the vote kind shows the box, and a stored value left alone is not questioned.
+  const badQuorum = values.decisionShape === 'vote' && values.quorum !== seed.quorum && values.quorum !== '' && !Number.isInteger(Number(values.quorum))
+
   const handleSave = async () => {
+    if (badQuorum) return
     if (!values.title.trim()) {
       showToast({ type: 'error', message: 'Please enter a title' })
       return
@@ -186,7 +190,9 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
             ? { text: 'Add a title.', field: 'question-title' }
             : kindWarning && !ackKindChange
               ? { text: 'Tick the box to confirm the change.', field: 'question-ack' }
-              : null
+              : badQuorum
+                ? { text: 'Quorum must be a whole number.', field: 'question-quorum' }
+                : null
         }
         autoFocusSingleField={false}
       >
@@ -252,7 +258,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         />
 
         {values.decisionShape === 'vote' && (
-          <Input label="Quorum (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
+          <Input id="question-quorum" label="Quorum (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
         )}
 
         <label className="flex min-h-11 cursor-pointer items-start gap-3">

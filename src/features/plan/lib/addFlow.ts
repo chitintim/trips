@@ -142,7 +142,8 @@ export function validateHappening(v: HappeningValues): string | null {
   if (v.hasTime && v.startTime && v.endTime && v.endTime < v.startTime) return 'The end time is before the start time.'
   if (v.costAmount.trim() !== '') {
     const n = Number(v.costAmount)
-    if (!Number.isFinite(n) || n < 0) return 'Enter the cost as a number.'
+    if (!Number.isFinite(n)) return 'Enter the cost as a number.'
+    if (n < 0) return 'The cost can’t be negative.'
   }
   return null
 }
@@ -242,10 +243,45 @@ export function validateQuestion(v: QuestionValues): string | null {
       const price = v.prices[o.toLowerCase()] ?? ''
       if (price.trim() === '') continue
       const err = validatePricing(pricingFormFor(v, price))
-      if (err) return `${o}: ${err}`
+      if (err) return Number(price) < 0 ? 'A price can’t be negative.' : `${o}: ${err}`
     }
+    if (badNights(v)) return 'Nights must be a whole number, 1 or more.'
+  } else if (badOwnPrice(v) !== null) {
+    return 'A price can’t be negative.'
   }
   return null
+}
+
+/** Nights typed for a per-night price (checked even before any price is). */
+function badNights(v: QuestionValues): boolean {
+  if (v.shape !== 'vote' || v.basis !== 'per_night' || v.nights.trim() === '') return false
+  const n = Number(v.nights)
+  return !(Number.isInteger(n) && n >= 1)
+}
+
+/** The first own-choice option (by position) whose price is not 0 or more. */
+function badOwnPrice(v: QuestionValues): number | null {
+  const i = parseOptionLines(v.optionsText).findIndex((o) => {
+    const price = (v.prices[o.toLowerCase()] ?? '').trim()
+    return price !== '' && !(Number(price) >= 0)
+  })
+  return i < 0 ? null : i
+}
+
+/** The id of the field `validateQuestion` is complaining about. */
+export function questionProblemField(v: QuestionValues): string {
+  if (!v.title.trim()) return 'add-question'
+  const options = parseOptionLines(v.optionsText)
+  if (options.length < 2) return 'add-options'
+  const bad =
+    v.shape === 'vote'
+      ? options.findIndex((o) => {
+          const price = v.prices[o.toLowerCase()] ?? ''
+          return price.trim() !== '' && validatePricing(pricingFormFor(v, price)) !== null
+        })
+      : (badOwnPrice(v) ?? -1)
+  if (badNights(v)) return 'add-nights'
+  return bad < 0 ? 'add-options' : `add-price-${bad}`
 }
 
 /** The answer-by field is typed on the TRIP's clock (docs/TIME.md rule 3); a full instant (from the assistant) is kept as it is. */

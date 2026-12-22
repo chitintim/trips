@@ -107,7 +107,7 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
                   helperText={PRICE_BASIS_HELP[values.basis]}
                 />
                 {values.basis === 'per_night' && (
-                  <Input label="Nights (optional)" type="number" inputMode="numeric" min="1" value={values.nights} onChange={(e) => onChange({ nights: e.target.value })} helperText="Left empty, nights come from the trip dates." />
+                  <Input id="add-nights" label="Nights (optional)" type="number" inputMode="numeric" min="1" value={values.nights} onChange={(e) => onChange({ nights: e.target.value })} helperText="Left empty, nights come from the trip dates." />
                 )}
               </div>
             )}
@@ -120,9 +120,10 @@ export function QuestionForm({ zone, values, onChange, onTemplate, onPullLink }:
             {values.basis === 'by_group_size' && isGroup ? (
               <p className="text-meta text-[var(--text-muted)]">Set the price for each group size later, from the option’s own editor.</p>
             ) : (
-              options.map((o) => (
+              options.map((o, i) => (
                 <Input
                   key={o.toLowerCase()}
+                  id={`add-price-${i}`}
                   label={o}
                   type="number"
                   inputMode="decimal"

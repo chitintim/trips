@@ -220,6 +220,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       ) : (
         <form
           className="space-y-4"
+          // the button's `missing` line says what is wrong (validateRecordPayment), a later date included
+          noValidate
           onSubmit={(e) => {
             e.preventDefault()
             save(false)

@@ -132,7 +132,7 @@ export function validatePricing(v: PricingFormValues): string | null {
       const hasMax = row.maxPeople.trim() !== ''
       const hasTotal = row.total.trim() !== ''
       if (!hasMax && !hasTotal) continue
-      if (!hasMax || !hasTotal) return 'Fill in both the group size and the total for each row, or remove the row.'
+      if (!hasMax || !hasTotal) return 'Fill in both size and total, or remove it.'
       const max = parseNumber(row.maxPeople)
       const total = parseNumber(row.total)
       if (!Number.isInteger(max) || max < 1) return 'Group sizes must be whole numbers, 1 or more.'

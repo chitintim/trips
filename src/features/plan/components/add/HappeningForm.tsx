@@ -76,7 +76,7 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
         <div className="space-y-2">
           <span className="block text-meta font-semibold text-[var(--text-primary)]">Cost (optional)</span>
           <div className="grid grid-cols-[1fr_auto] gap-3">
-            <Input aria-label="Cost" type="number" inputMode="decimal" min="0" value={values.costAmount} onChange={(e) => onChange({ costAmount: e.target.value })} placeholder="0.00" />
+            <Input id="add-cost" aria-label="Cost" type="number" inputMode="decimal" min="0" value={values.costAmount} onChange={(e) => onChange({ costAmount: e.target.value })} placeholder="0.00" />
             <Select
               aria-label="Currency"
               value={values.costCurrency}

@@ -209,8 +209,10 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
     }
   }
 
+  const costMissing: MissingField | null = Number(estimatedCost) < 0 ? { text: 'The rough cost can’t be negative.', field: 'trip-cost' } : null
+
   const handleCreate = async () => {
-    if (!canLeaveBasics || !canLeaveDates) return
+    if (!canLeaveBasics || !canLeaveDates || costMissing) return
     setSaving(true)
     try {
       // Trip dates: fixed, or the EARLIEST candidate range as placeholder.
@@ -380,6 +382,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             onSubmit={handleSubmit}
             submitLabel="Create trip"
             pending={saving}
+            missing={costMissing}
             autoFocusSingleField={false}
             extraActions={
               <Button type="button" variant="quiet" onClick={() => setStep('dates')} disabled={saving}>
@@ -388,7 +391,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             }
           >
             <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-              <Input label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
+              <Input id="trip-cost" label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
             {publicToggle}

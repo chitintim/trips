@@ -332,7 +332,9 @@ function StatusModalBody({
   const detailMissing =
     (waitingOn === 'date' || waitingOn === 'both') && !conditionalDate
       ? { text: 'Choose a date.', field: 'conditional-date' }
-      : (waitingOn === 'someone' || waitingOn === 'both') && conditionalUserIds.length === 0
+      : (waitingOn === 'date' || waitingOn === 'both') && conditionalDate < todayLocal()
+        ? { text: 'Pick today or a later day.', field: 'conditional-date' }
+        : (waitingOn === 'someone' || waitingOn === 'both') && conditionalUserIds.length === 0
         ? { text: 'Choose at least one person.', field: 'rsvp-people' }
         : null
   const termsMissing = status === 'confirmed' && !agreedToTerms ? { text: "Tick the box to say you understand.", field: 'rsvp-agree' } : null

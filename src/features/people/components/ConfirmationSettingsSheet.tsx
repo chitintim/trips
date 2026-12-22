@@ -119,23 +119,23 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
 
   if (!isOrganizer) return null
 
+  const capacity = values.capacityLimit.trim()
+  const missing =
+    values.estimatedCost.trim() !== '' && !(Number(values.estimatedCost) >= 0)
+      ? { text: 'The rough cost can’t be negative.', field: 'reply-tracking-cost' }
+      : values.confirmationEnabled && capacity !== '' && !(Number.isInteger(Number(capacity)) && Number(capacity) > 0)
+        ? { text: 'Capacity: a whole number, 1 or more.', field: 'reply-tracking-capacity' }
+        : null
+
   const handleSave = async () => {
+    if (missing) return
     if (values.confirmationEnabled) {
-      if (values.capacityLimit && (parseInt(values.capacityLimit, 10) <= 0 || isNaN(parseInt(values.capacityLimit, 10)))) {
-        showToast({ type: 'error', message: 'Capacity limit must be a positive number' })
-        return
-      }
       if (values.fullCostLink.trim() && !looksLikeWebAddress(values.fullCostLink)) {
         setLinkError("That isn't a web address. Try one like www.example.com.")
         document.getElementById('reply-tracking-link')?.focus()
         return
       }
     }
-    if (values.estimatedCost.trim() !== '' && (isNaN(parseFloat(values.estimatedCost)) || parseFloat(values.estimatedCost) < 0)) {
-      showToast({ type: 'error', message: 'The rough cost can’t be negative' })
-      return
-    }
-
     const roughCost = values.estimatedCost.trim() === '' ? 0 : parseFloat(values.estimatedCost)
     try {
       // Re-opening with "start fresh": wipe the old round first, so a failed
@@ -179,6 +179,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         onSubmit={() => guard.run(handleSave)}
         submitLabel="Save settings"
         pending={updateTrip.isPending || resetConfirmations.isPending || moveWaitlist.isPending}
+        missing={missing}
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -212,6 +213,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input
+              id="reply-tracking-cost"
               label={ROUGH_COST_LABEL}
               type="number"
               inputMode="decimal"
@@ -296,6 +298,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
 
             <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Input
+                id="reply-tracking-capacity"
                 label="Capacity limit (optional)"
                 type="number"
                 value={values.capacityLimit}

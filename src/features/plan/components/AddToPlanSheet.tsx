@@ -18,6 +18,7 @@ import {
   validateHappening,
   validateIdea,
   validateQuestion,
+  questionProblemField,
   viewLink,
   type AddIntent,
   type HappeningValues,
@@ -208,11 +209,9 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
         ? 'add-what'
         : !values.happening.day
           ? 'add-day'
-          : undefined
+          : 'add-cost'
       : intent === 'question'
-        ? !values.question.title.trim()
-          ? 'add-question'
-          : 'add-options'
+        ? questionProblemField(values.question)
         : !values.idea.title.trim()
           ? 'add-idea'
           : undefined

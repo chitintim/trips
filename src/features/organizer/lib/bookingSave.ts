@@ -26,8 +26,8 @@ export interface BookingFormFields {
 /** Why the end date cannot be saved, or null when it is fine. The database applies the same rule. */
 export function endDateProblem(bookingDate: string, endDate: string): string | null {
   if (!endDate) return null
-  if (!bookingDate) return 'Add the date of stay or travel before the end date, or clear the end date.'
-  return endDate < bookingDate ? 'The end date must be on or after the date of stay or travel.' : null
+  if (!bookingDate) return 'Add a start date before the end date.'
+  return endDate < bookingDate ? 'The end date must be on or after the start.' : null
 }
 
 /**

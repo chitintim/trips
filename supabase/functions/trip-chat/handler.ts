@@ -70,6 +70,8 @@ class ChatOffError extends ForbiddenError {
   constructor() { super(CHAT_OFF_MESSAGE) }
 }
 
+export const ARCHIVED_CHAT_MESSAGE = 'This trip is archived, so it can’t be changed and the assistant is closed for it. An organiser can unarchive it from the trip menu.'
+
 /** The same turn is already being answered by another request. */
 class TurnRunningError extends Error {}
 
@@ -127,7 +129,9 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
     const admin = deps.serviceClient()
     const decision = await decideChat(admin, tripId, trip, deps.env('TRIP_CHAT_ACTIONS'), deps.now())
     // An archived trip is left alone: the assistant takes no turns and proposes nothing for it.
-    if (!decision.chat || (await tripIsArchived(admin, tripId))) throw new ChatOffError()
+    // (Its own words, not "switched off": the person can unarchive it.) No turn means no tool and no card; frozen balances are refused by the money tools themselves.
+    if (await tripIsArchived(admin, tripId)) throw new ForbiddenError(ARCHIVED_CHAT_MESSAGE)
+    if (!decision.chat) throw new ChatOffError()
 
     const maxLength = viewer.canManageTrip ? MAX_LENGTH_ORGANIZER : MAX_LENGTH_PARTICIPANT
     if (message.length > maxLength) throw new HttpError(`That message is too long (${message.length} characters). The most you can send is ${maxLength}.`, 400)

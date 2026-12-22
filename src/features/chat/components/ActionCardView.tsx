@@ -22,6 +22,8 @@ export interface ActionCardViewProps {
   /** A stuck card asks "Did this go through?": these two answer it (without them the old single Dismiss is shown). */
   onWentThrough?: () => void
   onDidNot?: () => void
+  /** The trip is read-only: say why, and offer no button (the database refuses Confirm, Not now and Undo alike). */
+  readOnlyReason?: string
 }
 
 const TERMINAL_TEXT: Partial<Record<CardPhase, string>> = {
@@ -87,7 +89,12 @@ export function ActionCardView(p: ActionCardViewProps) {
         </>
       )}
 
-      {p.phase === 'stale' && p.message && (
+      {live && p.readOnlyReason && (
+        <p role="status" className="mt-2 text-sm text-[var(--text-secondary)]">
+          {p.readOnlyReason}
+        </p>
+      )}
+      {!p.readOnlyReason && p.phase === 'stale' && p.message && (
         <p role="status" className="mt-2 rounded-[var(--radius-md)] bg-[var(--surface-warn-soft)] px-2 py-1.5 text-sm text-[var(--text-warn-on-soft)] dark:bg-warn-950 dark:text-warn-200">
           This changed: {p.message}
         </p>
@@ -137,7 +144,7 @@ export function ActionCardView(p: ActionCardViewProps) {
         </div>
       )}
 
-      {(p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off') && (
+      {!p.readOnlyReason && (p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off') && (
         <div className="mt-3 flex flex-wrap gap-2">
           {p.phase !== 'actions_off' && <Button size="md" variant="primary" disabled={!canConfirm} isLoading={p.phase === 'running'} onClick={p.onConfirm}>
             {p.tier === 'tap' ? 'Confirm' : p.view.confirmLabel}

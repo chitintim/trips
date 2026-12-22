@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ARCHIVED_REFUSAL, tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -212,6 +213,8 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
   })
 
   const editingEntry = editingKey ? entries.find((e) => e.key === editingKey) : null
+  // An archived trip is read-only: the suggestions stay readable, with the reason instead of buttons.
+  const readOnly = tripWriteState(trip).archived
 
   return (
     <div className="space-y-2">
@@ -219,12 +222,14 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
           ✨ Proposed changes ({entries.length}) — nothing is applied until you approve it
         </p>
-        {bulkable.length > 1 && (
+        {!readOnly && bulkable.length > 1 && (
           <Button size="sm" variant="secondary" onClick={handleApproveAll} isLoading={bulkApplying}>
             Approve all ({bulkable.length})
           </Button>
         )}
       </div>
+
+      {readOnly && <p className="text-sm text-[var(--text-secondary)]">{ARCHIVED_REFUSAL}</p>}
 
       {entries.map((entry) => {
         const action = effectiveAction(entry)
@@ -272,7 +277,7 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
                     <p className="mt-1 text-xs text-[var(--text-danger)]">{errors[entry.key]}</p>
                   )}
 
-                  {status === 'pending' && (
+                  {!readOnly && status === 'pending' && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {desc?.isDelete ? (
                         isArmed ? (
@@ -306,7 +311,7 @@ export function ProposalReview({ proposal, trip }: ProposalReviewProps) {
                       </Button>
                     </div>
                   )}
-                  {status === 'error' && action && (
+                  {!readOnly && status === 'error' && action && (
                     <div className="mt-2">
                       <Button size="sm" variant="secondary" onClick={() => handleApprove(entry)}>
                         Try again

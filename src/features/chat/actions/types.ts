@@ -24,6 +24,8 @@ export interface LiveData {
   userId: string
   tripId: string
   frozen: boolean
+  /** An archived trip is read-only: every card says so instead of offering anything. */
+  archived?: boolean
   finished: boolean
   baseCurrency: string
   /** The trip's clock (deadlines are written on it). */

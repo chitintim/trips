@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { tripZone } from '../../../lib/time/tripToday'
 import { useMemo } from 'react'
 import { type QueryClient } from '@tanstack/react-query'
@@ -41,6 +42,7 @@ export function buildLive(i: Inputs): LiveData {
     tripId: i.trip.id,
     frozen: !!i.trip.settlement_snapshot,
     finished: isTripFinished(i.trip),
+    archived: tripWriteState(i.trip).archived,
     baseCurrency: i.trip.base_currency,
     tripZone: tripZone(i.trip),
     canManage: i.canManage,

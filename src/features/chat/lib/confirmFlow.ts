@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
+import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 import { moduleFor } from '../actions'
 import { ALREADY_RECORDED } from '../actions/recordPayment'
 import { rsvpDoneText } from '../actions/rsvp'
@@ -66,7 +67,8 @@ export async function confirmAction(action: ChatActionEnvelope, { rpc, ctx }: Co
 
     // Look at the true state first: a suggestion is only valid for the data it was made against.
     await ctx.refresh().catch(() => undefined)
-    const stale = mod.recheck(action, ctx.live())
+    const now = ctx.live()
+    const stale = now.archived ? ARCHIVED_REFUSAL : mod.recheck(action, now)
     if (stale) return { kind: 'stale', reason: stale }
 
     let started
@@ -131,7 +133,7 @@ export async function dismissAction(action: ChatActionEnvelope, rpc: ChatRpc): P
 export function canUndo(action: ChatActionEnvelope, nowMs: number, live?: LiveData | null): boolean {
   const mod = moduleFor(action.kind)
   if (!mod?.undo || action.status !== 'done' || (action.requires !== 'tap' && !mod.undoInReview) || !action.finished_at) return false
-  if (wasUndone(action)) return false
+  if (wasUndone(action) || live?.archived) return false
   const t = Date.parse(action.finished_at)
   if (!Number.isFinite(t) || nowMs - t > UNDO_WINDOW_MS) return false
   // Only while what the action wrote is still as it left it.
@@ -150,7 +152,8 @@ export async function undoAction(action: ChatActionEnvelope, ctx: ExecCtx, rpc?:
   try {
     // Look again first: if anyone changed what this wrote, leave it alone.
     await ctx.refresh().catch(() => undefined)
-    const blocked = mod.undoBlocked?.(action, ctx.live())
+    const now = ctx.live()
+    const blocked = now.archived ? ARCHIVED_REFUSAL : mod.undoBlocked?.(action, now)
     if (blocked) return { ok: false, message: blocked }
     await mod.undo(action, ctx)
     mod.invalidate(ctx)

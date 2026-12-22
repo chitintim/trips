@@ -70,7 +70,9 @@ export const editTodoModule: ActionModule = {
   view(action, live) {
     const params = p(action)
     const row = find(params, live)
-    const stored = typeof action.preview.title === 'string' ? action.preview.title : 'a to-do'
+    // The card's own words for a to-do that has since gone: its preview title, else what it was called when the card was made (never "To-do: a to-do").
+    const known = [action.preview.title, (action.basis as { title?: unknown }).title, p(action).title].find(isNonEmptyStr)
+    const stored = known ?? 'This to-do (no longer on the list)'
     const before = row ? stateOf(row) : { title: stored, before_trip: false, due_date: null }
     const next = after(params, before)
     const name = action.status === 'proposed' ? before.title : stored

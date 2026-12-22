@@ -342,3 +342,25 @@ describe('a second card for the same thing writes nothing', () => {
     expect(writes(d)).toBe(1)
   })
 })
+
+describe('an archived trip', () => {
+  it('refuses Confirm on a card made before it was archived, writes nothing and never begins it', async () => {
+    const { ctx, d } = mkCtx(live({ archived: true }))
+    const r = rpc()
+    const out = await confirmAction(envelope('claim_items', claimParams, { basis: claimBasis }), { rpc: r, ctx })
+    expect(out).toEqual({ kind: 'stale', reason: 'This trip is archived, so it can’t be changed.' })
+    expect(writes(d)).toBe(0)
+    expect(r.begin).not.toHaveBeenCalled()
+  })
+
+  it('offers no Undo', () => {
+    const done = envelope('claim_items', claimParams, { status: 'done', finished_at: NOW.toISOString(), requires: 'tap', result: { before: [] } })
+    expect(canUndo(done, NOW.getTime(), live({ archived: true }))).toBe(false)
+  })
+
+  it('names a to-do that has gone, never "a to-do"', () => {
+    const t = text('edit_todo', { source: 'action', id: 'gone', title: null, due: 'none', due_date: null }, live(), { basis: { title: 'Book the hut' }, preview: {} })
+    expect(t).toContain('Book the hut')
+    expect(t).not.toContain('"value":"a to-do"')
+  })
+})

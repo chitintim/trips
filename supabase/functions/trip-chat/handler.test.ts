@@ -130,6 +130,18 @@ Deno.test('old client: no turnId, no tools -> text + done only, nothing else', a
   assertEquals(h.usage, 1)
 })
 
+Deno.test('archived trip: refused in plain words before the model, the rate limit and any write; no tools are sent and no card can be made', async () => {
+  const h = harness({ rounds: [[{ text: 'never' }]], flag: 'on' })
+  h.db.tables.trips[0].archived_at = '2026-11-01T00:00:00Z'
+  const r = await post(h, { message: 'add a to-do', turnId: TURN })
+  assertEquals(r.status, 403)
+  assertStringIncludes(r.raw, 'This trip is archived')
+  assert(!r.raw.includes('chat_off'))
+  assertEquals(h.requests.length, 0)
+  assertEquals(chatActions(h).length, 0)
+  assertEquals(h.budget.length, 0)
+})
+
 Deno.test('request shape: constant tools, two cached system blocks, digest and words are separate blocks, plain (non-strict) tools, effort low', async () => {
   const h = harness({ rounds: [[{ text: 'ok' }]] })
   await post(h, { message: 'what do I owe?', page: 'money' })

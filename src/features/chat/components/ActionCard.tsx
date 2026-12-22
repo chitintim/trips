@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 import { moduleFor } from '../actions'
 import { withOrigins } from '../actions/common'
 import type { ExecCtx, LiveData } from '../actions/types'
@@ -186,6 +187,7 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
       onWentThrough={phase === 'stuck' ? () => void onStuckAnswer(true) : undefined}
       onDidNot={phase === 'stuck' ? () => void onStuckAnswer(false) : undefined}
       onAskAgain={runtime.askAgain ? () => runtime.askAgain?.(view.line) : undefined}
+      readOnlyReason={live.archived ? ARCHIVED_REFUSAL : undefined}
     />
   )
 }

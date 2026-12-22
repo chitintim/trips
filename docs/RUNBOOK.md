@@ -78,10 +78,10 @@ Add `--yes` in a non-interactive shell and `--no-verify-jwt` **only** for the pu
 2. **`ingest` first, alone, as a canary** (new import map, the real DNS lookup, a cross-folder import). Run its smoke tests before anything else: a normal public page pasted into "Paste a link" on the test trip must read (a `success: true`, one settled row in `ai_budget_reservations`), and `{"trip_id":"<test>","url":"http://169.254.169.254/latest/meta-data/"}` must answer 422 "Couldn't read that page" with no new `ai_usage` row. Read the function's logs: a line beginning `ingest: DNS lookup failed unexpectedly` means the lookup itself is failing on the real runtime (every link would be refused): stop and fix that before going on. The other functions do not depend on it.
 3. `nudge-draft`, `parse-receipt`, `reorganize-plan`, then `trip-chat` (send one assistant message on the test trip straight after).
 4. `receipt-notice`, `receipt-claim` (**`--no-verify-jwt`**), `payment-confirm` (**`--no-verify-jwt`**), `admin-invitation-account`.
-5. **`refresh-fx-rates`, only after migration D (`apply_fx_rate`) is live and after the dry run.** Before D it runs but every write fails (it now answers 500 when every attempt fails). First call it once with the service-role key as a **dry run**, which writes nothing: `curl -X POST "$SUPABASE_URL/functions/v1/refresh-fx-rates" -H "Authorization: Bearer $SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -d '{"dry_run": true}'`. Read `wouldUpdate` and `sample` in the answer (and the log lines "would change"). The job only fills a missing rate and finishes a rate left provisional (its own `latest`, or a dated rate within 7 days of the payment that predates the payment date's business day); it never changes a rate an expense has carried since it was entered, nor a manual one. If the count or the sample is not what you expect, stop. Counting the same rows by hand: `select count(*) from expenses e join trips t on t.id = e.trip_id where t.settlement_snapshot is null and e.currency is distinct from coalesce(t.base_currency,'GBP') and e.fx_rate is null;`. Then let the nightly job run, or call it without `dry_run` and check `failed` is 0.
+5. **`refresh-fx-rates`, only after migration D (`apply_fx_rate`) is live and after the dry run.** Before D it runs but every write fails (it now answers 500 when every attempt fails). (From the second release the cron job authenticates with its own secret: section 1.7, step (6).) First call it once with the service-role key as a **dry run**, which writes nothing: `curl -X POST "$SUPABASE_URL/functions/v1/refresh-fx-rates" -H "Authorization: Bearer $SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -d '{"dry_run": true}'`. Read `wouldUpdate` and `sample` in the answer (and the log lines "would change"). The job only fills a missing rate and finishes a rate left provisional (its own `latest`, or a dated rate within 7 days of the payment that predates the payment date's business day); it never changes a rate an expense has carried since it was entered, nor a manual one. If the count or the sample is not what you expect, stop. Counting the same rows by hand: `select count(*) from expenses e join trips t on t.id = e.trip_id where t.settlement_snapshot is null and e.currency is distinct from coalesce(t.base_currency,'GBP') and e.fx_rate is null;`. Then let the nightly job run, or call it without `dry_run` and check `failed` is 0.
 6. **The new front end must be live before `auto-chase` and `payment-notice`.** Both build the new `#t=` payment links (`auto-chase` through the shared payment-notice code); the old front end only reads `?t=`, so the emailed links would be dead. Deploy `auto-chase`, then `payment-notice` last.
 
-Which functions take `--no-verify-jwt`: only `payment-confirm` and `receipt-claim`. Every other function is deployed with no extra flag (`verify_jwt = true` in `supabase/config.toml`): `trip-chat`, `parse-receipt`, `ingest`, `nudge-draft`, `reorganize-plan`, `refresh-fx-rates`, `auto-chase`, `receipt-notice`, `payment-notice`, `admin-invitation-account`. Example: `npx -y supabase@latest functions deploy ingest --remote=vrmhwfrpdaiovulornli --use-api --yes`; and for a public one `npx -y supabase@latest functions deploy payment-confirm --remote=vrmhwfrpdaiovulornli --use-api --yes --no-verify-jwt`.
+Which functions take `--no-verify-jwt`: `payment-confirm` and `receipt-claim` (and, from the second release, `email-unsubscribe` and `invite-signup`). Every other function is deployed with no extra flag (`verify_jwt = true` in `supabase/config.toml`): `trip-chat`, `parse-receipt`, `ingest`, `nudge-draft`, `reorganize-plan`, `refresh-fx-rates`, `auto-chase`, `receipt-notice`, `payment-notice`, `admin-invitation-account`. Example: `npx -y supabase@latest functions deploy ingest --remote=vrmhwfrpdaiovulornli --use-api --yes`; and for a public one `npx -y supabase@latest functions deploy payment-confirm --remote=vrmhwfrpdaiovulornli --use-api --yes --no-verify-jwt`.
 
 Rolling back: if migration C is rolled back, roll the AI functions back first (otherwise they refuse every request).
 
@@ -161,58 +161,124 @@ This is the single source for releasing the five wave-1 migrations (B, C, H, E, 
 
 ### 1.7 Second release (the thirteen later packages): the one list to follow
 
-Start only after the wave-1 release (1.6) is complete and checked. Same ground rules as 1.6: one step at a time, quiet hour, each migration as pre-flight (read-only) then rollback-only rehearsal then apply then record. Never push the front end before all eight migrations are applied.
+Releases branch `rest` on top of what is live after wave 1 and the fixes of 22 December (`master` = `b0063db`, five wave-1 migrations, 136 rows in `schema_migrations`). Start only when 1.1 passes on the commit being released. Ground rules: one step at a time, quiet hour, never leave a step half done. Do not push the front end before all eight migrations are applied.
 
-**Migrations (apply order), and what people on the wave-1 front end notice after each**
+Names used below: `REF=vrmhwfrpdaiovulornli`, `F=https://vrmhwfrpdaiovulornli.supabase.co/functions/v1`, "the test trip" = `17c173d4-4200-461c-bd1c-c34d995e2210` ("ZZ Test — planning", the owner only; if a step needs an unfinished trip, this is it). No email to anyone but the owner; at most 3 assistant messages.
 
-| # | Migration (`supabase/migrations/`) | Pre-flight / rehearsal / rollback (`supabase/rehearsal/`) | On the wave-1 front end |
-|---|---|---|---|
-| 1 | `20261222090000_atomic_creates` | preflight, rehearsal; rollback in the file header | Nothing. Edits to expenses, bookings and questions now always move `updated_at`. |
-| 2 | `20261222100000_admin_health` | preflight, rehearsal | Nothing. Adds `health_ping` (the one new function signed-out visitors can call). |
-| 3 | `20261222110000_questions_one_scope_rule` | preflight, rehearsal | People who are out no longer count in decisions. |
-| 4 | `20261222120000_plan_apply` (needs 1) | preflight, rehearsal; rollback in the file. **Refuses if two plan entries already point at one option: run the pre-flight first.** | A stale tab's "Put on the plan" for an option already there gets a duplicate error instead of a second entry. |
-| 5 | `20261222130000_dashboard_rpc` | preflight, rehearsal | Nothing. Then run `20261222130000_dashboard_indexes_concurrent.sql` **one statement at a time**. |
-| 6 | `20261222140000_people_waitlist_invites` (needs 1) | preflight, rehearsal, rollback | A full trip really is full; the last organiser cannot be removed or demoted; people are removed, never deleted. |
-| 7 | `20261222150000_reminders` | preflight, rehearsal | Nothing. It changes nothing about who gets email: the new-trip "reminders on" default is set by the cut-over file (step 11), not by the migration. |
-| 8 | `20261222180000_money_ux` | preflight, rehearsal, rollback | Nothing until the new front end records a payment by hand. Signed-in people can no longer read who added an expense (`_expense_creator`). |
+#### (1) Read-only pre-flights (change nothing)
 
-**Applying each file**
-- Apply a whole file in one transaction (the SQL editor does that with a pasted file; otherwise wrap it in `begin; ... commit;`). Never statement by statement: each file starts with `SET LOCAL lock_timeout` / `statement_timeout`, which only work inside a transaction. The one exception is the index file `20261222130000_dashboard_indexes_concurrent.sql`, which must NOT be in a transaction: run its statements one at a time.
-- **Never run `20261222090000_atomic_creates` again once `120000` or `140000` are applied** (it would put back a `save_booking` without end dates and a `redeem_invitation` that accepts switched-off links). The file now refuses, but do not rely on it. In the same way never re-run the wave-1 `20261221120000_save_expense` after `180000`: it would undo the richer delete record (undo of receipts) and hand `_expense_creator` back to signed-in people. That one does not refuse.
-- Pre-flight `120000`: group B must be empty (two plan entries for one option on one trip). Group B2 counts entries that point at another trip's option (0 on 22 Dec 2026).
+```bash
+git log --oneline -1 master            # still b0063db (or understand what moved)
+node scripts/check-live-drift.mjs --live
+npx -y supabase@latest db query --remote=$REF --read-only "select count(*), max(version) from supabase_migrations.schema_migrations"   # 136, 20261221130000
+npx -y supabase@latest functions list --project-ref $REF                       # write down every version: these are the rollback targets
+npx -y supabase@latest db query --remote=$REF --read-only "$(cat supabase/rehearsal/<file>_preflight.sql)"   # one per migration, all eight, read against each "Safe" line
+```
+Previous front end: nothing happens. Rollback: nothing to undo.
 
-**Rolling back the database** (only after the front end and functions that use it are rolled back), newest first: `180000` rollback file; reminders (cron statement 7 first, then the statements in the migration header); `140000` rollback file; `120000` block at the bottom of the migration; the others have their statements in the file header and are harmless to leave.
+#### (2) Database: eight migrations, in this order
 
-**Before the functions**
-1. The `reminder_engine_config.mode` check must allow `digest_preview` (part of migration `20261222150000_reminders`). Check: `select pg_get_constraintdef(oid) from pg_constraint where conname = 'reminder_engine_config_mode_check';` lists four modes. If it lists three, stop: step 10 cannot be done.
-2. `npx supabase secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref vrmhwfrpdaiovulornli`. Once. Never regenerate it: every emailed unsubscribe link would stop working.
-3. A working `ANTHROPIC_API_KEY` locally, then the chat evaluation (`scripts/eval-trip-chat.ts --run`). Offline tests cannot show that the API accepts a request (it refused two schemas that passed every check), so the gates below are real requests.
+For EACH row: pre-flight (read-only) → rehearsal (paste the whole `_rehearsal.sql` file as one batch; it ends in `REHEARSAL PASS` and rolls itself back; anything else: stop) → apply the whole migration file in ONE transaction (the SQL editor does that with a pasted file; from a file, wrap it in `begin; ... commit;`) → add the row to `supabase_migrations.schema_migrations` → post-check → only then the next. Section 1.2 has the commands.
 
-**Edge functions, in this order** (record the current versions first; 1.3 has the commands). Deploy one, run its gate straight away on the unfinished test trip, and roll that function back if it fails.
-1. `ingest` (canary), then gate B. 2. `parse-receipt`, gate A. 3. `reorganize-plan`, gate C. 4. `refresh-fx-rates` (call it with `{"dry_run":true}` and the service credential: same answer shape as before). Known fault, not fixed by this release: the nightly cron job sends the project's public (anon) key while the function requires the service key, so no rates have been stored since 6 July 2026 although `cron.job_run_details` says "succeeded" (that only means the request was queued). The Health tab's exchange-rate card stays red until the job or the function is changed. 5. `trip-chat`, gate D.
-6. `email-unsubscribe` (**new**, `--no-verify-jwt`), `invite-signup` (**new**, `--no-verify-jwt`), gate E.
-7. `payment-notice`, `payment-confirm` (`--no-verify-jwt`), `receipt-notice`, `receipt-claim` (`--no-verify-jwt`). Gate: they boot (no-token call answers 401, a bad token 400). No sends.
-8. **Not `auto-chase` yet** (step 10). `nudge-draft` and `admin-invitation-account` did not change.
+```sql
+insert into supabase_migrations.schema_migrations (version, name) values ('<timestamp>', '<name>');
+```
 
-**The model gates (one real request each is required for `parse-receipt`, `ingest`, `reorganize-plan` and `trip-chat`)**
-- **A, `parse-receipt`.** Through the app, scan one synthetic multi-line receipt photo and one synthetic one-page PDF, one of the two with a total that does not add up (that runs the second, repair, request). Pass: the lines and a category are shown, one `ai_usage` row for each scan, no `API error` in the function's logs.
-- **B, `ingest`.** (a) paste a link to a public page; (b) paste booking text with a travel date and a different "booked on" date: the date shown is the travel date; (c) paste a receipt as text: it is read as a receipt. Pass: HTTP 200 each, no `API error` in the logs.
-- **C, `reorganize-plan`.** Organise with AI with the instruction "add one question about dinner". Pass: 200 and one proposal. Discard it.
-- **D, `trip-chat`** (at most 3 messages). (1) "Who is coming, and are there places left? Then what are my to-dos?" (2) "Propose a to-do for me: book the transfer, tomorrow", then discard the card. Keep the third for a retry. Pass: the answer streams in, an `ai_usage` row appears, no `Stream API error` in the logs.
-- **E, the two new public functions.** `curl -si "$F/email-unsubscribe?t=bad"` answers 302 to `https://trips.fontem.ai/unsubscribe#t=bad`; `curl -si -X POST -H 'content-type: application/json' -d '{"t":"bad","action":"check"}' "$F/email-unsubscribe"` answers 400 `{"ok":false,"state":"invalid"}`. `invite-signup`: a preflight from `https://trips.fontem.ai` 204; a POST with no Origin 403; `{"action":"check","code":"ZZZZNOPE"}` with that Origin answers `invalid_code`; a real code answers `valid`.
+| # | Version and name (file in `supabase/migrations/`) | Files in `supabase/rehearsal/` | Post-check (read-only) | What someone on the previous front end notices | Rollback |
+|---|---|---|---|---|---|
+| 1 | `20261222090000` `atomic_creates` | `…_atomic_creates_preflight.sql`, `…_rehearsal.sql` | pre-flight group A now says 6 | Nothing. Edits to expenses, bookings and questions always move `updated_at`. | Statements in the migration header |
+| 2 | `20261222100000` `admin_health` | `…_admin_health_preflight.sql`, `…_rehearsal.sql` | `select public.health_ping();` answers `ok: true` | Nothing. Adds `health_ping`, the one new function signed-out visitors can call. | Header |
+| 3 | `20261222110000` `questions_one_scope_rule` | `…_questions_one_scope_rule_preflight.sql`, `…_rehearsal.sql` | the pre-flight's bodies now differ; `has_function_privilege('anon', …)` still false for the three | People who are out no longer count in decisions. | Re-create the three functions from `supabase/baseline/…_functions.sql` |
+| 4 | `20261222120000` `plan_apply` (needs 1) | `…_plan_apply_preflight.sql`, `…_rehearsal.sql` | pre-flight group A: columns 2, functions 4, index 1 | A stale tab's "Put on the plan" for an option already there gets an error instead of a second entry. | Comment block at the bottom of the migration |
+| 5 | `20261222130000` `dashboard_rpc` | `…_dashboard_rpc_preflight.sql`, `…_rehearsal.sql` | pre-flight group A: a = 1 | Nothing. | Header |
+| 6 | `20261222140000` `people_waitlist_invites` (needs 1) | `…_people_preflight.sql`, `…_rehearsal.sql` | pre-flight group B: 5, 1, 17 functions, 5 triggers | A full trip really is full; the last organiser cannot be removed or demoted; people are removed, never deleted; an old cached tab cannot use a new organiser link. | `…_people_rollback.sql` |
+| 7 | `20261222150000` `reminders` | `…_reminders_preflight.sql`, `…_rehearsal.sql` | pre-flight A: a = 3, b = 1, c = 2, d = 0; group C: still NO default; `select pg_get_constraintdef(oid) from pg_constraint where conname = 'reminder_engine_config_mode_check';` lists FOUR modes (with three, stop) | Nothing: the new-trip "reminders on" default is set in step (6), not here. | Cron statement 7 first if the cut-over ran, then the header |
+| 8 | `20261222180000` `money_ux` | `…_money_ux_preflight.sql`, `…_rehearsal.sql` | pre-flight 1: the three functions exist with those arguments | Nothing until the new front end records a payment by hand. Signed-in people can no longer read who added an expense. | `…_money_ux_rollback.sql` |
 
-**Then**
-9. Push the front end (the deploy gates run as usual). It must contain the `/unsubscribe` page before step 10, because the emails link to it. Test on the unfinished test trip: add, delete and undo an expense; record a payment; book something; make an invite link and open it signed out. Then one real sign-up with a new address (section 9); leave "Allow new users to sign up" ON until it has worked.
-10. **Reminder cut-over.** Not within a few minutes of 09:00 UTC (the daily job's time). In one sitting:
-    1. Deploy `auto-chase`. Unauthenticated call: 401.
-    2. At once: `update public.reminder_engine_config set mode = 'digest_preview', updated_at = now();`
-    3. Run cron statements 1 and 2 of `20261222150000_reminders_cron_cutover.sql` (hourly).
-    4. Send one test digest to the owner: `{"test_digest":{"trip_id":ZZ,"user_id":<owner>,"to_email":<owner>}}` (needs one open dated to-do; writes nothing). Open its "Stop all reminder emails" link: the app page asks, stops, and can turn them back on. Check the mail has the one-click unsubscribe header, then turn the owner's emails back on in the profile.
-11. After about 24 hours read what would have been sent (cron statement 3). If right: statement 4 (`live`), then statement 5 at once (new trips start with reminders on; write down the time it prints, a rollback needs it). Kill switch: statement 6. Do not run statement 5 before the new `auto-chase` is deployed and `live`: the old function ignores the mode and would email a new trip's members.
-12. Turn open sign-up off (section 9), LAST, and soon after the first real sign-up has worked.
-13. Regenerate `src/types/database.types.ts`; run `node scripts/check-live-drift.mjs --live`. Refresh tabs still on the old front end before reading anything into odd behaviour.
+After migration 5 (or any time after), the two indexes of `supabase/rehearsal/20261222130000_dashboard_indexes_concurrent.sql`, **one statement at a time, never in a transaction**; its statement 3 must show both valid (an invalid one: `DROP INDEX CONCURRENTLY`, create again). Previous front end: nothing. Rollback: `DROP INDEX CONCURRENTLY IF EXISTS` each.
 
-**What each reminder mode does** (`reminder_engine_config.mode`)
+Never run `…090000_atomic_creates` again once `…120000` or `…140000` are applied (it would put back a `save_booking` without end dates and a `redeem_invitation` that accepts switched-off links; the file refuses, do not rely on it), and never re-run the wave-1 `20261221120000_save_expense` after `…180000`. Roll the database back only after the functions and front end that use it, newest migration first.
+
+Finally `node scripts/check-live-drift.mjs --live --update` and commit the baseline.
+
+#### (3) Secrets (none is typed, shown or stored in the repo)
+
+```bash
+# Once, ever. Never regenerate it: every unsubscribe link already emailed would stop working. Skip if `secrets list` already shows the name.
+npx -y supabase@latest secrets list --project-ref $REF | grep -c UNSUBSCRIBE_SECRET
+npx -y supabase@latest secrets set UNSUBSCRIBE_SECRET="$(openssl rand -hex 32)" --project-ref $REF
+```
+The exchange-rate job's cron secret needs no command here: cron section 8a (step 6) generates it inside the database, and the function and the job both read it from `app_secrets`. Also needed, on your own machine only: a working `ANTHROPIC_API_KEY`, then the chat evaluation (`scripts/eval-trip-chat.ts --run`) before `trip-chat`. Previous front end: nothing. Rollback: leave the secrets.
+
+#### (4) Edge functions, in this order, BEFORE the front end
+
+`npx -y supabase@latest functions deploy <name> --project-ref $REF` (add `--no-verify-jwt` where marked). Deploy one, run its gate straight away, and roll back that function (deploy the folder from `git archive b0063db supabase` in a scratch directory) if it fails. Offline tests cannot show that the model API accepts a request: the gates marked "real request" are required.
+
+| # | Function | Flag | Gate | Previous front end |
+|---|---|---|---|---|
+| 1 | `ingest` | | **real request** B: (a) paste a link to a public page; (b) booking text with a travel date and a different "booked on" date: the travel date is shown; (c) a receipt as text is read as a receipt. 200 each, no `API error` in the logs | Works as before |
+| 2 | `parse-receipt` | | **real request** A: one synthetic multi-line receipt photo and one one-page PDF, one with a total that does not add up. Lines and category shown, one `ai_usage` row each, no `API error` | Extra fields are ignored. A very long scan may take longer than the old screen waits |
+| 3 | `reorganize-plan` | | **real request** C: Organise with AI, "add one question about dinner": 200, one proposal; discard it | Works as before |
+| 4 | `trip-chat` | | **real request** D (at most 3 messages): (1) "Who is coming, and are there places left? Then what are my to-dos?" (2) "Propose a to-do for me: book the transfer, tomorrow", discard the card. Keep the third for a retry. Streams, `ai_usage` row, no `Stream API error` | Works as before |
+| 5 | `refresh-fx-rates` | | no-token call 401; the dry run is cron section 8e in step (6) | Nothing |
+| 6 | `email-unsubscribe` (**new**) | `--no-verify-jwt` | `curl -si "$F/email-unsubscribe?t=bad"` 302 to `https://trips.fontem.ai/unsubscribe#t=bad`; `curl -si -X POST -H 'content-type: application/json' -d '{"t":"bad","action":"check"}' "$F/email-unsubscribe"` 400 `{"ok":false,"state":"invalid"}` | Not used yet |
+| 7 | `invite-signup` (**new**) | `--no-verify-jwt` | preflight from `https://trips.fontem.ai` 204; POST with no Origin 403; `{"action":"check","code":"ZZZZNOPE"}` with that Origin `invalid_code`; a real code `valid` | Not used yet |
+| 8 | `payment-notice` | | boots: no token 401 | Emails now link with `#t=` (live pages accept it since wave 1) |
+| 9 | `payment-confirm` | `--no-verify-jwt` | bad token 400 | Same |
+| 10 | `receipt-notice` | | boots: no token 401 | Same |
+| 11 | `receipt-claim` | `--no-verify-jwt` | bad token 400 | Same |
+| — | `auto-chase` | | **NOT yet: it waits for the front end** (its emails link to `/unsubscribe`, and it starts in `dry_run`). Step (6). | The live reminder job keeps running |
+
+`nudge-draft` and `admin-invitation-account` are unchanged (14 functions in all).
+
+#### (5) Front end
+
+Fast-forward `master` to the released commit and push (the owner's four uncommitted expense files are not touched by `rest`; if git refuses, stop). Watch the Actions run for this push:
+- `checks` green (typecheck, `lint:ci` with the wording check, z-index, unit tests in three time zones, contract drift, database suites, Deno tests and type check, build);
+- `build`: the "kept previous releases' assets" line, and `check-retained-assets` passes;
+- `deploy` green; then `/version.json` shows the commit, `/assets/retained.json` lists `b0063db`'s files, a deep link loads, `/unsubscribe` shows "This link is not valid";
+- CI, Database tests green too. The uptime check starts on this push and needs `health_ping` (migration 2). It reports one failure if no reminder heartbeat exists by 11:15 UTC.
+
+Previous front end (a tab left open): keeps working; it is offered the new version. Rollback: `git revert` the release on `master` and push (the database and functions stay: they accept the old front end).
+
+#### (6) Cron cut-over, LAST
+
+File `supabase/rehearsal/20261222150000_reminders_cron_cutover.sql`; run its statements one at a time, never the whole file. Not within a few minutes of 09:00 UTC. In one sitting:
+
+1. Deploy `auto-chase`. Unauthenticated call: 401. At once run statement 1b (`mode = 'digest_preview'`), then statements 1 and 2 (hourly).
+   *Users:* waitlist offers, receipt notices and "We have an answer" are sent as usual; the rest of the daily email pauses and is only logged. *Rollback:* statement 7, in its order.
+2. Send one test digest to the owner: `{"test_digest":{"trip_id":"<test trip>","user_id":"<owner>","to_email":"<owner>"}}` (needs one open dated to-do; writes nothing). The sender reads "Tim's Trip Planner". Open "Stop all reminder emails": the page asks, stops, and can turn them back on. The mail has the one-click unsubscribe header. Turn the owner's reminder emails back on in the profile.
+3. Section 8, the exchange rates and both timeouts: 8a, 8b, 8c, 8d (both rows `true, true`), 8e, wait, 8f (200, `"dryRun":true`; note how many it would change), then 8g only if that looked right (200, and a rate stored just now).
+   *Users:* foreign-currency expenses with no rate or a provisional one get one; frozen trips and typed rates are never touched. *Rollback:* none needed for the job (the old function ignores the header).
+4. After about 24 hours read what would have been sent (statement 3). If right: statement 4 (`live`), then at once statement 5 (new trips start with reminders on; write down the time it prints).
+   *Users:* one daily email at 08:00 their own time. *Rollback:* statement 6 (kill switch) or 7.
+
+Do not run statement 5 before the new `auto-chase` is deployed and `live`: the old function ignores the mode and would email a new trip's members.
+
+#### (7) Live checks, on the test trip
+
+No email to anyone but the owner, at most 3 assistant messages (gate D counts).
+- Today, Plan, Money, People load; no console errors (watch for Content-Security-Policy violations on the map and a receipt PDF).
+- Add an expense, delete it, undo; the history shows create, delete, restore. Record a payment to yourself is refused (there is nobody else); do not add people.
+- Book something with an end date; put a decided option on the plan once.
+- Make an organiser invite link, open it signed out, switch it off.
+- Dashboard, Health tab: eight cards; Reminders green after the next hourly run (amber "queued but did not finish" means the cron call is being refused: section 4); Exchange rates green after 8g.
+- Back button: open a sheet, press Back, the sheet closes and the trip stays.
+
+Rollback of anything found: the layer it belongs to (section 2), front end first.
+
+#### (8) The owner afterwards
+
+1. One real sign-up with a new address through an invite link, while "Allow new users to sign up" is still ON (section 9, step 3).
+2. Then turn open sign-up OFF (section 9), last. Previous front end: its sign-up page stops working ("Signups are currently disabled"), which is why it goes last. Rollback: switch it back on.
+3. On a real phone: a HEIC photo twice (receipt and avatar), a receipt PDF, the back gesture with sheets and a half-typed form, airplane mode then open a trip, lock for an hour and unlock, the Android share target.
+4. Set the time zone of each upcoming trip (Trip settings); Japow 2027 is `Asia/Tokyo`.
+5. The sign-in and verification code emails (Supabase Auth templates, unchanged by this release) still say "Trips"; say if they should say "Tim's Trip Planner" like the other emails.
+6. Delete the two synthetic receipt PDFs in the `receipts` bucket when convenient.
+
+Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `node scripts/check-live-drift.mjs --live`, and refresh old tabs before reading anything into odd behaviour.
+
+#### What each reminder mode does (`reminder_engine_config.mode`)
 
 | Mode | Emails | Writes |
 |---|---|---|
@@ -221,7 +287,7 @@ Start only after the wave-1 release (1.6) is complete and checked. Same ground r
 | `digest_preview` (the 24-hour window) | waitlist offers, receipt reminders and results, and "We have an answer" are sent as in `live`; everything else in the new daily email is only logged in `reminder_run_log.plan` | as `live` for what it sends |
 | `live` | all | all |
 
-A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. While in `digest_preview` people do not get the ordinary reminders, so do not leave it longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode, so follow cron statement 7 in its order: job off; drop the new-trip default; switch reminders off on trips created since statement 5; put the `0 9 * * *` schedule back; redeploy the previous version; only then switch the job on.
+A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. Do not stay in `digest_preview` longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode: follow cron statement 7 in its order.
 
 ---
 
@@ -309,7 +375,9 @@ from net._http_response order by created desc limit 5;
 - Not seeing a run at all: `select jobname, active from cron.job;` (was it switched off, 3.2?), then `select * from cron.job_run_details order by start_time desc limit 3;` (is pg_cron running anything?).
 - To run it now, on purpose, you need the cron secret, which is not in the repo; do not do this casually: it can email real people. On the test trip, enable reminders for that trip only first.
 
-A health card and an alert for failed runs are planned (finding NTF-5/OPS-12); until they exist this check is by hand.
+From the second release the Health tab does this check: the "Reminders" card turns amber when the scheduler queued a request but the function recorded no finished run (its row in `job_runs`), and red after a day without one.
+
+**Exchange rates** (`refresh-fx-rates-daily`): the job must send the `x-cron-secret` header (cron section 8 of the reminders cut-over file). Without it the function answers 401 while `cron.job_run_details` still says `succeeded`: no rate was stored from 6 July to the second release for exactly this reason. The Health tab's exchange-rate card measures the rates actually stored and turns red after 5 days without one.
 
 ---
 
@@ -342,8 +410,8 @@ Values live only in Supabase (Edge Function secrets, vault, `app_secrets`) and i
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | same four | Email fallback if Resend is not set. |
 | `APP_BASE_URL` | `auto-chase`, `nudge-draft`, `payment-notice`, `payment-confirm`, `receipt-notice`, `receipt-claim` | Used to build links in emails and to allow the site's origin. |
 | `PAYMENT_CONFIRM_ALLOWED_ORIGINS`, `RECEIPT_CLAIM_ALLOWED_ORIGINS`, `INVITE_SIGNUP_ALLOWED_ORIGINS` | the public functions | Optional extra browser origins, comma-separated. `invite-signup` also reads `APP_BASE_URL`. |
-| `app_secrets` row `auto_chase_cron_secret` | `auto-chase` and the cron job | Sent by the job in the `x-cron-secret` header; the function checks it. |
-| Service-role key inside the two cron commands | `cron.job` | Stored in the job text. Rotating the service key means editing both jobs: `select cron.alter_job(<jobid>, command := $$...$$);`. |
+| `app_secrets` rows `auto_chase_cron_secret`, `refresh_fx_rates_cron_secret` | `auto-chase`, `refresh-fx-rates` and their cron jobs | Generated inside the database. The job reads the row when it fires and sends it in the `x-cron-secret` header; the function checks it (`_shared/cronAuth.ts`). To rotate: update the row, nothing else. |
+| A project key inside the two cron commands (the public anon key) | `cron.job` | Only there to pass the platform's JWT check; it authorises nothing by itself. Never copy a job command into the repo. |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, variable `VITE_BASE` | GitHub Actions build | Public by nature (they ship in the web app), but keep them in Actions settings. |
 
 List what is set (names only): `supabase secrets list --project-ref vrmhwfrpdaiovulornli`. It never prints values.

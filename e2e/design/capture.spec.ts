@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed test data */
 /**
- * Screenshots (and, for the light phone profile, measurements) of every screen in screens.ts. The backend is the mock:
+ * Screenshots (and, for the light phone profile and the 320 wide one, measurements) of every screen in screens.ts. The backend is the mock:
  * the shared fixture fails a test if anything tries to reach a host that is not mocked.
  */
 import fs from 'node:fs'
@@ -9,15 +9,16 @@ import type { Page } from '@playwright/test'
 import { test } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
-import { D, NOW, P, at, dashboardFor, makeDesignDb } from '../support/fixtures/design/db'
+import { D, NOW, NOW_DURING, P, at, dashboardFor, makeDesignDb } from '../support/fixtures/design/db'
 import { SCREENS, VIEWER_ID, type Screen } from './screens'
-import { measure } from './measure'
+import { measure, measureEnds } from './measure'
 import { MEASUREMENTS, SHOTS } from './out'
 
 const NO_MOTION = `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }`
 
 async function prepare(page: Page, mock: MockBackend, screen: Screen) {
-  mock.db = makeDesignDb()
+  mock.db = makeDesignDb(screen.db === 'during' ? { stage: 'during' } : {})
+  const now = screen.now ?? (screen.db === 'during' ? NOW_DURING : NOW)
   const me = screen.viewer === 'anonymous' ? null : VIEWER_ID[screen.viewer]
   mock.currentUserId = me ?? P.priya
   const answers: Record<string, unknown> = {
@@ -31,10 +32,10 @@ async function prepare(page: Page, mock: MockBackend, screen: Screen) {
   }
   for (const [target, body] of Object.entries(answers)) mock.override({ match: (t) => t === target, body })
 
-  await page.clock.setFixedTime(new Date(NOW))
+  await page.clock.setFixedTime(new Date(now))
   if (me) {
     const session = sessionFor(mock.user(me))
-    session.expires_at = Math.floor(Date.parse(NOW) / 1000) + 86_400
+    session.expires_at = Math.floor(Date.parse(now) / 1000) + 86_400
     await page.addInitScript(
       ({ key, value }) => {
         if (window.sessionStorage.getItem('e2e-seeded')) return
@@ -86,6 +87,8 @@ for (const screen of SCREENS) {
     const project = info.project.name
     test.skip(project === 'desktop-light' && !screen.desktop, 'desktop shots only for the main screens')
     const [profile, scheme] = project.split('-')
+    // The 320 wide project only measures: no pictures, numbers in measurements/320/.
+    const narrow = project === 'iphone-320'
     const steps = [screen.viewer === 'anonymous' ? 'signed out' : `signed in as ${screen.viewer}`]
     const ctx = { page, mock, steps }
     await prepare(page, mock, screen)
@@ -127,14 +130,18 @@ for (const screen of SCREENS) {
       }
       entries.push({ file, kind, screen: screen.screen, state: screen.state, viewer: screen.viewer, profile, colourScheme: scheme, pixels: pngSize(target), route: screen.url, steps, ...(cutOff > 8 ? { sheetCutOffPx: cutOff } : {}) })
     }
-    await shoot('viewport')
+    if (!narrow) await shoot('viewport')
     // Measured before the full-page shot, which may resize the window.
-    if (project === 'iphone-light') {
+    if (project === 'iphone-light' || narrow) {
       const data = await page.evaluate(measure)
-      fs.writeFileSync(path.join(MEASUREMENTS, `${id}--${screen.viewer}.json`), JSON.stringify({ screen: screen.screen, state: screen.state, viewer: screen.viewer, route: screen.url, steps, ...data }, null, 2))
+      const behindBars = await page.evaluate(measureEnds)
+      const file = path.join(MEASUREMENTS, narrow ? '320' : '', `${id}--${screen.viewer}.json`)
+      fs.writeFileSync(file, JSON.stringify({ screen: screen.screen, state: screen.state, viewer: screen.viewer, route: screen.url, steps, ...data, behindBars }, null, 2))
     }
-    await shoot('full')
-    fs.writeFileSync(path.join(SHOTS, '.index', `${base}.json`), JSON.stringify(entries))
+    if (!narrow) {
+      await shoot('full')
+      fs.writeFileSync(path.join(SHOTS, '.index', `${base}.json`), JSON.stringify(entries))
+    }
     if (mock.unhandled.length) info.annotations.push({ type: 'unmocked', description: mock.unhandled.join('; ') })
     if (mock.unhandled.length) console.log(`UNMOCKED ${id}: ${[...new Set(mock.unhandled)].join('; ')}`)
   })

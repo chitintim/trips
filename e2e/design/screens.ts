@@ -1,5 +1,11 @@
-/** Every screen and state the design capture visits, and how to get there. */
+/**
+ * Every screen and state the design capture visits, and how to get there.
+ *
+ * The numbers are fixed, so pictures from before and after the redesign line up: where a screen has gone, its number shows what took over. Each step
+ * takes the redesigned way when it is on the page and the old way otherwise, so the same file takes the pictures of both.
+ */
 import type { Locator, Page } from '@playwright/test'
+import { openAddExpense, tripMenuItem } from '../support/app'
 import { expect } from '../support/test'
 import { PNG_1PX, type MockBackend } from '../support/mock'
 import { CLAIM_CODE_DESIGN, D, P, addChatThread, at } from '../support/fixtures/design/db'
@@ -20,6 +26,10 @@ export interface Screen {
   viewer: Viewer
   url: string
   desktop?: boolean
+  /** The browser clock, when not the usual one. */
+  now?: string
+  /** 'during': the Japow trip under way (makeDesignDb({ stage: 'during' })), with its own clock. */
+  db?: 'during'
   /** Do not wait for the network to settle (a request is being held). */
   busy?: boolean
   before?: (ctx: Ctx) => void | Promise<void>
@@ -38,6 +48,10 @@ async function tap(ctx: Ctx, what: string, target: Locator) {
   await ctx.page.waitForTimeout(150)
 }
 const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole('button', { name })
+/** Is one of these on the page now? (The page has settled when a step asks.) */
+const shown = async (target: Locator) => (await target.filter({ visible: true }).count()) > 0
+/** A radio or a tab: segmented controls may be either. */
+const choice = (scope: Page | Locator, name: RegExp) => scope.getByRole('radio', { name }).or(scope.getByRole('tab', { name }))
 async function sheet(ctx: Ctx) {
   await expect(dialog(ctx.page)).toBeVisible()
   await idle(ctx.page)
@@ -50,14 +64,23 @@ async function planLens(ctx: Ctx, name: string) {
   await tap(ctx, `${name} view`, ctx.page.getByRole('radio', { name: new RegExp(`^${name}`) }).or(ctx.page.getByRole('tab', { name: new RegExp(`^${name}`) })).or(button(ctx.page, new RegExp(`^${name}( \\d+)?$`))))
   await idle(ctx.page)
 }
-async function openMenu(ctx: Ctx, item?: string) {
-  await tap(ctx, 'the ••• trip menu', button(ctx.page, 'Trip menu'))
-  if (item) await tap(ctx, item, ctx.page.getByRole('menuitem', { name: item }))
+async function openMenu(ctx: Ctx, item?: string | RegExp) {
+  await tap(ctx, 'the trip menu', button(ctx.page, 'Trip menu'))
+  if (item) await tap(ctx, String(item), tripMenuItem(ctx.page, item))
 }
+/** The bottom bar's Add (the old Plan button has the same name). */
+const addSlot = (page: Page) => page.getByRole('button', { name: 'Add', exact: true })
 async function openDays(ctx: Ctx) {
   const headers = ctx.page.getByRole('button', { name: /(expense|payment)s?( ·|$)/ })
-  await expect(headers.first()).toBeVisible()
   await idle(ctx.page)
+  // The redesigned list has its days open and no day buttons: it shows 20 expenses, then "Show earlier".
+  const earlier = button(ctx.page, /Show earlier/)
+  if (await shown(earlier)) {
+    for (let i = 0; i < 5 && (await shown(earlier)); i++) await tap(ctx, 'Show earlier', earlier)
+    await ctx.page.evaluate(() => window.scrollTo(0, 0))
+    return
+  }
+  if (!(await shown(headers))) return
   await expect(async () => {
     for (const h of await headers.all()) if ((await h.getAttribute('aria-expanded')) === 'false') await h.click()
     await expect(ctx.page.getByRole('button', { name: /(expense|payment)s?( ·|$)/, expanded: false })).toHaveCount(0, { timeout: 500 })
@@ -68,19 +91,21 @@ async function openDays(ctx: Ctx) {
 async function editExpense(ctx: Ctx, title: string) {
   await openDays(ctx)
   const card = ctx.page.locator('div').filter({ hasText: title }).filter({ has: ctx.page.getByRole('button', { name: 'Edit' }) }).last()
-  await tap(ctx, `Edit on "${title}"`, button(card, 'Edit'))
+  // Old list: an Edit button on the card. New list: the row opens the expense.
+  if (await shown(button(card, 'Edit'))) await tap(ctx, `Edit on "${title}"`, button(card, 'Edit'))
+  else await tap(ctx, `the "${title}" row`, button(ctx.page, new RegExp(title)))
   await sheet(ctx)
 }
 async function addByHand(ctx: Ctx) {
-  await tap(ctx, 'Add expense', button(ctx.page, 'Add expense'))
-  await tap(ctx, 'Enter it yourself', button(ctx.page, /Enter it yourself/))
-  await expect(ctx.page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
+  await idle(ctx.page)
+  ctx.steps.push('tap Add expense (then "Enter it yourself", where it asks)')
+  await openAddExpense(ctx.page)
 }
 async function fillYen(ctx: Ctx) {
   ctx.steps.push('choose JPY, type 18400 and a description')
   const d = dialog(ctx.page)
-  await ctx.page.getByText('GBP ▾').click()
-  await ctx.page.getByRole('button', { name: 'JPY', exact: true }).click()
+  await ctx.page.getByText('GBP ▾').or(d.getByRole('button', { name: /^GBP|currency/i })).filter({ visible: true }).first().click()
+  await ctx.page.getByRole('button', { name: /^JPY\b/ }).or(ctx.page.getByRole('option', { name: /^JPY\b/ })).or(ctx.page.getByRole('radio', { name: /^JPY\b/ })).first().click()
   await d.getByRole('textbox', { name: 'Amount' }).fill('18400')
   await d.getByRole('textbox', { name: 'What was it for?' }).fill('Dinner for the whole villa')
   await idle(ctx.page)
@@ -107,6 +132,37 @@ function scanned() {
     review_lines: [],
   }
 }
+
+/** Settle up: a header button before the redesign, the filled button on Money after it (or the link, when there is nothing to tap). */
+async function settleUp(ctx: Ctx) {
+  await idle(ctx.page)
+  const open = ctx.page.getByRole('button', { name: /^Settle( up)?$/ })
+  if (await shown(open)) await tap(ctx, 'Settle up', open)
+  else {
+    ctx.steps.push('open ?tab=settle-up')
+    await ctx.page.goto(`${new URL(ctx.page.url()).pathname}?tab=settle-up`)
+  }
+  await sheet(ctx)
+}
+/** The dinner question: its own sheet after the redesign, a card in the list before it. */
+async function dinnerQuestion(ctx: Ctx) {
+  await planLens(ctx, 'Questions')
+  const row = button(ctx.page, /^Where should the big Saturday dinner/)
+  if (!(await shown(row))) return false
+  await tap(ctx, 'the dinner question', row)
+  await sheet(ctx)
+  return true
+}
+/** Profile, from the trip menu. */
+async function profile(ctx: Ctx) {
+  await openMenu(ctx, 'Profile')
+  await sheet(ctx)
+}
+/** Every person on the trip can be paid with a pay app, so Settle up shows its pay buttons. */
+function payHandles({ mock }: Ctx) {
+  mock.db.payment_handles = mock.db.users.map((u) => ({ user_id: u.id, handles: { monzo: String(u.first_name).toLowerCase().replace(/[^a-z]/g, '') || 'friend', paypal: 'ExampleName' }, added_at: at(-90), changed_at: at(-40) }))
+}
+const answer = (ctx: Ctx, target: string, body: unknown) => ctx.mock.override({ match: (t) => t === target, body })
 
 export const SCREENS: Screen[] = [
   // ----------------------------------------------------------- signed out
@@ -136,6 +192,10 @@ export const SCREENS: Screen[] = [
   { nn: 15, screen: 'today', state: 'new-trip-empty', viewer: 'organiser', url: `/${D.sail}`, desktop: true },
   { nn: 16, screen: 'today', state: 'old-trip', viewer: 'participant', url: `/${D.lisbon}` },
   { nn: 17, screen: 'today', state: 'are-you-coming-new-trip', viewer: 'participant', url: `/${D.sail}`, act: async (c) => expect(c.page.getByTestId('are-you-coming-card')).toBeVisible() },
+  // ----------------------------------------------------------- on the trip
+  ...(['organiser', 'participant'] as const).map(
+    (viewer, i): Screen => ({ nn: 18 + i, screen: 'today', state: 'on-the-trip', viewer, url: J, db: 'during', desktop: true, act: async (c) => expect(c.page.getByText(/Day 2 of 8/).first()).toBeVisible() })
+  ),
   // ----------------------------------------------------------- plan
   { nn: 20, screen: 'plan', state: 'questions', viewer: 'organiser', url: `${J}/plan`, desktop: true, act: (c) => planLens(c, 'Questions') },
   { nn: 21, screen: 'plan', state: 'questions', viewer: 'participant', url: `${J}/plan`, act: (c) => planLens(c, 'Questions') },
@@ -161,7 +221,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/plan`,
     act: async (c) => {
-      await planLens(c, 'Questions')
+      if (await dinnerQuestion(c)) return
       const card = c.page.getByRole('article', { name: /big Saturday dinner/ })
       await tap(c, 'who chose what on the dinner question', card.getByRole('button', { name: 'View all selections' }))
       await c.page.waitForTimeout(300)
@@ -174,8 +234,8 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/plan`,
     act: async (c) => {
-      await planLens(c, 'Questions')
-      await tap(c, 'Manage on the dinner question', button(c.page, /^Manage question: Where should the big Saturday/))
+      const inSheet = await dinnerQuestion(c)
+      await tap(c, 'Manage on the dinner question', inSheet ? button(dialog(c.page), /^Manage/) : button(c.page, /^Manage question: Where should the big Saturday/))
       await sheet(c)
     },
   },
@@ -188,7 +248,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/plan`,
     act: async (c) => {
-      await tap(c, 'Add', c.page.getByRole('button', { name: 'Add', exact: true }))
+      await tap(c, 'Add', addSlot(c.page))
       await sheet(c)
     },
   },
@@ -199,7 +259,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/plan`,
     act: async (c) => {
-      await tap(c, 'Add', c.page.getByRole('button', { name: 'Add', exact: true }))
+      await tap(c, 'Add', addSlot(c.page))
       await tap(c, 'the question choice', button(dialog(c.page), /question|vote|ask the group/i))
       await sheet(c)
     },
@@ -211,7 +271,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/plan`,
     act: async (c) => {
-      await tap(c, 'Add', c.page.getByRole('button', { name: 'Add', exact: true }))
+      await tap(c, 'Add', addSlot(c.page))
       await tap(c, 'the plan entry choice', button(dialog(c.page), /happening|on the plan|something/i))
       await sheet(c)
     },
@@ -236,16 +296,54 @@ export const SCREENS: Screen[] = [
     url: `${J}/plan`,
     act: async (c) => {
       await planLens(c, 'Questions')
-      c.steps.push('scroll to the Ideas question')
+      // New: Ideas is one row that opens them. Old: they are in the list.
+      const row = button(c.page, /^Ideas\b/)
+      if (await shown(row)) await tap(c, 'Ideas', row)
+      else c.steps.push('scroll to the Ideas question')
       await c.page.getByText('Snow monkeys at Jigokudani').first().scrollIntoViewIfNeeded()
     },
   },
   { nn: 34, screen: 'plan', state: 'empty', viewer: 'organiser', url: `/${D.sail}/plan` },
+  { nn: 35, screen: 'plan', state: 'days-on-the-trip', viewer: 'participant', url: `${J}/plan`, db: 'during', act: (c) => planLens(c, 'Days') },
+  {
+    nn: 36,
+    screen: 'plan',
+    state: 'decided-question',
+    viewer: 'participant',
+    url: `${J}?open=question:${D.qPass}`,
+    // New: its sheet. Old: the list, scrolled to the card.
+    act: async (c) => expect(c.page.getByText('Which lift pass should we get?').filter({ visible: true }).first()).toBeVisible(),
+  },
+  { nn: 39, screen: 'people', state: 'full-trip-not-replied', viewer: 'newcomer', url: `${J}/people` },
   // ----------------------------------------------------------- people
   { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people` },
   { nn: 41, screen: 'people', state: 'list', viewer: 'participant', url: `${J}/people` },
-  { nn: 42, screen: 'people', state: 'waitlist', viewer: 'organiser', url: `${J}/people`, act: async (c) => tap(c, 'Waitlist tab', c.page.getByRole('tab', { name: /Waitlist/ })) },
-  { nn: 43, screen: 'people', state: 'dependencies', viewer: 'organiser', url: `${J}/people`, act: async (c) => tap(c, 'Dependencies tab', c.page.getByRole('tab', { name: /Dependencies/ })) },
+  {
+    nn: 42,
+    screen: 'people',
+    state: 'waitlist',
+    viewer: 'organiser',
+    url: `${J}/people`,
+    act: async (c) => {
+      const old = c.page.getByRole('tab', { name: /Waitlist/ })
+      if (await shown(old)) return tap(c, 'Waitlist tab', old)
+      c.steps.push('scroll to the Waitlist group')
+      await c.page.getByText(/^Waitlist/).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    },
+  },
+  {
+    nn: 43,
+    screen: 'people',
+    state: 'dependencies',
+    viewer: 'organiser',
+    url: `${J}/people`,
+    act: async (c) => {
+      const old = c.page.getByRole('tab', { name: /Dependencies/ })
+      if (await shown(old)) return tap(c, 'Dependencies tab', old)
+      await tap(c, 'Who’s waiting on whom', button(c.page, /waiting on whom/i))
+      await sheet(c)
+    },
+  },
   {
     nn: 44,
     screen: 'people',
@@ -253,7 +351,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'Invite', button(c.page, 'Invite'))
+      await tap(c, 'Invite someone', button(c.page, /^Invite( someone)?\b/))
       await tap(c, 'Make an invite link', button(dialog(c.page), 'Make an invite link'))
       await expect(button(dialog(c.page), 'Copy link')).toBeVisible()
       await idle(c.page)
@@ -266,7 +364,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'Manage a person', button(c.page, /^Manage Alexander/))
+      await tap(c, 'Manage a person', button(c.page, /^(Manage|More).*Alexander/))
       await sheet(c)
     },
   },
@@ -278,11 +376,15 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'reply tracking settings', button(c.page, /settings|reply tracking|RSVP/i))
+      // Reply tracking moves from People to the trip menu.
+      const old = button(c.page, /settings|reply tracking|RSVP/i)
+      if (await shown(old)) await tap(c, 'reply tracking settings', old)
+      else await openMenu(c, /Reply tracking/)
       await sheet(c)
     },
   },
   { nn: 48, screen: 'people', state: 'new-trip', viewer: 'organiser', url: `/${D.sail}/people` },
+  { nn: 49, screen: 'todos', state: 'held-until-reply', viewer: 'newcomer', url: `${J}?open=todos-all`, act: sheet },
   // ----------------------------------------------------------- money
   { nn: 50, screen: 'money', state: 'list', viewer: 'organiser', url: `${J}/money`, desktop: true },
   { nn: 51, screen: 'money', state: 'list', viewer: 'participant', url: `${J}/money`, desktop: true },
@@ -294,7 +396,7 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: `${J}/money`,
     act: async (c) => {
-      await tap(c, 'See my breakdown', button(c.page, /See my breakdown/))
+      await tap(c, 'How this adds up', button(c.page, /See my breakdown|How this adds up/))
       await sheet(c)
     },
   },
@@ -304,10 +406,11 @@ export const SCREENS: Screen[] = [
     nn: 56,
     screen: 'money',
     state: 'add-expense-chooser',
-    viewer: 'organiser',
+    viewer: 'participant',
     url: `${J}/money`,
     act: async (c) => {
-      await tap(c, 'Add expense', button(c.page, 'Add expense'))
+      if (await shown(addSlot(c.page))) await tap(c, 'Add', addSlot(c.page))
+      else await tap(c, 'Add expense', button(c.page, 'Add expense'))
       await sheet(c)
     },
   },
@@ -333,8 +436,8 @@ export const SCREENS: Screen[] = [
       await addByHand(c)
       await fillYen(c)
       const d = dialog(c.page)
-      await tap(c, 'the split line', button(d, /^Split equally/))
-      await tap(c, 'Custom', dialog(c.page).getByRole('radio', { name: 'Custom' }).or(dialog(c.page).getByRole('tab', { name: 'Custom' })).or(button(dialog(c.page), 'Custom')))
+      await tap(c, 'the split line', button(d, /^Split\b/))
+      await tap(c, 'Custom', choice(dialog(c.page), /^Custom/).or(button(dialog(c.page), 'Custom')))
     },
   },
   {
@@ -346,9 +449,11 @@ export const SCREENS: Screen[] = [
     before: ({ mock }) => mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: scanned() } }),
     act: async (c) => {
       await tap(c, 'Add expense', button(c.page, 'Add expense'))
-      await tap(c, 'Scan a receipt', button(c.page, /Scan a receipt/))
       const chooser = c.page.waitForEvent('filechooser')
-      await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
+      await tap(c, 'Scan a receipt', button(c.page, /Scan a receipt|Scan or attach/))
+      // Some versions open the file picker at once, others ask first.
+      const choose = button(c.page, 'Choose a photo or PDF')
+      if (await shown(choose)) await tap(c, 'Choose a photo or PDF', choose)
       await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
       await expect(c.page.getByText(/Uoharu|Sashimi/).or(c.page.locator('input[value*="Uoharu"]')).first()).toBeVisible({ timeout: 20_000 })
       await idle(c.page)
@@ -356,28 +461,8 @@ export const SCREENS: Screen[] = [
   },
   { nn: 61, screen: 'money', state: 'claim-my-items', viewer: 'participant', url: `/claim/${CLAIM_CODE_DESIGN}` },
   { nn: 62, screen: 'money', state: 'claim-who-had-what', viewer: 'organiser', url: `/claim/${CLAIM_CODE_DESIGN}?assign=1` },
-  {
-    nn: 63,
-    screen: 'money',
-    state: 'settle-up',
-    viewer: 'organiser',
-    url: `${J}/money`,
-    act: async (c) => {
-      await tap(c, 'Settle', c.page.getByRole('button', { name: 'Settle', exact: true }))
-      await sheet(c)
-    },
-  },
-  {
-    nn: 64,
-    screen: 'money',
-    state: 'settle-up',
-    viewer: 'participant',
-    url: `${J}/money`,
-    act: async (c) => {
-      await tap(c, 'Settle', c.page.getByRole('button', { name: 'Settle', exact: true }))
-      await sheet(c)
-    },
-  },
+  { nn: 63, screen: 'money', state: 'settle-up', viewer: 'organiser', url: `${J}/money`, act: settleUp },
+  { nn: 64, screen: 'money', state: 'settle-up', viewer: 'participant', url: `${J}/money`, act: settleUp },
   {
     nn: 65,
     screen: 'money',
@@ -396,8 +481,8 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: `${J}/money`,
     act: async (c) => {
-      await tap(c, 'Settle', c.page.getByRole('button', { name: 'Settle', exact: true }))
-      await tap(c, 'My statement', button(c.page, 'My statement'))
+      await settleUp(c)
+      await tap(c, 'My statement', button(c.page, /^My statement/))
       await expect(c.page.getByRole('dialog', { name: /Statement for/ })).toBeVisible()
       await idle(c.page)
     },
@@ -438,8 +523,7 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: J,
     act: async (c) => {
-      await openMenu(c, 'Profile')
-      await sheet(c)
+      await profile(c)
     },
   },
   {
@@ -449,7 +533,7 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: J,
     act: async (c) => {
-      await tap(c, 'Ask', button(c.page, 'Ask the assistant'))
+      await tap(c, 'Ask', button(c.page, /^Ask( the assistant)?$/))
       await expect(dialog(c.page).locator('textarea')).toBeVisible()
       await idle(c.page)
     },
@@ -462,7 +546,7 @@ export const SCREENS: Screen[] = [
     url: J,
     before: ({ mock }) => addChatThread(mock.db, P.olivia),
     act: async (c) => {
-      await tap(c, 'Ask', button(c.page, 'Ask the assistant'))
+      await tap(c, 'Ask', button(c.page, /^Ask( the assistant)?$/))
       await expect(c.page.getByTestId('action-card')).toBeVisible()
       await idle(c.page)
     },
@@ -474,8 +558,8 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: J,
     act: async (c) => {
-      c.steps.push('scroll to Announcements')
-      await c.page.getByRole('region', { name: 'Announcements' }).scrollIntoViewIfNeeded()
+      c.steps.push('scroll to the latest note')
+      await c.page.getByRole('region', { name: /Announcements|Latest note/ }).or(c.page.getByRole('heading', { name: /Latest note/ })).first().scrollIntoViewIfNeeded()
     },
   },
   {
@@ -485,8 +569,13 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: J,
     act: async (c) => {
-      const region = c.page.getByRole('region', { name: 'Announcements' })
-      await tap(c, 'post an update', region.getByRole('button', { name: /post|new|add|share|write|\+/i }))
+      if (await shown(addSlot(c.page))) {
+        await tap(c, 'Add', addSlot(c.page))
+        await tap(c, 'Note', button(dialog(c.page), /^Note/))
+      } else {
+        const region = c.page.getByRole('region', { name: 'Announcements' })
+        await tap(c, 'post an update', region.getByRole('button', { name: /post|new|add|share|write|\+/i }))
+      }
       await expect(c.page.getByRole('textbox', { name: 'Message' })).toBeVisible()
     },
   },
@@ -501,7 +590,7 @@ export const SCREENS: Screen[] = [
       url: `${J}?tab=console`,
       act: async (c) => {
         await sheet(c)
-        await tap(c, `${name} view`, dialog(c.page).getByRole('tab', { name: new RegExp(name) }).or(dialog(c.page).getByRole('radio', { name: new RegExp(name) })))
+        await tap(c, `${name} view`, choice(dialog(c.page), new RegExp(name)))
         await idle(c.page)
       },
     })
@@ -514,7 +603,7 @@ export const SCREENS: Screen[] = [
     url: `${J}?tab=console`,
     act: async (c) => {
       await sheet(c)
-      await tap(c, 'Bookings view', dialog(c.page).getByRole('tab', { name: /Bookings/ }).or(dialog(c.page).getByRole('radio', { name: /Bookings/ })))
+      await tap(c, 'Bookings view', choice(dialog(c.page), /Bookings/))
       await tap(c, 'track a booking', button(dialog(c.page), /track/i))
       await sheet(c)
     },
@@ -587,6 +676,98 @@ export const SCREENS: Screen[] = [
       c.mock.override({ match: (t, m) => t === 'rpc/save_expense' && m === 'POST', abort: true })
       await dialog(c.page).locator('button[type="submit"]').click()
       await expect(button(c.page, 'Dismiss notification')).toBeVisible()
+    },
+  },
+  // ----------------------------------------------------------- the trip's life and your account
+  { nn: 103, screen: 'lifecycle', state: 'trip-archived', viewer: 'organiser', url: J, before: ({ mock }) => void (mock.db.trips[0].archived_at = at(-1)), act: async (c) => expect(c.page.getByText(/This trip is archived/).first()).toBeVisible() },
+  {
+    nn: 104,
+    screen: 'lifecycle',
+    state: 'archive-trip',
+    viewer: 'organiser',
+    url: J,
+    act: async (c) => {
+      await openMenu(c, 'Archive trip')
+      await sheet(c)
+    },
+  },
+  {
+    nn: 105,
+    screen: 'lifecycle',
+    state: 'leave-blocked',
+    viewer: 'participant',
+    url: J,
+    before: (c) => answer(c, 'rpc/trip_leave_check', { can_leave: false, blockers: [{ code: 'balance', net_minor: -1500, currency: 'GBP' }] }),
+    act: async (c) => {
+      await openMenu(c, 'Leave trip')
+      await expect(dialog(c.page).getByText(/You still owe/).first()).toBeVisible()
+    },
+  },
+  {
+    nn: 106,
+    screen: 'lifecycle',
+    state: 'delete-trip',
+    viewer: 'organiser',
+    url: J,
+    before: (c) => answer(c, 'rpc/trip_delete_check', { can_delete: true, reason: null, override_available: false, counts: { people: 12, expenses: 0, payments: 0 } }),
+    act: async (c) => {
+      await openMenu(c, 'Delete trip')
+      await expect(dialog(c.page).getByRole('textbox')).toBeVisible()
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 107,
+    screen: 'lifecycle',
+    state: 'calendar-link',
+    viewer: 'participant',
+    url: J,
+    before: (c) => answer(c, 'rpc/calendar_links_list', [{ id: 'link-1', trip_id: D.japow, created_at: at(-3), last_fetched_at: at(-0.1) }]),
+    act: async (c) => {
+      await openMenu(c, /Add to your calendar/)
+      await sheet(c)
+    },
+  },
+  {
+    nn: 108,
+    screen: 'account',
+    state: 'payment-details',
+    viewer: 'organiser',
+    url: J,
+    before: payHandles,
+    act: async (c) => {
+      await profile(c)
+      await tap(c, 'payment details', button(c.page, /Edit payment details|How you.d like to be paid/))
+      await expect(c.page.getByRole('dialog', { name: /How you.d like to be paid/ })).toBeVisible()
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 109,
+    screen: 'account',
+    state: 'delete-account',
+    viewer: 'participant',
+    url: J,
+    before: (c) => answer(c, 'rpc/account_deletion_check', { deleted: false, blockers: [] }),
+    act: async (c) => {
+      await profile(c)
+      await tap(c, 'Delete my account', button(c.page, /^Delete my account/))
+      await expect(dialog(c.page).getByRole('textbox')).toBeVisible()
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 110,
+    screen: 'money',
+    state: 'settle-up-pay-buttons',
+    viewer: 'participant',
+    url: `${J}/money`,
+    before: payHandles,
+    act: async (c) => {
+      await settleUp(c)
+      // The buttons come once the payees have loaded.
+      await expect(dialog(c.page).getByRole('link', { name: /with PayPal/ }).first()).toBeVisible()
+      await idle(c.page)
     },
   },
 ]

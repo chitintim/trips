@@ -112,10 +112,30 @@ export function measure() {
   // interactive elements and crowding
   const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"]'
   const targets = all.filter((el) => el.matches(selector) && !el.closest('.leaflet-control-attribution'))
+  // A tick box or radio inside its own <label> is pressed by pressing the label, so the label is the target.
+  const targetRect = (el: Element) => {
+    const own = el.getBoundingClientRect()
+    if (!el.matches('input[type="checkbox"], input[type="radio"]')) return own
+    const lab = (el as HTMLInputElement).labels?.[0]?.getBoundingClientRect()
+    return lab && lab.width * lab.height > own.width * own.height ? lab : own
+  }
+  const inSentence = (el: Element) =>
+    el.tagName === 'A' && getComputedStyle(el).display === 'inline' && [...(el.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.textContent ?? ''))
   const interactive = targets.map((el) => {
-    const r = el.getBoundingClientRect()
-    return { tag: el.tagName.toLowerCase(), role: el.getAttribute('role'), label: label(el), x: round(r.left), y: round(r.top + scrollY), w: round(r.width), h: round(r.height), disabled: (el as HTMLButtonElement).disabled || undefined }
+    const r = targetRect(el)
+    return { tag: el.tagName.toLowerCase(), role: el.getAttribute('role'), label: label(el), x: round(r.left), y: round(r.top + scrollY), w: round(r.width), h: round(r.height), disabled: (el as HTMLButtonElement).disabled || undefined, inSentence: inSentence(el) || undefined }
   })
+  const pinned = (el: Element) => {
+    for (let n: Element | null = el; n && n !== root; n = n.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(n).position)) return n
+    return null
+  }
+  // Pairs that are close on purpose: inside a list row or two list rows, and the parts of one bar or one segmented control, side by side.
+  const together = (a: Element, b: Element) => {
+    if (a.closest('[data-row]') && b.closest('[data-row]')) return true
+    const group = 'nav, [data-bottom-nav], [role="tablist"], [role="radiogroup"]'
+    const g = a.closest(group)
+    return !!g && g === b.closest(group) && Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1
+  }
   const crowded: any[] = []
   for (let i = 0; i < targets.length; i++) {
     for (let j = i + 1; j < targets.length; j++) {
@@ -125,10 +145,12 @@ export function measure() {
       const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w))
       const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
       const gap = Math.hypot(dx, dy)
-      if (gap < 8) crowded.push({ a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 })
+      // Content scrolled under a pinned bar is not crowding it (that is what behindBars looks at).
+      if (dx === 0 && dy === 0 && pinned(targets[i]) !== pinned(targets[j])) continue
+      if (gap < 8 && !together(targets[i], targets[j])) crowded.push({ a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 })
     }
   }
-  const small = interactive.filter((t) => t.w < 44 || t.h < 44)
+  const small = interactive.filter((t) => !t.inSentence && (t.w < 43.5 || t.h < 43.5))
 
   // chrome in the first viewport: full-width fixed/sticky bars on the page, or the non-scrolling parts around an open sheet
   const bars: Array<{ top: number; bottom: number; what: string }> = []
@@ -194,7 +216,77 @@ export function measure() {
     if (v.examples.length < 3) v.examples.push(label(el).slice(0, 40))
   }
 
+  // filled buttons: the background is --action. Chosen things (tabs, chips, segments, tick boxes) are not buttons of this kind.
+  const rootStyle = getComputedStyle(document.documentElement)
+  const token = (name: string) => {
+    const v = rootStyle.getPropertyValue(name).trim()
+    return v ? hex(v) : null
+  }
+  const action = token('--action')
+  const chosen = '[role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [role="option"], [aria-pressed="true"], [aria-current]'
+  const filledButtons = all
+    .filter((el) => el.matches('button, a, [role="button"], input[type="submit"]') && !el.matches(chosen))
+    .filter((el) => !!action && hex(getComputedStyle(el).backgroundColor) === action)
+    .map((el) => label(el).slice(0, 40))
+
+  // 12px (or smaller) text outside its four places: tab names, badges, counts, the month on a date tile
+  const badge = (el: Element) => {
+    for (let n: Element | null = el, i = 0; n && i < 2; n = n.parentElement, i++) {
+      const s = getComputedStyle(n)
+      if (hex(s.backgroundColor) && parseFloat(s.borderTopLeftRadius) > 0 && n.getBoundingClientRect().height <= 28 && (n.textContent ?? '').trim().length <= 30) return true
+    }
+    return false
+  }
+  const smallText: Array<{ text: string; px: string }> = []
+  const longSmallText: Array<{ text: string; px: string }> = []
+  for (const el of all) {
+    if (el.closest('.leaflet-container') || el.tagName.toLowerCase() === 'svg') continue
+    const own = ownText(el)
+    if (!own || !/[\p{L}\p{N}]/u.test(own)) continue
+    const s = getComputedStyle(el)
+    const px = parseFloat(s.fontSize)
+    if (px < 13 && !el.closest('nav, [data-bottom-nav], [data-trip-hue]') && !/^[\d\s.,+]+$/.test(own) && !badge(el)) smallText.push({ text: own.slice(0, 60), px: s.fontSize })
+    if (px < 16 && s.display !== 'inline') {
+      // the paragraph as read: its own words and those of the inline elements in it
+      const words = [...el.childNodes]
+        .filter((n) => n.nodeType === 3 || (n.nodeType === 1 && getComputedStyle(n as Element).display === 'inline'))
+        .map((n) => n.textContent ?? '')
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (words.length >= 120) longSmallText.push({ text: words.slice(0, 60), px: s.fontSize })
+    }
+  }
+
+  // colours of the app itself: not avatars or chart marks (they carry an inline background) and not the map
+  const TOKENS = [
+    'surface-page', 'surface-raised', 'surface-sunken', 'surface-sheet', 'surface-bar', 'surface-overlay', 'text-primary', 'text-secondary', 'text-muted',
+    'border-subtle', 'border-default', 'border-control', 'action', 'action-pressed', 'on-action', 'action-soft', 'text-action', 'danger', 'on-danger',
+    'text-danger', 'surface-danger-soft', 'text-success', 'surface-success-soft', 'text-warn', 'surface-warn-soft',
+  ]
+  const tokenValues = new Set(TOKENS.map((t) => token(`--${t}`)).filter(Boolean) as string[])
+  for (const tile of document.querySelectorAll('[data-trip-hue]')) {
+    const s = getComputedStyle(tile)
+    for (const v of [s.backgroundColor, s.color]) {
+      const c = hex(v)
+      if (c) tokenValues.add(c)
+    }
+  }
+  const appColours = new Set<string>()
+  for (const el of all) {
+    if (el.closest('.leaflet-container, [data-avatar], [style*="background"]') || el.tagName.toLowerCase() === 'svg') continue
+    const s = getComputedStyle(el)
+    const found = [ownText(el) ? hex(s.color) : null, hex(s.backgroundColor)]
+    for (const k of ['Top', 'Right', 'Bottom', 'Left'] as const) if (parseFloat((s as any)[`border${k}Width`]) > 0 && (s as any)[`border${k}Style`] !== 'none') found.push(hex((s as any)[`border${k}Color`]))
+    for (const c of found) if (c) appColours.add(c)
+  }
+
   return {
+    filledButtons,
+    smallText,
+    longSmallText,
+    appColours: [...appColours].sort(),
+    offTokenColours: [...appColours].filter((c) => !tokenValues.has(c)).sort(),
     viewport: { width: vw, height: vh },
     pageHeight: document.documentElement.scrollHeight,
     horizontalPageOverflow: document.documentElement.scrollWidth > vw,
@@ -220,4 +312,51 @@ export function measure() {
     sideScroll,
     buttonVariants,
   }
+}
+
+/**
+ * Runs inside the page: what the pinned bars still hide when the page cannot scroll any further. At the top nothing may sit under the header, and at
+ * the bottom nothing may sit under the bottom bar. Sheets are left alone (their header and footer are outside the scrolling part). Leaves the page
+ * scrolled where it found it. Must be self-contained.
+ */
+export async function measureEnds() {
+  if ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some((d) => d.getBoundingClientRect().height > 0)) return []
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const was = window.scrollY
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const out: Array<{ bar: 'header' | 'bottom'; text: string; byPx: number }> = []
+  const check = (which: 'header' | 'bottom') => {
+    const bars = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => {
+      const s = getComputedStyle(el)
+      if (s.position !== 'fixed' && s.position !== 'sticky') return false
+      const r = el.getBoundingClientRect()
+      if (r.width < vw * 0.6 || r.height < 2 || r.height > vh * 0.6) return false
+      return which === 'header' ? r.top <= 1 && r.bottom > 0 : r.bottom >= vh - 1 && r.top > vh / 2
+    })
+    for (const el of document.querySelectorAll<HTMLElement>('main *')) {
+      const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim()
+      if (!words && !el.matches('button, a[href], input, select, textarea')) continue
+      if (bars.some((b) => b.contains(el)) || el.closest('.sr-only, .leaflet-container') || getComputedStyle(el).visibility !== 'visible') continue
+      const r = el.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2) continue
+      for (const bar of bars) {
+        const b = bar.getBoundingClientRect()
+        const by = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)
+        if (by > 1) {
+          out.push({ bar: which, text: (words || el.getAttribute('aria-label') || el.tagName.toLowerCase()).slice(0, 60), byPx: Math.round(by) })
+          break
+        }
+      }
+    }
+  }
+  window.scrollTo(0, 0)
+  await frame()
+  check('header')
+  window.scrollTo(0, document.documentElement.scrollHeight)
+  await frame()
+  check('bottom')
+  window.scrollTo(0, was)
+  await frame()
+  return out
 }

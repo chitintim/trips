@@ -4,9 +4,11 @@
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
-import { openAddExpense, openTripMenuItem } from '../support/app'
+import { openAdd, openAddExpense, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
+/** Set by the integrator once every redesign package is in: what needs the new screens runs only then. */
+const REDESIGN = process.env.REDESIGN === '1'
 
 interface Sheet {
   name: string
@@ -14,6 +16,8 @@ interface Sheet {
   target: string
   /** Opens the sheet, fills it in and returns the save button. */
   fill: (page: Page) => Promise<Locator>
+  /** Opened from the bottom bar's Add, so it needs the redesign. */
+  after?: boolean
 }
 
 const dialog = (page: Page) => page.getByRole('dialog').last()
@@ -45,8 +49,11 @@ const SHEETS: Sheet[] = [
     target: 'rpc/save_question',
     fill: async (page) => {
       await page.goto(`${T}/plan`)
-      await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
-      await dialog(page).getByRole('button', { name: /question|vote|ask the group/i }).first().click()
+      if (REDESIGN) await openAdd(page, 'A question for the group')
+      else {
+        await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+        await dialog(page).getByRole('button', { name: /question|vote|ask the group/i }).first().click()
+      }
       await dialog(page).getByRole('textbox', { name: /^Question/ }).fill('Where do we eat?')
       await dialog(page).getByRole('textbox', { name: /^Options/ }).fill('Pizza\nCurry')
       return dialog(page).getByRole('button', { name: /^(save|add|ask|post|create)/i }).last()
@@ -57,7 +64,7 @@ const SHEETS: Sheet[] = [
     target: 'rpc/save_booking',
     fill: async (page) => {
       await page.goto(`${T}?tab=console`)
-      await dialog(page).getByRole('tab', { name: /Bookings/ }).click()
+      await dialog(page).getByRole('tab', { name: /Bookings/ }).or(dialog(page).getByRole('radio', { name: /Bookings/ })).click()
       await dialog(page).getByRole('button', { name: /track/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /What did you book/ }).fill('Lodge deposit')
       return dialog(page).getByRole('button', { name: /^(save|add|track)/i }).last()
@@ -80,14 +87,45 @@ const SHEETS: Sheet[] = [
     target: 'rpc/create_trip_invitation',
     fill: async (page) => {
       await page.goto(`${T}/people`)
-      await page.getByRole('button', { name: 'Invite' }).filter({ visible: true }).first().click()
+      // "Invite" in the bottom bar before the redesign, the "Invite someone" row after it.
+      await page.getByRole('button', { name: /^Invite( someone)?\b/ }).filter({ visible: true }).first().click()
       return dialog(page).getByRole('button', { name: 'Make an invite link' })
+    },
+  },
+  {
+    name: 'to-do from Add',
+    target: 'rest/trip_actions',
+    after: true,
+    fill: async (page) => {
+      await page.goto(T)
+      await openAdd(page, 'To-do')
+      await dialog(page).getByRole('textbox', { name: /^Title/ }).fill('Pack the boots')
+      return dialog(page).locator('button[type="submit"]')
+    },
+  },
+  {
+    name: 'note from Add',
+    target: 'rest/trip_notes',
+    after: true,
+    fill: async (page) => {
+      await page.goto(T)
+      await openAdd(page, 'Note')
+      await dialog(page).getByRole('textbox', { name: 'Message' }).fill('Bring cash')
+      return dialog(page).locator('button[type="submit"]')
     },
   },
 ]
 
 /** Sheets that are only measured (their saves are not the point here). */
-const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
+const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void>; after?: boolean }> = [
+  ...(['Something that’s happening', 'An idea'] as const).map((what) => ({
+    name: what.toLowerCase(),
+    after: true,
+    open: async (page: Page) => {
+      await page.goto(T)
+      await openAdd(page, what)
+    },
+  })),
   { name: 'travel details', open: (page) => page.goto(`${T}?open=travel-details`).then(() => undefined) },
   {
     name: 'profile',
@@ -107,7 +145,7 @@ const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }>
     name: 'ask',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: 'Ask the assistant' }).click()
+      await page.getByRole('button', { name: /^Ask( the assistant)?$/ }).click()
       await expect(dialog(page).locator('textarea')).toBeVisible()
     },
   },
@@ -131,6 +169,7 @@ test.describe('on a phone', () => {
 
   for (const sheet of SHEETS) {
     test(`${sheet.name}: fields are at least 16px and the save button at least 44px`, async ({ page }) => {
+      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       const save = await sheet.fill(page)
       expect(await smallFields(dialog(page)), 'fields that would make iOS zoom').toEqual([])
       expect(Math.round((await save.boundingBox())!.height), 'save button height').toBeGreaterThanOrEqual(44)
@@ -139,6 +178,7 @@ test.describe('on a phone', () => {
 
   for (const sheet of ALSO_MEASURE) {
     test(`${sheet.name}: fields are at least 16px`, async ({ page }) => {
+      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       await sheet.open(page)
       await expect(dialog(page)).toBeVisible()
       await page.waitForLoadState('networkidle')
@@ -158,6 +198,7 @@ test.describe('on a phone', () => {
 
 for (const sheet of SHEETS) {
   test(`${sheet.name}: a double tap on save sends one write`, async ({ page, mock, hasTouch }) => {
+    test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
     const save = await sheet.fill(page)
     // Hold the answer so the second tap lands while the first save is still running.
     mock.override({ match: (target, method) => method === 'POST' && target === sheet.target, delay: 700 })
@@ -176,6 +217,7 @@ for (const sheet of SHEETS) {
 
   for (const failure of ['server error', 'dropped connection'] as const) {
     test(`${sheet.name}: a save that fails (${failure}) says so plainly and can be tried again`, async ({ page, mock }) => {
+      test.fixme(!!sheet.after && !REDESIGN, 'after the redesign merge')
       const save = await sheet.fill(page)
       const match = (target: string, method: string) => method === 'POST' && target === sheet.target
       mock.override(

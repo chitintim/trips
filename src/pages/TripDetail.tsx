@@ -349,6 +349,7 @@ function TripDetailScreen() {
     // `?open=ask` opens the assistant over the current space instead of switching to Today.
     // A link that lands from the address replaces the entry; a link tapped inside the app (an assistant card) is a step you can Back out of.
     if (plan.open?.sheet !== 'ask') goSpace(plan.space, { replace: openFromAddress.current })
+    if (plan.hash && trip) navigate({ pathname: spacePath(trip.id, plan.space), hash: plan.hash }, { replace: true })
     if (plan.toast) showToast({ type: 'info', message: plan.toast })
     const sheet = plan.open
     if (!sheet) return

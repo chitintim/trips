@@ -30,10 +30,9 @@ async function writeControls(page: Page): Promise<string[]> {
 const archive = (mock: MockBackend) => {
   mock.db.trips.find((t) => t.id === ID.tripPlan)!.archived_at = new Date().toISOString()
 }
-/** Money folds past days away: open them, so their rows are there to check. */
+/** Money lists its days open: wait for them, so their rows are there to check. */
 const openDays = async (page: Page) => {
-  await expect(page.getByRole('button', { name: /expenses? ·/ }).first()).toBeVisible()
-  for (const day of await page.getByRole('button', { name: /expenses? ·/ }).all()) if ((await day.getAttribute('aria-expanded')) === 'false') await day.click()
+  await expect(page.getByRole('heading', { level: 3, name: /(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/ }).first()).toBeVisible()
 }
 const close = async (page: Page) => {
   await page.keyboard.press('Escape')
@@ -83,9 +82,12 @@ for (const who of ['organiser', 'participant'] as Who[]) {
     await expect(page.getByRole('dialog')).toBeVisible()
     expect((await writeControls(page)).filter((c) => !c.startsWith('radio')), 'Settle up').toEqual([])
     await close(page)
-    await page.getByRole('button', { name: /See my breakdown/ }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('button', { name: /How this adds up/ }).click()
+    await page.getByRole('button', { name: 'See what\'s in it' }).click()
+    await expect(page.getByRole('dialog', { name: 'What you paid and owe' })).toBeVisible()
     expect(await writeControls(page), 'My breakdown').toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(1)
     await close(page)
 
     await page.goto(`/claim/${CLAIM_CODE}`)

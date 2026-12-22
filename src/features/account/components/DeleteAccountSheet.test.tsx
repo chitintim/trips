@@ -43,7 +43,7 @@ describe('DeleteAccountSheet', () => {
     expect(button().disabled).toBe(true)
     type('Delete my account')
     fireEvent.click(button())
-    fireEvent.submit(button().closest('form')!)
+    fireEvent.submit(document.querySelector('form')!)
     await waitFor(() => expect(left).toHaveBeenCalledTimes(1))
     expect(supabaseMock.functions.invoke).toHaveBeenCalledTimes(1)
     expect(supabaseMock.functions.invoke).toHaveBeenCalledWith('delete-account', { body: { action: 'delete_me', confirm: 'delete my account' } })

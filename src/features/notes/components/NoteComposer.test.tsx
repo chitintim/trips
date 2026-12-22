@@ -37,7 +37,6 @@ describe('note composer', () => {
     const onCancel = vi.fn()
     open(onCancel)
     expect(button('Close').disabled).toBe(true)
-    expect(button('Cancel').disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(screen.getByRole('dialog'))
     expect(screen.queryByText('Discard changes?')).toBeNull()

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { computeWaitingOn } from '../todos/computeTodos'
 import { todoCountLabel } from '../todos/copy'
 import type { SnapshotExpense, SnapshotParticipant, SnapshotSection, SnapshotTrip, TripSnapshot } from '../todos/types'
-import { buildOrganiserSummary } from '../../features/today/lib/organiserSummaryModel'
+import { organisingList } from '../../features/today/lib/organisingList'
 import { todayListModel, todoSurfaceCore, tripCardBadgeCount } from './todoSurfaces'
 import { buildAnsweredSectionVoters } from '../answers/answers'
 import { buildTodoViews, groupTodos } from '../../features/actions/lib/todoModel'
@@ -426,14 +426,11 @@ describe('organiser lifecycle fixtures (decide / tie / book / close answers)', (
     expect(todoSurfaceCore(FIXTURES.ownPastDeadline, 'sam', NOW).allTodos.map((x) => x.kind)).toEqual(['answer'])
   })
 
-  it('the Today organiser card says what to do about it, and calls the tie out', () => {
-    const s = FIXTURES.deadlineTie
-    const summary = buildOrganiserSummary(computeWaitingOn(s, NOW), 'tim', todoSurfaceCore(s, 'tim', NOW).allTodos)
-    expect(summary.headline).toContain('1 tied')
-    expect(summary.lines[0]).toBe('Tie: choose a winner for Where to stay — any organiser can do this (1)')
-    const leader = buildOrganiserSummary(computeWaitingOn(FIXTURES.deadlineLeader, NOW), 'tim', todoSurfaceCore(FIXTURES.deadlineLeader, 'tim', NOW).allTodos)
-    expect(leader.headline).toContain('1 to decide')
-    expect(leader.lines[0]).toBe('Decide: Where to stay — any organiser can do this (1)')
+  it('the Today organiser list says what to do about it, and calls the tie out', () => {
+    const rows = (s: TripSnapshot) =>
+      organisingList({ deadlines: [], todos: todoSurfaceCore(s, 'tim', NOW).allTodos.filter((t) => t.group === 'organiser'), winningDates: null, stage: null, waitingPeople: 0, readOnly: false })
+    expect(rows(FIXTURES.deadlineTie)[0].title).toBe('Tie: choose a winner for Where to stay')
+    expect(rows(FIXTURES.deadlineLeader)[0].title).toMatch(/^Decide: Where to stay/)
   })
 
   it('decided by anyone (or the auto-decide job) clears the Decide / Tie to-do on every surface', () => {

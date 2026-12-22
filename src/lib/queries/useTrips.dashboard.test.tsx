@@ -78,9 +78,9 @@ describe('TripCard', () => {
 })
 
 describe('dashboard order', () => {
-  it('puts trips that need the person first, using the count from the list', () => {
+  it('orders by date alone: "needs you" moves nothing up', () => {
     const rows = [tripFromDashboardRow(row('later', { attention: 0 })), tripFromDashboardRow({ ...row('needs', { attention: 1 }), trip: trip('needs', { start_date: '2027-06-01', end_date: '2027-06-03' }) })]
-    const ordered = orderDashboardTrips(rows, Object.fromEntries(rows.map((t) => [t.id, t.attention_count ?? 0])), '2027-01-01')
-    expect(ordered.active.map((t) => t.id)).toEqual(['needs', 'later'])
+    const ordered = orderDashboardTrips(rows, '2027-01-01')
+    expect(ordered.active.map((t) => t.id)).toEqual(['later', 'needs'])
   })
 })

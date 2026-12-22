@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { blockerSentences, deleteRefusal, nameMatches, type DeleteCheck } from './lifecycle'
 import { lifecycleMenu } from '../components/TripLifecycle'
 import { computeTripPermissions } from '../../../hooks/useTripPermissions'
-import { selectLandingTrip } from '../../dashboard/lib/landing'
 import { eligibleShareTrips } from '../../../pages/shareFlow'
 
 const sam = { userId: 'sam', name: 'Sam', netBalanceMinor: 1200 }
@@ -62,10 +61,7 @@ describe('the trip menu', () => {
 
 describe('archived and hidden trips elsewhere', () => {
   const trip = { id: 't', name: 'T', status: 'gathering_interest', start_date: '2099-01-01', end_date: '2099-01-02', is_public: false, created_by: 'u', is_member: true, time_zone: null }
-  it('is never offered as the trip to jump into, nor to share into', () => {
-    expect(selectLandingTrip([trip] as never[], 'u')).not.toBeNull()
-    expect(selectLandingTrip([{ ...trip, archived_at: '2027-01-01' }] as never[], 'u')).toBeNull()
-    expect(selectLandingTrip([{ ...trip, hidden: true }] as never[], 'u')).toBeNull()
+  it('is never offered as a trip to share into', () => {
     expect(eligibleShareTrips([trip])).toHaveLength(1)
     expect(eligibleShareTrips([{ ...trip, archived_at: '2027-01-01' }])).toHaveLength(0)
   })

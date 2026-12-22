@@ -24,7 +24,7 @@ function giveOliveHandles(mock: MockBackend, changedAt = '2026-01-03T10:00:00Z')
 const settleUp = async (page: Page, mock: MockBackend) => {
   await signIn(page, mock, 'participant')
   await page.goto(`/${ID.tripPlan}/money`)
-  await page.getByRole('button', { name: 'Settle', exact: true }).click()
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   await expect(page.getByRole('button', { name: 'My payment details' })).toBeVisible()
 }
 

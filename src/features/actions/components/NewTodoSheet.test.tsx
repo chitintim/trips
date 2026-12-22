@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { useLocation } from 'react-router-dom'
 
-const create = vi.fn(async () => ({ id: 'new-1' }))
-const quiet = () => ({ mutateAsync: vi.fn(), isPending: false })
+const { create, quiet } = vi.hoisted(() => ({ create: vi.fn(async () => ({ id: 'new-1' })), quiet: () => ({ mutateAsync: async () => undefined, isPending: false }) }))
 
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))

@@ -335,7 +335,7 @@ describe('planDeepLink', () => {
 
   describe('waitlist', () => {
     it('sends an organiser to People and anyone else to Today', () => {
-      expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: true }))).toEqual({ space: 'people' })
+      expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: true }))).toEqual({ space: 'people', hash: '#waitlist' })
       expect(planDeepLink({ kind: 'waitlist' }, ctx({ isOrganizer: false }))).toEqual({ space: 'today' })
     })
   })

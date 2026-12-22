@@ -1,4 +1,4 @@
-import { dateDerivedStage, effectiveTripStage } from '../../../lib/tripStage'
+import { effectiveTripStage } from '../../../lib/tripStage'
 import type { Trip } from '../../../types'
 
 /** Which trips are a person's own, and the order "Your trips" shows them in. Pure functions. */
@@ -14,29 +14,6 @@ export function isMyTrip(trip: Pick<TripLike, 'is_public' | 'created_by' | 'is_m
   return !trip.is_public || trip.is_member === true || trip.created_by === userId
 }
 
-type LandingTripLike = TripLike & Pick<Trip, 'name'>
-
-/**
- * The trip under way (soonest to end), else the nearest upcoming one; never an archived or hidden one.
- * The app no longer offers to jump to it. Only trip-lifecycle/lib/lifecycle.test.ts still calls this.
- */
-export function selectLandingTrip<T extends LandingTripLike>(
-  trips: T[],
-  userId: string,
-  today: Date | string = new Date()
-): T | null {
-  // an archived or hidden trip is never offered
-  const candidates = trips.filter((t) => !(t as { archived_at?: string | null }).archived_at && !(t as { hidden?: boolean }).hidden && isMyTrip(t, userId) && effectiveTripStage(t, today) !== 'trip_completed')
-  const ongoing = candidates
-    .filter((t) => dateDerivedStage(t, today) === 'trip_ongoing')
-    .sort((a, b) => a.end_date.localeCompare(b.end_date))
-  if (ongoing.length > 0) return ongoing[0]
-  const upcoming = candidates
-    .filter((t) => dateDerivedStage(t, today) === null) // dates fully in the future
-    .sort((a, b) => a.start_date.localeCompare(b.start_date))
-  return upcoming[0] ?? null
-}
-
 export interface OrderedDashboardTrips<T> {
   /** Current trips: under way first, then upcoming by date. */
   active: T[]
@@ -49,8 +26,6 @@ export interface OrderedDashboardTrips<T> {
  */
 export function orderDashboardTrips<T extends TripLike>(
   trips: T[],
-  /** Not used: "Needs you" no longer changes the order. Still accepted while a test outside this package passes it. */
-  _attentionCounts: Record<string, number> = {},
   today: Date | string = new Date()
 ): OrderedDashboardTrips<T> {
   const past: T[] = []

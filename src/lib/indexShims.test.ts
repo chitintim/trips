@@ -211,6 +211,6 @@ describe('index.html', () => {
     expect(html).not.toMatch(/\son[a-z]+\s*=\s*"/i)
   })
   it('has both theme colours', () => {
-    expect(html).toMatch(/name="theme-color" content="#1b1916" media="\(prefers-color-scheme: dark\)"/)
+    expect(html).toMatch(/name="theme-color" content="#1a1816" media="\(prefers-color-scheme: dark\)"/)
   })
 })

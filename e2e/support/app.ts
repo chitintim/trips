@@ -2,16 +2,9 @@
 import type { Page } from '@playwright/test'
 import { expect } from './test'
 
-/** The Money list groups expenses by day, some of them folded away: open them all. */
+/** The Money list shows its days open: wait for the first one. */
 export async function openDayGroups(page: Page) {
-  const headers = page.getByRole('button', { name: /(expense|payment)s?( ·|$)/ })
-  await expect(headers.first()).toBeVisible()
-  // Payments and expenses load separately; a group that arrives late would otherwise stay folded.
-  await page.waitForLoadState('networkidle')
-  await expect(async () => {
-    for (const h of await headers.all()) if ((await h.getAttribute('aria-expanded')) === 'false') await h.click()
-    await expect(page.getByRole('button', { name: /(expense|payment)s?( ·|$)/, expanded: false })).toHaveCount(0, { timeout: 500 })
-  }).toPass()
+  await expect(page.getByRole('heading', { level: 3, name: /(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/ }).first()).toBeVisible()
 }
 
 /** The space buttons: the bottom bar on a phone, the sidebar on a desktop (the other one is hidden). */

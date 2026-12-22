@@ -184,6 +184,8 @@ export interface DeepLinkPlan {
   open?: DeepLinkSheet
   /** Soft-failure message: shown as a brief toast. */
   toast?: string
+  /** A place on the space to land on (People scrolls to '#waitlist'). */
+  hash?: string
 }
 
 /** Shown when a link points at something that no longer exists, or the data never loaded. */
@@ -317,8 +319,8 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
       return { space: 'people' }
 
     case 'waitlist':
-      // The waitlist tab lives on People; only an organiser can offer a place.
-      return ctx.isOrganizer ? { space: 'people' } : { space: 'today' }
+      // The waitlist is a group on People; only an organiser can offer a place.
+      return ctx.isOrganizer ? { space: 'people', hash: '#waitlist' } : { space: 'today' }
 
     case 'setup': {
       if (!ctx.isOrganizer) return { space: 'today' }

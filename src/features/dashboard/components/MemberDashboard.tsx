@@ -39,7 +39,7 @@ export function MemberDashboard() {
   }, [trips, user, dayKey])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ordered = useMemo(() => orderDashboardTrips(myTrips, {}), [myTrips, dayKey])
+  const ordered = useMemo(() => orderDashboardTrips(myTrips), [myTrips, dayKey])
 
   const loadFailed = isError && !trips
   const noTrips = !isLoading && !loadFailed && myTrips.length === 0

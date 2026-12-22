@@ -703,7 +703,8 @@ export const SCREENS: Screen[] = [
     before: (c) => answer(c, 'rpc/trip_delete_check', { can_delete: true, reason: null, override_available: false, counts: { people: 12, expenses: 0, payments: 0 } }),
     act: async (c) => {
       await openMenu(c, 'Delete trip')
-      await expect(dialog(c.page).getByRole('textbox')).toBeVisible()
+      // WebKit under load now and then draws the answer of the delete check seconds late (2 in 80, always arrived).
+      await expect(dialog(c.page).getByRole('textbox')).toBeVisible({ timeout: 20_000 })
       await idle(c.page)
     },
   },

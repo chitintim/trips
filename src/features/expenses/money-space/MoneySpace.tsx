@@ -6,6 +6,8 @@ import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
+import { computePendingMismatches, computeSuggestedPayments } from '../settle-up/settleUpLogic'
+import { buildSettleUpPeople } from '../settle-up/settleUpPeople'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useExpenses } from '../../../lib/queries/useExpenses'
@@ -89,6 +91,13 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const toConfirm = settlements.filter((s) => s.status === 'marked_paid' && s.to_user_id === user?.id && !isDisputed(s))
   const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || participantsByUserId[id]?.user.email || 'Someone'
 
+  // What Settle up would suggest now, to say when a payment waiting here no longer matches it (the same sum as on Settle up).
+  const mismatches = useMemo(() => {
+    if (toConfirm.length === 0 || !inputsSettled) return new Map<string, number>()
+    const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency: trip.base_currency, active: participants, all: allParticipants })
+    return computePendingMismatches(settlements, computeSuggestedPayments(expenses, settlements, people, trip.base_currency, true, carryovers), trip.base_currency)
+  }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants])
+
   // ?editExpense=<id> (from "Edit items" on Who had what) opens that expense in the editor once the list has loaded.
   const editRequest = searchParams.get('editExpense')
   useEffect(() => {
@@ -151,6 +160,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           baseCurrency={trip.base_currency}
           primary={i === 0}
           canDispute={disputeSupported(settlements)}
+          mismatch={mismatches.get(s.id)}
         />
       ))}
 
@@ -211,7 +221,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         </div>
       </Section>
 
-      {adding && !moneyLocked && (
+      {/* Frozen while it is open: the sheet stays and says why. */}
+      {adding && !archived && (
         <QuickCaptureSheet key={addKey} isOpen onClose={() => setAdding(false)} trip={trip} participants={participants} allExpenses={expenses} />
       )}
       <ExpenseDetailSheet

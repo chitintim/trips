@@ -3,6 +3,7 @@ import { Button, Card, EmptyState } from '../../../components/ui'
 import { formatDay } from '../../../lib/time'
 import { ExpenseRow } from './ExpenseRow'
 import { SettlementFeedRow } from './SettlementFeedRow'
+import { pageFeed } from './feedPage'
 import { classifyDayLabel } from '../lib/expenseRowInsights'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { MoneyFeedDayGroup } from '../lib/settlementFeed'
@@ -40,19 +41,10 @@ export function ExpenseFeed({ grouped, participantsByUserId, baseCurrency, curre
   const [limit, setLimit] = useState(EXPENSES_PER_PAGE)
 
   if (grouped.length === 0) {
-    return <EmptyState compact title="No expenses yet" action={onAddExpense ? <Button onClick={onAddExpense}>Add expense</Button> : undefined} />
+    return <EmptyState compact title="No expenses yet" description="Add the first one and Trips works out who owes what." action={onAddExpense ? <Button onClick={onAddExpense}>Add expense</Button> : undefined} />
   }
 
-  let left = limit
-  const shown: MoneyFeedDayGroup[] = []
-  for (const day of grouped) {
-    if (left <= 0) break
-    const expenses = day.expenses.slice(0, left)
-    left -= expenses.length
-    // A day cut short keeps its payments for the next page.
-    shown.push({ date: day.date, expenses, settlements: expenses.length === day.expenses.length ? day.settlements : [] })
-  }
-  const more = grouped.reduce((n, d) => n + d.expenses.length, 0) > limit
+  const { shown, more } = pageFeed(grouped, limit)
 
   return (
     <div className="space-y-4">

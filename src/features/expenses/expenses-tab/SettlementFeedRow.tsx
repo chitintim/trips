@@ -34,7 +34,7 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
     <Row
       leading={<Icon name="swap" label="Payment" />}
       title={`${nameOf(settlement.from_user_id)} paid ${currentUserId === settlement.to_user_id ? 'you' : nameOf(settlement.to_user_id)}`}
-      meta={[waiting ?? 'Payment', memo].filter(Boolean).join(' · ')}
+      meta={[waiting ?? 'Payment', pending && 'not in the balances yet', memo].filter(Boolean).join(' · ')}
       trailing={formatMoney(settlement.amount, settlement.currency || baseCurrency)}
     />
   )

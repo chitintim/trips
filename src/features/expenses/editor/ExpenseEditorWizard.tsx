@@ -835,10 +835,10 @@ export function ExpenseEditorWizard({
     <div className="space-y-2" role="group" aria-label="How to split this receipt">
       <p className="text-body text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
       <div className="flex flex-col sm:flex-row gap-2">
-        <Button type="button" variant="secondary" fullWidth onClick={openItemized}>
+        <Button type="button" variant="primary" fullWidth onClick={openItemized}>
           {choice.label}
         </Button>
-        <Button type="button" variant="quiet" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
+        <Button type="button" variant="secondary" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
           Just split the total
         </Button>
       </div>
@@ -934,6 +934,7 @@ export function ExpenseEditorWizard({
           ) : undefined
         }
         topSlot={topSlot}
+        quietSubmit={showChoice}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
         currentUserId={user?.id ?? ''}
       />

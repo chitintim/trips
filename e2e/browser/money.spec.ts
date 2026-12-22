@@ -2,7 +2,7 @@
 /** The money flows, end to end against the mock. The people flows are in people.spec.ts. */
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, ID, type Problems } from '../support/test'
-import { PNG_1PX, parsedReceipt, type MockBackend } from '../support/mock'
+import { PNG_1PX, PDF_BYTES, parsedReceipt, type MockBackend } from '../support/mock'
 import { openAddExpense, openDayGroups } from '../support/app'
 
 const T = `/${ID.tripPlan}`
@@ -240,6 +240,9 @@ test('one tap from Money to the amount, with the cursor in it', async ({ page, m
   await expect(page.getByRole('textbox', { name: 'Amount' })).toBeFocused()
   await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add expense')
   await page.getByRole('textbox', { name: 'Amount' }).fill('60')
+  // With something still missing the button names no amount.
+  await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add expense')
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
   await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add £60')
 })
 
@@ -274,4 +277,185 @@ test('the first expense is on the first screen, and no amount is red for being o
     return [...document.querySelectorAll('main *')].filter((e) => /[£¥€]\d/.test(e.textContent ?? '') && !e.children.length && getComputedStyle(e).color === colour).length
   })
   expect(red).toBe(0)
+})
+
+test.describe('receipts, settling up and the list', () => {
+  const amount = (page: Page) => editor(page).getByRole('textbox', { name: 'Amount', exact: true })
+  const submit = (page: Page) => editor(page).locator('button[type="submit"]')
+
+  test('"Just attach it" attaches the photo, reads nothing and changes nothing', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await amount(page).fill('12')
+    await editor(page).getByRole('textbox', { name: 'What was it for?' }).fill('Kept as typed')
+    await editor(page).getByRole('button', { name: /Scan or attach a receipt/ }).click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Just attach it' }).click()
+    await (await chooser).setFiles({ name: 'receipt.pdf', mimeType: 'application/pdf', buffer: PDF_BYTES })
+    await expect(editor(page).getByText('Receipt attached')).toBeVisible()
+    await expect(amount(page)).toHaveValue('12')
+    await submit(page).click()
+    const body = await saved(mock)
+    expect(body.p_expense).toMatchObject({ amount: 12, description: 'Kept as typed' })
+    expect(body.p_expense.receipt_url).toBeTruthy()
+    expect(mock.writesTo('functions/parse-receipt')).toHaveLength(0)
+  })
+
+  test('after a scan the itemise choice has the filled button', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await scanInForm(page)
+    await expectScanPrefill(page)
+    const filled = () => editor(page).evaluate((d) => {
+      const probe = document.createElement('i')
+      probe.style.background = 'var(--action)'
+      d.append(probe)
+      const action = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return [...d.querySelectorAll('button')].filter((b) => getComputedStyle(b).backgroundColor === action && !b.hasAttribute('aria-pressed')).map((b) => b.textContent)
+    })
+    await expect.poll(filled).toEqual(['Itemise · 1 item read'])
+    await editor(page).getByRole('button', { name: 'Just split the total' }).click()
+    await expect.poll(filled).toEqual([await submit(page).textContent()])
+  })
+
+  test('a custom split that does not add up says by how much, and the button names no amount', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await amount(page).fill('18400')
+    await editor(page).getByRole('textbox', { name: 'What was it for?' }).fill('Dinner')
+    await expect(amount(page)).toHaveValue('18,400')
+    await expect(editor(page).getByText(/^= /)).toHaveCount(0)
+    await editor(page).getByRole('button', { name: /^Split equally / }).click()
+    await editor(page).getByRole('button', { name: 'Custom', exact: true }).click()
+    await editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' }).fill('100')
+    await expect(submit(page)).toHaveText('Add expense')
+    await expect(editor(page).getByText('£18,300.00 still to share out')).toBeVisible()
+    await editor(page).getByRole('textbox', { name: 'Amount for Pat Participant' }).fill('19000')
+    await expect(editor(page).getByText('£600.00 too much')).toBeVisible()
+    await submit(page).click()
+    expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
+  })
+
+  test('frozen while Add expense is open: the sheet stays and says why', async ({ page, mock }) => {
+    await page.clock.install()
+    await money(page, mock)
+    await openAddExpense(page)
+    await amount(page).fill('5')
+    mock.db.trips.find((t) => t.id === ID.tripPlan)!.settlement_snapshot = { transactions: [], balances: [], created_at: new Date().toISOString() }
+    // The trip is read again when the window gets the focus back and what was read is no longer fresh.
+    await page.clock.fastForward('01:00')
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('dialog', { name: 'Add expense' })).toContainText('Balances are frozen')
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByText('Balances are frozen.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Open Settle up/ })).toBeVisible()
+  })
+
+  test('square on a finished trip that is not frozen: Settle up is one tap away', async ({ page, mock }) => {
+    const trip = mock.db.trips.find((t) => t.id === ID.tripDone)!
+    Object.assign(trip, { settlement_snapshot: null, settlement_snapshot_at: null, settlement_snapshot_by: null })
+    await signIn(page, mock)
+    await page.goto(`/${ID.tripDone}/money`)
+    await expect(page.getByRole('heading', { name: 'All square' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Record a payment/ })).toBeVisible()
+    await page.getByRole('button', { name: /Open Settle up/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Settle up' })
+    await expect(sheet.getByRole('button', { name: 'My statement' })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: /CSV|Export/i }).first()).toBeVisible()
+  })
+
+  test('a payment to confirm shows the note and that the balance changed', async ({ page, mock }) => {
+    mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-9000-000000000001', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 400, status: 'marked_paid', notes: 'Sent from the airport' })
+    await money(page, mock)
+    await expect(page.getByText('Note from Pat Participant: "Sent from the airport"')).toBeVisible()
+    await expect(page.getByText(/Expenses changed since this was marked paid — the current balance suggests £[\d.,]+ instead of £400/)).toBeVisible()
+    await expect(page.getByText(/not in the balances yet/)).toBeVisible()
+  })
+
+  test('twenty expenses and an older payment: "Show earlier" reaches it', async ({ page, mock }) => {
+    const [first] = mock.db.expenses
+    const split = mock.db.expense_splits.find((s) => s.expense_id === first.id)!
+    mock.db.expenses = mock.db.expenses.filter((e) => e.trip_id !== ID.tripPlan)
+    for (let i = 0; i < 20; i++) {
+      const id = `00000000-0000-4000-9000-0000000001${String(i).padStart(2, '0')}`
+      mock.db.expenses.push({ ...first, id, description: `Round ${i + 1}`, payment_date: '2026-05-02' })
+      mock.db.expense_splits.push({ ...split, id: `${id.slice(0, -4)}02${id.slice(-2)}`, expense_id: id })
+    }
+    mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-9000-000000000002', trip_id: ID.tripPlan, amount: 3, settled_at: '2026-04-01T10:00:00.000Z' })
+    await money(page, mock)
+    await expect(page.getByText('Pat Participant paid you')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show earlier' }).click()
+    await expect(page.getByText('Pat Participant paid you')).toBeVisible()
+  })
+
+  test('the itemised editor: its panel belongs to its tab, and printed prices say so', async ({ page, mock }) => {
+    await money(page, mock)
+    await openAddExpense(page)
+    await scanInForm(page)
+    await editor(page).getByRole('button', { name: /^Itemise ·/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })
+    const tab = sheet.getByRole('tab', { name: 'Line items' })
+    const panel = sheet.getByRole('tabpanel', { name: 'Line items' })
+    expect(await tab.getAttribute('aria-controls')).toBe(await panel.getAttribute('id'))
+    await expect(sheet.locator('[data-sheet-footer]').getByRole('button', { name: 'Save, then who had what' })).toBeVisible()
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const width of [390, 320]) {
+      test(`Add expense with a long name at ${width}px, ${scheme}: nothing broken, small or sideways`, async ({ page, mock }) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 780 })
+        mock.db.users.find((u) => u.id === ID.gina)!.full_name = 'Alexander Featherstonehaugh-Cholmondeley'
+        await money(page, mock)
+        await openAddExpense(page)
+        await amount(page).fill('60')
+        await editor(page).getByRole('button', { name: /^Split equally / }).click()
+        for (const mode of ['Custom', '%', 'Shares']) {
+          await editor(page).getByRole('button', { name: mode, exact: true }).click()
+          const found = await editor(page).evaluate((dialog) => {
+            const broken: string[] = []
+            for (const name of dialog.querySelectorAll('.wrap-names')) {
+              const node = name.firstChild!
+              const text = node.textContent!
+              const range = document.createRange()
+              for (const m of text.matchAll(/[^\s-]+/g)) {
+                range.setStart(node, m.index)
+                range.setEnd(node, m.index + m[0].length)
+                if (range.getClientRects().length > 1) broken.push(m[0])
+              }
+            }
+            const fields = [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label^="Amount for"], input[aria-label^="Percentage for"]')].map((i) => {
+              const row = i.closest('.flex-wrap')!
+              const name = row.querySelector('.wrap-names')!.getBoundingClientRect()
+              const box = i.getBoundingClientRect()
+              return { width: box.width, beside: box.top < name.bottom }
+            })
+            const scroller = [...dialog.querySelectorAll<HTMLElement>('*')].filter((e) => getComputedStyle(e).overflowY === 'auto')
+            const small = [...dialog.querySelectorAll<HTMLElement>('button, input:not([type="file"])')].filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map((e) => e.outerHTML.slice(0, 80))
+            const footer = dialog.querySelector<HTMLElement>('[data-sheet-footer]')!
+            return {
+              broken,
+              fields,
+              sideways: scroller.some((e) => e.scrollWidth > e.clientWidth),
+              small,
+              // Under the pinned bar there is only the sheet: the body ends where the bar starts.
+              overlap: footer.getBoundingClientRect().top < footer.previousElementSibling!.getBoundingClientRect().bottom - 0.5,
+              footerBackground: getComputedStyle(footer).backgroundColor,
+            }
+          })
+          expect(found.broken, mode).toEqual([])
+          expect(found.sideways, mode).toBe(false)
+          expect(found.small, mode).toEqual([])
+          expect(found.overlap, mode).toBe(false)
+          expect(found.footerBackground).toBe('rgba(0, 0, 0, 0)')
+          for (const f of found.fields) {
+            expect(f.width, mode).toBeGreaterThanOrEqual(mode === 'Custom' ? 112 : 96)
+            if (width === 390) expect(f.beside, mode).toBe(true)
+          }
+        }
+      })
+    }
+  }
 })

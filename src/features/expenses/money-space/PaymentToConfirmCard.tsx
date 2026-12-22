@@ -1,4 +1,4 @@
-import { Button, Card, useToast } from '../../../components/ui'
+import { Banner, Button, Card, useToast } from '../../../components/ui'
 import { useReceiverDisputeReceipt, useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
@@ -15,16 +15,19 @@ export interface PaymentToConfirmCardProps {
   primary: boolean
   /** The database knows "It hasn't arrived". */
   canDispute: boolean
+  /** What the balances suggest today, when that is no longer the amount marked paid. */
+  mismatch?: number
 }
 
 /** Somebody says they paid you: it comes first on Money. The same two writes as on Settle up. */
-export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverName, baseCurrency, primary, canDispute }: PaymentToConfirmCardProps) {
+export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverName, baseCurrency, primary, canDispute, mismatch }: PaymentToConfirmCardProps) {
   const { showToast } = useToast()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const dispute = useReceiverDisputeReceipt(tripId)
   const logActivity = useTripActivityLog(tripId)
   const day = formatInstantDay(settlement.settled_at, deviceZone())
 
+  const currency = settlement.currency || baseCurrency
   const confirm = () =>
     updateStatus.mutate(
       { settlementId: settlement.id, status: 'confirmed' },
@@ -38,10 +41,20 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
     <Card className="space-y-3">
       <div>
         <p className="break-words text-body font-semibold text-[var(--text-primary)]">
-          {payerName} says they paid you {formatMoney(settlement.amount, settlement.currency || baseCurrency)}
+          {payerName} says they paid you {formatMoney(settlement.amount, currency)}
         </p>
         <p className="text-meta text-[var(--text-muted)]">{settlement.payment_method ? `By ${settlement.payment_method} on ${day}` : `On ${day}`}</p>
       </div>
+      {(settlement.notes || mismatch !== undefined) && (
+        <Banner tone={mismatch === undefined ? 'neutral' : 'warn'}>
+          {settlement.notes && <p>Note from {payerName}: "{settlement.notes}"</p>}
+          {mismatch !== undefined && (
+            <p>
+              Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatch, currency)} instead of {formatMoney(settlement.amount, currency)}. This record is kept — an organiser should review before confirming.
+            </p>
+          )}
+        </Banner>
+      )}
       {/* one-primary: the caller fills only the first card */}
       <Button variant={primary ? 'primary' : 'secondary'} fullWidth isLoading={updateStatus.isPending} onClick={confirm}>
         Confirm received

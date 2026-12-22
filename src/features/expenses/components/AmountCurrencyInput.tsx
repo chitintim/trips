@@ -3,6 +3,7 @@ import { Button, Chip, Icon, Input } from '../../../components/ui'
 import { FREQUENT_CURRENCIES, currencySymbol, formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { searchCurrencies } from '../lib/currencyList'
+import { groupedAmount, saysItself } from './groupedAmount'
 
 export interface AmountCurrencyInputProps {
   amount: string
@@ -25,9 +26,11 @@ export interface AmountCurrencyInputProps {
  * The shared money field: amount + currency. Frequent currencies are pinned as
  * quick-select chips, any ISO 4217 code is searchable via a small popover.
  * The amount is a plain text input (not `type=number`) so partial typing and
- * comma decimals are not fought by the browser; what was typed is read with
- * `parseMoneyInput` and shown back under the field ("= £1,234.50"), or a plain
- * message when it cannot be read ("GBP has 2 decimal places").
+ * comma decimals are not fought by the browser. Once the field is left, plain
+ * digits get thousands separators (the value stays as typed). What was typed is
+ * read with `parseMoneyInput` and shown back under the field ("= £12.50") when
+ * that says something the field does not, or a plain message when it cannot be
+ * read ("GBP has 2 decimal places").
  */
 export function AmountCurrencyInput({
   amount,
@@ -44,6 +47,7 @@ export function AmountCurrencyInput({
 }: AmountCurrencyInputProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [left, setLeft] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -77,13 +81,17 @@ export function AmountCurrencyInput({
             enterKeyHint="done"
             autoComplete="off"
             autoFocus={autoFocus}
-            value={amount}
+            value={left ? groupedAmount(amount, currency) : amount}
             onChange={(e) => onAmountChange(e.target.value)}
-            onBlur={onBlur}
+            onFocus={() => setLeft(false)}
+            onBlur={() => {
+              setLeft(true)
+              onBlur?.()
+            }}
             placeholder="0.00"
             disabled={disabled}
             error={error ?? readError}
-            helperText={parsed.ok ? `= ${formatMoney(parsed.value, currency)}` : undefined}
+            helperText={parsed.ok && !saysItself(amount, currency) ? `= ${formatMoney(parsed.value, currency)}` : undefined}
             leftAddon={<span className="font-medium">{currencySymbol(currency)}</span>}
             className={large ? '!h-14 !text-title tabular-nums' : ''}
           />

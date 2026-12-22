@@ -44,7 +44,7 @@ describe('one-screen form', () => {
     expect(validateForm({ ...ok, participantIds: [] }, none).errors.people).toBeTruthy()
     const bad = { ...ok, splitMode: 'percentage' as const, splitEntries: [{ userId: 'u1', value: '50' }] }
     expect(validateForm(bad, none).canSubmit).toBe(false)
-    expect(validateForm(bad, none).errors.split).toContain('100%')
+    expect(validateForm(bad, none).errors.split).toBe('50% still to share out')
   })
 
   it('summaries and toggling', () => {
@@ -141,7 +141,7 @@ describe('amounts typed with a comma, or not readable (the amount that was meant
   it('a custom split typed with commas adds up in minor units', () => {
     const d = { ...blank(2), description: 'Dinner', amount: '10,00', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,5' }] }
     expect(validateForm(d, none).canSubmit).toBe(true)
-    expect(validateForm({ ...d, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,4' }] }, none).errors.split).toMatch(/add up to £9\.90/)
+    expect(validateForm({ ...d, splitEntries: [{ userId: 'u1', value: '6,50' }, { userId: 'u2', value: '3,4' }] }, none).errors.split).toBe('£0.10 still to share out')
   })
   it('an unreadable custom amount blocks the save rather than counting as 0', () => {
     const d = { ...blank(2), description: 'Dinner', amount: '10', splitMode: 'custom' as const, splitEntries: [{ userId: 'u1', value: '10' }, { userId: 'u2', value: '1.2.3' }] }

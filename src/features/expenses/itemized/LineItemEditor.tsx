@@ -6,6 +6,8 @@ import { addLineItem, removeLineItem, validateDraftLines, type ItemizedDraft } f
 export interface LineItemEditorProps {
   draft: ItemizedDraft
   onChange: (next: ItemizedDraft) => void
+  /** The items as they were read: a price that still matches says "as printed". */
+  printed: ItemizedDraft
 }
 
 /**
@@ -15,7 +17,13 @@ export interface LineItemEditorProps {
  * vs unit-price vs line-total disagreements are visible, not silently
  * papered over.
  */
-export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
+export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps) {
+  const asPrinted = (line: ItemizedDraft['lineItems'][number], field: 'unitPrice' | 'lineTotal') => {
+    const on = field === 'unitPrice' ? 'unit_price' : 'line_total'
+    const read = printed.lineItems.find((l) => l.lineNumber === line.lineNumber)
+    return (line.printedField === on || line.printedField === 'both') && read?.[field] === line[field] ? 'as printed' : undefined
+  }
+
   const updateLine = (lineNumber: number, patch: Partial<ItemizedDraft['lineItems'][number]>) => {
     onChange({
       ...draft,
@@ -57,7 +65,7 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
             />
           )}
 
-          <div className="grid grid-cols-3 gap-2 items-end">
+          <div className="grid grid-cols-3 gap-2 items-start">
             <Input
               label="Qty"
               inputMode="decimal"
@@ -71,7 +79,7 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
               value={line.unitPrice}
               onChange={(e) => updateLine(line.lineNumber, { unitPrice: e.target.value })}
               error={problemFor(line.lineNumber, 'unitPrice')}
-              success={line.printedField === 'unit_price' || line.printedField === 'both'}
+              helperText={asPrinted(line, 'unitPrice')}
             />
             <Input
               label="Line total"
@@ -79,7 +87,7 @@ export function LineItemEditor({ draft, onChange }: LineItemEditorProps) {
               value={line.lineTotal}
               onChange={(e) => updateLine(line.lineNumber, { lineTotal: e.target.value })}
               error={problemFor(line.lineNumber, 'lineTotal')}
-              success={line.printedField === 'line_total' || line.printedField === 'both'}
+              helperText={asPrinted(line, 'lineTotal')}
             />
           </div>
 

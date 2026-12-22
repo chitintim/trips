@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Banner, Button, Chip, Icon, Input, Row, UserAvatar, type IconName, type MissingField } from '../../../components/ui'
+import { Banner, Button, Chip, Icon, Input, Row, SheetFooter, UserAvatar, type IconName, type MissingField } from '../../../components/ui'
 import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
@@ -35,6 +35,8 @@ export interface OneScreenFormProps {
   topSlot?: ReactNode
   /** Possible-duplicate warning text, if any. */
   duplicateNote?: string | null
+  /** A choice above still has the filled button (itemise or split the total): the pinned one is outlined meanwhile. */
+  quietSubmit?: boolean
   currentUserId: string
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
@@ -49,6 +51,7 @@ export interface OneScreenFormProps {
  */
 export function OneScreenForm(props: OneScreenFormProps) {
   const { draft, onChange, participants, baseCurrency, today, isEdit, isSaving, onSubmit, onDelete, currentUserId } = props
+  const formId = useId()
   const [touched, setTouched] = useState({ title: false, amount: false })
   const [open, setOpen] = useState<OpenLine>(null)
   // True once the person picks a category themselves (an existing expense counts as picked). The mealtime default and scan guess do not.
@@ -80,6 +83,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       : full.errors.vendor || full.errors.split || full.errors.people
         ? { text: full.errors.vendor ?? full.errors.split ?? full.errors.people! }
         : null
+  const splitProblem = errors.split ?? errors.people
 
   const line = (key: Exclude<OpenLine, null>, icon: IconName, value: string, body: ReactNode, meta?: string) => (
     <div className="border-t border-[var(--border-subtle)] first:border-t-0">
@@ -120,6 +124,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
       ) : (
         <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} />
       )}
+      {splitProblem && open !== 'split' && (
+        <p className="text-meta text-[var(--text-danger)]" role="alert">
+          {splitProblem}{' '}
+          <button type="button" className="min-h-11 underline" onClick={() => setOpen('split')}>
+            Fix it
+          </button>
+        </p>
+      )}
     </div>
   )
 
@@ -145,6 +157,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
 
   return (
     <form
+      id={formId}
       className="space-y-4"
       noValidate
       onSubmit={(e) => {
@@ -198,7 +211,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           splitSummary(draft),
           <div className="space-y-4">
             <div>
-              <p className="block text-meta font-medium text-[var(--text-secondary)] mb-2">Who is it split between?</p>
+              <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
               {errors.people && (
                 <p className="text-meta text-[var(--text-danger)] mt-1" role="alert">
@@ -251,27 +264,18 @@ export function OneScreenForm(props: OneScreenFormProps) {
         {props.historySlot}
       </div>
 
-      {(errors.split || errors.people) && open !== 'split' && (
-        <p className="text-meta text-[var(--text-danger)]" role="alert">
-          {errors.split ?? errors.people}{' '}
-          <button type="button" className="underline" onClick={() => setOpen('split')}>
-            Fix it
-          </button>
-        </p>
+      {isEdit && onDelete && (
+        <Button type="button" variant="danger-quiet" fullWidth onClick={onDelete} disabled={isSaving}>
+          Delete
+        </Button>
       )}
 
-      <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] pt-3 pb-safe">
-        {isEdit && onDelete && (
-          <Button type="button" variant="danger-quiet" onClick={onDelete} disabled={isSaving}>
-            Delete
-          </Button>
-        )}
-        <div className="min-w-0 flex-1">
-          <Button type="submit" variant="primary" fullWidth missing={problem} isLoading={isSaving}>
-            {buttonLabel}
-          </Button>
-        </div>
-      </div>
+      <SheetFooter>
+        {/* one-primary: outlined while the receipt choice above holds the filled button */}
+        <Button type="submit" form={formId} variant={props.quietSubmit ? 'secondary' : 'primary'} fullWidth missing={problem} isLoading={isSaving}>
+          {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
+        </Button>
+      </SheetFooter>
     </form>
   )
 }

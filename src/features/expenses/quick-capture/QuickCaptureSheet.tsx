@@ -56,6 +56,8 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
   const [attachedPath, setAttachedPath] = useState<string | null>(null)
 
   const fileRef = useRef<File | null>(null)
+  /** "Just attach it": upload the file and leave it unread. */
+  const attachOnlyRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [parseElapsedMs, setParseElapsedMs] = useState(0)
@@ -133,7 +135,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     try {
       const result = await uploadReceipt(file, user.id, undefined, { keepOriginal })
       if (stateRef.current.runId !== runId) return // cancelled while uploading
-      if (keepOriginal) {
+      if (keepOriginal || attachOnlyRef.current) {
         update((s) => originalAttached(s, runId, result.path))
         attach(result.path)
         return
@@ -193,6 +195,11 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
   const onScan = useCallback(() => void update(openScan), [update])
   const receiptScan = useMemo(() => ({ onScan, attachedPath }), [onScan, attachedPath])
 
+  const pick = (input: React.RefObject<HTMLInputElement | null>, attachOnly = false) => {
+    attachOnlyRef.current = attachOnly
+    input.current?.click()
+  }
+
   const onInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = '' // lets the same file be picked again after a failure
@@ -237,11 +244,14 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               onChange={onInputChange}
             />
             <p className="text-body text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}.</p>
-            <Button fullWidth data-autofocus onClick={() => cameraInputRef.current?.click()} leftIcon={<Icon name="camera" />}>
+            <Button fullWidth data-autofocus onClick={() => pick(cameraInputRef)} leftIcon={<Icon name="camera" />}>
               Take a photo
             </Button>
-            <Button variant="secondary" fullWidth onClick={() => libraryInputRef.current?.click()} leftIcon={<Icon name="image" />}>
+            <Button variant="secondary" fullWidth onClick={() => pick(libraryInputRef)} leftIcon={<Icon name="image" />}>
               Choose a photo or PDF
+            </Button>
+            <Button variant="quiet" fullWidth onClick={() => pick(libraryInputRef, true)}>
+              Just attach it
             </Button>
           </div>
         )}
@@ -258,7 +268,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               </p>
             )}
             <Button variant="secondary" data-autofocus onClick={handleCancel}>
-              Stop reading
+              {attachOnlyRef.current ? 'Stop uploading' : 'Stop reading'}
             </Button>
           </div>
         )}

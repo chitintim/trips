@@ -65,6 +65,7 @@ import { RecordPaymentButton } from './RecordPaymentButton'
 import { RemoveRecordedPaymentButton } from './RemoveRecordedPaymentButton'
 import { StatementButton } from './statement/StatementSheet'
 import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
+import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import { PayOptions } from './pay/PayOptions'
 import { handleChangeLine } from './pay/changeLine'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
@@ -194,6 +195,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const { canManageTrip, isTripOrganizer } = useTripPermissions(trip)
 
   const isFrozen = !!trip.settlement_snapshot
+  // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
+  const archived = isArchived(trip)
 
   // Receipts with items nobody has claimed: counted as the payer's own share until shared (balances.ts), and the
   // server refuses to freeze over them (the share/assign function is live), so the freeze opens a dialog first.
@@ -522,7 +525,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
   const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
-    if (!user) return null
+    if (!user || archived) return null
     if (!payees) return payeesFailed ? <p className="text-xs text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
     return (
       <PayOptions
@@ -556,11 +559,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {/* Record a payment any time (before or without a freeze) and the per-person statement: real 44 px buttons, not text links. */}
       <div className="flex flex-wrap gap-2">
-        <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />
+        {!archived && <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />}
         {user && <StatementButton trip={trip} userId={user.id} label="My statement" />}
       </div>
 
-      <PayReturnPrompt tripId={trip.id} userId={user?.id} />
+      {!archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} />}
 
       {leftPeople.length > 0 && (
         <Card variant="sunken" noPadding className="p-3.5">

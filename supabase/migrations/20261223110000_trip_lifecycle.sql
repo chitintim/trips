@@ -180,8 +180,8 @@ BEGIN
              AND (v_row ->> 'waitlist_offer_expires_at' IS NULL OR (v_row -> 'waitlist_offer_expires_at') IS NOT DISTINCT FROM (v_old -> 'waitlist_offer_expires_at')))) THEN
       RETURN NEW;
     END IF;
-  ELSIF TG_TABLE_NAME IN ('invitations', 'trip_chat_messages', 'trip_chat_threads') AND TG_OP <> 'INSERT' THEN
-    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;   -- switching a link off, tidying a chat
+  ELSIF TG_TABLE_NAME IN ('invitations', 'trip_chat_messages', 'trip_chat_threads', 'calendar_feed_links') AND TG_OP <> 'INSERT' THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;   -- switching a link off (invite or calendar), tidying a chat
   END IF;
 
   RAISE EXCEPTION 'This trip is archived, so it can''t be changed. An organiser can unarchive it from the trip menu.' USING ERRCODE = 'P0001', HINT = 'archived';
@@ -195,7 +195,7 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['trips', 'trip_participants', 'invitations', 'expenses', 'expense_line_items', 'expense_item_claims', 'expense_claim_responses', 'expense_splits', 'expense_allocation_links',
     'settlements', 'settlement_carryovers', 'planning_sections', 'options', 'option_votes', 'selections', 'question_passes', 'comments', 'reactions', 'places', 'bookings', 'trip_timeline_events',
-    'trip_actions', 'trip_action_completions', 'trip_checklists', 'trip_notes', 'trip_chat_messages', 'trip_chat_threads', 'trip_chat_settings', 'ai_proposals', 'chat_actions'] LOOP
+    'trip_actions', 'trip_action_completions', 'trip_checklists', 'trip_notes', 'trip_chat_messages', 'trip_chat_threads', 'trip_chat_settings', 'ai_proposals', 'chat_actions', 'calendar_feed_links'] LOOP
     IF to_regclass('public.' || t) IS NULL THEN
       RAISE NOTICE 'trip lifecycle: table % is not here, no archive guard on it', t;
       CONTINUE;

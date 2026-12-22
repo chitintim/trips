@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, forwardRef } from 'react'
+import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useRef, useState } from 'react'
 
 // ============================================================================
 // TYPES
@@ -20,7 +20,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: 'sm' | 'md' | 'lg'
 
   /**
-   * Show loading spinner and disable interaction
+   * Show loading spinner and disable interaction.
+   *
+   * Separately from this prop: when `onClick` returns a promise, the button ignores further clicks until that promise
+   * settles and shows the spinner meanwhile. That is the app-wide guard against a double tap saving twice.
    */
   isLoading?: boolean
 
@@ -68,12 +71,45 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       disabled,
       children,
       className = '',
+      onClick,
       ...props
     },
     ref
   ) => {
     const resolvedVariant = resolveVariant(variant)
     const isDisabled = disabled || isLoading
+
+    // Double-submit guard: a ref (not state) so a second click in the same tick is already ignored.
+    const busyRef = useRef(false)
+    const mountedRef = useRef(true)
+    const [pending, setPending] = useState(false)
+    useEffect(() => {
+      mountedRef.current = true
+      return () => {
+        mountedRef.current = false
+      }
+    }, [])
+    const showSpinner = isLoading || pending
+
+    const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+      if (busyRef.current) {
+        e.preventDefault()
+        return
+      }
+      const result = onClick?.(e) as unknown
+      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+        busyRef.current = true
+        setPending(true)
+        const settle = () => {
+          busyRef.current = false
+          if (mountedRef.current) setPending(false)
+        }
+        ;(result as PromiseLike<unknown>).then(settle, (err: unknown) => {
+          settle()
+          throw err
+        })
+      }
+    }
 
     const baseStyles = `
       inline-flex items-center justify-center
@@ -88,7 +124,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     `
 
     const sizeStyles = {
-      sm: 'text-sm px-3 h-9 gap-1.5',
+      // 40 px tall with an invisible 44 px hit area (the ::before reaches 2 px past each edge).
+      sm: "text-sm px-3 h-10 gap-1.5 relative before:absolute before:-inset-0.5 before:content-['']",
       md: 'text-[0.9375rem] px-4 h-11 gap-2',
       lg: 'text-base px-5 h-12 gap-2.5',
     }
@@ -107,14 +144,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         bg-[var(--surface-raised)]
         border border-[var(--border-default)]
         hover:bg-[var(--surface-sunken)]
-        active:bg-neutral-200
+        active:bg-[var(--border-subtle)]
         focus-visible:ring-accent-500
       `,
       ghost: `
         text-[var(--text-secondary)]
         bg-transparent
         hover:bg-[var(--surface-sunken)]
-        active:bg-neutral-200
+        active:bg-[var(--border-subtle)]
         focus-visible:ring-accent-500
       `,
       danger: `
@@ -138,10 +175,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         disabled={isDisabled}
+        aria-busy={showSpinner || undefined}
         className={buttonClasses}
         {...props}
+        onClick={handleClick}
       >
-        {isLoading && (
+        {showSpinner && (
           <svg
             className="animate-spin -ml-1 h-4 w-4"
             xmlns="http://www.w3.org/2000/svg"
@@ -165,7 +204,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           </svg>
         )}
 
-        {!isLoading && leftIcon && (
+        {!showSpinner && leftIcon && (
           <span className="inline-flex shrink-0" aria-hidden="true">
             {leftIcon}
           </span>
@@ -173,7 +212,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
         {children && <span>{children}</span>}
 
-        {!isLoading && rightIcon && (
+        {!showSpinner && rightIcon && (
           <span className="inline-flex shrink-0" aria-hidden="true">
             {rightIcon}
           </span>

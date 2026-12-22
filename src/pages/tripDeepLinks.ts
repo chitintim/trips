@@ -14,6 +14,36 @@
 
 export type SpaceId = 'today' | 'plan' | 'money' | 'people'
 
+export const SPACE_IDS: readonly SpaceId[] = ['today', 'plan', 'money', 'people']
+
+/**
+ * The space named by the address (`/:tripId/:space?`). No segment means Today; an unknown segment returns `null` so
+ * the page can send the person to the trip's Today instead of showing a blank screen.
+ */
+export function spaceFromParam(param: string | null | undefined): SpaceId | null {
+  if (!param) return 'today'
+  const id = param.toLowerCase()
+  return (SPACE_IDS as readonly string[]).includes(id) ? (id as SpaceId) : null
+}
+
+/** The path (inside the router's base) for a space of a trip: Today is the bare trip address. */
+export function spacePath(tripId: string, space: SpaceId): string {
+  return space === 'today' ? `/${tripId}` : `/${tripId}/${space}`
+}
+
+/**
+ * Sheets that are safe to reopen after a refresh because they only show things (nothing typed that would be lost).
+ * Every other `?sheet=` value is dropped on load.
+ */
+export const REOPENABLE_SHEETS = ['console', 'recap', 'todos'] as const
+export type ReopenableSheet = (typeof REOPENABLE_SHEETS)[number]
+
+/** The `?sheet=` value of a search string, when it is one that may reopen after a refresh. */
+export function reopenableSheetFromSearch(search: string): ReopenableSheet | null {
+  const value = new URLSearchParams(search).get('sheet')
+  return value && (REOPENABLE_SHEETS as readonly string[]).includes(value) ? (value as ReopenableSheet) : null
+}
+
 export type OpenTarget =
   | { kind: 'todos' }
   | { kind: 'rsvp' }
@@ -88,7 +118,8 @@ export function formatOpenParam(target: OpenTarget): string {
 }
 
 /**
- * `search` with the one-shot deep-link params (`open`, `tab`) removed, as a
+ * `search` with the one-shot deep-link params (`open`, `tab`) removed (the `sheet` param is NOT one-shot: it names the
+ * open sheet and is managed by the shared Modal), as a
  * query string with no leading `?` (empty when nothing is left). Other params
  * are preserved.
  */

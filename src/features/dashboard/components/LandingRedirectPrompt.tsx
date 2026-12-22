@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui'
+import { openModalCount } from '../../../components/ui/Modal'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { selectVisibleAnnouncement, useVisibleAnnouncements } from '../../announcements'
@@ -52,9 +53,28 @@ export function LandingRedirectPrompt() {
     setOpen(true)
   }, [open, user, trips, announcementLayerBusy])
 
+  // Any tap or key anywhere on the page, or a sheet being open (for example the profile), means the person is busy:
+  // never jump to a trip under their hands.
   useEffect(() => {
     if (!open || paused) return
-    const interval = setInterval(() => setSecondsLeft((s) => s - 1), 1000)
+    const stop = () => setPaused(true)
+    document.addEventListener('pointerdown', stop, true)
+    document.addEventListener('keydown', stop, true)
+    return () => {
+      document.removeEventListener('pointerdown', stop, true)
+      document.removeEventListener('keydown', stop, true)
+    }
+  }, [open, paused])
+
+  useEffect(() => {
+    if (!open || paused) return
+    const interval = setInterval(() => {
+      if (openModalCount() > 0) {
+        setPaused(true)
+        return
+      }
+      setSecondsLeft((s) => s - 1)
+    }, 1000)
     return () => clearInterval(interval)
   }, [open, paused])
 

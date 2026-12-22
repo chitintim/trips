@@ -66,6 +66,7 @@ const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(
     return (
       <nav
         ref={ref}
+        aria-label="Trip sections"
         className={`
           fixed bottom-0 left-0 right-0
           bg-[var(--surface-raised)]/95 backdrop-blur-sm border-t border-[var(--border-subtle)]
@@ -108,7 +109,7 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
       relative
       flex flex-col items-center justify-center
       flex-1
-      py-2 px-2
+      py-2 px-2 min-h-11
       rounded-[var(--radius-sm)]
       transition-colors duration-150
       text-[11px] font-medium
@@ -171,39 +172,52 @@ BottomNavItem.displayName = 'BottomNav.Item'
 
 const BottomNavFab = forwardRef<HTMLButtonElement, BottomNavFabProps>(
   ({ icon, label = 'Add', onClick, className = '', ...props }, ref) => {
+    // The whole middle slot is the button, so the visible label under the round icon is part of the tap target.
     return (
-      <div className="relative flex-1 flex items-center justify-center">
-        <button
-          ref={ref}
-          type="button"
-          onClick={onClick}
-          aria-label={label}
-          className={`
-            absolute -top-5
+      <button
+        ref={ref}
+        type="button"
+        onClick={onClick}
+        className={`
+          relative flex-1 flex flex-col items-center justify-end pb-1.5
+          text-[11px] font-medium leading-none text-accent-700 dark:text-accent-300
+          ${className}
+        `.trim().replace(/\s+/g, ' ')}
+        {...props}
+      >
+        <span
+          aria-hidden="true"
+          className="
+            absolute -top-5 left-1/2 -translate-x-1/2
             inline-flex items-center justify-center
             w-14 h-14 rounded-full
             bg-accent-600 text-white
             shadow-lg shadow-accent-600/30
-            hover:bg-accent-700
-            active:scale-95
             transition-all duration-150
             ring-4 ring-[var(--surface-raised)]
-            ${className}
-          `.trim().replace(/\s+/g, ' ')}
-          {...props}
+          "
         >
           {icon ?? (
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
             </svg>
           )}
-        </button>
-      </div>
+        </span>
+        <span className="relative">{label}</span>
+      </button>
     )
   }
 )
 
 BottomNavFab.displayName = 'BottomNav.Fab'
+
+// ============================================================================
+// PLACEHOLDER (keeps the bar at five slots when there is no action)
+// ============================================================================
+
+const BottomNavPlaceholder = () => <div className="flex-1" aria-hidden="true" />
+
+BottomNavPlaceholder.displayName = 'BottomNav.Placeholder'
 
 // ============================================================================
 // EXPORTS
@@ -212,4 +226,5 @@ BottomNavFab.displayName = 'BottomNav.Fab'
 export const BottomNav = Object.assign(BottomNavRoot, {
   Item: BottomNavItem,
   Fab: BottomNavFab,
+  Placeholder: BottomNavPlaceholder,
 })

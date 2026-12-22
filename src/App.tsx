@@ -67,9 +67,10 @@ function App() {
               }
             />
 
-            {/* Trip Detail Route */}
+            {/* Trip Detail Route: /:tripId is Today, /:tripId/plan|money|people the other spaces (one route, so
+                switching space keeps the screen mounted; an unknown space lands on Today). */}
             <Route
-              path="/:tripId"
+              path="/:tripId/:space?"
               element={
                 <ProtectedRoute>
                   <TripDetail />

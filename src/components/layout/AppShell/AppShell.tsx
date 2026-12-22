@@ -87,7 +87,7 @@ export function AppShell({
           </div>
         )}
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <nav aria-label="Trip sections" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {desktopTabs.map((tab) => (
             <SidebarLink key={tab.key} tab={tab} />
           ))}
@@ -114,7 +114,10 @@ export function AppShell({
       {/* Main content */}
       <div className="flex-1 min-w-0 pb-tabbar-safe md:pb-0">
         <OfflineBanner />
-        {children}
+        {/* The page's one main landmark; also where focus lands when a sheet closes and its opener is gone. */}
+        <main tabIndex={-1} className="outline-none">
+          {children}
+        </main>
       </div>
 
       {/* Mobile bottom tab bar */}
@@ -131,8 +134,11 @@ export function AppShell({
           />
         ))}
 
-        {onQuickAdd && (
+        {/* Always five slots, so the four tabs never shift: with no action the middle is an empty placeholder. */}
+        {onQuickAdd ? (
           <BottomNav.Fab icon={quickAddIcon} label={quickAddLabel} onClick={onQuickAdd} />
+        ) : (
+          <BottomNav.Placeholder />
         )}
 
         {secondHalf.map((tab) => (

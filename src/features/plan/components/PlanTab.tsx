@@ -1,7 +1,7 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Button, EmptyState, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
-import { ErrorState } from '../../../components/ui/illustrations'
+import { Banner, Button, Card, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
+import { useTodos } from '../../../lib/queries/useTodos'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { isTripFinished } from '../../../lib/answers/answers'
@@ -68,6 +68,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { items, isLoading, isError, refetch } = usePlanItems(trip.id)
 
   const questionList = useQuestionList(trip)
+  // While to-dos wait for the reply, the plan neither counts nor chases questions; they can still be opened and answered.
+  const { holding } = useTodos(trip.id)
   const createSection = useCreateSection(trip.id)
   const [creatingStarters, setCreatingStarters] = useState(false)
   const [lensChoice, setLensChoice] = useState<PlanLens | null>(null)
@@ -150,38 +152,43 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   if (isLoading || (lensChoice === null && !questionsReady)) {
     return (
-      <div className="p-4 space-y-3">
-        <Skeleton variant="card" height={48} />
-        <Skeleton variant="card" height={120} />
-        <Skeleton variant="card" height={120} />
+      <div className="mx-auto max-w-3xl space-y-4 p-4">
+        <Skeleton variant="card" height={52} />
+        <Card>
+          <Skeleton variant="list" lines={5} />
+        </Card>
       </div>
     )
   }
 
   if (isError) {
     return (
-      <div className="p-4">
-        <EmptyState
-          icon={<ErrorState className="w-24 h-24 text-danger-500" />}
+      <div className="mx-auto max-w-3xl p-4">
+        <Banner
+          tone="danger"
+          role="alert"
           title="Couldn't load the plan"
-          description="Couldn't load this trip's plan. Check your connection and try again."
           action={
-            <Button variant="primary" onClick={() => refetch()}>
-              Retry
+            <Button variant="secondary" onClick={() => refetch()}>
+              Try again
             </Button>
           }
-        />
+        >
+          Check your connection.
+        </Banner>
       </div>
     )
   }
 
-  const needsAnswer = questionList.groups.needsAnswerCount
-  const banner = daysBannerText(needsAnswer)
+  const needsAnswer = holding ? 0 : questionList.groups.needsAnswerCount
+  // The row draws its own chevron.
+  const banner = daysBannerText(needsAnswer)?.replace(/\s*\u2192$/, '') ?? null
 
   return (
-    <div className="relative space-y-4 p-4 max-w-3xl mx-auto" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
-      <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)] flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+    <div className="relative mx-auto max-w-3xl space-y-4 p-4" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
+      <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 bg-[var(--surface-page)] px-4 py-1">
         <SegmentedControl
+          fullWidth
           value={lens}
           onChange={(v) => setLens(v)}
           options={[
@@ -190,11 +197,6 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
             { value: 'map', label: 'Map' },
           ]}
         />
-        {isOrganizer && (
-          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setOrganizeOpen(true)}>
-            ✨ Organise with AI
-          </Button>
-        )}
       </div>
 
       {lens === 'questions' && (
@@ -210,18 +212,21 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
         />
       )}
       {lens === 'days' && (
-        <>
-          {banner && (
-            <button
-              type="button"
-              onClick={() => setLens('questions')}
-              className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 px-3 py-2 text-sm font-medium text-[var(--text-accent-on-soft)] dark:text-accent-400"
-            >
-              {banner}
-            </button>
+        <div className="space-y-6">
+          <PlanBoard
+            trip={trip}
+            items={items}
+            isOrganizer={isOrganizer}
+            onOpenItem={setSelectedItem}
+            questionsBanner={banner}
+            onOpenQuestions={() => setLens('questions')}
+          />
+          {isOrganizer && !readOnly && (
+            <Button variant="secondary" fullWidth onClick={() => setOrganizeOpen(true)}>
+              Organise with AI
+            </Button>
           )}
-          <PlanBoard trip={trip} items={items} isOrganizer={isOrganizer} onOpenItem={setSelectedItem} />
-        </>
+        </div>
       )}
       {lens === 'map' && (
         <Suspense fallback={<Skeleton variant="card" height={420} />}>

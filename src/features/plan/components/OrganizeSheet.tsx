@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Button, TextArea, Chip, Spinner, useToast } from '../../../components/ui'
+import { Modal, Button, SheetForm, TextArea, Chip, Spinner, useToast } from '../../../components/ui'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useProposals } from '../../../lib/queries/useProposals'
 import { ProposalReview } from '../../chat/components/ProposalReview'
@@ -99,24 +99,23 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
     <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Organise with AI">
       <div className="space-y-4">
         {stage === 'form' && (
-          <>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Let the assistant tidy up your plan — turning messy rental/pricing lists into clean order forms, pulling suggested
-              days/times/prices out of prose descriptions, and phrasing questions clearly. Nothing changes until you
-              review and approve each suggestion, same as everywhere else in Trips.
+          <SheetForm onSubmit={handleRun} submitLabel="Organise with AI" autoFocusSingleField={false}>
+            <p className="text-body text-[var(--text-secondary)]">
+              The assistant tidies the plan: price lists become own-choice questions, and days, times and prices are pulled out of descriptions.
+              Nothing changes until you approve each suggestion.
             </p>
 
-            <div>
+            <div className="space-y-2">
               <TextArea
-                label="Anything specific you'd like tidied up? (optional)"
+                label="Anything specific to tidy up? (optional)"
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 rows={3}
                 placeholder="e.g. Turn the ski rental options into one own-choice question"
               />
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {INSTRUCTION_CHIPS.map((phrase) => (
-                  <Chip key={phrase} size="sm" onClick={() => toggleChip(phrase)} disabled={instructions.includes(phrase)}>
+                  <Chip key={phrase} onClick={() => toggleChip(phrase)} disabled={instructions.includes(phrase)}>
                     {phrase}
                   </Chip>
                 ))}
@@ -128,35 +127,22 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
               value={contextText}
               onChange={(e) => setContextText(e.target.value)}
               rows={4}
-              placeholder="Paste a WhatsApp planning thread or notes to fold in…"
+              placeholder="Paste a WhatsApp planning thread or notes to fold in"
             />
-
-            <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <Button variant="ghost" onClick={handleClose}>
-                Cancel
-              </Button>
-              <Button onClick={handleRun}>✨ Organise with AI</Button>
-            </div>
-          </>
+          </SheetForm>
         )}
 
         {stage === 'running' && (
-          <div className="flex flex-col items-center gap-3 py-10 text-center">
+          <div role="status" className="flex flex-col items-center gap-3 py-8 text-center">
             <Spinner size="lg" />
-            <p className="text-sm font-medium text-[var(--text-primary)]">Reading your whole plan and drafting suggestions…</p>
-            <p className="text-xs text-[var(--text-muted)] max-w-xs">
-              This can take 30–60 seconds — it's reading every question, option, and event on this trip. Feel free to
-              keep this sheet open; nothing is applied until you review it.
-            </p>
+            <p className="text-body font-medium text-[var(--text-primary)]">Reading your whole plan and drafting suggestions…</p>
+            <p className="max-w-xs text-meta text-[var(--text-muted)]">This can take up to a minute. Nothing is applied until you review it.</p>
           </div>
         )}
 
         {stage === 'quota_limited' && (
-          <div className="space-y-3 py-6 text-center">
-            <p className="text-3xl" aria-hidden="true">
-              ⏳
-            </p>
-            <p className="text-sm text-[var(--text-secondary)]">{quotaMessage}</p>
+          <div className="space-y-4 py-4 text-center">
+            <p className="text-body text-[var(--text-secondary)]">{quotaMessage}</p>
             <Button variant="secondary" onClick={handleClose}>
               Close
             </Button>
@@ -164,10 +150,8 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
         )}
 
         {stage === 'result' && (
-          <div className="space-y-3">
-            <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
-              <p className="text-sm text-[var(--text-primary)]">{summary}</p>
-            </div>
+          <div className="space-y-4">
+            <p className="rounded-card bg-[var(--surface-sunken)] p-4 text-body text-[var(--text-primary)]">{summary}</p>
 
             {resultProposals.length > 0 ? (
               <div className="space-y-4">
@@ -176,21 +160,18 @@ export function OrganizeSheet({ isOpen, onClose, trip }: OrganizeSheetProps) {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-[var(--text-muted)]">
-                Nothing staged this time. You can still open trip chat later — any suggestion always shows up there too.
+              <p className="text-body text-[var(--text-muted)]">
+                Nothing suggested this time. Suggestions also show up in the trip chat.
               </p>
             )}
 
-            <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  reset()
-                }}
-              >
+            <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-4">
+              <Button variant="quiet" onClick={reset}>
                 Run again
               </Button>
-              <Button onClick={handleClose}>Done</Button>
+              <Button variant="secondary" onClick={handleClose}>
+                Done
+              </Button>
             </div>
           </div>
         )}

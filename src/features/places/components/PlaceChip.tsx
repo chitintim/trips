@@ -1,3 +1,4 @@
+import { Icon } from '../../../components/ui'
 import type { Tables } from '../../../types/database.types'
 
 export type PlaceLike = Pick<Tables<'places'>, 'name' | 'lat' | 'lng' | 'google_place_url' | 'google_maps_link'>
@@ -28,55 +29,52 @@ export function googleMapsDirectionsUrl(place: PlaceLike): string {
 
 export interface PlaceChipProps {
   place: PlaceLike
-  /** Compact: icon-only actions (for tight rows). Default shows text labels. */
+  /** Compact: icon-only links (for tight rows). Default shows text labels. */
   compact?: boolean
   className?: string
 }
 
+const LINK =
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-control px-2 text-body font-medium text-[var(--text-action)] hover:bg-[var(--action-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]'
+
 /**
- * Compact chip showing a place's name with two deep-link actions: open the
- * Google Maps place page, and get Directions from the user's current
- * location. Both links work even when we only have a name (no lat/lng) by
- * falling back to Google's search/destination query syntax.
+ * A place's name with two links: its Google Maps page, and directions from where the person is. Both work with only a name (no
+ * coordinates), by falling back to Google's search and destination queries.
  */
 export function PlaceChip({ place, compact = false, className = '' }: PlaceChipProps) {
   const hasCoords = place.lat != null && place.lng != null
 
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-[var(--radius-full)] border border-[var(--border-default)] bg-[var(--surface-raised)] py-1 pl-2.5 pr-1.5 text-sm ${className}`}
-    >
-      <span className="shrink-0" aria-hidden="true">
-        📍
+    <span className={`inline-flex max-w-full flex-wrap items-center gap-x-2 ${className}`.trim()}>
+      <span className="inline-flex min-w-0 items-center gap-2 text-body text-[var(--text-primary)]">
+        <Icon name="pin" size={20} className="text-[var(--text-muted)]" />
+        <span className="min-w-0 break-words">{place.name}</span>
+        {!hasCoords && <span className="text-meta text-[var(--text-muted)]">(not on the map)</span>}
       </span>
-      <span className="truncate max-w-[12rem] font-medium text-[var(--text-primary)]" title={place.name}>
-        {place.name}
-      </span>
-      {!hasCoords && (
-        <span className="shrink-0 text-xs text-[var(--text-muted)]" title="No coordinates yet">
-          (unpinned)
-        </span>
-      )}
-      <span className="flex items-center gap-0.5 shrink-0">
+      <span className="flex shrink-0 items-center gap-2">
         <a
           href={googleMapsPlaceUrl(place)}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-accent-on-soft)] hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
+          className={LINK}
           title="Open in Google Maps"
+          aria-label="Open in Google Maps"
         >
-          🗺️{!compact && <span>Maps</span>}
+          <Icon name="map" size={20} />
+          {!compact && <span>Maps</span>}
         </a>
         <a
           href={googleMapsDirectionsUrl(place)}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-accent-on-soft)] hover:bg-accent-50 dark:text-accent-400 dark:hover:bg-accent-950"
+          className={LINK}
           title="Get directions"
+          aria-label="Get directions"
         >
-          🧭{!compact && <span>Directions</span>}
+          <Icon name="external" size={20} />
+          {!compact && <span>Directions</span>}
         </a>
       </span>
     </span>

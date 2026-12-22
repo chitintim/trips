@@ -1,8 +1,7 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, useToast } from '../../../components/ui'
-import { EmptyPlan } from '../../../components/ui/illustrations'
+import { Button, Card, Disclosure, EmptyState, Icon, IconButton, Row, useToast } from '../../../components/ui'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useAuth } from '../../../hooks/useAuth'
@@ -10,7 +9,7 @@ import { useBookings } from '../../../lib/queries/useBookings'
 import { useTimeline, useMaterializeMilestone } from '../../../lib/queries/useTimeline'
 import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { formatDayHeader } from '../../timeline/lib/dayGrouping'
+import { formatDayHeader, generateDateRange } from '../../timeline/lib/dayGrouping'
 import { addDays, boardDays } from '../../../lib/tripWindow'
 import { useTripToday } from '../../../lib/time'
 import { getMyTravelEvents, travelLegSummary, isMainTravelLeg } from '../../people/lib/travelDetails'
@@ -37,31 +36,22 @@ import {
 import { useDaySwipe } from '../lib/useDaySwipe'
 import {
   deriveMilestones,
-  groupDerivedMilestones,
   materializedDerivedKeys,
   MATERIALIZE_METADATA_FIELD,
   type DerivedMilestone,
 } from '../lib/derivedMilestones'
-import {
-  isItemBeyondTravelWindow,
-  shouldSkipDayGroupingChrome,
-  isLongTrip,
-  chunkIntoWeeks,
-  type WeekChunk,
-} from '../lib/calendarEdgeCases'
-import { shouldDensifyDay, isDensifiableStage, summarizeDayItems, loadExpandedDays, saveExpandedDays } from '../lib/density'
+import { isItemBeyondTravelWindow } from '../lib/calendarEdgeCases'
+import { dayBlocks, dayRangeLabel, type DayBlock } from '../lib/dayBlocks'
 import {
   suggestTransfers,
   suggestAccommodationEvents,
   detectTimeClashes,
-  clashedItemIds,
   loadDismissedKeys,
   dismissSuggestion,
   type CompanionSuggestion,
 } from '../lib/companions'
 import type { PlanItem } from '../lib/planItems'
 import type { Trip } from '../../../types'
-import type { Tables } from '../../../types/database.types'
 
 const dayAnchorId = (date: string) => `plan-day-${date}`
 
@@ -74,6 +64,9 @@ function scrollToDay(date: string) {
 }
 
 export interface PlanBoardProps {
+  /** "2 questions need your answer", shown as the first row; null when there is nothing to answer (or to-dos are being held). */
+  questionsBanner?: string | null
+  onOpenQuestions?: () => void
   trip: Trip
   items: PlanItem[]
   /** Gates organiser-only chrome on this lens (making a derived milestone a real event). */
@@ -82,17 +75,11 @@ export interface PlanBoardProps {
 }
 
 /**
- * The Days lens (proposal 5.1): what is happening, day by day from trip
- * start..end with sticky day headers. Questions (open or decided) live in the
- * Questions lens, not here; decided-but-unscheduled items sit in a small
- * "Not scheduled yet" group. There is no vote-casting on this lens.
- *
- * Layering rule (UX_REDESIGN.md "Systemic layering"): sticky day headers
- * use z-20 (well under the z-30 ceiling for in-content sticky elements)
- * and live inside this component's own scroll container, never escaping
- * into the app chrome's stacking context.
+ * The Days lens: the trip in order. First one card of what still needs placing, then "Before the trip", a section per day with something on it
+ * (runs of empty days share one heading), and "After the trip". On the trip the past days fold away and today is first. Questions live in the
+ * Questions lens. Day headings stick under the Plan control (z-20: header, control, day).
  */
-export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: PlanBoardProps) {
+export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions }: PlanBoardProps) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -109,8 +96,6 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   // each keep their own spinner/disabled state instead of the second click
   // clobbering the first row's in-flight indicator.
   const [materializingKeys, setMaterializingKeys] = useState<Set<string>>(() => new Set())
-  const [collapsedWeeks, setCollapsedWeeks] = useState<Set<number>>(() => new Set())
-  const [expandedDenseDays, setExpandedDenseDays] = useState<Set<string>>(() => loadExpandedDays(trip.id))
   const [dismissedSuggestionKeys, setDismissedSuggestionKeys] = useState<Set<string>>(() => loadDismissedKeys(trip.id))
   const [acceptingSuggestion, setAcceptingSuggestion] = useState<CompanionSuggestion | null>(null)
   // The date the Add sheet opens on (a day's "+", or "before"/"after the trip"); null = closed.
@@ -133,11 +118,6 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
     return selectDaysItems(withoutOutTravel(items, eventsById, outIds), decidedIds)
   }, [items, sections, eventsById, outIds])
   const shown = days.scheduled
-
-  const dayDates = useMemo(
-    () => boardDays(shown.filter((i) => i.date).map((i) => i.date as string), trip.start_date, trip.end_date),
-    [shown, trip.start_date, trip.end_date]
-  )
 
   const byDate = useMemo(() => groupPlanItemsByDate(shown), [shown])
   // Same-flight/same-minute travel consolidation (travelGrouping.ts):
@@ -163,7 +143,19 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
     () => deriveMilestones({ trip, bookings: bookings || [], events: events || [] }),
     [trip, bookings, events]
   )
-  const { byDate: milestonesByDate, spans: milestoneSpans } = useMemo(() => groupDerivedMilestones(milestones), [milestones])
+  // Only what comes from a booking gets a row: "Arrival day" and "Departure day" only repeat the headings. A booking whose own item is already
+  // on that day is not said twice.
+  const { milestonesByDate, bookingRows } = useMemo(() => {
+    const placed = new Set(shown.filter((i) => i.bookingId).map((i) => `${i.bookingId}|${i.date}`))
+    const rows = milestones.filter((m) => m.sourceBookingId && !placed.has(`${m.sourceBookingId}|${m.date}`))
+    const map = new Map<string, DerivedMilestone[]>()
+    for (const m of rows) map.set(m.date, [...(map.get(m.date) ?? []), m])
+    return { milestonesByDate: map, bookingRows: rows }
+  }, [milestones, shown])
+  const dayDates = useMemo(
+    () => boardDays([...shown.filter((i) => i.date).map((i) => i.date as string), ...bookingRows.map((m) => m.date)], trip.start_date, trip.end_date),
+    [shown, bookingRows, trip.start_date, trip.end_date]
+  )
 
   // Companion suggestions (UX_REDESIGN.md Part 3 "Ambient AI" #3): a
   // conservative rule engine over data already loaded here — no AI calls.
@@ -178,43 +170,38 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
     return map
   }, [items])
 
-  // Per-event extras for the cards: a travel leg's "Sets off ... · lands next day" line.
-  const sublineFor = (item: PlanItem): string | null => {
-    const e = item.eventId ? eventsById.get(item.eventId) : undefined
-    return e && isMainTravelLeg(e) ? travelLegSummary(e) : null
-  }
-  const checkDateFor = (item: PlanItem) => isItemBeyondTravelWindow(item, trip.start_date, trip.end_date)
-
   // "Your travel isn't on the plan yet": a coming viewer with no main arrival or departure.
   const iAmComing = !!user && (participants ?? []).some((p) => p.user_id === user.id) && !isViewerOut(user.id, participants ?? [])
   const myTravel = getMyTravelEvents(events || [], user?.id)
-  const showTravelRow = !tripWriteState(trip).readOnly && iAmComing && !!events && !isTripFinished(trip) && !myTravel.arrival && !myTravel.departure
+  const readOnly = !!tripWriteState(trip).readOnly
+  const showTravelRow = !readOnly && iAmComing && !!events && !isTripFinished(trip) && !myTravel.arrival && !myTravel.departure
 
   const materializedKeys = useMemo(() => materializedDerivedKeys(events || []), [events])
 
   // Accepting a suggestion creates a timeline event, which only organisers may do (row-level security), so
   // members are not shown the cards at all rather than a button that would be refused.
   const companionSuggestions = useMemo(() => {
-    if (!isOrganizer) return []
+    if (!isOrganizer || readOnly) return []
     const transferSuggestions = suggestTransfers(bookings || [], items, flightTimesByBookingId)
     const accommodationSuggestions = suggestAccommodationEvents(bookings || [], items, materializedKeys)
     return [...transferSuggestions, ...accommodationSuggestions].filter((s) => !dismissedSuggestionKeys.has(s.key))
-  }, [isOrganizer, bookings, items, flightTimesByBookingId, materializedKeys, dismissedSuggestionKeys])
+  }, [isOrganizer, readOnly, bookings, items, flightTimesByBookingId, materializedKeys, dismissedSuggestionKeys])
 
-  const timeClashFlags = useMemo(() => detectTimeClashes(shown), [shown])
-  const clashedIds = useMemo(() => clashedItemIds(timeClashFlags), [timeClashFlags])
+  // What each item overlaps, by name.
+  const clashes = useMemo(() => {
+    const titles = new Map(shown.map((i) => [i.id, i.title]))
+    const map = new Map<string, string[]>()
+    for (const { itemIds: [a, c] } of detectTimeClashes(shown)) {
+      map.set(a, [...(map.get(a) ?? []), titles.get(c) ?? ''])
+      map.set(c, [...(map.get(c) ?? []), titles.get(a) ?? ''])
+    }
+    return map
+  }, [shown])
 
   const handleDismissSuggestion = (suggestion: CompanionSuggestion) => {
     dismissSuggestion(trip.id, suggestion.key)
     setDismissedSuggestionKeys((prev) => new Set(prev).add(suggestion.key))
   }
-
-  const skipDayChrome = shouldSkipDayGroupingChrome(dayDates)
-  const longTrip = isLongTrip(dayDates)
-  const weekChunks = useMemo(
-    () => (longTrip ? chunkIntoWeeks(dayDates, byDate) : []),
-    [longTrip, dayDates, byDate]
-  )
 
   const handleMaterialize = async (milestone: DerivedMilestone) => {
     // Creating an event is organiser-only (the button is hidden for members; this is the backstop).
@@ -252,247 +239,195 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   }
 
 
-  const toggleWeekCollapse = (index: number) => {
-    setCollapsedWeeks((prev) => {
-      const next = new Set(prev)
-      if (next.has(index)) next.delete(index)
-      else next.add(index)
-      return next
-    })
-  }
-
-  // Display density (UPGRADE_MASTER_PLAN.md §13 build brief, no AI): busy
-  // or past days collapse their decided/booked items behind a summary line
-  // by default. `today` is the trip's own calendar day (not the UTC day, which
-  // is yesterday for part of every morning east of Greenwich) and rolls over by
-  // itself at midnight, so a phone left open overnight still collapses yesterday.
+  // "Today" is the trip's own calendar day, and rolls over by itself at midnight.
   const today = useTripToday({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null })
-  const toggleExpandedDenseDay = (date: string) => {
-    setExpandedDenseDays((prev) => {
-      const next = new Set(prev)
-      if (next.has(date)) next.delete(date)
-      else next.add(date)
-      saveExpandedDays(trip.id, next)
-      return next
-    })
-  }
+  const finished = isTripFinished(trip)
+  const onTrip = !finished && today >= trip.start_date && today <= trip.end_date
+  const hasContent = (date: string) => !!byDate.get(date)?.length || !!milestonesByDate.get(date)?.length
 
+  const before = dayDates.filter((d) => d < trip.start_date)
+  const after = dayDates.filter((d) => d > trip.end_date)
+  const during = dayBlocks(generateDateRange(trip.start_date, trip.end_date), hasContent, onTrip ? today : null)
+  const isPast = (block: DayBlock) => onTrip && (block.kind === 'day' ? block.date : block.to) < today
+  const pastBlocks = during.filter(isPast)
+  const blocks = during.filter((b) => !isPast(b))
 
-  // Milestones (arrival/departure/etc.) are system rows, not "plan items" —
-  // an otherwise-empty plan still shows them rather than falling through to
-  // the empty state, since they're always meaningful (every trip has an
-  // arrival day).
-  if (shown.length === 0 && days.notScheduled.length === 0 && milestones.length === 0) {
+  const canAdd = canAddHappening && !readOnly
+
+  const itemRow = (item: PlanItem, date: string | null) => {
+    const event = item.eventId ? eventsById.get(item.eventId) : undefined
     return (
-      <EmptyState
-        icon={<EmptyPlan className="w-32 h-24 text-[var(--text-muted)]" />}
-        title="Nothing planned."
-        description="Events and decided plans show up here, day by day. Open questions are in the Questions tab."
+      <PlanItemCard
+        key={item.id}
+        item={item}
+        date={date}
+        place={item.placeId ? placesById.get(item.placeId) : undefined}
+        where={event?.location}
+        onOpen={onOpenItem}
+        checkDate={isItemBeyondTravelWindow(item, trip.start_date, trip.end_date)}
+        subline={event && isMainTravelLeg(event) ? travelLegSummary(event) : null}
+        timeClash={clashes.has(item.id)}
+        clashesWith={clashes.get(item.id)}
       />
     )
   }
 
-  return (
-    <div className="relative space-y-4">
-      {days.notScheduled.length > 0 && (
-        <section aria-label={notScheduledHeading(isTripFinished(trip), days.notScheduled.length)} className="space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{notScheduledHeading(isTripFinished(trip), days.notScheduled.length)}</h3>
-          {days.notScheduled.map((item) => (
-            <PlanItemCard
-              trip={trip}
-              key={item.id}
-              item={item}
-              place={item.placeId ? placesById.get(item.placeId) : undefined}
-              onOpen={onOpenItem}
-              compact
-            />
-          ))}
-        </section>
-      )}
+  /** The rows of one day; `showDate` where the heading does not name the day. */
+  const rowsFor = (date: string, showDate: boolean) => {
+    const dayItems = byDate.get(date) || []
+    const grouping = travelByDate.get(date)
+    const grouped = grouping?.groupedItemIds
+    const entries = mergeDayEntries(grouped ? dayItems.filter((i) => !grouped.has(i.id)) : dayItems, grouping?.groups ?? [])
+    const rowDate = showDate ? date : null
+    return [
+      ...(milestonesByDate.get(date) || []).map((m) => (
+        <DerivedMilestoneRow
+          key={m.derivedKey}
+          milestone={m}
+          date={rowDate}
+          onMaterialize={handleMaterialize}
+          isMaterializing={materializingKeys.has(m.derivedKey)}
+          canMaterialize={isOrganizer && !readOnly}
+        />
+      )),
+      ...entries.map((entry) =>
+        entry.kind === 'group' ? (
+          <ConsolidatedTravelRow key={entry.group.key} date={rowDate} group={entry.group} usersById={travelUsersById} onOpenMember={onOpenItem} />
+        ) : (
+          itemRow(entry.item, rowDate)
+        )
+      ),
+    ]
+  }
 
+  const addButton = (date: string, label: string) =>
+    canAdd ? <IconButton icon="add" label={`Add to ${label}`} onClick={() => setAddOnDate(date)} /> : undefined
 
-      {/* Span banners (multi-day accommodation etc.) render ONCE, above the
-          day list, rather than being repeated into every covered day
-          (calendar edge case #3, UX_REDESIGN.md Part 3). */}
-      {milestoneSpans.length > 0 && (
-        <div className="space-y-1.5">
-          {milestoneSpans.map((span) => (
-            <DerivedMilestoneRow
-              key={span.derivedKey}
-              milestone={span}
-              onMaterialize={handleMaterialize}
-              isMaterializing={materializingKeys.has(span.derivedKey)}
-              canMaterialize={isOrganizer}
-            />
-          ))}
-        </div>
-      )}
+  const outsideSection = (title: string, dates: string[]) =>
+    dates.some(hasContent) ? (
+      <DaySection key={title} id={dayAnchorId(dates[0])} title={title}>
+        <Card noPadding>{dates.flatMap((d) => rowsFor(d, true))}</Card>
+      </DaySection>
+    ) : null
 
-      {/* Companion suggestions (UX_REDESIGN.md Part 3 "Ambient AI" #3):
-          dismissible cards, distinct from the muted derived-milestone rows
-          above — these are opinions ("you might want this"), not facts. */}
-      {companionSuggestions.length > 0 && (
-        <div className="space-y-1.5">
-          {companionSuggestions.map((s) => (
-            <CompanionSuggestionCard
-              key={s.key}
-              suggestion={s}
-              onAccept={setAcceptingSuggestion}
-              onDismiss={handleDismissSuggestion}
-            />
-          ))}
-        </div>
-      )}
+  const renderBlock = (block: DayBlock, index: number, list: DayBlock[]) => {
+    if (block.kind === 'gap') {
+      const label = dayRangeLabel(block.from, block.to)
+      return <DaySection key={block.from} id={dayAnchorId(block.from)} title={`${label}: nothing planned`} quiet action={addButton(block.from, label)} />
+    }
+    const { date } = block
+    const header = formatDayHeader(date, trip.start_date, trip.end_date)
+    const dateOf = (b: DayBlock | undefined) => (b ? (b.kind === 'day' ? b.date : b.from) : undefined)
+    return (
+      <DaySection
+        key={date}
+        id={dayAnchorId(date)}
+        title={header.label}
+        note={`${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
+        action={addButton(date, header.label)}
+      >
+        <SwipeCard previous={dateOf(list[index - 1])} next={dateOf(list[index + 1])}>
+          {hasContent(date) ? rowsFor(date, false) : <p className="p-4 text-body text-[var(--text-muted)]">Nothing planned today.</p>}
+        </SwipeCard>
+      </DaySection>
+    )
+  }
 
-      {showTravelRow && (
-        <div className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3 py-2.5">
-          <p className="min-w-0 text-sm text-[var(--text-secondary)]">Your travel isn’t on the plan yet</p>
-          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => navigate(`/${trip.id}?open=travel-details`)}>
-            Add your travel
-          </Button>
-        </div>
-      )}
+  // People travel and plan things a few days either side of the trip: a way in at each end of the list, whether or not anything is there yet.
+  // The Add sheet opens on the day just outside, and any date can be picked from there.
+  const addBefore = canAdd ? (
+    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.start_date, -1))}>
+      Add something before the trip
+    </Button>
+  ) : null
+  const addAfter = canAdd ? (
+    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.end_date, 1))}>
+      Add something after the trip
+    </Button>
+  ) : null
 
-      {canAddHappening && <AddGhostButton label="＋ Add something before the trip" onClick={() => setAddOnDate(addDays(trip.start_date, -1))} />}
-
-      {/* 1-day trips skip day-grouping chrome entirely (calendar edge case
-          #5): a single flat list of the day's items/milestones with no
-          "Day 1" header, sticky bar, or divider machinery. */}
-      {skipDayChrome ? (
-        <div className="space-y-2 stagger-list">
-          {dayDates.map((date) => {
-            const dayItems = byDate.get(date) || []
-            const dense = shouldDensifyDay(dayItems.length, date, today)
-            const grouping = travelByDate.get(date)
-            const groupedIds = grouping?.groupedItemIds
-            const entries = mergeDayEntries(
-              groupedIds ? dayItems.filter((i) => !groupedIds.has(i.id)) : dayItems,
-              grouping?.groups ?? []
-            )
-            return (
-              <div key={date} className="space-y-2">
-                {(milestonesByDate.get(date) || []).map((m) => (
-                  <DerivedMilestoneRow
-                    key={m.derivedKey}
-                    milestone={m}
-                    onMaterialize={handleMaterialize}
-                    isMaterializing={materializingKeys.has(m.derivedKey)}
-                    canMaterialize={isOrganizer}
-                  />
+  const unplaced = days.notScheduled
+  const unplacedTitle = notScheduledHeading(finished, unplaced.length)
+  const placing =
+    questionsBanner || unplaced.length > 0 || companionSuggestions.length > 0 || showTravelRow ? (
+      <Card noPadding>
+        {questionsBanner && <Row leading={<Icon name="question" />} title={questionsBanner} onClick={onOpenQuestions} />}
+        {unplaced.length === 1 && (
+          <Row leading={<Icon name="clock" />} title={unplacedTitle} meta={unplaced[0].title} aria-haspopup="dialog" onClick={() => onOpenItem(unplaced[0])} />
+        )}
+        {unplaced.length > 1 && (
+          <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+            <Disclosure title={unplacedTitle}>
+              <div className="border-t border-[var(--border-subtle)]">
+                {unplaced.map((item) => (
+                  <Row key={item.id} title={item.title} aria-haspopup="dialog" onClick={() => onOpenItem(item)} />
                 ))}
-                {entries.map((entry) =>
-                  entry.kind === 'group' ? (
-                    <div key={entry.group.key} className="stagger-item">
-                      <ConsolidatedTravelRow group={entry.group} usersById={travelUsersById} onOpenMember={onOpenItem} />
-                    </div>
-                  ) : (
-                    <div key={entry.item.id} className="stagger-item">
-                      <PlanItemCard
-                        trip={trip}
-                        item={entry.item}
-                        place={entry.item.placeId ? placesById.get(entry.item.placeId) : undefined}
-                        onOpen={onOpenItem}
-                        checkDate={checkDateFor(entry.item)}
-                        subline={sublineFor(entry.item)}
-                        timeClash={clashedIds.has(entry.item.id)}
-                        dense={dense && isDensifiableStage(entry.item.stage)}
-                      />
-                    </div>
-                  )
-                )}
               </div>
-            )
-          })}
-        </div>
-      ) : longTrip ? (
-        <div className="space-y-3">
-          {weekChunks.map((chunk, i) =>
-            chunk.isEmpty ? (
-              <CollapsedWeekRow
-                key={chunk.start}
-                chunk={chunk}
-                collapsed={!collapsedWeeks.has(i)}
-                onToggle={() => toggleWeekCollapse(i)}
-              />
-            ) : (
-              <div key={chunk.start} className="space-y-3">
-                {chunk.dates.map((date, j) => {
-                  const globalIndex = i * 7 + j
-                  return (
-                    <PlanDaySection
-                      trip={trip}
-                      key={date}
-                      date={date}
-                      dayItems={byDate.get(date) || []}
-                      milestones={milestonesByDate.get(date) || []}
-                      header={formatDayHeader(date, trip.start_date, trip.end_date)}
-                      prevDate={dayDates[globalIndex - 1]}
-                      nextDate={dayDates[globalIndex + 1]}
-                      placesById={placesById}
-                      onOpenItem={onOpenItem}
-                      isLast={globalIndex === dayDates.length - 1}
-                      onMaterialize={handleMaterialize}
-                      materializingKeys={materializingKeys}
-                      canMaterialize={isOrganizer}
-                      clashedIds={clashedIds}
-                      today={today}
-                      expanded={expandedDenseDays.has(date)}
-                      onToggleExpand={() => toggleExpandedDenseDay(date)}
-                      travelGrouping={travelByDate.get(date)}
-                      travelUsersById={travelUsersById}
-                      checkDateFor={checkDateFor}
-                      sublineFor={sublineFor}
-                      onAdd={canAddHappening ? setAddOnDate : undefined}
-                    />
-                  )
-                })}
-              </div>
-            )
-          )}
-        </div>
+            </Disclosure>
+          </div>
+        )}
+        {companionSuggestions.map((s) => (
+          <CompanionSuggestionCard key={s.key} suggestion={s} onAccept={setAcceptingSuggestion} onDismiss={handleDismissSuggestion} />
+        ))}
+        {showTravelRow && (
+          <Row
+            leading={<Icon name="plane" />}
+            title="Your travel isn’t on the plan yet"
+            meta="Add your travel"
+            onClick={() => navigate(`/${trip.id}?open=travel-details`)}
+          />
+        )}
+      </Card>
+    ) : null
+
+  const empty = shown.length === 0 && unplaced.length === 0 && bookingRows.length === 0
+  const pastCount = pastBlocks.length + (onTrip && before.some(hasContent) ? 1 : 0)
+
+  return (
+    <div className="space-y-6">
+      {empty ? (
+        <>
+          {placing}
+          {addBefore}
+          <EmptyState
+            title="Nothing planned yet."
+            action={canAdd ? <Button onClick={() => setAddOnDate(onTrip ? today : trip.start_date)}>Add something</Button> : undefined}
+          />
+          {addAfter}
+        </>
       ) : (
-        <div className="space-y-3">
-          {dayDates.map((date, i) => (
-            <PlanDaySection
-              trip={trip}
-              key={date}
-              date={date}
-              dayItems={byDate.get(date) || []}
-              milestones={milestonesByDate.get(date) || []}
-              header={formatDayHeader(date, trip.start_date, trip.end_date)}
-              prevDate={dayDates[i - 1]}
-              nextDate={dayDates[i + 1]}
-              placesById={placesById}
-              onOpenItem={onOpenItem}
-              isLast={i === dayDates.length - 1}
-              onMaterialize={handleMaterialize}
-              materializingKeys={materializingKeys}
-              canMaterialize={isOrganizer}
-              clashedIds={clashedIds}
-              today={today}
-              expanded={expandedDenseDays.has(date)}
-              onToggleExpand={() => toggleExpandedDenseDay(date)}
-              travelGrouping={travelByDate.get(date)}
-              travelUsersById={travelUsersById}
-              checkDateFor={checkDateFor}
-              sublineFor={sublineFor}
-              onAdd={canAddHappening ? setAddOnDate : undefined}
-            />
+        <>
+          {onTrip ? (
+            pastCount > 0 && (
+              <div className="[&>div>button]:rounded-card [&>div>button]:bg-[var(--surface-raised)]">
+                <Disclosure title="Past days">
+                  <div className="space-y-6 pt-4">
+                    {outsideSection('Before the trip', before)}
+                    {pastBlocks.map(renderBlock)}
+                  </div>
+                </Disclosure>
+              </div>
+            )
+          ) : (
+            placing
+          )}
+          {addBefore}
+          {!onTrip && outsideSection('Before the trip', before)}
+          {blocks.map((block, i) => (
+            // On the trip today comes first; what still needs placing follows it.
+            <Fragment key={block.kind === 'day' ? block.date : block.from}>
+              {renderBlock(block, i, blocks)}
+              {onTrip && i === 0 && placing}
+            </Fragment>
           ))}
-        </div>
+          {outsideSection('After the trip', after)}
+          {addAfter}
+        </>
       )}
 
+      {canAdd && <AddToPlanSheet isOpen={addOnDate !== null} onClose={() => setAddOnDate(null)} trip={trip} defaultDate={addOnDate ?? undefined} />}
 
-      {canAddHappening && <AddGhostButton label="＋ Add something after the trip" onClick={() => setAddOnDate(addDays(trip.end_date, 1))} />}
-
-      {canAddHappening && (
-        <AddToPlanSheet isOpen={addOnDate !== null} onClose={() => setAddOnDate(null)} trip={trip} defaultDate={addOnDate ?? undefined} />
-      )}
-
-      {/* Companion suggestion "accept" (UX_REDESIGN.md Part 3 "Ambient AI"
-          #3): opens the same create-event sheet everything else uses,
-          prefilled from the suggestion, so the organizer still reviews/
-          edits before it's saved — never a silent write. */}
+      {/* Accepting a suggestion opens the ordinary event form, filled in: nothing is saved without the organiser. */}
       {isOrganizer && (
         <EventEditorSheet
           isOpen={!!acceptingSuggestion}
@@ -524,240 +459,34 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   )
 }
 
-
-interface PlanDaySectionProps {
-  trip: Trip
-  date: string
-  dayItems: PlanItem[]
-  /** Date-derived system rows anchored to this exact day (span banners are rendered separately, once, by the caller). */
-  milestones: DerivedMilestone[]
-  header: { dayNumber: number | null; dayLabel: string; label: string }
-  prevDate?: string
-  nextDate?: string
-  placesById: Map<string, Tables<'places'>>
-  onOpenItem: (item: PlanItem) => void
-  isLast: boolean
-  onMaterialize: (milestone: DerivedMilestone) => void
-  materializingKeys: Set<string>
-  /** Organizer-only gate on DerivedMilestoneRow's "+ Make it an event" button (developer call: milestones are informative for everyone, materializing them is an organizer action). */
-  canMaterialize: boolean
-  clashedIds: Set<string>
-  /** Today's date (YYYY-MM-DD), for density.ts's isPastDay/shouldDensifyDay. */
-  today: string
-  /** Whether this day's collapsed dense summary has been expanded (persisted in sessionStorage by the caller — see PlanBoard's expandedDenseDays state). */
-  expanded: boolean
-  onToggleExpand: () => void
-  /** Same-flight/same-minute travel consolidation for this day (travelGrouping.ts) — undefined when the day has no travel-details items at all. */
-  travelGrouping?: DayTravelGrouping
-  /** user_id -> name/email lookup for the consolidated rows' traveller names. */
-  travelUsersById: Map<string, TravelUserLike>
-  /** True when an item's date is more than a week from the trip (the quiet "Check the date" tag). */
-  checkDateFor: (item: PlanItem) => boolean
-  sublineFor: (item: PlanItem) => string | null
-  /** Opens the Add sheet on this day; undefined when the viewer cannot add a happening. */
-  onAdd?: (date: string) => void
-}
-
-/**
- * One day's section of the board, with the swipe-between-days gesture
- * (UX_REDESIGN.md Part 4) applied to its item list: a horizontal pan
- * previews with a translateX rubber-band, and a swipe past the threshold
- * scrolls to the next/previous day's sticky header. Vertical scrolling is
- * never intercepted (see useDaySwipe's axis lock) — see PlanBoard.tsx's
- * dayAnchorId/scrollToDay helpers for the anchor-jump mechanics and the
- * useDaySwipe module doc for the "why not a full paged carousel" judgment
- * call.
- */
-function PlanDaySection({
-  trip,
-  date,
-  dayItems,
-  milestones,
-  header,
-  prevDate,
-  nextDate,
-  placesById,
-  onOpenItem,
-  isLast,
-  onMaterialize,
-  materializingKeys,
-  canMaterialize,
-  clashedIds,
-  today,
-  expanded,
-  onToggleExpand,
-  travelGrouping,
-  travelUsersById,
-  checkDateFor,
-  sublineFor,
-  onAdd,
-}: PlanDaySectionProps) {
-  const swipe = useDaySwipe(
-    () => nextDate && scrollToDay(nextDate),
-    () => prevDate && scrollToDay(prevDate)
-  )
-
-  // Display density (UPGRADE_MASTER_PLAN.md §13 build brief, no AI):
-  // decided/booked items on a busy (>4 items) or already-past day collapse
-  // behind a one-line summary by default. Proposals/ideas always render as
-  // full cards — they still need the reviewer's attention — so they're
-  // pulled out first and never counted into the collapsed summary.
-  const dense = shouldDensifyDay(dayItems.length, date, today)
-  const groupedTravelIds = travelGrouping?.groupedItemIds
-  const attentionItems = dayItems.filter((i) => !isDensifiableStage(i.stage) && !groupedTravelIds?.has(i.id))
-  // Includes grouped travel members so the collapsed summary line still
-  // counts every underlying item ("8 items · 6 flights ..."), while the
-  // expanded render below swaps the grouped ones for consolidated rows.
-  const settledItems = dayItems.filter((i) => isDensifiableStage(i.stage))
-  const settledEntries = mergeDayEntries(
-    groupedTravelIds ? settledItems.filter((i) => !groupedTravelIds.has(i.id)) : settledItems,
-    travelGrouping?.groups ?? []
-  )
-  const collapsed = dense && !expanded && settledItems.length > 0
-
+/** A day's heading, which sticks under the Plan control, and what is under it. `quiet` is a run of empty days. */
+function DaySection({ id, title, note, action, quiet = false, children }: { id: string; title: string; note?: string; action?: ReactNode; quiet?: boolean; children?: ReactNode }) {
   return (
-    <div id={dayAnchorId(date)} className="relative scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
-      <div data-plan-day-header className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 -mx-4 px-4 py-1.5 bg-[var(--surface-page)]">
-        <div className="flex items-baseline gap-2">
-          <span className="text-sm font-semibold text-[var(--text-primary)]">
-            {header.dayNumber ? `Day ${header.dayNumber}` : header.dayLabel}
-          </span>
-          <span className="text-xs text-[var(--text-muted)]">{header.label}</span>
-          {onAdd && (
-            <button
-              type="button"
-              onClick={() => onAdd(date)}
-              aria-label={`Add to ${header.label}`}
-              className="ml-auto flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-[var(--text-muted)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-600"
-            >
-              ＋
-            </button>
-          )}
-        </div>
-      </div>
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
       <div
-        className="mt-2 space-y-2 stagger-list touch-pan-y"
-        onTouchStart={swipe.onTouchStart}
-        onTouchMove={swipe.onTouchMove}
-        onTouchEnd={swipe.onTouchEnd}
-        style={swipe.style}
+        data-plan-day-header
+        className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 flex min-h-11 items-center justify-between gap-3 bg-[var(--surface-page)]"
       >
-        {milestones.map((m) => (
-          <DerivedMilestoneRow
-            key={m.derivedKey}
-            milestone={m}
-            onMaterialize={onMaterialize}
-            isMaterializing={materializingKeys.has(m.derivedKey)}
-            canMaterialize={canMaterialize}
-          />
-        ))}
-        {dayItems.length === 0 && milestones.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)] pl-1">Nothing planned.</p>
-        ) : (
-          <>
-            {attentionItems.map((item) => (
-              <div key={item.id} className="stagger-item">
-                <PlanItemCard
-                  trip={trip}
-                  item={item}
-                  place={item.placeId ? placesById.get(item.placeId) : undefined}
-                  onOpen={onOpenItem}
-                  checkDate={checkDateFor(item)}
-                  subline={sublineFor(item)}
-                  timeClash={clashedIds.has(item.id)}
-                />
-              </div>
-            ))}
-
-            {collapsed ? (
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                className="w-full flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-muted)] hover:border-[var(--border-default)]"
-              >
-                <span>{summarizeDayItems(settledItems)}</span>
-                <span aria-hidden="true">▾ Show</span>
-              </button>
-            ) : (
-              <>
-                {settledEntries.map((entry) =>
-                  entry.kind === 'group' ? (
-                    <div key={entry.group.key} className="stagger-item">
-                      <ConsolidatedTravelRow group={entry.group} usersById={travelUsersById} onOpenMember={onOpenItem} />
-                    </div>
-                  ) : (
-                    <div key={entry.item.id} className="stagger-item">
-                      <PlanItemCard
-                        trip={trip}
-                        item={entry.item}
-                        place={entry.item.placeId ? placesById.get(entry.item.placeId) : undefined}
-                        onOpen={onOpenItem}
-                        checkDate={checkDateFor(entry.item)}
-                        subline={sublineFor(entry.item)}
-                        timeClash={clashedIds.has(entry.item.id)}
-                        dense={dense}
-                      />
-                    </div>
-                  )
-                )}
-                {dense && settledItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={onToggleExpand}
-                    className="w-full text-left text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] px-1 py-1"
-                  >
-                    ▲ Show less
-                  </button>
-                )}
-              </>
-            )}
-          </>
-        )}
+        <h2 id={`${id}-title`} className={`min-w-0 break-words ${quiet ? 'text-body font-medium text-[var(--text-muted)]' : 'text-heading text-[var(--text-primary)]'}`}>
+          {title}
+          {note && <span className="text-body font-normal text-[var(--text-muted)]"> {note}</span>}
+        </h2>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
-      {!isLast && <div className="mt-3 border-b border-[var(--border-subtle)]" />}
+      {children}
+    </section>
+  )
+}
+
+/** A day's rows. A sideways swipe on them jumps to the next or previous heading (useDaySwipe); vertical scrolling is left alone. */
+function SwipeCard({ previous, next, children }: { previous?: string; next?: string; children: ReactNode }) {
+  const swipe = useDaySwipe(
+    () => next && scrollToDay(next),
+    () => previous && scrollToDay(previous)
+  )
+  return (
+    <div className="touch-pan-y" onTouchStart={swipe.onTouchStart} onTouchMove={swipe.onTouchMove} onTouchEnd={swipe.onTouchEnd} style={swipe.style}>
+      <Card noPadding>{children}</Card>
     </div>
-  )
-}
-
-function AddGhostButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="w-full rounded-[var(--radius-md)] border border-dashed border-[var(--border-subtle)] px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:border-[var(--border-default)] hover:text-[var(--text-secondary)]"
-    >
-      {label}
-    </button>
-  )
-}
-
-/**
- * A fully-empty week collapsed behind an expander (calendar edge case #5,
- * long trips >14 days): shows the date span and a one-tap expand instead of
- * seven blank "Nothing planned yet" day rows.
- */
-function CollapsedWeekRow({ chunk, collapsed, onToggle }: { chunk: WeekChunk; collapsed: boolean; onToggle: () => void }) {
-  if (!collapsed) {
-    return (
-      <button
-        type="button"
-        onClick={onToggle}
-        className="w-full text-left text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] px-1 py-1"
-      >
-        ▲ Collapse {chunk.dates.length} empty day{chunk.dates.length === 1 ? '' : 's'}
-      </button>
-    )
-  }
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      className="w-full flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-muted)] hover:border-[var(--border-default)]"
-    >
-      <span>
-        {chunk.dates.length} day{chunk.dates.length === 1 ? '' : 's'} — nothing planned yet
-      </span>
-      <span aria-hidden="true">▾ Show</span>
-    </button>
   )
 }

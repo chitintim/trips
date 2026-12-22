@@ -20,3 +20,6 @@ export const DAY_COLORS = [
 export function colorForDayIndex(index: number): string {
   return DAY_COLORS[index % DAY_COLORS.length]
 }
+
+/** A pin for something on a day outside the trip: one grey, not a day colour (nothing is pretended to be Day 1). */
+export const OUTSIDE_PIN_COLOR = '#6b7280'

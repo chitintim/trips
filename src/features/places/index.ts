@@ -37,14 +37,8 @@ export type { PlacePickerProps } from './components/PlacePicker'
 // needs it, reconsider this exception (e.g. lazy-wrap it too).
 export type { PlaceMapThumbProps } from './components/PlaceMapThumb'
 
-// Leaflet bootstrap + emoji divIcon builder, needed by any feature that
-// renders its own react-leaflet map (e.g. plan's Map lens) rather than
-// reusing a shared map component wholesale. Re-exporting here is safe re:
-// bundle size because these are plain functions (no react-leaflet JSX
-// import), unlike PlaceMapThumb above.
-
 // Marker/color helpers, exposed in case other features want visually
-// consistent day-coloring or category emoji (e.g. a timeline day legend).
+// consistent day-coloring (e.g. a timeline day legend).
 export {
   DAY_COLORS,
   colorForDayIndex,

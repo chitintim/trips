@@ -260,9 +260,9 @@ describe('name display helpers', () => {
   })
 
   it('formats the compact name summary: 2 with &, 3 listed, more as +N', () => {
-    expect(formatTravelNameSummary(['Tim', 'Raine'])).toBe('Tim & Raine')
-    expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo'])).toBe('Tim, Raine, Leo')
-    expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo', 'Ana', 'Max', 'Zoe'])).toBe('Tim, Raine, Leo +3')
+    expect(formatTravelNameSummary(['Tim', 'Raine'])).toBe('Tim and Raine')
+    expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo'])).toBe('Tim, Raine and Leo')
+    expect(formatTravelNameSummary(['Tim', 'Raine', 'Leo', 'Ana', 'Max', 'Zoe'])).toBe('Tim, Raine, Leo and 3 more')
   })
 })
 

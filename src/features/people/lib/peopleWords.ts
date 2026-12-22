@@ -6,11 +6,15 @@ import { diffDays, formatDay, replyByDate, tripToday, tripZone, type TripZoneSou
 import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import { placeIsHeld, rsvpStandingLine, rsvpStandingTag, type RsvpStanding, type TripPlaces } from './rsvpStanding'
 
-/** "8 of 8 places taken · 2 on the waitlist". '' when there is nothing to add to the headline. */
+/**
+ * The ONE wording for places, on every screen: "8 of 12 places taken · 2 on the waitlist". Taken means people who said yes; a full trip starts "Full · ".
+ * '' when there is nothing to add to the headline.
+ */
 export function placesLine(places: TripPlaces): string {
   const { capacity, going, waitlisted } = places
   const parts: string[] = []
   if (capacity !== null) {
+    if (going >= capacity) parts.push('Full')
     const noun = capacity === 1 ? 'place' : 'places'
     parts.push(going > capacity ? `${capacity} ${noun} for ${going} going` : `${going} of ${capacity} ${noun} taken`)
   }

@@ -45,6 +45,8 @@ export interface AnswerControlProps {
   onAnswered?: (plan: AnswerPlan) => void
   /** Option to emphasise and scroll into view (the item sheet opened from this option's card). Answering is unchanged. */
   focusOptionId?: string | null
+  /** The host says "Answers closed" on its own meta line, so the control does not say it again. */
+  hideClosedLabel?: boolean
   className?: string
 }
 
@@ -58,7 +60,7 @@ const FOCUSED = 'rounded-card outline-2 outline-offset-2 outline-[var(--action)]
  * ("No preference" / "None for me"), why it is disabled when it is, and the
  * results inline when the question's stored setting makes them visible.
  */
-export function AnswerControl({ trip, section, closed, renderPrice, hideInstruction, hideResults, quiet = false, onStateChange, onAnswered, focusOptionId = null, className = '' }: AnswerControlProps) {
+export function AnswerControl({ trip, section, closed, renderPrice, hideInstruction, hideResults, quiet = false, onStateChange, onAnswered, focusOptionId = null, hideClosedLabel = false, className = '' }: AnswerControlProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const { control, passesAvailable, headcount, participants, viewer } = useQuestionAnswers(trip, section, { closed })
   const { data: allVotes } = useVotes(trip.id)
@@ -153,13 +155,14 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
   const { gate, pass } = control
   const showPass = pass.visible && passesAvailable && !(pass.disabled && !pass.active)
   const instruction = HOW_TO_ANSWER[control.mode]
+  const closedLabel = hideClosedLabel ? null : gate.disabledLabel
 
   return (
     <div ref={rootRef} className={`space-y-3 ${className}`} data-testid="answer-control">
-      {(!hideInstruction || gate.disabledLabel) && (
+      {(!hideInstruction || closedLabel) && (
         <div className="flex items-center justify-between gap-2">
           {!hideInstruction ? <p className="text-body font-semibold text-[var(--text-primary)]">{instruction}</p> : <span />}
-          {gate.disabledLabel && <Badge variant="neutral">{gate.disabledLabel}</Badge>}
+          {closedLabel && <Badge variant="neutral">{closedLabel}</Badge>}
         </div>
       )}
 

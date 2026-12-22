@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Badge, Button, Disclosure, Icon, Modal, PriceTag } from '../../../components/ui'
+import { Fragment, useState } from 'react'
+import { Badge, Button, Disclosure, Icon, Modal, PriceTag, SheetDone } from '../../../components/ui'
 import { useSections, useVotes, useQuestionPasses, type SectionWithOptions } from '../../../lib/queries/usePlanning'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions } from '../../../lib/queries/useActions'
@@ -9,6 +9,7 @@ import { useCanSuggestOption } from '../lib/useCanSuggestOption'
 import { useOptionPrice } from '../lib/useOptionPrice'
 import { bookingNoteText } from '../lib/bookingNote'
 import { CARD_CHIP } from '../lib/questionCardModel'
+import { ANSWERS_CLOSED, CHANGE_ANY_TIME } from '../lib/answerCopy'
 import { ANSWER_BY_CLASS } from '../lib/answerByClass'
 import { TitleLink } from './TitleLink'
 import { answerByTone } from '../../plan/lib/questionsModel'
@@ -61,6 +62,16 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
   // Nothing is owed while to-dos wait for the reply, or on an archived trip.
   const owes = !holding && !tripWriteState(trip).readOnly && card.chip?.label === CARD_CHIP.needsAnswer
   const title = readableTitle(card.title).text
+  const readOnly = !!tripWriteState(trip).readOnly
+  const ideas = isIdeasBucket(section)
+  // Choices here save on the tap, so the sheet ends in "Done". An own choice has its own Save button and gets none.
+  const savesOnTap = !settled && !readOnly && control.gate.canAnswer && control.mode !== 'own'
+  const closedLabel = control.gate.disabledLabel ?? card.ownClosedLabel ?? (settled ? ANSWERS_CLOSED : null)
+  const meta = [
+    card.counts.label || null,
+    card.deadline && <span className={ANSWER_BY_CLASS[answerByTone(card.deadline, owes)]}>{card.deadline.label}</span>,
+    closedLabel,
+  ].filter(Boolean)
 
   return (
     <>
@@ -70,11 +81,14 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
           <div className="space-y-1">
             {settled && <Badge variant="success">{card.stage === 'booked' ? 'Booked' : 'Decided'}</Badge>}
             {owes && <Badge variant="warning">{CARD_CHIP.needsAnswer}</Badge>}
-            {(card.counts.label || card.deadline) && (
+            {meta.length > 0 && (
               <p className="text-meta text-[var(--text-muted)]">
-                {card.counts.label}
-                {card.counts.label && card.deadline ? ' · ' : ''}
-                {card.deadline && <span className={ANSWER_BY_CLASS[answerByTone(card.deadline, owes)]}>{card.deadline.label}</span>}
+                {meta.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ' · '}
+                    {part}
+                  </Fragment>
+                ))}
               </p>
             )}
             {card.autoDecideNote && <p className="text-meta text-[var(--text-muted)]">{card.autoDecideNote}</p>}
@@ -92,9 +106,9 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
               </div>
             </div>
           )}
-          {card.ownClosedLabel && <p className="text-body font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>}
-
-          <AnswerControl trip={trip} section={section} closed={settled} hideInstruction={card.stage !== 'open' || isIdeasBucket(section)} />
+          <AnswerControl trip={trip} section={section} closed={settled} hideInstruction={card.stage !== 'open' || ideas} hideClosedLabel />
+          {/* The control says this itself once you have answered; the ideas say it from the start. */}
+          {ideas && savesOnTap && control.myState === 'unanswered' && <p className="text-meta text-[var(--text-muted)]">{CHANGE_ANY_TIME}</p>}
 
           {canSuggest && <SuggestOptionRow tripId={trip.id} sectionId={section.id} />}
 
@@ -122,6 +136,7 @@ function QuestionSheetBody({ isOpen, onClose, trip, section, canManage, bookedOp
             </Button>
           )}
         </div>
+        {savesOnTap && <SheetDone primary onDone={onClose} />}
       </Modal>
       {canManage && managing && <QuestionManageSheet isOpen={isOpen} onClose={() => setManaging(false)} tripId={trip.id} sectionId={section.id} />}
     </>

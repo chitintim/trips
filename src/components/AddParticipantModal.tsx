@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Button, Row, Select, Skeleton, useToast } from './ui'
+import { Modal, Button, Row, Select, SheetDone, Skeleton, useToast } from './ui'
 import { useAuth } from '../hooks/useAuth'
 import { useTrip, useCurrentUserRow } from '../lib/queries/useTrip'
 import { useAddParticipant } from '../lib/queries/useConfirmations'
@@ -83,6 +83,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
           )}
         </section>
       </div>
+      <SheetDone onDone={onClose} />
     </Modal>
   )
 }

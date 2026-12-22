@@ -39,7 +39,7 @@ import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpS
 import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
 import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS, rsvpStatusLabel } from '../lib/rsvpLabels'
-import { BOOKED_COSTS_STAND, COMMITMENT_TERMS } from '../lib/rsvpTerms'
+import { BOOKED_COSTS_STAND, COMMITMENT_TERMS, IM_IN_MEANS } from '../lib/rsvpTerms'
 
 // ============================================================================
 // CONFIG
@@ -56,7 +56,7 @@ import { BOOKED_COSTS_STAND, COMMITMENT_TERMS } from '../lib/rsvpTerms'
  */
 function rsvpAnswerOptions(hasCapacityLimit: boolean): Array<{ value: RsvpAnswer; label: string; description: string }> {
   return [
-    { value: 'in', label: RSVP_BUTTON_LABELS.in, description: 'Some bookings are non-refundable.' },
+    { value: 'in', label: RSVP_BUTTON_LABELS.in, description: IM_IN_MEANS },
     { value: 'cant-say-yet', label: RSVP_BUTTON_LABELS['cant-say-yet'], description: hasCapacityLimit ? "Your place isn't held." : 'Nothing is booked for you yet.' },
     { value: 'out', label: RSVP_BUTTON_LABELS.out, description: "The group won't count on you." },
   ]

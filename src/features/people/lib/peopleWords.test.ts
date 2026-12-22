@@ -4,12 +4,12 @@ import type { RsvpStanding } from './rsvpStanding'
 
 describe('people words', () => {
   it('says how full the trip is', () => {
-    expect(placesLine({ capacity: 8, going: 8, waitlisted: 2, free: -2 })).toBe('8 of 8 places taken · 2 on the waitlist')
-    expect(placesLine({ capacity: 1, going: 1, waitlisted: 0, free: 0 })).toBe('1 of 1 place taken')
+    expect(placesLine({ capacity: 8, going: 8, waitlisted: 2, free: -2 })).toBe('Full · 8 of 8 places taken · 2 on the waitlist')
+    expect(placesLine({ capacity: 1, going: 1, waitlisted: 0, free: 0 })).toBe('Full · 1 of 1 place taken')
     expect(placesLine({ capacity: 8, going: 6, waitlisted: 0, free: 2 })).toBe('6 of 8 places taken')
     expect(placesLine({ capacity: 8, going: 7, waitlisted: 1, free: 0 })).toBe('7 of 8 places taken · 1 on the waitlist · a free place is held for the waitlist')
     expect(placesLine({ capacity: null, going: 3, waitlisted: 0, free: null })).toBe('')
-    expect(placesLine({ capacity: 8, going: 9, waitlisted: 0, free: -1 })).toBe('8 places for 9 going')
+    expect(placesLine({ capacity: 8, going: 9, waitlisted: 0, free: -1 })).toBe('Full · 8 places for 9 going')
   })
   it('tells an organiser when more are invited than fit', () => {
     expect(invitedLine(12, 8)).toBe('12 invited for 8 places')

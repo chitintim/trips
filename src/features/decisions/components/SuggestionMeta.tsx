@@ -30,7 +30,7 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
       return
     }
     suggest.mutate(
-      { sectionId, title, link: normalizeSuggestionLink(link) ?? '' },
+      { sectionId, title, link: safeExternalUrl(normalizeSuggestionLink(link)) ?? '' },
       {
         onSuccess: () => {
           showToast({ type: 'success', message: 'Option added. Everyone can answer with it now.' })
@@ -53,7 +53,8 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
   return (
     <form onSubmit={submit} className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-3" aria-label={SUGGEST_ENTRY_LABEL}>
       <Input label="Your suggestion" value={title} maxLength={SUGGEST_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Hotel Aurora" autoFocus />
-      <Input label="Link (optional)" type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://..." />
+      {/* Not type="url": the browser's own check would refuse "www.villa.com" before ours runs. */}
+      <Input label="Link (optional)" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://..." />
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="quiet" size="sm" onClick={reset} disabled={suggest.isPending}>
           Not now

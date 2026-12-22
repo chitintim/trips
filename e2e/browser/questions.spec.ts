@@ -106,7 +106,9 @@ test('answer all: Next says what is missing, Skip moves on, and the buttons stay
   await expect(flow.getByText('Question 1 of 3')).toBeVisible()
   const next = flow.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeEnabled()
-  await expect.poll(() => filled(flow)).toEqual(['Next'])
+  // While something is missing the button is tonal, not filled.
+  await expect(next).toHaveAttribute('data-tonal', /.*/)
+  await expect.poll(() => filled(flow)).toEqual([])
   await next.click()
   await expect(flow.getByRole('alert')).toContainText('first, or skip.')
   await expect(flow.getByText('Question 1 of 3')).toBeVisible()
@@ -199,4 +201,103 @@ test('while to-dos wait for the reply there is no badge, no count and no amber',
   await expect(page.getByRole('tab', { name: 'Questions' }).locator('[aria-label$="open"]')).toHaveCount(0)
   await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
   await expect(dialog(page).getByText('Needs your answer', { exact: true })).toHaveCount(0)
+})
+
+test('each step says whether it needs your answer and what kind of choice it is', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await openList(page)
+  await page.getByRole('button', { name: /^Answer/ }).first().click()
+  const flow = dialog(page)
+  await expect(flow.getByText('Needs your answer', { exact: true })).toBeVisible()
+  await expect(flow.getByText(/^Group choice · \d+ of \d+ answered/)).toBeVisible()
+  await flow.getByRole('radio', { name: /Chalet in town/ }).click()
+  await expect(flow.getByText('Answered', { exact: true })).toBeVisible()
+  await expect(flow.getByText('Needs your answer', { exact: true })).toHaveCount(0)
+  await flow.getByRole('button', { name: /^(Next|Finish)$/ }).click()
+  await expect(flow.getByText(/^Your own choice · /)).toBeVisible()
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [390, 320]) {
+    test(`Ideas ends in one filled, pinned "Done", ${width}px ${scheme}`, async ({ page, mock }) => {
+      await page.setViewportSize({ width, height: 700 })
+      await page.emulateMedia({ colorScheme: scheme })
+      const IDEAS = '00000000-0000-4000-8000-000000009301'
+      mock.db.planning_sections.push({ ...mock.db.planning_sections[0], id: IDEAS, title: 'Ideas', voting_method: 'approval', metadata: { ideas_bucket: true }, order_index: 5 })
+      mock.db.options.push({ ...mock.db.options[0], id: '00000000-0000-4000-8000-000000009311', section_id: IDEAS, title: 'Night skiing', order_index: 0 })
+      await signIn(page, mock)
+      await openList(page)
+      await page.getByRole('button', { name: /^Ideas/ }).click()
+      const sheet = page.getByRole('dialog', { name: 'Ideas' })
+      await expect(sheet.getByText('Change it any time until it’s decided.')).toHaveCount(1)
+      const done = sheet.getByRole('button', { name: 'Done', exact: true })
+      await expect(done).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => filled(sheet)).toEqual(['Done'])
+      // The choice is saved on the tap, not by Done.
+      await sheet.getByRole('checkbox', { name: /Night skiing/ }).click()
+      await expect.poll(() => mock.writesTo('rest/option_votes').length).toBeGreaterThan(0)
+      await expect(sheet.getByText('Change it any time until it’s decided.')).toHaveCount(1)
+      await expect.poll(() => filled(sheet)).toEqual(['Done'])
+      await done.click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    })
+  }
+}
+
+test('an open group choice has "Done"; a question saved with its own button does not', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await openList(page)
+  await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+  await expect.poll(() => filled(dialog(page))).toEqual(['Done'])
+  await dialog(page).getByRole('button', { name: 'Close' }).click()
+  const own = mock.db.planning_sections.find((s) => (s.metadata as { decision_shape?: string } | null)?.decision_shape === 'personal')!
+  await page.locator(`[id="question-${own.id}"]`).getByRole('button').click()
+  await expect(dialog(page).getByRole('button', { name: 'Save my answer' })).toBeVisible()
+  await expect(dialog(page).getByRole('button', { name: 'Done', exact: true })).toHaveCount(0)
+})
+
+test('"Answers closed" sits on the line with the counts', async ({ page, mock }) => {
+  mock.db.planning_sections.find((s) => s.id === ID.qStay)!.status = 'completed'
+  await signIn(page, mock)
+  await openList(page)
+  await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+  await expect(dialog(page).getByText(/answered · Answers closed$/)).toBeVisible()
+  await expect(dialog(page).getByText('Answers closed', { exact: true })).toHaveCount(0)
+})
+
+test('a suggested link without https is saved with it; anything that is not a web address is refused', async ({ page, mock }) => {
+  const sent: unknown[] = []
+  mock.override({ match: (target, _method, body) => (target === 'rpc/suggest_option' ? sent.push(body) > 0 : false), body: {} })
+  await signIn(page, mock, 'participant')
+  await openList(page)
+  await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
+  await dialog(page).getByRole('button', { name: 'Suggest an option' }).click()
+  await dialog(page).getByLabel('Your suggestion').fill('Villa')
+  const link = dialog(page).getByLabel('Link (optional)')
+  await link.fill('javascript:alert(1)')
+  await dialog(page).getByRole('button', { name: 'Add option' }).click()
+  await expect(page.getByText('That link doesn’t look right.', { exact: false })).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await link.fill('www.villa.com')
+  await dialog(page).getByRole('button', { name: 'Add option' }).click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]).toMatchObject({ p_link: 'https://www.villa.com/' })
+})
+
+test('"Pull details from a link" takes "www.villa.com" and refuses what is not a web address', async ({ page, mock }) => {
+  const asked: unknown[] = []
+  mock.override({ match: (target, _method, body) => (target.endsWith('ingest') ? asked.push(body) > 0 : false), body: { success: false, error: 'No page there.' } })
+  await signIn(page, mock)
+  await openList(page)
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await dialog(page).getByRole('button', { name: /Something.*happening/ }).click()
+  await dialog(page).getByRole('textbox', { name: /^What/ }).fill('www.villa.com')
+  await dialog(page).getByRole('button', { name: 'Pull details' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pull details from a link' })
+  await expect.poll(() => asked.length).toBe(1)
+  expect(asked[0]).toMatchObject({ url: 'https://www.villa.com/' })
+  await sheet.getByRole('textbox', { name: 'Link' }).fill('javascript:alert(1)')
+  await sheet.getByRole('button', { name: 'Fetch' }).click()
+  await expect(sheet.getByText("That isn't a web address. Try one like www.example.com.")).toBeVisible()
+  expect(asked).toHaveLength(1)
 })

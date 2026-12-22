@@ -1,4 +1,5 @@
-import { withScheme } from '../../../lib/externalLink'
+import { looksLikeWebAddress, safeExternalUrl, withScheme } from '../../../lib/externalLink'
+import { readableTitle } from '../../../lib/readableTitle'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Banner, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
@@ -6,6 +7,11 @@ import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { formatMoney } from '../../../lib/money'
 import type { IngestResult, OptionDraft } from '../../../shared/contracts'
 import { ingestFailureReason } from '../lib/ingestError'
+
+const NOT_A_LINK = "That isn't a web address. Try one like www.example.com."
+
+/** The address as it will be kept ("www.villa.com" -> "https://www.villa.com/"), or null when the text is not a web address. */
+const webAddress = (text: string) => (looksLikeWebAddress(withScheme(text)) ? safeExternalUrl(text) : null)
 
 interface PasteALinkSheetProps {
   isOpen: boolean
@@ -39,6 +45,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [linkError, setLinkError] = useState('')
   const [preview, setPreview] = useState<OptionDraft | null>(null)
   const [nonOptionWarning, setNonOptionWarning] = useState<string | null>(null)
 
@@ -46,6 +53,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
     setUrl('')
     setLoading(false)
     setError(null)
+    setLinkError('')
     setPreview(null)
     setNonOptionWarning(null)
   }
@@ -60,8 +68,11 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   const handleClose = () => confirmClose(closeAndReset)
 
   const handleFetch = async (override?: string) => {
-    const target = withScheme(override ?? url)
-    if (!target) return
+    const target = webAddress(override ?? url)
+    if (!target) {
+      setLinkError(NOT_A_LINK)
+      return
+    }
     setLoading(true)
     setError(null)
     setPreview(null)
@@ -119,7 +130,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   }
 
   const handleManualFallback = () => {
-    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: withScheme(url) || null, image_url: null })
+    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: webAddress(url), image_url: null })
     reset()
   }
 
@@ -151,12 +162,20 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
           }}
         >
           <Input
-            type="url"
+            // Not type="url": the browser's own check would refuse "www.villa.com" before ours runs.
+            type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            error={linkError || undefined}
             aria-label="Link"
             enterKeyHint="go"
             autoComplete="off"
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setLinkError('')
+              setUrl(e.target.value)
+            }}
             placeholder="https://..."
             fullWidth
             autoFocus
@@ -184,7 +203,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
         {preview && (
           <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-4">
             <p className="text-meta text-[var(--text-muted)]">Check before using</p>
-            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{preview.title}</p>
+            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{readableTitle(preview.title).text}</p>
             {preview.description && <p className="break-words text-body text-[var(--text-secondary)]">{preview.description}</p>}
             {preview.price != null && (
               <p className="text-body tabular-nums text-[var(--text-primary)]">{preview.currency ? formatMoney(preview.price, preview.currency) : preview.price}</p>

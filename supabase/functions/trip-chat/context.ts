@@ -179,6 +179,7 @@ export function withHistoryBreakpoint(history: AnthropicMessage[]): AnthropicMes
 const KIND_WORDS: Record<string, string> = {
   add_todo: 'add a to-do', tick_todo: 'update a to-do', set_travel: 'save travel', add_plan_item: 'add to the plan', answer: 'record an answer', add_expense: 'add an expense',
   suggest_option: 'suggest an option', create_question: 'create a question', add_option: 'add an option',
+  claim_items: 'say what you had on a receipt', not_there: 'say you were not there', rsvp: 'reply to "Are you coming?"', record_payment: 'record a payment', edit_todo: 'change a to-do',
 }
 const STATUS_WORDS: Record<string, string> = {
   done: 'was confirmed and done', failed: 'was confirmed but did not go through', dismissed: 'was dismissed', expired: 'expired unanswered',
@@ -199,16 +200,17 @@ export async function loadActionOutcomes(admin: SupabaseClient | null, tripId: s
   }
 }
 
-export function capabilitiesText(viewer: ChatViewer, actionsEnabled: boolean, frozen: boolean): string {
+export function capabilitiesText(viewer: ChatViewer, actionsEnabled: boolean, frozen: boolean, more = true): string {
+  const newer = (text: string | null) => (more ? text : null)
   if (viewer.isOut) {
-    const extra = actionsEnabled ? ' Do not propose anything except an expense, their own items or "I wasn\'t there" on a receipt, a payment they made or received, or their own reply to "Are you coming?" (they may change their mind).' : ' Do not propose anything.'
+    const extra = !more ? ' Do not propose anything except an expense.' : actionsEnabled ? ' Do not propose anything except an expense, their own items or "I wasn\'t there" on a receipt, a payment they made or received, or their own reply to "Are you coming?" (they may change their mind).' : ' Do not propose anything.'
     return `This person is NOT going on the trip (declined, cancelled or removed): answer only money questions (what they owe, balances, expenses). Say so politely for anything else.${extra}`
   }
   const lines: string[] = []
   if (!actionsEnabled) {
     lines.push('Proposing changes is switched OFF for this trip. If asked, say you can look things up but cannot make changes from chat yet, and offer open_screen links.')
   } else {
-    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', 'change the title or due date of their own to-do', 'reply to "Are you coming?" for themselves', frozen ? null : 'say what they had on a receipt (or "I wasn\'t there")', frozen ? null : 'record a payment they made or received', "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
+    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', newer('change the title or due date of their own to-do'), newer('reply to "Are you coming?" for themselves'), newer(frozen ? null : 'say what they had on a receipt (or "I wasn\'t there")'), newer(frozen ? null : 'record a payment they made or received'), "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
     lines.push(`They may ask you to: ${can.join('; ')}.`)
     if (frozen) lines.push('Balances are FROZEN: expenses cannot be added. Say so and offer open_screen settle.')
   }
@@ -247,7 +249,7 @@ export async function buildContextBlock(i: DigestInput): Promise<string> {
     ...todayLines(ctx.today, ctx.tzName),
     `Talking to: ${ctx.me.name.replace(/[<>\n]/g, ' ')}.`,
     i.page ? `They are looking at the ${i.page} page.` : null,
-    capabilitiesText(ctx.me, ctx.actionsEnabled, i.frozen),
+    capabilitiesText(ctx.me, ctx.actionsEnabled, i.frozen, ctx.moreActions !== false),
   ]
   if (todos) {
     lines.push(todos.count === 0 ? 'Your to-dos: none open.' : `Your to-dos: ${todos.count} open${todos.items.length ? ':' : '.'}`)

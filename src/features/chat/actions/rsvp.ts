@@ -84,6 +84,8 @@ export const rsvpModule: ActionModule = {
     const me = meOf(live)
     if (!me || me.active === false) return 'You’re no longer on this trip.'
     const current = me.confirmation_status ?? 'pending'
+    const joined = params.answer === 'in' && current === 'waitlist' && action.basis.previous_status !== 'waitlist'
+    if (current !== action.basis.previous_status && (current === params.status || joined)) return 'Your reply is already saved.'
     if (current !== action.basis.previous_status) return 'Your reply has changed since I suggested this.'
     if (params.answer === 'in') {
       if (joinBlockedByWaitlist(current, tripPlaces(live.trip, live.participants))) return 'A free place now goes to the waitlist first.'

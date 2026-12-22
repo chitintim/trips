@@ -40,6 +40,16 @@ export function tripIsUpcoming(trip: TripDates | null | undefined, now: Date = n
   return ref >= cutoff
 }
 
+/**
+ * TRIP_CHAT_MORE_ACTIONS: the server-side switch for ONLY the five newer actions (claim items, "I wasn't there", RSVP, record a
+ * payment, edit a to-do). Unset (or anything else) = on; off | false | 0 = those five are not sent to the model and the prompt does
+ * not mention them. Everything else in chat, including the older actions, is unaffected. It never switches anything ON:
+ * TRIP_CHAT_ACTIONS and the database switches still apply.
+ */
+export function moreActionsOn(flag: string | undefined | null): boolean {
+  return !['off', 'false', '0'].includes((flag ?? '').trim().toLowerCase())
+}
+
 export function actionsEnabledFor(flag: string | undefined | null, tripId: string, trip?: TripDates | null, now: Date = new Date()): boolean {
   const v = (flag ?? '').trim().toLowerCase()
   if (!v || v === 'off' || v === 'false' || v === '0') return false

@@ -8,7 +8,7 @@ import { loadData } from '../read/shared.ts'
 import { refuse, type ToolCtx, type ToolModule, type ToolResult } from '../types.ts'
 import type { EditTodoBasis, EditTodoParams, EditTodoPreview } from './cards.ts'
 import { TODO_TITLE_MAX } from './addTodo.ts'
-import { baseBasis, dayLabel, FINISHED_MESSAGE, gate, isRealDate, line, parseInput, storeProposal, tripState, uuid } from './common.ts'
+import { baseBasis, dayLabel, FINISHED_MESSAGE, gate, isRealDate, line, onRoster, originsFor, parseInput, storeProposal, tripState, uuid } from './common.ts'
 
 const Input = z
   .object({
@@ -71,7 +71,12 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   const label = (kind: EditTodoParams['due'], date: string | null) =>
     kind === 'before_trip' ? `Before the trip (${dayLabel(start, ctx.today)})` : date ? dayLabel(date, ctx.today) : 'No date'
   const params: EditTodoParams = { source, id, title, due: sameDue ? 'keep' : v.due, due_date: !sameDue && v.due === 'date' ? v.due_date : null }
+  // Who wrote the quoted text, from the trip's own rows: the to-do being changed, and a new title copied from somewhere.
+  const origins = await originsFor(ctx, title ? [{ field: 'title', text: title, sources: ['todo', 'option', 'expense'] }] : [])
+  const author = row.created_by && row.created_by !== ctx.userId ? onRoster(ctx, row.created_by) : null
+  if (author) origins.current_title = { author_id: author.userId, author_name: author.name, source: 'todo' }
   const preview: EditTodoPreview = {
+    content_origin: origins,
     title: row.title,
     new_title: title,
     due_before: source === 'checklist' ? null : label(beforeTrip ? 'before_trip' : 'date', dueDate),

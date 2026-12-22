@@ -44,7 +44,7 @@ function tables(over: Record<string, Row[]> = {}): Record<string, Row[]> {
 }
 
 interface Harness { deps: ChatDeps; db: FakeDb; requests: Record<string, unknown>[]; logs: string[]; usage: number; rpcs: string[]; budget: Array<{ fn: string; args: Record<string, unknown> }> }
-function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string; budgetError?: { message: string } | 'throw' }): Harness {
+function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<string, Row[]>; legacy?: boolean; as?: string; more?: string; budgetError?: { message: string } | 'throw' }): Harness {
   const db = newDb(tables(opts.tables))
   const requests: Record<string, unknown>[] = []
   const logs: string[] = []
@@ -83,7 +83,7 @@ function harness(opts: { rounds: Block[][]; flag?: string; tables?: Record<strin
       return Promise.resolve(sseOf(roundEvents(r, n++)))
     },
     model: 'claude-sonnet-5-5',
-    env: (name) => (name === 'TRIP_CHAT_ACTIONS' ? opts.flag : undefined),
+    env: (name) => (name === 'TRIP_CHAT_ACTIONS' ? opts.flag : name === 'TRIP_CHAT_MORE_ACTIONS' ? opts.more : undefined),
     logUsage: () => { h.usage++; return Promise.resolve() },
     log: (l) => logs.push(l),
     now: () => new Date('2026-11-17T10:00:00Z'),
@@ -731,4 +731,20 @@ Deno.test('the turn deadline cuts a stalled model stream: what was written is ke
   assertStringIncludes(String(r.events.at(-1)!.message), 'Here is the first part.')
   assertStringIncludes(String(r.events.at(-1)!.message), 'longer than I can spend')
   assertEquals(assistantRows(h).length, 1)
+})
+
+Deno.test('TRIP_CHAT_MORE_ACTIONS=off: the five are not sent, not mentioned and cannot be run; the older actions stay', async () => {
+  const h = harness({ rounds: [[{ tool: 'propose_rsvp', input: { answer: 'out' } }], [{ text: 'ok' }]], flag: 'on', more: 'off' })
+  const { events } = await post(h, { message: "I can't make it, put me down as not coming" })
+  const first = h.requests[0] as { tools: Array<{ name: string }>; system: Array<{ text: string }>; messages: Array<{ content: Array<{ text: string }> }> }
+  assertEquals(first.tools.map((t) => t.name), buildToolDefs({ more: false }).map((t) => t.name))
+  assert(!first.system[0].text.includes('Are you coming?'))
+  assert(!JSON.stringify(first.messages).includes('Are you coming'))
+  assertStringIncludes(JSON.stringify(h.requests[1]), 'Unknown tool')
+  assertEquals(events.filter((e) => e.type === 'action').length, 0)
+  const done = events.find((e) => e.type === 'done')!
+  assertEquals([done.actions_enabled, done.more_actions_enabled], [true, false])
+
+  const on = harness({ rounds: [[{ text: 'ok' }]], flag: 'on' })
+  assertEquals((await post(on, { message: 'hi' })).events.find((e) => e.type === 'done')!.more_actions_enabled, true)
 })

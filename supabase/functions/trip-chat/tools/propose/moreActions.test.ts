@@ -236,3 +236,36 @@ Deno.test('every new action: absent from the tool list and refused when actions 
     assertRefused(await call(t.name, inputs[t.name], full), full, /at most 5/)
   }
 })
+
+// Two cards for one payment carry one id, so record_payment() (one row per trip and client_id) writes once.
+Deno.test('payment: saying it twice gives the same id; a payment on record since gives a new one, and one just recorded is not suggested again', async () => {
+  const idOf = async (o: Opts, input: unknown = pay()) => {
+    const x = h(o)
+    return assertStored(await call('propose_record_payment', input, x), x).params
+  }
+  const first = await idOf(owing)
+  assertEquals((await idOf(owing, pay({ method: 'Cash', note: 'again', date: '2026-11-16' }))).client_id, first.client_id)
+  assert((await idOf(owing, pay({ amount: '9.00' }))).client_id !== first.client_id, 'another amount is another payment')
+
+  const row = (o: Row = {}) => ({ id: '80000000-0000-4000-8000-000000000002', trip_id: TRIP, from_user_id: ME, to_user_id: SAM, amount: 4, currency: 'GBP', status: 'confirmed', created_at: '2026-11-10T10:00:00Z', ...o })
+  const later = h({ ...owing, settlements: [row()] })
+  const second = assertStored(await call('propose_record_payment', pay({ amount: '4.00' }), later), later)
+  assertEquals(second.basis.seen_payment_ids, [row().id])
+  assert(second.params.client_id !== (await idOf(owing, pay({ amount: '4.00' }))).client_id)
+
+  // The same money recorded two minutes ago: no card, and the person is told it is there.
+  const x = h({ ...owing, settlements: [row({ created_at: new Date(Date.parse('2026-11-17T10:00:00Z')).toISOString() })] })
+  x.ctx.now = new Date('2026-11-17T10:02:00Z')
+  assertRefused(await call('propose_record_payment', pay({ amount: '4.00' }), x), x, /already recorded/)
+})
+
+Deno.test('the quoted text on a payment note and a to-do says who wrote it, from the trip\'s own rows', async () => {
+  const rows = [{ ...todoRows[0], created_by: SAM }, todoRows[1]]
+  const x = h({ todos: rows }, { me: { canManageTrip: true } })
+  const stored = assertStored(await call('propose_edit_todo', todo(TODO_MINE, { title: "Sam's task" }), x), x)
+  assertEquals(stored.preview.content_origin.title.author_name, 'Sam')
+  assertEquals(stored.preview.content_origin.current_title.author_name, 'Sam')
+  const y = h({ ...owing, todos: todoRows })
+  const paid = assertStored(await call('propose_record_payment', pay({ note: "Sam's task" }), y), y)
+  assertEquals(paid.preview.content_origin.note.author_name, 'Sam')
+})

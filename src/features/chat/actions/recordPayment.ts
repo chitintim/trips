@@ -9,6 +9,7 @@ import type { ActionModule, LiveData } from './types'
 import { formatDay, isDay, isInt, isNonEmptyStr, isStrOrNull, money, personName } from './common'
 
 const FROZEN = 'Balances are frozen, so the payments are the ones listed on Settle up.'
+export const ALREADY_RECORDED = 'That payment is already recorded, so nothing new was added.'
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as RecordPaymentParams
 
 const parties = (params: RecordPaymentParams, me: string) =>
@@ -60,7 +61,7 @@ export const recordPaymentModule: ActionModule = {
         { label: 'Amount', value: amount },
         { label: 'Paid on', value: formatDay(params.paid_on, live.now) },
         ...(params.method ? [{ label: 'How', value: params.method }] : []),
-        ...(params.note ? [{ label: 'Note', value: params.note, quoted: true }] : []),
+        ...(params.note ? [{ label: 'Note', value: params.note, quoted: true, field: 'note' }] : []),
       ],
       line,
       confirmLabel: 'Record payment',
@@ -78,6 +79,14 @@ export const recordPaymentModule: ActionModule = {
     if (params.paid_on > todayLocal(live.now ?? new Date())) return 'That day hasn’t happened yet.'
     if (!live.money) return null
     const { from, to } = parties(params, live.userId)
+    // The same money put on record since this card was made (by another card, or on Settle up).
+    const seen = action.basis.seen_payment_ids
+    const since =
+      Array.isArray(seen) &&
+      live.money.settlements.some(
+        (s) => !seen.includes(s.id) && s.from_user_id === from && s.to_user_id === to && (s.currency || live.baseCurrency) === params.currency && toMinorUnits(s.amount, params.currency) === params.amount_minor
+      )
+    if (since) return ALREADY_RECORDED
     const waiting = live.money.settlements.some(
       (s) => s.status === 'marked_paid' && s.from_user_id === from && s.to_user_id === to && (params.direction === 'they_paid' || toMinorUnits(s.amount, params.currency) === params.amount_minor)
     )
@@ -106,13 +115,15 @@ export const recordPaymentModule: ActionModule = {
       const message = overDebtFigures(err) ? 'That is more than is owed now. Record it on Settle up if it is right.' : recordPaymentErrorMessage(err)
       throw Object.assign(new Error(message), { cause: err })
     }
+    // replayed: the database already had this payment (the other card for it got there first), so nothing was written now.
+    if (res.replayed) return { result: { settlement_id: res.id, status: res.status, replayed: true }, doneText: ALREADY_RECORDED }
     return { result: { settlement_id: res.id, status: res.status }, doneText: 'Payment recorded.' }
   },
 
   undoBlocked(action, live) {
     const params = p(action)
     const id = action.result?.settlement_id
-    if (typeof id !== 'string') return 'Nothing to undo.'
+    if (typeof id !== 'string' || action.result?.replayed === true) return 'Nothing to undo.'
     if (live.frozen) return FROZEN
     if (!live.money) return null
     const s = live.money.settlements.find((x) => x.id === id)

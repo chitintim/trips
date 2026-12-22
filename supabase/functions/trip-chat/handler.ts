@@ -25,9 +25,10 @@ import { chatStreamErrorLog, chatStreamErrorPayload } from './streamError.ts'
 import { CHAT_OFF_CODE, CHAT_OFF_MESSAGE, decideChat } from './chatSettings.ts'
 import { normalizeToolInput } from './toolSchema.ts'
 import { tripIsArchived } from '../_shared/tripArchived.ts'
-import { TOOL_BY_NAME, buildToolDefs, statusLabelFor } from './registry.ts'
+import { buildToolDefs, statusLabelFor, toolFor, toolNames } from './registry.ts'
+import { moreActionsOn } from './flags.ts'
 import { storedLinkOf, type StoredLink } from './storedLinks.ts'
-import { STATIC_SYSTEM, tripBlock } from './prompt.ts'
+import { STATIC_SYSTEM, STATIC_SYSTEM_WITHOUT_MORE, tripBlock } from './prompt.ts'
 import { stageWords } from './tools/read/index.ts'
 import {
   buildContextBlock, tzDisplayName, loadActionOutcomes, loadHistory, loadThreadState, loadTripAndRoster, withHistoryBreakpoint,
@@ -175,6 +176,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       history_private = history.private
 
       const actionsEnabled = decision.actions
+      const moreActions = moreActionsOn(deps.env('TRIP_CHAT_MORE_ACTIONS'))
       const local = localNow(deps.now(), tz)
       const now = local.now
       const proposedIds: string[] = []
@@ -194,7 +196,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
 
       const ctx: ToolCtx = {
         client, admin, tripId, userId: user.id, turnId, trip, roster, me: viewer,
-        actionsEnabled, today: local.today, now,
+        actionsEnabled, moreActions, today: local.today, now,
         private: history.private, userMessage: message, tzLabel: tz ? 'your local date' : 'UTC', tzName: tzDisplayName(tz),
         proposedThisTurn: { count: 0 },
         emitAction: (a) => {
@@ -216,10 +218,10 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
         { role: 'user', content: [{ type: 'text', text: contextBlock }, { type: 'text', text: message }] },
       ]
       const system = [
-        { type: 'text' as const, text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' as const } },
+        { type: 'text' as const, text: moreActions ? STATIC_SYSTEM : STATIC_SYSTEM_WITHOUT_MORE, cache_control: { type: 'ephemeral' as const } },
         { type: 'text' as const, text: tripBlock(trip, roster, stageWords(trip, ctx.now), ctx.now), cache_control: { type: 'ephemeral' as const } },
       ]
-      const tools = buildToolDefs({ actions: actionsEnabled })
+      const tools = buildToolDefs({ actions: actionsEnabled, more: moreActions })
 
       // Store the user message before calling the AI. A retry of a turn that failed finds it already there and takes it over, so
       // that two retries arriving together cannot both run the model.
@@ -242,9 +244,9 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
       let tFirstText: number | null = null
 
       const executeTool = async (tu: ToolUse): Promise<ToolOutcome> => {
-        const tool = TOOL_BY_NAME.get(tu.name)
+        const tool = toolFor(tu.name, moreActions)
         if (!tool) {
-          return { content: `Unknown tool "${tu.name}". Use one of: ${[...TOOL_BY_NAME.keys()].join(', ')}.`, is_error: true }
+          return { content: `Unknown tool "${tu.name}". Use one of: ${toolNames(moreActions).join(', ')}.`, is_error: true }
         }
         const out = await tool.run(normalizeToolInput(tool.inputSchema, tu.input), ctx)
         return { content: boundToolResult(out.content), ...(out.is_error ? { is_error: true } : {}) }
@@ -290,7 +292,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
             input: totalUsage.input_tokens, output: totalUsage.output_tokens,
             cache_read: totalUsage.cache_read_input_tokens ?? 0, cache_write: totalUsage.cache_creation_input_tokens ?? 0,
             cost_usd: estimateCostUsd(totalUsage, state.model), actions_proposed: proposedIds.length,
-            actions_enabled: actionsEnabled, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
+            actions_enabled: actionsEnabled, more_actions: moreActions, settings_source: decision.source, ...(decision.fallback ? { settings_fallback: decision.fallback } : {}), ms_first_text: tFirstText, ms_total: Date.now() - t0,
             ...(disconnected ? { client_gone: true } : {}),
           }))
 
@@ -302,6 +304,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
             actions: proposedIds,
             actions_summary: [],
             actions_enabled: actionsEnabled,
+            more_actions_enabled: actionsEnabled && moreActions,
           })
         } catch (streamError) {
           console.error('[trip-chat] stream error:', chatStreamErrorLog(streamError))

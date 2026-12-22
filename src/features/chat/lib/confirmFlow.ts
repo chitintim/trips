@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { reportError } from '../../../lib/reportError'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { moduleFor } from '../actions'
+import { ALREADY_RECORDED } from '../actions/recordPayment'
 import { rsvpDoneText } from '../actions/rsvp'
 import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, ChatRpcError, type ChatRpc } from './chatApi'
@@ -231,7 +232,7 @@ export function outcomeLine(action: ChatActionEnvelope): string | null {
     case 'rsvp':
       return rsvpDoneText(action)
     case 'record_payment':
-      return 'Payment recorded.'
+      return action.result?.replayed === true ? ALREADY_RECORDED : 'Payment recorded.'
     case 'edit_todo':
       return 'To-do updated.'
     default:

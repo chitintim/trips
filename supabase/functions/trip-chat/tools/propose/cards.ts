@@ -536,9 +536,12 @@ export interface RecordPaymentPreview {
   other: PersonRef
   amount_text: string
   date_label: string
+  content_origin: Record<string, ContentOrigin>
 }
 
 export interface RecordPaymentBasis extends BasisCommon {
+  /** Ids of the payments already on record between the two (this way round, trip currency): a matching one that is not in here was recorded since. */
+  seen_payment_ids: string[]
   owes_minor: number
 }
 
@@ -560,6 +563,7 @@ export interface EditTodoPreview {
   new_title: string | null
   due_before: string | null
   due_after: string | null
+  content_origin: Record<string, ContentOrigin>
 }
 
 export interface EditTodoBasis extends BasisCommon {

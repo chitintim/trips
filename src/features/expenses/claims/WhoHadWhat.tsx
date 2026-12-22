@@ -518,7 +518,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={`Who had ${name}`}>
+                  <div className="flex flex-wrap gap-3" role="group" aria-label={`Who had ${name}`}>
                     {people.map((p) => (
                       <PersonChip key={p.id} pressed={cur !== 'all' && cur.includes(p.id)} onClick={() => togglePerson(li.id, p.id)} label={`${p.fullName}, ${name}`} title={p.fullName} disabled={disabled}>
                         {p.label}

@@ -390,7 +390,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           value={values.status}
           onChange={(e) => updateField('status', e.target.value)}
           options={[
-            { value: 'reserved', label: 'Reserved' },
+            { value: 'reserved', label: 'Not paid yet' },
             { value: 'paid', label: 'Paid' },
             { value: 'cancelled', label: 'Cancelled' },
           ]}

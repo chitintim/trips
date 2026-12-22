@@ -9,7 +9,8 @@ describe('organizerLink', () => {
   it('rejects non-http schemes and junk', () => {
     expect(safeExternalUrl('javascript:alert(1)')).toBeNull()
     expect(safeExternalUrl('mailto:a@b.c')).toBeNull()
-    expect(safeExternalUrl('booking.com')).toBeNull()
+    // A web address without its scheme gets https:// (integrator ruling).
+    expect(safeExternalUrl('booking.com')).toBe('https://booking.com/')
     expect(safeExternalUrl('')).toBeNull()
     expect(organizerLinkLabel(null)).toBeNull()
   })

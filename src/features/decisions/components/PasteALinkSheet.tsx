@@ -1,3 +1,4 @@
+import { withScheme } from '../../../lib/externalLink'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Banner, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
@@ -59,7 +60,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   const handleClose = () => confirmClose(closeAndReset)
 
   const handleFetch = async (override?: string) => {
-    const target = (override ?? url).trim()
+    const target = withScheme(override ?? url)
     if (!target) return
     setLoading(true)
     setError(null)
@@ -118,7 +119,7 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   }
 
   const handleManualFallback = () => {
-    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: url || null, image_url: null })
+    onApproved({ title: '', description: null, price: null, currency: null, price_type: null, place_name: null, place_url: withScheme(url) || null, image_url: null })
     reset()
   }
 

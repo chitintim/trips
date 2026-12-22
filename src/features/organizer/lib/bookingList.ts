@@ -14,7 +14,7 @@ export function sortBookings<T extends Pick<Booking, 'status' | 'cancellation_de
 }
 
 /** The words the editor has for a status. A cancelled booking has a badge instead. */
-const STATUS_WORD: Record<string, string> = { reserved: 'Reserved', paid: 'Paid' }
+const STATUS_WORD: Record<string, string> = { reserved: 'Not paid yet', paid: 'Paid' }
 
 /** The quiet second line of a booking. `amount`, `date` and `place` arrive ready to show. */
 export function bookingDetails(

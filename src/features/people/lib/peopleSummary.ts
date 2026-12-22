@@ -25,7 +25,7 @@ export function notAskingLine(people: ReadonlyArray<NotAskedPerson>): string | n
     .filter(({ standing }) => standing.kind === 'no_place' || standing.kind === 'closed')
     .map(({ name, standing }) => {
       const answer = standing.status === 'interested' || standing.status === 'conditional' ? 'not sure' : 'no reply'
-      const why = standing.kind === 'closed' ? 'and replies have closed' : standing.placeHeld ? 'a free place goes to the waitlist first' : 'but the trip is full'
+      const why = standing.kind === 'closed' ? 'and the trip is booked' : standing.placeHeld ? 'a free place goes to the waitlist first' : 'but the trip is full'
       return `${name} — ${answer}, ${why}`
     })
   return parts.length ? `Not asking: ${parts.join('; ')}.` : null

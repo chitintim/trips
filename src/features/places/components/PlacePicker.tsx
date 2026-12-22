@@ -1,3 +1,4 @@
+import { withScheme } from '../../../lib/externalLink'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Input, SegmentedControl, Skeleton, Banner, Card, Row } from '../../../components/ui'
 import { useCreatePlace, useUpdatePlace } from '../../../lib/queries'
@@ -116,8 +117,8 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
       name: linkResult.name || linkValue.trim(),
       lat: linkResult.lat,
       lng: linkResult.lng,
-      google_maps_link: linkValue.trim(),
-      google_place_url: linkValue.trim(),
+      google_maps_link: withScheme(linkValue),
+      google_place_url: withScheme(linkValue),
       address: null,
       source: 'link_parse',
     })

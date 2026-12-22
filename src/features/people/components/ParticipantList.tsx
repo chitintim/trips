@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { Card, Disclosure, EmptyState, Section } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { formatDay } from '../../../lib/time'
-import { rsvpStandingTag, type RsvpStanding } from '../lib/rsvpStanding'
+import type { RsvpStanding } from '../lib/rsvpStanding'
+import { standingTagWords } from '../lib/peopleWords'
 import { rsvpChipFor, rsvpChipLabel, type RsvpChip } from '../lib/rsvpLabels'
 import { PersonRow } from './PersonRow'
 
@@ -16,7 +17,7 @@ interface ParticipantListProps {
   onManage?: (participant: ParticipantWithUser) => void
   /** Your own row opens your reply (grouped view only; nobody can change anybody else's). */
   onSelect?: (participant: ParticipantWithUser) => void
-  /** Standing per user id (see useRsvpStandings). When given, lapsed rows say "Trip full" / "Replies closed". */
+  /** Standing per user id (see useRsvpStandings). When given, lapsed rows say "Trip full" / "Reply-by passed". */
   standings?: ReadonlyMap<string, RsvpStanding>
   /** The waitlist group, which sits after "No reply yet" (WaitlistPanel draws it; this list leaves those people out). */
   waitlist?: ReactNode
@@ -35,7 +36,7 @@ export function ParticipantList({ participants, currentUserId, groupByStatus = t
   const manage = canManage ? onManage : undefined
   const row = (p: ParticipantWithUser) => {
     const standing = groupByStatus ? standings?.get(p.user_id) : undefined
-    const tag = standing ? rsvpStandingTag(standing) : null
+    const tag = standing ? standingTagWords(standing) : null
     const waitingDate = groupByStatus && p.confirmation_status === 'conditional' ? p.conditional_date : null
     const first = [
       p.role === 'organizer' ? 'Organiser' : null,

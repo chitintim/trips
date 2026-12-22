@@ -3,7 +3,8 @@
  * (rsvpStanding, capacityRule, waitlist); this only says them.
  */
 import { diffDays, formatDay, replyByDate, tripToday, tripZone, type TripZoneSource } from '../../../lib/time'
-import { placeIsHeld, type TripPlaces } from './rsvpStanding'
+import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
+import { placeIsHeld, rsvpStandingLine, rsvpStandingTag, type RsvpStanding, type TripPlaces } from './rsvpStanding'
 
 /** "8 of 8 places taken · 2 on the waitlist". '' when there is nothing to add to the headline. */
 export function placesLine(places: TripPlaces): string {
@@ -24,15 +25,19 @@ export function invitedLine(invited: number, capacity: number | null): string {
   return `${invited} invited for ${capacity} ${capacity === 1 ? 'place' : 'places'}`
 }
 
-/** "Reply by Wed 13 Jan", or "Replies closed on Wed 13 Jan" once that day has passed on the trip's clock. null without a date. */
+/**
+ * "Reply by Wed 13 Jan". Once that day has passed on the trip's clock the app still takes replies, so it says so; "closed" is said only of an archived
+ * trip, where a reply really is refused. null without a date.
+ */
 export function replyByWords(deadline: string | null | undefined, trip: TripZoneSource, now: Date = new Date()): string | null {
   const date = replyByDate(deadline, tripZone(trip))
   if (!date) return null
-  return date < tripToday(trip as Parameters<typeof tripToday>[0], now) ? `Replies closed on ${formatDay(date)}` : `Reply by ${formatDay(date)}`
+  if (date >= tripToday(trip as Parameters<typeof tripToday>[0], now)) return `Reply by ${formatDay(date)}`
+  return isArchived(trip) ? `Replies closed on ${formatDay(date)}` : `Reply-by date was ${formatDay(date)}. You can still reply.`
 }
 
 export interface ReplyByLine {
-  /** "Reply by Wed 13 Jan · 5 days left", "Reply by Fri 8 Jan · today", "Replies closed on Wed 13 Jan". */
+  /** "Reply by Wed 13 Jan · 5 days left", "Reply by Fri 8 Jan · today", "Reply-by date was Wed 13 Jan. You can still reply." */
   text: string
   /** warn from two days before; muted otherwise. */
   tone: 'muted' | 'warn'
@@ -73,4 +78,20 @@ export function offerEndsWords(expiresAt: string, now: number = Date.now()): str
 export function offerEndsSoon(expiresAt: string, now: number = Date.now()): boolean {
   const ms = new Date(expiresAt).getTime() - now
   return ms > 0 && ms <= 2 * 86_400_000
+}
+
+// The shared rule's words (rsvpStanding.ts, mirrored in the edge functions) call a passed reply-by date and a booked trip "replies closed". The app still
+// takes a reply then, so its screens say what is true instead.
+
+export function standingLineWords(s: RsvpStanding, tripName: string): { text: string; detail: string | null } | null {
+  const line = rsvpStandingLine({ ...s, repliesClosed: false }, tripName)
+  if (!line || s.kind !== 'closed') return line
+  const maybe = s.status === 'interested' || s.status === 'conditional'
+  return { ...line, text: maybe ? `${tripName} is booked. You're down as not sure.` : `${tripName} is booked. You didn't reply.` }
+}
+
+export function standingTagWords(s: RsvpStanding): string | null {
+  if (s.kind === 'late') return 'Reply-by passed'
+  if (s.kind === 'closed') return 'Trip booked'
+  return rsvpStandingTag(s)
 }

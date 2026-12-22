@@ -9,6 +9,7 @@
  *                                  (a normal `planning_sections` row flagged with
  *                                  `metadata.ideas_bucket = true`), created on first use.
  */
+import { withScheme } from '../../../lib/externalLink'
 import { tripZone } from '../../../lib/time/tripToday'
 import { fromZonedInput, toInstant } from '../../../lib/time/zones'
 import { IDEAS_BUCKET_KEY, IDEAS_QUESTION_TITLE, isIdeasBucket } from '../../../lib/ideasBucket'
@@ -337,7 +338,7 @@ export function emptyIdea(): IdeaValues {
 
 export function validateIdea(v: IdeaValues): string | null {
   if (!v.title.trim()) return 'What is the idea? Add a title.'
-  if (v.link.trim() && !asPastedUrl(v.link)) return 'That link doesn’t look right. Paste the full address, or leave it empty.'
+  if (v.link.trim() && !asPastedUrl(withScheme(v.link))) return 'That link doesn’t look right. Paste the full address, or leave it empty.'
   return null
 }
 
@@ -374,7 +375,7 @@ export function buildIdeasSectionInsert(): Omit<TablesInsert<'planning_sections'
 }
 
 export function buildIdeaOptionRow(v: IdeaValues, sectionId: string): TablesInsert<'options'> {
-  const url = asPastedUrl(v.link)
+  const url = asPastedUrl(withScheme(v.link))
   return {
     section_id: sectionId,
     title: v.title.trim(),

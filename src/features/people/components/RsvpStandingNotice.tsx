@@ -1,6 +1,7 @@
 import { Banner, Button } from '../../../components/ui'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
-import { rsvpStandingLine, type RsvpStanding } from '../lib/rsvpStanding'
+import type { RsvpStanding } from '../lib/rsvpStanding'
+import { standingLineWords } from '../lib/peopleWords'
 import { standingReplacesAnswerButton } from '../lib/peopleSummary'
 import { STILL_COMING_LABEL, OUT_LABEL } from '../lib/replyBy'
 
@@ -15,12 +16,12 @@ export interface RsvpStandingNoticeProps {
 
 /**
  * The calm explanation shown instead of "Update my answer" when you are down
- * as not sure (or never replied) and the trip is full or replies have closed.
+ * as not sure (or never replied) and the trip is full or booked.
  * Nothing is asked of you; the buttons are there if you want to say something.
  * Returns null when the standing has no such line.
  */
 export function RsvpStandingNotice({ standing, tripName, onAnswer, primary = false }: RsvpStandingNoticeProps) {
-  const line = rsvpStandingLine(standing, tripName)
+  const line = standingLineWords(standing, tripName)
   if (!line) return null
   // A freed place goes to the waitlist first, so "I'd still like to come" would jump the queue.
   const canJoin = !standing.placeHeld
@@ -31,7 +32,7 @@ export function RsvpStandingNotice({ standing, tripName, onAnswer, primary = fal
       ? `${maybe ? 'Being not sure doesn\'t hold a place.' : 'You haven\'t replied.'} To queue for one, tap "${STILL_COMING_LABEL}" and join the waitlist.`
       : null
   // With something offered below, the line must not also say there is nothing to do.
-  const full = `${tripName} is full${standing.repliesClosed ? ' and replies have closed' : ''}.`
+  const full = `${tripName} is full.`
   const text = join ? (maybe ? `${full} You're down as not sure.` : full) : line.text
   return (
     <div data-rsvp-standing={standing.kind}>

@@ -3,6 +3,7 @@
  * supabase/migrations/20261119090000_suggest_option.sql so the app never shows
  * a person a form the server will reject. No React, no Supabase.
  */
+import { withScheme } from '../../../lib/externalLink'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { isOwnChoice } from '../../../lib/answers/answers'
 import type { Json } from '../../../types/database.types'
@@ -19,13 +20,10 @@ export interface SuggestionValues {
   link: string
 }
 
-/** The link as the server will store it: http(s) only, a bare "www." address gets https://. Null when empty or not a single link. */
+/** The link as the server will store it: http(s) only, an address without a scheme gets https://. Null when empty or not a single link. */
 export function normalizeSuggestionLink(raw: string): string | null {
-  const t = raw.trim()
-  if (!t || /\s/.test(t)) return null
-  if (/^https?:\/\/\S+$/i.test(t)) return t.length <= 2000 ? t : null
-  if (/^www\.[^\s.]+\.\S+$/i.test(t)) return `https://${t}`.length <= 2000 ? `https://${t}` : null
-  return null
+  const t = withScheme(raw)
+  return /^https?:\/\/\S+$/i.test(t) && t.length <= 2000 ? t : null
 }
 
 /** First problem with the form, in plain words, or null. Same limits as the RPC. */

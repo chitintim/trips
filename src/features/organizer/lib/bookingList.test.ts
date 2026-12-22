@@ -14,8 +14,8 @@ describe('sortBookings', () => {
 describe('bookingDetails: the words on a booking', () => {
   const booking = { status: 'reserved', vendor: null, confirmation_ref: null, refundable: false, expense_id: null, timeline_event_id: null }
 
-  it('says "Reserved" or "Paid" as the editor does, then what it is linked to', () => {
-    expect(bookingDetails({ ...booking, expense_id: 'e', timeline_event_id: 't' }, { amount: '£300.00' })).toBe('Reserved · £300.00 · Expense linked · On the plan')
+  it('says "Not paid yet" or "Paid" as the editor does, then what it is linked to', () => {
+    expect(bookingDetails({ ...booking, expense_id: 'e', timeline_event_id: 't' }, { amount: '£300.00' })).toBe('Not paid yet · £300.00 · Expense linked · On the plan')
     expect(bookingDetails({ ...booking, status: 'paid', confirmation_ref: 'ABC123', refundable: true }, {})).toBe('Paid · ref ABC123 · refundable')
   })
 

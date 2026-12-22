@@ -2,6 +2,7 @@
  * What the confirmation-settings sheet writes to the trip (W4-A, PPL-5). Switching reply tracking OFF only flips the switch (and the rough cost, which is
  * independent): the capacity, reply-by date, message and link are KEPT, so switching it back on does not make an organiser type them all again.
  */
+import { withScheme } from '../../../lib/externalLink'
 export interface SettingsPatchInput {
   confirmationEnabled: boolean
   confirmationMessage: string
@@ -23,7 +24,7 @@ export function confirmationSettingsPatch(v: SettingsPatchInput): Record<string,
     confirmation_enabled: true,
     confirmation_message: v.confirmationMessage.trim() || null,
     ...cost,
-    full_cost_link: v.fullCostLink.trim() ? v.fullCostLink.trim() : null,
+    full_cost_link: v.fullCostLink.trim() ? withScheme(v.fullCostLink) : null,
     capacity_limit: v.capacityLimit ? parseInt(v.capacityLimit, 10) : null,
     ...(v.confirmationDeadlineIso === undefined ? {} : { confirmation_deadline: v.confirmationDeadlineIso }),
   }

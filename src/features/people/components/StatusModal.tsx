@@ -33,7 +33,6 @@ import {
   type WaitingOnAnswer,
 } from '../lib/rsvpAnswers'
 import { buildRsvpCostLine } from '../lib/roughCost'
-import { formatReplyByDate } from '../lib/replyBy'
 import { replyByWords } from '../lib/peopleWords'
 import { personName } from '../lib/personName'
 import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpStanding'
@@ -393,7 +392,7 @@ function StatusModalBody({
   ]
 
   const tripLine = trip
-    ? [`${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`, trip.confirmation_deadline ? `${replyByWords(trip.confirmation_deadline, trip)}.` : null]
+    ? [`${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`, trip.confirmation_deadline ? `${replyByWords(trip.confirmation_deadline, trip)}`.replace(/\.?$/, '.') : null]
         .filter(Boolean)
         .join(' ')
     : null
@@ -541,7 +540,7 @@ function StatusModalBody({
                       <strong>{costLine.label}</strong> {costLine.figure} {costLine.note}
                     </li>
                   )}
-                  {trip?.confirmation_enabled === true && trip.confirmation_deadline && <li>Reply by {formatReplyByDate(trip.confirmation_deadline, trip)}.</li>}
+                  {trip?.confirmation_enabled === true && trip.confirmation_deadline && <li>{`${replyByWords(trip.confirmation_deadline, trip)}`.replace(/\.?$/, '.')}</li>}
                   {COMMITMENT_TERMS.map((term) => (
                     <li key={term}>{term}</li>
                   ))}

@@ -129,7 +129,7 @@ describe('screens left open move on by themselves', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-16T12:00:00Z'))
     render(createElement(Deadline, { date: '2026-11-16T12:01:30Z' }))
-    expect(screen.getByText('1m left')).toBeTruthy()
+    expect(screen.getByText('1 minute left')).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
     expect(screen.getByText('Deadline passed')).toBeTruthy()
   })

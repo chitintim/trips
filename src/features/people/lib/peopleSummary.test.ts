@@ -52,9 +52,9 @@ describe('notAskingLine', () => {
     expect(notAskingLine([{ name: 'Tim', standing: standing('interested') }])).toBe('Not asking: Tim — not sure, but the trip is full.')
     expect(notAskingLine([{ name: 'Sam', standing: standing('pending') }])).toBe('Not asking: Sam — no reply, but the trip is full.')
   })
-  it('says replies have closed when places are free but the trip is booked', () => {
+  it('says the trip is booked when places are free but the trip is booked', () => {
     const s = standing('interested', { capacity_limit: 9, status: 'booked_awaiting_departure' })
-    expect(notAskingLine([{ name: 'Tim', standing: s }])).toBe('Not asking: Tim — not sure, and replies have closed.')
+    expect(notAskingLine([{ name: 'Tim', standing: s }])).toBe('Not asking: Tim — not sure, and the trip is booked.')
   })
   it('is null when everyone is asked as normal', () => {
     expect(notAskingLine([{ name: 'Tim', standing: standing('interested', { capacity_limit: 9 }) }])).toBeNull()

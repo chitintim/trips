@@ -1,4 +1,5 @@
 import { Icon } from '../../../components/ui'
+import { safeExternalUrl } from '../../../lib/externalLink'
 import type { Tables } from '../../../types/database.types'
 
 export type PlaceLike = Pick<Tables<'places'>, 'name' | 'lat' | 'lng' | 'google_place_url' | 'google_maps_link'>
@@ -9,8 +10,9 @@ export type PlaceLike = Pick<Tables<'places'>, 'name' | 'lat' | 'lng' | 'google_
  * name-only search — so this always works even for name-only places.
  */
 export function googleMapsPlaceUrl(place: PlaceLike): string {
-  if (place.google_place_url) return place.google_place_url
-  if (place.google_maps_link) return place.google_maps_link
+  // Only http(s) is ever drawn as a link, whatever was stored.
+  const stored = safeExternalUrl(place.google_place_url) ?? safeExternalUrl(place.google_maps_link)
+  if (stored) return stored
   if (place.lat != null && place.lng != null) {
     return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`
   }

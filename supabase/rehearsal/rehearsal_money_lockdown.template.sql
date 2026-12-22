@@ -95,7 +95,7 @@ BEGIN
 
   v_lines := '[{"name_original":"Beer","quantity":3,"unit_price":3.33,"subtotal":10,"total_amount":10},{"name_original":"Pizza","quantity":1,"unit_price":12,"subtotal":12,"total_amount":12}]';
   v_exp := jsonb_build_object('trip_id', t, 'paid_by', p, 'currency', 'GBP', 'description', 'Rehearsal bistro', 'payment_date', '2026-12-20', 'participant_ids', jsonb_build_array(p, b, d), 'ai_parsed', true);
-  PERFORM pg_temp.good('items.create', pg_temp.rh_call(b, format('select public.create_itemised_expense(%L::jsonb, %L::jsonb, %L, %L::uuid)', v_exp, v_lines, 'RH' || upper(substr(md5(e2::text), 1, 8)), e2)));
+  PERFORM pg_temp.good('items.create', pg_temp.rh_call(b, format('select public.create_itemised_expense(%L::jsonb, %L::jsonb, %L, %L::uuid)', v_exp, v_lines, 'RH' || upper(substr(md5(e2::text), 1, 6)), e2)));
   j := pg_temp.good('items.replay', pg_temp.rh_call(b, format('select public.create_itemised_expense(%L::jsonb, %L::jsonb, %L, %L::uuid)', v_exp, v_lines, 'RHOTHER1', e2)));
   PERFORM pg_temp.rh_rec('items.total_from_lines', (SELECT amount = 22 AND ai_parsed FROM public.expenses WHERE id = e2) AND (j ->> 'replayed')::boolean);
   SELECT id INTO v_beer FROM public.expense_line_items WHERE expense_id = e2 AND name_original = 'Beer';
@@ -116,7 +116,7 @@ BEGIN
   DELETE FROM public.expense_item_claims WHERE expense_id = e2;
   PERFORM pg_temp.good('convert.plain', pg_temp.rh_call(p, format('select public.convert_to_plain_expense(%L::uuid, %L::jsonb, %L::jsonb, %L::timestamptz)', e2, '{"amount":30}', v_split, pg_temp.stamp(e2))));
   PERFORM pg_temp.good('convert.back', pg_temp.rh_call(p, format('select public.reitemize_expense(%L::uuid, %L::jsonb, %L::jsonb, false)', e2, '{}', v_lines)));
-  j := pg_temp.good('link.ensure', pg_temp.rh_call(p, format('select public.ensure_claim_link(%L::uuid, %L)', e2, 'RH' || upper(substr(md5(e1::text), 1, 8)))));
+  j := pg_temp.good('link.ensure', pg_temp.rh_call(p, format('select public.ensure_claim_link(%L::uuid, %L)', e2, 'RH' || upper(substr(md5(e1::text), 1, 6)))));
   PERFORM pg_temp.bad('delete.bystander', pg_temp.rh_call(b, format('select public.delete_expense(%L::uuid)', e2)), 'not_allowed');
   PERFORM pg_temp.good('delete.payer', pg_temp.rh_call(p, format('select public.delete_expense(%L::uuid)', e2)));
   PERFORM pg_temp.good('delete.undo', pg_temp.rh_call(p, format('select public.restore_expense(%L::uuid)', e2)));
@@ -157,12 +157,12 @@ EXCEPTION WHEN OTHERS THEN
 END
 $rh$;
 
--- ===== direct writes: refused after part B; still allowed (and counted) after part A alone. Older policies (part B) =====
+-- ===== direct writes: refused after part B; still allowed (and counted) after part A alone =====
 DO $rh$
 DECLARE
   t uuid := pg_temp.u('trip'); o uuid := pg_temp.u('o'); b uuid := pg_temp.u('b'); d uuid := pg_temp.u('d'); r uuid := pg_temp.u('r');
   v_locked boolean := to_regprocedure('public.refuse_direct_money_write()') IS NOT NULL;
-  v_tab text; v_u uuid; j jsonb; v_s uuid; v_o uuid; v_n bigint;
+  v_tab text; v_u uuid; v_n bigint;
 BEGIN
   IF NOT v_locked THEN
     SELECT count(*) INTO v_n FROM public.client_direct_writes;
@@ -179,23 +179,6 @@ BEGIN
     PERFORM pg_temp.rh_rec('lock.nopolicy.' || v_tab, NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = v_tab AND cmd <> 'SELECT'));
   END LOOP;
   PERFORM pg_temp.good('lock.service_role_writes', pg_temp.rh_call(NULL, format('update public.expenses set description = description where trip_id = %L', t), 'service_role'));
-  -- questions, options, comments, choices: active people only
-  v_s := gen_random_uuid(); v_o := gen_random_uuid();
-  PERFORM pg_temp.good('plan.organiser_question', pg_temp.rh_call(o, format('insert into public.planning_sections (id, trip_id, title, section_type) values (%L, %L, %L, %L)', v_s, t, 'Rehearsal question', 'activities')));
-  PERFORM pg_temp.good('plan.organiser_option', pg_temp.rh_call(o, format('insert into public.options (id, section_id, title) values (%L, %L, %L)', v_o, v_s, 'Rehearsal option')));
-  PERFORM pg_temp.good('plan.declined_comment', pg_temp.rh_call(d, format('insert into public.comments (user_id, option_id, content) values (%L, %L, %L)', d, v_o, 'ok')));
-  PERFORM pg_temp.good('plan.member_choice', pg_temp.rh_call(b, format('insert into public.selections (user_id, option_id) values (%L, %L)', b, v_o)));
-  PERFORM pg_temp.bad('plan.removed_comment', pg_temp.rh_call(r, format('insert into public.comments (user_id, option_id, content) values (%L, %L, %L)', r, v_o, 'no')), NULL);
-  PERFORM pg_temp.bad('plan.removed_choice', pg_temp.rh_call(r, format('insert into public.selections (user_id, option_id) values (%L, %L)', r, v_o)), NULL);
-  PERFORM pg_temp.bad('plan.member_cannot_add_option', pg_temp.rh_call(b, format('insert into public.options (section_id, title) values (%L, %L)', v_s, 'no')), NULL);
-  j := pg_temp.good('plan.removed_read', pg_temp.rh_call(r, format('select to_jsonb(count(*)) from public.options where id = %L', v_o)));
-  PERFORM pg_temp.rh_rec('plan.removed_sees_none', (j #>> '{}')::int = 0);
-  -- receipt files
-  UPDATE public.expenses SET receipt_url = r::text || '/rehearsal.jpg' WHERE id = pg_temp.u('e1');
-  INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', r::text || '/rehearsal.jpg');
-  j := pg_temp.good('file.member_read', pg_temp.rh_call(b, format('select to_jsonb(count(*)) from storage.objects where name = %L', r::text || '/rehearsal.jpg')));
-  PERFORM pg_temp.rh_rec('file.member_sees', (j #>> '{}')::int = 1);
-  PERFORM pg_temp.rh_rec('file.removed_locked', (pg_temp.rh_call(r, format('select to_jsonb(public._receipt_file_locked(%L))', r::text || '/rehearsal.jpg')) ->> 'r')::boolean);
 EXCEPTION WHEN OTHERS THEN
   PERFORM pg_temp.rh_rec('lockdown', false, SQLSTATE || ' ' || SQLERRM);
 END

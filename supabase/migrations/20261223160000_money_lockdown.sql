@@ -12,9 +12,12 @@ SET LOCAL statement_timeout = '120s';
 --      The service role, the database's own functions and cascades (deleting a trip) are not affected.
 --   2. A person taken off a trip loses the rest of it too: comments, options, questions, choices, their own votes and reactions, and receipt files.
 --
--- RELEASE GATE: refuses to apply when a direct money write was logged in the last 24 hours by any build that is not on the list of old builds below (or in the
---   setting money_lockdown.old_builds, comma separated: add the second release's build id there, or any old build seen), and when part A is less than 24 hours old.
---   Read-only check before applying: supabase/rehearsal/20261223160000_money_lockdown_preflight.sql.
+-- RELEASE GATE ("quiet"; the full check with the front end's own go-live time is in supabase/rehearsal/20261223160000_money_lockdown_preflight.sql): refuses to apply when
+--   * part A is less than 7 days old; or
+--   * any direct money write since part A came from a build that is not on the old-build list below (an empty build counts; the setting money_lockdown.old_builds, comma separated, adds OLD builds
+--     only); or
+--   * ANY build wrote directly in the last 72 hours (an old tab still in use: ask that person to reload). From 14 days after part A this one rule may be waived for the session with
+--     SET money_lockdown.accept_old_tabs = 'on'; those tabs are then told to reload and lose only that one save.
 -- RE-RUNNABLE. ROLLBACK: supabase/rehearsal/20261223160000_money_lockdown_rollback.sql (puts the direct writes and the old policies back).
 
 DO $$
@@ -38,16 +41,20 @@ BEGIN
 
   IF coalesce(current_setting('money_lockdown.rehearsal', true), '') <> 'on' THEN
     v_since := (substring(obj_description('public.delete_expense(uuid)'::regprocedure, 'pg_proc') FROM 'money rpcs since (\S+)'))::timestamptz;
-    IF v_since IS NULL OR v_since > now() - interval '24 hours' THEN
-      RAISE EXCEPTION 'money lockdown: NOT APPLIED. Part A has been live since % (UTC); wait until it, and the front end that uses it, have been live for at least 24 hours (better 7 days).', coalesce(v_since::text, 'unknown');
+    IF v_since IS NULL OR v_since > now() - interval '7 days' THEN
+      RAISE EXCEPTION 'money lockdown: NOT APPLIED. Part A has been live since % (UTC); wait until it, and the front end that uses it, have been live for at least 7 days.', coalesce(v_since::text, 'unknown');
     END IF;
     SELECT string_agg(format('%s %s %s x%s (last %s)', coalesce(w.build, '(no build)'), w.tbl, w.op, w.n, to_char(w.last AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')), '; ')
       INTO v_seen
       FROM (SELECT c.build, c.tbl, c.op, count(*) AS n, max(c.at) AS last FROM public.client_direct_writes c
-             WHERE c.at > now() - interval '24 hours' AND coalesce(c.build, '') <> ALL (v_old) AND coalesce(c.build, '') NOT LIKE 'supabase-js-web/%'
+             WHERE c.at > v_since AND coalesce(c.build, '') <> ALL (v_old)
              GROUP BY 1, 2, 3 ORDER BY 5 DESC LIMIT 20) w;
     IF v_seen IS NOT NULL THEN
-      RAISE EXCEPTION 'money lockdown: NOT APPLIED. Direct money writes in the last 24 hours from builds that are not on the old-build list: %. Find what wrote them; only if it is an OLD build, add it to money_lockdown.old_builds.', v_seen;
+      RAISE EXCEPTION 'money lockdown: NOT APPLIED. Direct money writes since part A from builds that are not on the old-build list: %. Find what wrote them; only if it is an OLD build, add it to money_lockdown.old_builds.', v_seen;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.client_direct_writes c WHERE c.at > now() - interval '72 hours')
+       AND NOT (coalesce(current_setting('money_lockdown.accept_old_tabs', true), '') = 'on' AND v_since <= now() - interval '14 days') THEN
+      RAISE EXCEPTION 'money lockdown: NOT APPLIED. An old tab wrote money directly in the last 72 hours. Ask that person to reload and wait; from 14 days after part A you may SET money_lockdown.accept_old_tabs = ''on''.';
     END IF;
   END IF;
 END
@@ -87,86 +94,5 @@ BEGIN
   END LOOP;
 END
 $$;
-
--- ---------------------------------------------------------------------------------------------------------------------
--- 2. The older inline policies: active members only (DB-04)
--- ---------------------------------------------------------------------------------------------------------------------
--- May this person change the trip's questions and options? An active organiser, or the trip's creator unless taken off the trip (the policies' old rule, narrowed).
-CREATE OR REPLACE FUNCTION public._can_edit_plan(p_trip_id uuid, p_uid uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT public.is_trip_organizer(p_trip_id, p_uid)
-      OR (EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.created_by = p_uid) AND NOT public._removed_from_trip(p_trip_id, p_uid))
-$$;
-REVOKE ALL ON FUNCTION public._can_edit_plan(uuid, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._can_edit_plan(uuid, uuid) TO authenticated, service_role;
-
--- a receipt file that an expense of a trip uses, where this person is no longer an active member (the storage delete policy; definer because they cannot read the expense)
-CREATE OR REPLACE FUNCTION public._receipt_file_locked(p_name text)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT EXISTS (SELECT 1 FROM public.expenses e WHERE e.receipt_url = p_name AND NOT public.is_trip_participant(e.trip_id, auth.uid()))
-$$;
-REVOKE ALL ON FUNCTION public._receipt_file_locked(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._receipt_file_locked(text) TO authenticated, service_role;
-
-ALTER POLICY "Users can view planning sections for their trips" ON public.planning_sections
-  USING (public.is_trip_participant(trip_id, auth.uid()));
-ALTER POLICY "Trip organizers can create planning sections" ON public.planning_sections WITH CHECK (public._can_edit_plan(trip_id, auth.uid()));
-ALTER POLICY "Trip organizers can update planning sections" ON public.planning_sections USING (public._can_edit_plan(trip_id, auth.uid()));
-ALTER POLICY "Trip organizers can delete planning sections" ON public.planning_sections USING (public._can_edit_plan(trip_id, auth.uid()));
-
-ALTER POLICY "Users can view options for their trips" ON public.options
-  USING (EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = options.section_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Trip organizers can create options" ON public.options
-  WITH CHECK (EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = options.section_id AND public._can_edit_plan(ps.trip_id, auth.uid())));
-ALTER POLICY "Trip organizers can update options" ON public.options
-  USING (EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = options.section_id AND public._can_edit_plan(ps.trip_id, auth.uid())));
-ALTER POLICY "Trip organizers can delete options" ON public.options
-  USING (EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = options.section_id AND public._can_edit_plan(ps.trip_id, auth.uid())));
-
-ALTER POLICY "Users can view comments for their trips" ON public.comments
-  USING (EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = comments.section_id AND public.is_trip_participant(ps.trip_id, auth.uid()))
-      OR EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = comments.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Users can create comments on their trips" ON public.comments
-  WITH CHECK (auth.uid() = user_id AND (
-         EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = comments.section_id AND public.is_trip_participant(ps.trip_id, auth.uid()))
-      OR EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = comments.option_id AND public.is_trip_participant(ps.trip_id, auth.uid()))));
--- own rows: the SELECT policy above already hides them from a removed person; these say the same for the write itself
-ALTER POLICY "Users can update their own comments" ON public.comments
-  USING (auth.uid() = user_id AND (
-         EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = comments.section_id AND public.is_trip_participant(ps.trip_id, auth.uid()))
-      OR EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = comments.option_id AND public.is_trip_participant(ps.trip_id, auth.uid()))));
-ALTER POLICY "Users can delete their own comments" ON public.comments
-  USING (auth.uid() = user_id AND (
-         EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = comments.section_id AND public.is_trip_participant(ps.trip_id, auth.uid()))
-      OR EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = comments.option_id AND public.is_trip_participant(ps.trip_id, auth.uid()))));
-
-ALTER POLICY "Users can view selections for their trips" ON public.selections
-  USING (EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = selections.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Users can create their own selections" ON public.selections
-  WITH CHECK (auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = selections.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Users can update their own selections" ON public.selections
-  USING (auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = selections.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Users can delete their own selections" ON public.selections
-  USING (auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = selections.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-
-ALTER POLICY "Participants can delete their own vote" ON public.option_votes
-  USING (auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.options o JOIN public.planning_sections ps ON ps.id = o.section_id WHERE o.id = option_votes.option_id AND public.is_trip_participant(ps.trip_id, auth.uid())));
-ALTER POLICY "Users can delete their own reactions" ON public.reactions
-  USING (auth.uid() = user_id AND public.is_trip_participant(trip_id, auth.uid()));
-
-ALTER POLICY "Users can read receipts for their trips" ON storage.objects
-  USING (bucket_id = 'receipts' AND EXISTS (SELECT 1 FROM public.expenses e WHERE e.receipt_url = objects.name AND public.is_trip_participant(e.trip_id, auth.uid())));
-ALTER POLICY "Users can delete their own receipts" ON storage.objects
-  USING (bucket_id = 'receipts' AND (storage.foldername(name))[1] = auth.uid()::text AND NOT public._receipt_file_locked(name));
 
 NOTIFY pgrst, 'reload schema';

@@ -1,0 +1,177 @@
+// REAL two-connection races for the third release's functions, on a LIVE-SHAPED database (lib/liveDb.mjs) with every third-release migration applied except the money lockdown.
+//
+//   TEST_PG_URL=postgres://postgres:postgres@localhost:5432/postgres node supabase/tests/concurrency/third.mjs
+//
+// Needs a REAL Postgres 17 (CI: .github/workflows/db.yml); it creates (and first drops) its own database "third_race". Without TEST_PG_URL it runs the same scenarios one after the other on PGlite:
+// a smoke test of the scenario code and end states only, which proves nothing about locks. Each scenario runs LOCKS_ITER times (default 25), each side starting after a random offset and
+// holding its locks a random moment. Asserted every time: no deadlock, no lock timeout, only the expected refusals, and the money / plan is right afterwards.
+import fs from 'node:fs'
+import path from 'node:path'
+import { ROOT, U } from '../lib/base.mjs'
+import { pgAdapter } from '../lib/pgAdapter.mjs'
+import { buildLiveDb, migrations, LIVE_NEWEST, ADMIN } from '../lib/liveDb.mjs'
+
+const ITER = +(process.env.LOCKS_ITER ?? 25)
+const REAL = !!process.env.TEST_PG_URL
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1))
+let pass = 0, fail = 0
+const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.log('FAIL', label, extra === undefined ? '' : JSON.stringify(extra).slice(0, 700)) } }
+
+// ---- the database
+let admin, conns
+const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('money_lockdown'))
+const applyThird = async db => { for (const f of third) { await db.exec(`BEGIN;\n${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
+if (REAL) {
+  const root = await pgAdapter(process.env.TEST_PG_URL)
+  await root.exec('DROP DATABASE IF EXISTS third_race WITH (FORCE)')
+  await root.exec('CREATE DATABASE third_race')
+  await root.close()
+  const url = new URL(process.env.TEST_PG_URL)
+  url.pathname = '/third_race'
+  admin = await pgAdapter(url.href)
+  const built = await buildLiveDb({ target: admin })
+  ok('the live-shaped database builds', built.problems.length === 0, built.problems.slice(0, 5))
+  await applyThird(admin)
+  await admin.exec('ALTER DATABASE third_race SET search_path = public, extensions')
+  conns = [await pgAdapter(url.href), await pgAdapter(url.href)]
+} else {
+  const built = await buildLiveDb()
+  ok('the live-shaped database builds', built.problems.length === 0, built.problems.slice(0, 5))
+  admin = built.db
+  await applyThird(admin)
+  conns = [admin, admin]
+}
+
+const q = (sql, p) => admin.query(sql, p).then(r => r.rows)
+const q1 = async (sql, p) => (await q(sql, p))[0]
+const person = async n => {
+  const id = U(3000 + n)
+  await q(`insert into auth.users(id, email) values ($1, $2)`, [id, `race-${n}@invalid.example`])
+  return id
+}
+
+// one transaction on its own connection, as a signed-in person ('svc' = the service role)
+async function tx(conn, who, sql, params, holdMs) {
+  try {
+    await conn.query('BEGIN')
+    await conn.exec("SET LOCAL lock_timeout = '8s'; SET LOCAL statement_timeout = '30s'")
+    const claims = who === 'svc' ? { role: 'service_role' } : { sub: who, role: 'authenticated' }
+    await conn.query(`select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true), set_config('request.jwt.claim.role', $3, true)`, [JSON.stringify(claims), claims.sub ?? '', claims.role])
+    await conn.exec(`SET LOCAL ROLE ${claims.role}`)
+    const r = await conn.query(sql, params)
+    if (holdMs) await conn.query(`select pg_sleep($1)`, [holdMs / 1000])
+    await conn.query('COMMIT')
+    return { ok: true, row: r.rows[0] }
+  } catch (e) {
+    try { await conn.query('ROLLBACK') } catch { /* already aborted */ }
+    return { ok: false, code: e.code, hint: e.hint, msg: e.message }
+  }
+}
+
+// two calls at once. `allowed`: hints or codes a side may be refused with
+const seen = {}
+async function race(label, allowed, a, b) {
+  const run = async (i, [who, sql, params]) => { if (REAL) await sleep(rnd(0, 15)); return tx(conns[i], who, sql, params, REAL ? rnd(0, 30) : 0) }
+  let res
+  if (REAL) res = await Promise.all([run(0, a), run(1, b)])
+  else if (rnd(0, 1)) { const x = await run(0, a); res = [x, await run(1, b)] } else { const y = await run(1, b); res = [await run(0, a), y] }
+  for (const r of res) {
+    if (r.ok) continue
+    const key = `${label}: ${r.hint || r.code}`
+    seen[key] = (seen[key] ?? 0) + 1
+    ok(`${label}: no deadlock`, r.code !== '40P01', r.msg)
+    ok(`${label}: only an expected refusal`, allowed.includes(r.hint) || allowed.includes(r.code), r)
+  }
+  return res
+}
+
+const org = await person(1), org2 = await person(2)
+let seq = 0
+const newTrip = async people => {
+  const id = (await q1(`insert into trips(name, location, created_by, base_currency, start_date, end_date) values ($1, 'x', $2, 'GBP', current_date + 20, current_date + 23) returning id`, ['race ' + (++seq), org])).id
+  await q(`insert into trip_participants(trip_id, user_id, role) values ($1, $2, 'organizer') on conflict (trip_id, user_id) do update set role = 'organizer'`, [id, org])
+  for (const [u, role] of people) await q(`insert into trip_participants(trip_id, user_id, role) values ($1, $2, $3)`, [id, u, role ?? 'participant'])
+  return id
+}
+const uuid = async () => (await q1(`select gen_random_uuid()::text id`)).id
+const SAVE = `select save_expense($1::jsonb, $2::jsonb, $3::uuid, $4::timestamptz) j`
+const expenseArgs = (trip, payer, owes, id, amount = 20) => [
+  JSON.stringify({ trip_id: trip, paid_by: payer, amount, currency: 'GBP', description: 'race', payment_date: '2026-12-20' }),
+  JSON.stringify([{ user_id: payer, amount: amount / 2, split_type: 'equal' }, { user_id: owes, amount: amount / 2, split_type: 'equal' }]), id, null]
+const addExpense = async (trip, payer, owes, amount = 20) => {
+  const id = await uuid()
+  const r = await tx(conns[0], payer, SAVE, expenseArgs(trip, payer, owes, id, amount))
+  if (!r.ok) throw new Error('setup: ' + r.msg)
+  return { id, stamp: (await q1(`select updated_at::text u from expenses where id = $1`, [id])).u }
+}
+const count = async (sql, p) => (await q1(sql, p)).n
+
+const bob = await person(3)
+for (let it = 0; it < ITER; it++) {
+  { // 1. an edit against a delete
+    const t = await newTrip([[bob]]), e = await addExpense(t, org, bob)
+    const [s, d] = await race('save x delete', ['not_member', 'bad_expense', 'stale', 'not_found'],
+      [bob, SAVE, ['{"description":"edited"}', null, e.id, e.stamp]], [org, `select delete_expense($1) j`, [e.id]])
+    ok('save x delete: the delete wins the end state', d.ok && (await count(`select count(*)::int n from expenses where id = $1`, [e.id])) === 0
+      && (await count(`select count(*)::int n from expense_splits where expense_id = $1`, [e.id])) === 0, [s, d])
+  }
+  { // 2. a delete against a freeze
+    const t = await newTrip([[bob]]), e = await addExpense(t, org, bob)
+    const sugg = JSON.stringify([{ from: bob, to: org, amount: 10, currency: 'GBP' }])
+    const [d, f] = await race('delete x freeze', ['frozen', 'stale', 'stale_ledger'],
+      [org, `select delete_expense($1) j`, [e.id]], [org, `select freeze_settlements($1, '{"transactions":[]}', $2::jsonb, '{}'::uuid[]) j`, [t, sugg]])
+    const n = await count(`select count(*)::int n from expenses where id = $1`, [e.id])
+    const frozen = (await q1(`select settlement_snapshot is not null f from trips where id = $1`, [t])).f
+    ok('delete x freeze: exactly one of them happened', d.ok !== f.ok && (d.ok ? n === 0 && !frozen : n === 1 && frozen), { d, f, n, frozen })
+  }
+  { // 3. the receiver confirms the same payment on two devices
+    const t = await newTrip([[bob]]); await addExpense(t, org, bob)
+    const p = await tx(conns[0], bob, `select record_payment($1, $2, 10, null, gen_random_uuid()) j`, [t, org])
+    const call = [org, `select set_payment_status($1, 'marked_paid', 'confirmed') j`, [p.row.j.id]]
+    const res = await race('confirm x confirm', [], call, call)
+    ok('confirm x confirm: both answered, one change', res.every(r => r.ok) && res.filter(r => r.row.j.changed).length === 1, res)
+  }
+  { // 4. account deletion against a new share for the same person
+    const gone = await person(100 + it)
+    const t = await newTrip([[gone]]), id = await uuid()
+    const [del, s] = await race('delete account x save', ['account_deleted', 'not_member'],
+      ['svc', `select delete_account($1, $1) j`, [gone]], [org, SAVE, expenseArgs(t, org, gone, id)])
+    const u = await q1(`select deleted_at is not null d from users where id = $1`, [gone])
+    const shares = await count(`select count(*)::int n from expense_splits where user_id = $1`, [gone])
+    ok('delete account x save: never a new share for a deleted account', !(u.d && shares > 0), { del, s, shares })
+  }
+  { // 5. "Put on the plan" against "Decide"
+    const t = await newTrip([[org2, 'organizer']])
+    const sec = (await q1(`insert into planning_sections(trip_id, section_type, title) values ($1, 'activities', 'where') returning id`, [t])).id
+    const opt = (await q1(`insert into options(section_id, title) values ($1, 'here') returning id`, [sec])).id
+    const day = (await q1(`select start_date::text d from trips where id = $1`, [t])).d
+    const ev = JSON.stringify({ title: 'here', event_date: day }), decideEv = JSON.stringify({ date: day })
+    const res = await race('put on plan x decide', ['already_decided', 'already_on_plan'],
+      [org, `select put_on_plan($1, $2::jsonb, gen_random_uuid()) j`, [opt, ev]], [org2, `select decide_question($1, $2, $3::jsonb) j`, [sec, opt, decideEv]])
+    ok('put on plan x decide: one plan entry', (await count(`select count(*)::int n from trip_timeline_events where source_option_id = $1`, [opt])) === 1, res)
+  }
+  { // 6. archive against a save
+    const t = await newTrip([[bob]]), id = await uuid()
+    const [a, s] = await race('archive x save', ['archived'], [org, `select set_trip_archived($1, true) j`, [t]], [bob, SAVE, expenseArgs(t, bob, org, id)])
+    const n = await count(`select count(*)::int n from expenses where id = $1`, [id])
+    ok('archive x save: the trip is archived, and the expense is there exactly when the save said so', a.ok && n === (s.ok ? 1 : 0), { a, s, n })
+    await q(`update trips set archived_at = null where id = $1`, [t])
+  }
+  { // 7. the same carried balance twice at once
+    const t = await newTrip([[bob]]), src = await newTrip([[bob]])
+    const call = [org, `select add_settlement_carryover($1, $2, $3, $4, 5, 'GBP') id`, [t, src, bob, org]]
+    const res = await race('carry x carry', [], call, call)
+    ok('carry x carry: one row, the same answer', res.every(r => r.ok) && res[0].row.id === res[1].row.id && (await count(`select count(*)::int n from settlement_carryovers where source_trip_id = $1`, [src])) === 1, res)
+  }
+  { // 8. payer and receiver record the same payment at once
+    const t = await newTrip([[bob]]); await addExpense(t, org, bob, 40)
+    const sql = `select record_payment($1, $2, 8, null, gen_random_uuid(), $3) j`
+    const res = await race('record x record', [], [bob, sql, [t, org, bob]], [org, sql, [t, org, bob]])
+    ok('record x record: both recorded, exactly one told about the other', res.every(r => r.ok) && res.filter(r => r.row.j.possible_duplicate).length === 1, res)
+  }
+}
+console.log('refusals', JSON.stringify(seen))
+console.log(`\n${pass} passed, ${fail} failed${REAL ? '' : ' (SEQUENTIAL smoke run on PGlite: no real interleaving)'}`)
+if (REAL) { for (const c of conns) await c.close(); await admin.close() }
+process.exit(fail ? 1 : 0)

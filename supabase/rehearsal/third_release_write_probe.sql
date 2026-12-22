@@ -1,0 +1,259 @@
+-- THIRD RELEASE WRITE PROBE: the writes the front end that is live now (f755f5b) makes, and one insert, update and delete on every table the archive guard sits on.
+-- Run it in the SQL editor (not the read-only CLI) BEFORE the first migration and AFTER each one. It ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK: nothing is kept, nothing is sent.
+-- PASS is "PROBE PASS (n steps, 0 failed)". The number of steps is the same every time, except that calendar_feed_links adds 3 once 20261223100000 is in.
+-- After the money lockdown (20261223160000, a week later) the direct money writes of part A are refused by design: do not expect PASS then.
+-- Two refusals are INTENDED from 20261223150000 on (the probe expects them then, and a success before): a member who did not pay or add an expense cannot change its amount through
+-- save_expense (hint money_locked), and an itemised receipt's total cannot be changed on its own (hint itemised_total).
+-- Part A runs as a signed-in person (row security applies), on the private planning test trip: an organiser (the site admin) and one existing user added inside the transaction.
+-- Part B runs as the owner with the admin's sign-in claims, so every trigger sees a signed-in write; row security does not apply there. No names or ids are printed.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
+CREATE TEMP TABLE _probe (n int GENERATED ALWAYS AS IDENTITY, step text, ok boolean, detail text) ON COMMIT DROP;
+CREATE TEMP TABLE _ids (k text PRIMARY KEY, v uuid) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.id(p_k text) RETURNS uuid LANGUAGE sql STABLE AS $f$ SELECT v FROM _ids WHERE k = p_k $f$;
+
+DO $$
+DECLARE
+  k text;
+BEGIN
+  INSERT INTO _ids SELECT 'trip', '17c173d4-4200-461c-bd1c-c34d995e2210';
+  INSERT INTO _ids SELECT 'src', 'be551bc4-a524-4b6a-a0c9-b74a7168ced4';
+  INSERT INTO _ids SELECT 'me', id FROM public.users WHERE role::text = 'admin' ORDER BY id LIMIT 1;
+  INSERT INTO _ids SELECT 'm', u.id FROM public.users u WHERE u.role::text <> 'admin'
+     AND NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.user_id = u.id AND p.trip_id IN (pg_temp.id('trip'), pg_temp.id('src'))) ORDER BY u.id LIMIT 1;
+  IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL THEN
+    RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and one user on neither test trip]';
+  END IF;
+  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay'] LOOP
+    INSERT INTO _ids VALUES (k, gen_random_uuid());
+  END LOOP;
+  INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (pg_temp.id('trip'), pg_temp.id('m'), 'participant')
+    ON CONFLICT (trip_id, user_id) DO UPDATE SET active = true;
+  UPDATE public.trips SET settlement_snapshot = NULL, settlement_snapshot_at = NULL, settlement_snapshot_by = NULL WHERE id = pg_temp.id('trip');
+END
+$$;
+
+-- one statement; p_as = 'me' / 'm' (signed in, row security on) or 'owner' (the admin's claims, row security off). A write that touches no row fails too.
+-- p_refusal: the hint this step is expected to be refused with (NULL = must succeed)
+CREATE FUNCTION pg_temp.p(p_step text, p_as text, p_sql text, p_refusal text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE
+  v_uid uuid := pg_temp.id(CASE WHEN p_as = 'm' THEN 'm' ELSE 'me' END);
+  v_n integer; v_hint text; v_err text;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  BEGIN
+    IF p_as <> 'owner' THEN SET LOCAL ROLE authenticated; END IF;
+    EXECUTE p_sql;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    RESET ROLE;
+    IF v_n = 0 THEN v_err := 'no row was touched'; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+    RESET ROLE;
+    v_err := SQLSTATE || ' ' || left(SQLERRM, 100);
+  END;
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  INSERT INTO _probe (step, ok, detail) VALUES (p_step,
+    CASE WHEN p_refusal IS NULL THEN v_err IS NULL ELSE v_err IS NOT NULL AND v_hint = p_refusal END,
+    coalesce(v_err, CASE WHEN p_refusal IS NULL THEN '' ELSE 'expected a refusal: ' || p_refusal END));
+END
+$f$;
+
+-- ===== A. what the live front end does, signed in =====
+DO $$
+DECLARE
+  t uuid := pg_temp.id('trip'); me uuid := pg_temp.id('me'); m uuid := pg_temp.id('m'); e uuid := pg_temp.id('e'); ei uuid := pg_temp.id('ei');
+  v_a boolean := to_regprocedure('public.delete_expense(uuid)') IS NOT NULL;   -- money part A is in
+  v_exp jsonb; v_split jsonb;
+  stamp text := '(select updated_at from public.expenses where id = %L)';
+BEGIN
+  PERFORM pg_temp.p('old.dashboard', 'me', 'select public.my_dashboard()');
+  PERFORM pg_temp.p('old.reply', 'm', format('update public.trip_participants set confirmation_status = ''confirmed'', conditional_type = ''none'', conditional_date = null where trip_id=%L and user_id=%L', t, m));
+  PERFORM pg_temp.p('old.reminders_mute', 'm', format('update public.trip_participants set reminders_muted = reminders_muted where trip_id=%L and user_id=%L', t, m));
+  PERFORM pg_temp.p('old.trip.edit', 'me', format('update public.trips set name = name where id=%L', t));
+  PERFORM pg_temp.p('old.trip.receipt_notices', 'me', format('update public.trips set receipt_notices_enabled = receipt_notices_enabled where id=%L', t));
+  PERFORM pg_temp.p('old.invite.make', 'me', format('select * from public.create_trip_invitation(%L)', t));
+  PERFORM pg_temp.p('old.invite.delete', 'me', format('delete from public.invitations where trip_id=%L', t));
+  PERFORM pg_temp.p('old.profile.payment_details', 'me', format('update public.users set payment_details = ''{"note":"probe"}''::jsonb where id=%L', me));
+  PERFORM pg_temp.p('old.profile.name', 'm', format('update public.users set full_name = full_name, first_name = first_name where id=%L', m));
+  PERFORM pg_temp.p('old.activity', 'm', format('insert into public.activity_feed(trip_id, actor, verb, entity, metadata) values (%L, %L, ''probe'', ''{}'', ''{}'')', t, m));
+
+  -- people, before any money (removal gives their open to-dos back to "anyone" from 20261223110000: no error on any screen)
+  PERFORM pg_temp.p('old.todo.for_member', 'me', format('insert into public.trip_actions(trip_id,title,created_by,assigned_to) values (%L,''probe 0'',%L,%L)', t, me, m));
+  PERFORM pg_temp.p('old.person.remove', 'me', format('update public.trip_participants set active = false, updated_at = now() where trip_id=%L and user_id=%L', t, m));
+  PERFORM pg_temp.p('old.person.add_back', 'me', format('update public.trip_participants set active = true, updated_at = now() where trip_id=%L and user_id=%L', t, m));
+
+  -- plan, to-dos, questions
+  PERFORM pg_temp.p('old.plan.add', 'me', format('insert into public.trip_timeline_events(id,trip_id,event_date,title,created_by) values (%L,%L,current_date,''probe'',%L)', pg_temp.id('plan'), t, me));
+  PERFORM pg_temp.p('old.plan.edit', 'me', format('update public.trip_timeline_events set title = ''probe 2'' where id=%L', pg_temp.id('plan')));
+  PERFORM pg_temp.p('old.plan.delete', 'me', format('delete from public.trip_timeline_events where id=%L', pg_temp.id('plan')));
+  PERFORM pg_temp.p('old.todo.add', 'me', format('insert into public.trip_actions(id,trip_id,title,created_by,assigned_to) values (%L,%L,''probe'',%L,%L)', pg_temp.id('todo'), t, me, m));
+  PERFORM pg_temp.p('old.todo.done', 'm', format('update public.trip_actions set completed_at = now(), completed_by = %L where id=%L', m, pg_temp.id('todo')));
+  PERFORM pg_temp.p('old.todo.tick', 'm', format('insert into public.trip_action_completions(action_id,user_id,trip_id) values (%L,%L,%L)', pg_temp.id('todo'), m, t));
+  PERFORM pg_temp.p('old.todo.untick', 'm', format('delete from public.trip_action_completions where action_id=%L', pg_temp.id('todo')));
+  PERFORM pg_temp.p('old.question.add', 'me', format('insert into public.planning_sections(id,trip_id,section_type,title) values (%L,%L,''activities'',''probe'')', pg_temp.id('sec'), t));
+  PERFORM pg_temp.p('old.question.edit', 'me', format('update public.planning_sections set title = ''probe 2'' where id=%L', pg_temp.id('sec')));
+  PERFORM pg_temp.p('old.option.add', 'me', format('insert into public.options(id,section_id,title) values (%L,%L,''probe'')', pg_temp.id('opt'), pg_temp.id('sec')));
+  PERFORM pg_temp.p('old.option.edit', 'me', format('update public.options set title = ''probe 2'' where id=%L', pg_temp.id('opt')));
+  PERFORM pg_temp.p('old.vote', 'm', format('insert into public.option_votes(option_id,user_id) values (%L,%L)', pg_temp.id('opt'), m));
+  PERFORM pg_temp.p('old.vote.remove', 'm', format('delete from public.option_votes where option_id=%L and user_id=%L', pg_temp.id('opt'), m));
+  PERFORM pg_temp.p('old.choice', 'm', format('insert into public.selections(option_id,user_id) values (%L,%L)', pg_temp.id('opt'), m));
+  PERFORM pg_temp.p('old.choice.edit', 'm', format('update public.selections set metadata = ''{}'' where option_id=%L and user_id=%L', pg_temp.id('opt'), m));
+  PERFORM pg_temp.p('old.choice.remove', 'm', format('delete from public.selections where option_id=%L and user_id=%L', pg_temp.id('opt'), m));
+  PERFORM pg_temp.p('old.pass', 'm', format('insert into public.question_passes(section_id,user_id,kind) values (%L,%L,''no_preference'')', pg_temp.id('sec'), m));
+  PERFORM pg_temp.p('old.pass.remove', 'm', format('delete from public.question_passes where section_id=%L and user_id=%L', pg_temp.id('sec'), m));
+  PERFORM pg_temp.p('old.option.delete', 'me', format('delete from public.options where id=%L', pg_temp.id('opt')));
+  PERFORM pg_temp.p('old.place.add', 'me', format('insert into public.places(id,trip_id,name) values (%L,%L,''probe'')', pg_temp.id('place'), t));
+  PERFORM pg_temp.p('old.place.edit', 'me', format('update public.places set name = ''probe 2'' where id=%L', pg_temp.id('place')));
+  PERFORM pg_temp.p('old.booking.add', 'me', format('insert into public.bookings(id,trip_id,title,booked_by) values (%L,%L,''probe'',%L)', pg_temp.id('booking'), t, me));
+  PERFORM pg_temp.p('old.booking.edit', 'me', format('update public.bookings set status = ''cancelled'', updated_at = now() where id=%L', pg_temp.id('booking')));
+  PERFORM pg_temp.p('old.suggestion.add', 'me', format('insert into public.ai_proposals(id,trip_id,created_by,actions) values (%L,%L,%L,''[]'')', pg_temp.id('prop'), t, me));
+  PERFORM pg_temp.p('old.suggestion.approve', 'me', format('update public.ai_proposals set status = ''approved'', reviewed_by = %L, applied_at = now() where id=%L', me, pg_temp.id('prop')));
+
+  -- money: saved through save_expense, itemised receipts and payments written directly (as the live front end does)
+  v_exp := jsonb_build_object('trip_id', t, 'paid_by', me, 'amount', 30, 'currency', 'GBP', 'description', 'probe', 'payment_date', current_date);
+  v_split := jsonb_build_array(jsonb_build_object('user_id', me, 'amount', 15, 'split_type', 'equal'), jsonb_build_object('user_id', m, 'amount', 15, 'split_type', 'equal'));
+  PERFORM pg_temp.p('old.expense.add', 'me', format('select public.save_expense(%L::jsonb, %L::jsonb, %L::uuid)', v_exp, v_split, e));
+  PERFORM pg_temp.p('old.expense.member_edits_words', 'm', format('select public.save_expense(''{"description":"probe 2"}'', null, %L::uuid, ' || stamp || ')', e, e));
+  PERFORM pg_temp.p('new.expense.member_changes_amount', 'm', format('select public.save_expense(''{"amount":40}'', %L::jsonb, %L::uuid, ' || stamp || ')',
+    jsonb_build_array(jsonb_build_object('user_id', me, 'amount', 40, 'split_type', 'custom')), e, e), CASE WHEN v_a THEN 'money_locked' END);
+  PERFORM pg_temp.p('old.expense.payer_changes_amount', 'me', format('select public.save_expense(''{"amount":40}'', %L::jsonb, %L::uuid, ' || stamp || ')',
+    jsonb_build_array(jsonb_build_object('user_id', me, 'amount', 40, 'split_type', 'custom')), e, e));
+  PERFORM pg_temp.p('old.expense.delete', 'me', format('delete from public.expenses where id=%L', e));
+  PERFORM pg_temp.p('old.expense.undo', 'me', format('select public.restore_expense(%L::uuid)', e));
+  PERFORM pg_temp.p('old.itemised.add', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,10,''GBP'',''probe'',true,''unallocated'')', ei, t, me));
+  PERFORM pg_temp.p('old.itemised.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',1,10,10,10)', pg_temp.id('line'), ei));
+  PERFORM pg_temp.p('old.itemised.link', 'me', format('insert into public.expense_allocation_links(expense_id,trip_id,code,created_by) values (%L,%L,%L,%L)', ei, t, upper(substr(md5(ei::text), 1, 8)), me));
+  PERFORM pg_temp.p('old.itemised.claim', 'm', format('select public.set_my_receipt_claims(%L::uuid, %L::jsonb)', ei, jsonb_build_array(jsonb_build_object('line_item_id', pg_temp.id('line'), 'quantity', 1, 'amount_owed', 10))));
+  PERFORM pg_temp.p('new.itemised.total_changed_alone', 'me', format('select public.save_expense(''{"amount":11}'', null, %L::uuid, ' || stamp || ')', ei, ei), CASE WHEN v_a THEN 'itemised_total' END);
+  PERFORM pg_temp.p('old.itemised.unlink', 'me', format('delete from public.expense_allocation_links where expense_id=%L', ei));
+  PERFORM pg_temp.p('old.payment.record', 'm', format('select public.record_payment(%L::uuid, %L::uuid, 1, null, %L::uuid)', t, me, pg_temp.id('pay')));
+  PERFORM pg_temp.p('old.payment.confirm', 'me', format('update public.settlements set status = ''confirmed'' where trip_id=%L and from_user_id=%L and status = ''marked_paid''', t, m));
+  PERFORM pg_temp.p('old.carryover', 'me', format('insert into public.settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,1,''GBP'',%L)', t, pg_temp.id('src'), m, me, me));
+
+END
+$$;
+
+-- ===== B. insert, update and delete on every table under the archive guard, as a signed-in write (the trigger runs on each) =====
+DO $$
+DECLARE
+  t uuid := pg_temp.id('trip'); me uuid := pg_temp.id('me'); m uuid := pg_temp.id('m'); e uuid := pg_temp.id('b_e'); ei uuid := pg_temp.id('b_ei'); sec uuid := pg_temp.id('b_sec'); opt uuid := pg_temp.id('b_opt');
+  line uuid := pg_temp.id('b_line'); bu uuid := pg_temp.id('b_user'); bn uuid := pg_temp.id('b_new'); s uuid := pg_temp.id('spay');
+  v_cal boolean := to_regclass('public.calendar_feed_links') IS NOT NULL;
+BEGIN
+  PERFORM pg_temp.p('trips.insert', 'owner', format('insert into public.trips(id,name,location,created_by,start_date,end_date) values (%L,''probe'',''x'',%L,current_date+30,current_date+31)', bn, me));
+  PERFORM pg_temp.p('trips.update', 'owner', format('update public.trips set name = ''probe 2'' where id=%L', bn));
+  PERFORM pg_temp.p('trip_participants.insert', 'owner', format('insert into public.trip_participants(trip_id,user_id) values (%L,%L) on conflict (trip_id,user_id) do update set active = true', bn, m));
+  PERFORM pg_temp.p('trip_participants.update', 'owner', format('update public.trip_participants set confirmation_note = ''probe'' where trip_id=%L and user_id=%L', bn, m));
+  PERFORM pg_temp.p('invitations.insert', 'owner', format('insert into public.invitations(id,trip_id,code,created_by) values (%L,%L,%L,%L)', bu, t, upper(substr(md5(bu::text), 1, 12)), me));
+  PERFORM pg_temp.p('invitations.update', 'owner', format('update public.invitations set max_uses = 2 where id=%L', bu));
+  PERFORM pg_temp.p('expenses.insert', 'owner', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description) values (%L,%L,%L,2,''GBP'',''probe'')', e, t, me));
+  PERFORM pg_temp.p('expenses.insert_itemised', 'owner', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,10,''GBP'',''probe'',true,''unallocated'')', ei, t, me));
+  PERFORM pg_temp.p('expenses.update', 'owner', format('update public.expenses set description = ''probe 2'' where id=%L', e));
+  PERFORM pg_temp.p('expense_splits.insert', 'owner', format('insert into public.expense_splits(expense_id,user_id,amount) values (%L,%L,2)', e, me));
+  PERFORM pg_temp.p('expense_splits.update', 'owner', format('update public.expense_splits set amount = 2 where expense_id=%L', e));
+  PERFORM pg_temp.p('expense_line_items.insert', 'owner', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',1,10,10,10)', line, ei));
+  PERFORM pg_temp.p('expense_line_items.update', 'owner', format('update public.expense_line_items set notes = ''probe'' where id=%L', line));
+  PERFORM pg_temp.p('expense_item_claims.insert', 'owner', format('insert into public.expense_item_claims(line_item_id,user_id,expense_id,quantity_claimed,amount_owed) values (%L,%L,%L,1,10)', line, me, ei));
+  PERFORM pg_temp.p('expense_item_claims.update', 'owner', format('update public.expense_item_claims set confirmed = true where line_item_id=%L', line));
+  PERFORM pg_temp.p('expense_claim_responses.insert', 'owner', format('insert into public.expense_claim_responses(expense_id,user_id,response) values (%L,%L,''done'') on conflict (expense_id,user_id) do update set response = ''done''', ei, me));
+  PERFORM pg_temp.p('expense_claim_responses.update', 'owner', format('update public.expense_claim_responses set responded_at = now() where expense_id=%L', ei));
+  PERFORM pg_temp.p('expense_allocation_links.insert', 'owner', format('insert into public.expense_allocation_links(expense_id,trip_id,code,created_by) values (%L,%L,%L,%L)', ei, t, upper(substr(md5(line::text), 1, 8)), me));
+  PERFORM pg_temp.p('expense_allocation_links.update', 'owner', format('update public.expense_allocation_links set expires_at = now() + interval ''1 day'' where expense_id=%L', ei));
+  PERFORM pg_temp.p('settlements.insert', 'owner', format('insert into public.settlements(id,trip_id,from_user_id,to_user_id,amount,currency,status,settled_at,created_by) values (%L,%L,%L,%L,1,''GBP'',''marked_paid'',now(),%L)', s, t, me, m, me));
+  PERFORM pg_temp.p('settlements.update', 'owner', format('update public.settlements set notes = ''probe'' where id=%L', s));
+  PERFORM pg_temp.p('settlement_carryovers.insert', 'owner', format('insert into public.settlement_carryovers(id,trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,%L,1,''GBP'',%L)', pg_temp.id('carry'), bn, t, me, m, me));
+  PERFORM pg_temp.p('settlement_carryovers.update', 'owner', format('update public.settlement_carryovers set amount = 2 where id=%L', pg_temp.id('carry')));
+  PERFORM pg_temp.p('planning_sections.insert', 'owner', format('insert into public.planning_sections(id,trip_id,section_type,title) values (%L,%L,''activities'',''probe'')', sec, t));
+  PERFORM pg_temp.p('planning_sections.update', 'owner', format('update public.planning_sections set title = ''probe 2'' where id=%L', sec));
+  PERFORM pg_temp.p('options.insert', 'owner', format('insert into public.options(id,section_id,title) values (%L,%L,''probe'')', opt, sec));
+  PERFORM pg_temp.p('options.update', 'owner', format('update public.options set title = ''probe 2'' where id=%L', opt));
+  PERFORM pg_temp.p('option_votes.insert', 'owner', format('insert into public.option_votes(option_id,user_id) values (%L,%L)', opt, me));
+  PERFORM pg_temp.p('option_votes.update', 'owner', format('update public.option_votes set rank = 1 where option_id=%L', opt));
+  PERFORM pg_temp.p('selections.insert', 'owner', format('insert into public.selections(option_id,user_id) values (%L,%L)', opt, me));
+  PERFORM pg_temp.p('selections.update', 'owner', format('update public.selections set metadata = ''{}'' where option_id=%L', opt));
+  PERFORM pg_temp.p('question_passes.insert', 'owner', format('insert into public.question_passes(section_id,user_id,kind) values (%L,%L,''no_preference'')', sec, m));
+  PERFORM pg_temp.p('question_passes.update', 'owner', format('update public.question_passes set kind = ''none_for_me'' where section_id=%L', sec));
+  PERFORM pg_temp.p('comments.insert', 'owner', format('insert into public.comments(id,option_id,user_id,content) values (%L,%L,%L,''probe'')', pg_temp.id('comment'), opt, me));
+  PERFORM pg_temp.p('comments.update', 'owner', format('update public.comments set content = ''probe 2'' where id=%L', pg_temp.id('comment')));
+  PERFORM pg_temp.p('reactions.insert', 'owner', format('insert into public.reactions(id,trip_id,user_id,option_id,emoji) values (%L,%L,%L,%L,''+'')', pg_temp.id('react'), t, me, opt));
+  PERFORM pg_temp.p('reactions.update', 'owner', format('update public.reactions set emoji = ''-'' where id=%L', pg_temp.id('react')));
+  PERFORM pg_temp.p('places.insert', 'owner', format('insert into public.places(id,trip_id,name) values (%L,%L,''probe'')', bu, t));
+  PERFORM pg_temp.p('places.update', 'owner', format('update public.places set address = ''probe'' where id=%L', bu));
+  PERFORM pg_temp.p('bookings.insert', 'owner', format('insert into public.bookings(id,trip_id,title,booked_by) values (%L,%L,''probe'',%L)', bu, t, me));
+  PERFORM pg_temp.p('bookings.update', 'owner', format('update public.bookings set notes = ''probe'' where id=%L', bu));
+  PERFORM pg_temp.p('trip_timeline_events.insert', 'owner', format('insert into public.trip_timeline_events(id,trip_id,event_date,title,created_by) values (%L,%L,current_date,''probe'',%L)', bu, t, me));
+  PERFORM pg_temp.p('trip_timeline_events.update', 'owner', format('update public.trip_timeline_events set title = ''probe 2'' where id=%L', bu));
+  PERFORM pg_temp.p('trip_actions.insert', 'owner', format('insert into public.trip_actions(id,trip_id,title,created_by) values (%L,%L,''probe'',%L)', bu, t, me));
+  PERFORM pg_temp.p('trip_actions.update', 'owner', format('update public.trip_actions set title = ''probe 2'' where id=%L', bu));
+  PERFORM pg_temp.p('trip_action_completions.insert', 'owner', format('insert into public.trip_action_completions(action_id,user_id,trip_id) values (%L,%L,%L)', bu, me, t));
+  PERFORM pg_temp.p('trip_action_completions.update', 'owner', format('update public.trip_action_completions set completed_at = now() where action_id=%L', bu));
+  PERFORM pg_temp.p('trip_checklists.insert', 'owner', format('insert into public.trip_checklists(id,trip_id,title,created_by) values (%L,%L,''probe'',%L)', pg_temp.id('chk'), t, me));
+  PERFORM pg_temp.p('trip_checklists.update', 'owner', format('update public.trip_checklists set done = true where id=%L', pg_temp.id('chk')));
+  PERFORM pg_temp.p('trip_notes.insert', 'owner', format('insert into public.trip_notes(id,trip_id,user_id,content) values (%L,%L,%L,''probe'')', pg_temp.id('note'), t, me));
+  PERFORM pg_temp.p('trip_notes.update', 'owner', format('update public.trip_notes set content = ''probe 2'' where id=%L', pg_temp.id('note')));
+  PERFORM pg_temp.p('trip_chat_messages.insert', 'owner', format('insert into public.trip_chat_messages(id,trip_id,user_id,role,content,thread_user_id) values (%L,%L,%L,''user'',''probe'',%L)', pg_temp.id('msg'), t, me, me));
+  PERFORM pg_temp.p('trip_chat_messages.update', 'owner', format('update public.trip_chat_messages set content = ''probe 2'' where id=%L', pg_temp.id('msg')));
+  PERFORM pg_temp.p('trip_chat_threads.insert', 'owner', format('insert into public.trip_chat_threads(trip_id,user_id) values (%L,%L) on conflict (trip_id,user_id) do update set last_seen_at = now()', bn, me));
+  PERFORM pg_temp.p('trip_chat_threads.update', 'owner', format('update public.trip_chat_threads set last_seen_at = now() where trip_id=%L', bn));
+  PERFORM pg_temp.p('trip_chat_settings.insert', 'owner', format('insert into public.trip_chat_settings(trip_id) values (%L)', bn));
+  PERFORM pg_temp.p('trip_chat_settings.update', 'owner', format('update public.trip_chat_settings set updated_at = now() where trip_id=%L', bn));
+  PERFORM pg_temp.p('ai_proposals.insert', 'owner', format('insert into public.ai_proposals(id,trip_id,created_by,actions) values (%L,%L,%L,''[]'')', bu, t, me));
+  PERFORM pg_temp.p('ai_proposals.update', 'owner', format('update public.ai_proposals set status = ''rejected'' where id=%L', bu));
+  PERFORM pg_temp.p('chat_actions.insert', 'owner', format('insert into public.chat_actions(id,trip_id,user_id,turn_id,kind,params,preview,basis,requires) values (%L,%L,%L,%L,''probe'',''{}'',''{}'',''{}'',''tap'')', pg_temp.id('act'), t, me, pg_temp.id('turn')));
+  PERFORM pg_temp.p('chat_actions.update', 'owner', format('update public.chat_actions set status = ''dismissed'' where id=%L', pg_temp.id('act')));
+  IF v_cal THEN
+    PERFORM pg_temp.p('calendar_feed_links.insert', 'owner', format('insert into public.calendar_feed_links(id,user_id,trip_id,token_hash) values (%L,%L,%L,%L)', bu, me, bn, md5(bu::text) || md5(bn::text)));
+    PERFORM pg_temp.p('calendar_feed_links.update', 'owner', format('update public.calendar_feed_links set revoked_at = now() where id=%L', bu));
+    PERFORM pg_temp.p('calendar_feed_links.delete', 'owner', format('delete from public.calendar_feed_links where id=%L', bu));
+  END IF;
+
+  -- deletes, children first
+  PERFORM pg_temp.p('chat_actions.delete', 'owner', format('delete from public.chat_actions where id=%L', pg_temp.id('act')));
+  PERFORM pg_temp.p('ai_proposals.delete', 'owner', format('delete from public.ai_proposals where id=%L', bu));
+  PERFORM pg_temp.p('trip_chat_settings.delete', 'owner', format('delete from public.trip_chat_settings where trip_id=%L', bn));
+  PERFORM pg_temp.p('trip_chat_threads.delete', 'owner', format('delete from public.trip_chat_threads where trip_id=%L', bn));
+  PERFORM pg_temp.p('trip_chat_messages.delete', 'owner', format('delete from public.trip_chat_messages where id=%L', pg_temp.id('msg')));
+  PERFORM pg_temp.p('trip_notes.delete', 'owner', format('delete from public.trip_notes where id=%L', pg_temp.id('note')));
+  PERFORM pg_temp.p('trip_checklists.delete', 'owner', format('delete from public.trip_checklists where id=%L', pg_temp.id('chk')));
+  PERFORM pg_temp.p('trip_action_completions.delete', 'owner', format('delete from public.trip_action_completions where action_id=%L', bu));
+  PERFORM pg_temp.p('trip_actions.delete', 'owner', format('delete from public.trip_actions where id=%L', bu));
+  PERFORM pg_temp.p('trip_timeline_events.delete', 'owner', format('delete from public.trip_timeline_events where id=%L', bu));
+  PERFORM pg_temp.p('bookings.delete', 'owner', format('delete from public.bookings where id=%L', bu));
+  PERFORM pg_temp.p('places.delete', 'owner', format('delete from public.places where id=%L', bu));
+  PERFORM pg_temp.p('reactions.delete', 'owner', format('delete from public.reactions where id=%L', pg_temp.id('react')));
+  PERFORM pg_temp.p('comments.delete', 'owner', format('delete from public.comments where id=%L', pg_temp.id('comment')));
+  PERFORM pg_temp.p('question_passes.delete', 'owner', format('delete from public.question_passes where section_id=%L', sec));
+  PERFORM pg_temp.p('selections.delete', 'owner', format('delete from public.selections where option_id=%L', opt));
+  PERFORM pg_temp.p('option_votes.delete', 'owner', format('delete from public.option_votes where option_id=%L', opt));
+  PERFORM pg_temp.p('options.delete', 'owner', format('delete from public.options where id=%L', opt));
+  PERFORM pg_temp.p('planning_sections.delete', 'owner', format('delete from public.planning_sections where id=%L', sec));
+  PERFORM pg_temp.p('settlement_carryovers.delete', 'owner', format('delete from public.settlement_carryovers where id=%L', pg_temp.id('carry')));
+  PERFORM pg_temp.p('settlements.delete', 'owner', format('delete from public.settlements where id=%L', s));
+  PERFORM pg_temp.p('expense_allocation_links.delete', 'owner', format('delete from public.expense_allocation_links where expense_id=%L', ei));
+  PERFORM pg_temp.p('expense_claim_responses.delete', 'owner', format('delete from public.expense_claim_responses where expense_id=%L', ei));
+  PERFORM pg_temp.p('expense_item_claims.delete', 'owner', format('delete from public.expense_item_claims where line_item_id=%L', line));
+  PERFORM pg_temp.p('expense_line_items.delete', 'owner', format('delete from public.expense_line_items where id=%L', line));
+  PERFORM pg_temp.p('expense_splits.delete', 'owner', format('delete from public.expense_splits where expense_id=%L', e));
+  PERFORM pg_temp.p('expenses.delete', 'owner', format('delete from public.expenses where id in (%L,%L)', e, ei));
+  PERFORM pg_temp.p('invitations.delete', 'owner', format('delete from public.invitations where id=%L', bu));
+  PERFORM pg_temp.p('trip_participants.delete', 'owner', format('delete from public.trip_participants where trip_id=%L and user_id=%L', bn, m));
+  PERFORM pg_temp.p('trips.delete', 'owner', format('delete from public.trips where id=%L', bn));
+END
+$$;
+
+DO $$
+DECLARE v_n int; v_bad int; v_text text;
+BEGIN
+  SELECT count(*), count(*) FILTER (WHERE NOT ok) INTO v_n, v_bad FROM _probe;
+  SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
+  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 140 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
+END
+$$;
+ROLLBACK;

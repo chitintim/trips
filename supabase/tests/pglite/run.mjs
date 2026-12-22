@@ -38,6 +38,7 @@ const suites = {
   rehearsaladminhealth: () => path.join(here, 'rehearsal_dry_admin_health.mjs'),
   rehearsalreminders: () => { process.env.REH_FILE = '20261222150000_reminders_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql,20261221120000_save_expense.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsalmoneyux: () => path.join(here, 'rehearsal_dry_money_ux.mjs'),
+  livethird: () => path.join(here, 'live_third.mjs'),   // third release on a live-shaped database: every rehearsal from 20261221 on, the write probe, rollbacks
   rehearsal4: () => { process.env.REH_FILE = '20261128090000_freeze_and_claims_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
 }
 const want = process.argv[2] ?? 'all'

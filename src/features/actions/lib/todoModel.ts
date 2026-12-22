@@ -255,7 +255,7 @@ export function whoIsLeft(
 }
 
 // ---------------------------------------------------------------------------
-// Due chip (calm: overdue is amber, never red; finished trips show none)
+// Due chip (only a date that has truly passed is red; finished trips show none)
 // ---------------------------------------------------------------------------
 
 export interface DueChip {
@@ -264,8 +264,17 @@ export interface DueChip {
 }
 
 /**
- * "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. While the viewer's to-dos wait for their
- * reply (`held`) a date that has passed is only named ("Due 3 Dec"): nothing is called overdue to somebody who has not said they are coming.
+ * Whether this to-do is one of the viewer's own that wait for their reply (the "After you reply" group). The wait is only ever the viewer's: somebody
+ * else's to-do, and one nobody has taken, is overdue whoever is looking.
+ */
+export function isHeldForViewer(view: Pick<TodoView, 'mode' | 'assigneeId' | 'doneForViewer'>, viewer: Pick<Viewer, 'userId'>, holding: boolean): boolean {
+  if (!holding) return false
+  return view.mode === 'everyone' ? !view.doneForViewer : !!viewer.userId && view.assigneeId === viewer.userId
+}
+
+/**
+ * "3 days left" / "Due today" / "Overdue by 2 days" / "Before trip"; null when there is no due date. On a to-do the viewer's reply is holding (`held`)
+ * a date that has passed is only named ("Was due 3 Dec"): nothing is called overdue to somebody who has not said they are coming.
  */
 export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | 'overdue'>, finished: boolean, today?: string, held = false): DueChip | null {
   if (finished || view.done) return null
@@ -274,7 +283,7 @@ export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | '
   const days = daysUntil(view.due, today)
   const prefix = before ? 'Before trip · ' : ''
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
-  if (days < 0 && held) return { label: before ? 'Before trip' : `Due ${formatDayMonth(view.due)}`, tone: 'plain' }
+  if (days < 0 && held) return { label: before ? 'Before trip' : `Was due ${formatDayMonth(view.due)}`, tone: 'plain' }
   // A no-break space: the number and its unit stay on one line.
   if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)}\u00a0day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
   return { label: `${prefix}${days}\u00a0day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }

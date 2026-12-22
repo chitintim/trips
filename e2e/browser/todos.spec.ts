@@ -185,7 +185,7 @@ test('a booking: the money deadline comes first, says "Booked", and its optional
   await expect(rows.first()).toContainText('Villa')
   await expect(rows.first()).toContainText('Free cancellation until')
   await expect(rows.first()).toContainText('Booked')
-  await rows.filter({ hasText: 'Train passes' }).getByRole('button').click()
+  await rows.filter({ hasText: 'Train passes' }).getByRole('button', { name: /^Train passes/ }).click()
   const editor = dialog(page)
   await expect(editor.getByRole('textbox', { name: 'Vendor' })).toHaveCount(0)
   await editor.getByRole('button', { name: 'Vendor and reference' }).click()
@@ -336,3 +336,144 @@ test('Reminder settings: the browser does not check the numbers, and a large sto
   await expect(form).toHaveCount(0)
   expect(mock.writesTo('rest/trips')[0].body).toMatchObject({ chase_settings: { delay_hours: 24, max_reminders: 12 } })
 })
+
+/** The text from `from` to the end of its element: how many lines it is drawn on. */
+const linesFrom = (scope: Locator, from: string) =>
+  scope.evaluate((root, word) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf(word)
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, node.textContent!.length)
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+    }
+    return 0
+  }, from)
+
+/** What a CSS colour variable paints as on this page. */
+const token = (page: Page, name: string) =>
+  page.evaluate((v) => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.color = `var(${v})`
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }, name)
+
+/** The words of the buttons in `scope` that are painted as the filled button. */
+async function filledIn(scope: Locator): Promise<string[]> {
+  return scope.evaluate((root) => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.backgroundColor = 'var(--action)'
+    const action = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return [...root.querySelectorAll<HTMLElement>('button, a')]
+      .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).backgroundColor === action)
+      .map((el) => el.innerText.trim())
+  })
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`past dates before a reply, ${colorScheme}: your own say "Was due" quietly, somebody else's is overdue in red`, async ({ page, mock }) => {
+    addTodo(mock, 602, 'Send your passport number', { due_date: day(-3) })
+    addTodo(mock, 604, 'Book the airport transfer', { due_date: day(-2), assigned_to: ID.pat })
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    await signIn(page, mock, 'nora')
+    await page.goto(`${T}?open=todos-all`)
+    const sheet = todosSheet(page)
+    const own = sheet.getByRole('region', { name: /After you reply/ }).locator('[data-row]').filter({ hasText: 'Send your passport number' })
+    await expect(own).toContainText(/Was due \d+ \w{3}/)
+    await expect(own).not.toContainText(/overdue/i)
+    const others = sheet.getByRole('region', { name: /With others/ }).locator('[data-row]').filter({ hasText: 'Book the airport transfer' })
+    await expect(others).toContainText(/Pat · Overdue by 2\sdays/)
+    const colourOf = (row: Locator, words: RegExp) => row.getByText(words).last().evaluate((e) => getComputedStyle(e).color)
+    expect(await colourOf(others, /Overdue by/)).toBe(await token(page, '--text-danger'))
+    expect(await colourOf(own, /Was due/)).toBe(await token(page, '--text-muted'))
+    // The same in the to-do itself.
+    await others.getByRole('button').click()
+    await expect(page.getByRole('dialog', { name: 'To-do', exact: true })).toContainText(/Overdue by 2\sdays/)
+  })
+}
+
+test('from 320 to 430px "Overdue by 3 days" is one line', async ({ page, mock }) => {
+  addTodo(mock, 602, 'Send your passport number', { due_date: day(-3) })
+  // Twelve people, two of them done: the design pictures' line, "Everyone · 2 of 12 done · Overdue by 3 days".
+  for (let i = 0; i < 8; i++) {
+    const id = uid(20 + i)
+    mock.db.users.push({ ...mock.db.users[1], id, email: `person${i}@example.test`, full_name: `Person Number${i}`, first_name: 'Person' })
+    mock.db.trip_participants.push({ ...mock.db.trip_participants[1], user_id: id })
+  }
+  for (const user_id of [ID.olive, ID.gina]) mock.db.trip_action_completions.push({ action_id: uid(602), user_id, completed_at: new Date().toISOString() })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await signIn(page, mock, 'participant')
+  await page.goto(`${T}?open=todos-all`)
+  const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send your passport number' })
+  await expect(row).toContainText(/Overdue by 3\sdays/)
+  const wrapped: number[] = []
+  for (let width = 320; width <= 430; width += 5) {
+    await page.setViewportSize({ width, height: 700 })
+    if ((await linesFrom(row, 'Overdue')) !== 1) wrapped.push(width)
+  }
+  expect(wrapped).toEqual([])
+})
+
+for (const width of [390, 320]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Waiting on and Bookings at ${width}px, ${colorScheme}: one filled button each, with the reminders card and without`, async ({ page, mock }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.setViewportSize({ width, height: 700 })
+      await signIn(page, mock)
+      await page.goto(`${T}?tab=console`)
+      const tools = page.getByRole('dialog', { name: 'Organiser tools' })
+      const card = tools.getByTestId('reminders-off-card')
+      await expect(card).toBeVisible()
+      await expect(tools.getByRole('button', { name: 'New to-do' })).toBeVisible()
+      await expect.poll(() => filledIn(tools)).toEqual(['Turn on'])
+      await card.getByRole('button', { name: 'Not now' }).click()
+      await expect(card).toHaveCount(0)
+      await expect.poll(() => filledIn(tools)).toEqual(['New to-do'])
+      expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
+
+      await tools.getByRole('tab', { name: 'Bookings' }).click()
+      await expect.poll(() => filledIn(tools)).toEqual(['Track your first booking'])
+    })
+
+    test(`a booking at ${width}px, ${colorScheme}: its own "Edit", and two short lines of detail`, async ({ page, mock }) => {
+      const booking = (n: number, title: string, extra: Record<string, unknown>) => ({
+        id: uid(n), trip_id: ID.tripPlan, title, vendor: 'Hakuba Stays K.K.', confirmation_ref: 'REF-1001', booked_by: ID.olive, amount: 4960, currency: 'GBP', booking_date: day(60), end_date: null,
+        status: 'paid', cancellation_deadline: null, refundable: true, notes: null, option_id: null, place_id: null, expense_id: uid(400), timeline_event_id: uid(700),
+        document_url: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...extra,
+      })
+      mock.db.bookings.push(
+        booking(801, 'Ski and boot hire for eight', {}),
+        booking(802, 'Villa', { status: 'reserved', amount: 96000, currency: 'JPY', cancellation_deadline: new Date(Date.now() + 40 * 86_400_000).toISOString() }),
+        booking(803, 'Snowcat tour', { status: 'cancelled' })
+      )
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.setViewportSize({ width, height: 700 })
+      await signIn(page, mock)
+      await page.goto(`${T}?tab=console`)
+      const tools = page.getByRole('dialog', { name: 'Organiser tools' })
+      await tools.getByRole('tab', { name: 'Bookings' }).click()
+      await expect.poll(() => filledIn(tools)).toEqual(['Track booking'])
+      const rows = tools.locator('[data-row]')
+      await expect(rows).toHaveCount(3)
+      const details = await rows.evaluateAll((list) =>
+        list.map((row) => {
+          const meta = row.querySelector<HTMLElement>('.text-meta')!
+          return { lines: Math.round(meta.getBoundingClientRect().height / parseFloat(getComputedStyle(meta).lineHeight)), ends: meta.innerText.split('\n').filter((l) => /·\s*$/.test(l)), text: meta.innerText }
+        })
+      )
+      expect(details.filter((d) => d.lines > 2 || d.ends.length > 0)).toEqual([])
+      expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
+      // The row and its "Edit" both open it.
+      await tools.getByRole('button', { name: 'Edit Villa' }).click()
+      await expect(dialog(page).getByRole('textbox', { name: /^Title|What/ }).first()).toHaveValue('Villa')
+      await dialog(page).getByRole('button', { name: 'Close' }).click()
+      await rows.filter({ hasText: 'Snowcat tour' }).getByRole('button', { name: /Snowcat tour.*Cancelled/ }).click()
+      await expect(dialog(page).getByRole('textbox', { name: /^Title|What/ }).first()).toHaveValue('Snowcat tour')
+    })
+  }
+}

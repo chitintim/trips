@@ -35,7 +35,7 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
           {entries.slice(0, shown).map((entry) => {
             const rendered = renderActivity(entry, nameFor(entry.actor), (id) => nameFor(id))
             return (
-              <li key={entry.id} className="flex gap-3 border-t border-[var(--border-subtle)] px-4 py-3">
+              <li key={entry.id} className="inset-line flex gap-3 px-4 py-3">
                 <span className="flex w-6 shrink-0 justify-center text-[var(--text-muted)]">
                   <ActivityIcon icon={rendered.icon} />
                 </span>
@@ -48,7 +48,7 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
           })}
         </ul>
         {entries.length > shown && (
-          <div className="flex justify-end border-t border-[var(--border-subtle)] px-2 py-1">
+          <div className="inset-line flex justify-end px-2 py-1">
             <Button size="sm" variant="quiet" onClick={() => setShown((n) => n + SHOWN * 2)}>
               Show more
             </Button>

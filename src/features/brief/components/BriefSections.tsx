@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkBreaks from 'remark-breaks'
-import { AvatarStack, Card, Row, Section } from '../../../components/ui'
+import { AvatarStack, Card, Markdown, Row, Section } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { buildWhosIn, type WhosInEntry } from '../lib/whosIn'
 
@@ -14,9 +12,8 @@ export function OrganizerMessageCard({ message }: { message: string | null }) {
   return (
     <Section title="From the organiser">
       <Card>
-        <div className="break-words text-body text-[var(--text-primary)] [&_a]:text-[var(--text-action)] [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_p+p]:mt-2 [&_ul]:list-disc [&_ul]:pl-6">
-          <ReactMarkdown remarkPlugins={[remarkBreaks]}>{message}</ReactMarkdown>
-        </div>
+        {/* The shared renderer, as for notes: a link is named, never shown as a full address. */}
+        <Markdown className="break-words text-body text-[var(--text-primary)] [&_a]:[overflow-wrap:anywhere] [&_a]:[word-break:normal]">{message}</Markdown>
       </Card>
     </Section>
   )

@@ -36,6 +36,8 @@ type WaitingView = 'person' | 'item'
 
 export interface WaitingOnBoardProps {
   trip: Trip
+  /** Something above holds the page's one filled button: "New to-do" is outlined. */
+  quietNew?: boolean
 }
 
 interface NudgeTarget {
@@ -75,7 +77,7 @@ function OpenableRow({ open, onToggle, leading, title, meta, badge, children }: 
           </span>
         }
       />
-      {open && <div className="border-t border-[var(--border-subtle)]">{children}</div>}
+      {open && <div className="inset-line">{children}</div>}
     </div>
   )
 }
@@ -87,7 +89,7 @@ function OpenableRow({ open, onToggle, leading, title, meta, badge, children }: 
  * participant's screen cannot disagree. Tasks appear as items; "New to-do"
  * opens the To-dos sheet to create or edit one.
  */
-export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
+export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) {
   const tripId = trip.id
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -228,7 +230,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
           )
         })}
         {first && (
-          <div className="border-t border-[var(--border-subtle)] px-4 pb-4 pt-3">
+          <div className="inset-line px-4 pb-4 pt-3">
             <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, first)}>
               Send a reminder
             </Button>
@@ -300,7 +302,7 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
           ]}
         />
         {mayAdd && (
-          <Button size="sm" variant="secondary" leftIcon={<Icon name="add" size={20} />} onClick={() => setTodosOpen(true)} className="shrink-0">
+          <Button size="sm" variant={quietNew ? 'secondary' : 'primary'} leftIcon={<Icon name="add" size={20} />} onClick={() => setTodosOpen(true)} className="shrink-0">
             {NEW_TODO_LABEL}
           </Button>
         )}

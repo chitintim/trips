@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Badge, Button, Card, EmptyState, Row, Section, Skeleton, formatDeadlineLabel } from '../../../components/ui'
+import { Badge, Button, Card, EmptyState, Row, Section, Skeleton } from '../../../components/ui'
 import { useBookings, type Booking } from '../../../lib/queries/useBookings'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { BookingEditorSheet } from './BookingEditorSheet'
@@ -9,6 +9,7 @@ import { zoneOfTrip } from '../lib/tripClock'
 import { bookingDetails, sortBookings } from '../lib/bookingList'
 import type { Trip } from '../../../types'
 
+// one-primary: "Track your first booking" is the empty list, "Track booking" the list with bookings: never both
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface BookingsTrackerProps {
@@ -51,10 +52,12 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
       deadline && left !== null
         ? left <= 0
           ? 'Free cancellation has ended'
-          : `Free cancellation until ${formatDayMonth(deadline, zone)}, ${formatDeadlineLabel(deadline, 'cancellation')}`
+          : `Free cancellation until ${formatDayMonth(deadline, zone)}`
         : null
     const place = booking.place_id ? placesById.get(booking.place_id) : undefined
     const details = bookingDetails(booking, {
+      deadline: deadlineText,
+      vendor: booking.vendor,
       amount: booking.amount != null ? formatMoney(booking.amount, booking.currency || trip.base_currency || 'GBP', { mode: 'exact' }) : null,
       date: booking.booking_date ? formatDayMonth(booking.booking_date) : null,
       place: place?.name,
@@ -62,18 +65,26 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
     return (
       <Row
         key={booking.id}
-        title={booking.title}
-        meta={
-          deadlineText || details.length ? (
-            <>
-              {deadlineText && <span className={left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>{deadlineText}</span>}
-              {details.map((line) => (
-                <span key={line} className="block">{line}</span>
-              ))}
-            </>
-          ) : undefined
+        title={
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span className="min-w-0 break-words">{booking.title}</span>
+            {cancelled ? <Badge variant="neutral">Cancelled</Badge> : <Badge variant="success">Booked</Badge>}
+          </span>
         }
-        trailing={cancelled ? <Badge variant="neutral">Cancelled</Badge> : <Badge variant="success">Booked</Badge>}
+        meta={
+          details.length
+            ? details.map((line) => (
+                <span key={line} className={line === deadlineText && left !== null && left > 0 && left <= 7 * DAY_MS ? 'block text-[var(--text-warn)]' : 'block'}>
+                  {line}
+                </span>
+              ))
+            : undefined
+        }
+        action={
+          <Button size="sm" variant="quiet" aria-label={`Edit ${booking.title}`} aria-haspopup="dialog" onClick={() => openEdit(booking)}>
+            Edit
+          </Button>
+        }
         aria-haspopup="dialog"
         onClick={() => openEdit(booking)}
       />
@@ -97,7 +108,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           title="No bookings yet."
           description="Keep confirmation numbers, amounts and free-cancellation deadlines in one place."
           action={
-            <Button variant="secondary" onClick={openCreate}>
+            <Button onClick={openCreate}>
               Track your first booking
             </Button>
           }
@@ -108,7 +119,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           title="Bookings"
           count={sorted.length}
           action={
-            <Button size="sm" variant="secondary" onClick={openCreate}>
+            <Button size="sm" onClick={openCreate}>
               Track booking
             </Button>
           }

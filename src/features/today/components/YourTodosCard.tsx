@@ -4,14 +4,18 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Button, Card, Icon, Row, Section, Skeleton, TickCircle } from '../../../components/ui'
 import { useTodos } from '../../../lib/queries/useTodos'
 import { personalTodos } from '../../../lib/todos/computeTodos'
-import { DEEP_LINKS, answerAllLabel } from '../../../lib/todos/copy'
+import { DEEP_LINKS, TODO_EMPTY_STATE, answerAllLabel } from '../../../lib/todos/copy'
 import type { Todo, TodoKind } from '../../../lib/todos/types'
+import { WholeParts } from '../../actions/components/WholeParts'
 import { useTodoGroups } from '../../actions/lib/useTodoGroups'
 import { allTodosRowLabel, openSheetCount } from '../../actions/lib/todoSheetSummary'
 import { canCreate } from '../../actions/lib/todoModel'
 import { useAuth } from '../../../hooks/useAuth'
 import { TODAY_ROWS, TODO_ICON, answerCardText, overdueFirst, tickTarget, todoMeta, todoTitle } from '../lib/todoRows'
 import { useTickTodo } from '../lib/useTickTodo'
+
+/** The engine's headline ends in a tick character; here the tick is the icon. */
+const ALL_SET = TODO_EMPTY_STATE.headline.replace(/\s*\u2713$/, '')
 
 /** Anchor for `?open=todos` (the shell scrolls Today to this element). */
 export const YOUR_TODOS_ANCHOR = 'your-todos'
@@ -28,7 +32,7 @@ export interface YourTodosCardProps {
   filled?: boolean
   /** Archived: nothing to tick or answer. */
   readOnly?: boolean
-  /** A money card on the page already says "All square": "You're all set" is not said as well. */
+  /** A money card on the page already says "All square": "You're all set" is not said as well. On a finished trip that card says the rest too. */
   saysSquare?: boolean
 }
 
@@ -144,7 +148,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
                       data-testid="today-todo"
                       className={done ? 'opacity-0 transition-opacity duration-[400ms]' : 'transition-opacity'}
                       title={todoTitle(todo)}
-                      meta={todoMeta(todo)}
+                      meta={todoMeta(todo) && <WholeParts text={todoMeta(todo) as string} />}
                       metaTone={todo.overdue ? 'danger' : 'muted'}
                       control={tickable ? <TickCircle checked={done} disabled={done} onChange={() => tick(todo, index)} label={`Mark done: ${todoTitle(todo)}`} /> : undefined}
                       leading={tickable ? undefined : <Icon name={TODO_ICON[todo.kind]} />}
@@ -153,7 +157,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
                   )
                 })}
                 {visible.length > TODAY_ROWS && (
-                  <div className="flex justify-end border-t border-[var(--border-subtle)] px-2 py-1">
+                  <div className="inset-line flex justify-end px-2 py-1">
                     <Button size="sm" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
                       {expanded ? 'Show fewer' : `See all ${personal.length}`}
                     </Button>
@@ -167,14 +171,17 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
         // Nothing of their own to do. Somebody still being asked, or looking at an archived trip, is not told they are all set.
         !asking &&
         !readOnly &&
-        !saysSquare &&
+        !(saysSquare && sheet.finished) &&
         todos.length === 0 && (
-          <section aria-label="Your to-dos">
-            <p className="flex items-center gap-3 text-body font-medium text-[var(--text-primary)]">
-              <Icon name="done" className="text-[var(--text-success)]" />
-              You're all set
-            </p>
-          </section>
+          <Section title="Your to-dos">
+            {!saysSquare && (
+              <p className="flex items-center gap-3 text-body font-medium text-[var(--text-primary)]">
+                <Icon name="done" className="text-[var(--text-success)]" />
+                {ALL_SET}
+              </p>
+            )}
+            <p className="text-meta text-[var(--text-muted)]">{TODO_EMPTY_STATE.body}</p>
+          </Section>
         )
       )}
       {/* Not to-dos: blocked on someone else, so never counted. */}

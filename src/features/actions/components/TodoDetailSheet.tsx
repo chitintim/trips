@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Button, LinkifiedText, Modal } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { leftLabel, TICKS_WHEN_ANSWERED, NO_LONGER_NEEDED, UNCLAIM_LABEL, doneCountLabel, whoLabel } from '../lib/todoLabels'
-import { canEditOrDelete, canUnclaim, dueChip } from '../lib/todoModel'
+import { canEditOrDelete, canUnclaim, dueChip, isHeldForViewer } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
 import { firstNameIn, shownTitle } from '../lib/todoText'
+import { WholeParts } from './WholeParts'
 
 export interface TodoDetailSheetProps {
   view: TodoView
@@ -21,7 +22,7 @@ export interface TodoDetailSheetProps {
 /** One to-do: its notes, who it is for and who is left, and edit, give back, delete. */
 export function TodoDetailSheet({ view, participants, viewer, holding, busy, onClose, onUnclaim, onEdit, onDelete }: TodoDetailSheetProps) {
   const [confirming, setConfirming] = useState(false)
-  const chip = dueChip(view, viewer.finished, viewer.today, holding)
+  const chip = dueChip(view, viewer.finished, viewer.today, isHeldForViewer(view, viewer, holding))
   const mine = !!viewer.userId && view.assigneeId === viewer.userId
   const who = mine ? 'You' : whoLabel(view.mode === 'anyone' && view.assigneeId ? 'person' : view.mode, firstNameIn(participants, view.assigneeId))
   const left = view.leftIds.map((id) => firstNameIn(participants, id) ?? 'Someone')
@@ -33,7 +34,13 @@ export function TodoDetailSheet({ view, participants, viewer, holding, busy, onC
         <div className="space-y-1">
           <LinkifiedText as="p" text={shownTitle(view.title)} className="break-words text-body font-semibold text-[var(--text-primary)]" />
           <p className="text-meta text-[var(--text-muted)]">
-            {[who, view.mode === 'everyone' ? doneCountLabel(view.doneIds.length, view.total) : null, view.done ? 'Done' : chip?.label].filter(Boolean).join(' · ')}
+            {[who, view.mode === 'everyone' ? doneCountLabel(view.doneIds.length, view.total) : null, view.done ? 'Done' : null].filter(Boolean).join(' · ')}
+            {!view.done && chip && (
+              <>
+                {' · '}
+                <WholeParts text={chip.label} />
+              </>
+            )}
           </p>
           {view.mode === 'everyone' && left.length > 0 && !view.done && <p className="break-words text-meta text-[var(--text-muted)]">{leftLabel(left)}</p>}
           {view.sectionId && <p className="text-meta text-[var(--text-muted)]">{view.noLongerNeeded ? NO_LONGER_NEEDED : TICKS_WHEN_ANSWERED}</p>}

@@ -1,15 +1,16 @@
 import { Button, Icon, Row, TickCircle } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { claimLabel, claimedByLabel, doneCountLabel, leftLabel, NO_LONGER_NEEDED, WHO_EVERYONE } from '../lib/todoLabels'
-import { canClaim, canTick, dueChip, isTickOnBehalf, rowDomId, whoIsLeft } from '../lib/todoModel'
+import { canClaim, canTick, dueChip, isHeldForViewer, isTickOnBehalf, rowDomId, whoIsLeft } from '../lib/todoModel'
 import type { TodoView, Viewer } from '../lib/todoModel'
 import { firstNameIn, shownTitle, tickLabel } from '../lib/todoText'
+import { WholeParts } from './WholeParts'
 
 export interface TodoRowProps {
   view: TodoView
   participants: ParticipantWithUser[]
   viewer: Viewer
-  /** The viewer's to-dos wait for their reply: nothing is called overdue. */
+  /** The viewer's own to-dos wait for their reply: those are not called overdue. */
   holding?: boolean
   /** This row has a write in flight: its controls are disabled (other rows stay live). */
   busy?: boolean
@@ -25,7 +26,7 @@ export interface TodoRowProps {
 export function TodoRow({ view, participants, viewer, holding = false, busy = false, onTick, onClaim, onOpen }: TodoRowProps) {
   const tickable = canTick(view, viewer)
   const checked = view.mode === 'everyone' ? view.doneForViewer : view.done
-  const chip = dueChip(view, viewer.finished, viewer.today, holding)
+  const chip = dueChip(view, viewer.finished, viewer.today, isHeldForViewer(view, viewer, holding))
   const isMine = !!viewer.userId && view.assigneeId === viewer.userId
   const name = firstNameIn(participants, view.assigneeId)
 
@@ -43,7 +44,15 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
               : `${name ?? 'Someone'} did it`
             : claimedByLabel(name, isMine, view.isBring)
           : `${isMine ? 'You' : (name ?? 'Someone')}${view.done ? ' · done' : ''}`
-  const meta = view.noLongerNeeded ? NO_LONGER_NEEDED : [who, chip?.label].filter(Boolean).join(' · ')
+  const meta = view.noLongerNeeded ? (
+    NO_LONGER_NEEDED
+  ) : chip ? (
+    <>
+      {who} · <WholeParts text={chip.label} />
+    </>
+  ) : (
+    who
+  )
   const left = leftLabel(whoIsLeft(view, viewer, holding).map((id) => firstNameIn(participants, id) ?? 'Someone'))
 
   return (

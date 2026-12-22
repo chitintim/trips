@@ -323,7 +323,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
             {groups.done.length > 0 && (
               <Card noPadding className={LIST}>
                 <Disclosure title={`${SECTION_DONE} ${groups.done.length}`} open={showDone} onOpenChange={setShowDone}>
-                  <div className="border-t border-[var(--border-subtle)]">{rows(groups.done)}</div>
+                  <div className="inset-line">{rows(groups.done)}</div>
                 </Disclosure>
               </Card>
             )}

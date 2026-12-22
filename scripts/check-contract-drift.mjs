@@ -135,7 +135,6 @@ FILE_PAIRS.push(['src/features/plan/lib/planList.ts', 'supabase/functions/_share
 const FUNCTION_PAIRS = [
   ['src/features/actions/lib/actionStatus.ts', `${D}/actionStatus.ts`, 'todos-deps', ['withClosedSections']],
   ['src/lib/pdfPages.ts', 'supabase/functions/parse-receipt/fileType.ts', 'receipt-pdf', ['readPdfPageCount']],
-  ['src/features/plan/lib/derivedMilestones.ts', 'supabase/functions/_shared/calendar/planRules.ts', 'calendar-plan-rules', ['isLiveBooking', 'bookingLooksLikeAccommodation', 'bookingStayEnd']],
 ]
 
 /** Source text of a top-level `export function name(...) {...}` (up to its closing `}` in column 0). */

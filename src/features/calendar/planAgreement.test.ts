@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '../../lib/time'
 import { composePlanItems } from '../plan/lib/planItems'
 import { deriveMilestones } from '../plan/lib/derivedMilestones'
+import { planDays } from '../plan/lib/planList'
 import { buildFeed } from '../../../supabase/functions/_shared/calendar/feed'
 import { tokyo } from '../../../supabase/functions/_shared/calendar/testdata/fixture'
 
@@ -38,10 +39,19 @@ describe('calendar feed agrees with the Plan screen', () => {
     }
   })
 
-  it('uses the same words to recognise a stay', () => {
-    const lines = (path: string) => readFileSync(path, 'utf8').split('\n').map((l) => l.replace(/^export /, '')).filter((l) => /^const (ACCOMMODATION_STRONG|ACCOMMODATION_WEAK|DINING_OR_TICKET) =/.test(l))
-    const original = lines('src/features/plan/lib/derivedMilestones.ts')
-    expect(original).toHaveLength(3)
-    expect(lines('supabase/functions/_shared/calendar/planRules.ts')).toEqual(original)
+  // the screen, the assistant's get_plan and the feed share one module (planList.ts, mirrored); this holds the feed to its day list
+  it('lists what planDays lists, and leaves off the travel of somebody who is not coming', () => {
+    for (const status of ['pending', 'confirmed', 'declined']) {
+      const d = tokyo()
+      d.trips[0].my_status = status
+      for (const e of d.trips[0].events) e.participant_ids = (e.metadata as { travel_details?: boolean })?.travel_details ? [d.user_id] : null
+      const days = planDays({ events: d.trips[0].events as never, sections: [], votes: [], countedVotes: [], bookings: d.trips[0].bookings as never, participants: [{ user_id: d.user_id, confirmation_status: status }] })
+      const uids = buildFeed(d, 'https://trips.fontem.ai').replace(/\r\n /g, '').match(/UID:(event|travel)-[0-9a-f-]{36}/g) ?? []
+      expect(new Set(uids.map((u) => u.slice(-36)))).toEqual(new Set(days.scheduled.map((i) => i.id)))
+    }
+  })
+
+  it('takes the stay rules from the shared plan module, not a copy', () => {
+    expect(readFileSync('supabase/functions/_shared/calendar/feed.ts', 'utf8')).toContain("from '../plan/planList.ts'")
   })
 })

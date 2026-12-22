@@ -8,7 +8,7 @@
   const ROLLD = path.join(ROOT, 'supabase/rehearsal/20261223120000_data_rights_rollback.sql')
   const REHD = path.join(ROOT, 'supabase/rehearsal/20261223120000_data_rights_rehearsal.sql')
   const P = n => U(700 + n)
-  const TR = n => `10000000-0000-0000-0000-0000000d${String(n).padStart(4, '0')}`
+  const TR = n => `10000000-0000-0000-0000-0000000a${String(n).padStart(4, '0')}`
   const own = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
   const own1 = async (sql, params) => (await own(sql, params))[0]
   const ownx = async sql => { await jwt(null); return db.exec(sql) }

@@ -1,7 +1,7 @@
 // The calendar feed: what one person's subscribed calendar shows. Pure: the rows come from the database function calendar_feed() (which already limits them to what that
-// person can see and selects no costs), and this turns them into iCalendar text. The same rules as the Plan screen: planRules.ts and the mirrored travel rules.
+// person can see and selects no costs), and this turns them into iCalendar text. The same rules as the Plan screen and the assistant's get_plan: ../plan/planList.ts.
 // Deliberately NOT in the output: costs, notes, descriptions, confirmation references, email addresses, anyone else's travel.
-import { bookingLooksLikeAccommodation, bookingStayEnd, isLiveBooking } from './planRules.ts'
+import { bookingLooksLikeAccommodation, bookingStayEnd, isLiveBooking, isOutTravel } from '../plan/planList.ts'
 import { escapeText, foldLine, icsDate, icsLocal, icsUtc, vtimezone } from './ics.ts'
 import { isExtraTravelLeg, isTravelDetailsEvent, travelEventAirportCode, travelEventDirection, travelEventFlightRef, travelLegOtherEnd } from '../todos/deps/travelDetails.ts'
 import type { Json } from '../todos/deps/json.ts'
@@ -23,6 +23,8 @@ export interface FeedEvent {
   place_address: string | null
   updated_at: string | null
   metadata: Json | null
+  /** Only used to apply the plan's "a travel row of one person who is out is left off" rule; never printed. */
+  participant_ids?: string[] | null
 }
 export interface FeedBooking {
   id: string
@@ -142,9 +144,11 @@ function tripItems(trip: FeedTrip, userId: string, appBaseUrl: string): Item[] {
     when: { kind: 'days', start: trip.start_date, endExclusive: addDays(trip.end_date < trip.start_date ? trip.start_date : trip.end_date, 1) },
   })
 
+  // the Plan screen's own rule: the travel of somebody who is not coming is not on the plan (the feed only ever holds the reader's own travel)
+  const out = new Set(['declined', 'cancelled'].includes(trip.my_status) ? [userId] : [])
   const eventDates = new Map<string, string>()
   for (const e of trip.events) {
-    if (!validDate(e.event_date)) continue
+    if (!validDate(e.event_date) || isOutTravel({ metadata: e.metadata, participant_ids: e.participant_ids ?? null } as Parameters<typeof isOutTravel>[0], out)) continue
     eventDates.set(e.id, e.event_date)
     // the booking linked to this entry also changes it (the Plan screen shows them as one)
     const linked = trip.bookings.filter((b) => b.timeline_event_id === e.id).map((b) => b.updated_at)

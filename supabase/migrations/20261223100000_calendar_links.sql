@@ -158,7 +158,7 @@ BEGIN
     'events', (
       SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id', e.id, 'title', e.title, 'event_date', e.event_date, 'start_time', e.start_time, 'end_time', e.end_time, 'all_day', e.all_day, 'category', e.category,
-        'location', e.location, 'place_name', p.name, 'place_address', p.address, 'updated_at', coalesce(e.updated_at, e.created_at),
+        'location', e.location, 'place_name', p.name, 'place_address', p.address, 'updated_at', coalesce(e.updated_at, e.created_at), 'participant_ids', e.participant_ids,
         -- only the travel keys: the rest of metadata can hold costs
         'metadata', (SELECT coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb) FROM jsonb_each(CASE WHEN jsonb_typeof(e.metadata) = 'object' THEN e.metadata ELSE '{}'::jsonb END) k
                      WHERE k.key IN ('travel_details', 'direction', 'leg', 'flight_ref', 'airport_code', 'set_off_date', 'set_off_time', 'home_date', 'home_time'))

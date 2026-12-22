@@ -7,7 +7,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
-import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
+import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, itemsCurrencyQuestion, itemsInCurrency, relabelCurrency, printedTotalText, CURRENCY_FIRST, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
@@ -29,10 +29,18 @@ export interface ItemizedSaveParams {
   lineItems: ItemizedSaveLine[]
   totalMajor: number
   participantIds: string[]
+  /** The currency the line amounts are in, which is the one the screen showed them in. */
+  currency: string
 }
 
 export interface ItemizedEditorScreenProps {
   initialDraft: ItemizedDraft
+  /** The currency on the expense form. Items in another one are asked about before anything can be saved. */
+  expenseCurrency: string
+  /** "The items' currency is right": the form takes it, and the receipt's total. */
+  onUseItemsCurrency: (currency: string, total: string | null) => void
+  /** "The expense's currency is right": the numbers here were relabelled. */
+  onKeepCurrency: () => void
   onBack: () => void
   onSave: (params: ItemizedSaveParams) => Promise<boolean>
   /** Asked at Save time on a receipt that already has items: whose claims would be cleared? Null/empty = none. Without it the editor works it out from `existingClaims` alone. */
@@ -85,6 +93,9 @@ export interface ItemizedEditorScreenProps {
  */
 export function ItemizedEditorScreen({
   initialDraft,
+  expenseCurrency,
+  onUseItemsCurrency,
+  onKeepCurrency,
   onBack,
   onSave,
   onPreviewClear,
@@ -103,7 +114,9 @@ export function ItemizedEditorScreen({
   claimDeadlineSlot,
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
-  const { values: draft, setValues: setDraft, clearDraft } = useFormDraft<ItemizedDraft>(draftKey, initialDraft, { enabled: draftEnabled })
+  const { values: held, setValues: setDraft, clearDraft } = useFormDraft<ItemizedDraft>(draftKey, initialDraft, { enabled: draftEnabled })
+  const draft = useMemo(() => itemsInCurrency(held, expenseCurrency), [held, expenseCurrency])
+  const currencyQuestion = itemsCurrencyQuestion(draft, expenseCurrency)
   const { showToast } = useToast()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
@@ -148,7 +161,7 @@ export function ItemizedEditorScreen({
     // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
     const known = new Set(participants.map((p) => p.user_id))
     const chosen = participants.length > 0 ? participantIds.filter((id) => known.has(id)) : participantIds
-    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen }
+    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
   }
 
   // Every async step reports a failure on screen: nothing here may reject unseen.
@@ -171,7 +184,7 @@ export function ItemizedEditorScreen({
 
   const handleSaveClick = () =>
     guarded(async () => {
-      if (noOneChosen || hasProblems) return
+      if (noOneChosen || hasProblems || currencyQuestion) return
       if (!hasClaimData) return runSave()
       const params = buildParams()
       if (onPreviewClear) {
@@ -208,6 +221,35 @@ export function ItemizedEditorScreen({
   return (
     <div className="space-y-4" ref={rootRef}>
       {notice}
+      {currencyQuestion && (
+        <Banner tone="warn" role="status">
+          <p className="font-medium">{currencyQuestion.text}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={isSaving}
+              onClick={() => {
+                onDirty?.()
+                onUseItemsCurrency(draft.currency, printedTotalText(draft))
+              }}
+            >
+              {currencyQuestion.keepItems}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={isSaving}
+              onClick={() => {
+                handleDraftChange(relabelCurrency(draft, expenseCurrency))
+                onKeepCurrency()
+              }}
+            >
+              {currencyQuestion.useExpense}
+            </Button>
+          </div>
+        </Banner>
+      )}
       {noItemsParsedNotice && (
         <Banner tone="warn">No line items were read from this receipt. Add them below, or go back and scan it again.</Banner>
       )}
@@ -308,6 +350,7 @@ export function ItemizedEditorScreen({
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
               disabled={noOneChosen || hasProblems}
+              missing={currencyQuestion ? { text: CURRENCY_FIRST } : null}
               aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
             >
               Save, then who had what

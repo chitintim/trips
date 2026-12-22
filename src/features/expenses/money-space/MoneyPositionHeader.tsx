@@ -129,8 +129,8 @@ export function MoneyPositionHeader({
   const sumMeta = rowAmount('paid') && rowAmount('share') ? `You paid ${rowAmount('paid')}, your share is ${rowAmount('share')}` : undefined
   // Nothing was ever recorded and there is nobody to pay: no rows about paying.
   const alone = expenses.length + settlements.length + carryovers.length === 0 && !participants.some((p) => p.user_id !== currentUserId)
-  // Settle up (statement, past payments, export) is always one tap away: a row wherever the filled button is not.
-  const openRow = !alone && (square || onRecordPayment === null)
+  // Settle up (statement, past payments, export) is always one tap away: a row when square, where there is no button.
+  const openRow = !alone && square
   const line = frozen ? (
     <>
       <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">Expenses can’t be added or changed while people settle up.</span>
@@ -247,7 +247,7 @@ export function MoneyPositionHeader({
                     ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency)
                     : []
                   return (
-                    <div key={row.userId} className="border-t border-[var(--border-subtle)]">
+                    <div key={row.userId} className="row-line">
                       <Row
                         leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
                         title={personName}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Chip, Input, Button, Icon, UserAvatar } from '../../../components/ui'
+import { Chip, Input, Button, Icon, Row, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
 import { splitGap } from './expenseFormLogic'
@@ -29,7 +29,6 @@ const SPLIT_MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
   { value: 'custom', label: 'Custom' },
   { value: 'percentage', label: '%' },
   { value: 'shares', label: 'Shares' },
-  { value: 'itemized', label: 'Itemised' },
 ]
 
 /** One person's amount in a custom split: at least 112px, grouped once it is left. */
@@ -144,12 +143,18 @@ export function SplitStep({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="How to split it">
-        {SPLIT_MODE_OPTIONS.map((o) => (
-          <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)}>
-            {o.label}
-          </Chip>
-        ))}
+      {/* Four ways on one line; itemising is its own screen, so it is a row that says what it does. */}
+      <div role="group" aria-label="How to split it">
+        <div className="flex gap-2">
+          {SPLIT_MODE_OPTIONS.map((o) => (
+            <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)} className="flex-1 !px-2">
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+        <div className="-mx-4 mt-2">
+          <Row title="Itemised" meta="List the items, then each person picks what they had." onClick={() => handleModeChange('itemized')} />
+        </div>
       </div>
 
       {draft.category === 'accommodation' && (

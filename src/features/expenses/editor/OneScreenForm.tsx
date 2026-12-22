@@ -35,8 +35,10 @@ export interface OneScreenFormProps {
   topSlot?: ReactNode
   /** Possible-duplicate warning text, if any. */
   duplicateNote?: string | null
-  /** A choice above still has the filled button (itemise or split the total): the pinned one is outlined meanwhile. */
-  quietSubmit?: boolean
+  /** A receipt's items were read and nothing is chosen yet: these two are pinned at the foot in place of "Add". */
+  choice?: { label: string; onItemise: () => void; onJustSplit: () => void }
+  /** The way to the items once "split the total" was chosen: a row in the split part. */
+  itemiseRow?: { label: string; onClick: () => void }
   currentUserId: string
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
@@ -44,6 +46,7 @@ export interface OneScreenFormProps {
   moneyLockedNote?: string
 }
 
+// one-primary: the pinned "Itemise" and the pinned "Add" are the two sides of one condition, never on screen together.
 /**
  * The one screen for adding or editing an expense. Amount and "What was it for?"
  * are always visible; Who paid, Split, Day and Category are rows that open in
@@ -163,7 +166,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       onSubmit={(e) => {
         e.preventDefault()
         setTouched({ title: true, amount: true })
-        if (canSubmit && !isSaving) onSubmit()
+        if (canSubmit && !isSaving && !props.choice) onSubmit()
       }}
     >
       {props.topSlot}
@@ -233,6 +236,11 @@ export function OneScreenForm(props: OneScreenFormProps) {
           </div>,
           each
         )}
+        {props.itemiseRow && (
+          <div className="row-line">
+            <Row leading={<Icon name="receipt" />} title={props.itemiseRow.label} onClick={props.itemiseRow.onClick} />
+          </div>
+        )}
         {line(
           'date',
           'plan',
@@ -260,7 +268,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             ))}
           </div>
         )}
-        <div className="border-t border-[var(--border-subtle)]">{props.receiptSlot}</div>
+        <div className="row-line">{props.receiptSlot}</div>
         {props.historySlot}
       </div>
 
@@ -271,10 +279,21 @@ export function OneScreenForm(props: OneScreenFormProps) {
       )}
 
       <SheetFooter>
-        {/* one-primary: outlined while the receipt choice above holds the filled button */}
-        <Button type="submit" form={formId} variant={props.quietSubmit ? 'secondary' : 'primary'} fullWidth missing={problem} isLoading={isSaving}>
-          {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
-        </Button>
+        {props.choice ? (
+          <div className="space-y-2" role="group" aria-label="How to split this receipt">
+            <Button type="button" variant="primary" fullWidth onClick={props.choice.onItemise}>
+              {props.choice.label}
+            </Button>
+            <Button type="button" variant="secondary" fullWidth onClick={props.choice.onJustSplit}>
+              Just split the total
+            </Button>
+          </div>
+        ) : (
+          // "Add" comes up where "Just split the total" was: the second tap of a double tap must not save.
+          <Button type="submit" form={formId} variant="primary" fullWidth missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
+            {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
+          </Button>
+        )}
       </SheetFooter>
     </form>
   )

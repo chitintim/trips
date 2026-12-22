@@ -3,7 +3,7 @@
  *  - a trip with chase_settings NULL (or a blob that never mentioned action_reminders) still gets the to-do ladder: it is opt-OUT, unlike the summary;
  *  - `paused` is the one switch over everything;
  *  - quiet hours are about an HOUR of the recipient's own clock (the caller reads the clock; this file never does);
- *  - NEW_TRIP_CHASE_SETTINGS equals the migration's column default.
+ *  - NEW_TRIP_CHASE_SETTINGS equals the column default the reminder cut-over sets.
  * Run with: deno test supabase/functions/_shared/chaseSettings.test.ts
  */
 import { assert, assertEquals, assertFalse } from 'jsr:@std/assert@1'
@@ -51,11 +51,11 @@ Deno.test('hourInQuietHours: a window that wraps midnight, one that does not, no
   assertFalse(hourInQuietHours(parseChaseSettings({ quiet_hours: { start: 6, end: 6 } }), 6))
 })
 
-Deno.test('new trips: reminders on, the to-do ladder on, automatic decisions OFF, and the value equals the migration\'s column default', () => {
+Deno.test('new trips: reminders on, the to-do ladder on, automatic decisions OFF, and the value equals the cut-over column default', () => {
   assertEquals(NEW_TRIP_CHASE_SETTINGS, { enabled: true, action_reminders: true, auto_decide: false })
   const s = parseChaseSettings(NEW_TRIP_CHASE_SETTINGS)
   assert(summaryRemindersOn(s) && actionRemindersOn(s))
   assertFalse(s.auto_decide)
-  const sql = readFileSync(new URL('../../migrations/20261222150000_reminders.sql', import.meta.url), 'utf8')
-  assert(sql.includes(`'{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb`), 'the migration default must match NEW_TRIP_CHASE_SETTINGS')
+  const sql = readFileSync(new URL('../../rehearsal/20261222150000_reminders_cron_cutover.sql', import.meta.url), 'utf8')
+  assert(sql.includes(`set default '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb`), 'the cut-over default must match NEW_TRIP_CHASE_SETTINGS')
 })

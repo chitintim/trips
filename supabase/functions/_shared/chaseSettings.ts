@@ -5,8 +5,8 @@
 //
 // The knobs in this one jsonb blob (all optional; an absent key means the default below):
 //   - `enabled`          the bundled reminder kinds in the daily summary email: unanswered questions, unclaimed receipt items, "Are you coming?",
-//                        unpaid and unconfirmed payments, trip countdown nudges, "We have an answer". On for trips created after the
-//                        2026-12 reminders release (the column default, NEW_TRIP_CHASE_SETTINGS); OFF for older trips until an organiser turns it on.
+//                        unpaid and unconfirmed payments, trip countdown nudges, "We have an answer". On for trips created after reminders
+//                        go live (the column default, NEW_TRIP_CHASE_SETTINGS, set by a reminder cut-over statement); OFF for older trips until an organiser turns it on.
 //   - `action_reminders` the to-do deadline ladder (7 days, 1 day, overdue). OPT-OUT: on unless explicitly false. Independent of `enabled`
 //                        (giving a to-do a deadline is itself the opt-in); load-bearing for every trip that predates `enabled`.
 //   - `paused`           the ONE switch that covers every kind of reminder email for the trip: the summary email, the to-do ladder and the
@@ -38,9 +38,10 @@ export const DEFAULT_SETTINGS: ChaseSettings = {
 }
 
 /**
- * What a NEW trip gets: the value of the trips.chase_settings column default (migration 20261222150000_reminders.sql). Reminders on,
- * to-do ladder on, and automatic decisions OFF (they only ever ran on trips with `enabled`, and switching reminders on must not also start deciding
- * questions for people). Keep this equal to the migration's default.
+ * What a NEW trip gets: the value of the trips.chase_settings column default. The migration (20261222150000_reminders.sql) deliberately does NOT set it,
+ * because the old reminder job would email a new trip; the reminder cut-over does, once the new engine is live
+ * (supabase/rehearsal/20261222150000_reminders_cron_cutover.sql). Reminders on, to-do ladder on, and automatic decisions OFF (they only ever ran on trips
+ * with `enabled`, and switching reminders on must not also start deciding questions for people). Keep this equal to the cut-over statement.
  */
 export const NEW_TRIP_CHASE_SETTINGS: Json = { enabled: true, action_reminders: true, auto_decide: false }
 

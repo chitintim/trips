@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
-import { useParticipants } from '../../../lib/queries/useTrip'
+import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { useRecordPayment, overDebtFigures } from '../../../lib/queries/useRecordPayment'
 import { newExpenseClientId } from '../editor/clientId'
 import { todayLocal } from '../../../lib/localDate'
@@ -17,6 +17,11 @@ import {
   type PaymentDirection,
   type RecordPaymentForm,
 } from './recordPaymentLogic'
+import { PayOptions } from './pay/PayOptions'
+import { PayReturnPrompt } from './pay/PayReturnPrompt'
+import { clearPayment, startPayment } from './pay/pendingPayment'
+import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
+import { toMinorUnits } from '../../../lib/money/minorUnits'
 
 export interface RecordPaymentSheetProps {
   isOpen: boolean
@@ -42,6 +47,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { showToast } = useToast()
   const { data: participants = [] } = useParticipants(tripId)
   const record = useRecordPayment(tripId)
+  const tripName = useTrip(isOpen ? tripId : undefined).data?.name ?? 'Trip'
 
   const initial = useRef(blankForm(presetOtherUserId))
   const [form, setForm] = useState<RecordPaymentForm>(initial.current)
@@ -68,6 +74,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const isDirty = form.amountText !== '' || form.note !== '' || form.otherUserId !== initial.current.otherUserId
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
+
+  const { data: payees } = usePayees(isOpen && !frozen && form.direction === 'i_paid' && form.otherUserId ? [form.otherUserId] : [])
 
   const others = participants.filter((p) => p.active && p.user_id !== user?.id)
   const otherName = (id: string) => {
@@ -101,6 +109,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       },
       {
         onSuccess: (res) => {
+          clearPayment()
           showToast({ type: 'success', ...recordedToast(res.status, form.direction, name, res.replayed) })
           onClose()
         },
@@ -177,6 +186,21 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
           <TextArea label="Note (optional)" value={form.note} maxLength={500} placeholder="e.g. Cash for the taxi" onChange={(e) => patch({ note: e.target.value })} />
 
           {form.otherUserId && <p className="text-xs text-[var(--text-muted)]">{recordHint(form.direction, name)}</p>}
+
+          {form.direction === 'i_paid' && user && payees?.[form.otherUserId] && check.ok && (
+            <PayOptions
+              payee={payees[form.otherUserId] ?? EMPTY_PAYEE}
+              payeeName={name}
+              amountMinor={toMinorUnits(check.amountMajor, baseCurrency)}
+              currency={baseCurrency}
+              tripName={tripName}
+              canPay
+              onStart={(method) =>
+                startPayment({ userId: user.id, tripId, settlementId: null, toUserId: form.otherUserId, toName: name, amountMinor: toMinorUnits(check.amountMajor, baseCurrency), currency: baseCurrency, method, clientId })
+              }
+            />
+          )}
+          <PayReturnPrompt tripId={tripId} userId={user?.id} onDone={onClose} />
 
           {warning && (
             <p className="text-sm text-warn-700 dark:text-warn-300" role="alert">

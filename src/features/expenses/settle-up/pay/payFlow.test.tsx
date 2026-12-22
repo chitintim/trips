@@ -1,0 +1,151 @@
+// @vitest-environment happy-dom
+// The pay buttons and the "Did you pay?" question: a tap only opens or copies; nothing is written until the person says yes after coming back.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+
+vi.mock('../../../../lib/supabase', async () => (await import('../../../../test/supabaseMock')).supabaseModule())
+const h = vi.hoisted(() => ({ mutate: vi.fn(), settlements: [] as { id: string; status: string; amount: number }[] }))
+vi.mock('../../../../lib/queries/useSettlements', () => ({
+  useSettlements: () => ({ data: h.settlements }),
+  useUpdateSettlementStatus: () => ({ mutate: h.mutate, isPending: false }),
+}))
+vi.mock('../../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
+
+import { supabaseMock, resetSupabaseMock } from '../../../../test/supabaseMock'
+import { renderWithProviders } from '../../../../test/renderWithProviders'
+import { ToastProvider } from '../../../../components/ui'
+import { PayOptions } from './PayOptions'
+import { PayReturnPrompt } from './PayReturnPrompt'
+import { clearPayment, startPayment } from './pendingPayment'
+import { EMPTY_PAYEE, type Payee } from './usePayees'
+
+const payee: Payee = {
+  handles: { monzo: 'samj', paypal: 'SamJ', uk_sort_code: '123456', uk_account_number: '12345678' },
+  other: { rails: [{ label: 'PayNow', value: '999' }], notes: 'Cash is fine' },
+  addedAt: '2026-11-01T10:00:00Z',
+  changedAt: '2026-11-01T10:00:00Z',
+}
+
+function ui(p: Payee = payee, settlementId: string | null = null, canPay = true) {
+  return renderWithProviders(
+    <ToastProvider>
+      <PayReturnPrompt tripId="t1" userId="me" />
+      <PayOptions
+        payee={p}
+        payeeName="Sam"
+        amountMinor={5200}
+        currency="GBP"
+        tripName="Japow 2027"
+        canPay={canPay}
+        onStart={(method) => startPayment({ userId: 'me', tripId: 't1', settlementId, toUserId: 'sam', toName: 'Sam', amountMinor: 5200, currency: 'GBP', method, clientId: 'c1' })}
+      />
+    </ToastProvider>
+  )
+}
+const comeBack = () => act(() => void window.dispatchEvent(new Event('focus')))
+const question = () => screen.queryByText('Did you pay Sam £52.00?')
+
+// Node's own experimental localStorage hides happy-dom's here: a plain in-memory one.
+const store = new Map<string, string>()
+Object.defineProperty(window, 'localStorage', { value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }, configurable: true })
+
+beforeEach(() => {
+  clearPayment()
+  resetSupabaseMock()
+  supabaseMock.functions.invoke.mockResolvedValue({ data: null, error: null })
+  h.mutate.mockReset()
+  h.settlements = [{ id: 's1', status: 'suggested', amount: 52 }]
+})
+
+describe('PayOptions', () => {
+  it('shows the saved methods with exact links that leak nothing, and says who moves the money', () => {
+    ui()
+    const paypal = screen.getByRole('link', { name: 'Pay £52.00 with PayPal' })
+    expect(paypal.getAttribute('href')).toBe('https://paypal.me/SamJ/52.00GBP')
+    expect(paypal.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(paypal.getAttribute('target')).toBe('_blank')
+    expect(screen.getByRole('link', { name: 'Pay with Monzo' }).getAttribute('href')).toBe('https://monzo.me/samj')
+    expect(screen.getByText(/type £52.00 yourself/)).toBeTruthy()
+    expect(screen.getByText(/Trips never sees or moves your money/)).toBeTruthy()
+    expect(screen.getByText('PayNow: 999')).toBeTruthy()
+    expect(screen.getByText(/^Sam added how they'd like to be paid on .*Nov/)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('warns when the details changed in the last 24 hours', () => {
+    ui({ ...payee, changedAt: '2026-11-16T03:00:00Z' })
+    expect(screen.getByRole('alert').textContent).toMatch(/changed in the last 24 hours/)
+    expect(screen.getByText(/Sam changed how/)).toBeTruthy()
+  })
+
+  it('says so when there is nothing saved', () => {
+    ui(EMPTY_PAYEE)
+    expect(screen.getByText(/Sam hasn't added a way to be paid yet/)).toBeTruthy()
+  })
+
+  it('once marked paid there are no pay buttons', () => {
+    ui(payee, 's1', false)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copy bank details' })).toBeTruthy()
+  })
+
+  it('copies from the tap and shows "Copied"', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    ui()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy bank details' }))
+    expect(writeText).toHaveBeenCalledWith('Sort code 12-34-56\nAccount number 12345678\nAmount GBP 52.00\nReference Japow 2027')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied ✓' })).toBeTruthy())
+  })
+})
+
+describe('the return question', () => {
+  it('appears only after coming back, and "Not yet" writes nothing', () => {
+    ui()
+    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    expect(question()).toBeNull()
+    comeBack()
+    expect(question()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Not yet' }))
+    expect(question()).toBeNull()
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
+    expect(h.mutate).not.toHaveBeenCalled()
+  })
+
+  it('"Yes" on an unfrozen balance records it once with record_payment, waiting for the payee', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 'n1', status: 'marked_paid', replayed: false }, error: null })
+    ui()
+    fireEvent.click(screen.getByRole('link', { name: 'Pay £52.00 with PayPal' }))
+    comeBack()
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
+    const yes = screen.getByRole('button', { name: 'Yes, mark as paid' })
+    fireEvent.click(yes)
+    fireEvent.click(yes)
+    await waitFor(() => expect(question()).toBeNull())
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(1)
+    expect(supabaseMock.rpc.mock.calls[0]).toEqual(['record_payment', expect.objectContaining({ p_trip_id: 't1', p_to_user: 'sam', p_amount: 52, p_method: 'PayPal', p_client_id: 'c1', p_from_user: null })])
+  })
+
+  it('"Yes" on a frozen payment uses the mark-paid flow', () => {
+    ui(payee, 's1')
+    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    comeBack()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, mark as paid' }))
+    expect(h.mutate).toHaveBeenCalledWith(expect.objectContaining({ settlementId: 's1', status: 'marked_paid', payment_method: 'Monzo' }), expect.anything())
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
+  })
+
+  it('is dropped when the payment was already marked from elsewhere', () => {
+    h.settlements = [{ id: 's1', status: 'marked_paid', amount: 52 }]
+    ui(payee, 's1')
+    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    comeBack()
+    expect(question()).toBeNull()
+  })
+
+  it('is asked again after the page was reloaded, and only of the same person', () => {
+    window.localStorage.setItem('trips:pay-return', JSON.stringify({ userId: 'other', tripId: 't1', settlementId: null, toUserId: 'sam', toName: 'Sam', amountMinor: 5200, currency: 'GBP', method: 'Monzo', clientId: 'c2', startedAt: Date.now() }))
+    ui()
+    expect(question()).toBeNull()
+  })
+})

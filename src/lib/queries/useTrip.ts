@@ -1,3 +1,4 @@
+import { USER_PUBLIC_COLUMNS } from './userColumns'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Trip, TripInsert, TripUpdate, TripParticipant, User } from '../../types'
@@ -158,7 +159,7 @@ function readRoster(tripId: string): Promise<ParticipantWithUser[]> {
       (from, to) =>
         supabase
           .from('trip_participants')
-          .select(`*, user:user_id (*)`)
+          .select(`*, user:user_id (${USER_PUBLIC_COLUMNS})`)
           .eq('trip_id', tripId)
           .order('user_id')
           .range(from, to) as unknown as PromiseLike<{ data: ParticipantWithUser[] | null; error: { message: string } | null }>

@@ -446,3 +446,11 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/admin-invitation-account/deno.json"
 entrypoint = "./functions/admin-invitation-account/index.ts"
+
+# PUBLIC on purpose: the invitation code is the credential (see handler.ts). It creates accounts with the service role, so the
+# project's "Allow new users to sign up" Auth setting can be OFF.
+[functions.invite-signup]
+enabled = true
+verify_jwt = false
+import_map = "./functions/invite-signup/deno.json"
+entrypoint = "./functions/invite-signup/index.ts"

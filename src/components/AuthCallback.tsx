@@ -65,9 +65,9 @@ export function AuthCallback() {
       // detectSessionInUrl may still be exchanging the hash for a session
       // when this effect runs, so fall back to waiting (bounded) for the
       // SIGNED_IN event before giving up on reconciliation.
-      const waitForUserId = async (): Promise<string | null> => {
+      const waitForUser = async (): Promise<{ id: string; email?: string } | null> => {
         const { data: { session } } = await supabase.auth.getSession()
-        if (session?.user) return session.user.id
+        if (session?.user) return session.user
         return new Promise((resolve) => {
           // Timer created first (it can never fire before the next macrotask,
           // so `subscription` below is always initialized when it runs).
@@ -79,15 +79,15 @@ export function AuthCallback() {
             if (s?.user) {
               clearTimeout(timer)
               subscription.unsubscribe()
-              resolve(s.user.id)
+              resolve(s.user)
             }
           })
         })
       }
       void (async () => {
         try {
-          const userId = await waitForUserId()
-          if (userId) await reconcilePendingSignup(userId)
+          const signedIn = await waitForUser()
+          if (signedIn) await reconcilePendingSignup(signedIn.id, signedIn.email)
         } catch (err) {
           reportError(err, 'auth-callback:reconcile-pending-signup')
         }

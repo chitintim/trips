@@ -368,7 +368,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         </div>
         <div className="grid grid-cols-2 items-start gap-3">
           <Input
-            label="Booking date"
+            label="Date of stay / travel"
             type="date"
             value={values.bookingDate}
             onChange={(e) => updateField('bookingDate', e.target.value)}
@@ -467,8 +467,8 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                 className="mt-0.5 w-5 h-5 accent-accent-600"
               />
               <span className="text-sm text-[var(--text-primary)]">
-                Add to the plan on the booking date
-                {!canCreateEvent && <span className="block text-xs text-[var(--text-muted)]">Set a booking date to enable</span>}
+                Add to the plan on that date
+                {!canCreateEvent && <span className="block text-xs text-[var(--text-muted)]">Set the date of stay or travel to enable</span>}
               </span>
             </label>
             {isFrozen ? (

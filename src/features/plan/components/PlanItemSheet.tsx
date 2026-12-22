@@ -165,13 +165,8 @@ export function PlanItemSheet({
     if (action === 'edit_event') setEditEventOpen(true)
     else if (action === 'edit_option') setEditOptionOpen(true)
     else if (action === 'edit_booking') setEditBookingOpen(true)
-    else if (action === 'schedule') {
-      // One plan event per decided option: if one already exists (made a moment ago, here or by another organiser), say so instead of making a second.
-      if (item.optionId && (events || []).some((e) => e.source_option_id === item.optionId)) {
-        showToast({ type: 'info', message: 'Already on the plan', description: 'It will show on its day in a moment.' })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(tripId) })
-      } else setScheduleOpen(true)
-    }
+    // No "already on the plan" check here: PutOnPlanSheet and the server own that.
+    else if (action === 'schedule') setScheduleOpen(true)
     else if (action === 'mark_booked') setMarkBookedOpen(true)
     else if (action === 'delete') setConfirmingDelete(true)
   }

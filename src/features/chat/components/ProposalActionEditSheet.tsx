@@ -142,7 +142,7 @@ export function ProposalActionEditSheet({ isOpen, onClose, tripId, action, onSav
           </div>
         )}
         {type === 'create_booking_draft' && (
-          <Input label="Booking date" type="date" value={values.booking_date ?? ''} onChange={set('booking_date')} />
+          <Input label="Date of stay / travel" type="date" value={values.booking_date ?? ''} onChange={set('booking_date')} />
         )}
 
         {type === 'create_expense_draft' && (

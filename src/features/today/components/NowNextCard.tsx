@@ -1,56 +1,29 @@
-import { useMemo } from 'react'
 import { Card, Badge } from '../../../components/ui'
-import { usePlanItems } from '../../plan'
+import { pickNowNext, usePlanItems } from '../../plan'
 import type { PlanItem } from '../../plan'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { PlaceChip, googleMapsDirectionsUrl } from '../../places'
 import { formatTime } from '../../timeline'
+import { formatDay, tripWallClock, useNow } from '../../../lib/time'
 import type { Trip } from '../../../types'
 
 export interface NowNextCardProps {
   trip: Trip
 }
 
-function toDateOnly(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 /**
  * NOW/NEXT card (ongoing Today layout): the current plan item and the next
- * one coming up, each with its place chip and a Directions deep link. Times
- * are destination-local naive — no TZ conversion (UX_REDESIGN Part 3 §8).
+ * one coming up, each with its place chip and a Directions deep link. Which
+ * item is which is `pickNowNext`, on the TRIP's wall clock (docs/TIME.md),
+ * so it is right for a person viewing from another time zone and moves on by
+ * itself.
  */
 export function NowNextCard({ trip }: NowNextCardProps) {
   const { items } = usePlanItems(trip.id)
   const { data: places = [] } = usePlaces(trip.id)
-
-  const { now, next } = useMemo(() => {
-    const today = toDateOnly(new Date())
-    const nowTime = new Date().toTimeString().slice(0, 8)
-
-    const dated = items
-      .filter((i) => (i.stage === 'decided' || i.stage === 'booked') && i.date)
-      .sort((a, b) => (a.date! + (a.startTime ?? '')).localeCompare(b.date! + (b.startTime ?? '')))
-
-    let nowItem: PlanItem | null = null
-    let nextItem: PlanItem | null = null
-    for (const item of dated) {
-      if (item.date! < today) continue
-      if (item.date! === today && item.startTime && item.startTime <= nowTime) {
-        // Started already — the latest such item is "now" unless it clearly ended.
-        if (!item.endTime || item.endTime > nowTime || item.endTime < item.startTime /* overnight */) {
-          nowItem = item
-        }
-        continue
-      }
-      nextItem = item
-      break
-    }
-    return { now: nowItem, next: nextItem }
-  }, [items])
+  // database.types.ts does not carry trips.time_zone yet
+  const clock = tripWallClock(trip as unknown as { time_zone?: string | null }, useNow())
+  const { now, next } = pickNowNext(items, clock)
 
   if (!now && !next) return null
 
@@ -63,8 +36,8 @@ export function NowNextCard({ trip }: NowNextCardProps) {
             {label}
           </Badge>
           <span className="text-xs text-[var(--text-muted)]">
-            {item.date === toDateOnly(new Date()) ? '' : new Date(item.date!).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' '}
-            {item.startTime ? `${formatTime(item.startTime)} local` : 'anytime'}
+            {item.date === clock.date ? '' : `${formatDay(item.date)} `}
+            {formatTime(item.startTime!)} local
           </span>
         </div>
         <p className="font-semibold text-[var(--text-primary)]">{item.title}</p>

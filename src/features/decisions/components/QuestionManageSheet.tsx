@@ -360,6 +360,7 @@ function ManageBody({
       <PutOnPlanSheet
         isOpen={isOpen && child === 'schedule'}
         onClose={closeChild}
+        onView={onClose}
         trip={trip}
         target={
           decidedOption

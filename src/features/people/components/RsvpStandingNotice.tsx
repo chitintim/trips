@@ -1,4 +1,4 @@
-import { Button } from '../../../components/ui'
+import { Banner, Button } from '../../../components/ui'
 import type { RsvpAnswer } from '../lib/rsvpAnswers'
 import { rsvpStandingLine, type RsvpStanding } from '../lib/rsvpStanding'
 import { standingReplacesAnswerButton } from '../lib/peopleSummary'
@@ -32,20 +32,22 @@ export function RsvpStandingNotice({ standing, tripName, onAnswer }: RsvpStandin
   const full = `${tripName} is full${standing.repliesClosed ? ' and replies have closed' : ''}.`
   const text = join ? (maybe ? `${full} You're down as not sure.` : full) : line.text
   return (
-    <div className="space-y-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3" data-rsvp-standing={standing.kind}>
-      <div className="space-y-1">
-        <p className="text-sm text-[var(--text-primary)]">{text}</p>
-        {join && <p className="text-sm text-[var(--text-primary)]">{join}</p>}
-        {line.detail && <p className="text-sm text-[var(--text-secondary)]">{line.detail}</p>}
-      </div>
+    <div data-rsvp-standing={standing.kind}>
+      <Banner>
+        <div className="space-y-1">
+          <p>{text}</p>
+          {join && <p>{join}</p>}
+          {line.detail && <p className="text-[var(--text-secondary)]">{line.detail}</p>}
+        </div>
+      </Banner>
       {standingReplacesAnswerButton(standing) && (
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           {canJoin && (
             <Button variant="secondary" fullWidth onClick={() => onAnswer('in')}>
               {STILL_COMING_LABEL}
             </Button>
           )}
-          <Button variant="outline" fullWidth onClick={() => onAnswer('out')}>
+          <Button variant="secondary" fullWidth onClick={() => onAnswer('out')}>
             {OUT_LABEL}
           </Button>
         </div>

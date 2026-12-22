@@ -45,22 +45,22 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Reset confirmations?" size="sm">
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-body text-[var(--text-secondary)]">
           This will clear <strong>{describeResetCount(count)}</strong> (people who are Going, Not sure or on the Waitlist)
-          and put them back to No reply yet, so you can collect firm commitments again — for example if a booking fell through. Their notes are removed. This can't be
+          and put them back to No reply yet, so you can collect firm commitments again, for example if a booking fell through. Their notes are removed. This can't be
           undone. The reset itself sends no email; normal reminders resume, so people may get a reminder if the
           confirmation deadline is close.
         </p>
 
         {deadlinePassed && (
-          <p className="text-sm text-[var(--text-secondary)]">The reply-by date has passed. Set a new one so people are asked again.</p>
+          <p className="text-body text-[var(--text-secondary)]">The reply-by date has passed. Set a new one so people are asked again.</p>
         )}
 
         {declined > 0 && (
-          <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="h-6 w-6 shrink-0 accent-[var(--action)]"
               checked={includeDeclined}
               onChange={(e) => setIncludeDeclined(e.target.checked)}
             />
@@ -70,12 +70,12 @@ export function ResetConfirmationsSheet({ isOpen, onClose, tripId }: ResetConfir
           </label>
         )}
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={reset.isPending}>
-            Cancel
-          </Button>
-          <Button variant="danger" onClick={handleReset} isLoading={reset.isPending} disabled={count === 0}>
+        <div className="space-y-2">
+          <Button variant="danger" fullWidth onClick={handleReset} isLoading={reset.isPending} disabled={count === 0}>
             Reset {describeResetCount(count)}
+          </Button>
+          <Button variant="secondary" fullWidth onClick={onClose} disabled={reset.isPending}>
+            Not now
           </Button>
         </div>
       </div>

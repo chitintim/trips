@@ -79,5 +79,5 @@ test('a realtime socket that cannot connect does not break the page', async ({ p
   await expect(page.getByRole('button', { name: /Record a payment/ })).toBeVisible()
   expect(sockets.every((u) => u.startsWith('wss://trips-mock.supabase.invalid/'))).toBe(true)
   expect(problems.pageErrors).toEqual([])
-  expect(problems.csp.filter((v) => v.blocked !== 'eval')).toEqual([])
+  expect(problems.csp).toEqual([])
 })

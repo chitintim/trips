@@ -183,7 +183,7 @@ test('tapping the current tab adds no history entry', async ({ page }) => {
     await page.goto(T)
     await page.getByRole('button', { name: 'Trip menu' }).click()
     await page.getByRole('menuitem', { name: 'Organise' }).click()
-    await expect(page.getByRole('dialog', { name: 'Organiser console' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Organiser tools' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expectPageFree(page)
     await expect.poll(() => address(page)).toBe(T)

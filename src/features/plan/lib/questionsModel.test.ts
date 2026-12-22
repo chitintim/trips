@@ -66,8 +66,8 @@ describe('lens defaults', () => {
   })
   it('banner text', () => {
     expect(daysBannerText(0)).toBeNull()
-    expect(daysBannerText(1)).toBe('1 question needs your answer →')
-    expect(daysBannerText(3)).toBe('3 questions need your answer →')
+    expect(daysBannerText(1)).toBe('1 question needs your answer')
+    expect(daysBannerText(3)).toBe('3 questions need your answer')
   })
 })
 

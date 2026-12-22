@@ -24,14 +24,14 @@ describe('QuestionCard model: four states', () => {
 
   it('Open, answered: success chip, collapsed', () => {
     const m = card({ section: tripDates, votes: [vote('v1', 'd-aug1', 'sam')] })
-    expect(m.chip).toEqual({ label: 'Answered ✓', tone: 'success' })
+    expect(m.chip).toEqual({ label: 'Answered', tone: 'success' })
     expect(m.defaultExpanded).toBe(false)
     expect(m.counts).toEqual({ answered: 1, total: 4, label: '1 of 4 answered' })
   })
 
   it('a pass counts as answered on the chip and in "N of M"', () => {
     const m = card({ section: rankedStay, passes: [{ section_id: 's-stay', user_id: 'sam', kind: 'no_preference' }] })
-    expect(m.chip?.label).toBe('Answered ✓')
+    expect(m.chip?.label).toBe('Answered')
     expect(m.counts.answered).toBe(1)
   })
 
@@ -142,7 +142,7 @@ describe('QuestionCard model: own choice', () => {
   })
   it('"None for me" counts as done', () => {
     const m = card({ section: legacySkiRental('tim'), passes: [{ section_id: 's-ski', user_id: 'sam', kind: 'none_for_me' }] })
-    expect(m.chip?.label).toBe('Answered ✓')
+    expect(m.chip?.label).toBe('Answered')
     expect(m.counts.answered).toBe(2)
   })
 })

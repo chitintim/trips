@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Modal, Button, Badge } from '../../../components/ui'
-import { AnswerControl, useQuestionAnswers } from '../../decisions'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Modal, Button } from '../../../components/ui'
+import { AnswerControl, HOW_TO_ANSWER, useQuestionAnswers, type AnswerMode } from '../../decisions'
 import { freezeFlowIds, resolveFlowSteps, progressLabel, canAdvance, summariseFlow, type StepRecord } from '../lib/answerFlow'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
@@ -18,10 +18,18 @@ export interface AnswerFlowProps {
   sections: SectionWithOptions[]
 }
 
+/** What Next says when there is nothing to go on with. */
+const MISSING: Record<AnswerMode, string> = {
+  single: 'Pick one first, or skip.',
+  any: 'Pick at least one first, or skip.',
+  ranked: 'Tap your favourite first, or skip.',
+  own: 'Save your choices first, or skip.',
+}
+
 /**
  * The step-through "answer all" flow (`?open=answer-all`, `?open=question:<id>`):
  * one question per step using the one shared AnswerControl, with Back, Skip,
- * the pass option (rendered by the control), "2 of 5" progress and a finish
+ * the pass option (rendered by the control), "Question 2 of 5" progress and a finish
  * screen that says exactly what was and was not answered.
  */
 export function AnswerFlow({ isOpen, onClose, trip, sections }: AnswerFlowProps) {
@@ -39,6 +47,7 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
 
   const total = steps.length
   const current = steps[Math.min(index, Math.max(total - 1, 0))]
+  const finished = done || total === 0
 
   const record = useCallback((id: string, next: StepRecord) => {
     setRecords((prev) => (prev[id]?.state === next.state && prev[id]?.closed === next.closed ? prev : { ...prev, [id]: next }))
@@ -53,31 +62,38 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
     steps.map((s) => s.id),
     records
   )
+  const skipped = summary.skippedIds.length
+
+  const footer = finished ? (
+    <div className="flex flex-wrap gap-2 [&>*]:flex-1">
+      {skipped > 0 && (
+        <Button variant="quiet" onClick={onClose}>
+          Later
+        </Button>
+      )}
+      {skipped > 0 ? (
+        <Button
+          onClick={() => {
+            setIndex(Math.max(0, steps.findIndex((s) => s.id === summary.skippedIds[0])))
+            setDone(false)
+          }}
+        >
+          Answer {skipped === 1 ? 'it' : 'them'} now
+        </Button>
+      ) : (
+        <Button onClick={onClose}>Done</Button>
+      )}
+    </div>
+  ) : (
+    current && <StepFooter key={current.id} trip={trip} section={current} isLast={index === total - 1} onNext={goNext} />
+  )
 
   return (
-    <Modal isOpen onClose={onClose} size="lg" title="Your answers">
-      {done || total === 0 ? (
-        <div className="space-y-3 py-8 text-center" role="status">
-          <p className="text-4xl" aria-hidden="true">
-            {summary.skippedIds.length > 0 ? '👀' : '🎉'}
-          </p>
-          <h3 className="text-lg font-semibold text-[var(--text-primary)]">{summary.headline}</h3>
-          {summary.detail && <p className="text-sm text-[var(--text-secondary)]">{summary.detail}</p>}
-          <div className="flex flex-wrap justify-center gap-2 pt-2">
-            {summary.skippedIds.length > 0 && (
-              <Button
-                onClick={() => {
-                  setIndex(Math.max(0, steps.findIndex((s) => s.id === summary.skippedIds[0])))
-                  setDone(false)
-                }}
-              >
-                Answer {summary.skippedIds.length === 1 ? 'it' : 'them'} now
-              </Button>
-            )}
-            <Button variant={summary.skippedIds.length > 0 ? 'ghost' : 'primary'} onClick={onClose}>
-              {summary.skippedIds.length > 0 ? 'Later' : 'Done'}
-            </Button>
-          </div>
+    <Modal isOpen onClose={onClose} size="lg" title="Your answers" footer={footer}>
+      {finished ? (
+        <div className="space-y-2 py-6 text-center" role="status">
+          <h3 className="text-heading text-[var(--text-primary)]">{summary.headline}</h3>
+          {summary.detail && <p className="text-body text-[var(--text-secondary)]">{summary.detail}</p>}
         </div>
       ) : (
         current && (
@@ -87,11 +103,8 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
             section={current}
             progress={progressLabel(index, total)}
             fraction={(index + 1) / total}
-            isFirst={index === 0}
-            isLast={index === total - 1}
             onRecord={record}
-            onBack={() => setIndex((i) => Math.max(0, i - 1))}
-            onNext={goNext}
+            onBack={index === 0 ? undefined : () => setIndex((i) => Math.max(0, i - 1))}
           />
         )
       )}
@@ -104,69 +117,76 @@ interface QuestionStepProps {
   section: SectionWithOptions
   progress: string
   fraction: number
-  isFirst: boolean
-  isLast: boolean
   onRecord: (id: string, record: StepRecord) => void
-  onBack: () => void
-  onNext: () => void
+  onBack?: () => void
 }
 
-function QuestionStep({ trip, section, progress, fraction, isFirst, isLast, onRecord, onBack, onNext }: QuestionStepProps) {
+function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: QuestionStepProps) {
   const { control, card } = useQuestionAnswers(trip, section)
   const state = control.myState
   const closed = !control.gate.canAnswer
+  const topRef = useRef<HTMLDivElement>(null)
 
   // Report this step's state up; the control itself keeps the data in sync.
   useEffect(() => {
     onRecord(section.id, { state, closed })
   }, [onRecord, section.id, state, closed])
 
-  const advance = canAdvance({ state, closed })
-  const alreadyAnswered = state !== 'unanswered'
+  // A new step starts at its top, whatever the last one was scrolled to.
+  useEffect(() => {
+    topRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
+
+  const info = [card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-[var(--text-secondary)]" aria-live="polite">
-            {progress}
+    <div ref={topRef} className="space-y-4">
+      <div className="space-y-2">
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <p className="text-meta text-[var(--text-secondary)]" aria-live="polite">
+            Question {progress}
           </p>
-          {card.chip && (
-            <Badge variant={card.chip.tone} size="sm">
-              {card.chip.label}
-            </Badge>
-          )}
-        </div>
-        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]" role="presentation">
-          <div className="h-full rounded-full bg-accent-500 transition-all" style={{ width: `${Math.round(fraction * 100)}%` }} />
-        </div>
-      </div>
-
-      <div>
-        <h3 className="text-base font-semibold text-[var(--text-primary)]">{section.title}</h3>
-        {section.description && <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{section.description}</p>}
-        <p className="mt-0.5 text-xs text-[var(--text-muted)]">{card.subtitle}</p>
-      </div>
-
-      <AnswerControl trip={trip} section={section} />
-
-      <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
-        <div className="flex gap-1">
-          {!isFirst && (
-            <Button variant="ghost" onClick={onBack}>
+          {onBack && (
+            <Button variant="quiet" size="sm" onClick={onBack}>
               Back
             </Button>
           )}
-          {!alreadyAnswered && !closed && (
-            <Button variant="ghost" onClick={onNext}>
-              Skip for now
-            </Button>
-          )}
         </div>
-        <Button onClick={onNext} disabled={!advance} title={advance ? undefined : 'Answer to continue, or skip'}>
-          {isLast ? 'Finish' : 'Next'}
-        </Button>
+        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]" role="presentation">
+          <div className="h-full rounded-full bg-[var(--action)] transition-all" style={{ width: `${Math.round(fraction * 100)}%` }} />
+        </div>
       </div>
+
+      <div className="space-y-1">
+        <h3 className="break-words text-heading text-[var(--text-primary)]">{section.title}</h3>
+        {section.description && <p className="break-words text-body text-[var(--text-secondary)]">{section.description}</p>}
+        {info && <p className="text-meta text-[var(--text-muted)]">{info}</p>}
+      </div>
+
+      {!closed && <p className="text-body font-semibold text-[var(--text-primary)]">{HOW_TO_ANSWER[control.mode]}</p>}
+
+      <AnswerControl trip={trip} section={section} hideInstruction quiet />
+    </div>
+  )
+}
+
+/** Pinned under the question: "Skip for now" while there is something to skip, and Next, which says what is missing rather than going grey. */
+function StepFooter({ trip, section, isLast, onNext }: { trip: Trip; section: SectionWithOptions; isLast: boolean; onNext: () => void }) {
+  const { control } = useQuestionAnswers(trip, section)
+  const state = control.myState
+  const closed = !control.gate.canAnswer
+  const advance = canAdvance({ state, closed })
+
+  return (
+    <div className="flex items-start gap-2 [&>*]:flex-1">
+      {state === 'unanswered' && !closed && (
+        <Button variant="secondary" onClick={onNext}>
+          Skip for now
+        </Button>
+      )}
+      <Button fullWidth onClick={onNext} missing={advance ? null : { text: MISSING[control.mode] }}>
+        {isLast ? 'Finish' : 'Next'}
+      </Button>
     </div>
   )
 }

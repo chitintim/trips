@@ -132,7 +132,7 @@ describe('read model: date question', () => {
     const m = control(tripDates, [vote('v1', 'd-aug2', 'sam')])
     expect(m.isDates).toBe(true)
     expect(m.rows.map((r) => r.dateLabel)).toEqual(['17–21 Aug', '24–28 Aug', '28 Aug – 3 Sep'])
-    expect(m.rows[1]).toMatchObject({ selected: true, marker: '✓ Your answer', indicator: 'radio' })
+    expect(m.rows[1]).toMatchObject({ selected: true, marker: 'Your answer', indicator: 'radio' })
     expect(m.mySummary).toBe('Your answer: 24–28 Aug')
   })
 })

@@ -13,11 +13,11 @@ interface IdeaFormProps {
 export function IdeaForm({ values, onChange, onPullLink }: IdeaFormProps) {
   return (
     <div className="space-y-4">
-      <TitleField label="Idea" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. TeamLab Planets" onPullLink={onPullLink} autoFocus />
+      <TitleField id="add-idea" label="Idea" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. TeamLab Planets" onPullLink={onPullLink} autoFocus />
       <MoreOptions>
         <Input label="Link (optional)" type="url" value={values.link} onChange={(e) => onChange({ link: e.target.value })} placeholder="https://..." />
       </MoreOptions>
-      <p className="text-xs text-[var(--text-muted)]">Ideas go in a question called “Ideas”, where everyone can say which they like.</p>
+      <p className="text-meta text-[var(--text-muted)]">Ideas go in a question called “Ideas”, where everyone can say which they like.</p>
     </div>
   )
 }

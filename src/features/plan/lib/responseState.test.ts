@@ -44,24 +44,24 @@ describe('computeQuestionStates', () => {
     expect(s.shape).toBe('group')
   })
 
-  it('a vote shows "Answered ✓"', () => {
+  it('a vote shows "Answered"', () => {
     const s = run({ votes: [{ option_id: 'g1', user_id: 'me' }] }).get('g')!
-    expect(s.label).toBe('Answered ✓')
+    expect(s.label).toBe('Answered')
   })
 
-  it('a selection-only answer on a group-choice question shows "Answered ✓" (grid path)', () => {
+  it('a selection-only answer on a group-choice question shows "Answered" (grid path)', () => {
     const withSelection = { ...group, options: [{ id: 'g1', status: 'available', selections: [{ user_id: 'me' }] }, group.options[1]] }
     const s = run({ sections: [withSelection] }).get('g')!
     expect(s.state).toBe('answered')
-    expect(s.label).toBe('Answered ✓')
+    expect(s.label).toBe('Answered')
     expect(s.answered).toBe(1)
   })
 
-  it('own-choice selections show "Answered ✓"', () => {
+  it('own-choice selections show "Answered"', () => {
     const own = { id: 'o', status: 'open', metadata: { decision_shape: 'personal' }, options: [{ id: 'o1', status: 'available', selections: [{ user_id: 'me' }] }] }
     const s = run({ sections: [own] }).get('o')!
     expect(s.shape).toBe('own')
-    expect(s.label).toBe('Answered ✓')
+    expect(s.label).toBe('Answered')
   })
 
   it('a finished trip never says "Needs your answer"', () => {
@@ -132,7 +132,7 @@ describe('estimateAnswerMinutes', () => {
 
 describe('formatEntryCardLabel', () => {
   it('shows an all-caught-up message when nothing is open', () => {
-    expect(formatEntryCardLabel(0)).toBe("You're all set ✓")
+    expect(formatEntryCardLabel(0)).toBe("You're all set")
   })
 
   it('pluralises correctly', () => {

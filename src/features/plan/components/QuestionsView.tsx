@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Button, EmptyState, Skeleton } from '../../../components/ui'
-import { NothingToDecide, ErrorState } from '../../../components/ui/illustrations'
-import { QuestionCard, QuestionManageSheet } from '../../decisions'
+import { useNavigate } from 'react-router-dom'
+import { Button, Card, Disclosure, EmptyState, Icon, Row, Section, Skeleton } from '../../../components/ui'
+import { QuestionSheet, useQuestionAnswers } from '../../decisions'
 import { isTripFinished } from '../../../lib/answers/answers'
+import { isIdeasBucket } from '../../../lib/ideasBucket'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { Trip } from '../../../types'
 import type { UseQuestionListResult } from '../lib/useQuestionList'
 import {
   ANSWER_ALL_SEARCH,
   NOTHING_OPEN_NOTE,
   GROUP_HEADINGS,
-  groupHeading,
+  questionStatusLine,
   questionsEmptyState,
   showAnswerAll,
   type QuestionEntry,
@@ -20,9 +22,9 @@ import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 export interface QuestionsViewProps {
   trip: Trip
   list: UseQuestionListResult
-  /** useTripPermissions().canManageTrip: shows "⋯ Manage" on each card. */
+  /** useTripPermissions().canManageTrip: Manage is offered inside each question. */
   canManage: boolean
-  /** Question card to scroll to and briefly highlight (`?open=question:<id>`). */
+  /** Question to open (`?open=question:<id>` for one with nothing left to answer). */
   highlight?: { id: string; nonce: number } | null
   /** Organisers' "Ask the group" (opens the Add sheet as a question). */
   onAsk?: () => void
@@ -33,9 +35,16 @@ export interface QuestionsViewProps {
 }
 
 /**
- * Plan > Questions (proposal 5.1/5.3/5.8): one list of QuestionCard grouped
- * Open -> Decided -> Booked -> Closed. No vote logic here; every answer goes
- * through QuestionCard / AnswerControl / useAnswer.
+ * Links already opened, per trip screen (its <main>): leaving the Questions lens and coming back unmounts this view, and must not open the same
+ * question again.
+ */
+const openedLinks = new WeakMap<Element, Set<string>>()
+
+type Entry = QuestionEntry<SectionWithOptions>
+
+/**
+ * Plan > Questions: a title and one status line per question, grouped Needs your answer -> Open -> Decided -> Booked -> Ideas -> Closed. Everything else
+ * about a question is in its sheet. No vote logic here.
  */
 export function QuestionsView({
   trip,
@@ -48,155 +57,197 @@ export function QuestionsView({
   starterTitles = [],
 }: QuestionsViewProps) {
   const { groups, bookedOptionIds, isLoading, isError, refetch } = list
-  const [manageSectionId, setManageSectionId] = useState<string | null>(null)
-  const [doneOpen, setDoneOpen] = useState(false)
+  const navigate = useNavigate()
+  const { holding } = useTodos(trip.id)
+  const [openId, setOpenId] = useState<string | null>(null)
 
-  // A deep link into the collapsed Closed group opens it first.
   const highlightId = highlight?.id
   const highlightNonce = highlight?.nonce
-  const inDone = !!highlightId && groups.closed.some((e) => e.section.id === highlightId)
   useEffect(() => {
-    if (inDone) setDoneOpen(true)
-  }, [inDone, highlightNonce])
+    if (!highlightId || isLoading) return
+    const screen = document.querySelector('main') ?? document.body
+    const opened = openedLinks.get(screen) ?? new Set<string>()
+    openedLinks.set(screen, opened)
+    const key = `${trip.id}:${highlightId}:${highlightNonce}`
+    if (opened.has(key)) return
+    opened.add(key)
+    setOpenId(highlightId)
+  }, [trip.id, highlightId, highlightNonce, isLoading])
 
-  // Scroll to and flash the question card named by a deep link.
-  const ready = !isLoading
-  useEffect(() => {
-    if (!highlightId || !ready) return
-    let off: ReturnType<typeof setTimeout> | undefined
-    let el: HTMLElement | null = null
-    const ring = ['ring-2', 'ring-accent-500']
-    const on = setTimeout(() => {
-      el = document.getElementById(`question-${highlightId}`)
-      if (!el) return
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      el.classList.add(...ring)
-      off = setTimeout(() => el?.classList.remove(...ring), 2200)
-    }, 200)
-    return () => {
-      clearTimeout(on)
-      clearTimeout(off)
-      el?.classList.remove(...ring)
-    }
-  }, [highlightId, highlightNonce, ready, doneOpen])
-
-  if (isLoading) return <Skeleton variant="card" height={140} />
+  if (isLoading) return <Skeleton variant="list" lines={4} />
 
   if (isError) {
     return (
       <EmptyState
-        icon={<ErrorState className="w-24 h-24 text-danger-500" />}
-        title="Couldn't load the questions"
-        description="Couldn't do that. Check your connection and try again."
+        title="Couldn’t load the questions"
+        description="Check your connection and try again."
         action={
-          <Button variant="primary" onClick={refetch}>
-            Retry
+          <Button variant="secondary" onClick={refetch}>
+            Try again
           </Button>
         }
       />
     )
   }
 
+  const sheet = openId && (
+    <QuestionSheet key={openId} isOpen onClose={() => setOpenId(null)} trip={trip} sectionId={openId} canManage={canManage} bookedOptionIds={bookedOptionIds} />
+  )
+
   if (groups.total === 0) {
     const empty = questionsEmptyState(canManage, isTripFinished(trip))
+    const starters = empty.showStarters && !!onCreateStarters && starterTitles.length > 0
     return (
-      <EmptyState
-        icon={<NothingToDecide className="w-32 h-24 text-[var(--text-muted)]" />}
-        title={empty.title}
-        description={empty.description}
-        action={
-          empty.showAsk ? (
-            <div className="space-y-3 text-left">
-              {onAsk && (
-                <Button onClick={onAsk} fullWidth>
-                  Ask the group
-                </Button>
-              )}
-              {empty.showStarters && onCreateStarters && starterTitles.length > 0 && (
-                <div className="space-y-2">
-                  <ul className="text-sm text-[var(--text-secondary)] space-y-1">
-                    {starterTitles.map((t) => (
-                      <li key={t}>• {t}</li>
-                    ))}
-                  </ul>
-                  <Button variant="secondary" onClick={onCreateStarters} isLoading={creatingStarters} fullWidth>
-                    Set up these questions
+      <>
+        <EmptyState
+          title={empty.title}
+          description={empty.showAsk ? empty.description : undefined}
+          action={
+            empty.showAsk && (onAsk || starters) ? (
+              <div className="w-full space-y-4">
+                {onAsk && (
+                  <Button onClick={onAsk} fullWidth>
+                    Ask the group
                   </Button>
-                </div>
-              )}
-            </div>
-          ) : undefined
-        }
-      />
+                )}
+                {starters && (
+                  <div className="space-y-2">
+                    <p className="text-meta text-[var(--text-muted)]">Or start with: {starterTitles.join(' ')}</p>
+                    <Button variant="secondary" onClick={onCreateStarters} isLoading={creatingStarters} fullWidth>
+                      Set up these questions
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : undefined
+          }
+        />
+        {sheet}
+      </>
     )
   }
 
-  const card = (entry: QuestionEntry<SectionWithOptions>) => (
-    <div key={entry.section.id} id={`question-${entry.section.id}`} className="min-w-0 scroll-mt-20 rounded-[var(--radius-lg)] transition-shadow">
-      <QuestionCard
-        trip={trip}
-        section={entry.section}
-        bookedOptionIds={bookedOptionIds}
-        onManage={canManage ? () => setManageSectionId(entry.section.id) : undefined}
-      />
-    </div>
+  // While to-dos wait for the reply nothing is asked for: those questions sit under Open, and can still be opened and answered.
+  const needs = holding ? [] : groups.open.slice(0, groups.needsAnswerCount)
+  const rest = groups.open.slice(needs.length)
+  const ideas = rest.filter((e) => isIdeasBucket(e.section))
+  const open = rest.filter((e) => !isIdeasBucket(e.section))
+  const [first, ...others] = needs
+
+  const row = (entry: Entry, leading?: 'check' | 'ticket') => (
+    <QuestionRow
+      key={entry.section.id}
+      trip={trip}
+      entry={entry}
+      bookedOptionIds={bookedOptionIds}
+      canManage={canManage}
+      needsAnswer={needs.includes(entry)}
+      leading={leading}
+      onOpen={() => setOpenId(entry.section.id)}
+    />
   )
 
   return (
-    <div className="space-y-5">
-      {showAnswerAll(groups.needsAnswerCount) && (
-        <Link
-          to={ANSWER_ALL_SEARCH}
-          className="block w-full rounded-[var(--radius-xl)] border border-[var(--border-accent-soft)] bg-[var(--surface-accent-soft)] dark:bg-accent-950/30 p-4 hover:border-accent-400 transition-colors"
-        >
-          <span className="text-base font-semibold text-[var(--text-primary)]">Answer all ({groups.needsAnswerCount})</span>
-          <span className="block mt-0.5 text-sm text-accent-700 dark:text-accent-400">One question at a time →</span>
-        </Link>
+    <div className="space-y-6">
+      {first && (
+        <Section title="Needs your answer">
+          <div className="space-y-3">
+            <Card noPadding>
+              {row(first)}
+              <div className="px-4 pb-4">
+                {showAnswerAll(needs.length) ? (
+                  <Button fullWidth onClick={() => navigate(ANSWER_ALL_SEARCH)}>
+                    Answer all ({needs.length})
+                  </Button>
+                ) : (
+                  <Button fullWidth onClick={() => navigate(DEEP_LINKS.question(first.section.id).replace(/^[^?]*/, ''))}>
+                    Answer
+                  </Button>
+                )}
+              </div>
+            </Card>
+            {others.length > 0 && <Card noPadding>{others.map((e) => row(e))}</Card>}
+          </div>
+        </Section>
       )}
 
-      {groups.open.length > 0 ? (
-        <section aria-label={groupHeading('Open', groups.open.length)} className="space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{groupHeading('Open', groups.open.length)}</h3>
-          {groups.open.map(card)}
-        </section>
+      {open.length > 0 ? (
+        <Section title={GROUP_HEADINGS.open} count={open.length}>
+          <Card noPadding>{open.map((e) => row(e))}</Card>
+        </Section>
       ) : (
-        <p className="text-sm text-[var(--text-muted)]">{NOTHING_OPEN_NOTE}</p>
+        needs.length === 0 && <p className="text-body text-[var(--text-muted)]">{NOTHING_OPEN_NOTE}</p>
       )}
 
       {groups.decided.length > 0 && (
-        <section aria-label={groupHeading('Decided', groups.decided.length)} className="space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{groupHeading('Decided', groups.decided.length)}</h3>
-          {groups.decided.map(card)}
-        </section>
+        <Section title={GROUP_HEADINGS.decided} count={groups.decided.length}>
+          <Card noPadding>{groups.decided.map((e) => row(e, 'check'))}</Card>
+        </Section>
       )}
 
       {groups.booked.length > 0 && (
-        <section aria-label={groupHeading(GROUP_HEADINGS.booked, groups.booked.length)} className="space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{groupHeading(GROUP_HEADINGS.booked, groups.booked.length)}</h3>
-          {groups.booked.map(card)}
-        </section>
+        <Section title={GROUP_HEADINGS.booked} count={groups.booked.length}>
+          <Card noPadding>{groups.booked.map((e) => row(e, 'ticket'))}</Card>
+        </Section>
+      )}
+
+      {ideas.length > 0 && (
+        <Card noPadding>
+          {ideas.map((e) => (
+            <IdeasRow key={e.section.id} trip={trip} section={e.section} onOpen={() => setOpenId(e.section.id)} />
+          ))}
+        </Card>
       )}
 
       {groups.closed.length > 0 && (
-        <section aria-label={groupHeading(GROUP_HEADINGS.closed, groups.closed.length)} className="space-y-2">
-          <button
-            type="button"
-            onClick={() => setDoneOpen((v) => !v)}
-            aria-expanded={doneOpen}
-            className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-[var(--text-primary)]"
-          >
-            <span>{groupHeading(GROUP_HEADINGS.closed, groups.closed.length)}</span>
-            <span aria-hidden="true" className="text-xs font-normal text-[var(--text-muted)]">
-              {doneOpen ? '▲ Hide' : '▾ Show'}
-            </span>
-          </button>
-          {doneOpen && groups.closed.map(card)}
-        </section>
+        <Card noPadding>
+          <Disclosure title={`${GROUP_HEADINGS.closed} (${groups.closed.length})`}>
+            <div className="border-t border-[var(--border-subtle)]">{groups.closed.map((e) => row(e))}</div>
+          </Disclosure>
+        </Card>
       )}
 
-      {manageSectionId && (
-        <QuestionManageSheet isOpen onClose={() => setManageSectionId(null)} tripId={trip.id} sectionId={manageSectionId} />
-      )}
+      {sheet}
     </div>
   )
+}
+
+function QuestionRow({
+  trip,
+  entry,
+  bookedOptionIds,
+  canManage,
+  needsAnswer,
+  leading,
+  onOpen,
+}: {
+  trip: Trip
+  entry: Entry
+  bookedOptionIds: ReadonlySet<string>
+  canManage: boolean
+  needsAnswer: boolean
+  leading?: 'check' | 'ticket'
+  onOpen: () => void
+}) {
+  const { card } = useQuestionAnswers(trip, entry.section, { bookedOptionIds })
+  return (
+    <Row
+      id={`question-${entry.section.id}`}
+      data-testid="question-row"
+      leading={leading && <Icon name={leading} size={20} />}
+      title={card.title}
+      meta={questionStatusLine({ card, needsAnswer, canManage })}
+      onClick={onOpen}
+      aria-haspopup="dialog"
+    />
+  )
+}
+
+/** The Ideas list is one row: how many there are, and the most liked once that may be shown. */
+function IdeasRow({ trip, section, onOpen }: { trip: Trip; section: SectionWithOptions; onOpen: () => void }) {
+  const { control } = useQuestionAnswers(trip, section)
+  const total = control.rows.length
+  const top = control.results.visible ? [...control.rows].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0] : undefined
+  const meta = top && (top.count ?? 0) > 0 ? `Most liked: ${top.title}` : total === 1 ? '1 idea' : `${total} ideas`
+  return <Row id={`question-${section.id}`} leading={<Icon name="idea" size={20} />} title="Ideas" meta={meta} onClick={onOpen} aria-haspopup="dialog" />
 }

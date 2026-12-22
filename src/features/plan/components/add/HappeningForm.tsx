@@ -1,4 +1,4 @@
-import { Button, Chip, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
+import { Button, Chip, Icon, Input, SegmentedControl, Select, TextArea } from '../../../../components/ui'
 import { PlaceChip } from '../../../places'
 import { FREQUENT_CURRENCIES } from '../../../../lib/money'
 import type { Tables } from '../../../../types/database.types'
@@ -40,41 +40,41 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
   const onlyMe = !!selfId && values.attendeeIds.length === 1 && values.attendeeIds[0] === selfId
   return (
     <div className="space-y-4">
-      <TitleField label="What" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. Dinner at Kumo" onPullLink={onPullLink} autoFocus />
-      <Input label="Day" type="date" value={values.day} onChange={(e) => onChange({ day: e.target.value })} helperText={note?.text} required />
-      {justMe && <p className="text-sm text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
+      <TitleField id="add-what" label="What" value={values.title} onChange={(title) => onChange({ title })} placeholder="e.g. Dinner at Kumo" onPullLink={onPullLink} autoFocus />
+      <Input id="add-day" label="Day" type="date" value={values.day} onChange={(e) => onChange({ day: e.target.value })} helperText={note?.text} required />
+      {justMe && <p className="text-meta text-[var(--text-muted)]">Just for you. Everyone can see it on the plan.</p>}
 
       <MoreOptions>
-        <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
-          <input type="checkbox" checked={values.hasTime} onChange={(e) => onChange({ hasTime: e.target.checked })} className="h-5 w-5 accent-accent-600" />
-          <span className="text-sm text-[var(--text-primary)]">At a set time (otherwise it’s all day)</span>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3">
+          <input type="checkbox" checked={values.hasTime} onChange={(e) => onChange({ hasTime: e.target.checked })} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+          <span className="text-body text-[var(--text-primary)]">At a set time (otherwise it’s all day)</span>
         </label>
         {values.hasTime && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input label="Starts" type="time" value={values.startTime} onChange={(e) => onChange({ startTime: e.target.value })} />
             <Input label="Ends (optional)" type="time" value={values.endTime} onChange={(e) => onChange({ endTime: e.target.value })} />
           </div>
         )}
 
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Place (optional)</span>
+          <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">Place (optional)</span>
           {pickedPlace ? (
             <div className="flex items-center gap-2">
               <PlaceChip place={pickedPlace} compact />
-              <Button variant="ghost" size="sm" onClick={onClearPlace}>
+              <Button variant="quiet" size="sm" onClick={onClearPlace}>
                 Remove
               </Button>
             </div>
           ) : (
-            <Button variant="secondary" size="sm" onClick={onPickPlace}>
-              📍 Add a place
+            <Button variant="secondary" size="sm" leftIcon={<Icon name="pin" size={20} />} onClick={onPickPlace}>
+              Add a place
             </Button>
           )}
         </div>
 
         {!justMe && (
         <div className="space-y-2">
-          <span className="block text-sm font-medium text-[var(--text-primary)]">Cost (optional)</span>
+          <span className="block text-meta font-semibold text-[var(--text-primary)]">Cost (optional)</span>
           <div className="grid grid-cols-[1fr_auto] gap-3">
             <Input aria-label="Cost" type="number" inputMode="decimal" min="0" value={values.costAmount} onChange={(e) => onChange({ costAmount: e.target.value })} placeholder="0.00" />
             <Select
@@ -103,8 +103,8 @@ export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onCl
 
         {!justMe && attendees.length > 1 && (
           <div>
-            <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Who’s going</span>
-            <p className="mb-2 text-xs text-[var(--text-muted)]">{values.attendeeIds.length === 0 ? 'Everyone. Tap names to pick just some people.' : `${values.attendeeIds.length} chosen`}</p>
+            <span className="mb-1 block text-meta font-semibold text-[var(--text-primary)]">Who’s going</span>
+            <p className="mb-2 text-meta text-[var(--text-muted)]">{values.attendeeIds.length === 0 ? 'Everyone. Tap names to pick just some people.' : `${values.attendeeIds.length} chosen`}</p>
             <div className="flex flex-wrap gap-2">
               {selfId && (
                 <Chip selected={onlyMe} onClick={() => onChange({ attendeeIds: onlyMe ? [] : [selfId] })}>

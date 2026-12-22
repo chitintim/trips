@@ -5,7 +5,7 @@
  * to-dos or the header count.
  *
  *   Open, needs your answer   chip "Needs your answer"   control expanded
- *   Open, answered            chip "Answered ✓"          control collapsed
+ *   Open, answered            chip "Answered"          control collapsed
  *   Decided                   chip "Decided"             strip Open ● Decided ● Booked ○
  *   Booked                    chip "Booked"              strip ● ● ●
  *   (Finished trip, never decided) muted "Closed — no decision recorded", no chip, no strip
@@ -36,7 +36,7 @@ import { answerMode, isDateQuestion, isViewerOut, liveOptions, type ModelPass, t
 
 export const CARD_CHIP = {
   needsAnswer: 'Needs your answer',
-  answered: 'Answered ✓',
+  answered: 'Answered',
   decided: 'Decided',
   booked: 'Booked',
 } as const

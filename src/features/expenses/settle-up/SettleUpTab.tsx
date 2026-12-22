@@ -472,7 +472,6 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         to_user_id: isOwedByOther ? user.id : candidate.otherUserId,
         amount: Math.abs(candidate.netAmount),
         currency: candidate.currency,
-        created_by: user.id,
       })
       showToast({ type: 'success', message: "Folded into this trip's payments" })
     } catch (err) {

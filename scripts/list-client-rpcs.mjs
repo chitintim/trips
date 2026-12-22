@@ -34,8 +34,8 @@ function walk(dir, out = []) {
   return out
 }
 
-// rpc( 'name'   |   callOrThrow(rpc, 'name')   |   callRpc( 'name'   |   callRpc<T>( 'name'   |   callRpc( client, 'name'   |   callRpc(supabase, 'name'
-const CALL = /\b(?:rpc|callRpc|callOrThrow)\s*(?:<[^>()]*>)?\s*\(\s*(?:[A-Za-z_$][\w$.]*\s*,\s*)?(['"`])([A-Za-z_][A-Za-z0-9_]*)\1/g
+// moneyRpc<T>( 'name'   |   rpc( 'name'   |   callOrThrow(rpc, 'name')   |   callRpc( 'name'   |   callRpc<T>( 'name'   |   callRpc( client, 'name'   |   callRpc(supabase, 'name'
+const CALL = /\b(?:rpc|callRpc|callOrThrow|moneyRpc)\s*(?:<[^>()]*>)?\s*\(\s*(?:[A-Za-z_$][\w$.]*\s*,\s*)?(['"`])([A-Za-z_][A-Za-z0-9_]*)\1/g
 
 function scan(dirs) {
   const found = {}

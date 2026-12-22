@@ -368,6 +368,7 @@ export function ExpenseEditorWizard({
           expenseId: editingExpense.id,
           expense: { ...expensePayload, status: null, ai_parsed: false },
           splits: splitRows,
+          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
         })
       } else {
         // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
@@ -533,7 +534,6 @@ export function ExpenseEditorWizard({
           expense: itemizedExpensePayload,
           lineItems: params.lineItems,
           allocationCode: code,
-          createdBy: user.id,
         })
         // A receipt already out at the table: the people whose claims were cleared must look again, so ask for the "what changed" email for
         // them (the function enforces the caps) and tell the payer what happened.
@@ -558,11 +558,11 @@ export function ExpenseEditorWizard({
           expense: itemizedExpensePayload,
           lineItems,
           allocationCode: code,
-          createdBy: user.id,
+          clientId,
         })
         logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         showToast({ type: 'success', message: 'Itemised expense created' })
-        goToWhoHadWhat = code
+        goToWhoHadWhat = created.code // a retried save answers with the first link
       }
       clearDraft()
       handleClosed()

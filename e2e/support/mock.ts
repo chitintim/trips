@@ -507,6 +507,21 @@ export class MockBackend {
         }
         return ok({ id: args.p_client_id, created: !existing, replayed: false, updated_at: stamp })
       }
+      case 'delete_expense': {
+        write()
+        const had = db.expenses.some((e) => e.id === args.p_expense_id)
+        db.expenses = db.expenses.filter((e) => e.id !== args.p_expense_id)
+        db.expense_splits = db.expense_splits.filter((x) => x.expense_id !== args.p_expense_id)
+        return ok({ deleted: had, already: !had })
+      }
+      case 'set_payment_status':
+      case 'dispute_payment': {
+        write()
+        const s = db.settlements.find((x) => x.id === args.p_settlement_id)!
+        if (name === 'dispute_payment') Object.assign(s, { receipt_disputed_at: now() })
+        else Object.assign(s, args.p_details, { status: args.p_to })
+        return ok({ payment: s, changed: true })
+      }
       case 'restore_expense': {
         write()
         const kept = this.deleted.get(args.p_expense_id)

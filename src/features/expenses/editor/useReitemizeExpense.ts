@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../../../lib/supabase'
 import { callRpc } from '../../../lib/queries/useExpenses'
 import { invalidateReceiptTable } from '../../../lib/queries/useReceiptTable'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
@@ -11,7 +10,6 @@ export interface ReitemizeParams {
   expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
   allocationCode: string
-  createdBy: string
 }
 
 export interface ReitemizeResult extends ReitemizeSaveResult {
@@ -32,28 +30,13 @@ export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId
 export function useReitemizeExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, expense, lineItems, allocationCode, createdBy }: ReitemizeParams): Promise<ReitemizeResult> => {
+    mutationFn: async ({ expenseId, expense, lineItems, allocationCode }: ReitemizeParams): Promise<ReitemizeResult> => {
       const saved = await runReitemize(callRpc, { expenseId, expense, lineItems })
 
-      // Reuse the existing share code if there is one. The database says when there is none (`needs_link`) and then the code made here is
-      // used, as the create path does.
-      let existingLink: { code: string } | null = null
-      if (!saved.needsLink) {
-        const { data: found, error: linkFetchError } = await supabase.from('expense_allocation_links').select('*').eq('expense_id', expenseId).maybeSingle()
-        if (linkFetchError) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
-        existingLink = found
-      }
-      if (!existingLink) {
-        const { error: linkError } = await supabase.from('expense_allocation_links').insert({
-          expense_id: expenseId,
-          trip_id: tripId,
-          code: allocationCode,
-          expires_at: null,
-          created_by: createdBy,
-        })
-        if (linkError) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
-      }
-      return { ...saved, id: expenseId, code: existingLink?.code ?? allocationCode }
+      // The existing share link, or (when the database says there is none, `needs_link`) a new one with the code made here.
+      const { data, error } = await callRpc('ensure_claim_link', { p_expense_id: expenseId, p_code: allocationCode })
+      if (error) throw new ReitemizeError("The receipt was saved, but we couldn't open its share link. Try again.")
+      return { ...saved, id: expenseId, code: (data as { code?: string } | null)?.code ?? allocationCode }
     },
     // The claim page reads outside the trip expenses prefix (['claimLink', code], ['expenseClaims', id], ['expense', id]), and the to-dos
     // and balances live under 'actions' / 'settlements': refresh all of them so the claim page never shows the old items or total.

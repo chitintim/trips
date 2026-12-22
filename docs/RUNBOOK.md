@@ -289,6 +289,24 @@ Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `no
 
 A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. Do not stay in `digest_preview` longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode: follow cron statement 7 in its order.
 
+### 1.8 Money lockdown (two parts, weeks apart)
+
+After it, signed-in people cannot write expenses, splits, receipt items and claims, claim links, payments or carried-over balances directly; only the database's functions can.
+
+**Part A, with the front end** (`20261223150000_money_rpcs.sql`; safe any time, nothing is revoked):
+1. Run `supabase/rehearsal/20261223150000_money_rpcs_preflight.sql` (read-only), then `…_rehearsal.sql` (must end `REHEARSAL PASS`), apply, record (1.2).
+2. Then release the front end that calls the new functions. It must not go out before part A (saving would answer "Saving is being updated").
+3. From part A on, only the payer, the person who added an expense or an organiser can change its amount, currency, rate or payer; old tabs get the database's sentence too.
+
+**Part B, at least 7 days later** (`20261223160000_money_lockdown.sql`):
+1. Run `…160000_money_lockdown_preflight.sql` (read-only). Go only when every row of `direct_writes_7d` has `old_build = true` or is older than 24 hours. A row from the part-A front end or later means a path was missed: stop and find it.
+2. The second release's build ids are in the file. If `/version.json` showed another build just before the part-A front end went out, add it for the session: `SET money_lockdown.old_builds = 'trips-web/<12 characters>';` in front of the file.
+3. Run `…160000_money_lockdown_rehearsal.sql`, apply, record. The file refuses by itself if part A is under 24 hours old or a build not on the list wrote directly in the last 24 hours.
+4. Check on the test trip: add, edit, delete and undo an expense; claim on a receipt; mark a payment.
+5. Someone with a very old tab sees "This copy of the app is out of date. Reload the page, then try again."
+
+**Rollback:** `…160000_money_lockdown_rollback.sql` (direct writes and the old policies return). `…150000_money_rpcs_rollback.sql` only after the front end has been rolled back too.
+
 ---
 
 ## 2. Rollback, layer by layer

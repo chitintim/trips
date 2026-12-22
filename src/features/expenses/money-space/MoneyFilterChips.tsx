@@ -1,6 +1,7 @@
-import { Chip } from '../../../components/ui'
+import { useState } from 'react'
+import { Chip, Icon, Modal, Row } from '../../../components/ui'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
-import type { ExpenseFilterState } from '../expenses-tab/ExpenseFilters'
+import { EMPTY_FILTERS, type ExpenseFilterState } from '../expenses-tab/ExpenseFilters'
 
 export interface MoneyFilterChipsProps {
   filters: ExpenseFilterState
@@ -9,43 +10,40 @@ export interface MoneyFilterChipsProps {
   currentUserId: string | undefined
 }
 
-/**
- * MoneySpace's filter chips (UX_REDESIGN.md Part 4 "Money: balance-first, no
- * inner tabs" #2): All · Mine · Unclaimed · by category. "All" clears every
- * filter in one tap; "Mine" reuses the existing personId filter pinned to
- * the current user (paid by me, split to me, or claimed by me — see
- * ExpenseFilters.applyExpenseFilters).
- */
+/** All · Mine · Unclaimed · Category. "All" clears every filter; "Mine" is paid by me, split to me, or claimed by me. */
 export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilterChipsProps) {
+  const [picking, setPicking] = useState(false)
   const isAll = !filters.category && !filters.personId && !filters.unclaimedOnly
-  const isMine = filters.personId === currentUserId
+  const isMine = !!filters.personId && filters.personId === currentUserId
+  const pick = (category: string | null) => {
+    onChange((f) => ({ ...f, category }))
+    setPicking(false)
+  }
+  const check = (on: boolean) => (on ? <Icon name="check" label="Chosen" /> : undefined)
 
   return (
-    <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <Chip selected={isAll} onClick={() => onChange(() => ({ category: null, personId: null, currency: null, unclaimedOnly: false }))} size="sm">
+    <div className="flex flex-wrap gap-2">
+      <Chip selected={isAll} onClick={() => onChange(() => EMPTY_FILTERS)}>
         All
       </Chip>
-      <Chip
-        selected={isMine}
-        onClick={() => onChange((f) => ({ ...f, personId: f.personId === currentUserId ? null : currentUserId ?? null }))}
-        size="sm"
-      >
+      <Chip selected={isMine} onClick={() => onChange((f) => ({ ...f, personId: f.personId === currentUserId ? null : currentUserId ?? null }))}>
         Mine
       </Chip>
-      <Chip selected={filters.unclaimedOnly} onClick={() => onChange((f) => ({ ...f, unclaimedOnly: !f.unclaimedOnly }))} size="sm">
-        🧾 Unclaimed
+      <Chip selected={filters.unclaimedOnly} onClick={() => onChange((f) => ({ ...f, unclaimedOnly: !f.unclaimedOnly }))}>
+        Unclaimed
       </Chip>
-      {ALL_CATEGORIES.map((c) => (
-        <Chip
-          key={c}
-          selected={filters.category === c}
-          onClick={() => onChange((f) => ({ ...f, category: f.category === c ? null : c }))}
-          size="sm"
-          icon={categoryIcon(c)}
-        >
-          {categoryLabel(c)}
-        </Chip>
-      ))}
+      <Chip selected={!!filters.category} onClick={() => setPicking(true)} aria-haspopup="dialog">
+        {filters.category ? categoryLabel(filters.category) : 'Category'}
+        <Icon name="down" size={20} className="ml-1 inline align-text-bottom" />
+      </Chip>
+      <Modal isOpen={picking} onClose={() => setPicking(false)} title="Category" size="sm">
+        <div className="-mx-4">
+          <Row title="All categories" trailing={check(!filters.category)} chevron={false} onClick={() => pick(null)} />
+          {ALL_CATEGORIES.map((c) => (
+            <Row key={c} leading={<Icon name={categoryIcon(c)} />} title={categoryLabel(c)} trailing={check(filters.category === c)} chevron={false} onClick={() => pick(c)} />
+          ))}
+        </div>
+      </Modal>
     </div>
   )
 }

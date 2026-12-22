@@ -10,7 +10,7 @@ export interface ParticipantChipRowProps {
 }
 
 /**
- * "WHO WAS THERE?" participant chip row (plan §10 details step): defaults
+ * "Who was there?" participant chip row (plan §10 details step): defaults
  * to all participants selected, writes to expenses.participant_ids. Also
  * reused as the base multi-select for the split step.
  */

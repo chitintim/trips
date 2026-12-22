@@ -1,4 +1,4 @@
-import { SegmentedControl, Input, Button, Badge, UserAvatar } from '../../../components/ui'
+import { Chip, Input, Button, Icon, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
 import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
@@ -26,7 +26,7 @@ const SPLIT_MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
   { value: 'custom', label: 'Custom' },
   { value: 'percentage', label: '%' },
   { value: 'shares', label: 'Shares' },
-  { value: 'itemized', label: 'Itemized' },
+  { value: 'itemized', label: 'Itemised' },
 ]
 
 /**
@@ -121,47 +121,47 @@ export function SplitStep({
 
   return (
     <div className="space-y-4">
-      <SegmentedControl
-        options={SPLIT_MODE_OPTIONS}
-        value={draft.splitMode}
-        onChange={handleModeChange}
-        fullWidth
-        size="sm"
-      />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="How to split it">
+        {SPLIT_MODE_OPTIONS.map((o) => (
+          <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)}>
+            {o.label}
+          </Chip>
+        ))}
+      </div>
 
       {draft.category === 'accommodation' && (
-        <Button variant="secondary" size="sm" onClick={applyNightsWeighting} leftIcon={<span>🌙</span>}>
+        <Button variant="secondary" size="sm" onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
           Weight by nights present
         </Button>
       )}
 
       {draft.nightsWeightingApplied && draft.splitMode === 'shares' && (
-        <Badge variant="info" size="sm">Weighted by nights present — edit weights below if needed</Badge>
+        <p className="text-meta text-[var(--text-muted)]">Weighted by nights present. Change the weights below if needed.</p>
       )}
 
       <div className="space-y-2">
         {activeParticipants.map((p) => {
           const computed = preview.find((s) => s.userId === p.user_id)
           return (
-            <div key={p.user_id} className="flex items-center gap-3">
+            <div key={p.user_id} className="flex flex-wrap items-center gap-2">
               <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
-              <span className="flex-1 text-sm font-medium text-[var(--text-primary)] truncate">
+              <span className="min-w-0 flex-1 break-words text-body font-medium text-[var(--text-primary)]">
                 {p.user.full_name || p.user.email}
               </span>
 
               {draft.splitMode === 'equal' && (
-                <span className="text-sm text-[var(--text-secondary)] tabular-nums">
+                <span className="text-body text-[var(--text-secondary)] tabular-nums">
                   {computed ? formatMoney(computed.amountMajor, draft.currency) : '—'}
                 </span>
               )}
 
               {draft.splitMode === 'custom' && (
                 <Input
-                  size="sm"
+                  aria-label={`Amount for ${p.user.full_name || p.user.email}`}
                   inputMode="decimal"
                   value={entryValue(p.user_id)}
                   onChange={(e) => updateEntry(p.user_id, e.target.value)}
-                  className="w-28"
+                  className="w-32"
                   fullWidth={false}
                   leftAddon={draft.currency}
                 />
@@ -169,41 +169,43 @@ export function SplitStep({
 
               {draft.splitMode === 'percentage' && (
                 <Input
-                  size="sm"
+                  aria-label={`Percentage for ${p.user.full_name || p.user.email}`}
                   inputMode="decimal"
                   value={entryValue(p.user_id)}
                   onChange={(e) => updateEntry(p.user_id, e.target.value)}
-                  className="w-20"
+                  className="w-24"
                   fullWidth={false}
                   rightAddon="%"
                 />
               )}
 
               {draft.splitMode === 'shares' && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    aria-label={`Fewer shares for ${p.user.full_name || p.user.email}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
                       updateEntry(p.user_id, String(Math.max(0, current - 1)))
                     }}
-                    className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"
+                    className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
                   >
                     −
                   </button>
-                  <span className="w-6 text-center text-sm tabular-nums">{entryValue(p.user_id) || '1'}</span>
+                  <span className="w-6 text-center text-body tabular-nums">{entryValue(p.user_id) || '1'}</span>
                   <button
                     type="button"
+                    aria-label={`More shares for ${p.user.full_name || p.user.email}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
                       updateEntry(p.user_id, String(current + 1))
                     }}
-                    className="w-7 h-7 flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-sunken)]"
+                    className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
                   >
                     +
                   </button>
                   {computed && (
-                    <span className="text-sm text-[var(--text-secondary)] tabular-nums ml-1 w-16 text-right">
+                    <span className="text-body text-[var(--text-secondary)] tabular-nums min-w-16 text-right">
                       {formatMoney(computed.amountMajor, draft.currency)}
                     </span>
                   )}
@@ -215,7 +217,7 @@ export function SplitStep({
       </div>
 
       {validation && !validation.isValid && (
-        <p className="text-sm text-[var(--text-danger)]" role="alert">
+        <p className="text-meta text-[var(--text-danger)]" role="alert">
           {draft.splitMode === 'percentage'
             ? `Percentages sum to ${validation.sumMajor}%, must equal 100%.`
             : `Splits sum to ${formatMoney(validation.sumMajor, draft.currency)}, must equal ${formatMoney(

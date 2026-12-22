@@ -126,7 +126,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
       }
     : null
   return {
-    headline: square ? "You're square ✓" : h.text,
+    headline: square ? 'All square' : h.text,
     note: h.note,
     tone,
     rows,

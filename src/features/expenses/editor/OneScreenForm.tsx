@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Input, Button, UserAvatar } from '../../../components/ui'
+import { Banner, Button, Chip, Icon, Input, Row, UserAvatar, type IconName, type MissingField } from '../../../components/ui'
 import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
@@ -27,6 +27,8 @@ export interface OneScreenFormProps {
   onGoToItemized: () => void
   existingItemizedInfo?: { lineItemCount: number; claimCount: number }
   onItemizedSwitchBlocked?: () => void
+  /** History rows of a saved expense (owned by the wizard). */
+  historySlot?: ReactNode
   /** Receipt attach row (owned by the wizard: it holds the file). */
   receiptSlot: ReactNode
   /** Banner above the fields (scan: "Itemise · N items read" / "Just split the total"). */
@@ -42,8 +44,8 @@ export interface OneScreenFormProps {
 
 /**
  * The one screen for adding or editing an expense. Amount and "What was it for?"
- * are always visible; Paid by, Split and Date are one-line summaries that open in
- * place when tapped. The primary button says what will happen.
+ * are always visible; Who paid, Split, Day and Category are rows that open in
+ * place when tapped. The pinned button says what will happen, and what is missing.
  */
 export function OneScreenForm(props: OneScreenFormProps) {
   const { draft, onChange, participants, baseCurrency, today, isEdit, isSaving, onSubmit, onDelete, currentUserId } = props
@@ -67,46 +69,43 @@ export function OneScreenForm(props: OneScreenFormProps) {
       participantIds: draft.participantIds.includes(userId) ? draft.participantIds.filter((id) => id !== userId) : [...draft.participantIds, userId],
     })
 
-  const line = (key: Exclude<OpenLine, null>, label: string, value: string, body: ReactNode) => (
-    <div className="border-b border-[var(--border-subtle)]">
-      <button
-        type="button"
-        aria-expanded={open === key}
-        aria-controls={`expense-line-${key}`}
+  // The button names the total; the share each comes to is the split row's second line.
+  const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
+
+  const full = validateForm(draft, { title: true, amount: true })
+  const problem: MissingField | null = full.errors.amount
+    ? { text: full.errors.amount, field: 'expense-amount' }
+    : full.errors.title
+      ? { text: full.errors.title, field: 'expense-title' }
+      : full.errors.vendor || full.errors.split || full.errors.people
+        ? { text: full.errors.vendor ?? full.errors.split ?? full.errors.people! }
+        : null
+
+  const line = (key: Exclude<OpenLine, null>, icon: IconName, value: string, body: ReactNode, meta?: string) => (
+    <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+      <Row
+        leading={<Icon name={icon} />}
+        title={value}
+        meta={meta}
         onClick={() => setOpen(toggleLine(open, key))}
-        className="w-full flex items-center justify-between gap-3 py-3 min-h-12 text-left press-scale"
-      >
-        <span className="text-sm">
-          <span className="text-[var(--text-secondary)]">{label} </span>
-          <span className="font-medium text-[var(--text-primary)]">{value}</span>
-        </span>
-        <span aria-hidden="true" className="text-[var(--text-muted)]">{open === key ? '▴' : '▾'}</span>
-      </button>
+        aria-expanded={open === key}
+        chevron={false}
+        trailing={<Icon name={open === key ? 'up' : 'down'} size={20} className="text-[var(--text-muted)]" />}
+      />
       {open === key && (
-        <div id={`expense-line-${key}`} className="pb-4">
+        <div id={`expense-line-${key}`} className="px-4 pb-4">
           {body}
         </div>
       )}
     </div>
   )
 
-  return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setTouched({ title: true, amount: true })
-        if (canSubmit && !isSaving) onSubmit()
-      }}
-    >
-      {props.topSlot}
-      {props.duplicateNote && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300" role="status">
-          {props.duplicateNote}
-        </div>
-      )}
-
+  const amountBlock = (
+    <div className="space-y-2">
       <AmountCurrencyInput
+        id="expense-amount"
+        large
+        autoFocus={!isEdit && !draft.amount && !lockNote}
         disabled={!!lockNote}
         amount={draft.amount}
         onAmountChange={(v) => onChange({ amount: v })}
@@ -116,12 +115,17 @@ export function OneScreenForm(props: OneScreenFormProps) {
         error={errors.amount}
       />
       {lockNote ? (
-        <p className="-mt-3 text-xs text-[var(--text-muted)]">{lockNote}</p>
+        <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
         <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} />
       )}
+    </div>
+  )
 
+  const titleBlock = (
+    <div className="space-y-2">
       <Input
+        id="expense-title"
         label="What was it for?"
         placeholder="e.g. Dinner at the izakaya"
         value={draft.description}
@@ -131,37 +135,41 @@ export function OneScreenForm(props: OneScreenFormProps) {
         required
       />
       {errors.vendor && (
-        <p role="alert" className="-mt-3 text-xs text-[var(--text-danger)]">
+        <p role="alert" className="text-meta text-[var(--text-danger)]">
           {errors.vendor}
         </p>
       )}
+    </div>
+  )
 
-      <div role="group" aria-label="Category" className="flex flex-wrap gap-1.5">
-        {ALL_CATEGORIES.map((c) => (
-          <button
-            key={c}
-            type="button"
-            aria-pressed={draft.category === c}
-            onClick={() => {
-              setCategoryPicked(true)
-              onChange({ category: c })
-            }}
-            className={`px-2.5 py-1.5 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
-              draft.category === c ? 'bg-accent-600 border-accent-600 text-white' : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)]'
-            }`}
-          >
-            {categoryIcon(c)} {categoryLabel(c)}
-          </button>
-        ))}
-      </div>
+  return (
+    <form
+      className="space-y-4"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        setTouched({ title: true, amount: true })
+        if (canSubmit && !isSaving) onSubmit()
+      }}
+    >
+      {props.topSlot}
+      {props.duplicateNote && (
+        <Banner tone="warn" role="status">
+          {props.duplicateNote}
+        </Banner>
+      )}
 
-      <div className="border-t border-[var(--border-subtle)]">
+      {/* A saved expense reads title first; a new one starts at the amount. */}
+      {isEdit ? titleBlock : amountBlock}
+      {isEdit ? amountBlock : titleBlock}
+
+      <div className="-mx-4">
         {line(
           'payer',
-          'Paid by',
-          payerName,
+          'people',
+          `Paid by ${payerName}`,
           <div role="radiogroup" aria-label="Who paid?" className="flex flex-wrap gap-2">
-            {props.moneyLockedNote && <p className="w-full text-xs text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
+            {props.moneyLockedNote && <p className="w-full text-meta text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
             {offerable(participants, [draft.paidBy]).map((p) => (
               <button
                 key={p.user_id}
@@ -173,8 +181,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
                   onChange({ paidBy: p.user_id })
                   setOpen(null)
                 }}
-                className={`flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-[var(--radius-full)] border text-sm disabled:opacity-60 ${
-                  draft.paidBy === p.user_id ? 'border-accent-500 ring-2 ring-accent-500' : 'border-[var(--border-default)]'
+                className={`flex min-h-11 items-center gap-2 pl-2 pr-3 py-1 rounded-full border text-body disabled:opacity-60 ${
+                  draft.paidBy === p.user_id ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-[var(--border-default)]'
                 }`}
               >
                 <UserAvatar avatarData={p.user} size="xs" alt="" />
@@ -185,14 +193,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
         )}
         {line(
           'split',
-          '',
+          'swap',
           splitSummary(draft),
           <div className="space-y-4">
             <div>
-              <p className="block text-sm font-medium text-[var(--text-secondary)] mb-2">Who is it split between?</p>
+              <p className="block text-meta font-medium text-[var(--text-secondary)] mb-2">Who is it split between?</p>
               <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
               {errors.people && (
-                <p className="text-sm text-[var(--text-danger)] mt-1" role="alert">
+                <p className="text-meta text-[var(--text-danger)] mt-1" role="alert">
                   {errors.people}
                 </p>
               )}
@@ -208,18 +216,42 @@ export function OneScreenForm(props: OneScreenFormProps) {
               existingItemizedInfo={props.existingItemizedInfo}
               onItemizedSwitchBlocked={props.onItemizedSwitchBlocked}
             />
-          </div>
+          </div>,
+          each
         )}
         {line(
           'date',
-          '',
+          'plan',
           dateSummary(draft.paymentDate, today),
           <Input type="date" label="Date" value={draft.paymentDate} onChange={(e) => onChange({ paymentDate: e.target.value })} />
         )}
+        {line(
+          'category',
+          categoryIcon(draft.category),
+          categoryLabel(draft.category),
+          <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
+            {ALL_CATEGORIES.map((c) => (
+              <Chip
+                key={c}
+                selected={draft.category === c}
+                icon={<Icon name={categoryIcon(c)} size={20} />}
+                onClick={() => {
+                  setCategoryPicked(true)
+                  onChange({ category: c })
+                  setOpen(null)
+                }}
+              >
+                {categoryLabel(c)}
+              </Chip>
+            ))}
+          </div>
+        )}
+        <div className="border-t border-[var(--border-subtle)]">{props.receiptSlot}</div>
+        {props.historySlot}
       </div>
 
       {(errors.split || errors.people) && open !== 'split' && (
-        <p className="text-sm text-[var(--text-danger)]" role="alert">
+        <p className="text-meta text-[var(--text-danger)]" role="alert">
           {errors.split ?? errors.people}{' '}
           <button type="button" className="underline" onClick={() => setOpen('split')}>
             Fix it
@@ -227,17 +259,17 @@ export function OneScreenForm(props: OneScreenFormProps) {
         </p>
       )}
 
-      <div className="pt-1">{props.receiptSlot}</div>
-
-      <div className="flex items-center gap-3 pt-2">
+      <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] pt-3 pb-safe">
         {isEdit && onDelete && (
-          <Button type="button" variant="danger" onClick={onDelete} disabled={isSaving}>
+          <Button type="button" variant="danger-quiet" onClick={onDelete} disabled={isSaving}>
             Delete
           </Button>
         )}
-        <Button type="submit" variant="primary" fullWidth disabled={!canSubmit} isLoading={isSaving}>
-          {primaryButtonLabel(draft, isEdit)}
-        </Button>
+        <div className="min-w-0 flex-1">
+          <Button type="submit" variant="primary" fullWidth missing={problem} isLoading={isSaving}>
+            {buttonLabel}
+          </Button>
+        </div>
       </div>
     </form>
   )

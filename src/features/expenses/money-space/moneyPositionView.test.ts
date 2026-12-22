@@ -47,7 +47,7 @@ describe('buildMoneyPositionView', () => {
   it('square only when truly settled', () => {
     const v = run([expense('e1', 300, 'a')], [settlement('s1', 'me', 'a', 100, 'confirmed'), settlement('s2', 'b', 'a', 100, 'confirmed')])
     expect(v.square).toBe(true)
-    expect(v.headline).toBe("You're square ✓")
+    expect(v.headline).toBe('All square')
   })
 
   it("owed money with a payment waiting for you to confirm", () => {

@@ -15,7 +15,7 @@ async function money(page: Page, mock: MockBackend) {
 
 async function scan(page: Page) {
   await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
-  await page.getByRole('button', { name: /Scan a receipt/ }).click()
+  await page.getByRole('button', { name: /Scan or attach a receipt/ }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
   await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
@@ -45,7 +45,9 @@ test('"12.505" asks which was meant before anything is saved', async ({ page, mo
   await page.getByRole('textbox', { name: 'What was it for?' }).fill('Ambiguous')
   await expect(editor(page).getByRole('button', { name: /12,505/ })).toBeVisible()
   await expect(editor(page).getByRole('button', { name: /12\.51/ })).toBeVisible()
-  await expect(editor(page).locator('button[type="submit"]')).toBeDisabled()
+  await editor(page).locator('button[type="submit"]').click()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
   await editor(page).getByRole('button', { name: /12\.51/ }).click()
   await editor(page).locator('button[type="submit"]').click()
   await expect.poll(() => mock.writesTo('rpc/save_expense').length).toBe(1)
@@ -128,7 +130,7 @@ test('a deleted expense can be put back with Undo', async ({ page, mock }) => {
   await money(page, mock)
   await openDayGroups(page)
   mock.rememberForUndo(ID.expDinner)
-  await page.getByRole('button', { name: 'Edit' }).first().click()
+  await page.getByRole('button', { name: /Welcome dinner/ }).click()
   await editor(page).getByRole('button', { name: 'Delete', exact: true }).click()
   await page.getByRole('button', { name: 'Delete expense' }).click()
   await expect(page.getByText('Welcome dinner')).toHaveCount(0)
@@ -142,19 +144,61 @@ for (const who of ['organiser', 'participant'] as const) {
   test(`My statement adds up to the balance shown (${who})`, async ({ page, mock }) => {
     await signIn(page, mock, who)
     await page.goto(`${T}/money`)
-    const position = page.getByText(/^(You're owed|You owe) £[\d.,]+$|^You're square/).first()
+    const position = page.getByText(/^(You're owed|You owe) £[\d.,]+$|^All square$/).first()
     await expect(position).toBeVisible()
     const shown = (await position.textContent())!
-    await page.getByRole('button', { name: 'Settle', exact: true }).click()
+    await page.getByRole('button', { name: 'Settle up', exact: true }).click()
     await page.getByRole('button', { name: 'My statement' }).click()
     const sheet = page.getByRole('dialog', { name: /Statement for/ })
-    const headline = (await sheet.locator('p.text-lg').textContent())!
+    const headline = (await sheet.locator('p').filter({ hasText: /^(You are owed|You're owed|You owe|All square)/ }).first().textContent())!
     const net = (await sheet.locator('dt:text-is("Net") + dd').textContent())!
     expect(net).toBe(headline)
-    expect(headline.replace(/^You are owed/, "You're owed")).toContain(shown.replace(/^You're square.*/, 'All square'))
+    expect(headline.replace(/^You are owed/, "You're owed")).toContain(shown)
     // The four lines really add up to the net.
     const amount = async (label: string) => Math.round(Number((await sheet.locator(`dt:text-is("${label}") + dd`).textContent())!.replace(/[^\d.-]/g, '')) * 100)
     const total = (await amount('Paid for the group')) - (await amount('Your share of expenses')) + (await amount('Payments made')) - (await amount('Payments received'))
     expect(Math.abs(total)).toBe(Math.round(Number(net.replace(/[^\d.]/g, '')) * 100))
   })
 }
+
+test('one tap from Money to the amount, with the cursor in it', async ({ page, mock }) => {
+  await money(page, mock)
+  await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toBeFocused()
+  await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add expense')
+  await page.getByRole('textbox', { name: 'Amount' }).fill('60')
+  await expect(editor(page).locator('button[type="submit"]')).toHaveText('Add £60')
+})
+
+test('a scan that fails keeps what was already typed, with the photo attached', async ({ page, mock }) => {
+  await money(page, mock)
+  mock.override({ match: (t) => t === 'functions/parse-receipt', status: 500, body: { error: 'x' } })
+  await openAddExpense(page)
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Half typed')
+  await page.getByRole('button', { name: /Scan or attach a receipt/ }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
+  await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })
+  await page.getByRole('button', { name: /Enter it yourself instead/ }).click()
+  await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Half typed')
+  await expect(editor(page).getByText('Receipt attached')).toBeVisible()
+})
+
+test('the first expense is on the first screen, and no amount is red for being owed', async ({ page, mock }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, mock, 'participant')
+  await page.goto(`${T}/money`)
+  const row = page.getByRole('button', { name: /Welcome dinner/ })
+  await expect(row).toBeVisible()
+  const box = (await row.boundingBox())!
+  expect(box.y + box.height).toBeLessThan(844 - 64)
+  const red = await page.evaluate(() => {
+    const danger = document.createElement('i')
+    danger.style.color = 'var(--text-danger)'
+    document.body.append(danger)
+    const colour = getComputedStyle(danger).color
+    danger.remove()
+    return [...document.querySelectorAll('main *')].filter((e) => /[£¥€]\d/.test(e.textContent ?? '') && !e.children.length && getComputedStyle(e).color === colour).length
+  })
+  expect(red).toBe(0)
+})

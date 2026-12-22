@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SegmentedControl, Input } from '../../../components/ui'
+import { Banner, Chip, Input } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
@@ -34,11 +34,10 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
     onChange({ ...draft, adjustments: { ...draft.adjustments, service: { ...draft.adjustments.service, ...patch } } })
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Tax */}
       <div>
-        <label className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Tax</label>
-        <SegmentedControl options={MODE_OPTIONS} value={draft.adjustments.tax.mode} onChange={(mode) => updateTax({ mode })} fullWidth size="sm" />
+        <ModeChoice label="Tax" value={draft.adjustments.tax.mode} onChange={(mode) => updateTax({ mode })} />
         {draft.adjustments.tax.mode === 'added_on_top' && (
           <PercentQuickSelects value={draft.adjustments.tax.percent} onChange={(percent) => updateTax({ percent })} />
         )}
@@ -46,14 +45,7 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Service charge */}
       <div>
-        <label className="block text-sm font-medium text-[var(--text-primary)] mb-1.5">Service charge</label>
-        <SegmentedControl
-          options={MODE_OPTIONS}
-          value={draft.adjustments.service.mode}
-          onChange={(mode) => updateService({ mode })}
-          fullWidth
-          size="sm"
-        />
+        <ModeChoice label="Service charge" value={draft.adjustments.service.mode} onChange={(mode) => updateService({ mode })} />
         {draft.adjustments.service.mode === 'added_on_top' && (
           <PercentQuickSelects value={draft.adjustments.service.percent} onChange={(percent) => updateService({ percent })} />
         )}
@@ -76,7 +68,7 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
       </div>
 
       {/* Flat amounts printed on the receipt (no percent): added on top of the items. */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <FlatMinorInput label="Service (amount)" currency={draft.currency} minor={draft.flatServiceMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatServiceMinor: m })} />
         <FlatMinorInput label="Tax (amount)" currency={draft.currency} minor={draft.flatTaxMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatTaxMinor: m })} />
         <FlatMinorInput
@@ -91,31 +83,38 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       <Input
         label="Printed total (from receipt)"
-        size="sm"
         inputMode="decimal"
         value={draft.printedTotal}
         onChange={(e) => onChange({ ...draft, printedTotal: e.target.value })}
       />
 
       {/* Live reconciliation bar */}
-      <div
-        className={`rounded-[var(--radius-md)] border px-3 py-2.5 text-sm font-medium ${
-          reconciliation.isExact
-            ? 'bg-[var(--surface-success-soft)] border-[var(--border-success-soft)] text-[var(--text-success-on-soft)] dark:bg-success-900 dark:border-success-800 dark:text-success-300'
-            : 'bg-[var(--surface-warn-soft)] border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] dark:bg-warn-900 dark:border-warn-800 dark:text-warn-300'
-        }`}
-        role="status"
-      >
-        <div className="flex items-center justify-between">
-          <span>{reconciliation.isExact ? '✓ Reconciled exactly' : "⚠️ Doesn't reconcile"}</span>
+      <Banner tone={reconciliation.isExact ? 'success' : 'warn'} role="status">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+          <span>{reconciliation.isExact ? 'Reconciled exactly' : "Doesn't reconcile"}</span>
           <span className="tabular-nums">{formatMoneyMinor(reconciliation.computedTotalMinor, draft.currency)}</span>
         </div>
         {!reconciliation.isExact && (
-          <p className="mt-1 text-xs opacity-90">
+          <p className="mt-1 text-meta">
             Off by {formatMoneyMinor(Math.abs(reconciliation.deltaMinor), draft.currency)} vs printed total{' '}
             {formatMoneyMinor(reconciliation.printedTotalMinor, draft.currency)}.
           </p>
         )}
+      </Banner>
+    </div>
+  )
+}
+
+function ModeChoice({ label, value, onChange }: { label: string; value: AdjustmentMode; onChange: (mode: AdjustmentMode) => void }) {
+  return (
+    <div role="group" aria-label={label}>
+      <p className="mb-2 text-meta font-medium text-[var(--text-secondary)]">{label}</p>
+      <div className="flex flex-wrap gap-2">
+        {MODE_OPTIONS.map((o) => (
+          <Chip key={o.value} selected={value === o.value} onClick={() => onChange(o.value)}>
+            {o.label}
+          </Chip>
+        ))}
       </div>
     </div>
   )
@@ -128,31 +127,23 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
     setText((current) => (decimalOr(current, 0, { maxDecimals: 2 }) === value ? current : value === 0 ? '' : String(value)))
   }, [value])
   return (
-    <div className="flex flex-wrap gap-1.5 mt-2">
+    <div className="flex flex-wrap gap-2 mt-2">
       {SERVICE_TAX_PERCENT_QUICK_SELECTS.map((pct) => (
-        <button
-          key={pct}
-          type="button"
-          onClick={() => onChange(pct)}
-          className={`px-2.5 py-1 rounded-[var(--radius-full)] text-xs font-medium border transition-colors ${
-            value === pct
-              ? 'bg-accent-600 border-accent-600 text-white'
-              : 'bg-[var(--surface-sunken)] border-transparent text-[var(--text-secondary)] hover:bg-[var(--border-subtle)]'
-          }`}
-        >
+        <Chip key={pct} selected={value === pct} onClick={() => onChange(pct)}>
           {pct}%
-        </button>
+        </Chip>
       ))}
       <input
         type="text"
         inputMode="decimal"
+        aria-label="Custom percentage"
         value={text}
         onChange={(e) => {
           setText(e.target.value)
           onChange(decimalOr(e.target.value, 0, { maxDecimals: 2 }))
         }}
         placeholder="Custom %"
-        className="w-20 h-7 px-2 rounded-[var(--radius-full)] border border-[var(--border-default)] bg-[var(--surface-raised)] text-xs focus:outline-none focus:ring-2 focus:ring-accent-500"
+        className="w-28 min-h-11 px-3 rounded-full border border-[var(--border-control)] bg-[var(--surface-raised)] text-body focus-visible:outline-2 focus-visible:outline-[var(--action)]"
       />
     </div>
   )
@@ -192,7 +183,6 @@ function FlatMinorInput({
   return (
     <Input
       label={label}
-      size="sm"
       inputMode={allowNegative ? 'text' : 'decimal'}
       value={text}
       onChange={(e) => {

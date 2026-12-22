@@ -1,7 +1,7 @@
 /**
- * Quick capture state machine (pure). The scan flow:
+ * Quick capture state machine (pure). The sheet opens on the form (`manual`); its receipt row starts the scan flow:
  *
- *   idle -> choose -> reading(uploading -> reading -> checking) -> success
+ *   manual -> choose -> reading(uploading -> reading -> checking) -> success
  *                         |                \-> failed (retry | enter it yourself)
  *                         \-> cancel -> choose
  *
@@ -69,6 +69,17 @@ const isCurrent = (s: QuickCaptureState, runId: number) => s.stage === 'reading'
 /** "Scan a receipt" picked. */
 export function chooseScan(s: QuickCaptureState): QuickCaptureState {
   return s.stage === 'idle' ? { ...s, stage: 'choose' } : s
+}
+
+/** The receipt row of an open form: show the photo buttons over it. */
+export function openScan(s: QuickCaptureState): QuickCaptureState {
+  if (s.stage !== 'manual' && s.stage !== 'success') return s
+  return { ...s, stage: 'choose', receiptPath: null, parsed: null, failure: null }
+}
+
+/** The scan sheet closed: back to the form. A run still going is ignored from here on. */
+export function closeScan(s: QuickCaptureState): QuickCaptureState {
+  return { ...s, stage: 'manual', runId: s.runId + 1, phase: 'uploading', receiptPath: null, parsed: null, failure: null }
 }
 
 /** Back from the photo buttons to the first choice. */

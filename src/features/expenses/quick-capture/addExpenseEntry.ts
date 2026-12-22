@@ -5,7 +5,7 @@
 import { FROZEN_WRITE_MESSAGE } from '../../../lib/writeRefusals'
 
 export const ADD_EXPENSE_LABEL = 'Add expense'
-export const ADD_EXPENSE_NAV_ICON = '＋'
+export const ADD_EXPENSE_NAV_ICON = '＋' // design-ok: unused since the bottom bar draws an icon; a test stub still names it
 export const SCAN_RECEIPT_CHOICE = {
   label: 'Scan a receipt',
   hint: "Take a photo and we'll read the items",

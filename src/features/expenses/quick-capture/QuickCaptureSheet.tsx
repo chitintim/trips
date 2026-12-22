@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Button, Spinner } from '../../../components/ui'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Modal, Button, Spinner, Banner, Icon } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { uploadReceipt, ReceiptUploadError, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { parseReceipt, describeScanFailure, isReceiptScanCancelled, RECEIPT_SCAN_TIMEOUT_MS } from '../../../lib/receiptParsing'
 import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
-import { addExpenseBlockedMessage, ADD_EXPENSE_LABEL, SCAN_RECEIPT_CHOICE, ENTER_YOURSELF_CHOICE } from './addExpenseEntry'
+import { addExpenseBlockedMessage, ADD_EXPENSE_LABEL, SCAN_RECEIPT_CHOICE } from './addExpenseEntry'
+import { ReceiptScanContext } from './receiptScanContext'
 import {
-  initialQuickCaptureState, chooseScan, backToIdle, startScan, uploaded, uploadFailed, parseSucceeded, parseFailed,
+  initialQuickCaptureState, openScan, closeScan, startScan, uploaded, uploadFailed, parseSucceeded, parseFailed,
   timedOut, cancel, retry, enterManually, failureActions, readingSubstage, showsEditor, READING_COPY,
   type QuickCaptureState,
   chooseAgain,
@@ -17,9 +18,6 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Trip } from '../../../types'
 
-const CHOICE_BUTTON =
-  'w-full flex items-center gap-3 text-left rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] px-4 py-3 min-h-14 press-scale'
-
 export interface QuickCaptureSheetProps {
   isOpen: boolean
   onClose: () => void
@@ -29,16 +27,12 @@ export interface QuickCaptureSheetProps {
 }
 
 /**
- * Add expense entry: "Scan a receipt" (take a photo, or choose a photo or PDF)
- * or "Enter it yourself". A scan uploads the file, runs parse-receipt and then
- * opens the SAME one-screen expense form pre-filled with what was read. If the
- * scan fails, the sheet says why in plain words, offers Try again when that
- * can help, and always offers to enter it yourself with the photo attached.
- * All state transitions live in quickCaptureState.ts (pure, unit-tested).
+ * Add expense: the one-screen form opens at once. Its receipt row opens the scan over it (take a photo, or choose a photo or
+ * PDF). A scan uploads the file, runs parse-receipt and then shows the SAME form filled in with what was read. If the scan
+ * fails, the sheet says why in plain words, offers Try again when that can help, and always offers to enter it yourself with
+ * the photo attached to the form as it stands. All state transitions live in quickCaptureState.ts (pure, unit-tested).
  *
- * Remount this component with a fresh `key` (e.g. tied to a
- * `openCount`/timestamp) every time it's opened from the shell's "+" FAB so
- * no previous capture's state leaks in (Form & Flow Standard point 2).
+ * Remount this component with a fresh `key` every time it is opened so no previous capture's state leaks in.
  */
 export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpenses }: QuickCaptureSheetProps) {
   const { user } = useAuth()
@@ -48,7 +42,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
 
   // The ref always holds the latest state so async steps can apply the pure
   // transitions (which ignore results from a stale runId) without stale closures.
-  const stateRef = useRef<QuickCaptureState>(initialQuickCaptureState())
+  const stateRef = useRef<QuickCaptureState>(enterManually(initialQuickCaptureState()))
   const [state, setStateRaw] = useState<QuickCaptureState>(stateRef.current)
   const update = useCallback((fn: (s: QuickCaptureState) => QuickCaptureState) => {
     const next = fn(stateRef.current)
@@ -56,6 +50,10 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     setStateRaw(next)
     return next
   }, [])
+
+  /** The scan the form shows. A new one remounts the form, so what was just scanned wins over anything typed or stored. */
+  const [scanned, setScanned] = useState<{ path: string | null; parsed: QuickCaptureState['parsed'] } | null>(null)
+  const [attachedPath, setAttachedPath] = useState<string | null>(null)
 
   const fileRef = useRef<File | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -107,7 +105,11 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     }, RECEIPT_SCAN_TIMEOUT_MS)
     try {
       const parsed = await parseReceipt(receiptPath, trip.id, { signal: controller.signal })
-      update((s) => parseSucceeded(s, runId, parsed))
+      const next = update((s) => parseSucceeded(s, runId, parsed))
+      if (next.stage === 'success' && next.runId === runId) {
+        setAttachedPath(null)
+        setScanned({ path: next.receiptPath, parsed: next.parsed })
+      }
     } catch (err) {
       // A user cancel or our own timeout is already reflected in state.
       if (isReceiptScanCancelled(err)) return
@@ -127,6 +129,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
       if (stateRef.current.runId !== runId) return // cancelled while uploading
       if (keepOriginal) {
         update((s) => originalAttached(s, runId, result.path))
+        setAttachedPath(result.path)
         return
       }
       update((s) => uploaded(s, runId, result.path))
@@ -171,6 +174,19 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     onClose()
   }
 
+  const closeScanSheet = () => {
+    abortRun()
+    update(closeScan)
+  }
+
+  const handleEnterYourself = () => {
+    const next = update(enterManually)
+    if (next.receiptPath) setAttachedPath(next.receiptPath)
+  }
+
+  const onScan = useCallback(() => void update(openScan), [update])
+  const receiptScan = useMemo(() => ({ onScan, attachedPath }), [onScan, attachedPath])
+
   const onInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = '' // lets the same file be picked again after a failure
@@ -179,65 +195,21 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
 
   const blockedMessage = addExpenseBlockedMessage(trip)
 
-  if (showsEditor(state) && !blockedMessage) {
-    return (
-      <ExpenseEditorWizard
-        key={state.receiptPath ?? 'quick-capture-form'}
-        isOpen={isOpen}
-        onClose={resetAndClose}
-        trip={trip}
-        participants={participants}
-        allExpenses={allExpenses}
-        draftOwnerId={user?.id}
-        initialReceiptPath={state.receiptPath}
-        initialParsedData={state.parsed}
-        initialParsedReceipt={state.parsed?.v2?.receipt ?? null}
-      />
-    )
-  }
-
   const substage = readingSubstage(state, parseElapsedMs)
   const actions = failureActions(state)
 
-  return (
-    <Modal isOpen={isOpen} onClose={resetAndClose} title={ADD_EXPENSE_LABEL} size="sm">
+  if (blockedMessage) {
+    return (
+      <Modal isOpen={isOpen} onClose={resetAndClose} title={ADD_EXPENSE_LABEL} size="sm">
+        <Banner tone="warn">{blockedMessage}</Banner>
+      </Modal>
+    )
+  }
+
+  const scanSheet = !showsEditor(state) && (
+    <Modal isOpen={isOpen} onClose={closeScanSheet} title={SCAN_RECEIPT_CHOICE.label} size="sm">
       <div ref={bodyRef}>
-        {blockedMessage && (
-          <div className="space-y-4">
-            <div className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300">
-              🔒 {blockedMessage}
-            </div>
-            <Button variant="secondary" fullWidth onClick={resetAndClose}>
-              Close
-            </Button>
-          </div>
-        )}
-
-        {!blockedMessage && state.stage === 'idle' && (
-          <div className="space-y-3">
-            <button
-              type="button"
-              data-autofocus
-              onClick={() => update(chooseScan)}
-              className={CHOICE_BUTTON}
-            >
-              <span className="text-2xl" aria-hidden="true">📷</span>
-              <span>
-                <span className="block font-medium text-[var(--text-primary)]">{SCAN_RECEIPT_CHOICE.label}</span>
-                <span className="block text-sm text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}</span>
-              </span>
-            </button>
-            <button type="button" onClick={() => update(enterManually)} className={CHOICE_BUTTON}>
-              <span className="text-2xl" aria-hidden="true">✍️</span>
-              <span>
-                <span className="block font-medium text-[var(--text-primary)]">{ENTER_YOURSELF_CHOICE.label}</span>
-                <span className="block text-sm text-[var(--text-secondary)]">{ENTER_YOURSELF_CHOICE.hint}</span>
-              </span>
-            </button>
-          </div>
-        )}
-
-        {!blockedMessage && state.stage === 'choose' && (
+        {state.stage === 'choose' && (
           <div className="space-y-3">
             <input
               ref={cameraInputRef}
@@ -258,48 +230,39 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               aria-hidden="true"
               onChange={onInputChange}
             />
-            <button type="button" data-autofocus onClick={() => cameraInputRef.current?.click()} className={CHOICE_BUTTON}>
-              <span className="text-2xl" aria-hidden="true">📷</span>
-              <span className="block font-medium text-[var(--text-primary)]">Take a photo</span>
-            </button>
-            <button type="button" onClick={() => libraryInputRef.current?.click()} className={CHOICE_BUTTON}>
-              <span className="text-2xl" aria-hidden="true">🖼️</span>
-              <span className="block font-medium text-[var(--text-primary)]">Choose a photo or PDF</span>
-            </button>
-            <Button variant="ghost" fullWidth onClick={() => update(backToIdle)}>
-              Back
+            <p className="text-body text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}.</p>
+            <Button fullWidth data-autofocus onClick={() => cameraInputRef.current?.click()} leftIcon={<Icon name="camera" />}>
+              Take a photo
+            </Button>
+            <Button variant="secondary" fullWidth onClick={() => libraryInputRef.current?.click()} leftIcon={<Icon name="image" />}>
+              Choose a photo or PDF
             </Button>
           </div>
         )}
 
-        {!blockedMessage && state.stage === 'reading' && (
+        {state.stage === 'reading' && (
           <div className="flex flex-col items-center justify-center py-8 gap-3">
             <Spinner size="lg" />
-            <p role="status" aria-live="polite" className="text-sm text-[var(--text-secondary)]">
+            <p role="status" aria-live="polite" className="text-body text-[var(--text-secondary)]">
               {READING_COPY[substage]}
             </p>
             {state.phase === 'parsing' && parseElapsedMs > 5000 && (
-              <p className="text-xs text-[var(--text-muted)] tabular-nums" aria-hidden="true">
+              <p className="text-meta text-[var(--text-muted)] tabular-nums" aria-hidden="true">
                 {Math.floor(parseElapsedMs / 1000)}s
               </p>
             )}
             <Button variant="secondary" data-autofocus onClick={handleCancel}>
-              Cancel
+              Stop reading
             </Button>
           </div>
         )}
 
-        {!blockedMessage && state.stage === 'failed' && state.failure && (
+        {state.stage === 'failed' && state.failure && (
           <div className="space-y-4">
-            <div
-              role="alert"
-              className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
-            >
-              {state.failure.message}
-            </div>
+            <Banner tone="warn" role="alert">{state.failure.message}</Banner>
             <div className="space-y-2">
               {actions.retry && (
-                <Button variant="primary" fullWidth data-autofocus onClick={handleRetry} className="min-h-14">
+                <Button fullWidth data-autofocus onClick={handleRetry}>
                   Try again
                 </Button>
               )}
@@ -307,22 +270,21 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
                 variant={actions.retry ? 'secondary' : 'primary'}
                 fullWidth
                 data-autofocus={actions.retry ? undefined : true}
-                onClick={() => update(enterManually)}
-                className="min-h-14"
+                onClick={handleEnterYourself}
               >
                 Enter it yourself instead
               </Button>
               {state.failure.code === 'upload' && (
-                <Button variant="ghost" fullWidth onClick={() => update(chooseAgain)}>
+                <Button variant="quiet" fullWidth onClick={() => update(chooseAgain)}>
                   Choose a different photo
                 </Button>
               )}
               {state.failure.keepOriginal && (
                 <>
-                  <Button variant="ghost" fullWidth onClick={handleAttachOriginal}>
+                  <Button variant="quiet" fullWidth onClick={handleAttachOriginal}>
                     Attach the original photo
                   </Button>
-                  <p className="text-center text-xs text-[var(--text-muted)]">It can't be read for you, and some phones and computers can't show it.</p>
+                  <p className="text-center text-meta text-[var(--text-muted)]">It can't be read for you, and some phones and computers can't show it.</p>
                 </>
               )}
             </div>
@@ -330,5 +292,24 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
         )}
       </div>
     </Modal>
+  )
+
+  // one-primary: the scan sheet's states are never on screen together.
+  return (
+    <ReceiptScanContext.Provider value={receiptScan}>
+      <ExpenseEditorWizard
+        key={scanned?.path ?? 'quick-capture-form'}
+        isOpen={isOpen}
+        onClose={resetAndClose}
+        trip={trip}
+        participants={participants}
+        allExpenses={allExpenses}
+        draftOwnerId={user?.id}
+        initialReceiptPath={scanned?.path ?? null}
+        initialParsedData={scanned?.parsed ?? null}
+        initialParsedReceipt={scanned?.parsed?.v2?.receipt ?? null}
+      />
+      {scanSheet}
+    </ReceiptScanContext.Provider>
   )
 }

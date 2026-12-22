@@ -31,6 +31,6 @@ export const todayTabConfig: {
 } = {
   tabId: 'today',
   label: 'Today',
-  icon: '☀️',
+  icon: 'today',
   Component: TodayTab,
 }

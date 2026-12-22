@@ -1,36 +1,44 @@
-import { Card, Badge, Deadline } from '../../../components/ui'
+import { useNavigate } from 'react-router-dom'
+import { Badge, Card, Deadline, Icon, Row, Section } from '../../../components/ui'
 import { useBookings } from '../../../lib/queries/useBookings'
+import { DEEP_LINKS } from '../../../lib/todos/copy'
 
-/**
- * Key bookings summary (awaiting-departure Today layout): confirmed/pending
- * bookings with approaching cancellation deadlines flagged as Deadline chips.
- */
-export function KeyBookingsCard({ tripId }: { tripId: string }) {
+const SHOWN = 5
+
+/** The trip's bookings, with a free-cancellation date still to come. A status key is never shown as it is stored. */
+export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; onCheckBringList?: () => void }) {
+  const navigate = useNavigate()
   const { data: bookings = [] } = useBookings(tripId)
   const active = bookings.filter((b) => b.status !== 'cancelled')
-  if (active.length === 0) return null
+  if (active.length === 0 && !onCheckBringList) return null
 
   return (
-    <Card>
-      <Card.Content className="space-y-2">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Key bookings</h3>
-        <ul className="space-y-1.5">
-          {active.slice(0, 5).map((b) => (
-            <li key={b.id} className="flex items-center gap-2 text-sm">
-              <span aria-hidden="true">🧾</span>
-              <span className="truncate text-[var(--text-primary)]">{b.title}</span>
-              <Badge variant={b.status === 'confirmed' ? 'success' : 'neutral'} size="sm">
-                {b.status}
-              </Badge>
-              {b.cancellation_deadline && new Date(b.cancellation_deadline).getTime() > Date.now() && (
-                <span className="ml-auto shrink-0">
-                  <Deadline date={b.cancellation_deadline} kind="deadline" size="sm" />
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Card.Content>
-    </Card>
+    <Section title={active.length ? 'Bookings' : 'Before you go'}>
+      <Card noPadding>
+        {active.slice(0, SHOWN).map((b) => {
+          const pending = b.status === 'pending'
+          const free = b.cancellation_deadline && new Date(b.cancellation_deadline).getTime() > Date.now() ? b.cancellation_deadline : null
+          return (
+            <Row
+              key={b.id}
+              leading={<Icon name="ticket" />}
+              title={b.title}
+              meta={
+                free ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    Free cancellation <Deadline date={free} kind="deadline" size="sm" />
+                  </span>
+                ) : pending ? (
+                  'Not confirmed yet'
+                ) : undefined
+              }
+              trailing={pending ? undefined : <Badge variant="success">Booked</Badge>}
+              onClick={b.option_id ? () => navigate({ search: DEEP_LINKS.item(b.option_id as string) }) : undefined}
+            />
+          )
+        })}
+        {onCheckBringList && <Row leading={<Icon name="bring" />} title="Check the bring list" onClick={onCheckBringList} />}
+      </Card>
+    </Section>
   )
 }

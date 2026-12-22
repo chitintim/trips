@@ -1,0 +1,57 @@
+import { DateTile } from '../../../components/ui'
+import { daysUntil } from '../../../lib/dates'
+import { formatDateLong, formatDateRange, useTripToday } from '../../../lib/time'
+import { getTripStatusLabel } from '../../../lib/tripStatus'
+import { dayNofM } from '../../plan/lib/derivedMilestones'
+import type { Trip, TripStatus } from '../../../types'
+
+export interface TripTopProps {
+  trip: Trip
+  /** effectiveTripStage(trip). */
+  stage: TripStatus
+  /** "You set off tomorrow", when the person's own travel starts before the trip does. */
+  setOff?: string | null
+}
+
+/**
+ * The top of Today: the date tile, the one line that matters about time ("16 days to go", "Day 2 of 8", the place once it is over), then place, dates
+ * and stage. The trip's name is in the header above. Everything is judged on the trip's calendar, and turns at the trip's midnight.
+ */
+export function TripTop({ trip, stage, setOff }: TripTopProps) {
+  const today = useTripToday(trip)
+  const day = stage === 'trip_ongoing' ? dayNofM(today, trip.start_date, trip.end_date) : null
+  const days = daysUntil(trip.start_date, today)
+  const finished = stage === 'trip_completed'
+  const range = `${formatDateRange(trip.start_date, trip.end_date)} · ${getTripStatusLabel(stage)}`
+
+  let headline: string
+  let lines: Array<string | null | undefined>
+  if (day) {
+    headline = `Day ${day.n} of ${day.m}`
+    lines = [trip.location, formatDateLong(today).replace(/ \d{4}$/, '')]
+  } else if (finished) {
+    headline = trip.location || getTripStatusLabel(stage)
+    lines = [range]
+  } else if (days >= 0) {
+    headline = days === 0 ? 'It starts today' : `${days} ${days === 1 ? 'day' : 'days'} to go`
+    lines = [trip.location, range]
+  } else {
+    headline = trip.location || getTripStatusLabel(stage)
+    lines = [range]
+  }
+
+  return (
+    <div className="flex items-center gap-3" data-testid="trip-top">
+      <DateTile seed={trip.id} date={day ? today : trip.start_date} />
+      <div className="min-w-0 flex-1">
+        <p className="break-words text-heading text-[var(--text-primary)]">{headline}</p>
+        {lines.filter(Boolean).map((line) => (
+          <p key={line} className="break-words text-meta text-[var(--text-muted)]">
+            {line}
+          </p>
+        ))}
+        {setOff && <p className="break-words text-meta font-medium text-[var(--text-primary)]">{setOff}</p>}
+      </div>
+    </div>
+  )
+}

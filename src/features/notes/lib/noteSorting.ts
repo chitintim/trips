@@ -38,16 +38,15 @@ export function formatRelativeTime(timestamp: string, now: Date = new Date()): s
 
 export interface NoteTypeStyle {
   label: string
-  icon: string
-  badgeClassName: string
 }
 
+/** Inside a trip these are all notes: the pinned kind is never called an announcement (docs/GLOSSARY.md, that is the site-wide one). */
 export const NOTE_TYPE_CONFIG: Record<NoteType, NoteTypeStyle> = {
-  announcement: { label: 'Announcement', icon: '📢', badgeClassName: 'bg-warn-100 text-warn-800 dark:bg-warn-950 dark:text-warn-300' },
-  note: { label: 'Note', icon: '📝', badgeClassName: 'bg-accent-100 text-accent-800 dark:bg-accent-950 dark:text-accent-300' },
-  reminder: { label: 'Reminder', icon: '⏰', badgeClassName: 'bg-warn-100 text-warn-700 dark:bg-warn-950 dark:text-warn-400' },
-  question: { label: 'Discussion', icon: '💬', badgeClassName: 'bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300' },
-  info: { label: 'Info', icon: 'ℹ️', badgeClassName: 'bg-success-100 text-success-800 dark:bg-success-950 dark:text-success-300' },
+  announcement: { label: 'Pinned' },
+  note: { label: 'Note' },
+  reminder: { label: 'Reminder' },
+  question: { label: 'Discussion' },
+  info: { label: 'Info' },
 }
 
 export const NOTE_CONTENT_MAX_LENGTH = 1000

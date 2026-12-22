@@ -1,35 +1,41 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo, useState } from 'react'
-import { Button, Card, Skeleton } from '../../../components/ui'
-import { useBriefData, BriefCover, OrganizerMessageCard, WhosInRow } from '../../brief'
+import { Button, Card, Icon, Row, Section, Skeleton } from '../../../components/ui'
+import { useBriefData, OrganizerMessageCard, WhosInRow } from '../../brief'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
+import { useAuth } from '../../../hooks/useAuth'
 import { StatusModal } from '../../people'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
+import { rsvpStandingLine } from '../../people/lib/rsvpStanding'
 import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
-import { areYouComing } from '../lib/areYouComing'
-import { AreYouComingCard } from './AreYouComingCard'
+import { setOffLine } from '../../people/lib/setOffLine'
+import { earliestOwnTravelDate } from '../../people/lib/travelDetails'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { usePlanItems } from '../../plan'
-import { formatTime } from '../../timeline'
-import { AnnouncementsSection } from './AnnouncementsSection'
-import { YourCostCard } from './YourCostCard'
-import { YourTravelCard } from './YourTravelCard'
-import { CountdownHero } from './CountdownHero'
-import { TripProgressStrip } from './TripProgressStrip'
-import { NowNextCard } from './NowNextCard'
-import { SettleStatusCard } from './SettleStatusCard'
-import { RecentActivitySection } from './RecentActivitySection'
-import { StageSuggestionCard } from './StageSuggestionCard'
-import { SetDatesFromWinnerCard } from './SetDatesFromWinnerCard'
-import { KeyBookingsCard } from './KeyBookingsCard'
-import { YourTodosCard } from './YourTodosCard'
-import { OrganiserSummaryCard } from './OrganiserSummaryCard'
-import { CapacityCard } from './CapacityCard'
 import { LeftoverNoticeCard } from '../../organizer'
-import { tripStageRank } from '../../../lib/tripStage'
+import { useTimeline } from '../../../lib/queries/useTimeline'
+import { useTodos } from '../../../lib/queries/useTodos'
+import { daysUntil } from '../../../lib/dates'
 import { useTripToday } from '../../../lib/time'
 import type { Trip, TripStatus } from '../../../types'
+import { areYouComing } from '../lib/areYouComing'
+import { waitingLine } from '../lib/todoRows'
+import { useMoneyPosition } from '../lib/useMoneyPosition'
+import type { ConsoleViewName } from '../lib/organisingList'
+import { AreYouComingCard } from './AreYouComingCard'
+import { AnnouncementsSection } from './AnnouncementsSection'
+import { CapacityCard } from './CapacityCard'
+import { KeyBookingsCard } from './KeyBookingsCard'
+import { MightCostSection } from './MightCostSection'
+import { NowNextCard } from './NowNextCard'
+import { OrganisingSection } from './OrganisingSection'
+import { RecentActivitySection } from './RecentActivitySection'
+import { MoneyNowSection, SettleStatusCard } from './SettleStatusCard'
+import { TripTop } from './TripTop'
+import { YourCostCard } from './YourCostCard'
+import { YOUR_TODOS_ANCHOR, YourTodosCard } from './YourTodosCard'
+import { YourTravelCard } from './YourTravelCard'
 
 export interface TodayTabProps {
   trip: Trip
@@ -37,7 +43,7 @@ export interface TodayTabProps {
   effectiveStage: TripStatus
   isOrganizer: boolean
   onNavigate: (spaceId: string) => void
-  onOpenConsole: () => void
+  onOpenConsole: (view?: ConsoleViewName) => void
   onOpenRecap: () => void
   onQuickCapture: () => void
   /** Opens the Actions sheet (trip to-dos + bring list); pass 'bring' to land on the packing segment. */
@@ -45,215 +51,176 @@ export interface TodayTabProps {
 }
 
 /**
- * Today — the stage-aware home (UX_REDESIGN §1 + Part 2 layouts). One
- * scrollable action center per lifecycle stage, leading with "your turn",
- * absorbing the old Brief and Notes tabs, and hosting the organizer's
- * organiser summary + suggestion cards. Part 3's date-intelligence cards slot
- * into the same stack (each layout is just an ordered list of sections).
+ * Today: it opens with the one thing that matters to the person now, in one of five situations (not replied, coming, organiser, on the trip, after it),
+ * with at most one filled button. The first that applies gets it: not replied and can be asked ("I'm in"); not replied but full or closed (none); on
+ * the trip ("Add expense"); finished and owing ("Settle up"); questions to answer ("Answer all"). An archived trip has none.
  */
-export function TodayTab({
-  trip,
-  effectiveStage,
-  isOrganizer,
-  onNavigate,
-  onOpenConsole,
-  onOpenRecap,
-  onQuickCapture,
-  onOpenActions,
-}: TodayTabProps) {
+export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpenConsole, onOpenRecap, onQuickCapture, onOpenActions }: TodayTabProps) {
   const brief = useBriefData(trip.id)
+  const { user } = useAuth()
   const myStanding = useMyRsvpStanding(trip, brief.participants, brief.myParticipant?.user_id)
   const write = tripWriteState(trip)
-  const firstRun = areYouComing({ trackingOn: trip.confirmation_enabled === true && !write.readOnly, me: brief.myParticipant, standing: myStanding })
+  const readOnly = !!write.readOnly
+  const firstRun = areYouComing({ trackingOn: trip.confirmation_enabled === true && !readOnly, me: brief.myParticipant, standing: myStanding })
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
+  const { held, info } = useTodos(trip.id)
+  const position = useMoneyPosition(trip)
+  const { data: events } = useTimeline(trip.id)
+  const today = useTripToday(trip)
 
-  if (brief.isLoading) {
-    return (
-      <div className="space-y-4 max-w-2xl mx-auto">
-        <Skeleton variant="card" height={160} />
-        <Skeleton variant="list" lines={4} />
-      </div>
+  if (brief.isLoading) return <TodaySkeleton />
+
+  const me = brief.myParticipant
+  const status = me?.confirmation_status
+  const underway = effectiveStage === 'trip_ongoing'
+  const finished = effectiveStage === 'trip_completed'
+  const earlyStage = effectiveStage === 'gathering_interest' || effectiveStage === 'confirming_participants'
+  const bookingStage = effectiveStage === 'booking_details' || effectiveStage === 'booked_awaiting_departure'
+  const tracking = trip.confirmation_enabled === true
+  // Coming = on the trip; with reply tracking on, only once confirmed.
+  const isComing = !!me && (tracking ? status === 'confirmed' : status !== 'declined' && status !== 'cancelled' && status !== 'waitlist')
+
+  const standingReplaces = !readOnly && !!myStanding && standingReplacesAnswerButton(myStanding)
+  // "Are you coming?" is the thing on the page: either the question, or (full, place held, replies closed) why it is not being asked.
+  const asking = !underway && !finished && tracking && !!me && me.active !== false && (status ?? 'pending') === 'pending' && (firstRun.show || standingReplaces)
+  // The standing line: always when it takes the question's place; in the "Who's coming" stages also for the waitlist.
+  const showStanding = !readOnly && !!myStanding && (standingReplaces || (earlyStage && !!rsvpStandingLine(myStanding, trip.name)))
+
+  const owes = finished && !!position && position.kind === 'owe' && !position.view.square
+  const answerFilled = !readOnly && !asking && !underway && !owes
+
+  const ask = (answer?: RsvpAnswer) => {
+    setRsvpPreset(answer)
+    setRsvpOpen(true)
+  }
+
+  const setOff =
+    !underway && !finished && daysUntil(trip.start_date, today) > 0 ? setOffLine(earliestOwnTravelDate(events ?? [], user?.id), trip.start_date, today) : null
+
+  const standingCard = showStanding && myStanding && (
+    <Card data-testid="rsvp-standing-card">
+      <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={ask} />
+    </Card>
+  )
+  const todos = (
+    <YourTodosCard
+      tripId={trip.id}
+      onOpenAll={() => onOpenActions('actions')}
+      asking={asking}
+      shownAbove={[...(asking && firstRun.show ? (['rsvp'] as const) : []), ...(owes ? (['pay'] as const) : [])]}
+      filled={answerFilled}
+      readOnly={readOnly}
+    />
+  )
+  const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} />
+  const message = tracking && (asking || earlyStage) && <OrganizerMessageCard message={trip.confirmation_message} />
+  const whos = (asking || earlyStage) && (
+    <WhosInRow participants={brief.participants} trackingOn={tracking} onOpenPeople={() => onNavigate('people')}>
+      <CapacityCard trip={trip} participants={brief.participants} myParticipant={me} confirmedCount={brief.confirmedCount} onOpenStatusModal={ask} />
+    </WhosInRow>
+  )
+  const notes = <AnnouncementsSection trip={trip} isOrganizer={organiser} />
+  const travel = <YourTravelCard trip={trip} effectiveStage={effectiveStage} isComing={isComing} />
+  const activity = <RecentActivitySection tripId={trip.id} />
+
+  let body: React.ReactNode
+  if (asking) {
+    body = (
+      <>
+        {/* ?open=todos lands on the question: it is the to-do. */}
+        <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
+          {firstRun.show ? (
+            <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} onAnswer={ask} />
+          ) : (
+            standingCard
+          )}
+        </div>
+        {message}
+        {whos}
+        <MightCostSection trip={trip} />
+        {held.length > 0 && (
+          <Section title="After you reply">
+            <Card noPadding>
+              <Row leading={<Icon name="todos" />} title={waitingLine(held.length)} meta="They only matter if you’re coming." onClick={() => onOpenActions('actions')} />
+            </Card>
+          </Section>
+        )}
+        {todos}
+        {organising}
+        {notes}
+      </>
+    )
+  } else if (underway) {
+    body = (
+      <>
+        {standingCard}
+        <NowNextCard trip={trip} />
+        <TodayItemsRow trip={trip} onOpenPlan={() => onNavigate('plan')} />
+        {!write.moneyLocked && (
+          <Button fullWidth leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
+            Add expense
+          </Button>
+        )}
+        {todos}
+        <MoneyNowSection trip={trip} position={position} onNavigate={onNavigate} />
+        {organising}
+        {notes}
+        {activity}
+      </>
+    )
+  } else if (finished) {
+    body = (
+      <>
+        {standingCard}
+        <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly} waiting={info.some((i) => i.kind === 'settle_waiting')} />
+        {todos}
+        {organising}
+        {travel}
+        <YourCostCard trip={trip} />
+        <Section title="Looking back">
+          <Card noPadding>
+            <Row leading={<Icon name="flag" />} title="The recap is ready" meta="Totals, superlatives and the story of the trip" onClick={onOpenRecap} />
+            <AnnouncementsSection trip={trip} isOrganizer={organiser} lookingBack />
+            <Row data-testid="all-todos-row" leading={<Icon name="todos" />} title="Shared to-do history" onClick={() => onOpenActions('actions')} />
+          </Card>
+        </Section>
+        {activity}
+      </>
+    )
+  } else {
+    body = (
+      <>
+        {standingCard}
+        {todos}
+        {organising}
+        {message}
+        {whos}
+        {notes}
+        {travel}
+        <YourCostCard trip={trip} />
+        {bookingStage && (
+          <KeyBookingsCard tripId={trip.id} onCheckBringList={effectiveStage === 'booked_awaiting_departure' ? () => onOpenActions('bring') : undefined} />
+        )}
+        {activity}
+      </>
     )
   }
 
-  const todos = <YourTodosCard tripId={trip.id} onOpenAll={() => onOpenActions('actions')} askedAbove={firstRun.show} />
-  const yourCost = <YourCostCard trip={trip} />
-  // Coming = on the trip; with RSVP tracking on, only once confirmed.
-  const status = brief.myParticipant?.confirmation_status
-  const isComing =
-    !!brief.myParticipant &&
-    (trip.confirmation_enabled === true
-      ? status === 'confirmed'
-      : status !== 'declined' && status !== 'cancelled' && status !== 'waitlist')
-  const yourTravel = <YourTravelCard trip={trip} effectiveStage={effectiveStage} isComing={isComing} />
-  // Once the trip is over the old announcements fold away behind one line (they are history, not news)
-  const announcements = <AnnouncementsSection trip={trip} isOrganizer={organiser} collapseOld={tripStageRank(effectiveStage) >= tripStageRank('trip_completed')} />
-  const activity = <RecentActivitySection tripId={trip.id} />
-  // Organiser-only: the summary, plus the two prompts that have no to-do yet
-  // (move the stage forward, set dates from the winning range).
-  const organiserCards = organiser && (
-    <>
-      <OrganiserSummaryCard tripId={trip.id} onOpenConsole={onOpenConsole} />
-      <SetDatesFromWinnerCard trip={trip} />
-      <StageSuggestionCard trip={trip} effectiveStage={effectiveStage} />
-    </>
-  )
-
-  let layout: React.ReactNode
-  switch (effectiveStage) {
-    case 'gathering_interest':
-    case 'confirming_participants':
-      layout = (
-        <>
-          <BriefCover trip={trip} statusOverride={effectiveStage} />
-          {todos}
-          {yourTravel}
-          {yourCost}
-          {trip.confirmation_enabled === true && <OrganizerMessageCard message={trip.confirmation_message} />}
-          <CapacityCard
-            trip={trip}
-            participants={brief.participants}
-            myParticipant={brief.myParticipant}
-            confirmedCount={brief.confirmedCount}
-            onOpenStatusModal={(answer) => {
-              setRsvpPreset(answer)
-              setRsvpOpen(true)
-            }}
-          />
-          <WhosInRow
-            participants={brief.participants}
-            trackingOn={trip.confirmation_enabled === true}
-            onOpenPeople={() => onNavigate('people')}
-          />
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-      break
-
-    case 'booking_details':
-      layout = (
-        <>
-          {todos}
-          {yourTravel}
-          {yourCost}
-          <KeyBookingsCard tripId={trip.id} />
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-      break
-
-    case 'booked_awaiting_departure':
-      layout = (
-        <>
-          <CountdownHero trip={trip} />
-          {todos}
-          {yourTravel}
-          {yourCost}
-          <KeyBookingsCard tripId={trip.id} />
-          <ChecklistNudgeCard onOpen={() => onOpenActions('bring')} />
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-      break
-
-    case 'trip_ongoing':
-      layout = (
-        <>
-          <TripProgressStrip trip={trip} />
-          {todos}
-          {yourCost}
-          <NowNextCard trip={trip} />
-          <TodayItemsList trip={trip} onOpenPlan={() => onNavigate('plan')} />
-          {!write.moneyLocked && (
-            <div className="flex gap-2">
-              <Button variant="secondary" fullWidth onClick={onQuickCapture}>
-                ＋ Add expense
-              </Button>
-            </div>
-          )}
-          <SettleStatusCard trip={trip} onNavigate={onNavigate} />
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-      break
-
-    case 'trip_completed':
-      layout = (
-        <>
-          {todos}
-          <SettleStatusCard trip={trip} onNavigate={onNavigate} />
-          {yourTravel}
-          {yourCost}
-          <RecapTeaserCard onOpenRecap={onOpenRecap} />
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-      break
-
-    default:
-      layout = (
-        <>
-          {todos}
-          {yourTravel}
-          {yourCost}
-          {announcements}
-          {organiserCards}
-          {activity}
-        </>
-      )
-  }
-
   return (
-    <div className="space-y-4 max-w-2xl mx-auto">
-      {firstRun.show && brief.myParticipant && (
-        <AreYouComingCard
-          tripName={trip.name}
-          deadline={trip.confirmation_deadline}
-          trip={trip}
-          late={firstRun.late}
-          onAnswer={(answer) => {
-            setRsvpPreset(answer)
-            setRsvpOpen(true)
-          }}
-        />
-      )}
-      {/* The Who's coming stages say this in their capacity card; every other stage has no card for it, so say it here. */}
-      {!write.readOnly && myStanding && standingReplacesAnswerButton(myStanding) && effectiveStage !== 'gathering_interest' && effectiveStage !== 'confirming_participants' && (
-        <Card data-testid="rsvp-standing-card">
-          <Card.Content>
-            <RsvpStandingNotice
-              standing={myStanding}
-              tripName={trip.name}
-              onAnswer={(answer) => {
-                setRsvpPreset(answer)
-                setRsvpOpen(true)
-              }}
-            />
-          </Card.Content>
-        </Card>
-      )}
-      {!write.readOnly && <LeftoverNoticeCard tripId={trip.id} />}
-      {layout}
+    <div className="mx-auto max-w-2xl space-y-6">
+      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} />
+      {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
+      {body}
 
-      {brief.myParticipant && (
+      {me && (
         <StatusModal
           isOpen={rsvpOpen}
           onClose={() => setRsvpOpen(false)}
           tripId={trip.id}
-          participant={brief.myParticipant}
+          participant={me}
           participants={brief.participants}
           capacityLimit={trip.capacity_limit}
           confirmedCount={brief.confirmedCount}
@@ -264,62 +231,34 @@ export function TodayTab({
   )
 }
 
-/** Small "today's items" list under the NOW/NEXT card (ongoing layout). */
-function TodayItemsList({ trip, onOpenPlan }: { trip: Trip; onOpenPlan: () => void }) {
+/** The same layout while the trip's people load: the top, a card, a short list. */
+function TodaySkeleton() {
+  return (
+    <div className="mx-auto max-w-2xl space-y-6" data-testid="today-loading">
+      <div className="flex items-center gap-3">
+        <Skeleton variant="card" width={48} height={52} />
+        <div className="flex-1">
+          <Skeleton variant="text" lines={3} />
+        </div>
+      </div>
+      <Skeleton variant="card" height={160} />
+      <Card>
+        <Skeleton variant="list" lines={3} />
+      </Card>
+    </div>
+  )
+}
+
+/** The rest of today's plan is one row under Now and next: how many things, and the way to them. */
+function TodayItemsRow({ trip, onOpenPlan }: { trip: Trip; onOpenPlan: () => void }) {
   const { items } = usePlanItems(trip.id)
   const iso = useTripToday(trip)
-  const today = useMemo(() => {
-    return items
-      .filter((i) => i.date === iso && (i.stage === 'decided' || i.stage === 'booked'))
-      .sort((a, b) => (a.startTime ?? '').localeCompare(b.startTime ?? ''))
-  }, [items, iso])
+  const count = useMemo(() => items.filter((i) => i.date === iso && (i.stage === 'decided' || i.stage === 'booked')).length, [items, iso])
 
-  if (today.length === 0) return null
+  if (count === 0) return null
   return (
-    <Card>
-      <Card.Content className="space-y-1.5">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Today's plan</h3>
-        <ul className="space-y-1">
-          {today.map((item) => (
-            <li key={item.id}>
-              <button type="button" onClick={onOpenPlan} className="w-full text-left text-sm text-[var(--text-secondary)] flex items-center gap-2 py-1 hover:text-[var(--text-primary)]">
-                <span className="text-xs text-[var(--text-muted)] w-14 shrink-0">{item.startTime ? formatTime(item.startTime) : '—'}</span>
-                <span className="truncate">{item.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Card.Content>
-    </Card>
-  )
-}
-
-// v2.2: the bring list lives in the Actions sheet ('bring' segment), not
-// under People — the nudge opens the sheet there directly.
-function ChecklistNudgeCard({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button
-      onClick={onOpen}
-      className="w-full text-left rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--border-default)] transition-colors"
-    >
-      <span className="text-sm text-[var(--text-primary)]">🎒 Check the bring list</span>
-      <span className="text-sm text-[var(--text-muted)]">To-dos →</span>
-    </button>
-  )
-}
-
-function RecapTeaserCard({ onOpenRecap }: { onOpenRecap: () => void }) {
-  return (
-    <Card hoverable clickable onClick={onOpenRecap}>
-      <Card.Content className="flex items-center justify-between gap-3 py-4">
-        <div>
-          <h3 className="font-semibold text-[var(--text-primary)]">🎉 The recap is ready</h3>
-          <p className="text-sm text-[var(--text-secondary)] mt-0.5">Totals, superlatives and the story of the trip.</p>
-        </div>
-        <span aria-hidden="true" className="text-[var(--text-muted)]">
-          →
-        </span>
-      </Card.Content>
+    <Card noPadding>
+      <Row leading={<Icon name="plan" />} title="Today's plan" meta={`${count} ${count === 1 ? 'thing' : 'things'} today`} onClick={onOpenPlan} />
     </Card>
   )
 }

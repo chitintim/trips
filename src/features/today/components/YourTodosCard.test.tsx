@@ -1,41 +1,92 @@
 // @vitest-environment happy-dom
-/** "Are you coming?" is shown once: by the card at the top of Today when that shows, otherwise as a row here. The count includes it either way. */
-import { render, screen, cleanup } from '@testing-library/react'
+/** "Your to-dos": personal only, the reply listed once (by the card above), questions as one card, and no to-do rows that wait. */
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Todo } from '../../../lib/todos/types'
-import { YourTodosCard } from './YourTodosCard'
+import { YourTodosCard, type YourTodosCardProps } from './YourTodosCard'
 
-const todos = [
-  { id: 'rsvp:t', kind: 'rsvp', title: 'Are you coming to Japan?', actionLabel: 'Answer', link: '?open=rsvp', overdue: false, group: 'personal' },
-  { id: 'travel:t', kind: 'travel', title: 'Add your travel', actionLabel: 'Add', link: '?open=travel-details', overdue: false, group: 'personal' },
-] as unknown as Todo[]
+const todo = (kind: string, id: string, title: string, extra: Partial<Todo> = {}) =>
+  ({ id: `${kind}:${id}`, kind, title, subtitle: null, link: `?open=${kind}:${id}`, overdue: false, group: 'personal', ...extra }) as unknown as Todo
+const state = vi.hoisted(() => ({ todos: [] as unknown[], isError: false }))
 
-vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos, info: [], isLoading: false, isError: false }) }))
+vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos: state.todos, info: [], isLoading: false, isError: state.isError }) }))
 vi.mock('../../actions/lib/useTodoGroups', () => ({ useTodoGroups: () => ({ groups: [], isLoading: true, isError: false, isParticipant: true, finished: false }) }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' } }) }))
+vi.mock('../lib/useTickTodo', () => ({ useTickTodo: () => ({ ticked: [], tick: () => {} }) }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  state.isError = false
+})
 
-const draw = (askedAbove: boolean) =>
-  render(
-    <MemoryRouter>
-      <YourTodosCard tripId="t" askedAbove={askedAbove} />
-    </MemoryRouter>
+const draw = (todos: Todo[], props: Partial<YourTodosCardProps> = {}) => {
+  state.todos = todos
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <YourTodosCard tripId="t" {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>
   )
+}
+const reply = todo('rsvp', 't', 'Are you coming to Japan?')
+const pay = todo('pay', 's', 'Pay Sam £10')
 
-describe('YourTodosCard and the "Are you coming?" card', () => {
-  it('leaves the reply row to the card above, keeping the count', () => {
-    draw(true)
+describe('Your to-dos', () => {
+  it('leaves the reply to the card above, keeping it in the count', () => {
+    draw([reply, pay], { asking: true, shownAbove: ['rsvp'] })
     expect(screen.queryByText('Are you coming to Japan?')).toBeNull()
-    expect(screen.getByText('Add your travel')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('2 to')
-    expect(screen.getByText('Includes your reply, asked at the top of this page.')).toBeTruthy()
+    expect(screen.getByText('Pay Sam £10')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 2')
+    expect(screen.getByText('Includes your reply, asked above.')).toBeTruthy()
   })
 
-  it('lists it when no card is showing', () => {
-    draw(false)
-    expect(screen.getByText('Are you coming to Japan?')).toBeTruthy()
-    expect(screen.queryByText('Includes your reply, asked at the top of this page.')).toBeNull()
+  it('says nothing at all when the reply is the only thing', () => {
+    const { container } = draw([reply], { asking: true, shownAbove: ['rsvp'] })
+    expect(container.textContent).toBe('')
+  })
+
+  it('leaves organiser to-dos to the Organising list', () => {
+    draw([pay, todo('org_book', 'o', 'Book: Pass', { group: 'organiser' })])
+    expect(screen.queryByText('Book: Pass')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 1')
+  })
+
+  it('shows four rows, overdue first, then "See all"; a task has a tick box and the bring emoji is gone', () => {
+    const tasks = [1, 2, 3, 4].map((n) => todo('task', String(n), `Task ${n}`, { link: `?open=todo:${n}` }))
+    draw([...tasks, todo('task', 'b', '🎒 Bring: Goggles', { link: '?open=bring:b', overdue: true, subtitle: 'You' })])
+    const rows = screen.getAllByTestId('today-todo')
+    expect(rows).toHaveLength(4)
+    expect(rows[0].textContent).toContain('Bring: Goggles')
+    expect(rows[0].textContent).toContain('Overdue · You')
+    expect(rows[0].textContent).not.toContain('🎒')
+    expect(screen.getByRole('checkbox', { name: 'Mark done: Task 1' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'See all 5' }))
+    expect(screen.getAllByTestId('today-todo')).toHaveLength(5)
+  })
+
+  it('gathers questions into one card, outlined unless it is the page’s one filled button', () => {
+    draw([todo('answer', 'a', 'Which lodge?'), todo('answer', 'b', 'Which day?')], { filled: true })
+    expect(screen.getByText('2 questions need your answer')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Answer all (2)' }).className).toContain('bg-[var(--action)]')
+    cleanup()
+    draw([todo('answer', 'a', 'Which lodge?')])
+    expect(screen.getByRole('button', { name: 'Answer' }).className).not.toContain('bg-[var(--action)]')
+  })
+
+  it('has nothing to tick on an archived trip', () => {
+    draw([todo('task', '1', 'Task 1', { link: '?open=todo:1' })], { readOnly: true })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('says one line when nothing is waiting, and offers Try again when loading failed', () => {
+    draw([])
+    expect(screen.getByText("You're all set")).toBeTruthy()
+    cleanup()
+    state.isError = true
+    draw([])
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 })

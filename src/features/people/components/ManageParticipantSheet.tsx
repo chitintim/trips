@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal, Button, Badge, UserAvatar, ConfirmationStatusBadge, useToast } from '../../../components/ui'
+import { Banner, Modal, Button, UserAvatar, useToast } from '../../../components/ui'
 import { useSetParticipantActive, useSetParticipantRole } from '../../../lib/queries/useConfirmations'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
@@ -7,6 +7,7 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { personName } from '../lib/personName'
+import { rsvpStatusLabel } from '../lib/rsvpLabels'
 
 interface ManageParticipantSheetProps {
   tripId: string
@@ -118,90 +119,80 @@ export function ManageParticipantSheet({
 
   return (
     <Modal isOpen onClose={onClose} size="sm" title="Manage person">
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="flex items-center gap-3">
           <UserAvatar avatarData={participant.user} size="md" />
-          <div className="flex-1 min-w-0">
-            <p className="font-medium text-[var(--text-primary)] truncate">
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-body font-semibold text-[var(--text-primary)]">
               {name}
-              {isSelf && <span className="text-[var(--text-muted)] font-normal"> (you)</span>}
+              {isSelf && <span className="font-normal text-[var(--text-muted)]"> (you)</span>}
             </p>
-            <div className="flex items-center gap-2 mt-1">
-              <Badge variant={participant.role === 'organizer' ? 'secondary' : 'neutral'} size="sm">
-                {participant.role === 'organizer' ? 'Organiser' : 'Participant'}
-              </Badge>
-              {confirmationEnabled && <ConfirmationStatusBadge status={participant.confirmation_status || 'pending'} size="sm" />}
-            </div>
+            <p className="text-meta text-[var(--text-muted)]">
+              {[participant.role === 'organizer' ? 'Organiser' : 'Participant', confirmationEnabled ? rsvpStatusLabel(participant.confirmation_status) : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
           </div>
         </div>
 
-        {guard.loading && (
-          <div className="text-xs text-[var(--text-muted)]">Checking {name}&apos;s balance…</div>
-        )}
+        {guard.loading && <p className="text-meta text-[var(--text-muted)]">Checking {name}&apos;s balance…</p>}
         {blockingBalance && (
-          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-            {balanceMinor > 0
-              ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}`
-              : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
-            {' — settle up before removing them, or the group balances will no longer add up.'}
-          </div>
+          <Banner tone="warn">
+            {balanceMinor > 0 ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}` : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
+            {'. Settle up before removing them, or the group balances will no longer add up.'}
+          </Banner>
         )}
         {!blockingBalance && guard.hasUnconvertedExpenses && (
-          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-            {name} paid or shares expenses that have no exchange rate yet, so their balance can&apos;t be worked out.
-            Add the rate to those expenses before removing them.
-          </div>
+          <Banner tone="warn">
+            {name} paid or shares expenses that have no exchange rate yet, so their balance can&apos;t be worked out. Add the rate to those expenses before
+            removing them.
+          </Banner>
         )}
         {!blockingBalance && hasOpenSettlement && (
-          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-            {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested) — let it
-            finish before removing them. If it is only an out-of-date suggestion, an organiser can unfreeze balances
-            on the Settle up tab and freeze again to refresh the suggestions.
-          </div>
+          <Banner tone="warn">
+            {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested). Let it finish before removing them. If it is only an
+            out-of-date suggestion, an organiser can unfreeze balances on the Settle up screen and freeze again to refresh the suggestions.
+          </Banner>
         )}
 
         {!confirming ? (
           <>
             {isSoleOrganizer && (
-              <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-                {name} is the only organiser on this trip. Make someone else an organiser before removing them or stepping them down, or the
-                trip will have nobody able to manage it.
-              </div>
+              <Banner tone="warn">
+                {name} is the only organiser on this trip. Make someone else an organiser before removing them or stepping them down, or the trip will have
+                nobody able to manage it.
+              </Banner>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
-              <p className="text-sm text-[var(--text-secondary)]">
+            <div className="space-y-3">
+              <p className="text-body text-[var(--text-secondary)]">
                 {participant.role === 'organizer' ? 'Organisers can manage the trip, invite people and answer for the group.' : 'Make them an organiser so they can help run the trip.'}
               </p>
               {participant.role === 'organizer' ? (
-                <Button variant="outline" size="sm" onClick={() => handleRole('participant')} isLoading={setRole.isPending} disabled={isSoleOrganizer}>
+                <Button variant="secondary" fullWidth onClick={() => handleRole('participant')} isLoading={setRole.isPending} disabled={isSoleOrganizer}>
                   Step down as organiser
                 </Button>
               ) : (
-                <Button variant="outline" size="sm" onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
+                <Button variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
                   Make organiser
                 </Button>
               )}
-            </div>
-            <div className="flex gap-3 justify-end pt-2 border-t border-[var(--border-subtle)]">
-              <Button variant="outline" onClick={onClose}>
-                Close
-              </Button>
-              <Button variant="danger" onClick={() => setConfirming(true)} disabled={isSoleOrganizer || blockRemoval}>
+              <Button variant="danger-quiet" fullWidth onClick={() => setConfirming(true)} disabled={isSoleOrganizer || blockRemoval}>
                 Remove from trip
               </Button>
             </div>
           </>
         ) : (
           <div className="space-y-4">
-            <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] rounded-[var(--radius-md)] p-3 text-sm text-[var(--text-danger-on-soft)]">
-              Removes {name} from the trip. They can no longer see it, and any place or spot on the waitlist they had is freed. Their past expenses stay in the ledger. If you add them back later they start again with no reply.
-            </div>
-            <div className="flex gap-3 justify-end">
-              <Button variant="ghost" onClick={() => setConfirming(false)} disabled={setActive.isPending}>
-                Cancel
-              </Button>
-              <Button variant="danger" onClick={handleRemove} isLoading={setActive.isPending}>
+            <Banner tone="danger">
+              Removes {name} from the trip. They can no longer see it, and any place or spot on the waitlist they had is freed. Their past expenses stay in the
+              ledger. If you add them back later they start again with no reply.
+            </Banner>
+            <div className="space-y-2">
+              <Button variant="danger" fullWidth onClick={handleRemove} isLoading={setActive.isPending}>
                 Yes, remove {name}
+              </Button>
+              <Button variant="secondary" fullWidth onClick={() => setConfirming(false)} disabled={setActive.isPending}>
+                Keep them
               </Button>
             </div>
           </div>

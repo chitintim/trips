@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import { Modal, Button, Input, TextArea, Select, useToast } from '../../../components/ui'
+import { Modal, Button, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
 import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
@@ -166,13 +166,17 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Confirmation settings">
-      <div className="space-y-5">
-        <div className="flex items-start gap-4">
-          <div className="flex-1">
-            <h3 className="font-medium text-[var(--text-primary)] mb-1">Enable confirmation tracking</h3>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Turn this on when you need firm commitments before booking. People answer "Are you coming?" — "I'm in" means they share the costs you book.
+    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Reply tracking">
+      <SheetForm
+        onSubmit={() => guard.run(handleSave)}
+        submitLabel="Save settings"
+        pending={updateTrip.isPending || resetConfirmations.isPending || moveWaitlist.isPending}
+      >
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-body font-semibold text-[var(--text-primary)]">Enable confirmation tracking</h3>
+            <p className="text-body text-[var(--text-secondary)]">
+              Turn this on when you need firm commitments before booking. People answer "Are you coming?". "I'm in" means they share the costs you book.
             </p>
           </div>
           <button
@@ -181,19 +185,23 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
             aria-checked={values.confirmationEnabled}
             aria-label="Enable confirmation tracking"
             onClick={() => updateField('confirmationEnabled', !values.confirmationEnabled)}
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-accent-500 ${
-              values.confirmationEnabled ? 'bg-accent-600' : 'bg-[var(--surface-sunken)]'
-            }`}
+            className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]"
           >
             <span
-              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-[var(--surface-raised)] shadow transform transition duration-200 ${
-                values.confirmationEnabled ? 'translate-x-5' : 'translate-x-0'
+              className={`relative inline-flex h-8 w-14 rounded-full border-2 transition-colors ${
+                values.confirmationEnabled ? 'border-[var(--action)] bg-[var(--action)]' : 'border-[var(--border-control)] bg-[var(--surface-sunken)]'
               }`}
-            />
+            >
+              <span
+                className={`pointer-events-none absolute left-1 top-1 h-5 w-5 rounded-full transition-transform duration-200 ${
+                  values.confirmationEnabled ? 'translate-x-6 bg-[var(--on-action)]' : 'translate-x-0 bg-[var(--border-control)]'
+                }`}
+              />
+            </span>
           </button>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
             <Input
               label={ROUGH_COST_LABEL}
@@ -212,34 +220,34 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
               options={CURRENCY_OPTIONS}
             />
           </div>
-          <p className="text-xs text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
+          <p className="text-meta text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
         </div>
 
         {!values.confirmationEnabled && trip?.confirmation_enabled && waitlistQuestion && (
-          <label className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-primary)]">
-            <input type="checkbox" className="mt-0.5" checked={moveWaitlistChoice} onChange={(e) => setMoveWaitlistChoice(e.target.checked)} />
+          <label className="flex cursor-pointer items-start gap-3 text-body text-[var(--text-primary)]">
+            <input type="checkbox" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={moveWaitlistChoice} onChange={(e) => setMoveWaitlistChoice(e.target.checked)} />
             <span>{waitlistQuestion} Places are not counted while reply tracking is off, so they would otherwise stay queued with no way to be offered a place.</span>
           </label>
         )}
 
         {isReopening && values.confirmationEnabled && (
-          <fieldset className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 space-y-2">
-            <legend className="px-1 text-sm font-medium text-[var(--text-primary)]">
+          <fieldset className="space-y-2">
+            <legend className="text-body font-medium text-[var(--text-primary)]">
               {describeResetCount(existingCount)} from the previous round
             </legend>
-            <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
-              <input type="radio" name="reopen-mode" className="mt-0.5" checked={reopenMode === 'keep'} onChange={() => setReopenMode('keep')} />
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
+              <input type="radio" name="reopen-mode" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={reopenMode === 'keep'} onChange={() => setReopenMode('keep')} />
               <span>Keep them (people stay Going)</span>
             </label>
-            <label className="flex items-start gap-2 text-sm text-[var(--text-primary)]">
-              <input type="radio" name="reopen-mode" className="mt-0.5" checked={reopenMode === 'fresh'} onChange={() => setReopenMode('fresh')} />
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body text-[var(--text-primary)]">
+              <input type="radio" name="reopen-mode" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={reopenMode === 'fresh'} onChange={() => setReopenMode('fresh')} />
               <span>Start fresh (everyone goes back to No reply yet; the reset sends no email, but normal reminders resume)</span>
             </label>
           </fieldset>
         )}
 
         {values.confirmationEnabled && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div>
               <TextArea
                 label="Confirmation message (optional, markdown)"
@@ -248,24 +256,20 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                 rows={5}
                 maxLength={1000}
                 showCount
-                helperText={'Shown on the trip brief and when someone says "I\'m in" — explain what you\'ll book and what it costs.'}
+                helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs.'}
               />
-              <button
-                type="button"
-                onClick={() => updateField('showPreview', !values.showPreview)}
-                className="mt-1.5 text-xs text-[var(--text-accent)] hover:underline"
-              >
+              <Button variant="quiet" size="sm" onClick={() => updateField('showPreview', !values.showPreview)}>
                 {values.showPreview ? 'Hide preview' : 'Show preview'}
-              </button>
+              </Button>
               {values.showPreview && (
-                <div className="mt-2 p-3 bg-[var(--surface-sunken)] rounded-[var(--radius-md)] prose prose-sm max-w-none">
+                <div className="space-y-2 break-words rounded-card bg-[var(--surface-sunken)] p-4 text-body">
                   <ReactMarkdown remarkPlugins={[remarkBreaks]}>{values.confirmationMessage || '*Nothing to preview yet*'}</ReactMarkdown>
                 </div>
               )}
             </div>
 
             <Input
-              label="Link to more details (optional) — e.g. the booking page"
+              label="Link to more details (optional), e.g. the booking page"
               helperText="Opens outside the app, labelled with its website address."
               type="url"
               value={values.fullCostLink}
@@ -273,7 +277,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
               placeholder="https://..."
             />
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Input
                 label="Capacity limit (optional)"
                 type="number"
@@ -292,25 +296,16 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         )}
 
         {trip?.confirmation_enabled && existingCount > 0 && (
-          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
-            <p className="text-sm text-[var(--text-secondary)]">
+          <div className="space-y-2">
+            <p className="text-body text-[var(--text-secondary)]">
               Booking fell through? Clear {describeResetCount(existingCount)} and start a new round.
             </p>
-            <Button variant="outline" onClick={() => setResetOpen(true)}>
+            <Button variant="secondary" fullWidth onClick={() => setResetOpen(true)}>
               Reset confirmations
             </Button>
           </div>
         )}
-
-        <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
-          <Button variant="outline" onClick={handleClose} disabled={updateTrip.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={() => void guard.run(handleSave)} isLoading={updateTrip.isPending || resetConfirmations.isPending || moveWaitlist.isPending}>
-            Save settings
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
 
       <ResetConfirmationsSheet isOpen={resetOpen} onClose={() => setResetOpen(false)} tripId={tripId} />
 

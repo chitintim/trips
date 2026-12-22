@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, useToast } from '../../../components/ui'
+import { Button, Icon, Row, useToast } from '../../../components/ui'
 import { useSetRemindersMuted } from '../lib/useSetRemindersMuted'
 import { useAuth } from '../../../hooks/useAuth'
 
@@ -7,7 +7,7 @@ import { useAuth } from '../../../hooks/useAuth'
 export type ReminderRow = { user_id: string; reminders_muted?: boolean | null }
 
 /**
- * "No reminder emails from this trip": the same setting as the link in a reminder email, for the signed-in person only.
+ * "No reminder emails from this trip": the same setting as the link in a reminder email, for the signed-in person only. A row of the People screen's card.
  * Payment and receipt emails are not reminders and still arrive. Hidden where the database has no such setting yet.
  */
 export function ReminderEmailsCard({ tripId, me }: { tripId: string; me: ReminderRow }) {
@@ -34,24 +34,23 @@ export function ReminderEmailsCard({ tripId, me }: { tripId: string; me: Reminde
   }
 
   return (
-    <Card>
-      <Card.Content className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Your reminder emails</h3>
-          <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-            {allOff
-              ? 'You have turned off all reminder emails in your profile.'
-              : muted
-                ? 'Off for this trip. You still get payment and receipt emails.'
-                : 'On for this trip, when the organiser uses reminders.'}
-          </p>
-        </div>
-        {!allOff && (
-          <Button variant="outline" size="sm" isLoading={busy} onClick={save}>
-            {muted ? 'Turn on for this trip' : 'Turn off for this trip'}
+    <Row
+      leading={<Icon name="mail" />}
+      title="Reminder emails"
+      meta={
+        allOff
+          ? 'You have turned off all reminder emails in your profile.'
+          : muted
+            ? 'Off for this trip. You still get payment and receipt emails.'
+            : 'On for this trip, when the organiser uses reminders.'
+      }
+      action={
+        !allOff && (
+          <Button variant="quiet" size="sm" isLoading={busy} onClick={save} aria-label={muted ? 'Turn on for this trip' : 'Turn off for this trip'}>
+            {muted ? 'Turn on' : 'Turn off'}
           </Button>
-        )}
-      </Card.Content>
-    </Card>
+        )
+      }
+    />
   )
 }

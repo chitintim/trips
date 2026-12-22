@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Skeleton, useToast } from '../../../components/ui'
+import { Button, Disclosure, Skeleton, useToast } from '../../../components/ui'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { describeInviteLink, inviteShareText, inviteUrl } from '../lib/inviteLink'
 import { useCreateTripInvitation, useRevokeInvitation, useTripInvitations, type TripInvitation } from '../lib/useTripInvitations'
@@ -16,6 +16,7 @@ interface InviteLinkPanelProps {
  * One live link is shown big, with the phone's own share sheet (it carries WhatsApp, Messages, email) and a copy button.
  * Older links are listed underneath with a switch-off button; the site admin sees every link in the admin list as well.
  */
+// one-primary: "Make an invite link" shows only when there is no link; Share or Copy only when there is one.
 export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPanelProps) {
   const { showToast } = useToast()
   const { data: links, isLoading, isError, refetch } = useTripInvitations(tripId, true)
@@ -69,13 +70,13 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
 
   const expires = (l: TripInvitation) => formatInstantDay(l.expires_at, deviceZone())
 
-  if (isLoading) return <Skeleton variant="card" height={96} />
+  if (isLoading) return <Skeleton variant="list" lines={2} />
 
   if (isError) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-[var(--text-secondary)]">We couldn&apos;t load the invite links.</p>
-        <Button variant="outline" size="sm" onClick={() => refetch()}>
+        <p className="text-body text-[var(--text-secondary)]">We couldn&apos;t load the invite links.</p>
+        <Button variant="secondary" size="sm" onClick={() => refetch()}>
           Try again
         </Button>
       </div>
@@ -85,8 +86,8 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
   return (
     <div className="space-y-3">
       {main ? (
-        <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] p-3 space-y-3">
-          <p className="text-sm break-all select-all text-[var(--text-primary)]" data-testid="invite-link-url">
+        <div className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-4">
+          <p className="select-all break-all text-body text-[var(--text-primary)]" data-testid="invite-link-url">
             {urlFor(main)}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -99,13 +100,13 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
               Copy link
             </Button>
           </div>
-          <p className="text-xs text-[var(--text-muted)]">{describeInviteLink(main, expires(main))}</p>
-          {shownUrl && <p className="text-xs break-all select-all text-[var(--text-secondary)]">{shownUrl}</p>}
+          <p className="text-meta text-[var(--text-muted)]">{describeInviteLink(main, expires(main))}</p>
+          {shownUrl && <p className="select-all break-all text-meta text-[var(--text-secondary)]">{shownUrl}</p>}
         </div>
       ) : (
-        <div className="space-y-2">
-          <p className="text-sm text-[var(--text-secondary)]">Make a link and send it to your friends. Anyone with the link can join this trip and say if they&apos;re coming.</p>
-          <Button onClick={make} isLoading={create.isPending}>
+        <div className="space-y-3">
+          <p className="text-body text-[var(--text-secondary)]">Make a link and send it to your friends. Anyone with the link can join this trip and say if they&apos;re coming.</p>
+          <Button fullWidth onClick={make} isLoading={create.isPending}>
             Make an invite link
           </Button>
         </div>
@@ -113,33 +114,34 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
 
       {main && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="ghost" onClick={() => switchOff(main)} isLoading={revoke.isPending && revoke.variables === main.id}>
+          <Button size="sm" variant="danger-quiet" onClick={() => switchOff(main)} isLoading={revoke.isPending && revoke.variables === main.id}>
             Switch this link off
           </Button>
-          <Button size="sm" variant="ghost" onClick={make} isLoading={create.isPending}>
+          <Button size="sm" variant="quiet" onClick={make} isLoading={create.isPending}>
             Make another link
           </Button>
         </div>
       )}
 
       {others.length > 0 && (
-        <details className="text-sm">
-          <summary className="cursor-pointer text-[var(--text-secondary)]">Other links ({others.length})</summary>
-          <ul className="mt-2 space-y-2">
-            {others.map((l) => (
-              <li key={l.id} className="flex items-start justify-between gap-2">
-                <span className="text-xs text-[var(--text-muted)] min-w-0">
-                  Made by {l.created_by_name}. {describeInviteLink(l, expires(l))}
-                </span>
-                {l.state === 'live' && (
-                  <Button size="sm" variant="ghost" onClick={() => switchOff(l)}>
-                    Switch off
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <div className="-mx-4">
+          <Disclosure title={`Other links (${others.length})`}>
+            <ul className="space-y-2 px-4">
+              {others.map((l) => (
+                <li key={l.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 break-words text-meta text-[var(--text-muted)]">
+                    Made by {l.created_by_name}. {describeInviteLink(l, expires(l))}
+                  </span>
+                  {l.state === 'live' && (
+                    <Button size="sm" variant="danger-quiet" onClick={() => switchOff(l)}>
+                      Switch off
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
       )}
     </div>
   )

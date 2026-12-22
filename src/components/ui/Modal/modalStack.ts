@@ -46,6 +46,16 @@ let listening = false
 
 const SHEET_STATE_KEY = '__sheet'
 
+/**
+ * Entries left in the history by sheets that closed while something else was newer (two sheets closing at once, or a
+ * navigation made while closing). Nothing is open for them, so Back steps straight over them.
+ */
+const deadEntries = new Set<string>()
+
+function currentSheetId(): string | undefined {
+  return window.history.state?.[SHEET_STATE_KEY]
+}
+
 // ---------------------------------------------------------------------------
 // Stack queries
 // ---------------------------------------------------------------------------
@@ -110,10 +120,19 @@ function urlWithSheet(key: string | undefined): string {
   return url.pathname + url.search + url.hash
 }
 
-function pushSheetEntry(entry: Entry) {
+function pushSheetEntry(entry: Entry, how: 'pushState' | 'replaceState' = 'pushState') {
   const base = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
-  window.history.pushState({ ...base, [SHEET_STATE_KEY]: entry.id }, '', urlWithSheet(entry.historyKey))
+  window.history[how]({ ...base, [SHEET_STATE_KEY]: entry.id }, '', urlWithSheet(entry.historyKey))
   entry.pushed = true
+}
+
+/** Give a sheet that stayed open its entry back, underneath a sheet it has just opened (the "discard changes?" question). */
+function restoreSheetEntry(entry: Entry) {
+  const above = stack.slice(stack.indexOf(entry) + 1).filter((e) => e.pushed)
+  if (above.length === 1 && currentSheetId() === above[0].id) {
+    pushSheetEntry(entry, 'replaceState')
+    pushSheetEntry(above[0])
+  } else pushSheetEntry(entry)
 }
 
 function runQueue() {
@@ -141,6 +160,31 @@ function startBack() {
   window.history.back()
 }
 
+/**
+ * Remove the entry of a sheet that was closed from the screen. It waits until the rest of the current update has run: a
+ * link that closes the sheet and navigates in the same commit must not have its navigation undone by our `back()`.
+ */
+function removeEntry(id: string) {
+  pendingBacks++
+  queueMicrotask(() => {
+    if (pendingBacks === 0) return // reset in the meantime
+    pendingBacks--
+    if (currentSheetId() === id) startBack()
+    else {
+      deadEntries.add(id)
+      runQueue()
+    }
+  })
+}
+
+/** If Back has landed on a dead entry, keep going. */
+function skipDeadEntry(): boolean {
+  const id = currentSheetId()
+  if (!id || !deadEntries.delete(id)) return false
+  startBack()
+  return true
+}
+
 function onPopState() {
   if (pendingBacks > 0) {
     pendingBacks--
@@ -148,6 +192,7 @@ function onPopState() {
       clearTimeout(backTimer)
       backTimer = null
     }
+    if (pendingBacks === 0 && skipDeadEntry()) return
     runQueue()
     return
   }
@@ -160,10 +205,11 @@ function onPopState() {
     // If the sheet decided to stay open (for example "discard your changes?"), give it its entry back, so the next
     // Back still has a sheet to close instead of leaving the page.
     setTimeout(() => {
-      if (!entry.done && stack.includes(entry) && !entry.pushed) whenHistoryIdle(() => pushSheetEntry(entry))
+      if (!entry.done && stack.includes(entry) && !entry.pushed) whenHistoryIdle(() => restoreSheetEntry(entry))
     }, 60)
-    return
+    break
   }
+  skipDeadEntry()
 }
 
 function ensureListening() {
@@ -179,7 +225,7 @@ function ensureListening() {
 /**
  * Registers an open sheet. Returns the function that releases it (call it when the sheet closes or unmounts).
  * Releasing from the UI (X, backdrop, Escape, a Save that closes) removes its history entry with `history.back()` when
- * it is still the newest one; a sheet that is not the newest simply leaves its entry behind (rare, harmless).
+ * it is still the newest one; a sheet that is not the newest leaves its entry behind, and Back steps over it.
  */
 export function registerModal(reg: SheetRegistration): () => void {
   const entry: Entry = { ...reg, done: false, pushed: false }
@@ -202,9 +248,9 @@ export function registerModal(reg: SheetRegistration): () => void {
     applyInert()
     if (typeof window === 'undefined') return
     if (entry.pushed) {
-      const mine = window.history.state && window.history.state[SHEET_STATE_KEY] === entry.id
       entry.pushed = false
-      if (mine) whenHistoryIdle(startBack)
+      if (currentSheetId() === entry.id) whenHistoryIdle(() => removeEntry(entry.id))
+      else deadEntries.add(entry.id)
     }
   }
 }
@@ -215,6 +261,7 @@ export function resetModalStackForTests() {
   lockCount = 0
   pendingBacks = 0
   queue.length = 0
+  deadEntries.clear()
   if (backTimer) clearTimeout(backTimer)
   backTimer = null
   if (typeof document !== 'undefined') {

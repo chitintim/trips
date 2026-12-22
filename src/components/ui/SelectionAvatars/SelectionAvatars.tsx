@@ -1,5 +1,5 @@
 import { deviceZone, formatDate, todayInZone } from '../../../lib/time'
-import { HTMLAttributes, useState, useRef, useEffect } from 'react'
+import { HTMLAttributes, useState, useRef, useEffect, useLayoutEffect, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { UserAvatar, type AvatarProps } from '../Avatar'
 
@@ -56,6 +56,11 @@ export interface SelectionAvatarsProps extends HTMLAttributes<HTMLDivElement> {
 // COMPONENT
 // ============================================================================
 
+const POPOVER_WIDTH = 288
+const POPOVER_MAX_HEIGHT = 384
+/** Gap kept from the screen edges and from the trigger. */
+const EDGE = 8
+
 // `UserAvatar` (via `Avatar`'s `sizeStyles`) already owns the canonical w/h/
 // text-size classes per size token, defaulting to 'md' (w-10 h-10) when no
 // `size` prop is given. This component used to override that default purely
@@ -88,10 +93,9 @@ export function SelectionAvatars({
   ...props
 }: SelectionAvatarsProps) {
   const [showPopover, setShowPopover] = useState(false)
-  const [popoverPosition, setPopoverPosition] = useState<'center' | 'left' | 'right'>('center')
-  const [buttonRect, setButtonRect] = useState<DOMRect | null>(null)
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
   const popoverRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   const visibleSelections = selections.slice(0, maxAvatars)
   const overflowCount = Math.max(0, selections.length - maxAvatars)
@@ -118,48 +122,57 @@ export function SelectionAvatars({
   const classes = sizeClasses[size]
   const avatarSize = AVATAR_SIZE_MAP[size]
 
-  // Calculate popover position to avoid going off-screen
-  useEffect(() => {
-    if (showPopover && buttonRef.current) {
-      const rect = buttonRef.current.getBoundingClientRect()
-      setButtonRect(rect)
-
-      const viewportWidth = window.innerWidth
-      const popoverWidth = 288 // w-72 = 18rem = 288px
-
-      // Check if there's enough space on the left and right
-      const spaceOnLeft = rect.left
-      const spaceOnRight = viewportWidth - rect.right
-
-      if (spaceOnLeft < popoverWidth / 2 && spaceOnRight >= popoverWidth) {
-        setPopoverPosition('left')
-      } else if (spaceOnRight < popoverWidth / 2 && spaceOnLeft >= popoverWidth) {
-        setPopoverPosition('right')
-      } else {
-        setPopoverPosition('center')
-      }
+  // Keep the pop-up wholly on screen: centred on the trigger, then pushed in from either edge; above it when there is more room there.
+  useLayoutEffect(() => {
+    if (!showPopover) return
+    const place = () => {
+      const button = buttonRef.current
+      const popover = popoverRef.current
+      if (!button || !popover) return
+      const rect = button.getBoundingClientRect()
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth
+      const viewportHeight = window.innerHeight
+      const width = Math.min(POPOVER_WIDTH, viewportWidth - 2 * EDGE)
+      const left = Math.max(EDGE, Math.min(rect.left + rect.width / 2 - width / 2, viewportWidth - width - EDGE))
+      const below = viewportHeight - rect.bottom - 2 * EDGE
+      const above = rect.top - 2 * EDGE
+      const flip = below < Math.min(popover.scrollHeight, POPOVER_MAX_HEIGHT) && above > below
+      setPopoverStyle({
+        position: 'fixed',
+        left,
+        width,
+        maxHeight: Math.min(POPOVER_MAX_HEIGHT, Math.max(flip ? above : below, 0)),
+        ...(flip ? { bottom: viewportHeight - rect.top + EDGE } : { top: rect.bottom + EDGE }),
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
     }
   }, [showPopover])
 
-  // Close popover when clicking outside
+  // Close on a tap outside, or on Escape. Escape is taken in the capture phase so it closes this and not the sheet underneath.
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
-      if (
-        showPopover &&
-        popoverRef.current &&
-        buttonRef.current &&
-        !popoverRef.current.contains(event.target as Node) &&
-        !buttonRef.current.contains(event.target as Node)
-      ) {
-        setShowPopover(false)
-      }
+    if (!showPopover) return
+    const onPointerDown = (event: Event) => {
+      const target = event.target as Node
+      if (!popoverRef.current?.contains(target) && !buttonRef.current?.contains(target)) setShowPopover(false)
     }
-
-    document.addEventListener('mousedown', handleClickOutside as EventListener)
-    document.addEventListener('touchstart', handleClickOutside as EventListener)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setShowPopover(false)
+      buttonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside as EventListener)
-      document.removeEventListener('touchstart', handleClickOutside as EventListener)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [showPopover])
 
@@ -193,45 +206,16 @@ export function SelectionAvatars({
     return null
   }
 
-  // Calculate popover styles based on button position
-  const getPopoverStyles = () => {
-    if (!buttonRect) return {}
-
-    const top = buttonRect.bottom + 8 // 8px gap (mt-2)
-    let left = buttonRect.left
-    let transform = ''
-
-    if (popoverPosition === 'center') {
-      left = buttonRect.left + buttonRect.width / 2
-      transform = 'translateX(-50%)'
-    } else if (popoverPosition === 'right') {
-      left = buttonRect.right - 288 // w-72 = 288px
-    }
-
-    return {
-      position: 'fixed' as const,
-      top: `${top}px`,
-      left: `${left}px`,
-      transform,
-    }
-  }
-
   return (
     <div className={`flex items-center gap-2 ${className}`} {...props}>
-      {/* Avatar List - Clickable */}
-      <div
+      {/* Avatar list: the button that opens the pop-up (44px target; the negative margin keeps the row's height). */}
+      <button
         ref={buttonRef}
-        className="flex items-center -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
-        onClick={() => setShowPopover(!showPopover)}
-        role="button"
+        type="button"
+        className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
+        onClick={() => setShowPopover((open) => !open)}
         aria-label="View all selections"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            setShowPopover(!showPopover)
-          }
-        }}
+        aria-expanded={showPopover}
       >
         {visibleSelections.map((selection) => {
           const user = selection.user
@@ -258,7 +242,7 @@ export function SelectionAvatars({
             +{overflowCount}
           </div>
         )}
-      </div>
+      </button>
 
       {/* Optional Labels */}
       {showLabels && (
@@ -277,8 +261,9 @@ export function SelectionAvatars({
       {showPopover && createPortal(
         <div
           ref={popoverRef}
-          className="z-popover w-72 bg-[var(--surface-raised)] rounded-lg shadow-xl border border-[var(--border-subtle)] max-h-96 overflow-y-auto"
-          style={getPopoverStyles()}
+          data-selection-popover
+          className="z-popover bg-[var(--surface-raised)] rounded-lg shadow-xl border border-[var(--border-subtle)] overflow-y-auto"
+          style={popoverStyle}
         >
           {/* Header */}
           <div className="sticky top-0 bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between rounded-t-lg">

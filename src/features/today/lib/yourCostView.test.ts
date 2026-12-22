@@ -35,7 +35,7 @@ describe('buildYourCostView', () => {
         ],
       })
     )
-    expect(view.headline).toBe('Your cost so far: ≈£200 – £300')
+    expect(view.headline).toBe('Planned cost: ≈£200 – £300')
     expect(view.subline).toMatch(/narrows/)
     expect(view.rows[0]).toMatchObject({ label: 'Where we stay', chip: 'est.', detail: 'open: 2 options', link: '?open=question:acc' })
     expect(view.basis).toBe('Split between 9 going')
@@ -52,7 +52,7 @@ describe('buildYourCostView', () => {
   it('money already logged but nothing else priced: says what is logged, never "Nothing is priced yet"', () => {
     const model = { ...run({ sections: [] }), alreadySpent: 42.5 }
     const view = buildYourCostView(model)
-    expect(view.empty).toEqual({ title: '£42.50 logged so far', body: 'Prices appear here as the group decides things.' })
+    expect(view.empty).toEqual({ title: 'Spent so far: £42.50', body: 'Your share of the expenses logged. Prices appear here as the group decides things.' })
     expect(JSON.stringify(view)).not.toContain('Nothing is priced yet')
   })
 
@@ -102,7 +102,7 @@ describe('buildYourCostView', () => {
         sections: [sec({ id: 'acc', title: 'Cabin', section_type: 'accommodation', options: [opt({ id: 'o1', title: 'Cabin', price: 900, price_type: 'total_split' })] })] })
     )
     expect(view.mode).toBe('estimate')
-    expect(view.spent).toBe('Charged to you so far (from expenses): £10.00')
+    expect(view.spent).toBe('Spent so far: £10.00 (your share of expenses)')
   })
 })
 
@@ -123,7 +123,7 @@ describe('review regressions in the view', () => {
     const stay = sec({ id: 'stay', title: 'Stay', section_type: 'accommodation', options: [opt({ id: 'a', title: 'A', price: 9000, price_type: 'total_split', status: 'booked' })] })
     const view = buildYourCostView(run({ sections: [stay], expenses: [], now: '2027-04-01' }))
     expect(view.mode).toBe('estimate')
-    expect(view.headline).toBe('Your cost so far: £1,000')
+    expect(view.headline).toBe('Planned cost: £1,000')
     expect(view.subline).toMatch(/No expenses were logged/)
   })
   it('C8: the assumed day count is in the picks row', () => {

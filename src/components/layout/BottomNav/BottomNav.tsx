@@ -69,7 +69,7 @@ const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(
         aria-label="Trip sections"
         className={`
           fixed bottom-0 left-0 right-0
-          bg-[var(--surface-raised)]/95 backdrop-blur-sm border-t border-[var(--border-subtle)]
+          bg-[var(--surface-raised)] border-t border-[var(--border-subtle)]
           md:hidden
           z-sticky
           pb-safe

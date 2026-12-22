@@ -1,4 +1,4 @@
-import { Card, Button, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useCreateNote } from '../../../lib/queries/useNotes'
@@ -12,7 +12,7 @@ interface NoteFormValues {
 
 export interface NoteComposerProps {
   tripId: string
-  /** Rendered inline; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
+  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
   onPosted?: () => void
   onCancel?: () => void
   /** Type pre-selected on open, e.g. "announcement" when launched from the Announcements section's "+ Post". Defaults to "note". */
@@ -57,10 +57,11 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
     }
   }
 
+  // A sheet, not an inline card: its buttons stay pinned above the phone's bottom bar and keyboard.
   return (
-    <Card variant="flat">
-      <Card.Content>
-        <div className="space-y-3">
+    <>
+      <Modal isOpen onClose={handleCancel} title={defaultType === 'announcement' ? 'New announcement' : 'New note'}>
+        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} submitDisabled={!canPost} onCancel={handleCancel}>
           <div>
             <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Type</span>
             <div className="flex flex-wrap gap-1.5">
@@ -82,17 +83,8 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             showCount
             autoFocus
           />
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={handleCancel} disabled={createNote.isPending}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={handleSubmit} isLoading={createNote.isPending} disabled={!canPost}>
-              Post
-            </Button>
-          </div>
-        </div>
-      </Card.Content>
+        </SheetForm>
+      </Modal>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}
@@ -102,6 +94,6 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
           guardProps.onDiscard()
         }}
       />
-    </Card>
+    </>
   )
 }

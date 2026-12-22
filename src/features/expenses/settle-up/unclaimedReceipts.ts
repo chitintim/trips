@@ -7,6 +7,7 @@
  * rounding dust, see isLineReallyUnclaimed) so it can open a dialog instead of
  * showing an error.
  */
+import { countOf } from '../../../lib/plural'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import type { ReceiptClaimStatus } from '../lib/balances'
 import type { LeftoverMode } from '../../../lib/queries/useExpenses'
@@ -150,7 +151,7 @@ export interface ApplyOutcome {
 export function summariseApplication(outcome: ApplyOutcome, total: number): { tone: 'success' | 'warning' | 'error'; message: string } {
   if (outcome.failed.length === 0) return { tone: 'success', message: total === 1 ? 'Leftovers shared' : `Leftovers shared on ${total} receipts` }
   if (outcome.done.length === 0) return { tone: 'error', message: "Couldn't share the leftovers" }
-  return { tone: 'warning', message: `Shared ${outcome.done.length} of ${total} receipts — ${outcome.failed.length} need another look` }
+  return { tone: 'warning', message: `Shared ${outcome.done.length} of ${countOf(total, 'receipt')} — ${outcome.failed.length} ${outcome.failed.length === 1 ? 'needs' : 'need'} another look` }
 }
 
 /** Labels for the third choice: the payer says "I'll cover it", a manager acting for them says "<Name> covers it". */

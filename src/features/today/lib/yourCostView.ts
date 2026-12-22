@@ -28,14 +28,14 @@ export const MY_SPENDING_LINK = '?tab=my-spending'
 
 export interface YourCostView {
   mode: YourCostModel['mode']
-  /** Bold line: "Your cost so far: ≈£1,240", "Your share: £1,287.40", "Organizer's rough estimate: ~£800 each". Null when nothing is priced. */
+  /** Bold line: "Planned cost: ≈£1,240", "Your share: £1,287.40", "Organizer's rough estimate: ~£800 each". Null when nothing is priced. */
   headline: string | null
   /** Small line under the headline. */
   subline: string | null
   rows: YourCostRowView[]
   /** "Split between 9 going" (or "9 invited (estimate)"), only when a figure was divided. */
   basis: string | null
-  /** "Charged to you so far (from expenses): £720.00". */
+  /** "Spent so far: £720.00 (your share of expenses)". */
   spent: string | null
   /** Share mode: "Estimated before the trip: ≈£1,100 – £1,400". */
   comparison: string | null
@@ -113,6 +113,15 @@ function rowFor(line: YourCostLine, currency: string): YourCostRowView {
   }
 }
 
+/** Says where the viewer stands only when they have said something; someone who has not replied is told nothing about going (the reply card asks). */
+function nothingPricedBody(reply: YourCostModel['viewerReply']): string {
+  const prices = 'Prices appear here as the group decides things.'
+  if (reply === 'maybe') return `You're down as not sure. ${prices}`
+  if (reply === 'waitlist') return `You're on the waitlist. ${prices}`
+  if (reply === 'no_reply') return prices
+  return `${prices} Your own share will show up once accommodation has a price.`
+}
+
 export function buildYourCostView(model: YourCostModel): YourCostView {
   const cur = model.currency
   const planningRows = model.lines.filter((l) => !l.notShared).map((l) => rowFor(l, cur))
@@ -149,7 +158,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
 
   const spent =
     model.alreadySpent != null && model.alreadySpent > 0
-      ? `Charged to you so far (from expenses): ${formatMoney(model.alreadySpent, cur, { mode: 'exact' })}`
+      ? `Spent so far: ${formatMoney(model.alreadySpent, cur, { mode: 'exact' })} (your share of expenses)`
       : null
 
   // The noun follows the in-scope rule (tracking off -> "going"), so it never contradicts "N going" elsewhere.
@@ -211,8 +220,8 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
         spent,
         comparison: null,
         empty: {
-          title: `${formatMoney(model.alreadySpent, cur, { mode: 'exact' })} logged so far`,
-          body: 'Prices appear here as the group decides things.',
+          title: `Spent so far: ${formatMoney(model.alreadySpent, cur, { mode: 'exact' })}`,
+          body: 'Your share of the expenses logged. Prices appear here as the group decides things.',
         },
       }
     }
@@ -225,7 +234,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
       comparison: null,
       empty: {
         title: 'Nothing is priced yet',
-        body: "Prices appear here as the group decides things. Your own share will show up once accommodation has a price.",
+        body: nothingPricedBody(model.viewerReply),
       },
     }
   }
@@ -250,7 +259,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
   return {
     ...base,
     mode: 'estimate',
-    headline: `Your cost so far: ${model.totals.text}`,
+    headline: `Planned cost: ${model.totals.text}`,
     subline: model.note ?? (model.totals.isRange ? 'The range narrows as open questions get decided.' : null),
     spent,
     comparison: null,

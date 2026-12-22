@@ -1,3 +1,4 @@
+import { countOf } from '../../../lib/plural'
 import { diffDays, formatDate, isOverdue, useTodayLocal } from '../../../lib/time'
 import { HTMLAttributes } from 'react'
 import { Database } from '../../../types/database.types'
@@ -126,7 +127,7 @@ export function ConditionalDependencyDisplay({
           </div>
           {!compact && !datePassed && (
             <div className="text-xs text-[var(--text-muted)] mt-0.5">
-              {diffDays(today, conditionalDate.slice(0, 10))} days remaining
+              {countOf(diffDays(today, conditionalDate.slice(0, 10)) ?? 0, 'day')} remaining
             </div>
           )}
         </div>

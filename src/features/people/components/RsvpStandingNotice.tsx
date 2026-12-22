@@ -22,10 +22,17 @@ export function RsvpStandingNotice({ standing, tripName, onAnswer }: RsvpStandin
   if (!line) return null
   // A freed place goes to the waitlist first, so "I'd still like to come" would jump the queue.
   const canJoin = !standing.placeHeld
+  // On a full trip, say what can still be done and what "not sure" does not do. ("closed" already says it in its own line.)
+  const maybe = standing.status === 'interested' || standing.status === 'conditional'
+  const join =
+    standing.kind === 'no_place' && canJoin && !standing.underway
+      ? `${maybe ? 'Being not sure doesn\'t hold a place.' : 'You haven\'t replied.'} To queue for one, tap "${STILL_COMING_LABEL}" and join the waitlist.`
+      : null
   return (
     <div className="space-y-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3" data-rsvp-standing={standing.kind}>
       <div className="space-y-1">
         <p className="text-sm text-[var(--text-primary)]">{line.text}</p>
+        {join && <p className="text-sm text-[var(--text-primary)]">{join}</p>}
         {line.detail && <p className="text-sm text-[var(--text-secondary)]">{line.detail}</p>}
       </div>
       {standingReplacesAnswerButton(standing) && (

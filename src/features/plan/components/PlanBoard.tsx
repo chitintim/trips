@@ -613,8 +613,8 @@ function PlanDaySection({
   const collapsed = dense && !expanded && settledItems.length > 0
 
   return (
-    <div id={dayAnchorId(date)} className="relative scroll-mt-16">
-      <div className="sticky top-0 z-20 -mx-4 px-4 py-1.5 bg-[var(--surface-page)]/95 backdrop-blur-sm">
+    <div id={dayAnchorId(date)} className="relative scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
+      <div data-plan-day-header className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 -mx-4 px-4 py-1.5 bg-[var(--surface-page)]">
         <div className="flex items-baseline gap-2">
           <span className="text-sm font-semibold text-[var(--text-primary)]">
             {header.dayNumber ? `Day ${header.dayNumber}` : header.dayLabel}

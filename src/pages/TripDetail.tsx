@@ -1,5 +1,5 @@
 import { formatDateRange, useTripToday } from '../lib/time'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
@@ -30,6 +30,7 @@ import { queryKeys } from '../lib/queries/queryKeys'
 import { getTripStatusLabel } from '../lib/tripStatus'
 import { effectiveTripStage } from '../lib/tripStage'
 import { daysUntil } from '../lib/dates'
+import { useElementHeight } from '../lib/useElementHeight'
 import { earliestOwnTravelDate } from '../features/people/lib/travelDetails'
 import { setOffLine } from '../features/people/lib/setOffLine'
 import {
@@ -224,6 +225,7 @@ function TripDetailScreen() {
   const [signingOut, setSigningOut] = useState(false)
   // Shadow under the header once the page has moved (the trip details scroll away beneath it).
   const [scrolled, setScrolled] = useState(false)
+  const [headerRef, headerHeight] = useElementHeight()
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [travelDetailsOpen, setTravelDetailsOpen] = useState(false)
   const [addToPlanOpen, setAddToPlanOpen] = useState(false)
@@ -594,7 +596,8 @@ function TripDetailScreen() {
   const chatContext = activeSpace === 'money' ? (moneyInitialScreen.screen ?? 'expenses') : activeSpace
 
   return (
-    <div data-trip-accent style={getTripAccentStyle(trip.id)} className="min-h-screen bg-[var(--surface-page)]">
+    // --header-h is set here, not on :root: sheets are portals outside this element, so their sticky rows keep sticking to the sheet's own top.
+    <div data-trip-accent style={{ ...getTripAccentStyle(trip.id), '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
       <AppShell
         tabs={shellTabs}
         sidebarTabs={sidebarTabs}
@@ -618,7 +621,9 @@ function TripDetailScreen() {
             away under it, so on a phone the trip is not buried under a tall header. */}
         <>
           <div
-            className={`sticky top-0 z-sticky bg-[var(--surface-raised)]/95 backdrop-blur-sm border-b border-[var(--border-subtle)] transition-shadow ${scrolled ? 'shadow-sm' : ''}`}
+            ref={headerRef}
+            data-trip-header
+            className={`sticky top-0 z-sticky bg-[var(--surface-raised)] border-b border-[var(--border-subtle)] transition-shadow ${scrolled ? 'shadow-sm' : ''}`}
           >
             <div className="max-w-6xl mx-auto px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 min-w-0 flex-1">

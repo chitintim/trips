@@ -313,7 +313,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const sumOf = (list: PositionPayment[]) => fromMinorUnits(list.reduce((acc, p) => acc + (baseMinorOf(p) ?? 0), 0), baseCurrency)
   const sentDisputed = disputedOf(sentPayments)
   const receivedDisputed = disputedOf(receivedPayments)
-  const sentDisputedNote = sentDisputed.length > 0 ? `${nameList(sentDisputed.map((p) => p.counterpartyName))} says ${approx}${money(sumOf(sentDisputed))} hasn't arrived` : null
+  const sentDisputedNote = sentDisputed.length > 0 ? `${nameList(sentDisputed.map((p) => p.counterpartyName))} ${new Set(sentDisputed.map((p) => p.counterpartyName)).size > 1 ? 'say' : 'says'} ${approx}${money(sumOf(sentDisputed))} hasn't arrived` : null
   const sentNote =
     sentWaiting > 0 ? `${approx}${money(sentWaiting)} sent — waiting for ${nameList(waitingOn)} to confirm${sentDisputedNote ? ` · ${sentDisputedNote}` : ''}` : null
   const receivedOpen = receivedPayments.filter((p) => p.status === 'marked_paid' && !p.disputed && baseMinorOf(p) != null)

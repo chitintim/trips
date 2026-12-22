@@ -97,7 +97,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
   }
   const waitingFrom = eq.receivedPayments.filter((p) => p.status === 'marked_paid').map((p) => p.counterpartyName)
   if (eq.receivedWaiting > 0) {
-    rows.push({ key: 'received-waiting', label: `${who(waitingFrom)} say they've paid you, confirm receipt`, amount: money(eq.receivedWaiting), sign: '−' })
+    rows.push({ key: 'received-waiting', label: `${who(waitingFrom)} ${new Set(waitingFrom).size === 1 ? 'says' : 'say'} they've paid you, confirm receipt`, amount: money(eq.receivedWaiting), sign: '−' })
   }
 
   if (eq.sentWaiting > 0 || eq.receivedWaiting > 0) {

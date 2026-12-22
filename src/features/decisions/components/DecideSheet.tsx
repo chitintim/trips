@@ -175,62 +175,69 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
             const isLeader = leaderId === option.id
             const score = tally?.score ?? 0
             const voters = votersByOption.get(option.id) ?? []
+            // The avatars are a button of their own, so they sit beside the choice, not inside it.
             return (
-              <button
+              <div
                 key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                onClick={() => setPickId(option.id)}
-                className={`flex w-full min-w-0 items-start gap-3 rounded-[var(--radius-lg)] border p-3 text-left transition-colors ${
+                className={`rounded-[var(--radius-lg)] border transition-colors ${
                   isSelected ? 'border-accent-500 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
-                    isSelected ? 'border-accent-600 bg-accent-600 shadow-[inset_0_0_0_2.5px_var(--surface-raised)]' : 'border-[var(--border-default)]'
-                  }`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words font-medium text-[var(--text-primary)]">{option.title}</span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-[var(--text-muted)]">
-                      {method === 'ranked' ? `${score} point${score === 1 ? '' : 's'}` : `${score} answer${score === 1 ? '' : 's'}`}
-                    </span>
-                    {tie.tied && tie.tiedOptionIds.includes(option.id) ? (
-                      <Badge variant="warning" size="sm">
-                        Tied
-                      </Badge>
-                    ) : (
-                      isLeader && (
-                        <Badge variant="info" size="sm">
-                          Leading
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => setPickId(option.id)}
+                  className="flex w-full min-w-0 items-start gap-3 rounded-[var(--radius-lg)] p-3 text-left"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
+                      isSelected ? 'border-accent-600 bg-accent-600 shadow-[inset_0_0_0_2.5px_var(--surface-raised)]' : 'border-[var(--border-default)]'
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words font-medium text-[var(--text-primary)]">{option.title}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {method === 'ranked' ? `${score} point${score === 1 ? '' : 's'}` : `${score} answer${score === 1 ? '' : 's'}`}
+                      </span>
+                      {tie.tied && tie.tiedOptionIds.includes(option.id) ? (
+                        <Badge variant="warning" size="sm">
+                          Tied
                         </Badge>
-                      )
-                    )}
-                    {voters.length > 0 && (
-                      <SelectionAvatars
-                        selections={voters.map((v) => ({
-                          id: v.id,
-                          selected_at: v.created_at ?? undefined,
-                          user: v.user
-                            ? {
-                                full_name: v.user.full_name ?? undefined,
-                                email: v.user.email ?? undefined,
-                                avatar_url: v.user.avatar_url ?? undefined,
-                                avatar_data: (v.user.avatar_data as { emoji: string; bgColor: string } | null) ?? undefined,
-                              }
-                            : undefined,
-                        }))}
-                        maxAvatars={4}
-                        size="sm"
-                        entityLabel="chose this"
-                      />
-                    )}
+                      ) : (
+                        isLeader && (
+                          <Badge variant="info" size="sm">
+                            Leading
+                          </Badge>
+                        )
+                      )}
+                    </span>
                   </span>
-                </span>
-              </button>
+                </button>
+                {voters.length > 0 && (
+                  <div className="flex px-3 pb-3 pl-10">
+                    <SelectionAvatars
+                      selections={voters.map((v) => ({
+                        id: v.id,
+                        selected_at: v.created_at ?? undefined,
+                        user: v.user
+                          ? {
+                              full_name: v.user.full_name ?? undefined,
+                              email: v.user.email ?? undefined,
+                              avatar_url: v.user.avatar_url ?? undefined,
+                              avatar_data: (v.user.avatar_data as { emoji: string; bgColor: string } | null) ?? undefined,
+                            }
+                          : undefined,
+                      }))}
+                      maxAvatars={4}
+                      size="sm"
+                      entityLabel="chose this"
+                    />
+                  </div>
+                )}
+              </div>
             )
           })}
         </div>

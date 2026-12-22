@@ -142,6 +142,8 @@ for (const width of [390, 320]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 
     await expect(page.getByText('Reference: Alpine Planning')).toBeVisible()
+    // The boxes below are read one after another: with the sheet still sliding up, two of them come from two different moments.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))))
     const boxes = []
     for (const name of ['Copy bank details', 'Copy details', /^Copy amount £[0-9.]+$/, 'Copy reference']) {
       boxes.push((await page.getByRole('button', { name, exact: typeof name === 'string' }).boundingBox())!)

@@ -44,6 +44,11 @@ test.describe('the to-do count', () => {
     const headings = await sheet.getByRole('heading', { level: 3 }).allTextContents()
     const held = Number(headings.find((h) => h.startsWith('After you reply'))?.match(/\d+\s*$/)?.[0] ?? 0)
     expect(held, headings.join(' | ')).toBeGreaterThan(0)
+    // A question that waits opens from its row.
+    await sheet.getByRole('button', { name: /dinner|staying|pass|trip|guide|transfer/i }).first().click()
+    await expect(page.getByRole('dialog', { name: /Your answers|\?/ })).toBeVisible()
+    await page.goto(screen.url)
+    await expect(sheet).toBeVisible()
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(page.locator('#root main').getByRole('button', { name: new RegExp(`^${held} to-dos? (is|are) waiting`) })).toBeVisible()
     // What waits is not counted on the tab: a full trip asks for no reply and nothing is owed.

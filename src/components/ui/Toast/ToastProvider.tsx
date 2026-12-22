@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useState, ReactNode } from 'rea
 import { createPortal } from 'react-dom'
 import { Toast, ToastProps } from './Toast'
 import { TOAST_CONTAINER_CLASSES } from './toastLayout'
+import { toastWords, toastDuration } from './toastWords'
 
 export interface ToastOptions {
   type?: ToastProps['type']
@@ -33,7 +34,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((options: ToastOptions) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    setToasts((prev) => [...prev, { id, duration: 5000, ...options }])
+    // Errors never show database or network wording: whatever a screen passed is turned into plain words here (toastWords).
+    const words = toastWords(options)
+    setToasts((prev) => [...prev, { ...options, ...words, id, duration: toastDuration(options) }])
   }, [])
 
   const dismiss = useCallback((id: string) => {

@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode } from 'react'
 import { Button, Card, EmptyState } from './ui'
 import { ErrorState } from './ui/illustrations'
 import { reportError } from '../lib/reportError'
+import { friendlyError } from '../lib/errors/friendlyError'
 
 export interface ErrorBoundaryProps {
   /**
@@ -91,20 +92,30 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         )
       }
 
+      // A screen that crashed shows plain words and two ways out. The raw error is NOT shown: it was reported above (componentDidCatch) with
+      // its stack, which is where it is read. A data error that reached the boundary (a failed load thrown during render) gets its own wording.
       const label = this.props.label || 'this part'
+      const friendly = friendlyError(this.state.error)
+      const description =
+        friendly.kind === 'unknown'
+          ? 'Try again. If it keeps happening, reload the page. Nothing you saved has been lost.'
+          : friendly.message
       return (
         <Card className="max-w-lg mx-auto">
           <Card.Content className="py-10">
             <EmptyState
               icon={<ErrorState className="w-24 h-24 text-danger-500" />}
-              title={`Something went wrong loading ${label}`}
-              description={
-                this.state.error.message || 'An unexpected error occurred. You can try again, or refresh the page.'
-              }
+              title={`Something went wrong showing ${label}`}
+              description={description}
               action={
-                <Button variant="primary" onClick={this.handleRetry}>
-                  Try again
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button variant="primary" onClick={this.handleRetry}>
+                    Try again
+                  </Button>
+                  <Button variant="secondary" onClick={() => window.location.reload()}>
+                    Reload
+                  </Button>
+                </div>
               }
             />
           </Card.Content>

@@ -6,23 +6,74 @@
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#1f9d90" />
+    <meta name="theme-color" content="#1f9d90" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b1916" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Trip Planner" />
     <title>Tim's Trip Planner</title>
-    <!-- GitHub Pages SPA redirect handler -->
-    <script type="text/javascript">
+    <!-- SPA deep-link decoder: public/404.html turns /a/b?x=1 into /?/a/b&_v=<time>&x=1 (the _v part makes it an address the browser has not
+         cached, so a deep link never reuses an old index.html); this puts the real address back and drops _v. -->
+    <script type="text/javascript" id="spa-redirect-decoder">
       (function(l) {
         if (l.search[1] === '/' ) {
-          var decoded = l.search.slice(1).split('&').map(function(s) {
+          var parts = l.search.slice(1).split('&').map(function(s) {
             return s.replace(/~and~/g, '&')
-          }).join('?');
+          }).filter(function(s, i) {
+            return i === 0 || s.indexOf('_v=') !== 0
+          });
+          var decoded = parts[0] + (parts.length > 1 ? '?' + parts.slice(1).join('&') : '');
           window.history.replaceState(null, null,
               l.pathname.slice(0, -1) + decoded + l.hash
           );
         }
       }(window.location))
+    </script>
+    <!-- Self-heal for a page whose files no longer exist (a tab or cached page from before a deploy). If one of OUR scripts or stylesheets
+         fails to load, refresh the page once, past the browser cache; if that does not fix it (or the page is still empty after 20 s), show a
+         "Reload" link instead of a blank screen. At most once per two minutes, so it can never loop. Tested in src/lib/indexShims.test.ts. -->
+    <script type="text/javascript" id="bundle-heal">
+      (function(w, d) {
+        var KEY = 'bundle-heal-at', WINDOW_MS = 120000;
+        function now() { return new Date().getTime(); }
+        function last() { try { return Number(w.sessionStorage.getItem(KEY)) || 0; } catch (e) { return 0; } }
+        function remember() { try { w.sessionStorage.setItem(KEY, String(now())); } catch (e) {} }
+        function showReload() {
+          if (d.getElementById('bundle-heal-msg')) return;
+          var box = d.createElement('div');
+          box.id = 'bundle-heal-msg';
+          box.setAttribute('role', 'alert');
+          box.style.cssText = 'position:fixed;left:16px;right:16px;top:16px;z-index:2147483647;padding:14px 16px;border-radius:12px;background:#fff;color:#1b1916;border:1px solid #d6d3d1;font:16px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)';
+          box.appendChild(d.createTextNode('The app could not finish loading. '));
+          var a = d.createElement('a');
+          a.href = w.location.href;
+          a.textContent = 'Reload';
+          a.style.cssText = 'font-weight:600;color:#0f766e;text-decoration:underline';
+          a.onclick = function(ev) { if (ev && ev.preventDefault) ev.preventDefault(); w.location.reload(); };
+          box.appendChild(a);
+          (d.body || d.documentElement).appendChild(box);
+        }
+        function heal() {
+          var at = last();
+          if (at && now() - at < WINDOW_MS) { showReload(); return; }
+          remember();
+          var gone = false;
+          function go() { if (gone) return; gone = true; w.location.reload(); }
+          try { w.fetch(w.location.href, { cache: 'reload', credentials: 'same-origin' }).then(go, go); w.setTimeout(go, 3000); } catch (e) { go(); }
+        }
+        w.addEventListener('error', function(ev) {
+          var t = ev && ev.target;
+          if (!t || t === w || !t.tagName) return;
+          if (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
+          var url = t.src || t.href || '';
+          if (url.indexOf(w.location.origin + '/') !== 0) return;
+          heal();
+        }, true);
+        w.setTimeout(function() {
+          var root = d.getElementById('root');
+          if (root && !root.firstChild) showReload();
+        }, 20000);
+      })(window, document);
     </script>
   </head>
   <body>

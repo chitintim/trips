@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { APP_BUILD } from './appVersion'
 
 /**
  * Fire-and-forget client-side error telemetry (2026-07-10 incident
@@ -121,7 +122,7 @@ export function reportError(error: unknown, context: string): void {
         p_context: context,
         p_url: currentPath(),
         p_user_agent: currentUserAgent(),
-        p_app_version: null,
+        p_app_version: APP_BUILD,
       } as never)
       if (rpcError) console.debug('reportError: log_client_error failed', rpcError)
     } catch (err) {

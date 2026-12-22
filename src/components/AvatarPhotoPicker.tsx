@@ -61,12 +61,12 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
           {displayUrl ? (
             <img src={displayUrl} alt="Avatar preview" className="w-full h-full object-cover" />
           ) : (
-            <span className="text-[var(--text-muted)] text-xs">No photo</span>
+            <span className="text-[var(--text-muted)] text-meta">No photo</span>
           )}
         </div>
       </div>
 
-      {error && <p className="text-sm text-[var(--text-danger)] text-center">{error}</p>}
+      {error && <p role="alert" className="text-body text-[var(--text-danger)] text-center">{error}</p>}
 
       <input
         ref={fileInputRef}
@@ -80,7 +80,7 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
         }}
       />
 
-      <div className="flex justify-center gap-2">
+      <div className="flex flex-wrap justify-center gap-2">
         <Button
           type="button"
           variant="secondary"
@@ -108,8 +108,8 @@ export function AvatarPhotoPicker({ currentUrl, onFileReady, disabled }: AvatarP
         )}
       </div>
 
-      <p className="text-xs text-[var(--text-muted)] text-center">
-        Square photos work best — we'll center-crop it for you.
+      <p className="text-meta text-[var(--text-muted)] text-center">
+        Square photos work best — we'll centre-crop it for you.
       </p>
     </div>
   )

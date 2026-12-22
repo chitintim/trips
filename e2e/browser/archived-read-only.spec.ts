@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, ID, CLAIM_CODE, type Who } from '../support/test'
 import type { MockBackend } from '../support/mock'
+import { openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 /** Accessible names that start a write. "Settle"/"Settle up" only opens the screen. */
@@ -102,8 +103,7 @@ for (const who of ['organiser', 'participant'] as Who[]) {
     expect(await writeControls(page), 'To-dos').toEqual([])
     await close(page)
 
-    await page.getByRole('button', { name: 'Trip menu' }).click()
-    await page.getByRole('menuitem', { name: 'Add to your calendar' }).click()
+    await openTripMenuItem(page, 'Add to your calendar')
     await expect(page.getByRole('dialog').getByText('a new link can’t be made', { exact: false })).toBeVisible()
     expect(await writeControls(page), 'Calendar').toEqual([])
     await close(page)

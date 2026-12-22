@@ -1,5 +1,5 @@
 import { AVATAR_BG_COLORS } from '../types'
-import { ICON_REGISTRY, AVATAR_ICON_NAMES, type AvatarIconName } from './ui/Avatar'
+import { Avatar, ICON_REGISTRY, AVATAR_ICON_NAMES, type AvatarIconName } from './ui/Avatar'
 
 interface AvatarIconPickerProps {
   icon: AvatarIconName
@@ -19,21 +19,13 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
     <div className="space-y-4">
       {/* Preview */}
       <div className="flex justify-center">
-        <div
-          className="w-24 h-24 rounded-full flex items-center justify-center transition-colors duration-200"
-          style={{ backgroundColor: bgColor }}
-        >
-          {(() => {
-            const Icon = ICON_REGISTRY[icon]
-            return <Icon className="w-12 h-12 text-white" />
-          })()}
-        </div>
+        <Avatar size="2xl" alt="Preview" avatarData={{ type: 'icon', icon, bgColor }} />
       </div>
 
       {/* Icon grid */}
       <div>
-        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">Icon</label>
-        <div className="grid grid-cols-6 gap-2 max-h-56 overflow-y-auto">
+        <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Icon</label>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2 max-h-56 overflow-y-auto">
           {AVATAR_ICON_NAMES.map((name) => {
             const Icon = ICON_REGISTRY[name]
             const isSelected = name === icon
@@ -47,16 +39,12 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
                 aria-label={name.replace(/-/g, ' ')}
                 aria-pressed={isSelected}
                 className={`
-                  w-full aspect-square rounded-[var(--radius-md)] flex items-center justify-center
-                  transition-all duration-150
-                  ${isSelected
-                    ? 'bg-[var(--surface-accent-soft)] border-2 border-accent-500 scale-110 dark:bg-accent-950'
-                    : 'bg-[var(--surface-sunken)] border-2 border-transparent hover:border-accent-300 hover:scale-105'
-                  }
+                  h-12 w-full rounded-control flex items-center justify-center border-2
+                  ${isSelected ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-transparent bg-[var(--surface-sunken)]'}
                   ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                 `}
               >
-                <Icon className="w-5 h-5 text-[var(--text-primary)]" />
+                <Icon className="w-6 h-6 text-[var(--text-primary)]" />
               </button>
             )
           })}
@@ -65,7 +53,7 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
 
       {/* Background color */}
       <div>
-        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">Background color</label>
+        <label className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Background colour</label>
         <div className="grid grid-cols-4 gap-2">
           {AVATAR_BG_COLORS.map((color) => (
             <button
@@ -76,14 +64,13 @@ export function AvatarIconPicker({ icon, bgColor, onChange, disabled }: AvatarIc
               aria-label={color.label}
               aria-pressed={bgColor === color.value}
               className={`
-                p-2 rounded-[var(--radius-md)] flex flex-col items-center justify-center gap-1.5
-                transition-all duration-150 border-2
-                ${bgColor === color.value ? 'border-[var(--text-primary)] scale-105' : 'border-transparent hover:border-[var(--border-default)] hover:scale-105'}
+                min-w-0 p-2 rounded-control flex flex-col items-center justify-center gap-1 border-2
+                ${bgColor === color.value ? 'border-[var(--action)] bg-[var(--action-soft)]' : 'border-transparent'}
                 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
               `}
             >
               <div className="w-8 h-8 rounded-full" style={{ backgroundColor: color.preview }} />
-              <span className="text-[11px] text-[var(--text-secondary)] font-medium">{color.label}</span>
+              <span className="break-words text-meta font-medium text-[var(--text-secondary)]">{color.label}</span>
             </button>
           ))}
         </div>

@@ -1,4 +1,4 @@
-import { Button, Modal, Skeleton, useToast } from '../../../components/ui'
+import { Banner, Button, Icon, Modal, Row, Skeleton, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
@@ -51,33 +51,46 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   const blockers = check.data && !check.data.can_leave ? blockerSentences(check.data.blockers, balances, userId) : []
 
   return (
-    <Modal isOpen onClose={onClose} size="sm" title="Leave this trip?">
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="sm"
+      title="Leave this trip?"
+      footer={
+        check.data?.can_leave ? (
+          <div className="flex gap-3">
+            <Button type="button" variant="secondary" fullWidth onClick={onClose} disabled={leave.isPending}>
+              Stay
+            </Button>
+            <Button type="button" variant="danger" fullWidth onClick={run} isLoading={leave.isPending}>
+              Leave trip
+            </Button>
+          </div>
+        ) : undefined
+      }
+    >
       <div className="space-y-4">
         {check.isLoading && <Skeleton variant="text" lines={3} />}
-        {check.isError && <p role="alert" className="text-sm text-[var(--text-secondary)]">{friendlyMessage(check.error)}</p>}
+        {check.isError && (
+          <Banner tone="danger" role="alert" action={<Button type="button" variant="secondary" size="sm" onClick={() => check.refetch()}>Try again</Button>}>
+            {friendlyMessage(check.error)}
+          </Banner>
+        )}
         {blockers.length > 0 && (
-          <div role="alert" className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-            <p className="font-medium">You can’t leave {tripName} yet.</p>
-            {blockers.map((s) => (
-              <p key={s}>{s}</p>
-            ))}
+          <div role="alert" className="space-y-2">
+            <p className="text-body font-semibold text-[var(--text-primary)]">You can’t leave {tripName} yet.</p>
+            <div className="-mx-4">
+              {blockers.map((s) => (
+                <Row key={s} leading={<Icon name="blocked" />} title={s} />
+              ))}
+            </div>
           </div>
         )}
         {check.data?.can_leave && (
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-body text-[var(--text-secondary)]">
             You will no longer see {tripName}. Your place is freed, your unfinished to-dos go back to the group and your name stays on past expenses. An organiser can add you back.
           </p>
         )}
-        <div className="flex justify-end gap-3">
-          <Button variant="ghost" onClick={onClose} disabled={leave.isPending}>
-            {check.data?.can_leave ? 'Stay' : 'Close'}
-          </Button>
-          {check.data?.can_leave && (
-            <Button variant="danger" onClick={run} isLoading={leave.isPending}>
-              Leave trip
-            </Button>
-          )}
-        </div>
       </div>
     </Modal>
   )

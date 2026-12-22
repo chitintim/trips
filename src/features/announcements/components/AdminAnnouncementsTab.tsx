@@ -1,6 +1,7 @@
 import { deviceZone, endOfDayInZone, formatInstantDay } from '../../../lib/time'
-import { FormEvent, useState } from 'react'
-import { Badge, Button, Card, EmptyState, Input, Modal, Skeleton, TextArea, useToast } from '../../../components/ui'
+import { useState } from 'react'
+import { Badge, Button, Card, ConfirmDiscardSheet, EmptyState, Icon, Input, Modal, SheetForm, Skeleton, TextArea, useToast } from '../../../components/ui'
+import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { announcementState, AnnouncementState } from '../lib/visibility'
 import {
@@ -11,9 +12,9 @@ import {
   useUpdateAnnouncement,
 } from '../lib/useAnnouncements'
 
-const stateBadge: Record<AnnouncementState, { variant: 'success' | 'info' | 'neutral'; label: string }> = {
+const stateBadge: Record<AnnouncementState, { variant: 'success' | 'neutral'; label: string }> = {
   active: { variant: 'success', label: 'Active' },
-  scheduled: { variant: 'info', label: 'Scheduled' },
+  scheduled: { variant: 'neutral', label: 'Scheduled' },
   expired: { variant: 'neutral', label: 'Expired' },
 }
 
@@ -35,6 +36,8 @@ interface FormState {
 
 const emptyForm: FormState = { title: '', body_md: '', endDate: '' }
 
+// one-primary: the page's button and the form sheet's button are never on screen together
+
 /**
  * Dashboard → Announcements tab (admins only — the Dashboard only renders
  * admin tabs for users.role === 'admin', and RLS enforces writes
@@ -55,19 +58,26 @@ export function AdminAnnouncementsTab() {
   const [form, setForm] = useState<FormState>(emptyForm)
   const [deleting, setDeleting] = useState<AdminAnnouncement | null>(null)
 
+  // what the form held when it opened, so closing asks only after typing
+  const [opened, setOpened] = useState<FormState>(emptyForm)
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(formOpen && JSON.stringify(form) !== JSON.stringify(opened))
+
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
+    setOpened(emptyForm)
     setFormOpen(true)
   }
 
   const openEdit = (announcement: AdminAnnouncement) => {
     setEditing(announcement)
-    setForm({
+    const values = {
       title: announcement.title,
       body_md: announcement.body_md,
       endDate: announcement.ends_at.slice(0, 10),
-    })
+    }
+    setForm(values)
+    setOpened(values)
     setFormOpen(true)
   }
 
@@ -78,8 +88,7 @@ export function AdminAnnouncementsTab() {
 
   const saving = createAnnouncement.isPending || updateAnnouncement.isPending
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async () => {
     if (!user || saving) return
     try {
       if (editing) {
@@ -123,28 +132,28 @@ export function AdminAnnouncementsTab() {
     )
   }
 
-  const canSubmit = (editing || form.title.trim()) && form.body_md.trim() && form.endDate
+  const missing =
+    !editing && !form.title.trim()
+      ? { text: 'Add a title.', field: 'announcement-title' }
+      : !form.body_md.trim()
+        ? { text: 'Write the announcement.', field: 'announcement-body' }
+        : !form.endDate
+          ? { text: 'Choose the day it ends.', field: 'announcement-end' }
+          : null
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Site announcements</h2>
-          <p className="text-sm text-[var(--text-secondary)]">One-time popups every user sees once while active</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-heading text-[var(--text-primary)]">Site announcements</h2>
+          <p className="text-body text-[var(--text-secondary)]">One-time popups every user sees once while active</p>
         </div>
-        <Button onClick={openCreate}>+ New announcement</Button>
+        <Button onClick={openCreate} leftIcon={<Icon name="add" size={20} />}>New announcement</Button>
       </div>
 
       {!announcements || announcements.length === 0 ? (
         <Card>
-          <Card.Content className="py-12">
-            <EmptyState
-              icon="📢"
-              title="No announcements yet"
-              description="Publish one and every user sees it once as a popup while it's active."
-              action={<Button onClick={openCreate}>New announcement</Button>}
-            />
-          </Card.Content>
+          <EmptyState title="No announcements yet" description="Publish one and every user sees it once as a popup while it's active." />
         </Card>
       ) : (
         <Card noPadding>
@@ -155,7 +164,7 @@ export function AdminAnnouncementsTab() {
                   {['Announcement', 'Status', 'Window', 'Dismissed by', ''].map((h, i) => (
                     <th
                       key={i}
-                      className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
                     >
                       {h}
                     </th>
@@ -168,26 +177,26 @@ export function AdminAnnouncementsTab() {
                   const badge = stateBadge[state]
                   return (
                     <tr key={announcement.id}>
-                      <td className="max-w-xs px-4 py-3">
-                        <p className="truncate font-medium text-[var(--text-primary)]">{announcement.title}</p>
-                        <p className="truncate text-xs text-[var(--text-muted)]">{announcement.body_md}</p>
+                      <td className="min-w-48 max-w-xs px-4 py-3">
+                        <p className="break-words text-body font-medium text-[var(--text-primary)]">{announcement.title}</p>
+                        <p className="break-words text-meta text-[var(--text-muted)]">{announcement.body_md}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant={badge.variant} size="sm">
                           {badge.label}
                         </Badge>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-meta text-[var(--text-secondary)]">
                         {formatDate(announcement.starts_at)} – {formatDate(announcement.ends_at)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--text-secondary)]">
-                        👁️ {announcement.dismissal_count}
+                      <td className="whitespace-nowrap px-4 py-3 text-meta text-[var(--text-secondary)]">
+                        {announcement.dismissal_count}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Button variant="ghost" size="sm" onClick={() => openEdit(announcement)}>
                           Edit
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setDeleting(announcement)}>
+                        <Button variant="danger-quiet" size="sm" onClick={() => setDeleting(announcement)}>
                           Delete
                         </Button>
                       </td>
@@ -200,60 +209,58 @@ export function AdminAnnouncementsTab() {
         </Card>
       )}
 
-      <Modal isOpen={formOpen} onClose={closeForm} title={editing ? 'Edit announcement' : 'New announcement'} size="md">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <Modal isOpen={formOpen} onClose={() => confirmClose(closeForm)} title={editing ? 'Edit announcement' : 'New announcement'} size="md">
+        <SheetForm onSubmit={handleSubmit} submitLabel={editing ? 'Save changes' : 'Publish'} pending={saving} missing={missing}>
           {editing ? (
-            <p className="text-sm font-medium text-[var(--text-primary)]">{editing.title}</p>
+            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{editing.title}</p>
           ) : (
             <Input
+              id="announcement-title"
               label="Title"
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder="👋 Welcome to the new home"
+              placeholder="Welcome to the new home"
               maxLength={200}
-              required
             />
           )}
           <TextArea
+            id="announcement-body"
             label="Body (markdown)"
             value={form.body_md}
             onChange={(e) => setForm((f) => ({ ...f, body_md: e.target.value }))}
             rows={6}
             maxLength={5000}
-            required
           />
           <Input
+            id="announcement-end"
             label="Ends on"
             type="date"
             value={form.endDate}
             onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
-            required
           />
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="ghost" onClick={closeForm} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={saving} disabled={!canSubmit}>
-              {editing ? 'Save changes' : 'Publish'}
-            </Button>
-          </div>
-        </form>
+        </SheetForm>
+        <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
       </Modal>
 
-      <Modal isOpen={!!deleting} onClose={() => setDeleting(null)} size="sm" title="Delete announcement?">
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
-            "{deleting?.title}" will disappear for everyone, along with who has seen it.
-          </p>
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={() => setDeleting(null)} disabled={deleteAnnouncement.isPending}>
-              Cancel
+      <Modal
+        isOpen={!!deleting}
+        onClose={() => setDeleting(null)}
+        size="sm"
+        title="Delete announcement?"
+        footer={
+          <div className="flex gap-3">
+            <Button type="button" variant="secondary" fullWidth onClick={() => setDeleting(null)} disabled={deleteAnnouncement.isPending}>
+              Keep it
             </Button>
-            <Button variant="danger" onClick={handleDelete} isLoading={deleteAnnouncement.isPending}>
+            <Button type="button" variant="danger" fullWidth onClick={handleDelete} isLoading={deleteAnnouncement.isPending}>
               Delete
             </Button>
           </div>
-        </div>
+        }
+      >
+        <p className="break-words text-body text-[var(--text-secondary)]">
+          "{deleting?.title}" will disappear for everyone, along with who has seen it.
+        </p>
       </Modal>
     </div>
   )

@@ -1,4 +1,4 @@
-import { Button, Modal, useToast } from '../../../components/ui'
+import { Banner, Button, Modal, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { formatMoneyMinor } from '../../../lib/money'
 import { useExpenses } from '../../../lib/queries/useExpenses'
@@ -53,24 +53,38 @@ export function ArchiveTripSheet(props: Props) {
   }
 
   return (
-    <Modal isOpen onClose={onClose} size="sm" title={archived ? 'Unarchive this trip?' : 'Archive this trip?'}>
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="sm"
+      title={archived ? 'Unarchive this trip?' : 'Archive this trip?'}
+      footer={
+        <div className="flex gap-3">
+          <Button type="button" variant="secondary" fullWidth onClick={onClose} disabled={set.isPending}>
+            Not now
+          </Button>
+          <Button type="button" variant="primary" fullWidth onClick={run} isLoading={set.isPending}>
+            {archived ? 'Unarchive' : 'Archive'}
+          </Button>
+        </div>
+      }
+    >
       <div className="space-y-4">
         {archived ? (
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-body text-[var(--text-secondary)]">
             {tripName} goes back to everyone’s list and can be changed again. Reminder emails carry on where they are switched on.
           </p>
         ) : (
           <>
           {open.length > 0 && (
-            <div role="alert" className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-[var(--text-warn-on-soft)]">
-              <p className="font-medium">Money is still owed on this trip.</p>
+            <Banner tone="warn" role="alert" title="Money is still owed on this trip.">
               {open.map((b) => (
                 <p key={b.userId}>{b.text}</p>
               ))}
               <p>Who owes what stays visible, but nobody can record a payment until the trip is unarchived.</p>
-            </div>
+            </Banner>
           )}
-          <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--text-secondary)]">
+          <ul className="list-disc space-y-1 pl-6 text-body text-[var(--text-secondary)]">
             <li>It moves to everyone’s “Archived” list and can still be read, money included.</li>
             <li>Nothing can be added or changed: no expenses, answers, plans, invites or new payments. A payment already marked as paid can still be confirmed.</li>
             <li>No reminder emails are sent.</li>
@@ -78,14 +92,6 @@ export function ArchiveTripSheet(props: Props) {
           </ul>
           </>
         )}
-        <div className="flex justify-end gap-3">
-          <Button variant="ghost" onClick={onClose} disabled={set.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={run} isLoading={set.isPending}>
-            {archived ? 'Unarchive' : 'Archive'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )

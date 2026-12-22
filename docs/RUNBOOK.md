@@ -229,7 +229,7 @@ The exchange-rate job's cron secret needs no command here: cron section 8a (step
 | 11 | `receipt-claim` | `--no-verify-jwt` | bad token 400 | Same |
 | — | `auto-chase` | | **NOT yet: it waits for the front end** (its emails link to `/unsubscribe`, and it starts in `dry_run`). Step (6). | The live reminder job keeps running |
 
-`nudge-draft` and `admin-invitation-account` are unchanged (14 functions in all).
+`admin-invitation-account` is unchanged (14 functions in all). `nudge-draft`, and `ingest` with a photo or PDF, have their own gates in 1.8.
 
 #### (5) Front end
 
@@ -273,7 +273,7 @@ Rollback of anything found: the layer it belongs to (section 2), front end first
 2. Then turn open sign-up OFF (section 9), last. Previous front end: its sign-up page stops working ("Signups are currently disabled"), which is why it goes last. Rollback: switch it back on.
 3. On a real phone: a HEIC photo twice (receipt and avatar), a receipt PDF, the back gesture with sheets and a half-typed form, airplane mode then open a trip, lock for an hour and unlock, the Android share target.
 4. Set the time zone of each upcoming trip (Trip settings); Japow 2027 is `Asia/Tokyo`.
-5. The sign-in and verification code emails (Supabase Auth templates, unchanged by this release) still say "Trips"; say if they should say "Tim's Trip Planner" like the other emails.
+5. Paste the three sign-in, sign-up and password reset email templates (section 10).
 6. Delete the two synthetic receipt PDFs in the `receipts` bucket when convenient.
 
 Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `node scripts/check-live-drift.mjs --live`, and refresh old tabs before reading anything into odd behaviour.
@@ -288,6 +288,45 @@ Afterwards (whoever released): regenerate `src/types/database.types.ts`, run `no
 | `live` | all | all |
 
 A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode. Payment and receipt emails sent by a person's action come from their own functions and are not affected by the mode. Do not stay in `digest_preview` longer than needed. **If `auto-chase` must be rolled back**, the old version ignores the mode: follow cron statement 7 in its order.
+
+---
+
+### 1.8 Deploy gates: a photo or PDF through `ingest`, and `nudge-draft` (real requests)
+
+Neither has been proven on live: `ingest` has only ever been checked there with links and pasted text, and `nudge-draft` has not run since July. Offline tests cannot show that the model API accepts a request, so after **every** deploy of either function run its gate. It costs a few cents and counts against your own daily limits. The test trip is `17c173d4-4200-461c-bd1c-c34d995e2210`.
+
+1. Open `https://trips.fontem.ai`, signed in as the organiser, open the browser console and paste this helper. It draws its own picture and writes its own one-page PDF, so no file is needed, and it keeps your sign-in token in the page.
+
+```js
+const TRIP = '17c173d4-4200-461c-bd1c-c34d995e2210'
+const session = JSON.parse(localStorage.getItem('sb-vrmhwfrpdaiovulornli-auth-token'))
+const call = async (name, body) => {
+  const r = await fetch(`https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  console.log(name, r.status, await r.json())
+}
+const lines = ['ZZ TEST CAFE', '2027-01-05', '2 x Coffee      6.00', '1 x Cake        4.50', 'TOTAL GBP      10.50']
+const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 })
+const g = canvas.getContext('2d')
+g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400); g.fillStyle = '#000'; g.font = '28px monospace'
+lines.forEach((l, i) => g.fillText(l, 40, 60 + i * 60))
+const photo = canvas.toDataURL('image/png').split(',')[1]
+const stream = 'BT /F1 16 Tf 40 340 Td 24 TL ' + lines.map((l) => `(${l}) Tj T*`).join(' ') + ' ET'
+const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>']
+let doc = '%PDF-1.4\n'
+const at = objs.map((o, i) => { const offset = doc.length; doc += `${i + 1} 0 obj\n${o}\nendobj\n`; return offset })
+const xref = doc.length
+doc += `xref\n0 6\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+const pdf = btoa(doc)
+```
+
+2. **`ingest`, photo:** `await call('ingest', { trip_id: TRIP, image_base64: photo, image_media_type: 'image/png' })`
+3. **`ingest`, PDF:** `await call('ingest', { trip_id: TRIP, image_base64: pdf, image_media_type: 'application/pdf' })`
+   Pass for 2 and 3: status 200, `result.classification` is `receipt`, total 10.5 GBP, a `proposal_id`. Dismiss the two cards in the trip's chat.
+4. **`nudge-draft`** (a reminder to yourself; with no entity id nothing needs to be waiting): `await call('nudge-draft', { trip_id: TRIP, target_user_id: session.user.id, blocker_type: 'unvoted_poll' })`
+   Pass: status 200 and `data.message` is a short message ending in the trip's link. Nothing is sent to anyone.
+5. For each: one new `ai_usage` row, and no `API error` or `Stream API error` in the function's logs. A `400` from the model API shows there with its message. On any failure redeploy the previous version of that function.
+
+The app itself only sends `ingest` a photo through the Android share sheet (the share target accepts images, not PDFs), so also share one photo from a phone once after the front end is released.
 
 ---
 
@@ -505,3 +544,86 @@ By hand only; nothing schedules it. (A scheduled version would need a heartbeat 
 2. If you are happy to lose every address listed: `select jsonb_pretty(public.purge_abandoned_signups(false, 30));`. This cannot be undone; the person can sign up again.
 
 An account is removed only if it was never confirmed, never signed in, was not invited from the admin side, is not an administrator, has been quiet for the number of days given (at least 7) and is mentioned nowhere else in the database. Anyone who used an invitation code is mentioned, so is kept.
+
+## 11. Sign-in, sign-up and password reset emails (Supabase Auth templates)
+
+These three emails are sent by Supabase Auth, not by the app, so their wording lives in the dashboard: **Authentication, Emails, Templates**. For each row, open the template, paste the subject into **Subject** and the HTML into the message body (source view), and save. `supabase/templates/` holds the same text; a deploy does not change the hosted emails. Change no other setting. The sender name is the SMTP setting **Sender name**: `Tim's Trip Planner`.
+
+The first two carry a 6-digit code and no link (a mail scanner that opens a link would use the code up). The password reset is a link, because the app's reset page takes a link and has no field for a code. It only works while `https://trips.fontem.ai/reset-password` is in **URL Configuration, Redirect URLs** (it is what the app asks for today).
+
+### "Magic Link" ("Email me a code" on the sign-in page)
+
+Subject:
+
+```
+{{ .Token }} is your Tim's Trip Planner sign-in code
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Your sign-in code</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to sign in:</p>
+      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
+    </div>
+  </body>
+</html>
+```
+
+### "Confirm signup" (joining with an invitation code, and "Send the code again")
+
+Subject:
+
+```
+{{ .Token }} is your Tim's Trip Planner verification code
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Your verification code</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Use this 6-digit code to finish creating your account:</p>
+      <p style="margin:0 0 20px;font-size:36px;font-weight:700;letter-spacing:8px;text-align:center;font-family:'SF Mono',Menlo,Consolas,monospace;">{{ .Token }}</p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">Enter this code on the screen where you asked for it. It works once and expires in one hour. If you did not ask for it, you can ignore this email.</p>
+    </div>
+  </body>
+</html>
+```
+
+### "Reset Password" ("Forgot password")
+
+Subject:
+
+```
+Reset your Tim's Trip Planner password
+```
+
+Body:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2933;">
+    <div style="max-width:420px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;">
+      <p style="margin:0 0 16px;font-size:13px;font-weight:700;color:#6b7280;">Tim's Trip Planner</p>
+      <h2 style="margin:0 0 12px;font-size:20px;">Reset your password</h2>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.5;">Someone asked to reset the password for this email address.</p>
+      <p style="margin:0 0 20px;text-align:center;"><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f2933;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Set a new password</a></p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#6b7280;">The link works once and expires in one hour. If you did not ask for it, you can ignore this email: your password stays as it is.</p>
+    </div>
+  </body>
+</html>
+```
+
+**Check:** ask for each one for your own address (sign-in code; "Forgot password"; for "Confirm signup", step 3 of section 9) and see that the code or button is there.

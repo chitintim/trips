@@ -132,7 +132,7 @@ describe('estimateAnswerMinutes', () => {
 
 describe('formatEntryCardLabel', () => {
   it('shows an all-caught-up message when nothing is open', () => {
-    expect(formatEntryCardLabel(0)).toBe("You're all set")
+    expect(formatEntryCardLabel(0)).toBe("You're all set ✓")
   })
 
   it('pluralises correctly', () => {

@@ -63,6 +63,7 @@ export function usePlanItems(tripId: string | undefined): UsePlanItemsResult {
         trip: trip ?? null,
         expenses: money?.expenses,
         participantUserIds: (participants || []).map((p) => p.user_id),
+        participants,
       }),
     [events, sections, votes, bookings, confirmedCount, headcountIsEstimate, user?.id, trip, money, participants]
   )

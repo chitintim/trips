@@ -55,6 +55,8 @@ import type { Json } from '../../../types/database.types'
 import { readOptionMetadata } from '../../decisions/lib/optionMetadata'
 import { type VotingMethod } from '../../decisions/lib/voting'
 import { resolveWinner } from '../../decisions/lib/resolveDecision'
+import { inScopeVotes } from '../../decisions/lib/autoDecide'
+import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import { computeOptionPrice, type OptionPrice, type PriceTrip } from '../../../lib/cost/optionPrice'
 import { actualFromExpenses, computeEventPrice, matchOptionExpenses } from '../../../lib/cost/yourCost'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -178,6 +180,8 @@ export interface ComposePlanItemsInput {
   expenses?: ReadonlyArray<ExpenseWithDetails>
   /** Everyone in the expense ledger (participants' user ids). */
   participantUserIds?: string[]
+  /** The roster: only people who count decide a winner or are counted in the tally. Absent (not loaded) = every vote. */
+  participants?: ReadonlyArray<InScopeCandidate>
 }
 
 export interface ComposePlanItemsResult {
@@ -192,7 +196,8 @@ export interface ComposePlanItemsResult {
  * testable and safe to call from a `useMemo` in the hook wrapper.
  */
 export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItemsResult {
-  const { events, sections, votes, bookings, confirmedCount, headcountIsEstimate = false, currentUserId, trip = null, expenses = [], participantUserIds = [] } = input
+  const { events, sections, votes, bookings, confirmedCount, headcountIsEstimate = false, currentUserId, trip = null, expenses = [], participantUserIds = [], participants } = input
+  const countedVotes = participants ? inScopeVotes(votes, participants) : votes
   const confirmationEnabled = trip ? isConfirmationEnabled({ confirmation_enabled: trip.confirmation_enabled ?? null }) : undefined
   const baseCurrency = trip?.base_currency || 'GBP'
   const ledgerIds = [...new Set([...participantUserIds, ...(currentUserId ? [currentUserId] : [])])]
@@ -292,7 +297,7 @@ export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItems
     const optionIds = section.options.map((o) => o.id)
     const sectionVotes = votes.filter((v) => optionIds.includes(v.option_id))
     // The one shared winner rule (recorded stamp, then tally + deterministic tie-breaks).
-    const winnerId = resolveWinner(section, votes).optionId
+    const winnerId = resolveWinner(section, countedVotes).optionId
     const sectionDateMeta = readSectionDateMetadata(section.description)
     const isMatrixSection = section.options.some((o) => {
       const meta = readOptionMetadata(o.metadata)
@@ -306,6 +311,7 @@ export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItems
 
       const booking = bookingsByOptionId.get(option.id)
       const optionVotes = sectionVotes.filter((v) => v.option_id === option.id)
+      const tallyCount = countedVotes.filter((v) => v.option_id === option.id).length
       const myVote = currentUserId ? optionVotes.find((v) => v.user_id === currentUserId) : undefined
       const optionDateMeta = readOptionDateMetadata(option.metadata)
       const date = optionDateMeta.proposed_date ?? sectionDateMeta.proposed_date ?? null
@@ -362,7 +368,7 @@ export function composePlanItems(input: ComposePlanItemsInput): ComposePlanItems
           ? null
           : {
               votingMethod,
-              totalVotes: optionVotes.length,
+              totalVotes: tallyCount,
               myVote: { voted: !!myVote, rank: myVote?.rank ?? null },
               voteDeadline: section.vote_deadline,
               hideVotesUntilClose: section.hide_votes_until_close,

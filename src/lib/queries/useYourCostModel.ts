@@ -89,6 +89,7 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
       bookings: bookings ?? [],
       expenses: money?.expenses,
       participantUserIds: participants.map((p) => p.user_id),
+      participants: participants.length > 0 ? participants : undefined,
       fxRates,
       organizerName,
       confirmationEnabled: isConfirmationEnabled(trip),

@@ -573,3 +573,12 @@ describe('ratesFromTripExpenses', () => {
     expect(r).toEqual({ JPY: 0.0047, EUR: 0.85 })
   })
 })
+
+describe('a decided question: who counts', () => {
+  it("votes from people who are out do not choose the price you're shown", () => {
+    const sections = [sec({ id: 's', title: 'Stay', section_type: 'accommodation', status: 'completed', options: [opt({ id: 'cheap', title: 'Cheap', price: 10 }), opt({ id: 'dear', title: 'Dear', price: 500, order_index: 1 })] })]
+    const votes = [{ option_id: 'cheap', user_id: ME }, { option_id: 'dear', user_id: 'a' }, { option_id: 'dear', user_id: 'b' }]
+    const participants = [ME, 'a', 'b'].map((user_id) => ({ user_id, active: true, confirmation_status: user_id === ME ? 'confirmed' : 'declined' }))
+    expect(run({ sections, votes, participants }).lines[0]).toMatchObject({ deepLink: { optionId: 'cheap' }, low: 10, high: 10 })
+  })
+})

@@ -80,6 +80,7 @@ const FILE_PAIRS = [
     '../../features/actions/lib/actionStatus': './deps/actionStatus',
     '../../features/people/lib/travelDetails': './deps/travelDetails',
     '../../features/decisions/lib/resolveDecision': './deps/resolveDecision',
+    '../../features/decisions/lib/autoDecide': '../decisions/autoDecide',
   }],
   ['src/lib/tripStage.ts', `${D}/tripStage.ts`, 'todos-deps', { '../types': './tripStatus' }],
   ['src/features/people/lib/inScopePeople.ts', `${D}/inScopePeople.ts`, 'todos-deps', {}],
@@ -94,6 +95,8 @@ const FILE_PAIRS = [
   }],
   ['src/features/decisions/lib/voting.ts', `${D}/voting.ts`, 'todos-deps', { '../../../lib/queries/usePlanning': './planningTypes' }],
   ['src/features/decisions/lib/resolveDecision.ts', `${D}/resolveDecision.ts`, 'todos-deps', { '../../../types/database.types': './json' }],
+  // W4-A: the one capacity / waitlist rule (the assistant's get_people reads it)
+  ['src/features/people/lib/capacityRule.ts', `${D}/capacityRule.ts`, 'todos-deps', {}],
   // W3-A: the one "who counts in a question" rule and the auto-decide specification
   ['src/features/decisions/lib/autoDecide.ts', 'supabase/functions/_shared/decisions/autoDecide.ts', 'decisions', {
     '../../../types/database.types': '../todos/deps/json',
@@ -115,6 +118,7 @@ const FILE_PAIRS = [
  */
 const FUNCTION_PAIRS = [
   ['src/features/actions/lib/actionStatus.ts', `${D}/actionStatus.ts`, 'todos-deps', ['withClosedSections']],
+  ['src/lib/pdfPages.ts', 'supabase/functions/parse-receipt/fileType.ts', 'receipt-pdf', ['readPdfPageCount']],
 ]
 
 /** Source text of a top-level `export function name(...) {...}` (up to its closing `}` in column 0). */

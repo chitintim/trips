@@ -12,7 +12,6 @@ import {
   answerCounts,
   answersFor,
   indexAnswers,
-  isAnswerer,
   isAnswerTodoCandidate,
   isOwnChoice,
   isTripFinished,
@@ -154,7 +153,7 @@ export function questionSummary(env: QuestionEnv, section: SectionRow): Record<s
   const { ctx, data } = env
   const own = isOwnChoice(section)
   const { stage, decidedOptionId } = stageOf(env, section)
-  // RE-POINT (W3-A/5-B): who counts in the "N of M answered" tally changes with W3-A; use its shared function here once it lands.
+  // answerCounts applies the shared "who counts" rule (isAnswerer), the same people as inScopeVotes.
   const counts = answerCounts(section.id, env.index, data.participants)
   const out: Record<string, unknown> = {
     id: section.id,
@@ -241,8 +240,7 @@ export function questionDetail(env: QuestionEnv, section: SectionRow): Record<st
         }
       }
     }
-    // RE-POINT (W3-A): who is asked / counted as an answerer; switch to W3-A's shared function once it lands.
-    const asked = data.participants.filter(isAnswerer)
+    const asked = data.participants.filter((p) => scopeIds.has(p.user_id))
     out.everyones_answers = asked.map((p) => {
       const a = answers.get(p.user_id)
       const row: Record<string, unknown> = { person: nameOf(ctx, p.user_id) }

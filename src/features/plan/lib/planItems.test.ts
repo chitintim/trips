@@ -724,3 +724,23 @@ describe('planItemEditTarget', () => {
     expect(planItemEditTarget({ idKind: 'option' }, false)).toBeNull()
   })
 })
+
+describe('composePlanItems: who counts', () => {
+  const sec = section({
+    id: 's1',
+    title: 'Dinner',
+    status: 'completed',
+    options: [option({ id: 'a', section_id: 's1', title: 'a' }), option({ id: 'b', section_id: 's1', title: 'b', order_index: 1 })],
+  })
+  const votes = [vote({ option_id: 'a', user_id: 'in' }), vote({ option_id: 'b', user_id: 'out' }), vote({ option_id: 'b', user_id: 'gone' })]
+  const participants = [
+    { user_id: 'in', active: true, confirmation_status: 'confirmed' },
+    { user_id: 'out', active: true, confirmation_status: 'declined' },
+  ]
+
+  it('votes from people who are out or gone neither pick the winner nor count in the tally', () => {
+    const { items } = composePlanItems({ ...BASE_INPUT, sections: [sec], votes, participants })
+    expect(items.filter((i) => i.isUnscheduledWinner).map((i) => i.optionId)).toEqual(['a'])
+    expect(items.find((i) => i.optionId === 'b')?.vote?.totalVotes).toBe(0)
+  })
+})

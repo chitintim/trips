@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Button, Card, useToast } from '../../../components/ui'
-import { useOptimisticUpdateTrip } from '../../../lib/queries/useTrip'
+import { useOptimisticUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useSections, useVotes, useUpdateSection } from '../../../lib/queries/usePlanning'
 import { useTripActivityLog } from '../../organizer'
 import { parseDatesPending, computeDatePollWinner, isDatePollClosed, mergeChaseSettingsJson, TRIP_DATES_SECTION_TITLE } from '../lib/datePoll'
@@ -27,6 +27,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
   const { showToast } = useToast()
   const { data: sections = [] } = useSections(trip.id)
   const { data: votes = [] } = useVotes(trip.id)
+  const { data: participants } = useParticipants(trip.id)
   const updateTrip = useOptimisticUpdateTrip(trip.id)
   const updateSection = useUpdateSection(trip.id)
   const logActivity = useTripActivityLog(trip.id)
@@ -39,9 +40,10 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
       sections.find((sec) => sec.id === pending.sectionId) ??
       sections.find((sec) => sec.title === TRIP_DATES_SECTION_TITLE) ??
       null
-    if (!s || !isDatePollClosed(s)) return { section: s, winner: null }
-    return { section: s, winner: computeDatePollWinner(s, votes) }
-  }, [pending.pending, pending.sectionId, sections, votes])
+    // No winner until the roster is in: it decides whose answers count.
+    if (!s || !participants || !isDatePollClosed(s)) return { section: s, winner: null }
+    return { section: s, winner: computeDatePollWinner(s, votes, participants) }
+  }, [pending.pending, pending.sectionId, sections, votes, participants])
 
   if (!pending.pending || !section || !winner) return null
 

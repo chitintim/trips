@@ -77,15 +77,15 @@ function parseDate(value: string): Date {
 }
 
 /**
- * "closes Fri" when the deadline is within the next 6 days, otherwise
- * "closes Fri 21 Nov". After the deadline: "deadline passed".
+ * "answer by Fri" when the deadline is within the next 6 days, otherwise
+ * "answer by Fri 21 Nov" (answers are still accepted later, so never "closes"). After the deadline: "deadline passed".
  */
 export function closesLabel(deadline: string, now: Date): string {
   const d = parseDate(deadline)
   if (d.getTime() < now.getTime()) return 'deadline passed'
   const days = (d.getTime() - now.getTime()) / 86_400_000
   const wd = WEEKDAYS[d.getDay()]
-  return days < 6 ? `closes ${wd}` : `closes ${wd} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+  return days < 6 ? `answer by ${wd}` : `answer by ${wd} ${d.getDate()} ${MONTHS[d.getMonth()]}`
 }
 
 /** `£120`, `£4,698.61`, `¥15,000`: no decimals when the amount is whole. */
@@ -134,7 +134,7 @@ export const rsvpTitle = (tripName: string) => `Are you coming to ${tripName}?`
 /** Replies are closed but a place is still free: no due date, never overdue. */
 export const rsvpLateTitle = (tripName: string) => `There's still a place on ${tripName} — are you coming?`
 
-/** "Group choice · 4 of 9 answered · closes Fri" / "Choose your own · 3 of 9 done". */
+/** "Group choice · 4 of 9 answered · answer by Fri" / "Choose your own · 3 of 9 done". */
 export function answerSubtitle(
   shape: 'group' | 'own',
   done: number,

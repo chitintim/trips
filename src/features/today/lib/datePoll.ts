@@ -1,6 +1,8 @@
 import type { Json } from '../../../types/database.types'
 import type { SectionWithOptions, OptionVote } from '../../../lib/queries/usePlanning'
 import { resolveWinner } from '../../decisions/lib/resolveDecision'
+import { inScopeVotes } from '../../decisions/lib/autoDecide'
+import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 
 /**
  * "Trip dates" date-poll conventions (UX_REDESIGN.md Part 2, trip-creation
@@ -81,17 +83,23 @@ export function isDatePollClosed(section: Pick<SectionWithOptions, 'status' | 'v
  * votes at all it falls back to the earliest candidate (the wizard's
  * placeholder). Null when no option carries a parseable range.
  */
-export function computeDatePollWinner(section: SectionWithOptions, votes: OptionVote[]): DatePollWinner | null {
+export function computeDatePollWinner(
+  section: SectionWithOptions,
+  votes: OptionVote[],
+  /** The roster: only people who count decide the dates. Absent = every vote. */
+  participants?: ReadonlyArray<InScopeCandidate>
+): DatePollWinner | null {
   const candidates = (section.options ?? []).filter((o) => o.status !== 'cancelled' && optionDateRange(o.metadata))
   if (candidates.length === 0) return null
 
-  const resolved = resolveWinner({ ...section, options: candidates }, votes, { honourStampWhenOpen: true })
+  const counted = participants ? inScopeVotes(votes, participants) : votes
+  const resolved = resolveWinner({ ...section, options: candidates }, counted, { honourStampWhenOpen: true })
   let chosen = resolved.optionId ? candidates.find((o) => o.id === resolved.optionId) : undefined
   let source: DatePollWinner['source'] = resolved.source === 'none' ? 'earliest-candidate' : resolved.source
   if (!chosen) {
     chosen = [...candidates].sort((a, b) => optionDateRange(a.metadata)!.start.localeCompare(optionDateRange(b.metadata)!.start))[0]
     source = 'earliest-candidate'
   }
-  const count = votes.filter((v) => v.option_id === chosen!.id).length
+  const count = counted.filter((v) => v.option_id === chosen!.id).length
   return { optionId: chosen.id, title: chosen.title, range: optionDateRange(chosen.metadata)!, votes: count, source }
 }

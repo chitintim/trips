@@ -67,6 +67,8 @@ import {
   readOrderItemMetadata,
 } from '../../features/decisions/lib/decisionShapes'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
+import { inScopeVotes } from '../../features/decisions/lib/autoDecide'
+import type { InScopeCandidate } from '../../features/people/lib/inScopePeople'
 import { computeBalances } from '../../features/expenses/lib/balances'
 import { isTripFinished } from '../answers/answers'
 import type { InScopeHeadcount } from '../../features/people/lib/inScopePeople'
@@ -194,6 +196,8 @@ export interface YourCostInput {
   expenses?: ReadonlyArray<ExpenseWithDetails>
   /** Active trip participant ids (so the ledger includes the viewer). */
   participantUserIds?: ReadonlyArray<string>
+  /** The roster: only people who count decide a winner. Absent = every vote. */
+  participants?: ReadonlyArray<InScopeCandidate>
   /** Base-currency units per ONE unit of the key currency, e.g. { JPY: 0.0052 } on a GBP trip. */
   fxRates?: Readonly<Record<string, number>>
   /** For "Rough estimate from Tim". */
@@ -469,6 +473,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   const base = trip.base_currency || trip.accommodation_cost_currency || 'GBP'
   const hc = typeof input.headcount === 'number' ? { count: input.headcount, isEstimate: false } : input.headcount
   const votes = input.votes ?? []
+  const countedVotes = input.participants ? inScopeVotes(votes, input.participants) : votes
   const events = input.events ?? []
   const bookings = input.bookings ?? []
   const expenses = input.expenses ?? []
@@ -722,7 +727,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
             metadata: o.metadata,
           })),
         },
-        votes as CostVoteInput[]
+        countedVotes as CostVoteInput[]
       ).optionId
       const winner = section.options.find((o) => o.id === id) ?? null
       if (!winner) return // closed without a decision: nothing to count

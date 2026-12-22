@@ -119,3 +119,20 @@ describe('isDatePollClosed', () => {
     expect(isDatePollClosed({ status: 'in_progress', vote_deadline: null }, now)).toBe(false)
   })
 })
+
+describe('computeDatePollWinner: who counts', () => {
+  it('a vote from someone who is out does not decide the dates', () => {
+    const s = {
+      id: 'sec',
+      title: 'Trip dates',
+      status: 'completed',
+      vote_deadline: null,
+      options: [option('a', '2026-08-01', '2026-08-05'), option('b', '2026-08-10', '2026-08-14')],
+    } as unknown as SectionWithOptions
+    const winner = computeDatePollWinner(s, [vote('a', 'in'), vote('b', 'out'), vote('b', 'gone')], [
+      { user_id: 'in', active: true, confirmation_status: 'confirmed' },
+      { user_id: 'out', active: true, confirmation_status: 'declined' },
+    ])
+    expect(winner).toMatchObject({ optionId: 'a', votes: 1 })
+  })
+})

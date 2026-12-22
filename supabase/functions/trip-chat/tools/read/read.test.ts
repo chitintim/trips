@@ -470,6 +470,26 @@ Deno.test('get_people: other journeys before and after the trip are listed, in d
   assertFalse('other_journeys' in c.people.find((p: Any) => p.person === 'Ana').travel_details)
 })
 
+Deno.test('get_people: places follow the capacity rule (removed people excluded, a live offer holds a place)', async () => {
+  const db = baseDb()
+  ;(db.tables.trips as Any[])[0].capacity_limit = 4
+  const rows = db.tables.trip_participants as Any[]
+  const ana = rows.find((p) => p.user_id === IDS.ana)
+  Object.assign(ana, { confirmation_status: 'waitlist', waitlist_offer_expires_at: new Date(NOW.getTime() + 86_400_000).toISOString() })
+  rows.push({ ...ana, user_id: IDS.eve, active: false, confirmation_status: 'confirmed', waitlist_offer_expires_at: null })
+  const c = content(await call('get_people', {}, makeCtx(db, 'tim')))
+  assertEquals(c.places, { capacity: 4, going: 2, free: 1, held_by_waitlist_offers: 1, on_waitlist: 1, someone_new_can_join: true, organiser_can_offer_a_place: false })
+
+  ;(db.tables.trips as Any[])[0].capacity_limit = 3
+  const full = content(await call('get_people', {}, makeCtx(db, 'tim')))
+  assertEquals([full.places.free, full.places.someone_new_can_join], [0, false])
+})
+
+Deno.test('get_people: no places block without a capacity', async () => {
+  const c = content(await call('get_people', {}, makeCtx(baseDb(), 'sam')))
+  assertEquals(c.places, undefined)
+})
+
 Deno.test('get_people: when reply tracking is off the replies are not shown', async () => {
   const db = baseDb()
   db.tables.trips[0].confirmation_enabled = false

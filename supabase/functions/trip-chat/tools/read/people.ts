@@ -2,6 +2,7 @@
 import type { ToolModule } from '../types.ts'
 import { getMyExtraTravelLegs, getMyTravelEvents, travelEventAirportCode, travelEventDirection, travelEventFlightRef, travelLegSummary } from '../../../_shared/todos/deps/travelDetails.ts'
 import type { TimelineEvent } from '../../../_shared/todos/deps/timelineEvent.ts'
+import { decideConfirm, placeIsFreeToOffer, toRulePeople } from '../../../_shared/todos/deps/capacityRule.ts'
 import { S, dateWords, failed, loadData, nameOf, readTool, replyWordsFor, timeWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { boundedResult, offsetOf } from './budget.ts'
@@ -23,7 +24,7 @@ function journeyLine(event: TimelineEvent & { event_date?: string; start_time?: 
 export const getPeopleTool: ToolModule = readTool({
   name: 'get_people',
   description:
-    'Who is on the trip: for each person their role (organiser or not), their reply to "Are you coming?" in the app\'s words (Going, Not sure, Not going, No reply yet, On the waitlist) when reply tracking is switched on for the trip, who they are waiting on if they said "if X comes", and whether they have added their arrival and departure details (with the times), when they set off or get home on another day (other_end), and any other journeys they added before or after the trip (other_journeys). Includes counts per reply. On a big trip the arrival and departure times are left out and only whether they were added is shown, and the people come in pages (if the answer says truncated, ask again with offset).',
+    'Who is on the trip: for each person their role (organiser or not), their reply to "Are you coming?" in the app\'s words (Going, Not sure, Not going, No reply yet, On the waitlist) when reply tracking is switched on for the trip, who they are waiting on if they said "if X comes", and whether they have added their arrival and departure details (with the times), when they set off or get home on another day (other_end), and any other journeys they added before or after the trip (other_journeys). Includes counts per reply and, when the trip has a capacity, the places: how many are going, free, held by a waitlist offer and waiting, and whether someone new could join straight away. On a big trip the arrival and departure times are left out and only whether they were added is shown, and the people come in pages (if the answer says truncated, ask again with offset).',
   statusLabel: 'Checking who is coming…',
   access: 'trip',
   inputSchema: S.object({ offset: { type: ['integer', 'null'], description: 'Skip this many people, to see the next page, or null to start at the top' } }),
@@ -33,6 +34,24 @@ export const getPeopleTool: ToolModule = readTool({
     if (!data) return failed()
     const tracking = data.trip.confirmation_enabled === true
     const reply = replyWordsFor(data.trip, data.participants, ctx.now)
+    // Places, by the database's own capacity rule (capacityRule.ts): only removed people are left out, and a live offer holds a place.
+    const rulePeople = toRulePeople(data.participants)
+    const now = ctx.now.getTime()
+    const newcomer = decideConfirm({ capacity: data.trip.capacity_limit, trackingOn: tracking, people: rulePeople, actorId: '', now })
+    let places: Record<string, unknown> | null = null
+    if (tracking && newcomer.capacity !== null) {
+      const waiting = rulePeople.filter((p) => p.active !== false && p.status === 'waitlist')
+      const held = waiting.filter((p) => (p.offerExpiresAt ?? 0) > now).length
+      places = {
+        capacity: newcomer.capacity,
+        going: newcomer.going,
+        free: Math.max(0, newcomer.capacity - newcomer.going - held),
+        held_by_waitlist_offers: held,
+        on_waitlist: waiting.length,
+        someone_new_can_join: newcomer.mayConfirm,
+        organiser_can_offer_a_place: waiting.length > held && placeIsFreeToOffer({ capacity: newcomer.capacity, people: rulePeople, now }),
+      }
+    }
     const events = data.timeline as unknown as Array<TimelineEvent & { event_date?: string; start_time?: string | null }>
     const fullRows: Array<{ row: Record<string, unknown>; arrival: boolean; departure: boolean }> = data.participants.map((p) => {
       const mine = getMyTravelEvents(events, p.user_id)
@@ -74,6 +93,7 @@ export const getPeopleTool: ToolModule = readTool({
           reply_tracking: tracking ? 'on' : 'off: replies to "Are you coming?" are not being tracked for this trip',
           count: people.length,
           ...(tracking ? { replies: counts } : {}),
+          ...(places ? { places } : {}),
           ...(compact ? { detail_omitted: 'With this many people only whether arrival and departure were added is shown, not the times.' } : {}),
         },
         [{ key: 'people', rows: people, offset: offsetOf((args as { offset?: number | null }).offset), noun: 'people', offsetArg: 'offset' }]

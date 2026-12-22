@@ -37,6 +37,7 @@ import { inScopePeople } from '../../features/people/lib/inScopePeople'
 import { withClosedSections } from '../../features/actions/lib/actionStatus'
 import { isMainTravelLeg, travelEventDirection } from '../../features/people/lib/travelDetails'
 import { resolveWinner } from '../../features/decisions/lib/resolveDecision'
+import { inScopeVotes } from '../../features/decisions/lib/autoDecide'
 import {
   DEEP_LINKS,
   TODO_ACTION_LABEL,
@@ -898,7 +899,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       // tally and tie rule as the Decide sheet and the auto-decide job. It
       // replaces org_decide for the question, never both.
       const winner = deadlinePassed
-        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, [...ctx.s.votes])
+        ? resolveWinner({ status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) }, inScopeVotes(ctx.s.votes, ctx.s.participants))
         : null
       if (winner?.tied) {
         const titles = winner.tiedOptionIds.map((id) => section.options.find((o) => o.id === id)?.title).filter((t): t is string => !!t)
@@ -940,7 +941,7 @@ function organiserTodos(ctx: Ctx, userId: string): Todo[] {
       if (linked && actionIds.has(linked)) continue
       const winner = resolveWinner(
         { status: section.status, metadata: section.metadata, voting_method: section.voting_method, options: section.options.map((o) => ({ ...o, metadata: o.metadata ?? null })) },
-        [...ctx.s.votes]
+        inScopeVotes(ctx.s.votes, ctx.s.participants)
       )
       const option = section.options.find((o) => o.id === winner.optionId)
       if (option && !hasDateRange(option.metadata) && !optionIsBooked(ctx, option.id, option.status)) {

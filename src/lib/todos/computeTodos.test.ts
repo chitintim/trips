@@ -116,7 +116,7 @@ describe('Japow: upcoming trip, RSVP pending, question with no deadline', () => 
     expect(t.map((x) => x.entityId)).toEqual(['late', 'soon', 'none'])
     expect(t[0].overdue).toBe(true)
     expect(t[0].subtitle).toContain('deadline passed')
-    expect(t[1].subtitle).toBe('Group choice · 0 of 3 answered · closes Fri')
+    expect(t[1].subtitle).toBe('Group choice · 0 of 3 answered · answer by Fri')
   })
 
   it('RSVP off: no rsvp to-do and statuses are ignored', () => {
@@ -382,7 +382,7 @@ describe('tasks', () => {
     const withDeadline = snap({ ...base, sections: [question('own', 'Ski rental', { metadata: { decision_shape: 'personal' }, vote_deadline: new Date(2026, 11, 20, 12).toISOString() })] })
     const own = computeTodos(withDeadline, 'sam', NOW).find((t) => t.id === 'answer:own')!
     expect(own.actionLabel).toBe('Choose')
-    expect(own.subtitle).toBe('Choose your own · 0 of 3 done · closes Sun 20 Dec')
+    expect(own.subtitle).toBe('Choose your own · 0 of 3 done · answer by Sun 20 Dec')
     expect(own.shape).toBe('own')
   })
 
@@ -546,6 +546,19 @@ describe('organiser kinds', () => {
     expect(computeTodos(s('available'), 'sam', NOW)).toEqual([])
   })
 
+  it('org_book names the winner among people who count, not votes from people who left', () => {
+    const section = decided('available', {
+      metadata: null,
+      options: [
+        { id: 'win', title: 'Osaka Airbnb', status: 'available', selections: [] },
+        { id: 'lose', title: 'Capsule hotel', status: 'available', selections: [] },
+      ],
+    })
+    const snapshot = bookSnap(section)
+    snapshot.votes = [{ option_id: 'win', user_id: 'sam' }, { option_id: 'lose', user_id: 'gone1' }, { option_id: 'lose', user_id: 'gone2' }]
+    expect(computeTodos(snapshot, 'tim', NOW).map((t) => t.title)).toEqual(['Book: Osaka Airbnb'])
+  })
+
   it('D3: no Book to-do for the dates poll, date-range options, unbookable types or unknown types', () => {
     const k = (section: SnapshotSection) => kinds(bookSnap(section), 'tim')
     expect(k(decided('available'))).toEqual(['org_book'])
@@ -626,6 +639,12 @@ describe('organiser kinds', () => {
       expect(t[0].subtitle).toBe('Tied: Where are we staying? A · Where are we staying? B')
       expect(t[0].link).toBe('?open=decide:q')
       expect(t[0].overdue).toBe(true)
+    })
+
+    it('a vote from someone who is out neither makes a tie nor wins it', () => {
+      const s = withVotes(q(), [['q-a', 'sam'], ['q-b', 'chai']])
+      s.participants = s.participants.map((p) => (p.user_id === 'chai' ? { ...p, confirmation_status: 'declined' } : p))
+      expect(orgKinds(s)).toEqual(['org_decide'])
     })
 
     it('the tie uses the resolveDecision rule: ranked polls break a tie on first-choice votes', () => {
@@ -838,8 +857,8 @@ describe('copy helpers', () => {
   it('formats money, closes labels and answer-all', () => {
     expect(formatMoney(120, 'GBP')).toBe('£120')
     expect(formatMoney(4698.61, 'GBP')).toBe('£4,698.61')
-    expect(closesLabel(new Date(2026, 10, 20, 12).toISOString(), NOW)).toBe('closes Fri')
-    expect(closesLabel(new Date(2026, 11, 25, 12).toISOString(), NOW)).toBe('closes Fri 25 Dec')
+    expect(closesLabel(new Date(2026, 10, 20, 12).toISOString(), NOW)).toBe('answer by Fri')
+    expect(closesLabel(new Date(2026, 11, 25, 12).toISOString(), NOW)).toBe('answer by Fri 25 Dec')
     expect(closesLabel(new Date(2026, 10, 1).toISOString(), NOW)).toBe('deadline passed')
     expect(answerAllLabel(3)).toBe('Answer all (3) · about 2 min →')
     expect(DEEP_LINKS.todos()).toBe('?open=todos')

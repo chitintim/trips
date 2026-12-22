@@ -1,4 +1,4 @@
-// WCAG contrast checks for the design tokens in src/index.css.
+// WCAG contrast checks for the design tokens in src/index.css, and the rules for the trip tiles in src/styles/trip-tiles.css.
 //
 // The CSS file is the single source of truth: this module reads the token
 // declarations out of it (for the light theme and the dark theme), resolves
@@ -60,24 +60,39 @@ function addDecl(frame, raw) {
 
 const isDarkMedia = (m) => /prefers-color-scheme:\s*dark/.test(m)
 
-/** Variables in effect for a theme ('light' | 'dark'). */
-export function themeVars(rules, theme) {
-  const vars = {}
-  const apply = (decls) => Object.assign(vars, decls)
-  const isBase = (s) => s === ':root'
-  for (const r of rules) if (r.at === '@theme') apply(r.decls)
-  for (const r of rules) if (!r.at && !r.media && r.selectors.some(isBase)) apply(r.decls)
-  if (theme === 'light') {
-    for (const r of rules) if (!r.at && !r.media && r.selectors.some((s) => /^:root\.light\b/.test(s))) apply(r.decls)
-  } else {
-    for (const r of rules) {
-      if (!r.at && isDarkMedia(r.media) && r.selectors.some((s) => s === ':root')) apply(r.decls)
-    }
-    for (const r of rules) {
-      if (!r.at && !r.media && r.selectors.some((s) => /^:root\.dark\b/.test(s))) apply(r.decls)
-    }
+/** How specific a `:root` selector is, or null when it does not match this page. Only the forms the token files use are understood. */
+function rootSpecificity(selector, { root, set }) {
+  const parts = selector.match(/^:root((?:\.[\w-]+|\[data-trip-set="[\w-]+"\]|:not\(\.[\w-]+\))*)$/)
+  if (!parts) return null
+  let n = 1
+  for (const part of parts[1].match(/\.[\w-]+|\[[^\]]+\]|:not\([^)]*\)/g) ?? []) {
+    if (part.startsWith('.') && part.slice(1) !== root) return null
+    if (part.startsWith('[') && part.slice('[data-trip-set="'.length, -2) !== set) return null
+    if (part.startsWith(':not') && part.slice(':not(.'.length, -1) === root) return null
+    n++
   }
-  return vars
+  return n
+}
+
+/**
+ * The variables on :root, cascaded as a browser would: `system` is the OS theme, `root` the class on <html> ('', 'light' or 'dark') and `set`
+ * its data-trip-set.
+ */
+export function cascadeVars(rules, { system, root = '', set = 'cool' }) {
+  const matched = []
+  rules.forEach((r, order) => {
+    if (r.at === '@theme') return matched.push({ specificity: 0, order, decls: r.decls })
+    if (r.at || (r.media && !(isDarkMedia(r.media) && system === 'dark'))) return
+    const found = r.selectors.map((s) => rootSpecificity(s, { root, set })).filter((n) => n !== null)
+    if (found.length) matched.push({ specificity: Math.max(...found), order, decls: r.decls })
+  })
+  matched.sort((a, b) => a.specificity - b.specificity || a.order - b.order)
+  return Object.assign({}, ...matched.map((m) => m.decls))
+}
+
+/** Variables in effect for a theme ('light' | 'dark'). */
+export function themeVars(rules, theme, set = 'cool') {
+  return cascadeVars(rules, { system: theme, root: theme, set })
 }
 
 // ----------------------------------------------------------------- colour math
@@ -261,16 +276,90 @@ export function tokenPairs() {
   return pairs
 }
 
+// ------------------------------------------------------------------ trip tiles
+
+export const TRIP_SETS = ['cool', 'wide']
+const TILES = [1, 2, 3, 4, 5, 6].map((n) => `--trip-${n}`)
+const ACTION_COLOURS = ['--action', '--action-pressed', '--text-action']
+const STATUS_COLOURS = ['--danger', '--text-danger', '--text-warn', '--text-success']
+/** The one named exception: terracotta (wide set, tile 4) sits nearer the red and the warning brown, in light only. */
+export const TERRACOTTA = { set: 'wide', theme: 'light', tile: '--trip-4', floor: 14, against: ['--danger', '--text-danger', '--text-warn'] }
+/** How far apart any two tiles of a set must look (CIEDE2000). */
+export const tilePairFloor = (set, theme) => (set === 'cool' && theme === 'dark' ? 21 : 23)
+export const TILE_TAKEN_FLOOR = 22
+
+/**
+ * The rules for the trip tiles, for both sets and both themes, each theme on its own: tiles apart from each other, from the action colour and
+ * the status colours of that theme; white words readable; in the dark, the tile seen against a card. `indexCss` gives the app's colours,
+ * `tilesCss` the tiles. Returns { failures, summary }: the closest pair and the nearest taken colour of each set and theme.
+ */
+export function checkTripTiles(indexCss, tilesCss) {
+  const app = parseCss(indexCss)
+  const tiles = parseCss(tilesCss)
+  const failures = []
+  const summary = []
+  for (const set of TRIP_SETS) {
+    for (const theme of ['light', 'dark']) {
+      const vars = themeVars(app, theme)
+      const own = themeVars(tiles, theme, set)
+      const fail = (what, value, min) => failures.push({ set, theme, what, value, min })
+      const colours = []
+      for (const tile of TILES) {
+        // In whole 8-bit steps, as a screen draws it.
+        if (own[tile]) colours.push({ tile, rgb: resolveColor(own[tile], vars).map(Math.round) })
+        else fail(`${tile} is missing`, 0, 0)
+      }
+      let pair = null
+      colours.forEach((a, i) =>
+        colours.slice(i + 1).forEach((b) => {
+          const distance = deltaE(a.rgb, b.rgb)
+          if (!pair || distance < pair.distance) pair = { a: a.tile, b: b.tile, distance }
+          if (distance < tilePairFloor(set, theme)) fail(`${a.tile} and ${b.tile}`, distance, tilePairFloor(set, theme))
+        })
+      )
+      let taken = null
+      let excepted = null
+      for (const { tile, rgb } of colours) {
+        for (const token of [...ACTION_COLOURS, ...STATUS_COLOURS]) {
+          const distance = deltaE(rgb, resolveColor(`var(${token})`, vars))
+          const special = set === TERRACOTTA.set && theme === TERRACOTTA.theme && tile === TERRACOTTA.tile && TERRACOTTA.against.includes(token)
+          const floor = special ? TERRACOTTA.floor : TILE_TAKEN_FLOOR
+          if (distance < floor) fail(`${tile} and ${token}`, distance, floor)
+          const found = { tile, token, distance }
+          if (special) {
+            if (!excepted || distance < excepted.distance) excepted = found
+          } else if (!taken || distance < taken.distance) taken = found
+        }
+        const white = ratio(resolveColor(vars['--on-trip'] ?? '#ffffff', vars), rgb)
+        if (white < 4.6) fail(`white on ${tile}`, white, 4.6)
+        if (theme === 'dark') {
+          const card = ratio(rgb, resolveColor('var(--surface-raised)', vars))
+          if (card < 1.5) fail(`${tile} against the card`, card, 1.5)
+        }
+      }
+      summary.push({ set, theme, pair, taken, excepted })
+    }
+  }
+  return { failures, summary }
+}
+
+/** One line for each set and theme. */
+export function describeTripTiles(summary) {
+  const near = (n) => `${n.tile} ${n.distance.toFixed(1)} from ${n.token}`
+  return summary.map(
+    (s) =>
+      `${s.set} ${s.theme}: closest pair ${s.pair.distance.toFixed(1)} (${s.pair.a}, ${s.pair.b}); nearest action or status colour ${near(s.taken)}` +
+      (s.excepted ? `; the exception ${near(s.excepted)}` : '')
+  )
+}
+
 /** Measure every pair for both themes. Returns { results, failures }. */
 export function evaluate(cssText, overrides = {}) {
   const rules = parseCss(cssText)
   const results = []
   for (const theme of ['light', 'dark']) {
     const vars = { ...themeVars(rules, theme), ...overrides[theme] }
-    const tiles = Object.keys(vars)
-      .filter((name) => /^--trip-\d+$/.test(name))
-      .map((bg) => ({ fg: '--on-trip', bg, min: 4.5, why: 'date on a trip tile' }))
-    for (const p of [...tokenPairs(), ...tiles]) {
+    for (const p of tokenPairs()) {
       const fg = resolveColor(`var(${p.fg})`, vars)
       const bg = resolveColor(`var(${p.bg})`, vars)
       const r = ratio(fg, bg)

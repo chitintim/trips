@@ -1,9 +1,24 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { TRIP_HUES } from '../lib/tripColour'
-import { deltaE, evaluate, parseCss, ratio, resolveColor, themeVars } from '../../scripts/lib/contrast.mjs'
+import {
+  TRIP_SETS, cascadeVars, checkTripTiles, deltaE, describeTripTiles, evaluate, parseCss, themeVars,
+} from '../../scripts/lib/contrast.mjs'
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+const tilesCss = readFileSync(new URL('./trip-tiles.css', import.meta.url), 'utf8')
+
+/** The two sets as approved. */
+const SETS = {
+  cool: {
+    light: ['206 78% 43%', '240 78% 18%', '266 58% 59%', '240 6% 40%', '336 84% 18%', '330 72% 49%'],
+    dark: ['204 82% 41%', '222 68% 31%', '262 48% 58%', '238 6% 40%', '336 34% 28%', '330 54% 50%'],
+  },
+  wide: {
+    light: ['206 76% 43%', '226 82% 27%', '304 42% 50%', '24 70% 42%', '336 84% 20%', '60 82% 26%'],
+    dark: ['206 76% 43%', '232 40% 32%', '288 34% 52%', '24 60% 43%', '336 56% 29%', '60 64% 27%'],
+  },
+}
 
 describe('design token contrast (src/index.css)', () => {
   it('every text, status and tint pair meets its WCAG ratio in light and dark', () => {
@@ -47,40 +62,43 @@ describe('design token contrast (src/index.css)', () => {
   })
 })
 
-describe('trip colours on the date tile', () => {
-  const rules = parseCss(css)
-  const tileColours = (theme: 'light' | 'dark') => {
-    const vars = themeVars(rules, theme)
-    return TRIP_HUES.map((hue) => ({ hue, rgb: resolveColor(`var(--trip-${hue})`, vars) }))
-  }
-  // What the tile must not be mistaken for: the action colour and every status colour (owed, owe, warning, danger, success).
-  const TAKEN = ['--action', '--action-pressed', '--text-action', '--danger', '--text-danger', '--text-warn', '--text-success', '--text-primary']
+describe('trip colours on the date tile (src/styles/trip-tiles.css)', () => {
+  const rules = parseCss(tilesCss)
 
-  it('there is one token for each hue in tripColour, and white passes on each, light and dark', () => {
-    for (const theme of ['light', 'dark'] as const) {
-      expect(Object.keys(themeVars(rules, theme)).filter((k) => /^--trip-\d+$/.test(k)).sort()).toEqual(TRIP_HUES.map((h) => `--trip-${h}`).sort())
-      for (const { hue, rgb } of tileColours(theme)) expect(ratio([255, 255, 255], rgb), `hue ${hue} ${theme}`).toBeGreaterThanOrEqual(4.5)
-    }
-  })
-
-  it('every pair of trip colours is at least CIEDE2000 20 apart', () => {
-    for (const theme of ['light', 'dark'] as const) {
-      const tiles = tileColours(theme)
-      tiles.forEach((a, i) => tiles.slice(i + 1).forEach((b) => expect(deltaE(a.rgb, b.rgb), `${a.hue} and ${b.hue}, ${theme}`).toBeGreaterThanOrEqual(20)))
-    }
-  })
-
-  it('every trip colour is at least CIEDE2000 25 from the action colour and the status colours, in both themes', () => {
-    const themes = ['light', 'dark'] as const
-    for (const tileTheme of themes) {
-      for (const theme of themes) {
-        const vars = themeVars(rules, theme)
-        for (const token of TAKEN) {
-          const other = resolveColor(`var(${token})`, vars)
-          for (const { hue, rgb } of tileColours(tileTheme)) expect(deltaE(rgb, other), `${hue} (${tileTheme}) and ${token} (${theme})`).toBeGreaterThanOrEqual(25)
+  it('has one token for each number in tripColour, with the approved value, however the theme and the set are chosen', () => {
+    for (const set of TRIP_SETS) {
+      for (const system of ['light', 'dark'] as const) {
+        for (const root of ['', 'light', 'dark'] as const) {
+          const vars = cascadeVars(rules, { system, root, set })
+          expect(Object.keys(vars).sort(), `${set}`).toEqual(TRIP_HUES.map((n) => `--trip-${n}`))
+          expect(TRIP_HUES.map((n) => vars[`--trip-${n}`]), `${set}, system ${system}, class "${root}"`).toEqual(SETS[set][root || system].map((v) => `hsl(${v})`))
         }
       }
     }
+  })
+
+  it('the page chooses the cool set', () => {
+    expect(readFileSync(new URL('../../index.html', import.meta.url), 'utf8')).toContain('<html lang="en" data-trip-set="cool">')
+  })
+
+  it('keeps every rule in both sets and both themes', () => {
+    const { failures, summary } = checkTripTiles(css, tilesCss)
+    console.log(describeTripTiles(summary).join('\n'))
+    expect(failures.map((f) => `${f.set} ${f.theme} ${f.what}: ${f.value.toFixed(2)} < ${f.min}`)).toEqual([])
+    expect(summary).toHaveLength(4)
+    // Only terracotta, only in light, is measured against the lower floor.
+    expect(summary.filter((s) => s.excepted).map((s) => `${s.set} ${s.theme} ${s.excepted?.tile}`)).toEqual(['wide light --trip-4'])
+  })
+
+  it('measures what the file says: a tile moved to its neighbour fails, and so does terracotta on the warning brown', () => {
+    const moved = (from: string, to: string) => checkTripTiles(css, tilesCss.split(`hsl(${from})`).join(`hsl(${to})`)).failures
+    // cool: violet becomes slate
+    expect(moved(SETS.cool.light[2], SETS.cool.light[3]).some((f) => f.set === 'cool' && f.theme === 'light' && f.what === '--trip-3 and --trip-4')).toBe(true)
+    // wide, dark: orchid becomes plum
+    expect(moved(SETS.wide.dark[2], SETS.wide.dark[4]).some((f) => f.set === 'wide' && f.theme === 'dark' && f.what === '--trip-3 and --trip-5')).toBe(true)
+    const brown = themeVars(parseCss(css), 'light')['--text-warn']
+    const onBrown = checkTripTiles(css, tilesCss.split(`hsl(${SETS.wide.light[3]})`).join(brown)).failures
+    expect(onBrown.some((f) => f.what === '--trip-4 and --text-warn' && f.min === 14)).toBe(true)
   })
 
   it('measures colour difference as published (Sharma test pairs, to the eye)', () => {

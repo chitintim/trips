@@ -200,12 +200,15 @@ export async function loadActionOutcomes(admin: SupabaseClient | null, tripId: s
 }
 
 export function capabilitiesText(viewer: ChatViewer, actionsEnabled: boolean, frozen: boolean): string {
-  if (viewer.isOut) return 'This person is NOT going on the trip (declined, cancelled or removed): answer only money questions (what they owe, balances, expenses). Say so politely for anything else. Do not propose anything except an expense.'
+  if (viewer.isOut) {
+    const extra = actionsEnabled ? ' Do not propose anything except an expense, their own items or "I wasn\'t there" on a receipt, a payment they made or received, or their own reply to "Are you coming?" (they may change their mind).' : ' Do not propose anything.'
+    return `This person is NOT going on the trip (declined, cancelled or removed): answer only money questions (what they owe, balances, expenses). Say so politely for anything else.${extra}`
+  }
   const lines: string[] = []
   if (!actionsEnabled) {
     lines.push('Proposing changes is switched OFF for this trip. If asked, say you can look things up but cannot make changes from chat yet, and offer open_screen links.')
   } else {
-    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
+    const can = ['add a to-do (for themselves, someone, everyone or anyone)', 'save their own travel (flights, trains, times)', viewer.canManageTrip ? 'add something to the plan (for themselves or everyone)' : 'add something to the plan for themselves', 'tick/untick/claim their own to-do', 'change the title or due date of their own to-do', 'reply to "Are you coming?" for themselves', frozen ? null : 'say what they had on a receipt (or "I wasn\'t there")', frozen ? null : 'record a payment they made or received', "record their own answer to an open question", frozen ? null : 'add an expense', viewer.canManageTrip ? 'create a question with options, add an option to a question, add an idea to the Ideas list' : 'suggest an option or an idea'].filter(Boolean)
     lines.push(`They may ask you to: ${can.join('; ')}.`)
     if (frozen) lines.push('Balances are FROZEN: expenses cannot be added. Say so and offer open_screen settle.')
   }

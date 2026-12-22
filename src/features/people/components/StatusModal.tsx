@@ -35,6 +35,7 @@ import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpS
 import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
 import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS } from '../lib/rsvpLabels'
+import { BOOKED_COSTS_STAND, COMMITMENT_TERMS } from '../lib/rsvpTerms'
 
 // ============================================================================
 // CONFIG
@@ -79,15 +80,6 @@ const WAITING_ON_OPTIONS: Array<{ value: WaitingOnAnswer; label: string; descrip
   { value: 'both', label: 'Both', description: 'A date AND specific people' },
   { value: 'just-thinking', label: 'Just thinking it over', description: "Nothing specific — I just need more time" },
 ]
-
-const COMMITMENT_TERMS = [
-  'The organiser will book on your behalf. Some bookings are non-refundable.',
-  "You're responsible for your share of those costs, even if you drop out later.",
-  'You may be let off only if the organiser can cancel, or someone takes your place.',
-  'Travel insurance may cover some cancellations — ask the organiser.',
-]
-
-const BOOKED_COSTS_STAND = 'Costs already booked for you still stand. You stay responsible for your share unless the organiser can cancel or someone takes your place.'
 
 // ============================================================================
 // COMPONENT

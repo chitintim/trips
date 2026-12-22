@@ -310,6 +310,11 @@ export function intentKey(kind: string, params: unknown): string {
     case 'suggest_option': return `${kind}|${p.section_id ?? 'ideas'}|${norm(p.title)}`
     case 'add_option': return `${kind}|${p.section_id}|${norm(p.title)}`
     case 'create_question': return `${kind}|${norm(p.title)}`
+    case 'claim_items':
+    case 'not_there': return `${kind}|${p.expense_id}`
+    case 'rsvp': return kind
+    case 'record_payment': return `${kind}|${p.direction}|${p.other_user_id}|${p.amount_minor}|${p.paid_on}`
+    case 'edit_todo': return `${kind}|${p.source}|${p.id}`
     default: return `${kind}|${stableStringify(params)}`
   }
 }

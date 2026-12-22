@@ -3,6 +3,8 @@ import type { ToolModule } from '../types.ts'
 import { getMyExtraTravelLegs, getMyTravelEvents, travelEventAirportCode, travelEventDirection, travelEventFlightRef, travelLegSummary } from '../../../_shared/todos/deps/travelDetails.ts'
 import type { TimelineEvent } from '../../../_shared/todos/deps/timelineEvent.ts'
 import { decideConfirm, placeIsFreeToOffer, toRulePeople } from '../../../_shared/todos/deps/capacityRule.ts'
+import { confirmationDeadlineDate, joinBlockedByWaitlist, tripPlaces } from '../../../_shared/todos/deps/rsvpStanding.ts'
+import { tripZone } from '../../../_shared/time/tripToday.ts'
 import { S, dateWords, failed, loadData, nameOf, readTool, replyWordsFor, timeWords, z } from './shared.ts'
 import { wrap } from './questions.ts'
 import { boundedResult, offsetOf } from './budget.ts'
@@ -52,6 +54,18 @@ export const getPeopleTool: ToolModule = readTool({
         organiser_can_offer_a_place: waiting.length > held && placeIsFreeToOffer({ capacity: newcomer.capacity, people: rulePeople, now }),
       }
     }
+    // Where the person asking stands (propose_rsvp); "if_you_say_im_in" is the shared capacity rule.
+    let yours: Record<string, unknown> | null = null
+    const me = tracking ? data.participants.find((p) => p.user_id === ctx.userId) : undefined
+    if (me) {
+      const held = joinBlockedByWaitlist(me.confirmation_status, tripPlaces(data.trip, data.participants))
+      const may = decideConfirm({ capacity: data.trip.capacity_limit, trackingOn: true, people: rulePeople, actorId: ctx.userId, now }).mayConfirm
+      yours = {
+        reply: reply.words(ctx.userId),
+        ...(me.confirmation_status === 'confirmed' ? {} : { if_you_say_im_in: held ? 'not offered: a free place goes to the waitlist first' : may ? 'you get a place' : 'the trip is full: you go on the waitlist' }),
+        ...(data.trip.confirmation_deadline ? { reply_by: dateWords(confirmationDeadlineDate(data.trip.confirmation_deadline, tripZone(data.trip))) } : {}),
+      }
+    }
     const events = data.timeline as unknown as Array<TimelineEvent & { event_date?: string; start_time?: string | null }>
     const fullRows: Array<{ row: Record<string, unknown>; arrival: boolean; departure: boolean }> = data.participants.map((p) => {
       const mine = getMyTravelEvents(events, p.user_id)
@@ -94,6 +108,7 @@ export const getPeopleTool: ToolModule = readTool({
           count: people.length,
           ...(tracking ? { replies: counts } : {}),
           ...(places ? { places } : {}),
+          ...(yours ? { your_reply: yours } : {}),
           ...(compact ? { detail_omitted: 'With this many people only whether arrival and departure were added is shown, not the times.' } : {}),
         },
         [{ key: 'people', rows: people, offset: offsetOf((args as { offset?: number | null }).offset), noun: 'people', offsetArg: 'offset' }]

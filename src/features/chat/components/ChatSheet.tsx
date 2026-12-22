@@ -17,7 +17,7 @@ import { useChatAvailability } from '../lib/useChatSettings'
 import { chipsFor, spaceFor, type ChatChip } from '../lib/chips'
 import { mergeAction } from '../lib/confirmFlow'
 import { ownPendingProposals } from '../lib/ownProposals'
-import { readLive, refreshLive, useChatLive } from '../lib/live'
+import { MONEY_KINDS, readLive, refreshLive, useChatLive } from '../lib/live'
 import { dedupeLinkCards, detachedActions, resolveLink, storedLinks, withoutLinkCards } from '../lib/linkTargets'
 import { ChatMarkdown } from '../lib/markdown'
 import type { ChatActionEnvelope } from '../lib/payload'
@@ -68,7 +68,6 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   const { data: participants } = useParticipants(isOpen ? tripId : undefined)
   const { data: threadInfo } = useChatThreadInfo(isOpen ? tripId : undefined, user?.id)
   const { data: fetchedActions } = useChatActions(isOpen ? tripId : undefined)
-  const live = useChatLive(trip, user?.id, canManageTrip, isOpen)
   const { chatOn, availability } = useChatAvailability(tripId)
   const actionsOff = availability?.actions === false
   /** The server said no (403 chat_off) even though the page thought chat was on. */
@@ -89,6 +88,8 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
   const [showInfo, setShowInfo] = useState(false)
   const [actionsEnabled, setActionsEnabled] = useState<boolean | null>(null)
   const [clearedLocally, setClearedLocally] = useState<string | null>(null)
+  const needsMoney = Object.values(known).some((a) => MONEY_KINDS.has(a.kind))
+  const live = useChatLive(trip, user?.id, canManageTrip, isOpen, needsMoney)
   const scrollRef = useRef<HTMLDivElement>(null)
   /** Aborts the request in flight when the sheet closes; the server finishes and stores the reply, so asking again replays it. */
   const abortRef = useRef<AbortController | null>(null)

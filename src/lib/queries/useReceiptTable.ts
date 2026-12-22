@@ -116,6 +116,15 @@ export function useReopenClaims(tripId: string) {
   })
 }
 
+/** The claim page's "That's everything" / "I wasn't there" (and Undo), also made by the trip assistant. */
+export async function replyToReceipt({ expenseId, response, deadline }: { expenseId: string; userId?: string; response: 'done' | 'not_there' | null; deadline?: string | null }): Promise<unknown> {
+  // Same as the public page: nothing changes once the reply-by time has gone (the database refuses it too).
+  if (deadlinePassed(deadline, new Date())) throw Object.assign(new Error('The time to reply has passed.'), { hint: 'deadline_passed' })
+  const { data, error } = await callRpc('respond_to_receipt', { p_expense_id: expenseId, p_response: response ?? 'undo' })
+  if (error) throw rpcError(error)
+  return data
+}
+
 /**
  * Your own reply through `respond_to_receipt`: "done" / "not_there", or `null` to take it back ("undo"). The database takes the locks and
  * applies every rule (frozen, closed, deadline, payer, own items, leftovers); its reason comes back as `hint`.
@@ -123,13 +132,7 @@ export function useReopenClaims(tripId: string) {
 export function useReplyToReceipt(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, response, deadline }: { expenseId: string; userId?: string; response: 'done' | 'not_there' | null; deadline?: string | null }) => {
-      // Same as the public page: nothing changes once the reply-by time has gone (the database refuses it too).
-      if (deadlinePassed(deadline, new Date())) throw Object.assign(new Error('The time to reply has passed.'), { hint: 'deadline_passed' })
-      const { data, error } = await callRpc('respond_to_receipt', { p_expense_id: expenseId, p_response: response ?? 'undo' })
-      if (error) throw rpcError(error)
-      return data
-    },
+    mutationFn: replyToReceipt,
     onSettled: (_d, _e, vars) => invalidateReceiptTable(queryClient, tripId, vars.expenseId),
   })
 }

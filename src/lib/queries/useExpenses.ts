@@ -370,7 +370,7 @@ export function rpcError(error: RpcError): Error & { hint?: string; code?: strin
   return Object.assign(new Error(error.message), { hint: error.hint, code: error.code })
 }
 
-function invalidateReceiptQueries(queryClient: ReturnType<typeof useQueryClient>, expenseId: string) {
+export function invalidateReceiptQueries(queryClient: ReturnType<typeof useQueryClient>, expenseId: string) {
   queryClient.invalidateQueries({ queryKey: ['expenseClaims', expenseId] })
   queryClient.invalidateQueries({ queryKey: ['expense', expenseId] })
   // ClaimPage reads from useClaimLink's ['claimLink', code] cache (we don't
@@ -540,6 +540,15 @@ type SaveItemClaimsVars = {
   claims: Array<{ line_item_id: string; quantity_claimed: number }>
 }
 
+/** The claim page's save, also made by the trip assistant. */
+export async function saveMyReceiptClaims(vars: SaveItemClaimsVars): Promise<unknown> {
+  const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
+  if (lines.length === 0) return null
+  const { data, error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
+  if (error) throw rpcError(error)
+  return data
+}
+
 /**
  * Save a person's OWN whole-unit claims (the steppers on the claim page). Only the lines in `lineItemIds` are replaced.
  *
@@ -552,13 +561,7 @@ type SaveItemClaimsVars = {
 export function useSetMyReceiptClaims() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (vars: SaveItemClaimsVars) => {
-      const lines = buildOwnClaimLines(vars.claims, vars.lineItemIds)
-      if (lines.length === 0) return null
-      const { data, error } = await callRpc('set_my_receipt_claims', { p_expense_id: vars.expenseId, p_lines: lines })
-      if (error) throw rpcError(error)
-      return data
-    },
+    mutationFn: saveMyReceiptClaims,
     onSettled: (_data, err, vars) => refreshAfterClaimWrite(queryClient, vars.expenseId, err),
   })
 }

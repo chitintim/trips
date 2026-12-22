@@ -219,7 +219,7 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
         { type: 'text' as const, text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' as const } },
         { type: 'text' as const, text: tripBlock(trip, roster, stageWords(trip, ctx.now), ctx.now), cache_control: { type: 'ephemeral' as const } },
       ]
-      const tools = buildToolDefs()
+      const tools = buildToolDefs({ actions: actionsEnabled })
 
       // Store the user message before calling the AI. A retry of a turn that failed finds it already there and takes it over, so
       // that two retries arriving together cannot both run the model.

@@ -22,6 +22,7 @@ const COPY: Partial<Record<OpenTarget['kind'], LinkCopy>> = {
   item: { message: 'Opens the item on the plan.', button: 'Open it' },
   setup: { message: 'Opens trip setup.', button: 'Open setup' },
   waitlist: { message: 'Opens the people and the waitlist.', button: 'Open the waitlist' },
+  people: { message: 'Opens the people on this trip.', button: 'Open People' },
 }
 
 export interface ResolvedLink {
@@ -68,7 +69,7 @@ export function detachedActions<T extends { kind: string; status: string; turn_i
 // ---------------------------------------------------------------------------
 // Buttons kept with a stored reply (assistant row `metadata.links`, written by the trip-chat function)
 // ---------------------------------------------------------------------------
-const STORED_BARE_TARGETS: ReadonlySet<string> = new Set(['todos', 'rsvp', 'answer-all', 'settle', 'travel-details', 'setup', 'actions', 'actions-bring'])
+const STORED_BARE_TARGETS: ReadonlySet<string> = new Set(['todos', 'rsvp', 'answer-all', 'settle', 'travel-details', 'setup', 'actions', 'actions-bring', 'people'])
 const STORED_ID_TARGETS: ReadonlySet<string> = new Set(['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_STORED_LINKS = 5

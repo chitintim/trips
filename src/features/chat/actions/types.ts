@@ -4,7 +4,11 @@ import type { SectionWithOptions, OptionVoteWithUser, QuestionPass } from '../..
 import type { ActionWithCompletions } from '../../../lib/queries/useActions'
 import type { ChecklistItem } from '../../../lib/queries/useChecklists'
 import type { LogActivityInput } from '../../organizer/lib/activity'
-import type { TimelineEvent } from '../../../types'
+import type { TimelineEvent, Trip } from '../../../types'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
+import type { ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import type { ChatDeps } from './deps'
 
 /** One person on the trip as the cards need them. */
@@ -36,6 +40,12 @@ export interface LiveData {
   checklists: ChecklistItem[]
   /** The trip's plan rows (travel included). undefined = not loaded (or the last load failed): never act on travel from it. */
   events: TimelineEvent[] | undefined
+  /** The trip row (reply tracking, capacity, reply-by date). */
+  trip?: Trip
+  /** The participant rows as the screens hold them. undefined = not loaded. */
+  participants?: ParticipantWithUser[]
+  /** Expenses, payments and carried-over debts, read only while a card needs them. undefined = not loaded. */
+  money?: { expenses: ExpenseWithDetails[]; settlements: Settlement[]; carryovers: SettlementCarryover[]; responses: ClaimResponseRow[] }
   /** The clock the cards judge dates against (tests set it). */
   now?: Date
 }
@@ -100,6 +110,8 @@ export interface ActionModule {
   execute(action: ChatActionEnvelope, ctx: ExecCtx): Promise<ExecOutcome>
   /** Reverse a finished action from its stored `result`. Absent = no Undo for this kind. */
   undo?(action: ChatActionEnvelope, ctx: ExecCtx): Promise<void>
+  /** Offer Undo on a reviewed card too (the underlying screen can take the change back). */
+  undoInReview?: boolean
   /** Refresh what the write changes. */
   invalidate(ctx: ExecCtx): void
 }

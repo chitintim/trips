@@ -4,6 +4,7 @@
  * Money uses the same ledger as the screens (computeBalances / expenseLedgerLines), so the totals match the app to the penny.
  */
 import { supabase } from '../../../lib/supabase'
+import { callRpc } from '../../../lib/callRpc'
 import { fetchAll, type PageResult } from '../../../lib/queries/fetchAll'
 import { fromMinorUnits } from '../../../lib/money'
 import { csvEscape } from '../../expenses/lib/csvExport'
@@ -67,6 +68,8 @@ export interface MyData {
   notes_and_comments: Row[]
   assistant_chat: Row[]
   reminders_sent_to_you: Row[]
+  /** That you have a calendar link and when it was last read. The link itself is a secret the app does not keep, so it is never in the file. */
+  calendar_links: { for: string; made_at: string | null; last_read_at: string | null }[]
   your_receipt_files: { file: string; link: string | null; link_expires_after_days: number }[]
 }
 
@@ -202,6 +205,10 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   // structured payment details arrive with their own migration; before it there is nothing to read
   const handles = await table('payment_handles').select('handles').eq('user_id', me).maybeSingle()
 
+  const calendarLinks = await callRpc<Row[]>('calendar_links_list', {})
+  if (calendarLinks.error) throw calendarLinks.error
+  const tripName = new Map(memberships.map((m) => [m.trip_id as string, (m.trips?.name ?? 'a trip') as string]))
+
   const listed = await supabase.storage.from('receipts').list(me, { limit: 1000 })
   if (listed.error) throw listed.error
   const paths = (listed.data ?? []).filter((f) => f.id !== null).map((f) => `${me}/${f.name}`)
@@ -230,6 +237,11 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     notes_and_comments: [...notes.map((n) => ({ kind: n.note_type, text: n.content, when: n.created_at })), ...comments.map((c) => ({ kind: 'comment', text: c.content, when: c.created_at }))],
     assistant_chat: chat.map((c) => pick(c, ['role', 'content', 'created_at'])),
     reminders_sent_to_you: reminders.map((n) => pick(n, ['kind', 'title', 'sent_at', 'channel'])),
+    calendar_links: (calendarLinks.data ?? []).map((l) => ({
+      for: l.trip_id ? (tripName.get(l.trip_id) ?? 'a trip') : 'all your trips',
+      made_at: l.created_at ?? null,
+      last_read_at: l.last_fetched_at ?? null,
+    })),
     your_receipt_files: paths.map((p) => ({ file: p.slice(p.indexOf('/') + 1), link: links.get(p) ?? null, link_expires_after_days: RECEIPT_LINK_SECONDS / 86400 })),
   }
 }

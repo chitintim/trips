@@ -35,6 +35,11 @@ function fakeTables(tables: Record<string, Row[]>) {
     q.range = (from: number, to: number) => Promise.resolve({ data: rows.slice(from, to + 1), error: null })
     return q
   })
+  supabaseMock.rpc.mockImplementation(async (fn: string) => ({
+    data: fn === 'calendar_links_list' ? [{ id: 'l1', trip_id: 't1', created_at: '2026-12-01', last_fetched_at: null, token: 'SECRET-TOKEN' }] : null,
+    error: null,
+    status: 200,
+  }))
   supabaseMock.storage.from.mockReturnValue({
     list: async (folder: string) => ({ data: folder === ME ? [{ id: '1', name: 'r.jpg' }] : [], error: null }),
     createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed.invalid/${p}` })), error: null }),
@@ -138,6 +143,12 @@ describe('collectMyData', () => {
     expect(text).toContain('my question')
     expect(text).toContain('answer to me')
     expect(text).toContain('https://signed.invalid/me/r.jpg')
+  })
+
+  it('says which calendar links exist and never the secret', async () => {
+    const data = await collectMyData(ME)
+    expect(data.calendar_links).toEqual([{ for: 'Japow 2027', made_at: '2026-12-01', last_read_at: null }])
+    expect(JSON.stringify(data)).not.toContain('SECRET-TOKEN')
   })
 
   it('a trip the person has left shows no money', async () => {

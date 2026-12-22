@@ -31,6 +31,7 @@ class Query implements PromiseLike<Result> {
   private filters: Array<(r: Row) => boolean> = []
   private orders: Array<{ col: string; asc: boolean }> = []
   private max: number | null = null
+  private skip = 0
   private cols = '*'
   private mode: 'one' | 'maybe' | null = null
 
@@ -94,6 +95,12 @@ class Query implements PromiseLike<Result> {
     this.max = n
     return this
   }
+  /** PostgREST's inclusive row range: the paged snapshot reads use it (without it every page would repeat the whole table). */
+  range(from: number, to: number) {
+    this.skip = from
+    this.max = to - from + 1
+    return this
+  }
   maybeSingle() {
     this.mode = 'maybe'
     return this
@@ -126,6 +133,7 @@ class Query implements PromiseLike<Result> {
         return (av < bv ? -1 : 1) * (o.asc ? 1 : -1)
       })
     }
+    if (this.skip) rows = rows.slice(this.skip)
     if (this.max != null) rows = rows.slice(0, this.max)
     rows = rows.map((r) => {
       const copy = { ...r }

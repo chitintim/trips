@@ -5,7 +5,7 @@ import { useYourCostModel } from '../../../lib/queries/useYourCostModel'
 import { formatMoney } from '../../../lib/money/format'
 import { formatRoughEstimate } from '../../people/lib/roughCost'
 import { ROUGH_ESTIMATE_LABEL, buildYourCostView } from '../lib/yourCostView'
-import { safeExternalUrl, externalHostLabel } from '../lib/organizerLink'
+import { fullCostLink } from '../lib/organizerLink'
 import type { Trip } from '../../../types'
 
 /**
@@ -45,12 +45,9 @@ export function YourCostCard({ trip }: { trip: Trip }) {
     planned = { title: view.empty.title, meta: view.empty.body }
   }
 
-  // The link belongs to the reply-tracking settings: kept on the trip when tracking is off, but not shown.
-  const fullCostLink = trip.confirmation_enabled === true ? trip.full_cost_link : null
-  const href = safeExternalUrl(fullCostLink)
-  const host = href ? externalHostLabel(fullCostLink) : null
+  const link = fullCostLink(trip)
   const notes = [view.notSharedNote, view.optionalNote, !view.empty && view.mode === 'estimate' ? view.notIncluded : null].filter(Boolean) as string[]
-  const hasDetail = view.rows.length > 0 || notes.length > 0 || !!host
+  const hasDetail = view.rows.length > 0 || notes.length > 0 || !!link
 
   return (
     <Section title={share != null ? 'Your share' : 'Your cost'}>
@@ -83,16 +80,16 @@ export function YourCostCard({ trip }: { trip: Trip }) {
               {view.moreExpenses && (
                 <Row className="border-t" title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />
               )}
-              {(notes.length > 0 || host) && (
+              {(notes.length > 0 || link) && (
                 <div className="space-y-1 border-t border-[var(--border-subtle)] px-4 py-3">
                   {notes.map((n) => (
                     <p key={n} className="text-meta text-[var(--text-muted)]">
                       {n}
                     </p>
                   ))}
-                  {host && (
-                    <a href={href as string} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center break-all text-body font-semibold text-[var(--text-action)]">
-                      Organiser’s link: {host}
+                  {link && (
+                    <a href={link.href} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center break-all text-body font-semibold text-[var(--text-action)]">
+                      Organiser’s link: {link.host}
                     </a>
                   )}
                 </div>

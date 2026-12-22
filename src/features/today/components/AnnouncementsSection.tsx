@@ -132,7 +132,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
       action={
         sorted.length > 1 ? (
           <Button size="sm" variant="quiet" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'Latest only' : 'All notes'}
+            {showAll ? 'Latest only' : `All notes (${sorted.length})`}
           </Button>
         ) : undefined
       }

@@ -28,6 +28,8 @@ export interface YourTodosCardProps {
   filled?: boolean
   /** Archived: nothing to tick or answer. */
   readOnly?: boolean
+  /** A money card on the page already says "All square": "You're all set" is not said as well. */
+  saysSquare?: boolean
 }
 
 /** The note under the heading when part of the count is asked higher up the page. */
@@ -40,12 +42,12 @@ function aboveNote(hidden: Todo[]): string | null {
  * "Your to-dos": the person's own part of the engine's list (the organiser's jobs are in "Organising"). Questions are one card with one button; up to
  * four other to-dos follow, overdue first; a task is ticked in place, everything else opens its `?open=` link.
  */
-export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = false, filled = false, readOnly = false }: YourTodosCardProps) {
+export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = false, filled = false, readOnly = false, saysSquare = false }: YourTodosCardProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const sheet = useTodoGroups(tripId)
-  const { todos, info, isLoading, isError } = useTodos(tripId)
+  const { todos, held, info, isLoading, isError } = useTodos(tripId)
   const { ticked, tick } = useTickTodo(tripId)
   const [expanded, setExpanded] = useState(false)
   const anchor = asking ? undefined : YOUR_TODOS_ANCHOR
@@ -88,15 +90,20 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
   const shown = expanded ? visible : visible.slice(0, TODAY_ROWS)
   const hasList = listed.length > 0 || visible.length > 0
 
-  const allRow =
-    onOpenAll && !asking
-      ? allTodosRowLabel({
-          openCount: sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups),
+  const openCount = sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups)
+  // While "Are you coming?" is asked, the held to-dos have their own row ("6 to-dos are waiting"). With none held, this is the only way to the sheet.
+  const allRow = !onOpenAll
+    ? null
+    : asking
+      ? held.length === 0 && openCount > 0
+        ? `Shared to-dos (${openCount} open)`
+        : null
+      : allTodosRowLabel({
+          openCount,
           mine: todos.length,
           canCreate: canCreate({ userId: user?.id, isOrganizer: false, isParticipant: sheet.isParticipant, finished: sheet.finished || sheet.archived, whoSupported: false }),
           finished: sheet.finished,
         }).replace(/\s*\u2192$/, '')
-      : null
   // A finished trip keeps the history in "Looking back".
   const shared = allRow && !sheet.finished && (
     <Card noPadding>
@@ -160,6 +167,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
         // Nothing of their own to do. Somebody still being asked, or looking at an archived trip, is not told they are all set.
         !asking &&
         !readOnly &&
+        !saysSquare &&
         todos.length === 0 && (
           <section aria-label="Your to-dos">
             <p className="flex items-center gap-3 text-body font-medium text-[var(--text-primary)]">

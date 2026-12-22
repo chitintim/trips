@@ -1,4 +1,4 @@
-import { DateTile } from '../../../components/ui'
+import { DateTile, ProgressBar } from '../../../components/ui'
 import { daysUntil } from '../../../lib/dates'
 import { formatDateLong, formatDateRange, useTripToday } from '../../../lib/time'
 import { getTripStatusLabel } from '../../../lib/tripStatus'
@@ -45,6 +45,7 @@ export function TripTop({ trip, stage, setOff }: TripTopProps) {
       <DateTile seed={trip.id} date={day ? today : trip.start_date} />
       <div className="min-w-0 flex-1">
         <p className="break-words text-heading text-[var(--text-primary)]">{headline}</p>
+        {day && <ProgressBar size="sm" variant="neutral" value={day.n} max={day.m} aria-hidden="true" className="my-2" />}
         {lines.filter(Boolean).map((line) => (
           <p key={line} className="break-words text-meta text-[var(--text-muted)]">
             {line}

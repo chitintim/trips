@@ -24,7 +24,11 @@ export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; 
               leading={<Icon name="ticket" />}
               title={b.title}
               meta={
-                free ? (
+                pending && free ? (
+                  <span>
+                    Not confirmed yet · Free cancellation: <Deadline date={free} kind="deadline" size="sm" />
+                  </span>
+                ) : free ? (
                   <span className="flex flex-wrap items-center gap-2">
                     Free cancellation <Deadline date={free} kind="deadline" size="sm" />
                   </span>

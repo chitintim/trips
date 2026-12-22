@@ -40,13 +40,13 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
 }
 
 /** A finished trip: what you owe or are owed, said once, at the top. Money you owe is in normal ink. */
-export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean }) {
+export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean }) {
   const navigate = useNavigate()
   if (!position) return null
   const { title, amount } = words(position)
   const since = frozenOn(trip)
   const owe = position.kind === 'owe' && !position.view.square
-  const notes = [position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
+  const notes = [position.view.square && nothingLeft && 'Nothing here needs you any more.', position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
   return (
     <Card data-testid="settle-status-card">
       <div className="space-y-3">

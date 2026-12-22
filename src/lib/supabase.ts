@@ -65,16 +65,6 @@ export interface AuthState {
   loading: boolean
 }
 
-export interface SignUpCredentials {
-  email: string
-  password: string
-  options?: {
-    data?: {
-      [key: string]: any
-    }
-  }
-}
-
 export interface SignInCredentials {
   email: string
   password: string

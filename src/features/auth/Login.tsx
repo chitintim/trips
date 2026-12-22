@@ -6,6 +6,20 @@ import { AuthLayout } from './AuthLayout'
 import { resolvePostLoginDestination } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
 
+// An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
+// address a sign-in code; a password reset email is still sent, and following it confirms the address.
+const NOT_CONFIRMED_MESSAGE =
+  "This email address hasn't been confirmed yet. Use \"Forgot password?\" on the Password tab: the email we send confirms your address and lets you set a password."
+const NO_ACCOUNT_MESSAGE = "We couldn't find an account for that email address. Check the spelling, or sign up with your invitation code."
+
+function signInErrorMessage(error: { message: string; code?: string }): string {
+  if (error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message)) return NOT_CONFIRMED_MESSAGE
+  // "Signups not allowed for otp": no account. "... for this instance": there is one, but it was never confirmed.
+  if (/signups not allowed for otp/i.test(error.message)) return NO_ACCOUNT_MESSAGE
+  if (error.code === 'signup_disabled' || /signups not allowed for this instance/i.test(error.message)) return NOT_CONFIRMED_MESSAGE
+  return error.message
+}
+
 type Mode = 'password' | 'otp'
 type OtpStep = 'request' | 'verify'
 
@@ -53,7 +67,7 @@ export function Login() {
       // iOS keyboards often add a trailing space to an email: trim it before it reaches the sign-in call
       const { error } = await signIn({ email: email.trim(), password })
       if (error) {
-        setError(error.message)
+        setError(signInErrorMessage(error))
       } else {
         goToIntendedDestination()
       }
@@ -76,7 +90,7 @@ export function Login() {
     try {
       const { error } = await requestEmailOtp(otpEmail.trim())
       if (error) {
-        setOtpError(error.message)
+        setOtpError(signInErrorMessage(error))
       } else {
         setOtpStep('verify')
       }
@@ -94,7 +108,7 @@ export function Login() {
     try {
       const { error } = await verifyEmailOtp(otpEmail.trim(), otpCode.trim())
       if (error) {
-        setOtpError(error.message)
+        setOtpError(signInErrorMessage(error))
       } else {
         goToIntendedDestination()
       }

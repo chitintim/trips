@@ -197,7 +197,7 @@ export const DEEP_LINK_TOASTS = {
   claimClosed: "Claiming isn't open for that receipt.",
   item: "That item isn't on the plan any more.",
   rsvp: "You're not on this trip's guest list.",
-  /** decide: / book: for a viewer who can't manage the trip, or a question already decided / option already booked. */
+  /** decide: / book: for a question already decided / option already booked (or book: from a viewer who can't manage the trip). */
   organiserGone: DEEP_LINK_GONE_TOAST,
 } as const
 
@@ -297,8 +297,10 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
 
     case 'decide': {
       const section = ctx.sections.find((s) => s.id === target.id)
-      // Only an organiser can decide, and only an Open question can be decided.
-      if (!ctx.isOrganizer || !section || section.status === 'completed' || ctx.tripFinished || !section.hasLiveOptions) return soft(DEEP_LINK_TOASTS.organiserGone)
+      // Only an organiser can decide. Anyone else following the link lands on the question itself.
+      if (!ctx.isOrganizer) return planDeepLink({ kind: 'question', id: target.id }, ctx)
+      // Only an Open question can be decided.
+      if (!section || section.status === 'completed' || ctx.tripFinished || !section.hasLiveOptions) return soft(DEEP_LINK_TOASTS.organiserGone)
       return { space: 'plan', open: { sheet: 'manage-question', id: section.id, mode: 'decide' } }
     }
 

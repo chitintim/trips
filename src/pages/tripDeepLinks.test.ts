@@ -143,12 +143,17 @@ describe('planDeepLink: decide / book', () => {
     expect(planDeepLink({ kind: 'decide', id: 'sec-open' }, org())).toEqual({ space: 'plan', open: { sheet: 'manage-question', id: 'sec-open', mode: 'decide' } })
   })
 
-  it('decide fails soft (no longer available) when decided, unknown, finished or the viewer cannot manage', () => {
+  it('decide fails soft (no longer available) when decided, unknown or finished', () => {
     const gone = { space: 'today', toast: DEEP_LINK_GONE_TOAST }
     expect(planDeepLink({ kind: 'decide', id: 'sec-done' }, org())).toEqual(gone)
     expect(planDeepLink({ kind: 'decide', id: 'nope' }, org())).toEqual(gone)
     expect(planDeepLink({ kind: 'decide', id: 'sec-open' }, org({ tripFinished: true }))).toEqual(gone)
-    expect(planDeepLink({ kind: 'decide', id: 'sec-open' }, ctx())).toEqual(gone)
+  })
+
+  it('decide:<id> for a participant lands on the question itself, never the Manage sheet', () => {
+    expect(planDeepLink({ kind: 'decide', id: 'sec-open' }, ctx())).toEqual(planDeepLink({ kind: 'question', id: 'sec-open' }, ctx()))
+    expect(planDeepLink({ kind: 'decide', id: 'sec-done' }, ctx())).toEqual({ space: 'plan', open: { sheet: 'plan-question', id: 'sec-done' } })
+    expect(planDeepLink({ kind: 'decide', id: 'nope' }, ctx())).toEqual({ space: 'today', toast: DEEP_LINK_GONE_TOAST })
   })
 
   it('book:<optionId> on a decided, unbooked option -> Manage sheet in book mode', () => {

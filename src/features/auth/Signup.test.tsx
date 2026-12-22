@@ -4,7 +4,15 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '../../test/renderWithProviders'
 
 const supabaseMock = vi.hoisted(() => ({
-  auth: { resend: vi.fn(), updateUser: vi.fn(), signUp: vi.fn(), signInWithOtp: vi.fn() },
+  auth: {
+    resend: vi.fn(),
+    updateUser: vi.fn(),
+    signUp: vi.fn(),
+    signInWithOtp: vi.fn(),
+    // Form drafts ask who is signed in (useFormDraft): nobody, here.
+    getSession: () => Promise.resolve({ data: { session: null } }),
+    onAuthStateChange: () => undefined,
+  },
   rpc: vi.fn(),
 }))
 vi.mock('../../lib/supabase', () => ({ supabase: supabaseMock }))

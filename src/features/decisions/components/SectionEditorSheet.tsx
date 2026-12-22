@@ -234,7 +234,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 type="datetime-local"
                 value={values.voteDeadline}
                 onChange={(e) => updateField('voteDeadline', e.target.value)}
-                helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
+                helperText={`Answers are still accepted after this time, until it's decided. On the trip's clock (${zoneTimeLabel(tz)}).`}
               />
               <Input
                 label="Quorum (optional)"
@@ -253,7 +253,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 className="mt-1 w-5 h-5 accent-accent-600"
               />
               <span className="text-sm text-[var(--text-primary)]">
-                Hide answers until it's decided
+                Don't show counts until it's decided
                 <span className="block text-xs text-[var(--text-muted)]">
                   Stops people following the crowd. Otherwise everyone sees results as they come in.
                 </span>
@@ -269,7 +269,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
               type="datetime-local"
               value={values.voteDeadline}
               onChange={(e) => updateField('voteDeadline', e.target.value)}
-              helperText={`Shown to the group as when answers close. On the trip's clock (${zoneTimeLabel(tz)}).`}
+              helperText={`Answers are still accepted after this time. On the trip's clock (${zoneTimeLabel(tz)}).`}
             />
             <label className="flex items-start gap-3 cursor-pointer">
               <input
@@ -279,7 +279,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 className="mt-1 w-5 h-5 accent-accent-600"
               />
               <span className="text-sm text-[var(--text-primary)]">
-                Hide results until it's decided
+                Don't show counts until it's decided
                 <span className="block text-xs text-[var(--text-muted)]">
                   Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.
                 </span>

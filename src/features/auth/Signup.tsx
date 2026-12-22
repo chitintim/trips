@@ -468,8 +468,6 @@ export function Signup() {
         avatarUrl={savedAvatarUrl}
         avatarData={savedAvatarData}
         tripId={invitation?.trip_id}
-        // Always 'otp': the address was verified with the emailed code in both modes, so Welcome's "confirm your email" notice (password mode only) no longer applies.
-        mode="otp"
         // Invitation tied to a trip → land INSIDE that trip (its Today
         // space shows the RSVP card), not on the dashboard (UX_REDESIGN
         // Part 2 "Invite → join funnel").

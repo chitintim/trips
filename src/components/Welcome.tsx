@@ -16,13 +16,6 @@ interface WelcomeProps {
   avatarUrl?: string | null
   avatarData?: AnyAvatarData | null
   tripId?: string | null
-  /**
-   * Which signup path produced this account -- only password-mode signups
-   * have an outstanding email-confirmation link; OTP-mode already verified
-   * the account via the code the user typed, so no email is coming for
-   * them (see the notice below).
-   */
-  mode: 'otp' | 'password'
   onContinue: () => void
 }
 
@@ -30,7 +23,7 @@ interface Participant {
   user: User
 }
 
-export function Welcome({ firstName, avatarUrl, avatarData, tripId, mode, onContinue }: WelcomeProps) {
+export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }: WelcomeProps) {
   const [trip, setTrip] = useState<Trip | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [loading, setLoading] = useState(true)
@@ -176,26 +169,6 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, mode, onCont
               <p className="text-[var(--text-secondary)] mb-8">
                 Your account has been created successfully!
               </p>
-            )}
-
-            {/* Email Verification Notice: only password-mode signups have an
-                outstanding confirmation email -- OTP-mode already verified
-                via the code the user typed in, so telling them to "check
-                your inbox" would be pointing at an email that's never coming. */}
-            {mode === 'password' && (
-              <div className="bg-[var(--surface-accent-soft)] border border-[var(--border-accent-soft)] rounded-[var(--radius-md)] p-4 mb-6">
-                <div className="flex items-start gap-3">
-                  <span className="text-2xl" aria-hidden="true">📧</span>
-                  <div className="text-left flex-1">
-                    <p className="text-sm font-medium text-[var(--text-primary)] mb-1">
-                      Check your inbox
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      We've sent you a verification email. Please check your inbox and click the link to verify your account.
-                    </p>
-                  </div>
-                </div>
-              </div>
             )}
 
             {/* Continue Button */}

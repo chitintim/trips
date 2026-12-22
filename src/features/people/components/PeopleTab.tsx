@@ -218,7 +218,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         <Card>
           <Card.Content className="space-y-2">
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0 break-words">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">Your travel</h3>
                 {hasAnyTravel ? (
                   <div className="text-sm text-[var(--text-secondary)] mt-1 space-y-0.5">

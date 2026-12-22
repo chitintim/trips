@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { supabase, SignUpCredentials, SignInCredentials } from '../lib/supabase'
-import { APP_BASE, appPath } from '../lib/appPath'
+import { supabase, SignInCredentials } from '../lib/supabase'
+import { appPath } from '../lib/appPath'
 import { authStore, resetQueryCacheOnAuthChange } from '../lib/auth/authStore'
 import { clearSessionEnded } from '../lib/auth/sessionEnded'
 
@@ -18,18 +18,6 @@ export function useAuth() {
   useEffect(() => {
     authStore.start()
   }, [])
-
-  const signUp = async (credentials: SignUpCredentials) => {
-    const { data, error } = await supabase.auth.signUp({
-      email: credentials.email,
-      password: credentials.password,
-      options: {
-        ...credentials.options,
-        emailRedirectTo: `${window.location.origin}${APP_BASE}`,
-      },
-    })
-    return { user: data.user, session: data.session, error }
-  }
 
   const signIn = async (credentials: SignInCredentials) => {
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -77,34 +65,14 @@ export function useAuth() {
     return { user: data.user, session: data.session, error }
   }
 
-  /**
-   * OTP-first invitation signup: send a code to an email that does NOT
-   * have an account yet (shouldCreateUser: true creates the auth user on
-   * verify, without requiring a password).
-   *
-   * `metadata` (first_name/last_name/avatar_data) is passed through as
-   * `options.data` -- raw_user_meta_data consumed by the new-user trigger,
-   * mirroring the password `signUp` path above -- so an OTP signup never
-   * creates a bare auth user with an empty profile row.
-   */
-  const requestSignupOtp = async (email: string, metadata?: Record<string, unknown>) => {
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { shouldCreateUser: true, data: metadata },
-    })
-    return { error }
-  }
-
   return {
     user: authState.user,
     session: authState.session,
     loading: authState.loading,
-    signUp,
     signIn,
     signOut,
     resetPassword,
     requestEmailOtp,
     verifyEmailOtp,
-    requestSignupOtp,
   }
 }

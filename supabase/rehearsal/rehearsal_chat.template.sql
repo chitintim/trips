@@ -259,8 +259,11 @@ DECLARE
   v_a uuid := pg_temp.rh_ctx('a')::uuid; v_b uuid := pg_temp.rh_ctx('b')::uuid; v_r jsonb; v_hint text;
 BEGIN
   IF v_a IS NULL OR v_b IS NULL THEN RETURN; END IF;
-  UPDATE public.users SET role = 'member' WHERE id = v_b;     -- inside the transaction only (rolled back)
+  -- only a site admin may change users.role (live trigger): promote A as an existing admin, then demote B as A. Inside the transaction only (rolled back)
+  PERFORM pg_temp.rh_jwt((SELECT id FROM public.users WHERE role::text = 'admin' ORDER BY id LIMIT 1));
   UPDATE public.users SET role = 'admin' WHERE id = v_a;
+  PERFORM pg_temp.rh_jwt(v_a);
+  UPDATE public.users SET role = 'member' WHERE id = v_b;
   BEGIN
     PERFORM pg_temp.rh_jwt(v_b);
     SET LOCAL ROLE authenticated;

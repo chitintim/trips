@@ -34,7 +34,7 @@
     END $$;`
   await db.exec(OLD_CONSUME)
   await db.exec(OLD_HIT('payment_confirm') + OLD_HIT('receipt_claim'))
-  await db.query(`insert into trips(id,name,created_by) values ($1,'Budget trip',$2)`, [TA, U(1)])
+  await db.query(`insert into trips(id,name,created_by, location) values ($1,'Budget trip',$2, 'nowhere')`, [TA, U(1)])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true),($1,$4,'participant',true)`, [TA, U(1), U(2), U(3)])
 
   // ---- BEFORE: the hole is real (this is what the finding says), on the live-shaped old function

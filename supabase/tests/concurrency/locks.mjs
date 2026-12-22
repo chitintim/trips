@@ -37,7 +37,7 @@ const q = (sql, p) => admin.query(sql, p).then(r => r.rows)
 
 let seq = 0
 const newTrip = async () => {
-  const id = (await q(`insert into trips(name,created_by,base_currency) values ($1,$2,'EUR') returning id`, ['lock trip ' + (++seq), U(11)]))[0].id
+  const id = (await q(`insert into trips(name,created_by,base_currency, location) values ($1,$2,'EUR', 'nowhere') returning id`, ['lock trip ' + (++seq), U(11)]))[0].id
   for (const [u, r] of [[1, 'organizer'], [2, 'participant'], [3, 'participant'], [4, 'participant'], [21, 'participant']]) await q(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,true)`, [id, U(u), r])
   return id
 }

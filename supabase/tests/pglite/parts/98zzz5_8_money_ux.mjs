@@ -57,7 +57,7 @@
 
   // ---- fixtures: TA (GBP). U2 paid 30 for U2, U3, U4: U3 and U4 each owe U2 10.00
   await jwt(null)
-  for (const [t, base] of [[TA, 'GBP'], [TB, 'GBP'], [TC, 'GBP']]) await db.query(`insert into trips(id,created_by,base_currency) values ($1,$2,$3)`, [t, U(11), base])
+  for (const [t, base] of [[TA, 'GBP'], [TB, 'GBP'], [TC, 'GBP']]) await db.query(`insert into trips(id,created_by,base_currency, location) values ($1,$2,$3, 'nowhere')`, [t, U(11), base])
   for (const t of [TA, TB, TC]) for (const [u, role, active] of [[1, 'organizer', true], [2, 'participant', true], [3, 'participant', true], [4, 'participant', true]]) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,$4)`, [t, U(u), role, active])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',false)`, [TA, U(28)])
   const dinner = async (trip, e) => {

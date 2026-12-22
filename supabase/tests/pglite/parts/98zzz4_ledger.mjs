@@ -86,7 +86,7 @@
   await lasRole(null, 'select 1')   // no signed-in person while the fixtures are loaded as the table owner
   await ld.exec(`ALTER TABLE expense_item_claims DISABLE TRIGGER USER; ALTER TABLE settlements DISABLE TRIGGER trigger_guard_settlement_currency`)
   for (const [i, c] of corpus.cases.entries()) {
-    await ld.query(`insert into trips(id, name, created_by, base_currency) values ($1, $2, $3, $4)`, [TRIP(i), 'corpus ' + i, UU(1), c.base])
+    await ld.query(`insert into trips(id, name, created_by, base_currency, location) values ($1, $2, $3, $4, 'nowhere')`, [TRIP(i), 'corpus ' + i, UU(1), c.base])
     for (const e of c.expenses) {
       const id = scoped(e.id, i)
       const itemised = !!e.itemised
@@ -134,7 +134,7 @@
   // ---- hand checks of the rule itself (numbers worked out by hand, not taken from the client)
   {
     const t = '10000000-0000-0000-0002-000000000001'
-    await ld.query(`insert into trips(id, name, created_by, base_currency) values ($1,'hand', $2, 'GBP')`, [t, UU(1)])
+    await ld.query(`insert into trips(id, name, created_by, base_currency, location) values ($1,'hand', $2, 'GBP', 'nowhere')`, [t, UU(1)])
     // EUR 10.00 at 0.8333 = 833.3 -> 833p; shares of 3.34 / 3.33 / 3.33 -> 833 * 334/1000 = 278.2.., 277.4.., 277.4.. -> floors 278 + 277 + 277 = 832, one left for the biggest remainder (278.222 has .222, 277.389 has .389 each: the SMALLER user id of the two wins the tie)
     const e = (await lq1(`insert into expenses(trip_id, paid_by, amount, currency, fx_rate, description, status) values ($1,$2,10,'EUR',0.8333,'x','confirmed') returning id`, [t, UU(1)])).id
     for (const [u, a] of [[1, 3.34], [2, 3.33], [3, 3.33]]) await ld.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,$3)`, [e, UU(u), a])
@@ -148,7 +148,7 @@
   // ---- frozen trip, penny drift: a settled frozen trip must not refuse removing someone for "an open balance" of a penny (the wrapper feeds guard_participant_removal)
   {
     const t = '10000000-0000-0000-0002-000000000002'
-    await ld.query(`insert into trips(id, name, created_by, base_currency) values ($1,'drift', $2, 'GBP')`, [t, UU(1)])
+    await ld.query(`insert into trips(id, name, created_by, base_currency, location) values ($1,'drift', $2, 'GBP', 'nowhere')`, [t, UU(1)])
     // EUR 0.04 at 0.5 = 2p, paid by 1, split 0.02 / 0.02: nets +1 / -1, each person is in ONE foreign expense (tolerance 1)
     const e = (await lq1(`insert into expenses(trip_id, paid_by, amount, currency, fx_rate, description, status) values ($1,$2,0.04,'EUR',0.5,'z','confirmed') returning id`, [t, UU(1)])).id
     for (const u of [1, 2]) await ld.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,0.02)`, [e, UU(u)])
@@ -168,7 +168,7 @@
   // ---- freeze v3
   const base = (n) => `10000000-0000-0000-0003-${String(n).padStart(12, '0')}`
   const mkTrip = async (n, cur = 'GBP', people = [1, 2, 3, 4]) => {
-    await ld.query(`insert into trips(id, name, created_by, base_currency) values ($1,'F' || $2::text, $3, $4)`, [base(n), n, U(1), cur])
+    await ld.query(`insert into trips(id, name, created_by, base_currency, location) values ($1,'F' || $2::text, $3, $4, 'nowhere')`, [base(n), n, U(1), cur])
     // U(1) (the signed-in organiser in these tests) runs the trip; the corpus people C1..C4 are its participants
     await ld.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true)`, [base(n), U(1)])
     for (const p of people) await ld.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [base(n), UU(p)])

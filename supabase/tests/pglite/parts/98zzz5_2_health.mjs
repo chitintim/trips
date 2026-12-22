@@ -49,7 +49,9 @@
   { const n = await call(null, `select admin_health() h`); ok('admin_health: no signed-in person at all is refused', !!n.e && n.e.hint === 'forbidden', n.e?.message) }
   const H = async () => { const r = await call(9601, `select admin_health() h`); if (r.e) throw new Error('admin_health failed: ' + r.e.message); return r.r.h }
   const C = (h, key) => h.checks.find(c => c.key === key)
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [U(10)])   // only a site admin may change users.role
   await db.query(`update users set role = 'admin' where id = $1`, [UAD])
+  await db.query(`select set_config('request.jwt.claim.sub', '', false)`)
   // the stub users table has the id as a uuid; admin id U(9601) is used by the call above through number 9601 -> U(9601)
   let h = await H()
   eq('admin_health: eight checks, in order', h.checks.map(c => c.key), ['daily_run', 'client_errors', 'emails', 'fx', 'ai_spend', 'stuck', 'money', 'surface'])
@@ -141,7 +143,7 @@
   { const c = C(await H(), 'stuck'); eq('stuck: one hold older than 15 minutes counted, the fresh one is not', [c.status, c.details.spend_reservations_open, c.details.open_reservations_now], ['amber', 1, 2]) }
   await db.query(`delete from ai_budget_reservations`)
   { const TS = '10000000-0000-0000-0000-000000960001'
-    await db.query(`insert into trips(id, name, created_by, start_date, end_date) values ($1, 'Health trip', $2, '2027-01-10', '2027-01-12') on conflict do nothing`, [TS, UAD])
+    await db.query(`insert into trips(id, name, created_by, start_date, end_date, location) values ($1, 'Health trip', $2, '2027-01-10', '2027-01-12', 'nowhere') on conflict do nothing`, [TS, UAD])
     await db.query(`insert into chat_actions(trip_id, user_id, turn_id, kind, params, preview, basis, requires, status, started_at) values ($1, $2, gen_random_uuid(), 'add_expense', '{}', '{}', '{}', 'tap', 'executing', now() - interval '30 minutes')`, [TS, UAD])
     eq('stuck: an assistant action "executing" for 30 minutes is counted', C(await H(), 'stuck').details.assistant_actions_stuck, 1)
     await db.query(`delete from chat_actions where trip_id = $1`, [TS])

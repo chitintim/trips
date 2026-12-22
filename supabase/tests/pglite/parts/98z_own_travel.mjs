@@ -51,7 +51,7 @@
   const policies0 = JSON.stringify(await qa(`select policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname='public' and tablename='trip_timeline_events' order by policyname`))
 
   // ---- fixtures
-  await db.query(`insert into trips(id,name,created_by,start_date,end_date) values ($1,'Own travel A',$3,'2026-12-10','2026-12-11'),($2,'Own travel B',$3,'2026-12-10','2026-12-11')`, [TR, TR2, U(11)])
+  await db.query(`insert into trips(id,name,created_by,start_date,end_date, location) values ($1,'Own travel A',$3,'2026-12-10','2026-12-11', 'nowhere'),($2,'Own travel B',$3,'2026-12-10','2026-12-11', 'nowhere')`, [TR, TR2, U(11)])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values
     ($1,$2,'organizer',true,'confirmed'),($1,$3,'participant',true,'confirmed'),($1,$4,'participant',true,'pending'),($1,$5,'participant',true,'declined'),($1,$6,'participant',false,'confirmed'),
     ($1,$7,'participant',true,'cancelled'),($1,$8,'participant',true,NULL),($1,$9,'participant',true,'interested'),($10,$3,'participant',true,'confirmed')`, [TR, U(1), U(2), U(3), U(4), U(21), U(22), U(23), U(24), TR2])

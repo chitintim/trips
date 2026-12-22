@@ -157,13 +157,13 @@ DECLARE
   v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_old uuid := gen_random_uuid(); v_new uuid := gen_random_uuid(); v_cs jsonb;
 BEGIN
   BEGIN
-    INSERT INTO public.trips (id, name, start_date, end_date, created_by)
-    SELECT v_old, 'Rehearsal new trip', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
+    INSERT INTO public.trips (id, name, location, start_date, end_date, created_by)
+    SELECT v_old, 'Rehearsal new trip', 'Nowhere', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
     SELECT chase_settings INTO v_cs FROM public.trips WHERE id = v_old;
     PERFORM pg_temp.rh_rec('default.before_cutover', pg_temp.rh_ctx('dflt0') <> 'none' OR v_cs IS NULL, 'a trip made after the migration and before the cut-over has no reminder settings (the old auto-chase sends it nothing)');
     ALTER TABLE public.trips ALTER COLUMN chase_settings SET DEFAULT '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb;
-    INSERT INTO public.trips (id, name, start_date, end_date, created_by)
-    SELECT v_new, 'Rehearsal new trip 2', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
+    INSERT INTO public.trips (id, name, location, start_date, end_date, created_by)
+    SELECT v_new, 'Rehearsal new trip 2', 'Nowhere', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
     SELECT chase_settings INTO v_cs FROM public.trips WHERE id = v_new;
     PERFORM pg_temp.rh_rec('default.after_cutover', v_cs = '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb
       AND (SELECT chase_settings FROM public.trips WHERE id = v_old) IS NOT DISTINCT FROM (CASE WHEN pg_temp.rh_ctx('dflt0') = 'none' THEN NULL ELSE (SELECT chase_settings FROM public.trips WHERE id = v_old) END),

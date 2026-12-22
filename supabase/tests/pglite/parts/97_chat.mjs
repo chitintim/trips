@@ -26,7 +26,7 @@ await applyFile(MIG5, 'MIG5'); await applyFile(MIG6, 'MIG6'); await applyFile(MI
   const a = await snap()
   for (const f of [MIG5, MIG6, MIG7]) await applyFile(f, 'chat re-apply')
   eq('chat migrations: a second apply changes nothing', await snap(), a)
-  await db.query(`insert into trips(id,name,created_by) values ($1,'chat trip',$2)`, [CH, U(11)])
+  await db.query(`insert into trips(id,name,created_by, location) values ($1,'chat trip',$2, 'nowhere')`, [CH, U(11)])
   for (const [u, r] of [[1, 'organizer'], [2, 'participant'], [3, 'participant'], [10, 'participant']]) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,true)`, [CH, U(u), r])
 }
 {
@@ -124,7 +124,7 @@ await applyFile(MIG5, 'MIG5'); await applyFile(MIG6, 'MIG6'); await applyFile(MI
 {
   // ---- admin_ai_usage_summary
   const AT = '10000000-0000-0000-0000-0000000000c2'
-  await db.query(`insert into trips(id,name,created_by) values ($1,'usage trip',$2)`, [AT, U(11)])
+  await db.query(`insert into trips(id,name,created_by, location) values ($1,'usage trip',$2, 'nowhere')`, [AT, U(11)])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [AT, U(2)])
   await db.query(`insert into ai_usage(user_id,trip_id,function_name,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,estimated_cost_usd,created_at) values
     ($1,$2,'trip-chat','claude-sonnet-5-5',1000,200,8000,1000,0.03,now()), ($1,$2,'trip-chat','claude-sonnet-5-5',1000,100,0,0,0.01,now()), ($1,$2,'parse-receipt','claude-sonnet-5-5',500,50,0,0,0.002,now() - interval '3 days'), ($1,$2,'trip-chat','old-model',9,9,9,9,9,now() - interval '60 days')`, [U(2), AT])

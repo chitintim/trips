@@ -31,7 +31,7 @@
     CREATE POLICY "stub: Admins can delete any expense" ON expenses FOR DELETE USING (EXISTS (SELECT 1 FROM users WHERE users.id = auth.uid() AND users.role = 'admin'))`)
   await db.exec(fs.readFileSync(M + '20261128090000_freeze_enforcement.sql', 'utf8'))
   await db.exec(fs.readFileSync(M + '20261128100000_own_claims_rpc.sql', 'utf8'))
-  await db.query(`insert into trips(id,created_by,base_currency) values ($1,$2,'GBP'),($3,$2,'GBP')`, [TS, U(11), TS2])
+  await db.query(`insert into trips(id,created_by,base_currency, location) values ($1,$2,'GBP', 'nowhere'),($3,$2,'GBP', 'nowhere')`, [TS, U(11), TS2])
   for (const [u, role, active] of [[1, 'organizer', true], [2, 'participant', true], [3, 'participant', true], [4, 'participant', true], [28, 'participant', false]]) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,$4)`, [TS, U(u), role, active])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [TS2, U(3)])
 
@@ -263,7 +263,7 @@
     eq('delete history: before holds the whole row and its splits', [h.map(x => x.action), h[1].after, h[1].before.description, h[1].before.splits.length], [['create', 'delete'], null, 'Dinner', 3])
     // a deleted trip takes its expenses with it and the delete trigger must not trip over it
     const T9 = '10000000-0000-0000-0000-0000000093e9'
-    await db.query(`insert into trips(id,created_by,base_currency) values ($1,$2,'GBP')`, [T9, U(11)])
+    await db.query(`insert into trips(id,created_by,base_currency, location) values ($1,$2,'GBP', 'nowhere')`, [T9, U(11)])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [T9, U(2)])
     const e9 = id(9)
     await SAVE(2, EXP({ trip_id: T9 }), [SPLIT(2, 30)], e9)
@@ -275,7 +275,7 @@
   // ---- a trip delete with expenses (and history) succeeds, and takes the trip's history with it
   {
     const T8 = '10000000-0000-0000-0000-0000000093e8'
-    await db.query(`insert into trips(id,created_by,base_currency) values ($1,$2,'GBP')`, [T8, U(11)])
+    await db.query(`insert into trips(id,created_by,base_currency, location) values ($1,$2,'GBP', 'nowhere')`, [T8, U(11)])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'participant',true)`, [T8, U(2)])
     const a = id(81), b = id(82)
     await SAVE(2, EXP({ trip_id: T8 }), [SPLIT(2, 30)], a)

@@ -25,12 +25,12 @@
   try { await db.exec(g26.slice(0, g26.indexOf('-- 26e.'))); pass++ } catch (e) { fail++; console.log('FAIL group 26 (a-d) does not run pre-apply:', e.message) }
 
   // ---- the trips: TA (U1 organiser, U2/U3 participants), TB (U2 organiser, U1 participant); dates are set per scenario
-  await db.query(`insert into trips(id,name,created_by,created_at) values ($1,'Trip A',$3,now() - interval '2 days'),($2,'Trip B',$3,now() - interval '1 day')`, [TA, TB, U(11)])
+  await db.query(`insert into trips(id,name,created_by,created_at, location) values ($1,'Trip A',$3,now() - interval '2 days', 'nowhere'),($2,'Trip B',$3,now() - interval '1 day', 'nowhere')`, [TA, TB, U(11)])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true),($1,$4,'participant',true),($5,$3,'organizer',true),($5,$2,'participant',true)`, [TA, U(1), U(2), U(3), TB])
   // the test trip does NOT exist yet: the seed must not create a row for it
   await applyFile(MIG8, 'MIG8')
   eq('seed: site row = actions / upcoming; no test-trip row while the trip does not exist', [(await qa(`select id, mode, actions_scope from chat_site_settings`)), (await qa(`select 1 from trip_chat_settings`)).length], [[{ id: true, mode: 'actions', actions_scope: 'upcoming' }], 0])
-  await db.query(`insert into trips(id,name,created_by) values ($1,'TEST payment email - delete me',$2)`, [TEST_TRIP, U(1)])
+  await db.query(`insert into trips(id,name,created_by, location) values ($1,'TEST payment email - delete me',$2, 'nowhere')`, [TEST_TRIP, U(1)])
   await applyFile(MIG8, 'MIG8 re-apply')
   eq('seed: with the test trip present, a re-run adds ONLY its row (chat inherit, actions on)', await qa(`select trip_id::text t, chat, actions from trip_chat_settings`), [{ t: TEST_TRIP, chat: 'inherit', actions: 'on' }])
   await db.query(`update chat_site_settings set mode='answers', actions_scope='all'`); await db.query(`update trip_chat_settings set actions='off'`)

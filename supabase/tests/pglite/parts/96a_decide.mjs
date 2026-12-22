@@ -65,7 +65,7 @@
   for (let n = 1; n <= 9; n++) await dd.query(`insert into users(id, role, full_name) values ($1, 'member', $2)`, [UU(n), 'D' + n])
   const mkTrip = async (i, extra = {}) => {
     const id = `10000000-0000-0000-0002-${String(i + 1).padStart(12, '0')}`
-    await dd.query(`insert into trips(id, name, created_by, status, chase_settings) values ($1, $2, $3, 'booking_details', $4)`, [id, 'decide ' + i, UU(1), extra.chase ?? null])
+    await dd.query(`insert into trips(id, name, created_by, status, chase_settings, location) values ($1, $2, $3, 'booking_details', $4, 'nowhere')`, [id, 'decide ' + i, UU(1), extra.chase ?? null])
     return id
   }
   const mkSection = async (trip, c, i) => {
@@ -150,7 +150,7 @@
   { const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
     const dr = await openDb()
     await prepare(dr)
-    await dr.query(`insert into trips(id, name, created_by, base_currency, status) values ($1, 'TEST payment email - delete me', $2, 'GBP', 'trip_completed')`, [TT, U(10)])
+    await dr.query(`insert into trips(id, name, created_by, base_currency, status, location) values ($1, 'TEST payment email - delete me', $2, 'GBP', 'trip_completed', 'nowhere')`, [TT, U(10)])
     for (let n = 1; n <= 12; n++) await dr.query(`insert into users(id, role, full_name) values ($1, $2, $3) on conflict do nothing`, [U(n), n === 10 ? 'admin' : 'member', 'R' + n])
     await dr.query(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values ($1, $2, 'organizer', true, 'confirmed'), ($1, $3, 'participant', true, 'confirmed')`, [TT, U(10), U(2)])
     const snap = async () => JSON.stringify([

@@ -80,11 +80,11 @@
 
   // ---- fixtures
   await owner(`insert into users(id, full_name, first_name) values ($1,'Dash A','A'), ($2,'Dash B','B'), ($3,'Dash C','C'), ($4,'Dash D','D') on conflict do nothing`, [UA, UB, UC, UD])
-  await owner(`insert into trips(id, name, created_by, start_date, end_date, confirmation_enabled, is_public, capacity_limit) values
-      ($1,'Dash private',$5, current_date + 30, current_date + 33, true, false, 6),
-      ($2,'Dash public', $5, current_date + 60, current_date + 62, false, true, null),
-      ($3,'Dash theirs', $6, current_date + 10, current_date + 12, false, false, null),
-      ($4,'Dash frozen', $5, current_date + 90, current_date + 92, false, false, null)`, [X1, X2, X3, X4, UA, UD])
+  await owner(`insert into trips(id, name, created_by, start_date, end_date, confirmation_enabled, is_public, capacity_limit, location) values
+      ($1,'Dash private',$5, current_date + 30, current_date + 33, true, false, 6, 'nowhere'),
+      ($2,'Dash public', $5, current_date + 60, current_date + 62, false, true, null, 'nowhere'),
+      ($3,'Dash theirs', $6, current_date + 10, current_date + 12, false, false, null, 'nowhere'),
+      ($4,'Dash frozen', $5, current_date + 90, current_date + 92, false, false, null, 'nowhere')`, [X1, X2, X3, X4, UA, UD])
   await owner(`update trips set status='booked_awaiting_departure', settlement_snapshot='{"transactions":[]}' where id=$1`, [X4])
   await owner(`insert into trip_participants(trip_id, user_id, role, active, confirmation_status) values
       ($1,$5,'organizer',true,'confirmed'), ($1,$6,'participant',true,'pending'), ($1,$7,'participant',true,'confirmed'),

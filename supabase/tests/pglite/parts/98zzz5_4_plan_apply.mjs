@@ -11,7 +11,7 @@
   const TP = '10000000-0000-0000-0000-000000950001'
   const TQ = '10000000-0000-0000-0000-000000950002'
   const ORG = 1, CREATOR = 2, MEMBER = 3, OUTSIDER = 9, ADMIN = 10
-  await db.query(`insert into trips(id, name, created_by, start_date, end_date) values ($1,'Plan apply',$2,'2027-01-11','2027-01-13'), ($3,'Other trip',$2,'2027-02-01','2027-02-03') on conflict do nothing`, [TP, U(CREATOR), TQ])
+  await db.query(`insert into trips(id, name, created_by, start_date, end_date, location) values ($1,'Plan apply',$2,'2027-01-11','2027-01-13', 'nowhere'), ($3,'Other trip',$2,'2027-02-01','2027-02-03', 'nowhere') on conflict do nothing`, [TP, U(CREATOR), TQ])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true), ($1,$3,'participant',true), ($1,$4,'participant',true), ($5,$6,'organizer',true) on conflict do nothing`, [TP, U(ORG), U(CREATOR), U(MEMBER), TQ, U(CREATOR)])
   const newProposal = async (by = CREATOR, trip = TP) => (await q1p(`insert into ai_proposals(trip_id, created_by, actions) values ($1,$2,'[]'::jsonb) returning id`, [trip, U(by)])).id
   const keysOf = async id => (await q1p(`select applied_keys k from ai_proposals where id=$1`, [id])).k
@@ -189,7 +189,7 @@
       [JSON.stringify({ trip_id: TP, title: 'Hotel', booking_date: '2027-01-12', end_date: '2027-01-11' }), bad], { code: '22023', hint: 'bad_booking' })
     await db.query(`delete from bookings where trip_id=$1`, [TP])
     // L6 for the replaced save_booking
-    await jwt(null); await db.query(`insert into trips(id,name,created_by) values ($1,'Third trip',$2) on conflict do nothing`, ['95000000-0000-0000-0000-00000000a0a1', U(1)])
+    await jwt(null); await db.query(`insert into trips(id,name,created_by, location) values ($1,'Third trip',$2, 'nowhere') on conflict do nothing`, ['95000000-0000-0000-0000-00000000a0a1', U(1)])
     await db.query(`insert into trip_timeline_events(id, trip_id, event_date, title, created_by) values ($1,$2,'2027-01-10','Theirs',$3)`, ['95000000-0000-0000-0000-0000000000f9', '95000000-0000-0000-0000-00000000a0a1', U(ORG)])
     const foreign = await call(ORG, `select save_booking($1::jsonb, $2::jsonb, null, $3::uuid) j`, [JSON.stringify({ trip_id: TP, title: 'Ours' }), JSON.stringify({ id: '95000000-0000-0000-0000-0000000000f9', title: 'Ours', event_date: '2027-01-10' }), bk])
     eq('save_booking: a plan entry id of another trip is refused', foreign.e?.hint, 'exists')
@@ -219,7 +219,7 @@
   // ---- the rollback-only rehearsal: dry-run on this database (live shape + the test trip), it must PASS and leave nothing behind
   {
     const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
-    await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date) values ($1,'TEST payment email - delete me',$2,'GBP','2026-11-01','2026-11-03') on conflict do nothing`, [TT, U(1)])
+    await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date, location) values ($1,'TEST payment email - delete me',$2,'GBP','2026-11-01','2026-11-03', 'nowhere') on conflict do nothing`, [TT, U(1)])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true),($1,$3,'participant',true) on conflict do nothing`, [TT, U(10), U(2)])
     // back to the pre-migration state for the dry run (the rehearsal applies the migration itself)
     await db.exec(`DROP FUNCTION claim_proposal_action(uuid, text); DROP FUNCTION release_proposal_action(uuid, text); DROP FUNCTION record_proposal_created(uuid, text, uuid); DROP FUNCTION _assert_proposal_editor(uuid);

@@ -10,7 +10,7 @@
   const TZA = '10000000-0000-0000-0000-000000940001'
   const UA = U(9401), UB = U(9402)
   await db.query(`insert into users(id, full_name, first_name) values ($1,'Tz Person A','A'), ($2,'Tz Person B','B') on conflict do nothing`, [UA, UB])
-  await db.query(`insert into trips(id, name, created_by, start_date, end_date) values ($1,'Zone trip',$2,'2026-12-10','2026-12-11') on conflict do nothing`, [TZA, UA])
+  await db.query(`insert into trips(id, name, created_by, start_date, end_date, location) values ($1,'Zone trip',$2,'2026-12-10','2026-12-11', 'nowhere') on conflict do nothing`, [TZA, UA])
 
   // ---- pre-flight: the worksheet groups A to C run before the apply and say "nothing here yet"
   // The WHOLE file runs before the apply (group D used to select trips.time_zone, which does not exist yet; the test used to cut the file there and so never ran it).
@@ -57,7 +57,7 @@
     ok('old client: select * from users works and carries time_zone: null', !r2.e && r2.r && r2.r.time_zone === null, r2.e?.message)
     const r3 = await call(null, `update trips set name = 'Zone trip renamed' where id = $1 returning name`, [TZA])
     ok('old client: an update that does not name time_zone works', !r3.e && r3.r?.name === 'Zone trip renamed', r3.e?.message)
-    const r4 = await call(null, `insert into trips(id, name, created_by, start_date, end_date) values ($1,'Old insert',$2,'2027-01-01','2027-01-02') returning time_zone`, ['10000000-0000-0000-0000-000000940002', UA])
+    const r4 = await call(null, `insert into trips(id, name, created_by, start_date, end_date, location) values ($1,'Old insert',$2,'2027-01-01','2027-01-02', 'nowhere') returning time_zone`, ['10000000-0000-0000-0000-000000940002', UA])
     ok('old client: an insert that does not name time_zone works and leaves it NULL', !r4.e && r4.r?.time_zone === null, r4.e?.message)
   }
 
@@ -104,12 +104,12 @@
 
   // ---- direct writes (organisers update trips through the table; people update their own row): an unknown name is refused, a known one stored as typed
   await fails('trip: direct update to an unknown zone is refused', null, `update trips set time_zone = 'Mars/Olympus' where id = $1`, [TZA], { code: '22023', hint: 'bad_time_zone' })
-  await fails('trip: direct insert with an unknown zone is refused', null, `insert into trips(id,name,created_by,time_zone) values ('10000000-0000-0000-0000-000000940003','x',$1,'Nowhere/Land')`, [UA], { code: '22023', hint: 'bad_time_zone' })
+  await fails('trip: direct insert with an unknown zone is refused', null, `insert into trips(id,name,created_by,time_zone, location) values ('10000000-0000-0000-0000-000000940003','x',$1,'Nowhere/Land', 'nowhere')`, [UA], { code: '22023', hint: 'bad_time_zone' })
   await fails('user: direct update to an unknown zone is refused', 9401, `update users set time_zone = 'posix/UTC' where id = $1`, [UA], { code: '22023', hint: 'bad_time_zone' })
   { const x = await call(null, `update trips set time_zone = 'Asia/Tokyo' where id = $1 returning time_zone`, [TZA]); eq('trip: a known zone is stored', x.r?.time_zone, 'Asia/Tokyo') }
   { const x = await call(null, `update trips set time_zone = 'Asia/Tokyo', name = 'again' where id = $1 returning time_zone`, [TZA]); eq('trip: re-sending the same zone along with other columns is fine', x.r?.time_zone, 'Asia/Tokyo') }
   { const x = await call(null, `update trips set time_zone = NULL where id = $1 returning time_zone`, [TZA]); eq('trip: clearing is fine', x.r?.time_zone, null) }
-  { const x = await call(null, `insert into trips(id,name,created_by,time_zone) values ('10000000-0000-0000-0000-000000940004','with zone',$1,'Pacific/Auckland') returning time_zone`, [UA]); eq('trip: an insert with a known zone is stored', x.r?.time_zone, 'Pacific/Auckland') }
+  { const x = await call(null, `insert into trips(id,name,created_by,time_zone, location) values ('10000000-0000-0000-0000-000000940004','with zone',$1,'Pacific/Auckland', 'nowhere') returning time_zone`, [UA]); eq('trip: an insert with a known zone is stored', x.r?.time_zone, 'Pacific/Auckland') }
   { const x = await call(9401, `update users set time_zone = 'Asia/Singapore' where id = $1 returning time_zone`, [UA]); eq('user: a known zone through the table is stored', x.r?.time_zone, 'Asia/Singapore') }
   { // a legacy row that holds a name the database later stops knowing must not block unrelated updates (the guard fires only when the value changes)
     await db.exec(`alter table trips disable trigger trg_guard_time_zone`); await db.query(`update trips set time_zone = 'Old/Gone' where id = $1`, [TZA]); await db.exec(`alter table trips enable trigger trg_guard_time_zone`)

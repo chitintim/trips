@@ -35,7 +35,7 @@
     ALTER TABLE expenses ADD CONSTRAINT expenses_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE SET NULL;
     GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
   `)
-  await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date) values ($1,'Atomic A',$4,'GBP','2027-01-10','2027-01-17'),($2,'Atomic B',$4,'GBP','2027-02-10','2027-02-17'),($3,'Atomic frozen',$4,'GBP','2027-03-10','2027-03-17')`, [TA, TB, TC, U(11)])
+  await db.query(`insert into trips(id,name,created_by,base_currency,start_date,end_date, location) values ($1,'Atomic A',$4,'GBP','2027-01-10','2027-01-17', 'nowhere'),($2,'Atomic B',$4,'GBP','2027-02-10','2027-02-17', 'nowhere'),($3,'Atomic frozen',$4,'GBP','2027-03-10','2027-03-17', 'nowhere')`, [TA, TB, TC, U(11)])
   for (const [t, u, role, active] of [[TA, 1, 'organizer', true], [TA, 2, 'participant', true], [TA, 4, 'participant', true], [TB, 3, 'organizer', true], [TC, 1, 'organizer', true], [TC, 2, 'participant', true]])
     await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,$4) on conflict do nothing`, [t, U(u), role, active])
 

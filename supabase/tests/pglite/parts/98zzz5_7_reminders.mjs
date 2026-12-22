@@ -11,7 +11,7 @@
   const q1r = async (sql, params) => (await db.query(sql, params)).rows[0]
   const TOLD = '10000000-0000-0000-0000-000000970001', TNEW = '10000000-0000-0000-0000-000000970002', TEXP = '10000000-0000-0000-0000-000000970003'
   await db.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS chase_settings jsonb`)
-  await db.query(`insert into trips(id, name, created_by) values ($1,'Old trip',$2) on conflict do nothing`, [TOLD, U(1)])
+  await db.query(`insert into trips(id, name, created_by, location) values ($1,'Old trip',$2, 'nowhere') on conflict do nothing`, [TOLD, U(1)])
   await db.query(`insert into trip_participants(trip_id, user_id, role, active) values ($1,$2,'organizer',true) on conflict do nothing`, [TOLD, U(1)])
   await db.query(`insert into notifications(trip_id, user_id, kind, dedupe_key, channel) values ($1,$2,'action_due_7d','rem:old:1','email'), ($1,$2,'action_due_7d','rem:old:2','skipped')`, [TOLD, U(1)])
 
@@ -62,7 +62,7 @@
   eq('the migration sets no default on chase_settings', (await q1r(`select column_default from information_schema.columns where table_schema='public' and table_name='trips' and column_name='chase_settings'`)).column_default, null)
   ok('the migration never names a chase_settings default', !/chase_settings\s+set\s+default/i.test(migSql.replace(/--.*$/gm, '')))
   const TPRE = '10000000-0000-0000-0000-000000970004'
-  await db.query(`insert into trips(id, name, created_by) values ($1,'Between migration and cut-over',$2)`, [TPRE, U(1)])
+  await db.query(`insert into trips(id, name, created_by, location) values ($1,'Between migration and cut-over',$2, 'nowhere')`, [TPRE, U(1)])
   eq('a trip made after the migration has no reminder settings', (await q1r(`select chase_settings from trips where id=$1`, [TPRE])).chase_settings, null)
   const viaRpc = async id => {
     const r = await call(1, `select create_trip_v2($1::jsonb, $2::jsonb, $3::uuid) j`, [JSON.stringify({ name: 'Wizard trip', location: 'Lisbon', start_date: '2027-05-01', end_date: '2027-05-04' }), JSON.stringify({ ranges: [{ start: '2027-05-01', end: '2027-05-04' }, { start: '2027-06-01', end: '2027-06-04' }] }), id])
@@ -75,9 +75,9 @@
   const setDefault = /^alter table public\.trips alter column chase_settings set default .*;$/mi.exec(CUT)?.[0]
   ok('the cut-over file sets the default, after the switch to live', !!setDefault && CUT.indexOf(setDefault) > CUT.indexOf("mode = 'live'"))
   await jwt(null); await db.exec(setDefault)
-  await db.query(`insert into trips(id, name, created_by) values ($1,'New trip',$2)`, [TNEW, U(1)])
+  await db.query(`insert into trips(id, name, created_by, location) values ($1,'New trip',$2, 'nowhere')`, [TNEW, U(1)])
   eq('after the cut-over a NEW trip gets reminders on by default (and automatic decisions off)', (await q1r(`select (chase_settings = '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb) same from trips where id=$1`, [TNEW])).same, true)
-  await db.query(`insert into trips(id, name, created_by, chase_settings) values ($1,'Explicit trip',$2,'{"dates_pending": true}')`, [TEXP, U(1)])
+  await db.query(`insert into trips(id, name, created_by, chase_settings, location) values ($1,'Explicit trip',$2,'{"dates_pending": true}', 'nowhere')`, [TEXP, U(1)])
   eq('an explicit chase_settings on insert wins over the default', (await q1r(`select chase_settings from trips where id=$1`, [TEXP])).chase_settings, { dates_pending: true })
   eq('older trips still have NULL settings (a changed default never rewrites rows)', (await q1r(`select count(*)::int n from trips where id = any($1::uuid[]) and chase_settings is null`, [[TOLD, TPRE]])).n, 2)
   eq('rollback step 7b: dropping the default', (await db.exec(`alter table public.trips alter column chase_settings drop default`), (await q1r(`select column_default from information_schema.columns where table_name='trips' and column_name='chase_settings' and table_schema='public'`)).column_default), null)

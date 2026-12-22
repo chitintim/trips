@@ -75,8 +75,8 @@ BEGIN
       INSERT INTO public.users (id, full_name, first_name) VALUES (v_a, 'Rehearsal A', 'A'), (v_b, 'Rehearsal B', 'B'), (v_c, 'Rehearsal C', 'C');
     END IF;
     -- T1: private, asks for replies, A organises (answered the question), B has not answered anything. T2: public, only A.
-    INSERT INTO public.trips (id, name, created_by, start_date, end_date, confirmation_enabled, is_public)
-      VALUES (v_t1, 'Rehearsal private trip', v_a, current_date + 30, current_date + 33, true, false), (v_t2, 'Rehearsal public trip', v_a, current_date + 60, current_date + 62, false, true);
+    INSERT INTO public.trips (id, name, location, created_by, start_date, end_date, confirmation_enabled, is_public)
+      VALUES (v_t1, 'Rehearsal private trip', 'Nowhere', v_a, current_date + 30, current_date + 33, true, false), (v_t2, 'Rehearsal public trip', 'Nowhere', v_a, current_date + 60, current_date + 62, false, true);
     INSERT INTO public.trip_participants (trip_id, user_id, role, active, confirmation_status)
       VALUES (v_t1, v_a, 'organizer', true, 'confirmed'), (v_t1, v_b, 'participant', true, 'pending'), (v_t2, v_a, 'organizer', true, 'confirmed');
     INSERT INTO public.planning_sections (id, trip_id, section_type, title) VALUES (v_s, v_t1, 'accommodation', 'Rehearsal question');

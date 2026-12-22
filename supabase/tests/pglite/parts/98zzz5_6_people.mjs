@@ -36,7 +36,7 @@
   `)
   for (let i = 1; i <= 30; i++) await own(`insert into users(id,role,full_name,first_name,last_name,email) values ($1,'member',$2,$3,'Test','p'||$4||'@example.invalid') on conflict (id) do nothing`, [P(i), 'Person ' + i, 'P' + i, i])
   const mkTrip = async (n, { cap = null, tracking = true, creator = 11 } = {}) => {
-    await own(`insert into trips(id,name,created_by,confirmation_enabled,capacity_limit) values ($1,$2,$3,$4,$5) on conflict (id) do nothing`, [TR(n), 'People ' + n, U(creator), tracking, cap])
+    await own(`insert into trips(id,name,created_by,confirmation_enabled,capacity_limit, location) values ($1,$2,$3,$4,$5, 'nowhere') on conflict (id) do nothing`, [TR(n), 'People ' + n, U(creator), tracking, cap])
     return TR(n)
   }
   const addRow = async (trip, u, role, status, extra = '') => own(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values ($1,$2,$3,true,$4)`, [trip, u, role, status])

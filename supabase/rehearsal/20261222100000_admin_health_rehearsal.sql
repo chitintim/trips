@@ -424,7 +424,12 @@ BEGIN
     ELSE
       INSERT INTO public.users (id, full_name, first_name) VALUES (v_a, 'Rehearsal A', 'A'), (v_m, 'Rehearsal M', 'M');   -- the dry-run harness has no auth.users and no email column
     END IF;
+    -- only a site admin may change users.role (live trigger trigger_guard_user_role_change): act as an existing one for this one statement
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT id FROM public.users WHERE role::text = 'admin' AND id <> v_a ORDER BY id LIMIT 1), 'role', 'authenticated')::text, true);
+    PERFORM set_config('request.jwt.claim.sub', coalesce((SELECT id::text FROM public.users WHERE role::text = 'admin' AND id <> v_a ORDER BY id LIMIT 1), ''), true);
     UPDATE public.users SET role = 'admin' WHERE id = v_a;
+    PERFORM set_config('request.jwt.claims', '', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
     INSERT INTO _rh_ctx VALUES ('admin', v_a::text), ('member', v_m::text);
     PERFORM pg_temp.rh_rec('setup.people', (SELECT count(*) FROM public.users WHERE id IN (v_a, v_m)) = 2 AND (SELECT role::text FROM public.users WHERE id = v_a) = 'admin' AND (SELECT role::text FROM public.users WHERE id = v_m) <> 'admin',
       'a temporary site admin and a temporary ordinary member, created inside the transaction');

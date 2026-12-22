@@ -80,7 +80,7 @@ if (process.env.REH_PRE) {
   for (const f of pre) await db.exec(fs.readFileSync(M + f, 'utf8'))
 }
 const TT = 'be551bc4-a524-4b6a-a0c9-b74a7168ced4'
-await db.query(`insert into trips(id,name,created_by,base_currency) values ($1,'TEST payment email - delete me',$2,'GBP')`, [TT, U(1)])
+await db.query(`insert into trips(id,name,created_by,base_currency, location) values ($1,'TEST payment email - delete me',$2,'GBP', 'nowhere')`, [TT, U(1)])
 // the chat-settings rehearsal mirrors the LIVE shape that once broke it: the test trip's only organiser is the site admin (U(10)) plus one plain participant
 // the own-travel rehearsal needs the live test-trip dates (it refuses a trip with none); users 3.. are not on the trip, so it finds its three people
 const ownTravel = !!process.env.REH_FILE && process.env.REH_FILE.startsWith('20261201')
@@ -94,7 +94,7 @@ await db.query(`insert into notifications(trip_id,user_id,kind,dedupe_key) value
 // U(2) paid 2p short, U(3) 2p over (both within the tolerance of 2); U(4) still owes 500p and U(1) is owed it (both outside).
 if (process.env.REH_FILE?.startsWith('20261221130000')) {
   const F = 'f0f0f0f0-0000-4000-8000-000000000001'
-  await db.query(`insert into trips(id,name,created_by,base_currency) values ($1,'frozen with rounding drift',$2,'GBP')`, [F, U(1)])
+  await db.query(`insert into trips(id,name,created_by,base_currency, location) values ($1,'frozen with rounding drift',$2,'GBP', 'nowhere')`, [F, U(1)])
   for (const [amount, currency, rate, who] of [[30, 'EUR', 0.85, [1, 2, 3]], [10, 'GBP', null, [1, 4]]]) {
     const id = (await db.query(`insert into expenses(trip_id,paid_by,amount,currency,description,fx_rate) values ($1,$2,$3,$4,'drift fixture',$5) returning id`, [F, U(1), amount, currency, rate])).rows[0].id
     for (const u of who) await db.query(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,$3)`, [id, U(u), amount / who.length])

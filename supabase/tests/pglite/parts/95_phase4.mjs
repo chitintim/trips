@@ -43,7 +43,7 @@
 // ---- M1: the matrix, as real clients ----------------------------------------------------------------------------------------------------------------------------
 const F = '10000000-0000-0000-0000-0000000000f1'
 {
-  await db.query(`insert into trips(id,name,created_by) values ($1,'freeze trip',$2)`, [F, U(11)])
+  await db.query(`insert into trips(id,name,created_by, location) values ($1,'freeze trip',$2, 'nowhere')`, [F, U(11)])
   for (const [u, r] of [[1, 'organizer'], [2, 'participant'], [3, 'participant'], [4, 'participant']]) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,true)`, [F, U(u), r])
   const E = await mkExpense({ trip: F, payer: 2, amount: 20, desc: 'frozen receipt', tagged: [2, 3, 4], lines: [['a', 1, 10], ['b', 1, 10]] })
   await SET(2, E.id, [{ line_item_id: E.lines[0], user_ids: [U(2)] }, { line_item_id: E.lines[1], user_ids: [U(3)] }])
@@ -90,7 +90,7 @@ const F = '10000000-0000-0000-0000-0000000000f1'
   eq('trips: ... nor clear it', (await call(1, `update trips set settlement_snapshot = NULL where id=$1`, [F])).e?.hint, 'use_rpc')
   eq('trips: ... nor stamp who/when', (await call(1, `update trips set settlement_snapshot_by = $2 where id=$1`, [F, U(2)])).e?.hint, 'use_rpc')
   ok('trips: other trip columns stay editable by an organiser', !(await call(1, `update trips set name = 'renamed trip' where id=$1`, [F])).e)
-  eq('trips: an INSERT cannot carry a snapshot (forced NULL)', (await call(1, `insert into trips(name,created_by,settlement_snapshot,settlement_snapshot_by) values ('t',$1,'{"x":1}'::jsonb,$1) returning settlement_snapshot is null n, settlement_snapshot_by is null b`, [U(1)])).r, { n: true, b: true })
+  eq('trips: an INSERT cannot carry a snapshot (forced NULL)', (await call(1, `insert into trips(name,created_by,settlement_snapshot,settlement_snapshot_by, location) values ('t',$1,'{"x":1}'::jsonb,$1, 'nowhere') returning settlement_snapshot is null n, settlement_snapshot_by is null b`, [U(1)])).r, { n: true, b: true })
   // responses: only through the RPC
   eq('responses: a direct client INSERT is no longer possible', (await call(3, `insert into expense_claim_responses(expense_id,user_id,response) values ($1,$2,'done')`, [E.id, U(3)])).e?.code, '42501')
   eq('responses: respond_to_receipt on a frozen trip says frozen', (await call(3, `select respond_to_receipt($1,'done') j`, [E.id])).e?.hint, 'frozen')

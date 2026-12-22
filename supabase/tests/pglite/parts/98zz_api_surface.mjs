@@ -42,7 +42,9 @@
   await exec0(`
     CREATE TYPE user_role AS ENUM ('admin','member');
     ALTER TABLE users ALTER COLUMN role DROP DEFAULT;
+    DROP TRIGGER trigger_guard_user_role_change ON users;  -- a column named in a trigger cannot change type: put the live guard straight back
     ALTER TABLE users ALTER COLUMN role TYPE user_role USING role::user_role;
+    CREATE TRIGGER trigger_guard_user_role_change BEFORE UPDATE OF role ON users FOR EACH ROW EXECUTE FUNCTION guard_user_role_change();
     ALTER TABLE users ALTER COLUMN role SET DEFAULT 'member';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS last_name text, ADD COLUMN IF NOT EXISTS avatar_data jsonb, ADD COLUMN IF NOT EXISTS avatar_url text;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS estimated_accommodation_cost numeric, ADD COLUMN IF NOT EXISTS accommodation_cost_currency text, ADD COLUMN IF NOT EXISTS location text;
@@ -125,8 +127,8 @@
   // fixtures
   // ---------------------------------------------------------------------------------------------------------------------------------
   for (const i of [201, 202]) await dq(`insert into users(id,role,full_name) values ($1,'member',$2)`, [U(i), 'API ' + i])
-  await dq(`insert into trips(id,name,created_by,base_currency) values ($1,'API A',$3,'GBP'),($2,'API B',$3,'GBP')`, [TA, TB, U(11)])
-  await dq(`insert into trips(id,name,created_by,base_currency,is_public) values ($1,'API public',$2,'GBP',true)`, [TP, U(11)])
+  await dq(`insert into trips(id,name,created_by,base_currency, location) values ($1,'API A',$3,'GBP', 'nowhere'),($2,'API B',$3,'GBP', 'nowhere')`, [TA, TB, U(11)])
+  await dq(`insert into trips(id,name,created_by,base_currency,is_public, location) values ($1,'API public',$2,'GBP',true, 'nowhere')`, [TP, U(11)])
   await dq(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values
     ($1,$2,'organizer',true,'confirmed'),($1,$3,'participant',true,'confirmed'),($1,$4,'participant',true,'declined'),($1,$5,'participant',true,'pending'),($1,$6,'participant',true,'confirmed'),($1,$7,'participant',true,'confirmed'),
     ($8,$5,'organizer',true,'confirmed')`, [TA, U(1), U(2), U(3), U(4), U(201), U(202), TB])
@@ -393,7 +395,7 @@
   await owner(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values ($1,$2,'participant',false,'confirmed')`, [TA, U(201)])
   eq('deleting a trip that has balances is not blocked (its rows go with it, even when a signed-in person deletes it)', await (async () => {
     const T3 = '10000000-0000-0000-0000-00000000b0a9'
-    await owner(`insert into trips(id,created_by,base_currency) values ($1,$2,'GBP')`, [T3, U(11)])
+    await owner(`insert into trips(id,created_by,base_currency, location) values ($1,$2,'GBP', 'nowhere')`, [T3, U(11)])
     await owner(`insert into trip_participants(trip_id,user_id,role) values ($1,$2,'participant'),($1,$3,'participant')`, [T3, U(2), U(3)])
     const e = (await dq(`insert into expenses(trip_id,paid_by,amount,currency,description) values ($1,$2,9,'GBP','gone') returning id`, [T3, U(2)])).rows[0].id
     await owner(`insert into expense_splits(expense_id,user_id,amount) values ($1,$2,4.5),($1,$3,4.5)`, [e, U(2), U(3)])

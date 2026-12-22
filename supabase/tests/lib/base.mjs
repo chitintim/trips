@@ -4,10 +4,10 @@
 // WHAT IS STUBBED (honestly): the Supabase roles (anon, authenticated, service_role BYPASSRLS), schema `auth` with uid()/role() reading request.jwt.claims,
 // the base tables (users, trips, trip_participants, expenses, expense_line_items, expense_item_claims, expense_splits, expense_allocation_links, settlements, activity_feed,
 // notifications, rate_limits) shaped like the LIVE schema (live-checks-*.md), the live status trigger as a re-implementation (the live body is unknown; only its md5 and behaviour are recorded),
-// guard_immutable_keys / handle_updated_at re-implementations, is_trip_participant / is_trip_organizer, and RLS with the policies RECORDED in the live checks.
+// guard_immutable_keys / handle_updated_at re-implementations, the LIVE users.role guard, trips.location NOT NULL, is_trip_participant / is_trip_organizer, and RLS with the policies RECORDED in the live checks.
 // REAL (applied from the repo): currency_exponent, _settlement_can_manage, 20261118100000 (freeze), 20260914154536 (settlement lifecycle, minus its policies), 20261120090000 (tokens),
 // 20261120100000 (insert guard), 20261121090000 (dispute), and then whatever the suite applies (receipt migrations).
-// NOT modelled: policies on trips / trip_participants / users, the other triggers on trips and trip_participants, realtime, PostgREST (headers are set with set_config).
+// NOT modelled: policies on trips / trip_participants / users, the other triggers on trips and trip_participants, the other NOT NULL columns of trips / users, realtime, PostgREST (headers are set with set_config).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +33,7 @@ END $roles$;  -- roles are cluster-global: a real Postgres may already have them
   CREATE TYPE participant_role AS ENUM ('organizer','participant');
   CREATE TYPE expense_status AS ENUM ('unallocated','pending_allocation','allocated','confirmed');
   CREATE TABLE users (id uuid primary key, role text default 'member', full_name text, first_name text);
-  CREATE TABLE trips (id uuid primary key default gen_random_uuid(), name text default 'trip', created_by uuid, base_currency text default 'GBP', start_date date, end_date date, created_at timestamptz default now(), confirmation_enabled boolean default false, settlement_snapshot jsonb, settlement_snapshot_at timestamptz, settlement_snapshot_by uuid);
+  CREATE TABLE trips (id uuid primary key default gen_random_uuid(), name text default 'trip', location text NOT NULL, created_by uuid, base_currency text default 'GBP', start_date date, end_date date, created_at timestamptz default now(), confirmation_enabled boolean default false, settlement_snapshot jsonb, settlement_snapshot_at timestamptz, settlement_snapshot_by uuid);
   CREATE TABLE trip_participants (trip_id uuid, user_id uuid, role participant_role default 'participant', active bool default true, confirmation_status text, primary key(trip_id,user_id));
   CREATE TABLE rate_limits (id uuid primary key default gen_random_uuid(), user_id uuid not null, feature text not null, tokens numeric(10,4) not null, last_refill timestamptz not null default now(), unique(user_id, feature));
   CREATE TABLE settlements (id uuid primary key default gen_random_uuid(), trip_id uuid not null, from_user_id uuid not null, to_user_id uuid not null, amount numeric not null, payment_method text, notes text, settled_at timestamptz not null, created_at timestamptz default now(), created_by uuid not null, status text not null default 'confirmed' check (status in ('suggested','marked_paid','confirmed')), currency text);
@@ -47,6 +47,15 @@ END $roles$;  -- roles are cluster-global: a real Postgres may already have them
   CREATE TRIGGER set_updated_at BEFORE UPDATE ON expenses FOR EACH ROW EXECUTE FUNCTION handle_updated_at();
   CREATE FUNCTION guard_immutable_keys() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.trip_id IS DISTINCT FROM OLD.trip_id THEN RAISE EXCEPTION 'trip_id is immutable'; END IF; RETURN NEW; END $$;
   CREATE TRIGGER trigger_guard_immutable_keys BEFORE UPDATE ON expenses FOR EACH ROW EXECUTE FUNCTION guard_immutable_keys();
+  -- LIVE (baseline, verbatim logic): only a site admin may change users.role, whoever runs the UPDATE (the SQL editor included: auth.uid() comes from the claims)
+  CREATE FUNCTION guard_user_role_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+  BEGIN
+    IF NEW.role IS DISTINCT FROM OLD.role THEN
+      IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role::text = 'admin') THEN RAISE EXCEPTION 'Only admins may change user roles'; END IF;
+    END IF;
+    RETURN NEW;
+  END $$;
+  CREATE TRIGGER trigger_guard_user_role_change BEFORE UPDATE OF role ON users FOR EACH ROW EXECUTE FUNCTION guard_user_role_change();
   CREATE FUNCTION check_all_items_claimed(p_expense_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT NOT EXISTS (SELECT 1 FROM expense_line_items li WHERE li.expense_id = p_expense_id
       AND coalesce((SELECT sum(c.quantity_claimed) FROM expense_item_claims c WHERE c.line_item_id = li.id), 0) < li.quantity) $$;
@@ -81,7 +90,7 @@ END $roles$;  -- roles are cluster-global: a real Postgres may already have them
   const users = [[1, 'member', 'Org'], [2, 'member', 'Alice'], [3, 'member', 'Bob'], [4, 'member', 'Carol'], [9, 'member', 'Outsider'], [10, 'admin', 'Admin'], [11, 'member', 'Creator']]
   for (let i = 21; i <= 28; i++) users.push([i, 'member', 'P' + i])
   for (const [id, role, n] of users) await db.query(`insert into users(id,role,full_name) values ($1,$2,$3)`, [U(id), role, n])
-  await db.exec(`insert into trips(id,created_by) values ('${T}','${U(11)}'),('${T2}','${U(11)}')`)
+  await db.exec(`insert into trips(id,location,created_by) values ('${T}','nowhere','${U(11)}'),('${T2}','nowhere','${U(11)}')`)
   const part = [[1, 'organizer'], [2, 'participant'], [3, 'participant'], [4, 'participant'], ...[21, 22, 23, 24, 25, 26, 27, 28].map(n => [n, 'participant'])]
   for (const [id, role] of part) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,true)`, [T, U(id), role])
   

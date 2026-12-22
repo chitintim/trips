@@ -271,7 +271,7 @@ const dumpExp = async eid => JSON.stringify([
 // ======================================================================================================================================
 {
   const UT = '10000000-0000-0000-0000-0000000000a1'
-  await db.query(`insert into trips(id,created_by) values ($1,$2)`, [UT, U(11)])
+  await db.query(`insert into trips(id,created_by, location) values ($1,$2, 'nowhere')`, [UT, U(11)])
   for (const [u, r] of [[1, 'organizer'], [2, 'participant'], [3, 'participant']]) await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,$3,true)`, [UT, U(u), r])
   const mkS = async (status, trip = UT, amount = 5) => (await call(1, `insert into settlements(trip_id,from_user_id,to_user_id,amount,settled_at,created_by,status,currency) values ($1,$2,$3,$4,now(),$5,$6,'GBP') returning id`, [trip, U(2), U(3), amount, U(1), status])).r.id
   const s1 = await mkS('suggested'), s2 = await mkS('suggested', UT, 6), m1 = await mkS('marked_paid', UT, 9), c1 = await mkS('confirmed', UT, 10), r1 = await mkS('marked_paid', UT, 11)

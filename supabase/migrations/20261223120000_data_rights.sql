@@ -4,29 +4,35 @@ SET LOCAL statement_timeout = '60s';
 -- Data rights (package T4): delete an account without changing anybody else's money, and two profile settings.
 --
 -- WHAT THIS CHANGES, IN PLAIN WORDS
---   1. THE ACCOUNT TOMBSTONE. Until now public.users was deleted together with the sign-in account (users_id_fkey ... ON DELETE CASCADE), and that row takes expenses
---      (expenses.paid_by CASCADE), shares and whole trips (trips.created_by CASCADE) with it. That foreign key is DROPPED. In its place a trigger on auth.users:
---        * an anonymised account (users.deleted_at set) keeps its row, so every expense, share and payment stays exactly as it was, attributed to "Former member";
---        * an account that was never anonymised is removed as before (the old cascade), EXCEPT that it is now refused while it has money history or created a trip
---          others are on: deleting it from the dashboard can no longer silently destroy other people's records.
---   2. delete_account(person, actor) (service role only; the delete-account edge function calls it). One transaction, idempotent, re-checks everything:
---      name, email, picture, payment details and settings are wiped from the row; private things are deleted (assistant chats and proposals, drafts, notification
---      history and preferences, tokens); votes and answers on OPEN questions are removed; to-dos are released; invite links they made are switched off; their own
---      solo travel entries are removed; names are scrubbed from the few stored copies (frozen balance snapshot, payment activity lines).
+--   1. THE SIGN-IN SCHEMA IS NOT TOUCHED. public.users keeps its foreign key to the sign-in table (users_id_fkey ... ON DELETE CASCADE) exactly as it is, and this file
+--      creates, alters and drops NOTHING in that schema. The delete-account edge function closes the sign-in with Auth's own SOFT delete, which keeps the sign-in row
+--      (so the key stays satisfied and the profile row stays) while it scrambles the address, clears the password and ends every session.
+--   2. THE TOMBSTONE. The profile row stays as "Deleted member", so every expense, share and payment is exactly as it was. A guard on OUR table refuses a HARD delete
+--      (the Supabase dashboard's "Delete user", through the cascade) of an account that has money history, made a trip others are on, or was anonymised.
+--   3. A DELETION IS RECORDED BEFORE IT STARTS. account_deletions holds one row per account with the step it reached, so a half-finished one is visible to the site
+--      admin and can be finished. begin_account_deletion() / delete_account() / note_account_deletion(): service role only; delete_account() is ONE transaction,
+--      idempotent, and re-checks everything. It leaves every unfinished trip the way "Leave trip" does, deletes private things (assistant chats and cards, drafts,
+--      notification history, tokens, calendar links, payment details, solo travel entries), releases to-dos, removes votes and answers on OPEN questions, switches off
+--      invite links they made and scrubs the few stored copies of their name. Comments and trip notes are shared with the trip and stay, under the new name.
 --      Refused (nothing changes) when: they are a site admin; they are the last active organiser of an unfinished trip other people are on; they owe or are owed money
---      on any trip (rounding within one minor unit ignored; a frozen trip uses the same tolerance as removing a person); an expense involving them has no exchange
---      rate; or a receipt split is waiting for their answer.
+--      on any trip (rounding within one minor unit ignored); an expense involving them has no exchange rate; a payment marked as paid waits to be confirmed; or a
+--      receipt split is waiting for their answer and they can still give it (not past its deadline, not on a frozen or archived trip).
 --      For an account flagged users.is_test whose trips hold only test accounts and site admins, a site admin may delete it without the organiser / money / receipt
 --      checks.
---   3. account_deletion_check() for the signed-in person: the same reasons, before they press anything.
---   4. users.time_zone_manual: a time zone chosen in Profile is no longer overwritten by the device's zone at the next start.
---   5. A renamed person is renamed in trips.settlement_snapshot too.
+--   4. A DELETED ACCOUNT CANNOT ACT. An access token issued before the deletion stays valid for up to an hour, so every write statement made with it is refused (one
+--      statement-level guard per table; storage uploads by policy). NOTE: a migration that adds a table afterwards must run
+--      SELECT public.attach_deleted_account_guards();
+--   5. A DELETED ACCOUNT CANNOT BE CHARGED. Existing shares stay. It cannot be added as payer, sharer or receipt participant, an existing share of theirs cannot go up,
+--      a payment can only move their balance towards zero, nothing can be carried between trips in their name, and receipt leftovers go to the people still here.
+--   6. Nobody can create a profile row from the app (the unused INSERT policy on users is removed; the sign-up trigger makes profiles).
+--   7. users.time_zone_manual: a time zone chosen in Profile is no longer overwritten by the device's zone at the next start.
+--   8. A renamed person is renamed in trips.settlement_snapshot too.
 --
 -- BACKWARD COMPATIBLE with the second-release front end and functions: new columns have defaults, set_my_time_zone keeps its signature, list_addable_people keeps
 --   its shape (it now leaves out deleted accounts).
--- DEPENDS ON: 20261221090000 (membership helpers), 20261221130000 (trip_participant_balance_minor), 20261222140000 (people), 20261222150000 (reminders_muted)
---   and 20261223110000 (archive / leave): users.is_test (its one definition, guard and setter set_user_test_flag) and _do_leave(), which takes the person off
---   their unfinished trips. Roll this file back BEFORE rolling that one back.
+-- DEPENDS ON: 20261221090000 (membership helpers), 20261221130000 (trip_participant_balance_minor), 20261222140000 (people), 20261222150000 (reminders_muted),
+--   20261222180000 (expense_history) and 20261223110000 (archive / leave): users.is_test (its one definition, guard and setter set_user_test_flag), _do_leave(),
+--   which takes the person off their unfinished trips, and the app.trip_lifecycle escape hatch of the archive guard. Roll this file back BEFORE rolling that one back.
 -- ROLLBACK: supabase/rehearsal/20261223120000_data_rights_rollback.sql
 -- RE-RUNNABLE.
 
@@ -40,12 +46,15 @@ BEGIN
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'data rights migration: these tables are missing, so this is not the expected database: %', v_missing;
   END IF;
-  IF to_regclass('auth.users') IS NULL THEN
-    RAISE EXCEPTION 'data rights migration: auth.users is missing';
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_id_fkey' AND conrelid = 'public.users'::regclass AND contype = 'f' AND confdeltype = 'c') THEN
+    RAISE EXCEPTION 'data rights migration: public.users has no cascading users_id_fkey; this is not the expected database';
   END IF;
   IF to_regprocedure('public.trip_participant_balance_minor(uuid,uuid)') IS NULL OR to_regprocedure('public.list_addable_people(uuid)') IS NULL
      OR to_regprocedure('public.set_my_time_zone(text)') IS NULL THEN
     RAISE EXCEPTION 'data rights migration: the earlier releases (ledger, people, time zones) are not applied';
+  END IF;
+  IF to_regclass('public.expense_history') IS NULL OR to_regprocedure('public._receipt_tagged(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'data rights migration: the receipt and money-history migrations are not applied';
   END IF;
   IF to_regprocedure('public._do_leave(uuid,uuid)') IS NULL OR to_regprocedure('public.set_user_test_flag(uuid,boolean)') IS NULL THEN
     RAISE EXCEPTION 'data rights migration: apply 20261223110000_trip_lifecycle.sql first';
@@ -57,16 +66,20 @@ END $$;
 -- ---------------------------------------------------------------------------------------------------------------------
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS time_zone_manual boolean NOT NULL DEFAULT false;
-COMMENT ON COLUMN public.users.deleted_at IS 'Set when the account was deleted. The row stays as "Former member" so other people''s money history is unchanged.';
+COMMENT ON COLUMN public.users.deleted_at IS 'Set when the account was deleted. The row stays as "Deleted member" so other people''s money history is unchanged.';
 COMMENT ON COLUMN public.users.time_zone_manual IS 'The person picked users.time_zone themselves; the device zone does not overwrite it.';
 
--- No personal data: ids of rows that are already anonymous, who asked, and when.
+-- One row per account, written BEFORE anything is removed. No personal data: ids of rows that are (or are about to be) anonymous, who asked, and how far it got.
 CREATE TABLE IF NOT EXISTS public.account_deletions (
-  id           uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id      uuid        NOT NULL,
-  requested_by text        NOT NULL CHECK (requested_by IN ('self', 'admin')),
-  actor        uuid,
-  at           timestamptz NOT NULL DEFAULT now()
+  user_id          uuid        PRIMARY KEY,
+  requested_by     text        NOT NULL CHECK (requested_by IN ('self', 'admin')),
+  actor            uuid,
+  started_at       timestamptz NOT NULL DEFAULT now(),
+  data_removed_at  timestamptz,
+  files_removed_at timestamptz,
+  finished_at      timestamptz,
+  attempts         integer     NOT NULL DEFAULT 1,
+  failed_step      text        CHECK (failed_step IN ('data', 'files', 'sign_in'))
 );
 ALTER TABLE public.account_deletions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.account_deletions FROM PUBLIC, anon, authenticated;
@@ -136,7 +149,7 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_name text := coalesce(nullif(btrim(NEW.full_name), ''), nullif(btrim(NEW.first_name), ''), 'Former member');
+  v_name text := coalesce(nullif(btrim(NEW.full_name), ''), nullif(btrim(NEW.first_name), ''), 'Deleted member');
   v_id text := NEW.id::text;
   v_prev text := coalesce(current_setting('app.trip_lifecycle', true), '');
 BEGIN
@@ -163,33 +176,270 @@ DROP TRIGGER IF EXISTS sync_snapshot_names ON public.users;
 CREATE TRIGGER sync_snapshot_names AFTER UPDATE OF full_name, first_name ON public.users FOR EACH ROW EXECUTE FUNCTION public.sync_snapshot_names();
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 4. The sign-in account and the profile row are no longer tied by a cascade
+-- 4. The profile row: who may remove it, what Auth's soft delete must not undo, and who may create one
 -- ---------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.handle_auth_user_deleted()
+-- users_id_fkey cascades a HARD delete of a sign-in account to the profile row, and from there to expenses, shares and trips. This refuses that whole delete when
+-- other people's records would go with it. A refusal rolls the sign-in delete back too.
+CREATE OR REPLACE FUNCTION public.guard_profile_delete()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = OLD.id AND u.deleted_at IS NOT NULL) THEN
-    RETURN OLD;   -- anonymised: the "Former member" row stays
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.expenses e WHERE e.paid_by = OLD.id)
+  IF OLD.deleted_at IS NOT NULL
+     OR EXISTS (SELECT 1 FROM public.expenses e WHERE e.paid_by = OLD.id)
      OR EXISTS (SELECT 1 FROM public.expense_splits s WHERE s.user_id = OLD.id)
      OR EXISTS (SELECT 1 FROM public.expense_item_claims c WHERE c.user_id = OLD.id)
      OR EXISTS (SELECT 1 FROM public.settlements s WHERE s.from_user_id = OLD.id OR s.to_user_id = OLD.id)
+     OR EXISTS (SELECT 1 FROM public.settlement_carryovers k WHERE k.from_user_id = OLD.id OR k.to_user_id = OLD.id)
      OR EXISTS (SELECT 1 FROM public.trips t JOIN public.trip_participants p ON p.trip_id = t.id WHERE t.created_by = OLD.id AND p.user_id <> OLD.id) THEN
     RAISE EXCEPTION 'This account has money records or trips other people rely on. Use "Delete my account" or "Remove a test account" in the app; deleting it here would erase them.'
       USING ERRCODE = '23503';
   END IF;
-  DELETE FROM public.users u WHERE u.id = OLD.id;   -- what the foreign key used to do
   RETURN OLD;
 END
 $$;
-DROP TRIGGER IF EXISTS on_auth_user_deleted ON auth.users;
-CREATE TRIGGER on_auth_user_deleted BEFORE DELETE ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_auth_user_deleted();
-ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_id_fkey;
+DROP TRIGGER IF EXISTS guard_profile_delete ON public.users;
+CREATE TRIGGER guard_profile_delete BEFORE DELETE ON public.users FOR EACH ROW EXECUTE FUNCTION public.guard_profile_delete();
+
+-- Auth's soft delete replaces the sign-in address with a hash, and this (live) function copies address changes onto the profile. Not onto a deleted one.
+CREATE OR REPLACE FUNCTION public.handle_user_email_changed()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.email IS DISTINCT FROM OLD.email THEN
+    UPDATE public.users
+    SET email = NEW.email
+    WHERE id = NEW.id
+      AND deleted_at IS NULL
+      AND email IS DISTINCT FROM NEW.email;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- Profiles are made by the sign-up trigger (handle_new_user, definer) and by nothing else: no screen or function inserts one with the person's own token.
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.users;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 4b. A deleted account's still-valid token cannot write
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.is_active_user()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT auth.uid() IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = auth.uid() AND u.deleted_at IS NOT NULL)
+$$;
+
+-- Per statement, so it costs one primary-key look-up whatever the number of rows. It covers direct writes and every definer function alike (auth.uid() is the caller's
+-- in both). The system (no signed-in person) is never affected.
+CREATE OR REPLACE FUNCTION public.refuse_deleted_account()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = auth.uid() AND u.deleted_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+-- Owner only. Puts the guard on every table of the public schema that does not have it yet; returns how many it added. Run it again after adding a table.
+CREATE OR REPLACE FUNCTION public.attach_deleted_account_guards()
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  r record;
+  v_n integer := 0;
+BEGIN
+  FOR r IN
+    SELECT c.oid, c.relname FROM pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+       AND NOT EXISTS (SELECT 1 FROM pg_trigger g WHERE g.tgrelid = c.oid AND g.tgname = 'aa_refuse_deleted_account')
+     ORDER BY c.relname
+  LOOP
+    EXECUTE format('CREATE TRIGGER aa_refuse_deleted_account BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.refuse_deleted_account()', r.relname);
+    v_n := v_n + 1;
+  END LOOP;
+  RETURN v_n;
+END
+$$;
+
+-- receipt and avatar uploads go straight to storage, which has its own tables
+DO $$
+BEGIN
+  IF to_regclass('storage.objects') IS NOT NULL THEN
+    DROP POLICY IF EXISTS deleted_account_no_upload ON storage.objects;
+    CREATE POLICY deleted_account_no_upload ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.is_active_user());
+    DROP POLICY IF EXISTS deleted_account_no_overwrite ON storage.objects;
+    CREATE POLICY deleted_account_no_overwrite ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.is_active_user());
+  END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 4c. A deleted account cannot be charged: its existing shares stay, nothing new is put on it
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._account_is_deleted(p_user uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.deleted_at IS NOT NULL)
+$$;
+
+-- "Undo" of a deleted expense puts back exactly what was there: the delete's history row is what allows it.
+CREATE OR REPLACE FUNCTION public.guard_deleted_money()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_new jsonb := to_jsonb(NEW);
+  v_old jsonb := CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END;
+  v_who uuid;
+  v_had numeric;
+  v_net bigint;
+  v_base text;
+  v_refused boolean := false;
+BEGIN
+  IF TG_TABLE_NAME = 'expenses' THEN
+    FOR v_who IN
+      SELECT x.u FROM (
+        SELECT (v_new ->> 'paid_by')::uuid AS u WHERE v_old IS NULL OR v_new ->> 'paid_by' IS DISTINCT FROM v_old ->> 'paid_by'
+        UNION
+        SELECT p::uuid FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_new -> 'participant_ids') = 'array' THEN v_new -> 'participant_ids' ELSE '[]'::jsonb END) p
+         WHERE v_old IS NULL OR NOT coalesce(v_old -> 'participant_ids' @> to_jsonb(p), false)
+      ) x
+    LOOP
+      IF public._account_is_deleted(v_who) AND NOT (v_old IS NULL AND EXISTS (
+           SELECT 1 FROM public.expense_history h WHERE h.expense_id = (v_new ->> 'id')::uuid AND h.action = 'delete'
+              AND (h.before ->> 'paid_by' = v_who::text OR coalesce(h.before -> 'participant_ids' @> to_jsonb(v_who::text), false)))) THEN
+        v_refused := true;
+      END IF;
+    END LOOP;
+  ELSIF TG_TABLE_NAME = 'expense_splits' THEN
+    v_who := (v_new ->> 'user_id')::uuid;
+    IF public._account_is_deleted(v_who) THEN
+      SELECT s.amount INTO v_had FROM public.expense_splits s WHERE s.expense_id = (v_new ->> 'expense_id')::uuid AND s.user_id = v_who;
+      IF v_had IS NULL THEN
+        SELECT (x ->> 'amount')::numeric INTO v_had FROM public.expense_history h, jsonb_array_elements(coalesce(h.before -> 'splits', '[]'::jsonb)) x
+         WHERE h.expense_id = (v_new ->> 'expense_id')::uuid AND h.action = 'delete' AND x ->> 'user_id' = v_who::text ORDER BY h.at DESC LIMIT 1;
+      END IF;
+      -- one penny of room: an equal split saved again may move the odd penny
+      v_refused := v_had IS NULL OR (v_new ->> 'amount')::numeric > v_had + 0.01;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'settlements' THEN
+    -- a payment is allowed only where it moves a deleted account's balance towards zero (settling what is left), never where it puts something on it
+    FOREACH v_who IN ARRAY ARRAY[(v_new ->> 'from_user_id')::uuid, (v_new ->> 'to_user_id')::uuid] LOOP
+      IF public._account_is_deleted(v_who) THEN
+        SELECT b.net_minor INTO v_net FROM public.trip_participant_balance_minor((v_new ->> 'trip_id')::uuid, v_who) b;
+        SELECT coalesce(t.base_currency, 'GBP') INTO v_base FROM public.trips t WHERE t.id = (v_new ->> 'trip_id')::uuid;
+        IF v_who = (v_new ->> 'from_user_id')::uuid THEN
+          v_net := -v_net;   -- what they still owe
+        END IF;
+        IF coalesce(v_net, 0) <= 0 OR (coalesce(v_new ->> 'currency', v_base) = v_base
+             AND (v_new ->> 'amount')::numeric * power(10::numeric, public.currency_exponent(v_base)) > v_net + 1) THEN
+          v_refused := true;
+        END IF;
+      END IF;
+    END LOOP;
+  ELSE   -- settlement_carryovers: a new line between two trips
+    v_refused := public._account_is_deleted((v_new ->> 'from_user_id')::uuid) OR public._account_is_deleted((v_new ->> 'to_user_id')::uuid);
+  END IF;
+  IF v_refused THEN
+    RAISE EXCEPTION 'That person has deleted their account, so nothing new can be put on them. What they already had stays as it is: leave them out, or keep their share the same.'
+      USING ERRCODE = 'P0001', HINT = 'account_deleted';
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS guard_deleted_money ON public.expenses;
+CREATE TRIGGER guard_deleted_money BEFORE INSERT OR UPDATE OF paid_by, participant_ids ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money();
+DROP TRIGGER IF EXISTS guard_deleted_money ON public.expense_splits;
+CREATE TRIGGER guard_deleted_money BEFORE INSERT OR UPDATE OF amount, user_id ON public.expense_splits FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money();
+DROP TRIGGER IF EXISTS guard_deleted_money ON public.settlements;
+CREATE TRIGGER guard_deleted_money BEFORE INSERT ON public.settlements FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money();
+DROP TRIGGER IF EXISTS guard_deleted_money ON public.settlement_carryovers;
+CREATE TRIGGER guard_deleted_money BEFORE INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.guard_deleted_money();
+
+-- Receipt claims are limited to the people "tagged" on a receipt, and leftovers are shared among them. Body of 20261126090000 plus the last condition.
+CREATE OR REPLACE FUNCTION public._receipt_tagged(p_expense_id uuid)
+RETURNS uuid[]
+LANGUAGE sql
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT coalesce(array_agg(s.uid ORDER BY s.uid), ARRAY[]::uuid[])
+  FROM (
+      SELECT x AS uid
+      FROM public.expenses e, unnest(e.participant_ids) AS x
+      WHERE e.id = p_expense_id AND coalesce(cardinality(e.participant_ids), 0) > 0
+        AND EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = e.trip_id AND tp.user_id = x)
+      UNION
+      SELECT tp.user_id AS uid
+      FROM public.expenses e
+      JOIN public.trips t ON t.id = e.trip_id
+      JOIN public.trip_participants tp ON tp.trip_id = e.trip_id AND coalesce(tp.active, true)
+      WHERE e.id = p_expense_id AND coalesce(cardinality(e.participant_ids), 0) = 0
+        AND (
+          NOT coalesce(t.confirmation_enabled, false)
+          OR (
+            coalesce(tp.confirmation_status::text, '') NOT IN ('declined', 'cancelled')
+            AND (
+              tp.confirmation_status::text = 'confirmed'
+              OR NOT EXISTS (
+                SELECT 1 FROM public.trip_participants o
+                WHERE o.trip_id = e.trip_id AND coalesce(o.active, true) AND o.confirmation_status::text = 'confirmed')
+            )
+          )
+        )
+      UNION
+      -- Anyone who holds a claim of their OWN (quantity beyond the derived leftover part) on the receipt and has a trip_participants row is ALWAYS tagged, whether or not the receipt has an
+      -- explicit list: a "No reply yet" person or someone who has since left must not be locked out of (or silently dropped from) their own claim.
+      SELECT cl.user_id AS uid
+      FROM public.expense_item_claims cl
+      JOIN public.expense_line_items cli ON cli.id = cl.line_item_id
+      JOIN public.expenses e ON e.id = cl.expense_id
+      JOIN public.trip_participants tp ON tp.trip_id = e.trip_id AND tp.user_id = cl.user_id
+      WHERE cl.expense_id = p_expense_id AND cl.quantity_claimed - cl.leftover_quantity > 0
+        -- PHASE 2: a TABLE-item share (derived) keeps a person on the receipt only when the receipt has NO explicit list; with an explicit list, the list decides
+        -- (the payer removing someone from the list is the explicit act that moves their table share). Not replying never changes anything.
+        AND (NOT cli.shared_by_all OR coalesce(cardinality(e.participant_ids), 0) = 0)
+      UNION
+      -- The payer is always on a receipt that has no explicit list (with an explicit list, the list is exactly who the payer chose).
+      SELECT e.paid_by AS uid
+      FROM public.expenses e
+      WHERE e.id = p_expense_id AND coalesce(cardinality(e.participant_ids), 0) = 0
+  ) s
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.expense_claim_responses r
+    WHERE r.expense_id = p_expense_id AND r.user_id = s.uid AND r.response = 'not_there'
+      AND s.uid IS DISTINCT FROM (SELECT e2.paid_by FROM public.expenses e2 WHERE e2.id = p_expense_id)
+      AND NOT EXISTS (SELECT 1 FROM public.expense_item_claims c2 JOIN public.expense_line_items l2 ON l2.id = c2.line_item_id AND NOT l2.shared_by_all
+                      WHERE c2.expense_id = p_expense_id AND c2.user_id = s.uid AND c2.quantity_claimed - c2.leftover_quantity > 0))
+    -- a deleted account takes no NEW share of a receipt: it stays on it only as the payer, or where it already holds a claim
+    AND NOT EXISTS (
+      SELECT 1 FROM public.users gone
+      WHERE gone.id = s.uid AND gone.deleted_at IS NOT NULL
+        AND s.uid IS DISTINCT FROM (SELECT e3.paid_by FROM public.expenses e3 WHERE e3.id = p_expense_id)
+        AND NOT EXISTS (SELECT 1 FROM public.expense_item_claims c3 WHERE c3.expense_id = p_expense_id AND c3.user_id = s.uid))
+$$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 5. Why an account cannot be deleted yet
@@ -252,7 +502,7 @@ BEGIN
   END IF;
 
   FOR r IN
-    SELECT t.id, t.name, t.base_currency, t.end_date, t.status::text AS status, to_jsonb(t) ->> 'archived_at' AS archived_at
+    SELECT t.id, t.name, t.base_currency, t.end_date, t.status::text AS status, to_jsonb(t) ->> 'archived_at' AS archived_at, t.settlement_snapshot IS NOT NULL AS frozen
       FROM public.trips t WHERE t.id IN (SELECT public._account_trip_ids(p_user)) ORDER BY t.start_date, t.id
   LOOP
     IF r.status IS DISTINCT FROM 'trip_completed' AND r.end_date >= CURRENT_DATE AND r.archived_at IS NULL
@@ -264,13 +514,21 @@ BEGIN
 
     SELECT * INTO b FROM public.trip_participant_balance_minor(r.id, p_user);
     IF coalesce(b.unconvertible_expenses, 0) > 0 THEN
-      v_out := v_out || jsonb_build_object('kind', 'balance_unknown', 'trip_id', r.id, 'trip_name', r.name);
+      v_out := v_out || jsonb_build_object('kind', 'balance_unknown', 'trip_id', r.id, 'trip_name', r.name, 'archived', r.archived_at IS NOT NULL);
     ELSIF abs(coalesce(b.net_minor, 0)) > 1 THEN
-      v_out := v_out || jsonb_build_object('kind', 'balance', 'trip_id', r.id, 'trip_name', r.name, 'amount_minor', b.net_minor, 'currency', coalesce(r.base_currency, 'GBP'));
+      v_out := v_out || jsonb_build_object('kind', 'balance', 'trip_id', r.id, 'trip_name', r.name, 'amount_minor', b.net_minor, 'currency', coalesce(r.base_currency, 'GBP'),
+                                           'archived', r.archived_at IS NOT NULL);
     END IF;
 
-    IF EXISTS (SELECT 1 FROM public.expenses e
+    -- money on its way: somebody said they paid and nobody has confirmed it (confirming works on frozen and archived trips too)
+    IF EXISTS (SELECT 1 FROM public.settlements x WHERE x.trip_id = r.id AND (x.from_user_id = p_user OR x.to_user_id = p_user) AND x.status = 'marked_paid') THEN
+      v_out := v_out || jsonb_build_object('kind', 'open_payment', 'trip_id', r.id, 'trip_name', r.name);
+    END IF;
+
+    -- a receipt they can still answer. Past its deadline, or on a frozen or archived trip, answering is refused, so it must not stand in the way for good.
+    IF r.archived_at IS NULL AND NOT r.frozen AND EXISTS (SELECT 1 FROM public.expenses e
                 WHERE e.trip_id = r.id AND e.paid_by <> p_user AND e.claims_sent_at IS NOT NULL AND e.claims_closed_at IS NULL AND p_user = ANY (e.participant_ids)
+                  AND (e.claim_deadline IS NULL OR e.claim_deadline > now())
                   AND NOT EXISTS (SELECT 1 FROM public.expense_claim_responses x WHERE x.expense_id = e.id AND x.user_id = p_user)) THEN
       v_out := v_out || jsonb_build_object('kind', 'open_receipt', 'trip_id', r.id, 'trip_name', r.name);
     END IF;
@@ -289,15 +547,17 @@ AS $$
 DECLARE
   v_uid uuid := auth.uid();
   v_deleted timestamptz;
+  v_started boolean;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
   END IF;
   SELECT u.deleted_at INTO v_deleted FROM public.users u WHERE u.id = v_uid;
+  v_started := EXISTS (SELECT 1 FROM public.account_deletions d WHERE d.user_id = v_uid AND d.finished_at IS NULL);
   IF v_deleted IS NOT NULL THEN
-    RETURN jsonb_build_object('deleted', true, 'blockers', '[]'::jsonb);   -- anonymised, but the sign-in account is still open: finish it
+    RETURN jsonb_build_object('deleted', true, 'in_progress', v_started, 'blockers', '[]'::jsonb);   -- anonymised, but the sign-in account is still open: finish it
   END IF;
-  RETURN jsonb_build_object('deleted', false, 'blockers', public._account_blockers(v_uid));
+  RETURN jsonb_build_object('deleted', false, 'in_progress', v_started, 'blockers', public._account_blockers(v_uid));
 END
 $$;
 
@@ -320,6 +580,87 @@ AS $$
   ) x
 $$;
 
+-- May p_actor delete p_user? The person themself; or a site admin, for a test account or to finish a deletion whose data is already gone. NULL = yes. Internal.
+CREATE OR REPLACE FUNCTION public._account_refusal(p_user uuid, p_actor uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_row public.users%ROWTYPE;
+BEGIN
+  IF p_user IS NULL OR p_actor IS NULL THEN
+    RAISE EXCEPTION 'Who to delete and who is asking are required' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_row FROM public.users u WHERE u.id = p_user;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'blockers', jsonb_build_array(jsonb_build_object('kind', 'not_found')));
+  END IF;
+  IF p_actor <> p_user THEN
+    IF NOT coalesce(public.is_admin(p_actor), false) THEN
+      RAISE EXCEPTION 'Only the site admin can delete another account' USING ERRCODE = '42501', HINT = 'forbidden';
+    END IF;
+    IF v_row.deleted_at IS NULL AND NOT v_row.is_test THEN
+      RETURN jsonb_build_object('ok', false, 'blockers', jsonb_build_array(jsonb_build_object('kind', 'not_test_account')));
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+-- Step 1 of a deletion: check, and record that it has started BEFORE anything is removed. Refused = no record (and a record of an attempt that removed nothing is
+-- cleared). Service role only.
+CREATE OR REPLACE FUNCTION public.begin_account_deletion(p_user uuid, p_actor uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_refusal jsonb := public._account_refusal(p_user, p_actor);
+  v_deleted timestamptz;
+  v_blockers jsonb;
+BEGIN
+  IF v_refusal IS NOT NULL THEN
+    RETURN v_refusal;
+  END IF;
+  SELECT u.deleted_at INTO v_deleted FROM public.users u WHERE u.id = p_user;
+  IF v_deleted IS NULL THEN
+    v_blockers := public._account_blockers(p_user);
+    IF jsonb_array_length(v_blockers) > 0 THEN
+      DELETE FROM public.account_deletions d WHERE d.user_id = p_user AND d.data_removed_at IS NULL;
+      RETURN jsonb_build_object('ok', false, 'blockers', v_blockers);
+    END IF;
+  END IF;
+  INSERT INTO public.account_deletions AS d (user_id, requested_by, actor) VALUES (p_user, CASE WHEN p_actor = p_user THEN 'self' ELSE 'admin' END, p_actor)
+  ON CONFLICT (user_id) DO UPDATE SET attempts = d.attempts + 1, failed_step = NULL;
+  RETURN jsonb_build_object('ok', true);
+END
+$$;
+
+-- What happened to a later step: 'data', 'files' or 'sign_in'. A successful 'sign_in' closes the record. Service role only.
+CREATE OR REPLACE FUNCTION public.note_account_deletion(p_user uuid, p_step text, p_ok boolean)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF p_step IS NULL OR p_step NOT IN ('data', 'files', 'sign_in') OR p_ok IS NULL THEN
+    RAISE EXCEPTION 'Unknown step' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.account_deletions d SET
+      failed_step = CASE WHEN p_ok THEN NULL ELSE p_step END,
+      files_removed_at = CASE WHEN p_ok AND p_step = 'files' THEN now() ELSE d.files_removed_at END,
+      finished_at = CASE WHEN p_ok AND p_step = 'sign_in' AND d.data_removed_at IS NOT NULL THEN now() ELSE d.finished_at END
+   WHERE d.user_id = p_user;
+END
+$$;
+
 CREATE OR REPLACE FUNCTION public.delete_account(p_user uuid, p_actor uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -329,42 +670,40 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_row public.users%ROWTYPE;
+  v_refusal jsonb := public._account_refusal(p_user, p_actor);
   v_blockers jsonb;
   v_trips uuid[];
   v_trip uuid;
   v_old_full text;
-  v_gone constant text := 'Former member';
+  v_gone constant text := 'Deleted member';
 BEGIN
-  IF p_user IS NULL OR p_actor IS NULL THEN
-    RAISE EXCEPTION 'Who to delete and who is asking are required' USING ERRCODE = '22023';
-  END IF;
-  SELECT * INTO v_row FROM public.users u WHERE u.id = p_user FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'blockers', jsonb_build_array(jsonb_build_object('kind', 'not_found')));
-  END IF;
-  IF p_actor <> p_user THEN
-    IF NOT coalesce(public.is_admin(p_actor), false) THEN
-      RAISE EXCEPTION 'Only the site admin can delete another account' USING ERRCODE = '42501', HINT = 'forbidden';
-    END IF;
-    IF NOT v_row.is_test THEN
-      RETURN jsonb_build_object('ok', false, 'blockers', jsonb_build_array(jsonb_build_object('kind', 'not_test_account')));
-    END IF;
-  END IF;
-  IF v_row.deleted_at IS NOT NULL THEN
-    RETURN jsonb_build_object('ok', true, 'already', true, 'kept_receipts', public._account_kept_receipts(p_user));
+  IF v_refusal IS NOT NULL THEN
+    RETURN v_refusal;
   END IF;
 
   SELECT coalesce(array_agg(x.id ORDER BY x.id), ARRAY[]::uuid[]) INTO v_trips FROM public._account_trip_ids(p_user) AS x(id);
-  -- the lock every money write takes, then the trip rows (the last-organiser guard's lock), always in trip order
+  -- the lock every money write takes, then the trip rows (the last-organiser guard's lock), always in trip order, and only then the person's row: the same order
+  -- as saving an expense (trip, then the payer's key)
   FOREACH v_trip IN ARRAY v_trips LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || v_trip::text, 0));
   END LOOP;
   PERFORM 1 FROM public.trips t WHERE t.id = ANY (v_trips) ORDER BY t.id FOR NO KEY UPDATE;
+  SELECT * INTO v_row FROM public.users u WHERE u.id = p_user FOR UPDATE;
+
+  IF v_row.deleted_at IS NOT NULL THEN
+    INSERT INTO public.account_deletions AS d (user_id, requested_by, actor, data_removed_at)
+    VALUES (p_user, CASE WHEN p_actor = p_user THEN 'self' ELSE 'admin' END, p_actor, v_row.deleted_at)
+    ON CONFLICT (user_id) DO UPDATE SET data_removed_at = coalesce(d.data_removed_at, excluded.data_removed_at);
+    RETURN jsonb_build_object('ok', true, 'already', true, 'kept_receipts', public._account_kept_receipts(p_user));
+  END IF;
 
   v_blockers := public._account_blockers(p_user);
   IF jsonb_array_length(v_blockers) > 0 THEN
     RETURN jsonb_build_object('ok', false, 'blockers', v_blockers);
   END IF;
+
+  -- archived trips are read-only to people; this is the system taking one person off them (the archive guard's own escape hatch, for this transaction only)
+  PERFORM set_config('app.trip_lifecycle', '1', true);
 
   v_old_full := nullif(btrim(v_row.full_name), '');
 
@@ -428,6 +767,7 @@ BEGIN
   LOOP
     PERFORM public._do_leave(v_trip, p_user);
   END LOOP;
+  PERFORM set_config('app.trip_lifecycle', '1', true);   -- _do_leave switches it off again
 
   -- memberships: off every unfinished trip; finished trips keep the place (the history reads as it was, under the new name). The role is left alone: an inactive
   -- place carries no rights, and the role guard refuses changes made without a signed-in organiser.
@@ -449,8 +789,11 @@ BEGIN
     EXECUTE 'DELETE FROM public.payment_handles WHERE user_id = $1' USING p_user;
   END IF;
 
-  INSERT INTO public.account_deletions (user_id, requested_by, actor) VALUES (p_user, CASE WHEN p_actor = p_user THEN 'self' ELSE 'admin' END, p_actor);
+  INSERT INTO public.account_deletions AS d (user_id, requested_by, actor, data_removed_at)
+  VALUES (p_user, CASE WHEN p_actor = p_user THEN 'self' ELSE 'admin' END, p_actor, now())
+  ON CONFLICT (user_id) DO UPDATE SET data_removed_at = now(), failed_step = NULL;
 
+  PERFORM set_config('app.trip_lifecycle', '', true);
   RETURN jsonb_build_object('ok', true, 'already', false, 'kept_receipts', public._account_kept_receipts(p_user));
 END
 $$;
@@ -533,7 +876,20 @@ $$;
 REVOKE ALL ON FUNCTION public.guard_account_columns() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.guard_deleted_participant() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sync_snapshot_names() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.handle_auth_user_deleted() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_profile_delete() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_user_email_changed() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.refuse_deleted_account() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.attach_deleted_account_guards() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.guard_deleted_money() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._account_is_deleted(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._receipt_tagged(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._account_refusal(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.is_active_user() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.begin_account_deletion(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.begin_account_deletion(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.note_account_deletion(uuid, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.note_account_deletion(uuid, text, boolean) TO service_role;
 REVOKE ALL ON FUNCTION public._account_trip_ids(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._account_is_test_only(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._account_blockers(uuid) FROM PUBLIC, anon, authenticated;
@@ -546,5 +902,8 @@ REVOKE ALL ON FUNCTION public.list_addable_people(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.list_addable_people(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.set_my_time_zone(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_my_time_zone(text) TO authenticated, service_role;
+
+-- last, so every table this file makes has it
+SELECT public.attach_deleted_account_guards();
 
 NOTIFY pgrst, 'reload schema';

@@ -7,6 +7,7 @@ vi.mock('../../../lib/supabase', async () => (await import('../../../test/supaba
 import { resetSupabaseMock, supabaseMock } from '../../../test/supabaseMock'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { DeleteAccountSheet } from './DeleteAccountSheet'
+import { blockerText } from '../lib/accountApi'
 
 afterEach(cleanup)
 beforeEach(resetSupabaseMock)
@@ -35,7 +36,7 @@ describe('DeleteAccountSheet', () => {
     supabaseMock.functions.invoke.mockResolvedValue({ data: { success: true }, error: null })
     const left = vi.fn(async () => {})
     renderWithProviders(<DeleteAccountSheet onClose={() => {}} onDeleted={left} />)
-    expect(await screen.findByText(/your name becomes “Former member”/)).toBeTruthy()
+    expect(await screen.findByText(/your name becomes “Deleted member”/)).toBeTruthy()
     expect(screen.getByText(/nobody’s balance changes/)).toBeTruthy()
     expect(button().disabled).toBe(true)
     type('delete my')
@@ -46,6 +47,15 @@ describe('DeleteAccountSheet', () => {
     await waitFor(() => expect(left).toHaveBeenCalledTimes(1))
     expect(supabaseMock.functions.invoke).toHaveBeenCalledTimes(1)
     expect(supabaseMock.functions.invoke).toHaveBeenCalledWith('delete-account', { body: { action: 'delete_me', confirm: 'delete my account' } })
+  })
+
+  it('says what stays, what happens to trips they organise, and how to get past a block', async () => {
+    answers({ deleted: false, blockers: [] })
+    renderWithProviders(<DeleteAccountSheet onClose={() => {}} />)
+    expect(await screen.findByText(/Comments and notes you wrote on trips stay/)).toBeTruthy()
+    expect(screen.getByText(/make someone else an organiser first, or archive or delete the trip/)).toBeTruthy()
+    expect(blockerText({ kind: 'balance', trip_name: 'Sicily', amount_minor: -100, currency: 'GBP', archived: true })).toMatch(/unarchive/)
+    expect(blockerText({ kind: 'open_payment', trip_name: 'Sicily' })).toMatch(/marked as paid/)
   })
 
   it('shows the server answer when it is unfinished and lets the person press again', async () => {

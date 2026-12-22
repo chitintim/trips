@@ -333,6 +333,8 @@ After migration 5 and again after migration 7, run `select public.attach_deleted
 
 **Old tabs.** All four behaviour changes (to-dos released on removal; amount changes restricted; itemised total locked; direct trip delete refused) are acceptable for a tab left open for days: none loses data, the two refusals keep the form and say why in words, and no database change was softened.
 
+After migration 5 and again after migration 6, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too; then the "unguarded tables" query in 1.8.1 must return no rows.
+
 Afterwards run `supabase/checks/api_surface.sql` (all rows ok) and `supabase/checks/money_integrity.sql` (only `splits_off_by_rounding` and `itemised_without_claims` rows are expected).
 
 **If saving starts failing on several screens after migration 3**, switch the archive guard off first (seconds, no table lock): `supabase/rehearsal/20261223110000_archive_guard_OFF.sql`, i.e. `UPDATE public.archive_guard_switch SET enabled = false;`. Archived trips become editable; nothing else changes. Then investigate or roll back.
@@ -470,6 +472,37 @@ What no file can undo: a deleted account, a deleted trip, a purge of never-confi
 4. Paste the three sign-in email templates (section 11), if not done.
 5. Japow 2027: one traveller's arrival is entered as 00:45 on 23 January. It may mean 00:45 on the 24th. Ask them, and correct it on the People tab if so.
 
+### 1.8.1 Account deletion and data download (`20261223120000_data_rights`, `delete-account`)
+
+**What it does.** `public.users` keeps its foreign key to the sign-in table exactly as before, and nothing is created, altered or dropped there. Deleting an account: the function records it in `account_deletions`, the database anonymises the profile in one transaction (it becomes "Deleted member"; money history unchanged), files are removed, and Auth's **soft delete** (`deleteUser(id, true)`) keeps the sign-in row while it hashes the address, clears the password and ends the sessions. The same address can then sign up again as a new account. Supabase's own auth audit log may still hold the old address. An access token issued before the deletion lives for up to an hour: every write made with it is refused; reading what the account could already see is not.
+
+**Apply.** As 1.2, after migration 3. It takes a brief lock on every public table (`lock_timeout` 5 s: if it times out, nothing is changed; try again), so keep to a quiet hour, not between :55 and :10. Run the pre-flight first and write down group D. The rehearsal must answer `REHEARSAL PASS`.
+
+**Checks after applying** (read only; again after every deletion):
+```sql
+select (select count(*) from public.users u where not exists (select 1 from auth.users a where a.id = u.id)) as profiles_without_login, -- same as the pre-flight
+       (select count(*) from auth.users a where not exists (select 1 from public.users u where u.id = a.id)) as logins_without_profile,  -- same as the pre-flight
+       (select count(*) from pg_constraint where conname = 'users_id_fkey' and confdeltype = 'c' and convalidated) as key_kept,           -- 1
+       (select count(*) from pg_policies where schemaname = 'public' and tablename = 'users' and cmd = 'INSERT') as profile_insert,       -- 0
+       (select count(*) from public.account_deletions where finished_at is null) as unfinished;                                           -- 0
+-- unguarded tables: no rows
+select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+   and not exists (select 1 from pg_trigger g where g.tgrelid = c.oid and g.tgname = 'aa_refuse_deleted_account');
+```
+
+**A deletion that stopped half way** shows on the admin Dashboard under "Unfinished account deletions". "Finish" is offered once the details are removed; before that nothing is gone, and the person tries again from Profile (Profile also tells them).
+
+**Test on a throwaway account** (after functions and front end are out).
+*Only the owner:* make a spare account with an address you can read (the sign-in code goes to it), and for step 5 read the second code.
+*Agent, in the owner's signed-in pages:*
+1. Add the spare account to the test trip `17c173d4-…`. As the owner, add an expense of £2 split between the two; signed in as the spare account, record paying the owner £1 and confirm it as the owner (only the owner is emailed, plus the spare address).
+2. Note the trip's balances. As the spare account: Profile, "Download my data" (a file arrives), then "Delete my account", type the phrase. Expect the sign-in screen.
+3. Run the checks above, and `select requested_by, data_removed_at is not null d, files_removed_at is not null f, finished_at is not null done, failed_step from public.account_deletions order by started_at desc limit 1;` expects `self, true, true, true, null`.
+4. `select a.deleted_at is not null soft, a.email not like '%@%' hashed, u.full_name, u.email like 'deleted-%' tombstone from auth.users a join public.users u using (id) where a.deleted_at is not null;` expects `true, true, Deleted member, true`. Balances are as noted; the expense shows "Deleted member"; adding a new expense that includes them is refused.
+*Only the owner:* 5. Sign up again with the same address: it is a new, empty account. 6. Dashboard, Authentication, Users: "Delete user" on the deleted one must fail.
+If step 3 or 4 differs, Auth did not behave as its source says: stop, turn the function off (`functions delete delete-account`) and report.
+
+**Rollback.** `functions delete delete-account` (or put back the previous version) first; finish any half-done deletion; then `…120000_data_rights_rollback.sql` and delete the `schema_migrations` row. Nothing in the sign-in tables needs undoing. It removes the functions, the guards and the storage policies, puts back the receipt "tagged" rule and the profile INSERT policy, and **keeps** the columns, the records, the anonymised rows, the hard-delete guard on `public.users` and the line that stops a hashed address being copied onto a deleted profile. Deleted accounts stay deleted.
 
 ---
 
@@ -775,7 +808,7 @@ Body:
 
 **Archive, leave and delete a trip.** An archived trip is read-only (trigger `aa_guard_archived_trip` on each trip table) and no function emails about it or runs the assistant, the link reader or a receipt scan for it; confirming a payment already marked as paid still works. `set_trip_archived(trip, false)` undoes it. `delete_trip` is the only way the app deletes a trip; its receipt files wait in `storage_cleanup_queue` until the hourly `auto-chase` run removes them (rows stuck at 24 attempts need a look). A trip whose every person is a test account (or you) can be deleted from Admin, Trips, money and all.
 
-**Accounts.** A deleted account stays as a "Former member" row (`users.deleted_at`) so money history is untouched; its calendar links and payment details are removed. If a deletion stopped half way (the person saw "press delete again"), pressing it again finishes it; to find any: `select id from public.users u where deleted_at is not null and exists (select 1 from auth.users a where a.id = u.id);` then delete those sign-in accounts in the dashboard. No cron, no email.
+**Accounts.** A deleted account stays as a "Deleted member" row (`users.deleted_at`) so money history is untouched and nothing new can be charged to it; its calendar links and payment details are removed. A deletion that stopped half way shows on the admin Dashboard ("Unfinished account deletions") and in the person's Profile; never finish one by deleting the user in the Supabase dashboard (it is refused). Details, checks and rollback: 1.8.1. No cron, no email.
 
 **Calendar links.** The link is a secret in the address (calendar apps cannot send it any other way). The app keeps only its fingerprint, but Supabase's request logs show function addresses: treat access to those logs as access to the calendars. Switch off: `functions delete trip-calendar`, or `UPDATE calendar_feed_links SET revoked_at = now() WHERE revoked_at IS NULL;`.
 

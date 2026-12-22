@@ -42,6 +42,7 @@ function fakeTables(tables: Record<string, Row[]>) {
   }))
   supabaseMock.storage.from.mockReturnValue({
     list: async (folder: string) => ({ data: folder === ME ? [{ id: '1', name: 'r.jpg' }] : [], error: null }),
+    getPublicUrl: (path: string) => ({ data: { publicUrl: `https://public.invalid/${path}` } }),
     createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed.invalid/${p}` })), error: null }),
   })
   return asked
@@ -89,6 +90,14 @@ const tables: Record<string, Row[]> = {
     trips: { id: 't1', name: 'Japow 2027', location: 'Niseko', base_currency: 'GBP' },
   })),
   trips: [{ id: 't1', settlement_snapshot: null }],
+  ai_proposals: [
+    { created_by: ME, source_text: 'my pasted booking', status: 'pending', created_at: 'x' },
+    { created_by: BOB, source_text: 'bob pasted booking', status: 'pending', created_at: 'x' },
+  ],
+  chat_actions: [
+    { user_id: ME, kind: 'add_todo', status: 'proposed', created_at: 'x', params: { note: 'card contents' } },
+    { user_id: BOB, kind: 'bob_card', status: 'proposed', created_at: 'x' },
+  ],
   payment_handles: [
     { user_id: ME, handles: { revolut: 'mine' } },
     { user_id: BOB, handles: { revolut: 'bob-handle' } },
@@ -137,12 +146,20 @@ describe('collectMyData', () => {
   it("holds nothing that is another person's alone", async () => {
     const text = JSON.stringify(await collectMyData(ME))
     expect(text).toContain('me@example.invalid')
-    for (const secret of ['bob@example.invalid', 'cat@example.invalid', '@bob-secret', '@cat-secret', 'bob private chat', 'bob reminder', 'bob note', 'bob flight', 'between others', 'not-mine', 'bob note', 'cat note', 'old shared history', 'bob-handle']) {
+    for (const secret of ['bob@example.invalid', 'cat@example.invalid', '@bob-secret', '@cat-secret', 'bob private chat', 'bob reminder', 'bob note', 'bob flight', 'between others', 'not-mine', 'bob note', 'cat note', 'old shared history', 'bob-handle', 'bob pasted booking', 'bob_card', 'card contents']) {
       expect(text, secret).not.toContain(secret)
     }
     expect(text).toContain('my question')
     expect(text).toContain('answer to me')
     expect(text).toContain('https://signed.invalid/me/r.jpg')
+  })
+
+  it('holds what deleting the account would remove', async () => {
+    const data = await collectMyData(ME)
+    expect(data.assistant_drafts).toEqual([{ source_text: 'my pasted booking', status: 'pending', created_at: 'x' }])
+    expect(data.assistant_cards).toEqual([{ kind: 'add_todo', status: 'proposed', created_at: 'x' }])
+    expect(data.your_picture_files).toEqual([{ file: 'r.jpg', link: 'https://public.invalid/me/r.jpg' }])
+    expect(data.profile.payment_handles).toEqual({ revolut: 'mine' })
   })
 
   it('says which calendar links exist and never the secret', async () => {

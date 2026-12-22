@@ -1,6 +1,6 @@
 // ======================================================================================================================================
-// DATA RIGHTS (20261223120000, package T4): delete an account without changing anyone's money, the preconditions, the admin's test accounts, what happens when the
-// sign-in account is deleted, names in frozen snapshots, and the chosen time zone. Runs on the shared database after the second release and BEFORE the combined-state
+// DATA RIGHTS (20261223120000, package T4): delete an account without changing anyone's money, every step failing and being finished, the preconditions, the old
+// token, charging, the admin's test accounts, hard and soft deletes of the sign-in account, names in frozen snapshots, and the chosen time zone. Runs on the shared database after the second release and BEFORE the combined-state
 // part, so that part also checks this migration's grants.
 // ======================================================================================================================================
 {
@@ -35,8 +35,15 @@
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS document_url text;
     CREATE TABLE IF NOT EXISTS client_errors (id uuid primary key default gen_random_uuid(), user_id uuid, message text);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_id_fkey;
-    -- the known-gaps part played the live cascade (users_id_fkey) with a trigger; this migration drops that foreign key, so the stand-in goes too
+    -- the known-gaps part played the live cascade (users_id_fkey) with a trigger; here the real foreign key is made instead (below), so the stand-in goes
     DROP TRIGGER IF EXISTS known_gaps_user_gone ON auth.users;
+    ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+    CREATE SCHEMA IF NOT EXISTS storage;
+    CREATE TABLE IF NOT EXISTS storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS "stub upload" ON storage.objects;
+    CREATE POLICY "stub upload" ON storage.objects FOR INSERT TO authenticated WITH CHECK (true);
+    GRANT USAGE ON SCHEMA storage TO authenticated; GRANT SELECT, INSERT, UPDATE ON storage.objects TO authenticated;
     CREATE TABLE IF NOT EXISTS calendar_feed_links (id uuid primary key default gen_random_uuid(), user_id uuid not null, token_hash text);
     CREATE TABLE IF NOT EXISTS payment_handles (user_id uuid primary key, handles jsonb);
     ALTER TABLE settlement_carryovers ADD COLUMN IF NOT EXISTS source_trip_id uuid, ADD COLUMN IF NOT EXISTS created_by uuid, ADD COLUMN IF NOT EXISTS currency text;
@@ -63,10 +70,39 @@
     return id
   }
 
+  // ---- as LIVE has it: users.id -> auth.users(id) ON DELETE CASCADE, the insert policy, and the e-mail sync trigger (made by the test, never by the migration).
+  // Both are taken away again at the end of this part: the later parts make profiles without sign-in rows.
+  await ownx(`
+    INSERT INTO auth.users(id, email) SELECT u.id, u.id::text || '@example.invalid' FROM users u WHERE NOT EXISTS (SELECT 1 FROM auth.users a WHERE a.id = u.id) ON CONFLICT DO NOTHING;
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_id_fkey;
+    ALTER TABLE users ADD CONSTRAINT users_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
+    DROP POLICY IF EXISTS "Users can insert own profile" ON users;
+    CREATE POLICY "Users can insert own profile" ON users FOR INSERT WITH CHECK (auth.uid() = id);
+  `)
+  await ownx(fs.readFileSync(M + '20260726051224_sync_user_email_on_change.sql', 'utf8'))
+  const fkDef = async () => (await own1(`select pg_get_constraintdef(oid) d, convalidated v from pg_constraint where conname='users_id_fkey' and conrelid='public.users'::regclass`))
+  const authObjects = async () => JSON.stringify(await own(`select tgname, pg_get_triggerdef(oid) d from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal order by 1`))
+  const keyBefore = await fkDef(), authBefore = await authObjects()
+
+  // ---- the guard CI keeps: the migration and its rollback contain nothing that names the sign-in schema except auth.uid() / auth.role()
+  for (const [label, file] of [['migration', MIGD], ['rollback', ROLLD]]) {
+    const code = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '')
+    const hits = [...code.matchAll(/\bauth\b\s*"?\s*\.?[^\n]{0,40}/gi)].map(m => m[0]).filter(m => !/^auth\.(uid|role)\(\)/.test(m))
+    eq(`data rights ${label}: no statement touches the auth schema`, hits, [])
+  }
+
   // ---- apply twice
   for (const k of [1, 2]) { let m = null; try { await jwt(null); await db.exec(fs.readFileSync(MIGD, 'utf8')) } catch (e) { m = e.message }; ok(`data rights apply #${k}`, m === null, m?.slice(0, 600)) }
 
+  eq('the sign-in key is exactly as before', await fkDef(), keyBefore)
+  eq('nothing was added to or removed from the sign-in table', await authObjects(), authBefore)
+  eq('every public table refuses a deleted account', await own(`select c.relname from pg_class c where c.relnamespace='public'::regnamespace and c.relkind in ('r','p') and not exists (select 1 from pg_trigger g where g.tgrelid=c.oid and g.tgname='aa_refuse_deleted_account')`), [])
+
   const check = async u => (await call(u, `select account_deletion_check() j`)).r?.j
+  const begin = async (target, actor = target) => (await call('svc', `select begin_account_deletion($1,$2) j`, [target, actor])).r?.j
+  const note = async (u, step, good) => call('svc', `select note_account_deletion($1,$2,$3)`, [u, step, good])
+  const rec = async u => own1(`select requested_by, attempts, data_removed_at is not null data, files_removed_at is not null files, finished_at is not null done, failed_step from account_deletions where user_id=$1`, [u])
+  const softDelete = async u => own(`update auth.users set email = 'hash-' || id::text, deleted_at = now() where id=$1`, [u])
   const del = async (target, actor = target) => (await call('svc', `select delete_account($1,$2) j`, [target, actor])).r?.j
   const kinds = j => (j?.blockers ?? []).map(b => b.kind).sort()
 
@@ -74,6 +110,8 @@
   {
     const priv = f => own1(`select has_function_privilege('anon',$1,'EXECUTE') a, has_function_privilege('authenticated',$1,'EXECUTE') u, has_function_privilege('service_role',$1,'EXECUTE') s`, ['public.' + f])
     eq('delete_account: service role only', await priv('delete_account(uuid,uuid)'), { a: false, u: false, s: true })
+    eq('begin and note: service role only', [await priv('begin_account_deletion(uuid,uuid)'), await priv('note_account_deletion(uuid,text,boolean)')], [{ a: false, u: false, s: true }, { a: false, u: false, s: true }])
+    eq('attaching the guards is for the owner only', await priv('attach_deleted_account_guards()'), { a: false, u: false, s: false })
     eq('account_deletion_check: signed in', await priv('account_deletion_check()'), { a: false, u: true, s: true })
     eq('the blockers helper is not callable through the API', (await priv('_account_blockers(uuid)')).u, false)
     ok('a signed-in person cannot call delete_account', !!(await call(701, `select delete_account($1,$2)`, [P(1), P(1)])).e)
@@ -134,13 +172,31 @@
   const money = async () => JSON.stringify([await own(`select * from expenses where trip_id=$1 order by id`, [A]), await own(`select * from expense_splits order by id`), await own(`select * from settlements where trip_id=$1 order by id`, [A])])
   const before = [await ledger(A), await money()]
 
+  // ---- a failure at every step, then finishing
+  {
+    eq('a refused start records nothing', [(await begin(P(2))).ok, await rec(P(2))], [false, undefined])
+    eq('step 1: recorded before anything is removed', [(await begin(P(1))).ok, await rec(P(1))], [true, { requested_by: 'self', attempts: 1, data: false, files: false, done: false, failed_step: null }])
+    eq('... and the person is told it is under way', [(await check(701)).in_progress, (await check(701)).deleted], [true, false])
+    // the database step breaks half way: everything it did is rolled back, the record stays
+    await ownx(`CREATE FUNCTION public.t_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$;
+      CREATE TRIGGER t_boom BEFORE UPDATE OF full_name ON users FOR EACH ROW WHEN (NEW.full_name = 'Deleted member') EXECUTE FUNCTION public.t_boom()`)
+    const snapAll = async () => JSON.stringify([await own(`select * from trip_participants where user_id=$1 order by trip_id`, [P(1)]), await own(`select * from trip_chat_messages where trip_id=$1 order by content`, [A]), await own(`select * from trip_actions where trip_id=$1`, [A])])
+    const untouched = await snapAll()
+    ok('step 2 breaks', !!(await call('svc', `select delete_account($1,$1)`, [P(1)])).e)
+    eq('... and removed nothing at all', await snapAll(), untouched)
+    await note(P(1), 'data', false)
+    eq('... and shows where it stopped', (await rec(P(1))).failed_step, 'data')
+    await ownx(`DROP TRIGGER t_boom ON users; DROP FUNCTION public.t_boom()`)
+    eq('trying again counts the attempt', [(await begin(P(1))).ok, (await rec(P(1))).attempts, (await rec(P(1))).failed_step], [true, 2, null])
+  }
+
   {
     const r = await del(P(1))
     eq('delete: ok', [r.ok, r.already], [true, false])
     eq('no balance moved', await ledger(A), before[0])
     eq('no money row changed', await money(), before[1])
     const u = await own1(`select full_name, first_name, last_name, email, avatar_url, payment_details, email_notifications_enabled e, time_zone, deleted_at is not null d from users where id=$1`, [P(1)])
-    eq('the row is anonymous', u, { full_name: 'Former member', first_name: 'Former member', last_name: null, email: `deleted-${P(1)}@deleted.invalid`, avatar_url: null, payment_details: null, e: false, time_zone: null, d: true })
+    eq('the row is anonymous', u, { full_name: 'Deleted member', first_name: 'Deleted member', last_name: null, email: `deleted-${P(1)}@deleted.invalid`, avatar_url: null, payment_details: null, e: false, time_zone: null, d: true })
     const votes = async o => (await own(`select user_id::text u from option_votes where option_id=$1 union all select user_id::text from selections where option_id=$1`, [o])).map(x => x.u).filter(x => x === P(1)).length
     eq('votes and answers on the OPEN question are gone, the decided one keeps them', [await votes(oOpen), await votes(oDone)], [0, 2])
     eq('to-dos released to anyone', await own1(`select assigned_to a, who_mode w, (select assigned_to from trip_checklists where trip_id=$1) c from trip_actions where trip_id=$1`, [A]), { a: null, w: 'anyone', c: null })
@@ -150,12 +206,27 @@
     eq('calendar links and payment details are gone, other people keep theirs', await own(`select (select count(*)::int from calendar_feed_links where user_id=$1) c, (select count(*)::int from calendar_feed_links where user_id=$2) o, (select count(*)::int from payment_handles where user_id=$1) h`, [P(1), P(2)]), [{ c: 0, o: 1, h: 0 }])
     eq('off the unfinished trip', (await own1(`select active a from trip_participants where trip_id=$1 and user_id=$2`, [A, P(1)])).a, false)
     const act = await own1(`select entity->>'label' l, metadata->>'payer_name' p, metadata->>'receiver_name' r from activity_feed where trip_id=$1 and verb='settlement_recorded_on_behalf'`, [A])
-    eq('name scrubbed from the payment activity line', [act.l.startsWith('Former member'), act.p], [true, 'Former member'])
-    eq('... and from the snapshot', (await own1(`select settlement_snapshot->'balances'->0->>'name' n, settlement_snapshot->'transactions'->0->>'fromName' f from trips where id=$1`, [A])), { n: 'Former member', f: 'Former member' })
-    eq('one audit row with no personal data', (await own(`select requested_by, user_id::text u from account_deletions where user_id=$1`, [P(1)])), [{ requested_by: 'self', u: P(1) }])
-    const again = await del(P(1))
-    eq('idempotent: a second call says already', [again.ok, again.already, (await own(`select 1 from account_deletions where user_id=$1`, [P(1)])).length], [true, true, 1])
+    eq('name scrubbed from the payment activity line', [act.l.startsWith('Deleted member'), act.p], [true, 'Deleted member'])
+    eq('... and from the snapshot', (await own1(`select settlement_snapshot->'balances'->0->>'name' n, settlement_snapshot->'transactions'->0->>'fromName' f from trips where id=$1`, [A])), { n: 'Deleted member', f: 'Deleted member' })
+    eq('one record, with the data step done', (await rec(P(1))), { requested_by: 'self', attempts: 2, data: true, files: false, done: false, failed_step: null })
+    // the files step fails, then the sign-in step fails; each is visible and each is finished by going round again
+    for (const step of ['files', 'sign_in']) {
+      await note(P(1), step, false)
+      eq(`failed at ${step}: visible`, [(await rec(P(1))).failed_step, (await rec(P(1))).done, (await check(701)).in_progress], [step, false, true])
+      eq(`... a new attempt after ${step} is accepted`, (await begin(P(1))).ok, true)
+      const again = await del(P(1))
+      eq('... the database step says already', [again.ok, again.already], [true, true])
+    }
     eq('the check says deleted (finish closing the sign-in)', (await check(701)).deleted, true)
+    ok('the site admin may finish it, test account or not', (await begin(P(1), U(10))).ok && (await del(P(1), U(10))).already === true)
+    await note(P(1), 'files', true)
+    await softDelete(P(1))
+    eq('the soft delete does not copy the scrambled address onto the profile', (await own1(`select email e from users where id=$1`, [P(1)])).e, `deleted-${P(1)}@deleted.invalid`)
+    await note(P(1), 'sign_in', true)
+    eq('finished', await rec(P(1)), { requested_by: 'self', attempts: 5, data: true, files: true, done: true, failed_step: null })
+    eq('... and nothing is under way', (await check(701)).in_progress, false)
+    eq('the admin can read the records, another person cannot', [(await call(10, `select count(*)::int n from account_deletions`)).r.n > 0, (await call(702, `select count(*)::int n from account_deletions`)).r.n], [true, 0])
+    eq('the money history never moved', [await ledger(A), await money()], before)
   }
 
   // ---- a deleted account is out of the way
@@ -170,17 +241,124 @@
     ok('list_addable_people leaves deleted accounts out', !list.e && list.r?.i !== P(1), list.e?.message)
   }
 
-  // ---- deleting the sign-in account
+  // ---- a token issued before the deletion cannot write anything
   {
-    await own(`delete from auth.users where id=$1`, [P(1)])
-    eq('anonymised: the row and every money row stay', [(await own(`select 1 from users where id=$1`, [P(1)])).length, await money(), await ledger(A)], [1, before[1], before[0]])
+    for (const [label, sql, params] of [
+      ['edit an expense', `update expenses set description='x' where id=$1`, [ex1]],
+      ['make a trip', `insert into trips(name, location, created_by) values ('x','x',$1)`, [P(1)]],
+      ['comment', `insert into comments(user_id) values ($1)`, [P(1)]],
+      ['make a calendar link', `select calendar_link_create(null)`, []],
+    ]) {
+      const r = await call(701, sql, params)
+      // (a row-security refusal or "no rows" is fine too; what must not happen is a write)
+      ok(`old token: ${label} is refused`, !!r.e, r.r)
+    }
+    await ownx(`CREATE OR REPLACE FUNCTION public.test_definer_write() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=public AS $$ insert into rate_limits(user_id, feature, tokens) values (auth.uid(), 'probe', 1) $$; GRANT EXECUTE ON FUNCTION public.test_definer_write() TO authenticated`)
+    await fails('... including through a definer function', 701, `select test_definer_write()`, [], { hint: 'account_deleted' })
+    await ownx(`DROP FUNCTION public.test_definer_write()`)
+    ok('storage upload refused for the old token', !!(await call(701, `insert into storage.objects(bucket_id, name) values ('receipts', 'x')`)).e)
+    ok('... and allowed for a live one', !(await call(702, `insert into storage.objects(bucket_id, name) values ('receipts', 'y')`)).e)
+    eq('is_active_user', [(await call(701, 'select is_active_user() a')).r.a, (await call(702, 'select is_active_user() a')).r.a], [false, true])
+  }
+
+  // ---- nobody can create a profile row from the app (DB review S2)
+  {
+    eq('no INSERT policy is left on users', (await own(`select policyname from pg_policies where schemaname='public' and tablename='users' and cmd in ('INSERT','ALL')`)), [])
+    await ownx(`ALTER TABLE auth.users DISABLE TRIGGER on_auth_user_created`)
+    await own(`insert into auth.users(id, email) values ($1,'noprofile@example.invalid')`, [U(799)])
+    const rls = (await own1(`select relrowsecurity r from pg_class where oid='public.users'::regclass`)).r
+    await ownx(`ALTER TABLE users ENABLE ROW LEVEL SECURITY; GRANT INSERT ON users TO authenticated`)
+    await fails('a signed-in person without a profile cannot make an admin one', 799, `insert into users(id, email, role, full_name) values ($1,'x@example.invalid','admin','x')`, [U(799)], { code: '42501' })
+    if (!rls) await ownx(`ALTER TABLE users DISABLE ROW LEVEL SECURITY`)
+    await own(`delete from auth.users where id=$1`, [U(799)])
+  }
+
+  // ---- a deleted account cannot be charged; what it already had stays
+  {
+    const G = await mkTrip(5, { end: '2001-01-05' })
+    for (const n of [2, 3, 8]) await join(G, P(n), n === 2 ? 'organizer' : 'participant')
+    const e1 = await expense(G, P(2), 30, [[P(2), 10], [P(3), 10], [P(8), 10]])
+    await own(`insert into settlements(trip_id, from_user_id, to_user_id, amount, settled_at, created_by, status, currency) values ($1,$2,$3,10,now(),$2,'confirmed','GBP')`, [G, P(8), P(2)])
+    eq('setup: the person to be deleted is square', (await del(P(8))).ok, true)
+    const refused = { hint: 'account_deleted' }
+    await fails('a new expense with them in the split', null, `with e as (insert into expenses(trip_id,paid_by,amount,currency,description) values ($1,$2,20,'GBP','new') returning id) insert into expense_splits(expense_id,user_id,amount) select id,$3,10 from e`, [G, P(2), P(8)], refused)
+    await fails('a new expense they paid', null, `insert into expenses(trip_id,paid_by,amount,currency,description) values ($1,$2,20,'GBP','new')`, [G, P(8)], refused)
+    await fails('a new receipt with them on it', null, `insert into expenses(trip_id,paid_by,amount,currency,description,participant_ids) values ($1,$2,20,'GBP','new',$3)`, [G, P(2), [P(2), P(8)]], refused)
+    await fails('their share raised', null, `update expense_splits set amount=15 where expense_id=$1 and user_id=$2`, [e1, P(8)], refused)
+    await fails('... by an upsert too', null, `insert into expense_splits(expense_id,user_id,amount) values ($1,$2,15) on conflict (expense_id,user_id) do update set amount=excluded.amount`, [e1, P(8)], refused)
+    ok('the same share saved again is accepted', !(await call(null, `insert into expense_splits(expense_id,user_id,amount) values ($1,$2,10) on conflict (expense_id,user_id) do update set amount=excluded.amount`, [e1, P(8)])).e)
+    await fails('a payment to them that is not owed', null, `insert into settlements(trip_id,from_user_id,to_user_id,amount,settled_at,created_by,status,currency) values ($1,$2,$3,5,now(),$2,'confirmed','GBP')`, [G, P(2), P(8)], refused)
+    await fails('a balance carried in their name', null, `insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,5,'GBP',$4)`, [G, A, P(8), P(2)], refused)
+    const had = JSON.stringify(await own(`select user_id, amount from expense_splits where expense_id=$1 order by 1`, [e1]))
+    ok('delete the old expense', !(await call(702, `select delete_expense($1)`, [e1])).e || !(await call(null, `delete from expenses where id=$1`, [e1])).e)
+    const restored = await call(702, `select restore_expense($1) j`, [e1])
+    ok('... and Undo puts it back, deleted member and all', !restored.e, restored.e?.message)
+    eq('... exactly', JSON.stringify(await own(`select user_id, amount from expense_splits where expense_id=$1 order by 1`, [e1])), had)
+    ok('a deleted person takes no new share of a receipt', !(await own1(`select $2::uuid = any(_receipt_tagged(id)) t from (insert into expenses(trip_id,paid_by,amount,currency,description,ai_parsed) values ($1,$3,9,'GBP','r',true) returning id) x`, [G, P(8), P(2)]).catch(async () => {
+      const id = (await own1(`insert into expenses(trip_id,paid_by,amount,currency,description,ai_parsed) values ($1,$2,9,'GBP','r',true) returning id`, [G, P(2)])).id
+      return own1(`select $2::uuid = any(_receipt_tagged($1)) t`, [id, P(8)])
+    })).t)
+  }
+
+  // ---- hard deletes of the sign-in account (the dashboard): refused where records would go, allowed where nothing would
+  {
+    await fails('anonymised: refused', null, `delete from auth.users where id=$1`, [P(1)], { msg: 'money records' })
+    const moneyNow = await money()
+    await fails('never anonymised with money history: refused', null, `delete from auth.users where id=$1`, [P(2)], { msg: 'money records' })
+    eq('... and nothing was lost', [(await own(`select 1 from users where id in ($1,$2)`, [P(1), P(2)])).length, await money()], [2, moneyNow])
     await addPerson(P(9), 'Empty')
     await own(`delete from auth.users where id=$1`, [P(9)])
-    eq('never anonymised and nothing on it: removed as before', (await own(`select 1 from users where id=$1`, [P(9)])).length, 0)
-    let msg = null
-    try { await own(`delete from auth.users where id=$1`, [P(2)]) } catch (e) { msg = e.message }
-    ok('never anonymised with money history: refused', !!msg && msg.includes('money records'), msg)
-    eq('... and nothing was lost', [(await own(`select 1 from users where id=$1`, [P(2)])).length, await money()], [1, before[1]])
+    eq('never anonymised and nothing on it: removed by the cascade, as before', (await own(`select 1 from users where id=$1`, [P(9)])).length, 0)
+  }
+
+  // ---- receipts that can no longer be answered do not block for good (functions review S4)
+  {
+    for (const n of [20, 21]) await addPerson(P(n), 'R' + n)
+    const R = await mkTrip(6)
+    await join(R, P(2), 'organizer'); await join(R, P(20))
+    const rid = (await own1(`insert into expenses(trip_id,paid_by,amount,currency,description,ai_parsed,participant_ids,claims_sent_at) values ($1,$2,12,'GBP','r',true,$3,now()) returning id`, [R, P(2), [P(2), P(20)]])).id
+    eq('an answerable receipt blocks', kinds(await check(720)), ['open_receipt'])
+    await own(`update expenses set claim_deadline = now() - interval '1 day' where id=$1`, [rid])
+    eq('past its deadline it does not', kinds(await check(720)), [])
+    await own(`update expenses set claim_deadline = null where id=$1`, [rid])
+    await ownx(`ALTER TABLE trips DISABLE TRIGGER USER`)
+    await own(`update trips set settlement_snapshot='{}'::jsonb where id=$1`, [R])
+    eq('on a frozen trip it does not', kinds(await check(720)), [])
+    await own(`update trips set settlement_snapshot=null, archived_at=now() where id=$1`, [R])
+    await ownx(`ALTER TABLE trips ENABLE TRIGGER USER`)
+    eq('on an archived trip it does not', kinds(await check(720)), [])
+    const r = await del(P(20))
+    eq('... and deletion goes through on the archived trip (the escape hatch), taking them off it', [r.ok, (await own1(`select active a from trip_participants where trip_id=$1 and user_id=$2`, [R, P(20)])).a], [true, false])
+    eq('the trip is still archived and the receipt unchanged', await own1(`select (select archived_at is not null from trips where id=$1) a, (select claims_closed_at is null from expenses where id=$2) open`, [R, rid]), { a: true, open: true })
+    eq('their share of the leftovers goes to the people still here', (await own1(`select $2::uuid = any(_receipt_tagged($1)) t`, [rid, P(20)])).t, false)
+    // money on its way blocks until it is confirmed
+    const Q = await mkTrip(7, { end: '2001-01-05' })
+    await join(Q, P(2), 'organizer'); await join(Q, P(21))
+    await expense(Q, P(2), 10, [[P(21), 10]])
+    await own(`insert into settlements(trip_id,from_user_id,to_user_id,amount,settled_at,created_by,status,currency) values ($1,$2,$3,10,now(),$2,'marked_paid','GBP')`, [Q, P(21), P(2)])
+    ok('a payment waiting to be confirmed blocks', kinds(await check(721)).includes('open_payment'), kinds(await check(721)))
+  }
+
+  // ---- DEPENDS ON THE FIX FOR DB REVIEW S1, which lives in 20261223110000_trip_lifecycle.sql (another package).
+  // Live has CHECK (conditional_date >= CURRENT_DATE - 1) on trip_participants, so a member whose conditional date has passed cannot be updated, and deletion's
+  // "leave" step fails with a raw 23514. Strict as soon as the lifecycle migration deals with that column; until then it reports PENDING and asserts the known fault.
+  {
+    await addPerson(P(22), 'Cond')
+    const S = await mkTrip(8)
+    await join(S, P(2), 'organizer'); await join(S, P(22))
+    await ownx(`ALTER TABLE trip_participants DROP CONSTRAINT IF EXISTS conditional_date_future`)
+    await own(`update trip_participants set conditional_type='date', conditional_date = current_date - 30 where trip_id=$1 and user_id=$2`, [S, P(22)])
+    await ownx(`ALTER TABLE trip_participants ADD CONSTRAINT conditional_date_future CHECK (conditional_date >= CURRENT_DATE - 1) NOT VALID`)
+    const LIFE = M + '20261223110000_trip_lifecycle.sql'
+    const fixed = /conditional_date/.test(fs.readFileSync(LIFE, 'utf8'))
+    if (fixed) { await jwt(null); await db.exec(fs.readFileSync(LIFE, 'utf8')) }
+    const r = await call('svc', `select delete_account($1,$1) j`, [P(22)])
+    if (fixed) eq('[needs S1 fix] a member with a past conditional date can delete their account', r.r?.j?.ok ?? r.e?.message, true)
+    else {
+      console.log('PENDING [needs S1 fix in 20261223110000] a member with a past conditional date cannot delete their account yet')
+      ok('[S1 not merged] it fails on exactly that constraint, nothing else', !!r.e && r.e.message.includes('conditional_date_future'), r.e?.message ?? r.r)
+    }
+    await ownx(`ALTER TABLE trip_participants DROP CONSTRAINT IF EXISTS conditional_date_future`)
   }
 
   // ---- test accounts (site admin)
@@ -220,7 +398,7 @@
       const id = old => { if (!ids.has(old)) ids.set(old, `d0000000-${String(i).padStart(4, '0')}-0000-0000-${String(ids.size + 1).padStart(12, '0')}`); return ids.get(old) }
       const everyone = new Set([...c.people, ...c.expenses.flatMap(e => [e.paid_by, ...(e.splits ?? []).map(s => s.user_id), ...(e.itemised?.claims ?? []).map(k => k.user_id)]), ...c.settlements.flatMap(s => [s.from, s.to]), ...c.carryovers.flatMap(k => [k.from, k.to])])
       await mkTrip(1000 + i, { base: c.base })
-      for (const p of everyone) { await own(`insert into users(id, role, full_name, email, is_test) values ($1,'member','C',$2,true)`, [id(p), id(p) + '@example.invalid']); await join(trip, id(p)) }
+      for (const p of everyone) { await own(`insert into auth.users(id) values ($1)`, [id(p)]); await own(`insert into users(id, role, full_name, email, is_test) values ($1,'member','C',$2,true)`, [id(p), id(p) + '@example.invalid']); await join(trip, id(p)) }
       for (const e of c.expenses) {
         const eid = (await own1(`insert into expenses(trip_id, paid_by, amount, currency, fx_rate, description, status, ai_parsed) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
           [trip, id(e.paid_by), e.amount, e.currency, e.fx_rate, 'c', e.itemised ? 'pending_allocation' : 'confirmed', !!e.itemised])).id
@@ -271,6 +449,9 @@
   if (fs.existsSync(ROLLD)) {
     let m = null; try { await jwt(null); await db.exec(fs.readFileSync(ROLLD, 'utf8')) } catch (e) { m = e.message }
     ok('rollback applies', m === null, m)
+    eq('rollback: the sign-in key is as before, the deleted rows stay protected, the insert policy is back', [await fkDef(), (await own(`select 1 from pg_trigger where tgname='guard_profile_delete'`)).length, (await own(`select 1 from pg_policies where policyname='Users can insert own profile'`)).length], [keyBefore, 1, 1])
     await jwt(null); await db.exec(fs.readFileSync(MIGD, 'utf8'))
+    eq('and applies again', await fkDef(), keyBefore)
   }
+  await ownx(`ALTER TABLE users DROP CONSTRAINT users_id_fkey; DROP TRIGGER on_user_email_changed ON auth.users`)
 }

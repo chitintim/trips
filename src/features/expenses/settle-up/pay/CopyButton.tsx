@@ -29,7 +29,7 @@ export function CopyButton({ text, label, onCopy }: CopyButtonProps) {
         })
       }}
     >
-      <span aria-live="polite">{state === 'copied' ? 'Copied ✓' : state === 'failed' ? "Couldn't copy" : label}</span>
+      <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? "Couldn't copy" : label}</span>
     </Button>
   )
 }

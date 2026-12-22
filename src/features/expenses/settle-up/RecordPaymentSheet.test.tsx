@@ -38,7 +38,10 @@ describe('RecordPaymentSheet', () => {
     supabaseMock.rpc.mockResolvedValueOnce({ data: { id: 's1', status: 'marked_paid', amount: 40, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000 }, error: null })
     const onClose = vi.fn()
     ui(false, onClose)
-    expect((screen.getByRole('button', { name: 'Record payment' }) as HTMLButtonElement).disabled).toBe(true)
+    // with nothing filled in, a tap says what is missing and writes nothing
+    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }))
+    expect(screen.getByRole('alert').textContent).toBe('Choose who you paid.')
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
     fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '40' } })
     const button = screen.getByRole('button', { name: 'Record that I paid Sam £40.00' })

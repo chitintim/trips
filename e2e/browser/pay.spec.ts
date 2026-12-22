@@ -50,7 +50,7 @@ test('each button opens exactly the built address, and nothing is written until 
   await expect(page.getByText(/Olive.* changed how they'd like to be paid on/)).toBeVisible()
 
   await openLink(page, /with PayPal/)
-  await openLink(page, 'Pay with Monzo')
+  await openLink(page, /^Pay .+ with Monzo$/)
   expect(opened).toEqual([`https://paypal.me/OliveO/${amount}GBP`, 'https://monzo.me/olive'])
   expect(mock.writesTo('rpc/record_payment')).toHaveLength(0)
 

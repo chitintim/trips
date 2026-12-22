@@ -41,12 +41,12 @@ export function ShareClaimLink({ code, title }: { code: string; title: string })
             Share claim link
           </Button>
         )}
-        <Button variant={canShare ? 'ghost' : 'secondary'} size="sm" onClick={copy}>
+        <Button variant={canShare ? 'quiet' : 'secondary'} size="sm" onClick={copy}>
           {canShare ? 'Copy link' : 'Share claim link (copy)'}
         </Button>
       </div>
-      {shown && <p className="text-xs break-all select-all text-[var(--text-secondary)]">{url}</p>}
-      <p className="text-xs text-[var(--text-muted)]">People need to be signed in to Trips to open it.</p>
+      {shown && <p className="text-meta break-all select-all text-[var(--text-secondary)]">{url}</p>}
+      <p className="text-meta text-[var(--text-muted)]">People need to be signed in to Trips to open it.</p>
     </div>
   )
 }

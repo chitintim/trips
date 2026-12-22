@@ -13,18 +13,18 @@ export function RemoveRecordedPaymentButton({ tripId, settlementId, receiverName
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
-    <div className="pl-9 pt-0.5 space-y-1.5">
-      <Button size="sm" variant="ghost" onClick={() => { setError(null); setOpen(true) }}>
+    <div className="space-y-2">
+      <Button size="sm" variant="danger-quiet" onClick={() => { setError(null); setOpen(true) }}>
         Remove this payment
       </Button>
-      {error && <p className="text-xs text-danger-700 dark:text-danger-300" role="alert">{error}</p>}
+      {error && <p className="text-meta text-[var(--text-danger)]" role="alert">{error}</p>}
       <Modal isOpen={open} onClose={() => (remove.isPending ? undefined : setOpen(false))} title={REMOVE_PAYMENT_TITLE} size="sm">
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">{removePaymentBody(receiverName, true)}</p>
+        <div className="space-y-4">
+          <p className="text-body text-[var(--text-secondary)]">{removePaymentBody(receiverName, true)}</p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setOpen(false)} disabled={remove.isPending}>Cancel</Button>
+            <Button variant="secondary" onClick={() => setOpen(false)} disabled={remove.isPending}>Keep it</Button>
             <Button
-              variant="primary"
+              variant="danger"
               isLoading={remove.isPending}
               onClick={() =>
                 remove.mutate(settlementId, {

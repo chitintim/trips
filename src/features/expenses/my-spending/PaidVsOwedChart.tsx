@@ -17,10 +17,10 @@ export function PaidVsOwedChart({ entries, currency }: PaidVsOwedChartProps) {
     <div className="space-y-3">
       {entries.map((entry) => (
         <div key={entry.userId}>
-          <p className="text-xs font-medium text-[var(--text-secondary)] mb-1 truncate">{entry.name}</p>
+          <p className="mb-1 break-words text-meta font-medium text-[var(--text-secondary)]">{entry.name}</p>
           <div className="space-y-1">
-            <BarRow label="Paid" value={entry.paidMajor} max={maxValue} color="var(--color-success-500, #22c55e)" currency={currency} />
-            <BarRow label="Owed" value={entry.owedMajor} max={maxValue} color="var(--color-accent-500, #6366f1)" currency={currency} />
+            <BarRow label="Paid" value={entry.paidMajor} max={maxValue} color="var(--action)" currency={currency} />
+            <BarRow label="Owed" value={entry.owedMajor} max={maxValue} color="var(--border-control)" currency={currency} />
           </div>
         </div>
       ))}
@@ -32,7 +32,7 @@ function BarRow({ label, value, max, color, currency }: { label: string; value: 
   const percent = max > 0 ? Math.min(100, (value / max) * 100) : 0
   return (
     <div className="flex items-center gap-2">
-      <span className="text-[11px] text-[var(--text-muted)] w-9 shrink-0">{label}</span>
+      <span className="w-12 shrink-0 text-meta text-[var(--text-muted)]">{label}</span>
       {/* Audit finding #10: siblings (DayByDayBarChart/CategoryDonutChart) both label their SVGs -- these per-row bars didn't. */}
       <svg
         viewBox="0 0 100 8"
@@ -43,10 +43,10 @@ function BarRow({ label, value, max, color, currency }: { label: string; value: 
         role="img"
         aria-label={`${label}: ${formatMoney(value, currency)}`}
       >
-        <rect x="0" y="0" width="100" height="8" rx="2" fill="var(--surface-sunken, #f3f4f6)" />
+        <rect x="0" y="0" width="100" height="8" rx="2" fill="var(--surface-sunken)" />
         <rect x="0" y="0" width={percent} height="8" rx="2" fill={color} />
       </svg>
-      <span className="text-xs tabular-nums w-16 text-right shrink-0">{formatMoney(value, currency)}</span>
+      <span className="w-20 shrink-0 text-right text-meta tabular-nums">{formatMoney(value, currency)}</span>
     </div>
   )
 }

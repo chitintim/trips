@@ -47,16 +47,16 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
   }
 
   return (
-    <div className="pl-9 pt-0.5 space-y-1.5">
-      {view.statusLine && <p className="text-xs font-medium text-warn-700 dark:text-warn-300">{view.statusLine}</p>}
-      {view.helpText && <p className="text-xs text-[var(--text-muted)]">{view.helpText}</p>}
+    <div className="space-y-2">
+      {view.statusLine && <p className="text-meta font-medium text-[var(--text-warn)]">{view.statusLine}</p>}
+      {view.helpText && <p className="text-meta text-[var(--text-muted)]">{view.helpText}</p>}
       {view.actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {view.actions.map((a) => (
             <Button
               key={a}
               size="sm"
-              variant={a === 'ask_again' ? 'primary' : a === 'retract' && !view.statusLine ? 'ghost' : 'secondary'}
+              variant={a === 'ask_again' || (a === 'retract' && view.statusLine) ? 'secondary' : 'quiet'}
               disabled={busy}
               isLoading={(a === 'not_arrived' && dispute.isPending) || (a === 'ask_again' && askAgain.isPending)}
               onClick={() => run(a)}
@@ -66,15 +66,15 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
           ))}
         </div>
       )}
-      {note && <p className="text-xs text-[var(--text-secondary)]" role="status">{note}</p>}
-      {error && <p className="text-xs text-danger-700 dark:text-danger-300" role="alert">{error}</p>}
+      {note && <p className="text-meta text-[var(--text-secondary)]" role="status">{note}</p>}
+      {error && <p className="text-meta text-[var(--text-danger)]" role="alert">{error}</p>}
       <Modal isOpen={confirmRetract} onClose={() => ((retract.isPending || removeRecorded.isPending) ? undefined : setConfirmRetract(false))} title={recordedByHand ? REMOVE_PAYMENT_TITLE : RETRACT_CONFIRM_TITLE} size="sm">
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">{recordedByHand ? removePaymentBody(receiverName, false) : retractConfirmBody(receiverName, recordedOnBehalf)}</p>
+        <div className="space-y-4">
+          <p className="text-body text-[var(--text-secondary)]">{recordedByHand ? removePaymentBody(receiverName, false) : retractConfirmBody(receiverName, recordedOnBehalf)}</p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirmRetract(false)} disabled={retract.isPending || removeRecorded.isPending}>Cancel</Button>
+            <Button variant="secondary" onClick={() => setConfirmRetract(false)} disabled={retract.isPending || removeRecorded.isPending}>Keep it</Button>
             <Button
-              variant="primary"
+              variant={recordedByHand ? 'danger' : 'primary'}
               isLoading={retract.isPending || removeRecorded.isPending}
               onClick={() =>
                 recordedByHand

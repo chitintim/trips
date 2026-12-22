@@ -43,13 +43,13 @@ export function ShareRestNowSheet({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Share the rest now?">
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-body text-[var(--text-secondary)]">
           This closes replies on {expense.vendor_name || expense.description} today. Here is what it will charge:
         </p>
         <LeftoverPreviewBox preview={preview} people={people} participants={participants} currency={expense.currency} showRule={false} />
-        <p className="text-xs text-[var(--text-muted)]">{LEFTOVER_RULE.replace(/^After that, a/, 'A')}</p>
+        <p className="text-meta text-[var(--text-muted)]">{LEFTOVER_RULE.replace(/^After that, a/, 'A')}</p>
         <div className="flex gap-2 justify-end">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="quiet" onClick={onClose}>
             Not now
           </Button>
           <Button variant="primary" onClick={confirm} isLoading={apply.isPending} disabled={preview.isLoading}>

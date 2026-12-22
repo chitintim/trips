@@ -1,0 +1,169 @@
+/**
+ * One payment row on Settle up, read as a sentence: who, "pays you", how much. Everything that belongs to it sits under it: pay buttons,
+ * what happened, "It hasn't arrived". The `confirm` variant is the card for a payment waiting for the viewer's "Confirm received".
+ */
+import type { ReactNode } from 'react'
+import { Badge, Button, Row, UserAvatar } from '../../../../components/ui'
+import { deviceZone, formatInstantDay } from '../../../../lib/time'
+import { toMinorUnits } from '../../../../lib/money/minorUnits'
+import { isRecordedByHand } from '../../../../lib/queries/useRecordPayment'
+import type { Settlement } from '../../../../lib/queries/useSettlements'
+import type { ParticipantWithUser } from '../../../../lib/queries/useTrip'
+import type { ActivityFeedEntry } from '../../../../lib/queries/useActivityFeed'
+import { formatMoney } from '../../lib/formatMoney'
+import { onBehalfActions, onBehalfLabel, type OnBehalfAction, type OnBehalfRecord } from '../settleOnBehalf'
+import { paymentNoticeLines, type PaymentNoticeInfo } from '../paymentNoticeStatus'
+import { archivedDisputeView, disputeView, reAsksUsed } from '../paymentDispute'
+import { OnBehalfMenu } from '../OnBehalfMenu'
+import { DisputeActions } from '../DisputeActions'
+import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
+import { paymentSentence } from './paymentSentence'
+
+/** Audit finding #8: the status badge used to render the raw database value. */
+const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Marked paid', confirmed: 'Confirmed' }
+
+export interface PaymentContext {
+  tripId: string
+  baseCurrency: string
+  viewerId: string | undefined
+  canManageTrip: boolean
+  archived: boolean
+  moneyLocked: boolean
+  nameById: Record<string, string>
+  avatarOf: (userId: string) => ParticipantWithUser['user'] | undefined
+  onBehalfRecords: Map<string, OnBehalfRecord>
+  noticeInfo: Map<string, PaymentNoticeInfo>
+  activityEntries: ActivityFeedEntry[]
+  managerIds: Set<string>
+  disputeOn: boolean
+  mismatches: Map<string, number>
+  behalfBusy: boolean
+  onBehalf: (s: Settlement, action: OnBehalfAction) => void
+  onMarkPaid: (settlementId: string) => void
+  onConfirm: (s: Settlement) => void
+  payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => ReactNode
+}
+
+export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Settlement; context: PaymentContext; variant?: 'row' | 'confirm'; filled: boolean }) {
+  const fromMe = s.from_user_id === c.viewerId
+  const toMe = s.to_user_id === c.viewerId
+  const fromName = c.nameById[s.from_user_id] ?? 'Someone'
+  const toName = c.nameById[s.to_user_id] ?? 'someone'
+  const currency = s.currency ?? c.baseCurrency
+  const amount = formatMoney(s.amount, currency)
+  const day = (iso: string) => formatInstantDay(iso, deviceZone(), { year: true })
+  const paidDate = formatInstantDay(s.settled_at, deviceZone(), { year: true })
+  const mismatchAmount = c.mismatches.get(s.id)
+  const behalfActions = onBehalfActions(s, { canManageTrip: c.canManageTrip, viewerId: c.viewerId, receiverName: toName })
+  const rec = c.onBehalfRecords.get(s.id)
+  const behalfLabel = onBehalfLabel(s, rec, rec?.actorId ? (c.nameById[rec.actorId] ?? 'an organiser') : 'an organiser', toName, day)
+  const dView = disputeView(
+    s,
+    { viewerId: c.viewerId, canManageTrip: c.canManageTrip },
+    { supported: c.disputeOn, reAsksUsed: reAsksUsed(c.activityEntries, s, c.managerIds), payerName: fromName, receiverName: toName }
+  )
+  const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
+
+  // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
+  let caption: string | null = null
+  if (s.status === 'suggested') {
+    caption = c.archived ? null : fromMe ? "Still owed — mark it paid once you've sent the money." : toMe ? `Waiting for ${fromName} to pay.` : null
+  } else if (s.status === 'marked_paid') {
+    const via = s.payment_method ? ` via ${s.payment_method}` : ''
+    caption = fromMe
+      ? `You marked this paid on ${paidDate}${via} — waiting for ${toName} to confirm.`
+      : toMe
+        ? `${fromName} marked this paid on ${paidDate}${via} — confirm once you've received it.`
+        : null
+  } else if (s.status === 'confirmed') {
+    caption = 'Received — payment complete.'
+  }
+
+  const showNote = !!s.notes && (c.canManageTrip || fromMe || toMe)
+  const paidVia = (s.payment_method || s.notes) && s.status !== 'suggested' && !(variant === 'confirm' && !showNote)
+  const menu = <OnBehalfMenu paymentLabel={`${fromName} to ${toName}`} actions={behalfActions} disabled={c.behalfBusy} onSelect={(a) => c.onBehalf(s, a)} />
+  const person = fromMe ? { id: s.to_user_id, name: toName } : { id: s.from_user_id, name: fromName }
+  const words = paymentSentence(fromName, toName, fromMe, toMe, s.status !== 'suggested')
+
+  const details = (
+    <>
+      {paidVia && (
+        <p className="text-meta text-[var(--text-muted)]">
+          Paid via {s.payment_method ?? 'an unspecified method'} on {paidDate}
+          {showNote ? ` — "${s.notes}"` : ''}
+        </p>
+      )}
+      {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
+      {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
+        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>
+          Confirm received
+        </Button>
+      )}
+      <DisputeActions
+        tripId={c.tripId}
+        settlementId={s.id}
+        payerName={fromName}
+        receiverName={toName}
+        view={c.archived ? archivedDisputeView(dView, isRecordedByHand(s)) : dView}
+        recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'}
+        recordedByHand={isRecordedByHand(s)}
+      />
+      {isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
+        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} />
+      )}
+      {noticeLines.map((line) => (
+        <p key={line} className="text-meta text-[var(--text-muted)]">
+          {line}
+        </p>
+      ))}
+      {s.status === 'marked_paid' && mismatchAmount !== undefined && (
+        <p className="text-meta text-[var(--text-warn)]">
+          Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatchAmount, currency)} instead of {amount}. This record is
+          kept — an organiser should review before confirming.
+        </p>
+      )}
+      {!c.archived && fromMe && s.status === 'suggested' && (
+        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
+          Mark paid
+        </Button>
+      )}
+      {fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
+    </>
+  )
+
+  if (variant === 'confirm') {
+    return (
+      <div id={`settlement-${s.id}`} className="space-y-2 p-4">
+        <div className="flex items-start gap-3">
+          <p className="min-w-0 flex-1 break-words text-body font-semibold text-[var(--text-primary)]">
+            {fromName} says they paid you <span className="whitespace-nowrap tabular-nums">{amount}</span>
+          </p>
+          {menu}
+        </div>
+        {details}
+      </div>
+    )
+  }
+
+  return (
+    <div id={`settlement-${s.id}`}>
+      <Row
+        leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt={person.name} />}
+        title={words.who}
+        meta={words.does}
+        trailing={
+          <>
+            <span className="block">{amount}</span>
+            {s.status !== 'suggested' && (
+              <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm">
+                {STATUS_LABELS[s.status] ?? s.status}
+              </Badge>
+            )}
+          </>
+        }
+        action={behalfActions.length > 0 ? menu : undefined}
+      />
+      <div className="space-y-2 px-4 pb-3 empty:hidden">{details}</div>
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Card, StatCard, Skeleton, Badge } from '../../../components/ui'
+import { Banner, Card, Section, Skeleton } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
@@ -66,66 +66,67 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
   )
 
   if (isLoading || (!overview && !isError)) {
-    return (
-      <div className="space-y-4">
-        <Skeleton variant="card" height={100} />
-        <Skeleton variant="card" height={200} />
-      </div>
-    )
+    return <Skeleton variant="list" lines={6} />
   }
 
   if (isError || !overview) {
     return <ExpenseFetchErrorState label="your spending" onRetry={() => refetch()} />
   }
 
+  const money = (v: number) => formatMoney(v, trip.base_currency)
+  const owed = overview.netBalanceMajor >= 0
+  const figures: [string, string][] = [
+    ['I paid', money(overview.totalPaidMajor)],
+    ['My share', money(overview.myShareMajor)],
+    ['Daily average', money(overview.dailyAverageMajor)],
+  ]
+
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard label="I paid" value={formatMoney(overview.totalPaidMajor, trip.base_currency)} size="sm" />
-        <StatCard label="My share" value={formatMoney(overview.myShareMajor, trip.base_currency)} size="sm" />
-        <StatCard
-          label="Net balance"
-          value={formatMoney(Math.abs(overview.netBalanceMajor), trip.base_currency)}
-          delta={overview.netBalanceMajor >= 0 ? 'owed to you' : 'you owe'}
-          deltaDirection={overview.netBalanceMajor >= 0 ? 'up' : 'down'}
-          size="sm"
-        />
-        <StatCard label="Daily average" value={formatMoney(overview.dailyAverageMajor, trip.base_currency)} size="sm" />
-      </div>
+    <div className="space-y-6">
+      <Card className="space-y-3">
+        <div>
+          <p className="text-meta text-[var(--text-muted)]">Net balance · {owed ? 'owed to you' : 'you owe'}</p>
+          <p className={`text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
+        </div>
+        <dl className="space-y-1 text-body">
+          {figures.map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-3">
+              <dt className="text-[var(--text-secondary)]">{label}</dt>
+              <dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
 
       {overview.expensesMissingRate.length > 0 && (
-        <Badge variant="warning">
-          ⚠️ {overview.expensesMissingRate.length} expense{overview.expensesMissingRate.length === 1 ? '' : 's'} missing FX rates — excluded above
-        </Badge>
+        <Banner tone="warn">
+          {overview.expensesMissingRate.length} expense{overview.expensesMissingRate.length === 1 ? '' : 's'} missing FX rates — excluded above
+        </Banner>
       )}
 
-      <Card>
-        <Card.Title>Spending by category</Card.Title>
-        <Card.Content>
+      <Section title="Spending by category">
+        <Card>
           <CategoryDonutChart entries={categoryBreakdown} currency={trip.base_currency} />
-        </Card.Content>
-      </Card>
+        </Card>
+      </Section>
 
-      <Card>
-        <Card.Title>Spend per day</Card.Title>
-        <Card.Content>
+      <Section title="Spend per day">
+        <Card>
           <DayByDayBarChart entries={dayBreakdown} currency={trip.base_currency} />
-        </Card.Content>
-      </Card>
+        </Card>
+      </Section>
 
-      <Card>
-        <Card.Title>Paid vs owed, by person</Card.Title>
-        <Card.Content>
+      <Section title="Paid vs owed, by person">
+        <Card>
           <PaidVsOwedChart entries={paidVsOwed} currency={trip.base_currency} />
-        </Card.Content>
-      </Card>
+        </Card>
+      </Section>
 
-      <Card>
-        <Card.Title>Receipts</Card.Title>
-        <Card.Content>
+      <Section title="Receipts">
+        <Card>
           <ReceiptGallery expenses={expenses} />
-        </Card.Content>
-      </Card>
+        </Card>
+      </Section>
     </div>
   )
 }

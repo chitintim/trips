@@ -1,4 +1,4 @@
-import { EmptyState, UserAvatar } from '../../../components/ui'
+import { EmptyState, Icon, UserAvatar } from '../../../components/ui'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
 import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
 import { formatClaimQuantity } from './claimFractions'
@@ -21,7 +21,7 @@ export interface ClaimMatrixProps {
 function sourceInfo(row: ClaimRow, people: ReceiptPerson[], participants: ParticipantWithUser[]): { mark: string; words: string } {
   switch (row.source) {
     case 'on_behalf':
-      return { mark: '✎', words: row.created_by && row.created_by !== row.user_id ? `put down by ${labelOfUser(row.created_by, people, participants)}` : 'claimed by themselves' }
+      return { mark: '*', words: row.created_by && row.created_by !== row.user_id ? `put down by ${labelOfUser(row.created_by, people, participants)}` : 'claimed by themselves' }
     case 'shared':
       return { mark: '÷', words: 'shared' }
     default:
@@ -49,7 +49,7 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
     return (
       <EmptyState
         compact
-        icon="🧾"
+        icon={<Icon name="receipt" />}
         title="No one is on this expense yet"
         description="Add people to the expense itself before claims can be matched against them."
       />
@@ -66,7 +66,7 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto -mx-4 px-4">
-        <table className="min-w-full text-sm border-collapse">
+        <table className="min-w-full text-meta border-collapse">
           <thead>
             <tr>
               <th className="text-left py-2 pr-3 font-medium text-[var(--text-secondary)] sticky left-0 bg-[var(--surface-page)]">Item</th>
@@ -74,31 +74,31 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
                 <th key={p.user_id} className="px-2 py-2 font-medium text-[var(--text-secondary)]">
                   <div className="flex flex-col items-center gap-1">
                     <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
-                    <span className="text-[11px] max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? p.user.email}>
+                    <span className="text-label max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? p.user.email}>
                       {headerLabels.get(p.user_id)?.label ?? p.user.full_name?.split(' ')[0] ?? p.user.email}
                     </span>
                   </div>
                 </th>
               ))}
-              {anyLeft && <th className="px-2 py-2 text-xs font-medium text-[var(--text-secondary)]">Left</th>}
+              {anyLeft && <th className="px-2 py-2 text-meta font-medium text-[var(--text-secondary)]">Left</th>}
             </tr>
           </thead>
           <tbody>
             {lineItems.map((li) => (
               <tr key={li.id} className="border-t border-[var(--border-subtle)]">
-                <td className="py-2 pr-3 sticky left-0 bg-[var(--surface-page)] max-w-32" title={li.name_original !== li.name_english ? `${li.name_original}` : undefined}>
-                  <span className="block truncate">
+                <td className="py-2 pr-3 sticky left-0 bg-[var(--surface-page)] min-w-32 max-w-48" title={li.name_original !== li.name_english ? `${li.name_original}` : undefined}>
+                  <span className="block break-words">
                     <span className="text-[var(--text-muted)] tabular-nums">{li.line_number}.</span> {li.name_english || li.name_original}
                   </span>
                   {li.name_english && li.name_original && li.name_original !== li.name_english && (
-                    <span className="block truncate text-xs text-[var(--text-secondary)]">{li.name_original}</span>
+                    <span className="block break-words text-meta text-[var(--text-secondary)]">{li.name_original}</span>
                   )}
                 </td>
                 {columns.map((p) => {
                   const rows = rowsFor(li.id, p.user_id)
                   if (rows.length === 0) {
                     return (
-                      <td key={p.user_id} className="px-2 py-2 text-center text-xs text-[var(--text-muted)]">
+                      <td key={p.user_id} className="px-2 py-2 text-center text-meta text-[var(--text-muted)]">
                         <span aria-label="nothing">—</span>
                       </td>
                     )
@@ -107,25 +107,25 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
                   // ONE row per person and line: its own part and/or a share of the leftovers inside it.
                   const infos = rows.flatMap((r) => [
                     ...(hasOwnClaim(r) ? [sourceInfo(r, receiptPeople, participants)] : []),
-                    ...(claimLeftoverAmount(r) > 0 || claimLeftoverQuantity(r) > 0 ? [{ mark: '↺', words: 'share of the leftovers' }] : []),
+                    ...(claimLeftoverAmount(r) > 0 || claimLeftoverQuantity(r) > 0 ? [{ mark: '+', words: 'share of the leftovers' }] : []),
                   ])
                   const words = infos.map((i) => i.words).join(', ')
                   return (
-                    <td key={p.user_id} className="px-2 py-2 text-center tabular-nums text-xs" title={words} aria-label={`${formatClaimQuantity(qty)}, ${words}`}>
+                    <td key={p.user_id} className="px-2 py-2 text-center tabular-nums text-meta" title={words} aria-label={`${formatClaimQuantity(qty)}, ${words}`}>
                       <span>{formatClaimQuantity(qty)}</span>
-                      <sup className="ml-0.5 text-[var(--text-muted)]">{[...new Set(infos.map((i) => i.mark).filter(Boolean))].join('')}</sup>
+                      <sup className="ml-1 text-[var(--text-muted)]">{[...new Set(infos.map((i) => i.mark).filter(Boolean))].join('')}</sup>
                     </td>
                   )
                 })}
                 {anyLeft && (
-                  <td className="px-2 py-2 text-center text-xs tabular-nums text-[var(--text-secondary)]">{leftFor(li) > 0 ? formatMoneyMinor(leftFor(li), currency) : ''}</td>
+                  <td className="px-2 py-2 text-center text-meta tabular-nums text-[var(--text-secondary)]">{leftFor(li) > 0 ? formatMoneyMinor(leftFor(li), currency) : ''}</td>
                 )}
               </tr>
             ))}
             <tr className="border-t-2 border-[var(--border-default)] font-medium">
               <td className="py-2 pr-3 sticky left-0 bg-[var(--surface-page)]">Total</td>
               {columns.map((p) => (
-                <td key={p.user_id} className="px-2 py-2 text-center text-xs tabular-nums">
+                <td key={p.user_id} className="px-2 py-2 text-center text-meta tabular-nums">
                   {formatMoney(fromMinorUnits(totalFor(p.user_id), currency), currency)}
                 </td>
               ))}
@@ -135,9 +135,9 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
         </table>
       </div>
 
-      <p className="text-xs text-[var(--text-muted)]">
+      <p className="text-meta text-[var(--text-muted)]">
         Each cell is how much of the item that person had. The total row is what they owe, including their share of tax and service.
-        {hasMarkers && ' ✎ put down by someone else · ÷ shared · ↺ share of the leftovers.'} {formatMoney(expense.amount, currency)} in all.
+        {hasMarkers && ' * put down by someone else · ÷ shared · + share of the leftovers.'} {formatMoney(expense.amount, currency)} in all.
       </p>
     </div>
   )

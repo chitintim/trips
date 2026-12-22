@@ -1,0 +1,51 @@
+import { useMemo } from 'react'
+import { useAuth } from '../../../hooks/useAuth'
+import { useParticipants } from '../../../lib/queries/useTrip'
+import { useExpenses } from '../../../lib/queries/useExpenses'
+import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
+import { useMoneyInputsSettled } from '../../expenses/money-space/useMoneyInputsSettled'
+import { buildMoneyPositionView } from '../../expenses/money-space/moneyPositionView'
+import { personName } from '../../people/lib/personName'
+import type { Trip } from '../../../types'
+
+/**
+ * Where the person stands, using the SAME balance maths and words as the Money tab (explainMoneyPosition + buildMoneyPositionView), so money already
+ * marked paid is never called "You owe", and a frozen trip with stale suggested rows is never called square. Null until there is something to read.
+ */
+export function useMoneyPosition(trip: Trip) {
+  const { user } = useAuth()
+  const { data: participants = [] } = useParticipants(trip.id)
+  const { data: expensesData } = useExpenses(trip.id)
+  const { data: settlements = [] } = useSettlements(trip.id)
+  // Folded cross-trip carryovers move real money on this trip: without them a phantom (even sign-flipped) balance would show once a
+  // carryover-inclusive settlement is paid, disagreeing with Money / Settle up. Same maths, same inputs, everywhere.
+  const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
+  const inputsSettled = useMoneyInputsSettled(trip.id)
+
+  return useMemo(() => {
+    if (!user || participants.length === 0) return null
+    const names: Record<string, string> = {}
+    for (const p of participants) names[p.user_id] = personName(p.user, { fallback: 'someone' })
+    const equation = explainMoneyPosition({
+      expenses: expensesData?.expenses ?? [],
+      settlements,
+      participantUserIds: participants.map((p) => p.user_id),
+      currentUserId: user.id,
+      baseCurrency: trip.base_currency,
+      carryovers,
+      frozen: trip.settlement_snapshot != null,
+      inputsSettled,
+      names,
+    })
+    return {
+      view: buildMoneyPositionView(equation),
+      kind: equation.headline.kind,
+      amount: equation.headline.amount,
+      currency: equation.currency,
+      hasExpenses: (expensesData?.expenses ?? []).length > 0,
+    }
+  }, [user, participants, expensesData, settlements, trip.base_currency, trip.settlement_snapshot, carryovers, inputsSettled])
+}
+
+export type MoneyPosition = NonNullable<ReturnType<typeof useMoneyPosition>>

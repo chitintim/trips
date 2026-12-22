@@ -1,24 +1,18 @@
-import { formatDateRange } from '../../../lib/time'
 import { useMemo } from 'react'
-import { Button, Card, useToast } from '../../../components/ui'
+import { useToast } from '../../../components/ui'
+import { formatDateRange } from '../../../lib/time'
 import { useOptimisticUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useSections, useVotes, useUpdateSection } from '../../../lib/queries/usePlanning'
 import { useTripActivityLog } from '../../organizer'
-import { parseDatesPending, computeDatePollWinner, isDatePollClosed, mergeChaseSettingsJson, TRIP_DATES_SECTION_TITLE } from '../lib/datePoll'
 import { buildDecisionMetadata, readDecidedOptionId } from '../../decisions/lib/closeDecision'
+import { parseDatesPending, computeDatePollWinner, isDatePollClosed, mergeChaseSettingsJson, TRIP_DATES_SECTION_TITLE } from './datePoll'
 import type { Trip } from '../../../types'
 
-export interface SetDatesFromWinnerCardProps {
-  trip: Trip
-}
-
 /**
- * Organizer card shown once the "Trip dates" poll has closed while
- * chase_settings.dates_pending is still set (UX_REDESIGN Part 2): one tap
- * sets the trip's real start/end from the winning range and clears the
- * pending flag.
+ * Once the "Trip dates" question has closed while chase_settings.dates_pending is still set: the winning range, and `apply`, which sets the trip's real
+ * start and end from it and clears the pending flag. Null until there is something to set.
  */
-export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
+export function useDatesWinner(trip: Trip) {
   const { showToast } = useToast()
   const { data: sections = [] } = useSections(trip.id)
   const { data: votes = [] } = useVotes(trip.id)
@@ -31,10 +25,7 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
 
   const { section, winner } = useMemo(() => {
     if (!pending.pending) return { section: null, winner: null }
-    const s =
-      sections.find((sec) => sec.id === pending.sectionId) ??
-      sections.find((sec) => sec.title === TRIP_DATES_SECTION_TITLE) ??
-      null
+    const s = sections.find((sec) => sec.id === pending.sectionId) ?? sections.find((sec) => sec.title === TRIP_DATES_SECTION_TITLE) ?? null
     // No winner until the roster is in: it decides whose answers count.
     if (!s || !participants || !isDatePollClosed(s)) return { section: s, winner: null }
     return { section: s, winner: computeDatePollWinner(s, votes, participants) }
@@ -44,18 +35,13 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
 
   const apply = async () => {
     try {
-      // Record the decision FIRST (close + stamp in one write) so a failure
-      // here aborts before the trip dates change, and a later failure on the
-      // trip update can never leave a closed poll with no recorded winner.
-      // An organizer's existing stamp (explicit tie-break) is what `winner`
-      // already resolved to, so re-stamping it is a no-op.
+      // Record the decision FIRST (close + stamp in one write) so a failure here aborts before the trip dates change, and a later failure on the trip
+      // update can never leave a closed question with no recorded winner. An organiser's existing stamp (explicit tie-break) is what `winner` already
+      // resolved to, so re-stamping it is a no-op.
       if (section.status !== 'completed' || readDecidedOptionId(section.metadata) !== winner.optionId) {
         await updateSection.mutateAsync({
           id: section.id,
-          update: {
-            status: 'completed',
-            metadata: buildDecisionMetadata(section.metadata, { decided_option_id: winner.optionId }),
-          },
+          update: { status: 'completed', metadata: buildDecisionMetadata(section.metadata, { decided_option_id: winner.optionId }) },
         })
       }
       await updateTrip.mutateAsync({
@@ -69,23 +55,17 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
         metadata: { winner_start: winner.range.start, winner_end: winner.range.end },
       })
       showToast({ type: 'success', message: 'Trip dates set', description: formatDateRange(winner.range.start, winner.range.end) })
+      return true
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't set the trip dates", description: (err as Error).message })
+      return false
     }
   }
 
-  return (
-    <Card variant="flat">
-      <Card.Content className="py-3 space-y-2">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">🗓️ The dates question has closed</h3>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Winning dates: <span className="font-medium text-[var(--text-primary)]">{formatDateRange(winner.range.start, winner.range.end)}</span>
-          {winner.votes > 0 ? ` (${winner.votes} ${winner.votes === 1 ? 'answer' : 'answers'})` : ' (no answers yet — earliest date choice)'}
-        </p>
-        <Button size="sm" onClick={apply} isLoading={updateTrip.isPending || updateSection.isPending}>
-          Set trip dates from winner
-        </Button>
-      </Card.Content>
-    </Card>
-  )
+  return {
+    dates: formatDateRange(winner.range.start, winner.range.end),
+    votes: winner.votes,
+    apply,
+    pending: updateTrip.isPending || updateSection.isPending,
+  }
 }

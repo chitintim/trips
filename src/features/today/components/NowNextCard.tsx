@@ -1,10 +1,12 @@
-import { Card, Badge } from '../../../components/ui'
+import { useNavigate } from 'react-router-dom'
+import { Card, Icon, Row, Section } from '../../../components/ui'
 import { pickNowNext, usePlanItems } from '../../plan'
 import type { PlanItem } from '../../plan'
 import { usePlaces } from '../../../lib/queries/usePlaces'
-import { PlaceChip, googleMapsDirectionsUrl } from '../../places'
+import { googleMapsDirectionsUrl } from '../../places'
 import { formatTime } from '../../timeline'
 import { formatDay, tripWallClock, useNow } from '../../../lib/time'
+import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { Trip } from '../../../types'
 
 export interface NowNextCardProps {
@@ -12,13 +14,11 @@ export interface NowNextCardProps {
 }
 
 /**
- * NOW/NEXT card (ongoing Today layout): the current plan item and the next
- * one coming up, each with its place chip and a Directions deep link. Which
- * item is which is `pickNowNext`, on the TRIP's wall clock (docs/TIME.md),
- * so it is right for a person viewing from another time zone and moves on by
- * itself.
+ * "Now and next" (the on-trip Today): the current plan item and the next one, each with its place and a Directions link. Which item is which is
+ * `pickNowNext`, on the TRIP's wall clock (docs/TIME.md), so it is right for a person viewing from another time zone and moves on by itself.
  */
 export function NowNextCard({ trip }: NowNextCardProps) {
+  const navigate = useNavigate()
   const { items } = usePlanItems(trip.id)
   const { data: places = [] } = usePlaces(trip.id)
   // database.types.ts does not carry trips.time_zone yet
@@ -27,43 +27,44 @@ export function NowNextCard({ trip }: NowNextCardProps) {
 
   if (!now && !next) return null
 
-  const renderItem = (item: PlanItem, label: 'NOW' | 'NEXT') => {
+  const row = (item: PlanItem, label: 'Now' | 'Next') => {
     const place = item.placeId ? places.find((p) => p.id === item.placeId) : null
+    const when = `${item.date === clock.date ? '' : `${formatDay(item.date)} `}${formatTime(item.startTime!)} local`
     return (
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-2">
-          <Badge variant={label === 'NOW' ? 'success' : 'info'} size="sm">
-            {label}
-          </Badge>
-          <span className="text-xs text-[var(--text-muted)]">
-            {item.date === clock.date ? '' : `${formatDay(item.date)} `}
-            {formatTime(item.startTime!)} local
-          </span>
-        </div>
-        <p className="font-semibold text-[var(--text-primary)]">{item.title}</p>
-        {place && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <PlaceChip place={place} compact />
+      <Row
+        key={label}
+        leading={<Icon name={label === 'Now' ? 'clock' : 'forward'} />}
+        title={item.title}
+        meta={
+          <>
+            <span className={label === 'Now' ? 'font-semibold text-[var(--text-success)]' : 'font-semibold'}>{label}</span> · <span>{when}</span>
+            {place && <span> · {place.name}</span>}
+          </>
+        }
+        onClick={() => navigate({ search: DEEP_LINKS.item(item.id) })}
+        action={
+          place ? (
             <a
               href={googleMapsDirectionsUrl(place)}
               target="_blank"
               rel="noreferrer"
-              className="text-sm text-[var(--text-accent)] hover:underline"
+              aria-label={`Directions to ${place.name}`}
+              className="inline-flex min-h-11 items-center rounded-control px-2 text-body font-semibold text-[var(--text-action)] focus-visible:outline-2 focus-visible:outline-[var(--action)]"
             >
-              Directions →
+              Directions
             </a>
-          </div>
-        )}
-      </div>
+          ) : undefined
+        }
+      />
     )
   }
 
   return (
-    <Card>
-      <Card.Content className="space-y-4">
-        {now && renderItem(now, 'NOW')}
-        {next && renderItem(next, 'NEXT')}
-      </Card.Content>
-    </Card>
+    <Section title="Now and next">
+      <Card noPadding>
+        {now && row(now, 'Now')}
+        {next && row(next, 'Next')}
+      </Card>
+    </Section>
   )
 }

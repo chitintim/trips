@@ -1,168 +1,185 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Badge, Button, Card, Skeleton } from '../../../components/ui'
+import { useQueryClient } from '@tanstack/react-query'
+import { Button, Card, Icon, Row, Section, Skeleton, TickCircle } from '../../../components/ui'
 import { useTodos } from '../../../lib/queries/useTodos'
-import { answerTodoList, canAnswerAll } from '../../../lib/todos/computeTodos'
-import { todayListModel, TODAY_COLLAPSED_ROWS } from '../../../lib/queries/todoSurfaces'
-import {
-  DEEP_LINKS,
-  ORGANISER_GROUP_HEADING,
-  TODO_EMPTY_STATE,
-  answerActionLabel,
-  answerAllLabel,
-  todoCountLabel,
-} from '../../../lib/todos/copy'
-import type { Todo } from '../../../lib/todos/types'
+import { personalTodos } from '../../../lib/todos/computeTodos'
+import { DEEP_LINKS, answerAllLabel } from '../../../lib/todos/copy'
+import type { Todo, TodoKind } from '../../../lib/todos/types'
 import { useTodoGroups } from '../../actions/lib/useTodoGroups'
 import { allTodosRowLabel, openSheetCount } from '../../actions/lib/todoSheetSummary'
 import { canCreate } from '../../actions/lib/todoModel'
 import { useAuth } from '../../../hooks/useAuth'
+import { TODAY_ROWS, TODO_ICON, answerCardText, overdueFirst, tickTarget, todoMeta, todoTitle } from '../lib/todoRows'
+import { useTickTodo } from '../lib/useTickTodo'
 
 /** Anchor for `?open=todos` (the shell scrolls Today to this element). */
 export const YOUR_TODOS_ANCHOR = 'your-todos'
 
-function TodoRow({ todo, onOpen }: { todo: Todo; onOpen: (todo: Todo) => void }) {
-  const label = todo.kind === 'answer' && todo.shape ? answerActionLabel(todo.shape) : todo.actionLabel
-  return (
-    <li className="flex items-center justify-between gap-3 py-2.5">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-[var(--text-primary)]">{todo.title}</p>
-        {(todo.subtitle || todo.overdue) && (
-          <p className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            {todo.overdue && (
-              <Badge variant="error" size="sm">
-                Overdue
-              </Badge>
-            )}
-            {todo.subtitle && <span>{todo.subtitle}</span>}
-          </p>
-        )}
-      </div>
-      <Button size="sm" variant="secondary" onClick={() => onOpen(todo)} className="shrink-0">
-        {label}
-      </Button>
-    </li>
-  )
+export interface YourTodosCardProps {
+  tripId: string
+  /** Opens the To-dos sheet (the group's to-dos and the bring list). */
+  onOpenAll?: () => void
+  /** Kinds already asked higher up the page (the reply, what you owe). They stay in the count and are listed once, there. */
+  shownAbove?: ReadonlyArray<TodoKind>
+  /** "Are you coming?" is above: no to-do rows that wait, no "all set", and the anchor is up there. */
+  asking?: boolean
+  /** Whether "Answer all" may be the page's one filled button. */
+  filled?: boolean
+  /** Archived: nothing to tick or answer. */
+  readOnly?: boolean
+}
+
+/** The note under the heading when part of the count is asked higher up the page. */
+function aboveNote(hidden: Todo[]): string | null {
+  if (hidden.length === 0) return null
+  return hidden.some((t) => t.kind === 'rsvp') ? 'Includes your reply, asked above.' : 'Includes what you owe, shown above.'
 }
 
 /**
- * "Your to-dos" (proposal 3.3 / 3.5): the one list every surface agrees on.
- * Rows come straight from useTodos; tapping follows the engine's `?open=` link.
- * The empty state only appears when the engine returns nothing at all.
+ * "Your to-dos": the person's own part of the engine's list (the organiser's jobs are in "Organising"). Questions are one card with one button; up to
+ * four other to-dos follow, overdue first; a task is ticked in place, everything else opens its `?open=` link.
  */
-export function YourTodosCard({ tripId, onOpenAll, askedAbove = false }: { tripId: string; onOpenAll?: () => void; askedAbove?: boolean }) {
+export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = false, filled = false, readOnly = false }: YourTodosCardProps) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuth()
   const sheet = useTodoGroups(tripId)
   const { todos, info, isLoading, isError } = useTodos(tripId)
+  const { ticked, tick } = useTickTodo(tripId)
   const [expanded, setExpanded] = useState(false)
+  const anchor = asking ? undefined : YOUR_TODOS_ANCHOR
 
-  if (isLoading) return <Skeleton variant="card" height={120} />
+  if (isLoading) {
+    return (
+      <div id={anchor}>
+        <Card>
+          <Skeleton variant="list" lines={3} />
+        </Card>
+      </div>
+    )
+  }
   if (isError) {
     return (
-      <section id={YOUR_TODOS_ANCHOR} aria-label="Your to-dos" className="scroll-mt-20">
-        <Card>
-          <Card.Content>
-            <p className="text-sm text-[var(--text-secondary)]">Couldn't load your to-dos. Check your connection and try again.</p>
-          </Card.Content>
-        </Card>
-      </section>
+      <Section id={anchor} title="Your to-dos">
+          <Card>
+            <div className="space-y-3">
+              <p className="text-body text-[var(--text-primary)]">Couldn't load your to-dos. Check your connection and try again.</p>
+              <Button variant="secondary" onClick={() => queryClient.refetchQueries({ predicate: (q) => q.state.status === 'error' })}>
+                Try again
+              </Button>
+            </div>
+          </Card>
+      </Section>
     )
   }
 
   // replace: the link is read once and removed, so it must not leave an extra entry for Back to land on.
-  const open = (todo: Todo) => navigate({ search: todo.link }, { replace: true })
-  // "Are you coming?" is asked by the card at the top of Today when that card is showing: it is listed once, there. It stays a to-do (and in the count).
-  const listed = askedAbove ? todos.filter((t) => t.kind !== 'rsvp') : todos
-  const { personal, shownPersonal: shown, organiser } = todayListModel(listed, expanded)
-  const answers = answerTodoList(todos)
-  // The card stays the personal list; this row is the way into the grouped To-dos sheet.
-  const allRow = onOpenAll
-    ? allTodosRowLabel({
-        openCount: sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups),
-        mine: todos.length,
-        canCreate: canCreate({ userId: user?.id, isOrganizer: false, isParticipant: sheet.isParticipant, finished: sheet.finished || sheet.archived, whoSupported: false }),
-        finished: sheet.finished,
-      })
-    : null
+  const open = (link: string) => navigate({ search: link }, { replace: true })
+
+  const personal = personalTodos(todos)
+  const hidden = personal.filter((t) => shownAbove.includes(t.kind))
+  const listed = personal.filter((t) => !shownAbove.includes(t.kind))
+  const answers = readOnly ? [] : listed.filter((t) => t.kind === 'answer')
+  const rows = overdueFirst(listed.filter((t) => !answers.includes(t)))
+  const fading = new Set(ticked.map((t) => t.todo.id))
+  const visible = rows.filter((t) => !fading.has(t.id))
+  for (const t of ticked) visible.splice(t.index, 0, t.todo)
+  const shown = expanded ? visible : visible.slice(0, TODAY_ROWS)
+  const hasList = listed.length > 0 || visible.length > 0
+
+  const allRow =
+    onOpenAll && !asking
+      ? allTodosRowLabel({
+          openCount: sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups),
+          mine: todos.length,
+          canCreate: canCreate({ userId: user?.id, isOrganizer: false, isParticipant: sheet.isParticipant, finished: sheet.finished || sheet.archived, whoSupported: false }),
+          finished: sheet.finished,
+        }).replace(/\s*\u2192$/, '')
+      : null
+  // A finished trip keeps the history in "Looking back".
+  const shared = allRow && !sheet.finished && (
+    <Card noPadding>
+      <Row data-testid="all-todos-row" leading={<Icon name="todos" />} title={allRow} onClick={onOpenAll} />
+    </Card>
+  )
+  const note = aboveNote(hidden)
+  const card = answers.length > 0 ? answerCardText(answers.length, answers[0].title) : null
 
   return (
-    <section id={YOUR_TODOS_ANCHOR} aria-label="Your to-dos" className="scroll-mt-20">
-      <Card>
-        <Card.Content className="space-y-1">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Your to-dos{todos.length > 0 ? ` · ${todoCountLabel(todos.length)}` : ''}
-            </h2>
-            {canAnswerAll(todos) && (
-              <Button size="sm" variant="ghost" onClick={() => navigate({ search: DEEP_LINKS.answerAll() }, { replace: true })}>
-                {answerAllLabel(answers.length)}
-              </Button>
+    <div id={anchor} className="space-y-3 empty:hidden">
+      {hasList ? (
+        <Section title="Your to-dos" count={personal.length}>
+          <div className="space-y-3">
+            {note && <p className="text-meta text-[var(--text-muted)]">{note}</p>}
+            {card && (
+              <Card>
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-body font-semibold text-[var(--text-primary)]">{card.title}</p>
+                    <p className="break-words text-meta text-[var(--text-muted)]">{card.meta}</p>
+                  </div>
+                  <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => open(answers.length > 1 ? DEEP_LINKS.answerAll() : answers[0].link)}>
+                    {/* The engine's label carries the time and an arrow; the card says the time above. */}
+                    {answers.length > 1 ? answerAllLabel(answers.length).split(' · ')[0] : 'Answer'}
+                  </Button>
+                </div>
+              </Card>
+            )}
+            {visible.length > 0 && (
+              <Card noPadding>
+                {shown.map((todo, index) => {
+                  const tickable = !readOnly && !!tickTarget(todo)
+                  const done = fading.has(todo.id)
+                  return (
+                    <Row
+                      key={todo.id}
+                      data-testid="today-todo"
+                      className={done ? 'opacity-0 transition-opacity duration-[400ms]' : 'transition-opacity'}
+                      title={todoTitle(todo)}
+                      meta={todoMeta(todo)}
+                      metaTone={todo.overdue ? 'danger' : 'muted'}
+                      control={tickable ? <TickCircle checked={done} disabled={done} onChange={() => tick(todo, index)} label={`Mark done: ${todoTitle(todo)}`} /> : undefined}
+                      leading={tickable ? undefined : <Icon name={TODO_ICON[todo.kind]} />}
+                      onClick={tickable || readOnly ? undefined : () => open(todo.link)}
+                    />
+                  )
+                })}
+                {visible.length > TODAY_ROWS && (
+                  <div className="flex justify-end border-t border-[var(--border-subtle)] px-2 py-1">
+                    <Button size="sm" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                      {expanded ? 'Show fewer' : `See all ${personal.length}`}
+                    </Button>
+                  </div>
+                )}
+              </Card>
             )}
           </div>
-
-          {listed.length < todos.length && (
-            <p className="text-xs text-[var(--text-muted)]">Includes your reply, asked at the top of this page.</p>
-          )}
-
-          {todos.length === 0 && (
-            <div className="py-3">
-              <p className="text-sm font-semibold text-[var(--text-primary)]">{TODO_EMPTY_STATE.headline}</p>
-              <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{TODO_EMPTY_STATE.body}</p>
-            </div>
-          )}
-
-          {shown.length > 0 && (
-            <ul className="divide-y divide-[var(--border-subtle)]">
-              {shown.map((todo) => (
-                <TodoRow key={todo.id} todo={todo} onOpen={open} />
-              ))}
-            </ul>
-          )}
-
-          {personal.length > TODAY_COLLAPSED_ROWS && (
-            <Button size="sm" variant="ghost" onClick={() => setExpanded((v) => !v)}>
-              {expanded ? 'Show fewer' : `See all (${personal.length})`}
-            </Button>
-          )}
-
-          {organiser.length > 0 && (
-            <div className="pt-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                {ORGANISER_GROUP_HEADING}
-              </h3>
-              <ul className="divide-y divide-[var(--border-subtle)]">
-                {organiser.map((todo) => (
-                  <TodoRow key={todo.id} todo={todo} onOpen={open} />
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Not to-dos: blocked on someone else, so never counted. */}
-          {info.length > 0 && (
-            <ul className="space-y-1 pt-2">
-              {info.map((line) => (
-                <li key={line.id} className="text-xs text-[var(--text-muted)]">
-                  ℹ️ {line.text}
-                </li>
-              ))}
-            </ul>
-          )}
-          {allRow && onOpenAll && (
-            <div className="border-t border-[var(--border-subtle)] pt-2">
-              <button
-                type="button"
-                data-testid="all-todos-row"
-                onClick={onOpenAll}
-                className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] py-1.5 text-left text-sm font-medium text-accent-700 hover:underline dark:text-accent-300"
-              >
-                {allRow}
-              </button>
-            </div>
-          )}
-        </Card.Content>
-      </Card>
-    </section>
+        </Section>
+      ) : (
+        // Nothing of their own to do. Somebody still being asked, or looking at an archived trip, is not told they are all set.
+        !asking &&
+        !readOnly &&
+        todos.length === 0 && (
+          <section aria-label="Your to-dos">
+            <p className="flex items-center gap-3 text-body font-medium text-[var(--text-primary)]">
+              <Icon name="done" className="text-[var(--text-success)]" />
+              You're all set
+            </p>
+          </section>
+        )
+      )}
+      {/* Not to-dos: blocked on someone else, so never counted. */}
+      {info.length > 0 && !shownAbove.includes('pay') && (
+        <ul className="space-y-1">
+          {info.map((line) => (
+            <li key={line.id} className="text-meta text-[var(--text-muted)]">
+              {line.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {shared}
+    </div>
   )
 }

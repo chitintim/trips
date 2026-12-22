@@ -139,7 +139,7 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
   const finishedShare = model.mode === 'share' && model.share != null && expenseRowsAll.length > 0
   const rows = finishedShare ? expenseRowsAll.slice(0, EXPENSE_ROWS_SHOWN) : planningRows
   const moreCount = finishedShare ? Math.max(0, expenseRowsAll.length - EXPENSE_ROWS_SHOWN) : 0
-  const moreExpenses = moreCount > 0 ? { count: moreCount, label: `and ${moreCount} more →`, link: MY_SPENDING_LINK } : null
+  const moreExpenses = moreCount > 0 ? { count: moreCount, label: `and ${moreCount} more`, link: MY_SPENDING_LINK } : null
   const toggleLabel = { show: "Show what's in it", hide: 'Hide details' }
   const countable = model.lines.filter((l) => !l.notShared && l.low != null)
   const onlyRough = model.lines.length > 0 && model.lines.every((l) => l.kind === 'estimate')

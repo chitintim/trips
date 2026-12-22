@@ -21,10 +21,10 @@ interface NoteFormValues {
 
 export interface NoteComposerProps {
   tripId: string
-  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
+  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "Post a note" button). */
   onPosted?: () => void
   onCancel?: () => void
-  /** Type pre-selected on open, e.g. "announcement" when launched from the Announcements section's "+ Post". Defaults to "note". */
+  /** Type pre-selected on open, e.g. "announcement" when launched from "Post a note" on Today. Defaults to "note". */
   defaultType?: NoteType
 }
 
@@ -47,6 +47,9 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
 
   const trimmedLength = values.content.trim().length
   const canPost = trimmedLength > 0 && trimmedLength <= NOTE_CONTENT_MAX_LENGTH
+  const missing = canPost
+    ? null
+    : { text: trimmedLength === 0 ? 'Write a message first.' : `Keep it to ${NOTE_CONTENT_MAX_LENGTH} characters.`, field: 'note-message' }
 
   // While a post is in flight it cannot be called back, so nothing closes the sheet: "Discard" would still post it.
   const handleCancel = () => {
@@ -73,19 +76,20 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   return (
     <>
       <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
-        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} submitDisabled={!canPost} onCancel={handleCancel}>
+        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} missing={missing} onCancel={handleCancel}>
           <div>
-            <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Type</span>
-            <div className="flex flex-wrap gap-1.5">
+            <span className="mb-2 block text-meta font-medium text-[var(--text-primary)]">Type</span>
+            <div className="flex flex-wrap gap-2">
               {(Object.keys(NOTE_TYPE_CONFIG) as NoteType[]).map((type) => (
                 <Chip key={type} selected={values.noteType === type} onClick={() => updateField('noteType', type)}>
-                  {NOTE_TYPE_CONFIG[type].icon} {NOTE_TYPE_CONFIG[type].label}
+                  {NOTE_TYPE_CONFIG[type].label}
                 </Chip>
               ))}
             </div>
           </div>
 
           <TextArea
+            id="note-message"
             label="Message"
             value={values.content}
             onChange={(e) => updateField('content', e.target.value)}

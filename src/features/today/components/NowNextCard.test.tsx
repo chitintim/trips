@@ -6,7 +6,7 @@ import { screen } from '@testing-library/react'
 const items = vi.hoisted(() => ({ current: [] as unknown[] }))
 vi.mock('../../plan', async () => ({ pickNowNext: (await import('../../plan/lib/nowNext')).pickNowNext, usePlanItems: () => ({ items: items.current }) }))
 vi.mock('../../../lib/queries/usePlaces', () => ({ usePlaces: () => ({ data: [] }) }))
-vi.mock('../../places', () => ({ PlaceChip: () => null, googleMapsDirectionsUrl: () => '' }))
+vi.mock('../../places', () => ({ googleMapsDirectionsUrl: () => '' }))
 vi.mock('../../timeline', () => ({ formatTime: (t: string) => t.slice(0, 5) }))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -32,7 +32,7 @@ describe('NowNextCard', () => {
       item({ id: 'museum', title: 'Museum', date: '2027-01-13', startTime: '10:00:00' }),
     ]
     renderWithProviders(<NowNextCard trip={trip} />)
-    expect(screen.getByText('NOW')).toBeTruthy()
+    expect(screen.getByText('Now')).toBeTruthy()
     expect(screen.getByText('Ski lesson')).toBeTruthy()
     expect(screen.getByText('Dinner')).toBeTruthy()
     expect(screen.getByText('19:30 local')).toBeTruthy()

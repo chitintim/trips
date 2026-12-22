@@ -14,7 +14,7 @@ const trip = (confirmation_enabled: boolean) =>
 describe('CapacityCard with reply tracking', () => {
   it('shows the reply-by date while tracking is on', () => {
     render(<CapacityCard trip={trip(true)} participants={[]} myParticipant={null} confirmedCount={0} onOpenStatusModal={() => {}} />)
-    expect(screen.getByText('Reply by')).toBeTruthy()
+    expect(screen.getByText(/^Repl(y by|ies closed on) /)).toBeTruthy()
   })
   it('shows nothing once tracking is off', () => {
     const { container } = render(<CapacityCard trip={trip(false)} participants={[]} myParticipant={null} confirmedCount={0} onOpenStatusModal={() => {}} />)

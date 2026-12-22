@@ -7,8 +7,9 @@ import { useAuth } from '../../../hooks/useAuth'
 import { StatusModal } from '../../people'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
-import { rsvpStandingLine } from '../../people/lib/rsvpStanding'
 import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
+import { placesLine } from '../../people/lib/peopleWords'
+import { rsvpStandingLine, tripPlaces } from '../../people/lib/rsvpStanding'
 import { setOffLine } from '../../people/lib/setOffLine'
 import { earliestOwnTravelDate } from '../../people/lib/travelDetails'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
@@ -52,7 +53,8 @@ export interface TodayTabProps {
 
 /**
  * Today: it opens with the one thing that matters to the person now, in one of five situations (not replied, coming, organiser, on the trip, after it),
- * with at most one filled button. The first that applies gets it: not replied and can be asked ("I'm in"); not replied but full or closed (none); on
+ * with at most one filled button. The first that applies gets it: not replied and can be asked ("I'm in"); not replied but full or closed ("I'd still
+ * like to come"; none while a freed place is held for the waitlist); on
  * the trip ("Add expense"); finished and owing ("Settle up"); questions to answer ("Answer all"). An archived trip has none.
  */
 export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpenConsole, onOpenRecap, onQuickCapture, onOpenActions }: TodayTabProps) {
@@ -66,7 +68,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
-  const { held, info } = useTodos(trip.id)
+  const { todos: myTodos, held, info, isLoading: todosLoading, isError: todosError } = useTodos(trip.id)
   const position = useMoneyPosition(trip)
   const { data: events } = useTimeline(trip.id)
   const today = useTripToday(trip)
@@ -90,6 +92,10 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const showStanding = !readOnly && !!myStanding && (standingReplaces || (earlyStage && !!rsvpStandingLine(myStanding, trip.name)))
 
   const owes = finished && !!position && position.kind === 'owe' && !position.view.square
+  // "All square" is on the page: at the top of a finished trip, and under "Money" during one.
+  const saysSquare = !!position?.view.square && (finished || (underway && position.hasExpenses))
+  const places = tripPlaces(trip, brief.participants)
+  const placesWords = places.capacity !== null ? placesLine(places) : ''
   const answerFilled = !readOnly && !asking && !underway && !owes
 
   const ask = (answer?: RsvpAnswer) => {
@@ -102,7 +108,8 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
 
   const standingCard = showStanding && myStanding && (
     <Card data-testid="rsvp-standing-card">
-      <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={ask} />
+      <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={ask} primary={asking} />
+      {asking && placesWords && <p className="mt-3 text-meta text-[var(--text-muted)]">{placesWords}</p>}
     </Card>
   )
   const todos = (
@@ -113,6 +120,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       shownAbove={[...(asking && firstRun.show ? (['rsvp'] as const) : []), ...(owes ? (['pay'] as const) : [])]}
       filled={answerFilled}
       readOnly={readOnly}
+      saysSquare={saysSquare}
     />
   )
   const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} />
@@ -133,7 +141,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         {/* ?open=todos lands on the question: it is the to-do. */}
         <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
           {firstRun.show ? (
-            <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} onAnswer={ask} />
+            <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} onAnswer={ask} />
           ) : (
             standingCard
           )}
@@ -166,6 +174,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         )}
         {todos}
         <MoneyNowSection trip={trip} position={position} onNavigate={onNavigate} />
+        <YourCostCard trip={trip} />
         {organising}
         {notes}
         {activity}
@@ -175,7 +184,9 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
     body = (
       <>
         {standingCard}
-        <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly} waiting={info.some((i) => i.kind === 'settle_waiting')} />
+        <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly} waiting={info.some((i) => i.kind === 'settle_waiting')}
+          nothingLeft={!todosLoading && !todosError && myTodos.length === 0}
+        />
         {todos}
         {organising}
         {travel}

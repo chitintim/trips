@@ -78,7 +78,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
       <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
         <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} missing={missing} onCancel={handleCancel}>
           <div>
-            <span className="mb-2 block text-meta font-medium text-[var(--text-primary)]">Type</span>
+            <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">Type</span>
             <div className="flex flex-wrap gap-2">
               {(Object.keys(NOTE_TYPE_CONFIG) as NoteType[]).map((type) => (
                 <Chip key={type} selected={values.noteType === type} onClick={() => updateField('noteType', type)}>

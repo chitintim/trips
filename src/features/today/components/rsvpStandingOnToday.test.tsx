@@ -16,13 +16,13 @@ const trip = {
   end_date: '2027-03-08',
 }
 
-const notice = (status: string) => {
+const notice = (status: string, going: string[] = ['confirmed']) => {
   cleanup()
   const standing = computeRsvpStandings(trip, [
-    { user_id: 'other', confirmation_status: 'confirmed' },
+    ...going.map((confirmation_status, i) => ({ user_id: `other${i}`, confirmation_status })),
     { user_id: 'me', confirmation_status: status },
   ]).get('me')!
-  render(<RsvpStandingNotice standing={standing} tripName="Japow" onAnswer={() => {}} />)
+  render(<RsvpStandingNotice standing={standing} tripName="Japow" onAnswer={() => {}} primary={status === 'pending'} />)
   return document.body.textContent ?? ''
 }
 
@@ -35,5 +35,16 @@ describe('a full trip during Planning, for someone without a place', () => {
   })
   it('not sure: says what that does not do', () => {
     expect(notice('interested')).toContain("Being not sure doesn't hold a place.")
+  })
+  it('not replied: "I\'d still like to come" is the filled button, "I\'m out" is not', () => {
+    notice('pending')
+    const filled = (name: string) => screen.getByRole('button', { name }).className.includes('bg-[var(--action)]')
+    expect(filled("I'd still like to come")).toBe(true)
+    expect(filled("I'm out")).toBe(false)
+  })
+  it('a freed place held for the waitlist: only "I\'m out", and nothing filled', () => {
+    notice('pending', ['waitlist'])
+    expect(screen.queryByRole('button', { name: "I'd still like to come" })).toBeNull()
+    expect(screen.getByRole('button', { name: "I'm out" }).className).not.toContain('bg-[var(--action)]')
   })
 })

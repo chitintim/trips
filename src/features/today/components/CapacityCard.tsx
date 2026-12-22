@@ -1,11 +1,12 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { Deadline, Icon, Row } from '../../../components/ui'
+import { Icon, Row } from '../../../components/ui'
 import { rsvpButtonLabel } from '../../people/lib/rsvpButtonLabel'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton, stillInvitedCount } from '../../people/lib/peopleSummary'
-import { replyByEnd } from '../../people/lib/replyBy'
+import { replyByLine } from '../../people/lib/peopleWords'
 import { tripPlaces } from '../../people/lib/rsvpStanding'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
+import { useNow } from '../../../lib/time'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
 
@@ -26,7 +27,9 @@ export interface CapacityCardProps {
 export function CapacityCard({ trip, participants, myParticipant, confirmedCount, onOpenStatusModal }: CapacityCardProps) {
   const standing = useMyRsvpStanding(trip, participants, myParticipant?.user_id)
   const replied = !!myParticipant?.confirmation_status && myParticipant.confirmation_status !== 'pending'
+  const now = useNow()
   if (trip.confirmation_enabled !== true) return null
+  const replyBy = replyByLine(trip.confirmation_deadline, trip, now)
   const readOnly = !!tripWriteState(trip).readOnly
   const places = tripPlaces(trip, participants)
   const invited = stillInvitedCount(participants)
@@ -44,9 +47,7 @@ export function CapacityCard({ trip, participants, myParticipant, confirmedCount
   return (
     <>
       {placesTitle && <Row title={placesTitle} meta={notes.length ? notes.join(' · ') : undefined} />}
-      {trip.confirmation_deadline && (
-        <Row title="Reply by" meta={<Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />} />
-      )}
+      {replyBy && <Row title={<span className={replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : undefined}>{replyBy.text}</span>} />}
       {!readOnly && replied && !(standing && standingReplacesAnswerButton(standing)) && (
         <Row leading={<Icon name="edit" />} title={rsvpButtonLabel(myParticipant?.confirmation_status)} onClick={() => onOpenStatusModal()} />
       )}

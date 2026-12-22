@@ -1,6 +1,6 @@
 /** Today in its five situations: what comes first, one filled button at most, ticking with Undo, and the reply releasing the to-dos. */
 import type { Page } from '@playwright/test'
-import { test, expect, signIn, ID, day } from '../support/test'
+import { test, expect, signIn, duringTrip, ID, day } from '../support/test'
 import type { MockBackend } from '../support/mock'
 
 const T = `/${ID.tripPlan}`
@@ -46,6 +46,7 @@ test('not replied: the question first, the to-dos waiting in one line, and they 
   const card = page.getByTestId('are-you-coming-card')
   await expect(card).toBeVisible()
   await expect(today(page).getByRole('button', { name: /to-dos? (is|are) waiting/ })).toBeVisible()
+  await expect(today(page).getByRole('button', { name: /Shared to-dos/ })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'What it might cost' })).toBeVisible()
   await expect(page.getByTestId('today-todo')).toHaveCount(0)
   await expect(today(page).getByText(/overdue/i)).toHaveCount(0)
@@ -65,13 +66,57 @@ test('not replied: the question first, the to-dos waiting in one line, and they 
   expect(problems.pageErrors).toEqual([])
 })
 
-test('not replied on a full trip: the standing notice, and no filled button', async ({ page, mock }) => {
+test('not replied, place free: why to answer, the reply-by date in words, the places, and the organiser’s link before answering', async ({ page, mock }) => {
+  await signIn(page, mock, 'nora')
+  Object.assign(planTrip(mock), { capacity_limit: 10, full_cost_link: 'https://docs.example.com/costs' })
+  await page.goto(T)
+  const card = page.getByTestId('are-you-coming-card')
+  await expect(card).toContainText('Your answer helps the organiser plan.')
+  await expect(card.getByText(/^Reply by \w{3} \d+ \w{3} · \d+\sdays left$/)).toBeVisible()
+  await expect(card).toContainText('3 of 10 places taken · 1 on the waitlist')
+  // The same words on the reply-by row under "Who's coming".
+  await expect(today(page).getByText(/^Reply by \w{3} \d+ \w{3} · \d+\sdays left$/)).toHaveCount(2)
+  const link = today(page).getByRole('region', { name: 'What it might cost' }).getByRole('link', { name: 'Organiser’s link: docs.example.com' })
+  await expect(link).toHaveAttribute('href', 'https://docs.example.com/costs')
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(today(page).getByText(/d left/)).toHaveCount(0)
+  expect(await filled(page)).toEqual(["I'm in"])
+  await fits(page)
+})
+
+test('not replied on a full trip: "I’d still like to come" is the one filled button, with the places under the notice', async ({ page, mock }) => {
   await signIn(page, mock, 'nora')
   planTrip(mock).capacity_limit = 3
   await page.goto(T)
-  await expect(page.getByTestId('rsvp-standing-card')).toContainText('Alpine Planning is full')
+  const notice = page.getByTestId('rsvp-standing-card')
+  await expect(notice).toContainText('Alpine Planning is full')
+  await expect(notice).toContainText('All 3 places taken · 1 on the waitlist')
   await expect(page.getByTestId('are-you-coming-card')).toHaveCount(0)
+  expect(await filled(page)).toEqual(["I'd still like to come"])
+  await fits(page)
+})
+
+test('not replied, a freed place held for the waitlist: nothing is filled', async ({ page, mock }) => {
+  await signIn(page, mock, 'nora')
+  planTrip(mock).capacity_limit = 4
+  mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.gina)!.confirmation_status = 'waitlist'
+  await page.goto(T)
+  await expect(page.getByTestId('rsvp-standing-card').getByRole('button', { name: "I'm out" })).toBeVisible()
   expect(await filled(page)).toEqual([])
+})
+
+test('not replied with nothing waiting: Shared to-dos is still one tap away', async ({ page, mock }) => {
+  await signIn(page, mock, 'nora')
+  planTrip(mock).capacity_limit = 3
+  // Nothing is asked of Nora: no question, and the only to-do is somebody else's.
+  Object.assign(mock.db, { planning_sections: [], options: [], option_votes: [] })
+  Object.assign(mock.db.trip_actions[0], { assigned_to: ID.pat, who_mode: 'one' })
+  await page.goto(T)
+  const row = today(page).getByRole('button', { name: 'Shared to-dos (1 open)' })
+  await expect(row).toBeVisible()
+  await expect(today(page).getByRole('button', { name: /waiting/ })).toHaveCount(0)
+  await row.click()
+  await expect(page.getByRole('dialog')).toContainText('Bring your passport details')
 })
 
 test('coming: questions on one button, tick a to-do and undo it', async ({ page, mock, problems }) => {
@@ -138,6 +183,76 @@ test('on the trip: now and next, then Add expense as the one filled button', asy
   await expect(page.getByRole('link', { name: 'Directions to Heathrow' })).toBeVisible()
   expect(await filled(page)).toEqual(['Add expense'])
   await fits(page)
+})
+
+test('on the trip: the day bar under "Day 2 of 8", and what is planned for you after Money', async ({ page, mock }) => {
+  await duringTrip(page, mock)
+  await signIn(page, mock, 'participant')
+  await page.goto(T)
+  const bar = page.getByTestId('trip-top').locator('[role="progressbar"]')
+  await expect(bar).toHaveAttribute('aria-valuenow', '2')
+  await expect(bar).toHaveAttribute('aria-valuemax', '8')
+  await expect(bar.locator('xpath=..')).toHaveAttribute('aria-hidden', 'true')
+  expect((await bar.boundingBox())!.width).toBeGreaterThan(100)
+  const cost = today(page).getByRole('region', { name: 'Your cost' })
+  await expect(cost).toContainText('Planned for you')
+  await expect(cost.getByRole('button', { name: 'What’s in it' })).toHaveAttribute('aria-expanded', 'false')
+  const headings = await today(page).getByRole('heading', { level: 2 }).allInnerTexts()
+  expect(headings.indexOf('Your cost')).toBe(headings.indexOf('Money') + 1)
+  await fits(page)
+})
+
+test('finished and square: one statement, and no "You’re all set" beside it', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  await page.goto(DONE)
+  const card = page.getByTestId('settle-status-card')
+  await expect(card).toContainText('All square')
+  await expect(card).toContainText('Nothing here needs you any more.')
+  await page.waitForLoadState('networkidle')
+  await expect(today(page).getByText('You\'re all set')).toHaveCount(0)
+})
+
+test('latest note: how many there are, the type label like a field label, and a long address wraps without cutting words', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  const address = `https://example.com/${'b'.repeat(70)}`
+  const contents = ['One', 'Two', 'Three', `Read [the very comprehensive accommodation handbook](https://example.com/handbook) and ${address}`]
+  contents.forEach((content, i) =>
+    mock.db.trip_notes.push({ id: `00000000-0000-4000-8000-00000000990${i}`, trip_id: ID.tripPlan, user_id: ID.olive, note_type: 'note', content, created_at: new Date(Date.now() - (9 - i) * 1000).toISOString(), updated_at: new Date().toISOString() })
+  )
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto(T)
+  const note = today(page).getByRole('region', { name: 'Latest note' })
+  await expect(note.getByRole('button', { name: 'All notes (4)' })).toBeVisible()
+  const links = await note.getByRole('link').evaluateAll((as) => as.map((a) => getComputedStyle(a).wordBreak))
+  expect(links).toEqual(['normal', 'normal'])
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await note.getByRole('button', { name: 'Post a note' }).click()
+  await expect(page.getByRole('dialog').getByText('Type', { exact: true })).toHaveCSS('font-weight', '600')
+})
+
+test('bookings: a pending one says so, with or without a free-cancellation date', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  mock.db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Lodge by the lifts', status: 'pending', booked_by: ID.olive, cancellation_deadline: new Date(Date.now() + 49 * 3_600_000).toISOString(), option_id: null, amount: null, currency: 'GBP', created_at: new Date().toISOString() })
+  await page.goto(T)
+  await expect(today(page).getByRole('region', { name: 'Bookings' })).toContainText(/Not confirmed yet · Free cancellation: 2/)
+})
+
+test('time left is written in words: no "d left" on Today', async ({ page, mock }) => {
+  test.fixme(process.env.FIXES !== '1', 'needs F1')
+  await signIn(page, mock, 'participant')
+  mock.db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Lodge by the lifts', status: 'pending', booked_by: ID.olive, cancellation_deadline: new Date(Date.now() + 49 * 3_600_000).toISOString(), option_id: null, amount: null, currency: 'GBP', created_at: new Date().toISOString() })
+  await page.goto(T)
+  await expect(today(page).getByRole('region', { name: 'Bookings' })).toContainText('2 days left')
+  await expect(today(page).getByText(/d left/)).toHaveCount(0)
+})
+
+test('a new trip’s first question carries the question icon, "Organiser tools" the gear', async ({ page, mock }) => {
+  await signIn(page, mock, 'organiser')
+  Object.assign(mock.db, { planning_sections: [], options: [], option_votes: [] })
+  await page.goto(T)
+  const organising = today(page).getByRole('region', { name: /^Organising/ })
+  await expect(organising.getByRole('button', { name: /first question/ }).locator('svg').first()).not.toHaveClass(/lucide-settings/)
+  await expect(organising.getByRole('button', { name: /Organiser tools/ }).locator('svg').first()).toHaveClass(/lucide-settings/)
 })
 
 test('after it: what you owe, once, with Settle up', async ({ page, mock }) => {

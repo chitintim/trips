@@ -50,7 +50,9 @@ export function organisingList({ deadlines, todos, winningDates, stage, waitingP
       action: { type: 'console', view: 'bookings' },
     }))
   for (const t of todos) {
-    rows.push({ id: t.id, icon: TODO_ICON[t.kind], title: todoTitle(t), meta: todoMeta(t), tone: t.overdue ? 'danger' : 'muted', action: { type: 'link', link: t.link } })
+    // The first question is a question, not a setting: the gear stays on "Organiser tools".
+    const icon = t.id === 'org_setup:question' ? 'question' : TODO_ICON[t.kind]
+    rows.push({ id: t.id, icon, title: todoTitle(t), meta: todoMeta(t), tone: t.overdue ? 'danger' : 'muted', action: { type: 'link', link: t.link } })
   }
   if (!readOnly && winningDates) {
     rows.push({ id: 'dates', icon: 'plan', title: 'Set the trip dates', meta: `The dates question has closed: ${winningDates}`, tone: 'muted', action: { type: 'dates' } })

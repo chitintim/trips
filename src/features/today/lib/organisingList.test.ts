@@ -37,4 +37,12 @@ describe('the Organising list', () => {
     const [row] = organisingList({ ...nothing, todos: [todo({ overdue: true, subtitle: null })] })
     expect(row).toMatchObject({ meta: 'Overdue', tone: 'danger', action: { type: 'link', link: '?open=book:o' } })
   })
+
+  it.each([
+    ['org_setup:question', 'question'],
+    ['org_setup:invite', 'tools'],
+  ])('%s is drawn with the %s icon', (id, icon) => {
+    const rows = organisingList({ ...nothing, todos: [todo({ id, kind: 'org_setup' })] })
+    expect(rows.map((r) => r.icon)).toEqual([icon, 'tools'])
+  })
 })

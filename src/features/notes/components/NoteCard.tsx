@@ -27,7 +27,8 @@ export function NoteCard({ note, canDelete, onDelete }: NoteCardProps) {
           {' · '}
           {saving ? 'Saving…' : formatRelativeTime(note.created_at)}
         </p>
-        <Markdown className="break-words text-body text-[var(--text-primary)]">{note.content}</Markdown>
+        {/* A web address may break anywhere it has to; a link made of words breaks between them, like any words. */}
+        <Markdown className="break-words text-body text-[var(--text-primary)] [&_a]:[overflow-wrap:anywhere] [&_a]:[word-break:normal]">{note.content}</Markdown>
       </div>
       {canDelete && <IconButton icon="delete" label="Delete note" tone="danger" disabled={saving} onClick={() => onDelete(note)} className="-mr-2 -mt-2" />}
     </div>

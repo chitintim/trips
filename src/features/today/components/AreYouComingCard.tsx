@@ -1,8 +1,8 @@
-import { Button, Card, Deadline } from '../../../components/ui'
+import { Button, Card } from '../../../components/ui'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT } from '../../people/lib/rsvpLabels'
-import { replyByEnd } from '../../people/lib/replyBy'
-import type { TripZoneSource } from '../../../lib/time'
+import { replyByLine } from '../../people/lib/peopleWords'
+import { useNow, type TripZoneSource } from '../../../lib/time'
 
 export interface AreYouComingCardProps {
   tripName: string
@@ -12,24 +12,26 @@ export interface AreYouComingCardProps {
   trip?: TripZoneSource | null
   /** The reply-by day has passed but replies are still open. */
   late: boolean
+  /** "3 of 8 places taken", when the trip has a limit. */
+  places?: string
   /** Opens the answer sheet with this answer chosen. */
   onAnswer: (answer: RsvpAnswer) => void
 }
 
 /** The first thing on Today for someone who has not said whether they are coming: the question and its three answers. */
-export function AreYouComingCard({ tripName, deadline, trip, late, onAnswer }: AreYouComingCardProps) {
+export function AreYouComingCard({ tripName, deadline, trip, late, places, onAnswer }: AreYouComingCardProps) {
+  const now = useNow()
+  // A passed reply-by day has its own sentence: "Replies closed" beside it would say the opposite.
+  const replyBy = late ? null : replyByLine(deadline, trip ?? {}, now)
   return (
     <Card data-testid="are-you-coming-card">
       <div className="space-y-3">
         <div className="space-y-1">
           <h2 className="text-title text-[var(--text-primary)]">{RSVP_PROMPT}</h2>
           {late && <p className="text-body text-[var(--text-secondary)]">The reply-by day for {tripName} has passed, but you can still tell the group.</p>}
-          {deadline && (
-            <p className="flex flex-wrap items-center gap-2 text-body text-[var(--text-primary)]">
-              <span>Reply by</span>
-              <Deadline date={replyByEnd(deadline, trip) ?? deadline} kind="deadline" size="sm" />
-            </p>
-          )}
+          <p className="text-body text-[var(--text-secondary)]">Your answer helps the organiser plan.</p>
+          {replyBy && <p className={`text-meta font-medium ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{replyBy.text}</p>}
+          {places && <p className="text-meta text-[var(--text-muted)]">{places}</p>}
         </div>
         <Button fullWidth onClick={() => onAnswer('in')}>
           {RSVP_BUTTON_LABELS.in}

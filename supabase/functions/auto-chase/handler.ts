@@ -29,6 +29,7 @@ import { autoDecidePass } from './runAutoDecide.ts'
 import { runReceipts } from './runReceipts.ts'
 import { runReminders } from './runReminders.ts'
 import { runStageSync } from './runStageSync.ts'
+import { runStorageCleanup } from './runStorageCleanup.ts'
 import { runWaitlist } from './runWaitlist.ts'
 import { giveUpOldAttempts } from './send.ts'
 import { handleTestDigest } from './testDigest.ts'
@@ -76,6 +77,7 @@ export interface RunResult {
   reminders: Record<string, number>
   escalations: unknown[]
   receipt_passes: unknown
+  file_cleanup?: unknown
   emails_sent: number
   /** Top-level so the heartbeat (which keeps only plain values) records it for the admin Health tab. */
   scanned_trips: number
@@ -111,6 +113,8 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
   const runStarted = Date.now()
   try {
     if (mode !== 'dry_run') await giveUpOldAttempts(db, now)
+    // files of deleted trips (no email involved; a dry run asked for in the request changes nothing)
+    const fileCleanup = forcedDry ? null : await runStorageCleanup(db, now)
 
     const trips = await loadTrips(db, now)
     // 1. what moves by itself
@@ -144,6 +148,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
       reminders: { ...reminders.counts, scanned_trips: reminders.scanned_trips, failed_trips: reminders.failed_trips },
       escalations: reminders.escalations,
       receipt_passes: receipts,
+      file_cleanup: fileCleanup,
       emails_sent: (reminders.counts.emails_sent ?? 0) + (waitlist.counts.offer_emails_sent ?? 0),
       scanned_trips: reminders.scanned_trips,
       email_channel_available: sender.available,

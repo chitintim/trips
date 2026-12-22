@@ -24,6 +24,7 @@ import { CHAT_EFFORT, MAX_ROUND_RESULT_CHARS, runChatTurn, type ToolOutcome, typ
 import { chatStreamErrorLog, chatStreamErrorPayload } from './streamError.ts'
 import { CHAT_OFF_CODE, CHAT_OFF_MESSAGE, decideChat } from './chatSettings.ts'
 import { normalizeToolInput } from './toolSchema.ts'
+import { tripIsArchived } from '../_shared/tripArchived.ts'
 import { TOOL_BY_NAME, buildToolDefs, statusLabelFor } from './registry.ts'
 import { storedLinkOf, type StoredLink } from './storedLinks.ts'
 import { STATIC_SYSTEM, tripBlock } from './prompt.ts'
@@ -124,7 +125,8 @@ export async function handleChat(req: Request, deps: ChatDeps = realDeps): Promi
     // spend check, model call or message insert; the same decision feeds the tools, the prompt wording, action gating and done.actions_enabled.
     const admin = deps.serviceClient()
     const decision = await decideChat(admin, tripId, trip, deps.env('TRIP_CHAT_ACTIONS'), deps.now())
-    if (!decision.chat) throw new ChatOffError()
+    // An archived trip is left alone: the assistant takes no turns and proposes nothing for it.
+    if (!decision.chat || (await tripIsArchived(admin, tripId))) throw new ChatOffError()
 
     const maxLength = viewer.canManageTrip ? MAX_LENGTH_ORGANIZER : MAX_LENGTH_PARTICIPANT
     if (message.length > maxLength) throw new HttpError(`That message is too long (${message.length} characters). The most you can send is ${maxLength}.`, 400)

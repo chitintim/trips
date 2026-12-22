@@ -13,6 +13,7 @@
 // model returns; after the model call every other address in the message is removed and the link is added if the
 // model left it out -- never trust a model-authored URL.
 
+import { tripIsArchived } from '../_shared/tripArchived.ts'
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { handleCorsPreflight } from '../_shared/cors.ts'
 import { ForbiddenError, jsonResponse, NotFoundError, ValidationError } from '../_shared/errors.ts'
@@ -61,6 +62,7 @@ Deno.serve(async (req) => {
     // The target and the thing being nudged about are checked BEFORE a token or any money is spent. Reads use the service client (votes of
     // another person are hidden from an organiser by row-level security); each read is by id and then compared with this trip.
     const admin = serviceClient()
+    if (await tripIsArchived(admin, request.trip_id)) throw new ForbiddenError('This trip is archived, so no reminders are drafted for it.')
     const verified = await verifyNudge(supabaseNudgeReader(admin), {
       tripId: request.trip_id,
       targetUserId: request.target_user_id,

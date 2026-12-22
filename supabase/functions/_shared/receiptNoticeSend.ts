@@ -7,6 +7,7 @@
  * fails the row is deleted so a retry can send; gate skips write nothing. Personal links carry a secret token: the raw token exists only
  * in the email; the database gets its SHA-256. No token is ever logged.
  */
+import { tripIsArchived } from './tripArchived.ts'
 import { tripZone } from './time/tripToday.ts'
 import { isValidZone } from './time/zones.ts'
 import type { EmailSender } from './emailSender.ts'
@@ -105,6 +106,7 @@ async function loadContext(admin: SupabaseClient, expenseId: string, userId: str
   if (eErr) return { ok: false, reason: isMissingColumn(eErr) ? 'not_available' : 'state_failed' }
   if (!e) return { ok: false, reason: 'not_found' }
   const expense = e as ExpenseRow
+  if (await tripIsArchived(admin, expense.trip_id)) return { ok: false, reason: 'not_available' } // an archived trip sends nothing
   const { data: t, error: tErr } = await admin
     .from('trips')
     .select('id, name, base_currency, settlement_snapshot, receipt_notices_enabled, time_zone')

@@ -35,7 +35,9 @@ function isMissingColumnText(e: unknown): boolean {
 
 /** Every trip, with its own clock and "today" on that clock. */
 export async function loadTrips(db: Db, now: Date): Promise<TripCtx[]> {
-  const rows = await readWithFallback<TripRow>(db, 'trips', `${TRIP_COLUMNS}, time_zone`, TRIP_COLUMNS, (q) => q.order('id', { ascending: true }))
+  const all = await readWithFallback<TripRow & { archived_at?: string | null }>(db, 'trips', `${TRIP_COLUMNS}, time_zone, archived_at`, `${TRIP_COLUMNS}, time_zone`, (q) => q.order('id', { ascending: true }))
+  // An archived trip is left completely alone: no reminders, no waitlist offers, nothing decided or moved (20261223110000).
+  const rows = all.filter((t) => !t.archived_at)
   return rows.map((t) => {
     const zone = tripZone(t)
     return { ...t, zone, today: todayInZone(now, zone), settings: parseChaseSettings(t.chase_settings) }

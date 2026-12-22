@@ -20,6 +20,7 @@ import {
 } from './receiptPasses.ts'
 import type { AdminClient, ReceiptNoticeSenders } from './receiptSenders.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
+import { archivedTripIds } from '../_shared/tripArchived.ts'
 import { decideResultSequence, RECEIPT_RESULT_KIND } from '../_shared/receiptNoticeCore.ts'
 
 export interface ReceiptPassSummary {
@@ -54,7 +55,9 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
       if (s.skipped_reason === 'query_failed') s.errors++
       return s
     }
-    const rows = ((data ?? []) as Array<ReceiptRow & { trips: unknown }>).map((r) => ({
+    // an archived trip's receipts are frozen as they are: no reminder, no deadline applied, no result email
+    const archived = await archivedTripIds(admin)
+    const rows = ((data ?? []) as Array<ReceiptRow & { trips: unknown }>).filter((r) => !archived.has(r.trip_id)).map((r) => ({
       ...r, trips: (Array.isArray(r.trips) ? r.trips[0] : r.trips) as ReceiptRow['trips'],
     }))
     s.receipts_considered = rows.length
@@ -135,7 +138,7 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
         if (!isMissingColumnOrTable(cErr)) { s.errors++; console.warn('[auto-chase] receipt result query failed:', cErr.message) }
       } else {
         const closed = selectRecentlyClosed(
-          ((closedData ?? []) as Array<ReceiptRow & { trips: unknown }>).map((r) => ({
+          ((closedData ?? []) as Array<ReceiptRow & { trips: unknown }>).filter((r) => !archived.has(r.trip_id)).map((r) => ({
             ...r, trips: (Array.isArray(r.trips) ? r.trips[0] : r.trips) as ReceiptRow['trips'],
           })),
           now,

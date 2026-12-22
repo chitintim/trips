@@ -481,9 +481,9 @@ export async function createMessageStream(opts: AnthropicRequestOptions): Promis
     method: 'POST',
     headers: postHeaders(opts),
     body: JSON.stringify(buildMessageBody(opts, opts.model ?? MODEL_TRIP_CHAT, true)),
-    // Generous stream deadline: aborts the whole SSE stream if the model
-    // stalls, before the edge runtime's worker limit does it uncleanly.
-    signal: AbortSignal.timeout(120_000),
+    // Aborts the whole SSE stream if the model stalls, before the edge runtime's worker limit does it uncleanly, and
+    // never past the caller's own deadline (`deadlineAt`).
+    signal: AbortSignal.timeout(opts.deadlineAt != null ? Math.max(1_000, Math.min(120_000, opts.deadlineAt - Date.now())) : 120_000),
   })
 
   if (!response.ok) {

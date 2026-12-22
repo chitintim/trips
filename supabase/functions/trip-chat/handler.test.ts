@@ -691,3 +691,38 @@ Deno.test('very short messages skip the personal digest; a question or a longer 
   await post(q, { message: 'ok?' })
   assertStringIncludes(JSON.stringify(q.requests[0].messages), 'Your to-dos:')
 })
+
+Deno.test('two retries of a failed turn: one takes the stored message over and runs the model, the other waits for its reply', async () => {
+  const h = harness({ rounds: [[{ text: 'Once.' }]] })
+  h.db.tables.trip_chat_messages.push({ id: 'u1', trip_id: TRIP, thread_user_id: ME, user_id: ME, role: 'user', content: 'hi', turn_id: TURN, created_at: '2026-11-17T09:59:00.000Z', metadata: { failed: true } })
+  h.deps.sleep = () => new Promise((r) => setTimeout(r, 1))
+  const [a, b] = await Promise.all([post(h, { message: 'hi', turnId: TURN }), post(h, { message: 'hi', turnId: TURN })])
+  assertEquals(h.requests.length, 1, 'the model ran once')
+  assertEquals([a, b].map((r) => r.events.at(-1)!.type), ['done', 'done'])
+  assertEquals(h.db.tables.trip_chat_messages.filter((r) => r.role === 'user').length, 1)
+})
+
+Deno.test('the turn deadline cuts a stalled model stream: what was written is kept and stored with a plain note', async () => {
+  const h = harness({ rounds: [] })
+  h.deps.deadlineMs = 200
+  h.deps.callModel = (o) => {
+    const enc = new TextEncoder()
+    const events = [
+      { type: 'message_start', message: { model: 'claude-sonnet-5-5', usage: { input_tokens: 5 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Here is the first part. ' } },
+    ]
+    return Promise.resolve(new Response(new ReadableStream({
+      start(c) {
+        for (const e of events) c.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`))
+        // What createMessageStream's signal does at the deadline.
+        setTimeout(() => c.error(new DOMException('timed out', 'TimeoutError')), Math.max(0, o.deadlineAt! - Date.now()))
+      },
+    })))
+  }
+  const r = await post(h, { message: 'hi' })
+  assertEquals(r.events.at(-1)!.type, 'done')
+  assertStringIncludes(String(r.events.at(-1)!.message), 'Here is the first part.')
+  assertStringIncludes(String(r.events.at(-1)!.message), 'longer than I can spend')
+  assertEquals(assistantRows(h).length, 1)
+})

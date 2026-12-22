@@ -301,6 +301,22 @@ function overTurnCap(usage: AnthropicUsage, model: string): boolean {
   return usage.output_tokens >= MAX_TURN_OUTPUT_TOKENS || estimateCostUsd(usage, model) >= MAX_TURN_COST_USD
 }
 
+const isAbort = (err: unknown): boolean => err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+
+/** A tool that is still running at the turn's deadline is not waited for. */
+async function withinDeadline<T>(work: Promise<T>, deadlineAt: number | undefined): Promise<T> {
+  if (deadlineAt == null) return await work
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('That lookup took too long and was abandoned.')), Math.max(1_000, deadlineAt - Date.now()))
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
   const { conversation, send, usage } = deps
   /** Hands one call's usage to the caller; never throws (a logging problem must not break the answer). */
@@ -359,6 +375,7 @@ export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
           messages,
           tools: last && !midSystem ? undefined : deps.tools,
           output_config: { effort: CHAT_EFFORT },
+          deadlineAt: deps.deadlineAt, // the stream is cut at the turn's deadline, not just between calls
         })
         // Iterations after the first start a new paragraph so words never run together.
         turn = await consumeAnthropicStream(response, (delta) => { received = true; out(repeats.push(delta)) }, { throwOnStreamError: true, progress })
@@ -371,6 +388,13 @@ export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
         if (progress.model) deps.state.model = progress.model
         await billCall(progress.usage, progress.model || deps.state.model || deps.model)
         progress.usage = { ...ZERO_USAGE }
+        // Cut off by the turn's own deadline: keep what was written, say why it stops, and store the reply.
+        if (deps.deadlineAt != null && Date.now() >= deps.deadlineAt - 50 && isAbort(err)) {
+          out(repeats.flush())
+          emitNotice(NOTICE_DEADLINE)
+          gaveUp = true
+          break
+        }
         const delay = received ? null : retryDelayMs(err, attempt)
         if (delay === null || overTurnCap(usage, deps.state.model || deps.model) || (deps.deadlineAt != null && deps.deadlineAt - Date.now() < delay + MIN_RETRY_ATTEMPT_MS)) {
           out(repeats.flush()) // not retrying: the partial text the person was already reading is completed, not cut mid-sentence
@@ -417,7 +441,7 @@ export async function runChatTurn(deps: ChatLoopDeps): Promise<ChatTurnResult> {
           return { type: 'tool_result', tool_use_id: tu.id, content: `Not run: at most ${MAX_TOOLS_PER_ROUND} tool calls per step. Ask for fewer things at once.`, is_error: true }
         }
         try {
-          const out = await deps.executeTool(tu)
+          const out = await withinDeadline(deps.executeTool(tu), deps.deadlineAt)
           return { type: 'tool_result', tool_use_id: tu.id, content: out.content, ...(out.is_error ? { is_error: true } : {}) }
         } catch (toolError) {
           return {

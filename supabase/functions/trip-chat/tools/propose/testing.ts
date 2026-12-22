@@ -70,7 +70,8 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     return this
   }
   eq(col: string, val: unknown) {
-    this.filters.push((r) => r[col] === val)
+    const [column, key] = col.split('->>') // a JSON text field, compared as text like PostgREST
+    this.filters.push((r) => key ? String((r[column] as Record<string, unknown> | null)?.[key]) === val : r[col] === val)
     return this
   }
   gt(col: string, val: unknown) {

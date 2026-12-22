@@ -24,7 +24,7 @@
   await db.query(`insert into trips(id, name, location, created_by, start_date, end_date, time_zone, confirmation_enabled) values ($1,'Cal trip','Tokyo',$2, current_date + 10, current_date + 14, 'Asia/Tokyo', false)`, [TC, U(ME)])
   await db.query(`insert into trip_participants(trip_id,user_id,role,active) values ($1,$2,'organizer',true), ($1,$3,'participant',true)`, [TC, U(ME), U(OTHER)])
   const ins = (title, who, meta = {}) => db.query(`insert into trip_timeline_events(trip_id, event_date, start_time, title, participant_ids, metadata, description, created_by) values ($1, current_date + 11, '10:00', $2, $3, $4::jsonb, 'PRIVATE-DESC', $5)`, [TC, title, who, JSON.stringify(meta), U(ME)])
-  await ins('for everyone', null, { cost: 4200 })
+  await ins('for everyone', null, { cost: 'COST-SECRET' })
   await ins('just me', [U(ME)])
   await ins('just them', [U(OTHER)])
   await ins('my flight', [U(ME)], { travel_details: true, direction: 'arrival', flight_ref: 'BA5' })
@@ -57,7 +57,7 @@
   eq('feed: own and everyone to-dos only', t.todos.map(x => x.title).sort(), ['everyone', 'mine'])
   eq('feed: the open question and the booking', [t.questions.length, t.bookings.length], [1, 1])
   const text = JSON.stringify(f)
-  ok('feed rows carry no cost, reference, description or address of a person', ['999.99', '4200', 'REF-SECRET', 'PRIVATE-DESC', '@'].every(s => !text.includes(s)), text.slice(0, 200))
+  ok('feed rows carry no cost, reference, description or address of a person', ['999.99', 'COST-SECRET', 'REF-SECRET', 'PRIVATE-DESC', '@'].every(s => !text.includes(s)), text.slice(0, 200))
   ok('the service role cannot be impersonated by a signed-in person', !!(await call(ME, `select calendar_feed($1)`, [jsSha(a.token)])).e)
   eq('feed: unknown hash gives nothing', await feed('0'.repeat(64)), null)
 

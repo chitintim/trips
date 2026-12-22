@@ -35,6 +35,8 @@
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS document_url text;
     CREATE TABLE IF NOT EXISTS client_errors (id uuid primary key default gen_random_uuid(), user_id uuid, message text);
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_id_fkey;
+    -- the known-gaps part played the live cascade (users_id_fkey) with a trigger; this migration drops that foreign key, so the stand-in goes too
+    DROP TRIGGER IF EXISTS known_gaps_user_gone ON auth.users;
     CREATE TABLE IF NOT EXISTS calendar_feed_links (id uuid primary key default gen_random_uuid(), user_id uuid not null, token_hash text);
     CREATE TABLE IF NOT EXISTS payment_handles (user_id uuid primary key, handles jsonb);
     ALTER TABLE settlement_carryovers ADD COLUMN IF NOT EXISTS source_trip_id uuid, ADD COLUMN IF NOT EXISTS created_by uuid, ADD COLUMN IF NOT EXISTS currency text;

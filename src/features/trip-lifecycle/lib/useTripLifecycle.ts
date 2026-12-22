@@ -74,6 +74,6 @@ export function useSetTestAccount() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ userId, isTest }: { userId: string; isTest: boolean }) => rpc('set_user_test_flag', { p_user_id: userId, p_is_test: isTest }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['adminUsers'] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['adminUsers'] }), qc.invalidateQueries({ queryKey: ['test-accounts'] })]),
   })
 }

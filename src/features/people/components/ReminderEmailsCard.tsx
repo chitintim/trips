@@ -1,8 +1,6 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Button, Card, useToast } from '../../../components/ui'
-import { supabase } from '../../../lib/supabase'
-import { queryKeys } from '../../../lib/queries/queryKeys'
+import { useSetRemindersMuted } from '../lib/useSetRemindersMuted'
 import { useAuth } from '../../../hooks/useAuth'
 
 /** The person's own row, with the column the generated types do not list yet (20261222150000_reminders.sql). */
@@ -15,7 +13,7 @@ export type ReminderRow = { user_id: string; reminders_muted?: boolean | null }
 export function ReminderEmailsCard({ tripId, me }: { tripId: string; me: ReminderRow }) {
   const { user } = useAuth()
   const { showToast } = useToast()
-  const queryClient = useQueryClient()
+  const setMuted = useSetRemindersMuted()
   const [busy, setBusy] = useState(false)
   if (typeof me.reminders_muted !== 'boolean') return null
   const muted = me.reminders_muted
@@ -24,17 +22,11 @@ export function ReminderEmailsCard({ tripId, me }: { tripId: string; me: Reminde
   const save = async () => {
     setBusy(true)
     try {
-      const { data, error } = await supabase
-        .from('trip_participants')
-        .update({ reminders_muted: !muted } as never)
-        .eq('trip_id', tripId)
-        .eq('user_id', me.user_id)
-        .select('user_id')
-      if (error || !data?.length) {
+      const { error } = await setMuted(tripId, me.user_id, !muted)
+      if (error) {
         showToast({ type: 'error', message: "Couldn't save that. Please try again." })
         return
       }
-      await queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
       showToast({ type: 'success', message: muted ? 'Reminder emails for this trip are on.' : 'Reminder emails for this trip are off.' })
     } finally {
       setBusy(false)

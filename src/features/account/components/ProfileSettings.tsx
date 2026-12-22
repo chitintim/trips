@@ -4,6 +4,7 @@ import { Select } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, todayInZone } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { useSetRemindersMuted } from '../../people/lib/useSetRemindersMuted'
 
 /* users.time_zone_manual arrives with migration 20261223120000 and is not in the generated types yet. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,6 +22,7 @@ function zoneList(current: string | null): string[] {
  */
 export function ProfileSettings({ userId }: { userId: string }) {
   const queryClient = useQueryClient()
+  const setMuted = useSetRemindersMuted()
   const [error, setError] = useState<string | null>(null)
 
   const zone = useQuery({
@@ -37,11 +39,11 @@ export function ProfileSettings({ userId }: { userId: string }) {
     queryKey: ['profile-mutes', userId],
     retry: false,
     queryFn: async () => {
-      const { data, error } = await table('trip_participants').select('trip_id, reminders_muted, trips(name, end_date)').eq('user_id', userId).eq('active', true).order('trip_id')
+      const { data, error } = await table('trip_participants').select('trip_id, reminders_muted, trips(name, end_date, archived_at)').eq('user_id', userId).eq('active', true).order('trip_id')
       if (error) throw error
       const today = todayInZone(new Date(), deviceZone())
-      return ((data ?? []) as { trip_id: string; reminders_muted: boolean; trips: { name: string; end_date: string } | null }[])
-        .filter((r) => r.trips && r.trips.end_date >= today)
+      return ((data ?? []) as { trip_id: string; reminders_muted: boolean; trips: { name: string; end_date: string; archived_at?: string | null } | null }[])
+        .filter((r) => r.trips && r.trips.end_date >= today && !r.trips.archived_at) // an archived trip sends nothing
         .sort((a, b) => a.trips!.name.localeCompare(b.trips!.name))
     },
   })
@@ -85,7 +87,7 @@ export function ProfileSettings({ userId }: { userId: string }) {
                     type="checkbox"
                     className="h-5 w-5 accent-accent-600"
                     checked={!t.reminders_muted}
-                    onChange={(e) => void save('profile-mutes', () => table('trip_participants').update({ reminders_muted: !e.target.checked }).eq('trip_id', t.trip_id).eq('user_id', userId))}
+                    onChange={(e) => void save('profile-mutes', () => setMuted(t.trip_id, userId, !e.target.checked))}
                   />
                   {t.trips!.name}
                 </label>

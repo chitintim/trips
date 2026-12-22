@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "lint:ci": "eslint . --max-warnings 116 && node scripts/check-copy.mjs --strict",
+    "lint:design": "node scripts/check-design.mjs --strict",
     "preview": "vite preview",
     "test": "TZ=UTC vitest run",
     "test:db": "node supabase/tests/pglite/run.mjs all"
@@ -19,6 +20,7 @@
     "date-fns": "^4.1.0",
     "heic-to": "^1.4.2",
     "leaflet": "^1.9.4",
+    "lucide-react": "0.552.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",

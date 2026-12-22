@@ -1,5 +1,6 @@
 // The trip menu's lifecycle entries and their sheets, so the trip screen only needs one small hunk for each.
 /* eslint-disable react-refresh/only-export-components */
+import type { IconName } from '../../../components/ui'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ArchiveTripSheet } from './ArchiveTripSheet'
 import { DeleteTripSheet } from './DeleteTripSheet'
@@ -19,7 +20,7 @@ export interface LifecycleMenuInput {
 
 export interface LifecycleMenuEntry {
   key: LifecycleSheet | 'hide'
-  icon: string
+  icon: IconName
   label: string
 }
 
@@ -27,10 +28,10 @@ export interface LifecycleMenuEntry {
 export function lifecycleMenu(m: LifecycleMenuInput): LifecycleMenuEntry[] {
   const manages = m.isSiteAdmin || m.role === 'organizer'
   const out: LifecycleMenuEntry[] = []
-  if (m.role && (m.hidden || m.finished || m.archived)) out.push({ key: 'hide', icon: '🙈', label: m.hidden ? 'Show in my list' : 'Hide from my list' })
-  if (manages) out.push({ key: 'archive', icon: '🗄️', label: m.archived ? 'Unarchive trip' : 'Archive trip' })
-  if (m.role) out.push({ key: 'leave', icon: '🚪', label: 'Leave trip' })
-  if (m.isSiteAdmin || (m.isCreator && m.role === 'organizer')) out.push({ key: 'delete', icon: '🗑️', label: 'Delete trip' })
+  if (m.role && (m.hidden || m.finished || m.archived)) out.push({ key: 'hide', icon: 'hide', label: m.hidden ? 'Show in my list' : 'Hide from my list' })
+  if (manages) out.push({ key: 'archive', icon: 'archive', label: m.archived ? 'Unarchive trip' : 'Archive trip' })
+  if (m.role) out.push({ key: 'leave', icon: 'leave', label: 'Leave trip' })
+  if (m.isSiteAdmin || (m.isCreator && m.role === 'organizer')) out.push({ key: 'delete', icon: 'delete', label: 'Delete trip' })
   return out
 }
 

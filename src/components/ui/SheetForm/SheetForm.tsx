@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useRef } from 'react'
-import { Button } from '../Button'
+import { Button, type MissingField } from '../Button'
 
 export interface SheetFormProps {
   /** Runs on Enter in a field or a tap on the submit button. May be async: a second submit is ignored until it settles. */
@@ -8,7 +8,9 @@ export interface SheetFormProps {
   submitLabel: string
   /** Shows the spinner on the main button and keeps double taps out. */
   pending?: boolean
-  /** Disables the main button (for example while the form is not valid). */
+  /** What still has to be filled in: the button stays solid, and tapping it says so and moves to the field (see Button). */
+  missing?: MissingField | null
+  /** Only for "not possible now" (offline, balances frozen). For an incomplete form use `missing`. */
   submitDisabled?: boolean
   submitVariant?: 'primary' | 'danger'
   /** Text on the secondary button. Shown only together with onCancel. */
@@ -41,6 +43,7 @@ export function SheetForm({
   onSubmit,
   submitLabel,
   pending = false,
+  missing,
   submitDisabled = false,
   submitVariant = 'primary',
   cancelLabel = 'Cancel',
@@ -92,7 +95,7 @@ export function SheetForm({
             {cancelLabel}
           </Button>
         )}
-        <Button type="submit" variant={submitVariant} isLoading={pending} disabled={submitDisabled}>
+        <Button type="submit" variant={submitVariant} isLoading={pending} disabled={submitDisabled} missing={missing}>
           {submitLabel}
         </Button>
       </div>

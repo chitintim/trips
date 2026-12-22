@@ -3,6 +3,7 @@
  */
 import type { BrowserContext, Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
+import { openTripMenuItem } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
 const PROVIDERS = /^https:\/\/(monzo\.me|paypal\.me|revolut\.me|wise\.com|(qr\.)?payme\.hsbc\.com\.hk)\//
@@ -98,8 +99,7 @@ test('the same sheet opens from Profile, on top of it, and saving leaves the pro
   mock.override({ match: (target) => target === 'rpc/set_payment_handles', body: { changed_at: new Date().toISOString() } })
   await signIn(page, mock, 'participant')
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: 'Trip menu' }).click()
-  await page.getByRole('menuitem', { name: 'Profile' }).click()
+  await openTripMenuItem(page, 'Profile')
   await page.getByRole('button', { name: 'Edit payment details' }).click()
   const sheet = page.getByRole('dialog', { name: "How you'd like to be paid" })
   await sheet.getByLabel('PayPal.Me username').fill('PatP')

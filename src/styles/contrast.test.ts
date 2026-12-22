@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildAccentScale } from '../components/layout/tripAccent'
-import { evaluate, hslToRgb, parseCss, ratio, resolveColor, themeVars, toHex } from '../../scripts/lib/contrast.mjs'
+import { TRIP_HUES } from '../lib/tripColour'
+import { evaluate, hslToRgb, parseCss, ratio, themeVars } from '../../scripts/lib/contrast.mjs'
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
 
@@ -42,7 +42,7 @@ describe('design token contrast (src/index.css)', () => {
     // The money colours really do change between themes.
     expect(light['--text-danger']).not.toBe(dark['--text-danger'])
     expect(light['--text-success']).not.toBe(dark['--text-success'])
-    expect(light['--text-accent']).not.toBe(dark['--text-accent'])
+    expect(light['--text-action']).not.toBe(dark['--text-action'])
   })
 
   it('light muted text is the darkened #6b6257', () => {
@@ -50,40 +50,12 @@ describe('design token contrast (src/index.css)', () => {
   })
 })
 
-describe('per-trip accent hues stay readable', () => {
-  const rules = parseCss(css)
-  const hues = Array.from({ length: 24 }, (_, i) => i * 15)
+describe('trip colours on the date tile', () => {
+  // The hue is set per trip, so the CSS rule holds a var() the checker cannot resolve: read its saturation and lightness and try all six hues.
+  const tiles = [...css.matchAll(/--trip: hsl\(var\(--trip-h\) ([\d.]+)% ([\d.]+)%\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const)
 
-  for (const theme of ['light', 'dark'] as const) {
-    const vars = themeVars(rules, theme)
-    const surfaces = ['--surface-page', '--surface-raised'].map((t) => resolveColor(`var(${t})`, vars))
-
-    it(`${theme}: accent text, tint and button colours pass at every hue`, () => {
-      const problems: string[] = []
-      for (const hue of hues) {
-        const scale = buildAccentScale(hue)
-        const trip = { ...vars }
-        for (const [shade, value] of Object.entries(scale)) trip[`--color-accent-${shade}`] = value
-        const text = resolveColor(`var(--text-accent)`, trip)
-        for (const bg of surfaces) {
-          const r = ratio(text, bg)
-          if (r < 4.5) problems.push(`${theme} hue ${hue}: accent text ${toHex(text)} on ${toHex(bg)} = ${r.toFixed(2)}`)
-        }
-        const soft = resolveColor('var(--surface-accent-soft)', trip)
-        for (const fg of ['--text-on-soft', '--text-accent-on-soft', '--text-secondary', '--text-muted']) {
-          const r = ratio(resolveColor(`var(${fg})`, trip), soft)
-          if (r < 4.5) problems.push(`${theme} hue ${hue}: ${fg} on accent tint = ${r.toFixed(2)}`)
-        }
-        const button = ratio([255, 255, 255], hslToRgb(...parseHsl(scale[600])))
-        if (ratio([255, 255, 255], hslToRgb(...parseHsl(scale[700]))) < 4.5) problems.push(`${theme} hue ${hue}: white on accent-700`)
-        if (button < 4.5) problems.push(`${theme} hue ${hue}: white on accent-600 = ${button.toFixed(2)}`)
-      }
-      expect(problems).toEqual([])
-    })
-  }
+  it('white text passes on every trip colour, light and dark', () => {
+    expect(tiles.length).toBe(3) // light, dark by OS setting, dark by class
+    for (const [s, l] of tiles) for (const hue of TRIP_HUES) expect(ratio([255, 255, 255], hslToRgb(hue, s, l)), `hue ${hue} ${s}% ${l}%`).toBeGreaterThanOrEqual(4.5)
+  })
 })
-
-function parseHsl(v: string): [number, number, number] {
-  const m = v.match(/hsl\(([\d.]+) ([\d.]+)% ([\d.]+)%\)/)!
-  return [Number(m[1]), Number(m[2]), Number(m[3])]
-}

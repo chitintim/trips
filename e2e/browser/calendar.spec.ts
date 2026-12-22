@@ -1,5 +1,6 @@
 /** The private calendar link: made from the trip menu, offered to Apple and Google, and switched off again. */
 import { test, expect, signIn, ID } from '../support/test'
+import { openTripMenuItem } from '../support/app'
 
 const TOKEN = 'ab'.repeat(32)
 
@@ -26,8 +27,7 @@ test('make a calendar link for a trip, then turn it off', async ({ page, mock, p
   )
   await signIn(page, mock, 'participant')
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: 'Trip menu' }).click()
-  await page.getByRole('menuitem', { name: /Add to your calendar/ }).click()
+  await openTripMenuItem(page, /Add to your calendar/)
   const sheet = page.getByRole('dialog', { name: 'Add to your calendar' })
   await sheet.getByRole('button', { name: 'Make my calendar link' }).click()
   await expect(sheet.getByRole('link', { name: 'Add to Apple Calendar' })).toHaveAttribute('href', new RegExp(`^webcal://.+/functions/v1/trip-calendar/${TOKEN}\\.ics$`))

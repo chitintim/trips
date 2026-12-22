@@ -7,7 +7,6 @@ import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
 import { Button, Card, Skeleton } from '../../components/ui'
 import { JoinCover } from '../../components/ui/illustrations'
-import { getTripAccentStyle } from '../../components/layout/tripAccent'
 import { formatMoney } from '../../lib/money'
 import { formatDateRange } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
@@ -204,8 +203,6 @@ export function JoinTrip() {
 
   return (
     <div
-      data-trip-accent
-      style={getTripAccentStyle(preview.accent_seed)}
       className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4"
     >
       <div className="max-w-md w-full space-y-4">

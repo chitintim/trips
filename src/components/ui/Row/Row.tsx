@@ -1,0 +1,86 @@
+import type { ReactNode } from 'react'
+import { Link, type To } from 'react-router-dom'
+import { Icon } from '../Icon'
+
+export type RowTone = 'muted' | 'danger' | 'warn' | 'success'
+
+export interface RowProps {
+  /** 16px, wraps, never cut. */
+  title: ReactNode
+  /** One second line, 14px. */
+  meta?: ReactNode
+  metaTone?: RowTone
+  /** Not tappable: an icon, an avatar, a time. */
+  leading?: ReactNode
+  /** Tappable on its own, before the row: a TickCircle. */
+  control?: ReactNode
+  /** One thing on the right, not tappable: an amount, a Badge. Row draws the chevron itself. */
+  trailing?: ReactNode
+  /** Tappable on its own, after the row: an IconButton or a small Button. */
+  action?: ReactNode
+  /** The whole row is the target. At most one of onClick / to / href. */
+  onClick?: () => void
+  to?: To
+  href?: string
+  /** Default: shown when the row opens something and has no `action`. */
+  chevron?: boolean
+  disabled?: boolean
+  /** Names the row for screen readers when the title is not enough. */
+  label?: string
+  'aria-expanded'?: boolean
+  'aria-haspopup'?: 'dialog' | 'menu'
+  id?: string
+  'data-testid'?: string
+  className?: string
+}
+
+const TONE: Record<RowTone, string> = {
+  muted: 'text-[var(--text-muted)]',
+  danger: 'text-[var(--text-danger)]',
+  warn: 'text-[var(--text-warn)]',
+  success: 'text-[var(--text-success)]',
+}
+
+/**
+ * A line in a list: at least 56px, title, one second line, one thing on the right. `control` and `action` sit beside the row's own button or link, never
+ * inside it. Put rows in <Card noPadding> (a div or, with RowList, a ul); the hairline between rows is drawn here.
+ */
+export function Row({ title, meta, metaTone = 'muted', leading, control, trailing, action, onClick, to, href, chevron, disabled, label, id, className = '', ...rest }: RowProps) {
+  const opens = !!(onClick || to || href)
+  const showChevron = chevron ?? (opens && !action)
+  const body = (
+    <>
+      {leading && <span className="flex shrink-0 items-center text-[var(--text-muted)]">{leading}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block break-words text-body font-medium text-[var(--text-primary)]">{title}</span>
+        {meta && <span className={`block break-words text-meta ${TONE[metaTone]}`}>{meta}</span>}
+      </span>
+      {trailing && <span className="shrink-0 text-right text-body font-medium tabular-nums text-[var(--text-primary)]">{trailing}</span>}
+      {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)]" />}
+    </>
+  )
+  const inner = `flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
+  const target = `${inner} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${opens ? 'hover:bg-[var(--surface-sunken)]' : ''} disabled:cursor-not-allowed disabled:opacity-50`
+  const aria = { 'aria-label': label, 'aria-expanded': rest['aria-expanded'], 'aria-haspopup': rest['aria-haspopup'] }
+  return (
+    <div id={id} data-row="" data-testid={rest['data-testid']} className={`flex items-center border-t border-[var(--border-subtle)] first:border-t-0 ${className}`.trim()}>
+      {control && <span className="flex shrink-0 items-center pl-2 pr-1">{control}</span>}
+      {to ? (
+        <Link to={to} className={target} {...aria}>
+          {body}
+        </Link>
+      ) : href ? (
+        <a href={href} className={target} {...aria}>
+          {body}
+        </a>
+      ) : onClick ? (
+        <button type="button" onClick={onClick} disabled={disabled} className={target} {...aria}>
+          {body}
+        </button>
+      ) : (
+        <div className={inner}>{body}</div>
+      )}
+      {action && <span className="flex shrink-0 items-center pl-2 pr-2">{action}</span>}
+    </div>
+  )
+}

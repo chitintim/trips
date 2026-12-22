@@ -4,9 +4,8 @@
  * Trips v2 Design Tokens
  * ----------------------
  * Warm-neutral base, single swappable accent color (default: deep teal),
- * dark mode via prefers-color-scheme AND a .dark class override,
- * per-trip accent hue support via CSS custom properties set at the
- * trip-page level (see [data-trip-accent] below).
+ * dark mode via prefers-color-scheme AND a .dark class override. One action
+ * colour everywhere; a trip's own colour is on its date tile only.
  */
 
 @theme {
@@ -16,12 +15,12 @@
   --color-accent-50: #effcfa;
   --color-accent-100: #d6f5f0;
   --color-accent-200: #b0eae1;
-  --color-accent-300: #7ad9cc;
+  --color-accent-300: #74d3c6;
   --color-accent-400: #42bfb0;
-  --color-accent-500: #1f9d90;
-  --color-accent-600: #157d75;
-  --color-accent-700: #14645f;
-  --color-accent-800: #14504d;
+  --color-accent-500: #1a8c81;
+  --color-accent-600: #11706a;
+  --color-accent-700: #0e635d;
+  --color-accent-800: #0c5a55;
   --color-accent-900: #134441;
   --color-accent-950: #072826;
 
@@ -144,22 +143,65 @@
   /* ------------------------------------------------------------------ */
   /* Radius scale                                                        */
   /* ------------------------------------------------------------------ */
-  --radius-xs: 0.25rem;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.5rem;
-  --radius-2xl: 2rem;
+  /* Four corners only. Use rounded-badge / rounded-control / rounded-card / rounded-sheet / rounded-full.
+     The old names stay as aliases until the last call site is gone. */
+  --radius-badge: 6px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
   --radius-full: 9999px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 24px;
 
   /* ------------------------------------------------------------------ */
-  /* Shadow scale - soft, warm-tinted                                    */
+  /* Type scale: five sizes. text-title / text-heading / text-body /     */
+  /* text-meta / text-label. Tailwind's own names point at the nearest   */
+  /* step, so an unconverted class can never add a sixth size.           */
   /* ------------------------------------------------------------------ */
-  --shadow-xs: 0 1px 2px 0 rgb(33 30 26 / 0.04);
-  --shadow-sm: 0 1px 3px 0 rgb(33 30 26 / 0.06), 0 1px 2px -1px rgb(33 30 26 / 0.06);
-  --shadow-md: 0 4px 8px -2px rgb(33 30 26 / 0.08), 0 2px 4px -2px rgb(33 30 26 / 0.05);
-  --shadow-lg: 0 12px 20px -6px rgb(33 30 26 / 0.10), 0 4px 8px -4px rgb(33 30 26 / 0.06);
-  --shadow-xl: 0 24px 36px -10px rgb(33 30 26 / 0.14), 0 8px 12px -6px rgb(33 30 26 / 0.06);
+  --text-title: 1.75rem;
+  --text-title--line-height: 2.125rem;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 700;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.625rem;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading--font-weight: 600;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-meta: 0.875rem;
+  --text-meta--line-height: 1.25rem;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2.125rem;
+  --text-4xl: 1.75rem;
+  --text-4xl--line-height: 2.125rem;
+
+  /* ------------------------------------------------------------------ */
+  /* Depth: cards have none. Only floating things (sheets, messages) use */
+  /* the shadow-float utility below.                                     */
+  /* ------------------------------------------------------------------ */
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 8px 28px rgb(31 28 24 / 0.18);
+  --shadow-xl: 0 8px 28px rgb(31 28 24 / 0.18);
 
   /* ------------------------------------------------------------------ */
   /* Z-index scale (preserved from v1)                                   */
@@ -201,158 +243,193 @@
 @utility z-popover { z-index: var(--z-popover); }
 @utility z-tooltip { z-index: var(--z-tooltip); }
 @utility z-toast { z-index: var(--z-toast); }
+@utility shadow-float { box-shadow: var(--shadow-float); }
 
 /* ====================================================================== */
 /* Base surface / text tokens - swap by color-scheme and .dark override   */
 /* ====================================================================== */
 
+/* One set per theme. The OS setting decides unless :root carries .light or .dark. */
 :root {
   color-scheme: light;
 
-  --surface-page: var(--color-neutral-50);
-  --surface-raised: var(--color-neutral-0);
-  --surface-sunken: var(--color-neutral-100);
-  --surface-overlay: color-mix(in srgb, var(--color-neutral-950) 45%, transparent);
+  --surface-page: #f4f2ee;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ece9e3;
+  --surface-sheet: #ffffff;
+  --surface-bar: #ffffff;
+  --surface-overlay: rgb(20 18 15 / 0.5);
 
-  --border-subtle: var(--color-neutral-200);
-  --border-default: var(--color-neutral-300);
+  --border-subtle: #e4e0d8;
+  --border-default: #cfc8bc;
+  --border-control: #857c6f;
 
-  --text-primary: var(--color-neutral-900);
-  --text-secondary: var(--color-neutral-600);
-  /* Was neutral-500 (#837a6e, 4.0:1). #6b6257 is 5.4:1 or better on every surface. */
+  --text-primary: #1f1c18;
+  --text-secondary: #544d44;
   --text-muted: #6b6257;
+
+  --action: #11706a;
+  --action-pressed: #0c5a55;
+  --on-action: #ffffff;
+  --action-soft: #e2f1ee;
+  --text-action: #0e635d;
+
+  --danger: #b0362b;
+  --on-danger: #ffffff;
+  --text-danger: #a83228;
+  --surface-danger-soft: #fbeceb;
+  --text-success: #1f6a3f;
+  --surface-success-soft: #e6f3ea;
+  --text-warn: #7a4710;
+  --surface-warn-soft: #faefd9;
+
+  --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
+
+  /* Layout */
+  --bar-h: 56px;
+  --nav-h: 64px;
+  --tap: 44px;
+
+  /* Old names, kept as aliases while call sites move. Do not use in new code; the design check lists them. */
   --text-on-accent: #ffffff;
-
-  /* Status text (money you owe / are owed, errors, warnings). Palette steps
-     stay fixed because buttons and badges use them as backgrounds; these
-     tokens are what text should use, and they swap in dark mode. */
-  --text-danger: var(--color-danger-600);
-  --text-success: var(--color-success-600);
-  --text-warn: var(--color-warn-700);
-
-  /* Per-trip accent hue hook. Defaults to the global accent scale;
-     TripDetail (or any [data-trip-accent] ancestor) overrides these
-     with a trip-specific hue so `bg-accent-500` etc. re-theme per trip. */
-  --color-accent-50: #effcfa;
-  --color-accent-100: #d6f5f0;
-  --color-accent-200: #b0eae1;
-  --color-accent-300: #7adacc;
-  --color-accent-400: #42bfb0;
-  --color-accent-500: #1f9d90;
-  --color-accent-600: #157d75;
-  --color-accent-700: #14645f;
-  --color-accent-800: #14504d;
-  --color-accent-900: #134441;
-  --color-accent-950: #072826;
+  --surface-accent-soft: var(--action-soft);
+  --text-on-soft: var(--text-primary);
+  --text-accent: var(--text-action);
+  --text-accent-on-soft: var(--text-action);
+  --text-warn-on-soft: var(--text-warn);
+  --text-danger-on-soft: var(--text-danger);
+  --text-success-on-soft: var(--text-success);
+  --border-accent-soft: var(--action-soft);
+  --border-warn-soft: var(--surface-warn-soft);
+  --border-danger-soft: var(--surface-danger-soft);
+  --border-success-soft: var(--surface-success-soft);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
 
-    --surface-page: var(--color-neutral-950);
-    --surface-raised: var(--color-neutral-900);
-    --surface-sunken: var(--color-neutral-800);
-    --surface-overlay: color-mix(in srgb, black 60%, transparent);
+    --surface-page: #12110f;
+    --surface-raised: #1e1c19;
+    --surface-sunken: #2b2824;
+    --surface-sheet: #262320;
+    --surface-bar: #1a1816;
+    --surface-overlay: rgb(0 0 0 / 0.65);
 
-    --border-subtle: var(--color-neutral-800);
-    --border-default: var(--color-neutral-700);
+    --border-subtle: #35312c;
+    --border-default: #4d473f;
+    --border-control: #8f8678;
 
-    --text-primary: var(--color-neutral-50);
-    --text-secondary: var(--color-neutral-300);
-    --text-muted: var(--color-neutral-400);
+    --text-primary: #f5f2ed;
+    --text-secondary: #cfc8bd;
+    --text-muted: #aea598;
+
+    --action: #4cc3b5;
+    --action-pressed: #7ad9cc;
+    --on-action: #06231f;
+    --action-soft: #17352f;
+    --text-action: #74d3c6;
+
+    --danger: #f0938a;
+    --on-danger: #2b0d0a;
+    --text-danger: #f39c93;
+    --surface-danger-soft: #3b211e;
+    --text-success: #7fcf98;
+    --surface-success-soft: #1b3123;
+    --text-warn: #eac072;
+    --surface-warn-soft: #382b12;
+
+    --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
   }
 }
 
-/* Explicit class override always wins regardless of OS preference */
 :root.dark {
   color-scheme: dark;
 
-  --surface-page: var(--color-neutral-950);
-  --surface-raised: var(--color-neutral-900);
-  --surface-sunken: var(--color-neutral-800);
-  --surface-overlay: color-mix(in srgb, black 60%, transparent);
+  --surface-page: #12110f;
+  --surface-raised: #1e1c19;
+  --surface-sunken: #2b2824;
+  --surface-sheet: #262320;
+  --surface-bar: #1a1816;
+  --surface-overlay: rgb(0 0 0 / 0.65);
 
-  --border-subtle: var(--color-neutral-800);
-  --border-default: var(--color-neutral-700);
+  --border-subtle: #35312c;
+  --border-default: #4d473f;
+  --border-control: #8f8678;
 
-  --text-primary: var(--color-neutral-50);
-  --text-secondary: var(--color-neutral-300);
-  --text-muted: var(--color-neutral-400);
+  --text-primary: #f5f2ed;
+  --text-secondary: #cfc8bd;
+  --text-muted: #aea598;
+
+  --action: #4cc3b5;
+  --action-pressed: #7ad9cc;
+  --on-action: #06231f;
+  --action-soft: #17352f;
+  --text-action: #74d3c6;
+
+  --danger: #f0938a;
+  --on-danger: #2b0d0a;
+  --text-danger: #f39c93;
+  --surface-danger-soft: #3b211e;
+  --text-success: #7fcf98;
+  --surface-success-soft: #1b3123;
+  --text-warn: #eac072;
+  --surface-warn-soft: #382b12;
+
+  --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
 }
 
 :root.light {
   color-scheme: light;
 
-  --surface-page: var(--color-neutral-50);
-  --surface-raised: var(--color-neutral-0);
-  --surface-sunken: var(--color-neutral-100);
-  --surface-overlay: color-mix(in srgb, var(--color-neutral-950) 45%, transparent);
+  --surface-page: #f4f2ee;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ece9e3;
+  --surface-sheet: #ffffff;
+  --surface-bar: #ffffff;
+  --surface-overlay: rgb(20 18 15 / 0.5);
 
-  --border-subtle: var(--color-neutral-200);
-  --border-default: var(--color-neutral-300);
+  --border-subtle: #e4e0d8;
+  --border-default: #cfc8bc;
+  --border-control: #857c6f;
 
-  --text-primary: var(--color-neutral-900);
-  --text-secondary: var(--color-neutral-600);
+  --text-primary: #1f1c18;
+  --text-secondary: #544d44;
   --text-muted: #6b6257;
+
+  --action: #11706a;
+  --action-pressed: #0c5a55;
+  --on-action: #ffffff;
+  --action-soft: #e2f1ee;
+  --text-action: #0e635d;
+
+  --danger: #b0362b;
+  --on-danger: #ffffff;
+  --text-danger: #a83228;
+  --surface-danger-soft: #fbeceb;
+  --text-success: #1f6a3f;
+  --surface-success-soft: #e6f3ea;
+  --text-warn: #7a4710;
+  --surface-warn-soft: #faefd9;
+
+  --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
 }
 
 /* ====================================================================== */
-/* Soft (tinted) surfaces + the text that goes on them                    */
+/* A trip's own colour: the date tile and nothing else.                    */
 /* ------------------------------------------------------------------------
- * Replace light-only `bg-accent-50 / bg-warn-50 / bg-danger-50 /
- * bg-success-50` pairs. Declared for :root AND [data-trip-accent] so the
- * accent tint follows a trip's own hue (color-mix is resolved where it is
- * declared). Contrast of every pair is asserted by scripts/check-contrast.mjs.
- *   surface: bg-[var(--surface-accent-soft)]
- *   border:  border-[var(--border-accent-soft)]
- *   text:    text-[var(--text-on-soft)] (neutral) or text-[var(--text-accent-on-soft)]
+ * A custom property is resolved on the element that declares it, so a
+ * :root rule would give every trip the same hue. It is declared on the
+ * element that carries --trip-h instead (components/ui/DateTile).
  * ====================================================================== */
-:root,
-[data-trip-accent] {
-  --surface-accent-soft: color-mix(in srgb, var(--color-accent-500) 11%, var(--surface-raised));
-  --surface-warn-soft: color-mix(in srgb, var(--color-warn-500) 13%, var(--surface-raised));
-  --surface-danger-soft: color-mix(in srgb, var(--color-danger-500) 9%, var(--surface-raised));
-  --surface-success-soft: color-mix(in srgb, var(--color-success-500) 10%, var(--surface-raised));
-
-  --border-accent-soft: color-mix(in srgb, var(--color-accent-500) 30%, var(--surface-raised));
-  --border-warn-soft: color-mix(in srgb, var(--color-warn-500) 35%, var(--surface-raised));
-  --border-danger-soft: color-mix(in srgb, var(--color-danger-500) 30%, var(--surface-raised));
-  --border-success-soft: color-mix(in srgb, var(--color-success-500) 30%, var(--surface-raised));
-
-  --text-on-soft: var(--text-primary);
-  --text-accent: var(--color-accent-700);
-  --text-accent-on-soft: var(--color-accent-800);
-  --text-warn-on-soft: var(--color-warn-800);
-  --text-danger-on-soft: var(--color-danger-800);
-  --text-success-on-soft: var(--color-success-800);
+[data-trip-hue] {
+  --trip: hsl(var(--trip-h) 48% 40%);
+  --on-trip: #ffffff;
 }
-
 @media (prefers-color-scheme: dark) {
-  :root:not(.light),
-  :root:not(.light) [data-trip-accent] {
-    --text-danger: var(--color-danger-400);
-    --text-success: var(--color-success-400);
-    --text-warn: var(--color-warn-300);
-    --text-accent: var(--color-accent-300);
-    --text-accent-on-soft: var(--color-accent-200);
-    --text-warn-on-soft: var(--color-warn-200);
-    --text-danger-on-soft: var(--color-danger-200);
-    --text-success-on-soft: var(--color-success-200);
-  }
+  :root:not(.light) [data-trip-hue] { --trip: hsl(var(--trip-h) 38% 42%); }
 }
-
-:root.dark,
-:root.dark [data-trip-accent] {
-  --text-danger: var(--color-danger-400);
-  --text-success: var(--color-success-400);
-  --text-warn: var(--color-warn-300);
-  --text-accent: var(--color-accent-300);
-  --text-accent-on-soft: var(--color-accent-200);
-  --text-warn-on-soft: var(--color-warn-200);
-  --text-danger-on-soft: var(--color-danger-200);
-  --text-success-on-soft: var(--color-success-200);
-}
+:root.dark [data-trip-hue] { --trip: hsl(var(--trip-h) 38% 42%); }
 
 /* Dark-mode safety net for the palette utilities.
  * The 50/100 tints and 600-900 text steps are light-theme values. In dark

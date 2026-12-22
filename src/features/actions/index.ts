@@ -6,6 +6,8 @@
  */
 export { ActionsSheet } from './components/ActionsSheet'
 export type { ActionsSheetProps } from './components/ActionsSheet'
+export { NewTodoSheet } from './components/NewTodoSheet'
+export type { NewTodoSheetProps } from './components/NewTodoSheet'
 export { TodoRow } from './components/TodoRow'
 export type { TodoRowProps } from './components/TodoRow'
 export { buildTodoViews, groupTodos, actionWhoMode } from './lib/todoModel'

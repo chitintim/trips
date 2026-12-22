@@ -40,6 +40,25 @@ export async function sheetSettled(page: Page) {
 
 export async function openAddExpense(page: Page) {
   await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
-  await page.getByRole('button', { name: /Enter it yourself/ }).click()
-  await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
+  const amount = page.getByRole('textbox', { name: 'Amount' })
+  const byHand = page.getByRole('button', { name: /Enter it yourself/ })
+  // Before package D8 the sheet first asks "scan or enter"; after it, the form opens at once.
+  await expect(amount.or(byHand).first()).toBeVisible()
+  if (await byHand.isVisible()) await byHand.click()
+  await expect(amount).toBeVisible()
+}
+
+/** Opens the ••• trip menu and taps an entry, whether the menu is a pop-up menu (menuitem) or a sheet (button). */
+export async function openTripMenuItem(page: Page, name: string | RegExp) {
+  await page.getByRole('button', { name: 'Trip menu' }).filter({ visible: true }).first().click()
+  await tripMenuItem(page, name).click()
+}
+export const tripMenuItem = (page: Page, name: string | RegExp) =>
+  page.getByRole('menuitem', { name }).or(page.getByRole('dialog', { name: 'Trip menu' }).getByRole('button', { name })).first()
+
+export type AddKind = 'Expense' | 'Something that’s happening' | 'A question for the group' | 'An idea' | 'To-do' | 'Note'
+/** The bottom bar's Add slot (the sidebar button on a desktop), then one thing to add. Works once package D1 is in. */
+export async function openAdd(page: Page, what: AddKind) {
+  await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()
 }

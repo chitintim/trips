@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useRef, useState } from 'react'
+import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useRef, useState } from 'react'
 
 // ============================================================================
 // TYPES
@@ -6,16 +6,17 @@ import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useRef, useSta
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
-   * Visual style variant
-   * - primary: Accent background, white text (main actions)
-   * - secondary: Neutral surface with border (secondary actions)
-   * - ghost: Transparent, no border (subtle actions)
-   * - danger: Destructive actions
+   * - primary: filled. At most one on a screen or sheet, named for what it does.
+   * - secondary: outlined. The alternative.
+   * - quiet: teal text, no box. "See all 12", "Change the rate".
+   * - danger: filled red. Only the last step of "Are you sure?".
+   * - danger-quiet: red text. "Remove from trip", "Delete".
+   * Old names: `outline` is `secondary`, `ghost` is `quiet`.
    */
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline'
+  variant?: 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' | 'ghost' | 'outline'
 
   /**
-   * Size of the button
+   * sm is 44px (beside a heading, in a row); md and lg are 48px. Text is 16px in all of them.
    */
   size?: 'sm' | 'md' | 'lg'
 
@@ -41,6 +42,19 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * Icon to show after the text
    */
   rightIcon?: React.ReactNode
+
+  /**
+   * What still has to be filled in. The button keeps its full colour; tapping it does not call `onClick` but says `text` under the button and moves to the
+   * field with id `field`. Use this instead of `disabled` whenever the person can put it right; keep `disabled` for "not possible now" (offline, saving).
+   */
+  missing?: MissingField | null
+}
+
+export interface MissingField {
+  /** "Add an amount." */
+  text: string
+  /** The id of the field to move to. */
+  field?: string
 }
 
 // ============================================================================
@@ -54,8 +68,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  */
 function resolveVariant(
   variant: ButtonProps['variant']
-): 'primary' | 'secondary' | 'ghost' | 'danger' {
+): 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-quiet' {
   if (variant === 'outline') return 'secondary'
+  if (variant === 'ghost') return 'quiet'
   return variant ?? 'primary'
 }
 
@@ -68,6 +83,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       fullWidth = false,
       leftIcon,
       rightIcon,
+      missing,
       disabled,
       children,
       className = '',
@@ -91,7 +107,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     }, [])
     const showSpinner = isLoading || pending
 
+    const noteId = useId()
+    const [showMissing, setShowMissing] = useState(false)
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+      if (missing) {
+        e.preventDefault() // a submit button must not submit either
+        setShowMissing(true)
+        if (missing.field) document.getElementById(missing.field)?.focus()
+        return
+      }
       if (busyRef.current) {
         e.preventDefault()
         return
@@ -113,55 +137,28 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const baseStyles = `
       inline-flex items-center justify-center
-      font-medium
-      rounded-[var(--radius-md)]
+      font-semibold text-body
+      rounded-control
       transition-colors duration-150
       press-scale
-      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-raised)]
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
       disabled:cursor-not-allowed disabled:opacity-50
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
 
     const sizeStyles = {
-      // 40 px tall with an invisible 44 px hit area (the ::before reaches 2 px past each edge).
-      sm: "text-sm px-3 h-10 gap-1.5 relative before:absolute before:-inset-0.5 before:content-['']",
-      md: 'text-[0.9375rem] px-4 h-11 gap-2',
-      lg: 'text-base px-5 h-12 gap-2.5',
+      sm: 'px-3 py-2 min-h-11 gap-2',
+      md: 'px-4 py-3 min-h-12 gap-2',
+      lg: 'px-4 py-3 min-h-12 gap-2',
     }
 
     const variantStyles = {
-      primary: `
-        text-white
-        bg-accent-600
-        hover:bg-accent-700
-        active:bg-accent-800
-        focus-visible:ring-accent-500
-        shadow-sm
-      `,
-      secondary: `
-        text-[var(--text-primary)]
-        bg-[var(--surface-raised)]
-        border border-[var(--border-default)]
-        hover:bg-[var(--surface-sunken)]
-        active:bg-[var(--border-subtle)]
-        focus-visible:ring-accent-500
-      `,
-      ghost: `
-        text-[var(--text-secondary)]
-        bg-transparent
-        hover:bg-[var(--surface-sunken)]
-        active:bg-[var(--border-subtle)]
-        focus-visible:ring-accent-500
-      `,
-      danger: `
-        text-white
-        bg-danger-600
-        hover:bg-danger-700
-        active:bg-danger-800
-        focus-visible:ring-danger-500
-        shadow-sm
-      `,
+      primary: 'bg-[var(--action)] text-[var(--on-action)] hover:bg-[var(--action-pressed)] active:bg-[var(--action-pressed)]',
+      secondary: 'border border-[var(--border-control)] text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] active:bg-[var(--surface-sunken)]',
+      quiet: 'text-[var(--text-action)] hover:bg-[var(--action-soft)] active:bg-[var(--action-soft)]',
+      danger: 'bg-[var(--danger)] text-[var(--on-danger)]',
+      'danger-quiet': 'text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
     }
 
     const buttonClasses = `
@@ -171,13 +168,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
-    return (
+    const button = (
       <button
         ref={ref}
         // A button submits a form only when it says so: an unmarked one inside a sheet must never save it by accident.
         type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
+        aria-describedby={showMissing && missing ? noteId : undefined}
         className={buttonClasses}
         {...props}
         onClick={handleClick}
@@ -220,6 +218,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           </span>
         )}
       </button>
+    )
+    if (!missing || !showMissing) return button
+    return (
+      <span className={`inline-flex flex-col gap-1 ${fullWidth ? 'w-full' : ''}`}>
+        {button}
+        <span id={noteId} role="alert" className="text-meta text-[var(--text-danger)]">
+          {missing.text}
+        </span>
+      </span>
     )
   }
 )

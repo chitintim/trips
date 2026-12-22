@@ -161,6 +161,12 @@ function useTodoClock(snapshot: TripSnapshot | null): string {
 export interface UseTodosResult {
   /** Ordered to-dos for the signed-in user (personal group first, then "For you as organiser"). Empty while loading. */
   todos: Todo[]
+  /** True while to-dos wait for the reply to "Are you coming?" (lib/todos/heldTodos). */
+  holding: boolean
+  /** The to-dos that wait. Not in `todos`, `count` or `hasOverdue`. */
+  held: Todo[]
+  /** The engine's whole list, for deep links only (an emailed link must open whatever it names). */
+  allTodos: Todo[]
   /** Informational lines outside the count (e.g. "You'll be able to settle up once..."). */
   info: TodoInfo[]
   /** `todos.length`, or `undefined` while loading / failed: never 0 and never a partial number. */
@@ -180,7 +186,7 @@ export function useTodos(tripId: string | undefined): UseTodosResult {
   const { snapshot, isLoading, isError } = useTripSnapshot(tripId)
   const clock = useTodoClock(snapshot)
   return useMemo(() => {
-    if (!snapshot) return { todos: [], info: [], count: undefined, hasOverdue: false, isLoading, isError, snapshot: null }
+    if (!snapshot) return { todos: [], holding: false, held: [], allTodos: [], info: [], count: undefined, hasOverdue: false, isLoading, isError, snapshot: null }
     const core = todoSurfaceCore(snapshot, user?.id)
     return { ...core, isLoading, isError, snapshot }
     // eslint-disable-next-line react-hooks/exhaustive-deps

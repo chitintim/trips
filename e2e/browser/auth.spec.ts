@@ -1,7 +1,7 @@
 /** supabase-js against the mock: restoring a session, renewing it, signing in and out, and a realtime socket that cannot connect. */
 import { test, expect, signIn, ID } from '../support/test'
 import { STORAGE_KEY } from '../support/env'
-import { address, openAddExpense, tab } from '../support/app'
+import { address, openAddExpense, tab, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 
@@ -54,8 +54,7 @@ test('sign out clears the session and lands on the login page', async ({ page, m
   await signIn(page, mock)
   await page.goto(T)
   await tab(page, 'Money').click()
-  await page.getByRole('button', { name: 'Trip menu' }).click()
-  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  await openTripMenuItem(page, 'Sign out')
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible()

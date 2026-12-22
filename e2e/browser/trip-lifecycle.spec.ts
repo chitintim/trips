@@ -1,13 +1,13 @@
 /** Archive, leave and delete a trip, against the mock backend (the rules themselves are tested on the database). */
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
+import { openTripMenuItem, tripMenuItem } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
 const T = `/${ID.tripPlan}`
 const rpc = (mock: MockBackend, name: string, body: unknown) => mock.override({ match: (target) => target === `rpc/${name}`, body })
 const menu = async (page: Page, entry: string) => {
-  await page.getByRole('button', { name: 'Trip menu' }).click()
-  await page.getByRole('menuitem', { name: entry }).click()
+  await openTripMenuItem(page, entry)
 }
 
 test('an organiser archives a trip, and an archived trip is read-only', async ({ page, mock, problems }) => {
@@ -26,7 +26,7 @@ test('an organiser archives a trip, and an archived trip is read-only', async ({
   await expect(page.getByRole('button', { name: 'Ask the assistant' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Trip menu' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Unarchive trip' })).toBeVisible()
+  await expect(tripMenuItem(page, 'Unarchive trip')).toBeVisible()
   expect(problems.pageErrors).toEqual([])
 })
 

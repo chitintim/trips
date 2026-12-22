@@ -13,5 +13,3 @@ export type { StageRailProps } from './StageRail'
 export { TodoPill } from './NeedsAttentionStrip'
 export type { TodoPillProps } from './NeedsAttentionStrip'
 
-export { hueFromSeed, buildAccentScale, getTripAccentStyle } from './tripAccent'
-export type { TripAccentScale } from './tripAccent'

@@ -31,7 +31,7 @@ vi.mock('../lib/queries/useTrip', () => ({
 }))
 vi.mock('../lib/queries/useTripRealtime', () => ({ useTripRealtime: () => undefined }))
 vi.mock('../lib/queries/useTodos', () => ({
-  useTodos: () => ({ todos: [], info: [], count: 0, hasOverdue: false, isLoading: false, isError: false, snapshot: null }),
+  useTodos: () => ({ todos: [], holding: false, held: [], allTodos: [], info: [], count: 0, hasOverdue: false, isLoading: false, isError: false, snapshot: null }),
 }))
 vi.mock('../lib/queries/usePlanning', () => ({ useSections: () => ({ data: [] }) }))
 vi.mock('../lib/queries/useTimeline', () => ({ useTimeline: () => ({ data: [] }) }))

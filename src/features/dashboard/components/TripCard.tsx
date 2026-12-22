@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Badge, Card, Deadline } from '../../../components/ui'
 import { replyByEnd } from '../../people/lib/replyBy'
-import { StageRail, getTripAccentStyle } from '../../../components/layout'
+import { StageRail } from '../../../components/layout'
 import { getTripStatusLabel } from '../../../lib/tripStatus'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
 import { effectiveTripStage } from '../../../lib/tripStage'
@@ -14,8 +14,7 @@ interface TripCardProps {
 }
 
 /**
- * Dashboard trip card: per-trip accent (via getTripAccentStyle, deterministic
- * from trip id until a real accent_hue column exists), compact stage rail,
+ * Dashboard trip card: compact stage rail,
  * countdown, and a "Needs you" badge when something on this trip waits for
  * the current user. The badge comes with the trip list (`my_dashboard`): the
  * card loads nothing of its own, and the exact to-do list is worked out only
@@ -41,7 +40,7 @@ export function TripCard({ trip }: TripCardProps) {
   const daysToGo = isUpcoming ? diffDays(today, trip.start_date) : null
 
   return (
-    <div data-trip-accent style={getTripAccentStyle(trip.id)}>
+    <div>
       <Card hoverable clickable onClick={() => navigate(`/${trip.id}`)} className="overflow-hidden">
         <div className="h-2 -mx-6 -mt-6 mb-4 bg-accent-500" />
         <Card.Content className="space-y-3 pt-0">

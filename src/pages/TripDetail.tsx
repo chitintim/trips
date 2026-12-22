@@ -6,7 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useTripPermissions } from '../hooks/useTripPermissions'
 import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tripNavigation'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { Button, Spinner, Skeleton, Modal, useToast } from '../components/ui'
+import { Button, Icon, Spinner, Skeleton, Modal, useToast, type IconName } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
 import { AddParticipantModal } from '../components'
 import { ProfileModal } from '../components/ProfileModal'
@@ -16,7 +16,6 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
 import { AppShell, StageRail, TodoPill } from '../components/layout'
 import type { AppShellTabItem } from '../components/layout'
-import { getTripAccentStyle } from '../components/layout/tripAccent'
 import { useTrip, useParticipants, useCurrentUserRow, type ParticipantWithUser } from '../lib/queries/useTrip'
 import { CreateTripWizard } from '../features/dashboard'
 import { useTripRealtime } from '../lib/queries/useTripRealtime'
@@ -64,7 +63,7 @@ import { chatEntryConfig, LazyChatSheet } from '../features/chat'
 import { useChatAvailability } from '../features/chat/lib/useChatSettings'
 import { AssistantTripSettings } from '../features/chat/components/AssistantTripSettings'
 import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
-import { ADD_EXPENSE_LABEL, ADD_EXPENSE_NAV_ICON } from '../features/expenses/quick-capture/addExpenseEntry'
+import { ADD_EXPENSE_LABEL } from '../features/expenses/quick-capture/addExpenseEntry'
 import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
 import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
 
@@ -77,11 +76,11 @@ import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, AR
  */
 const SPACE_IDS: SpaceId[] = ['today', 'plan', 'money', 'people']
 
-const SPACE_META: Record<SpaceId, { label: string; icon: string }> = {
-  today: { label: todayTabConfig.label, icon: todayTabConfig.icon },
-  plan: { label: planTabConfig.label, icon: planTabConfig.icon },
-  money: { label: 'Money', icon: '💰' },
-  people: { label: peopleTabConfig.label, icon: peopleTabConfig.icon },
+const SPACE_META: Record<SpaceId, { label: string; icon: IconName }> = {
+  today: { label: todayTabConfig.label, icon: 'today' },
+  plan: { label: planTabConfig.label, icon: 'plan' },
+  money: { label: 'Money', icon: 'money' },
+  people: { label: peopleTabConfig.label, icon: 'people' },
 }
 
 /** Legacy ?tab= ids (v2.0 links, claim links, old bookmarks) → v2.1 spaces. */
@@ -188,7 +187,7 @@ function TripDetailScreen() {
   })
   // One to-do engine for the whole screen: the header pill, the FAB and the
   // ?open= router all read this, so they can never disagree with Today.
-  const { todos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(tripId)
+  const { allTodos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(tripId)
   const { showToast } = useToast()
   const { data: sectionsData } = useSections(tripId)
   const { data: timelineData } = useTimeline(tripId)
@@ -336,7 +335,7 @@ function TripDetailScreen() {
       tripFinished: isTripFinished(trip),
       participantCount: participants.length,
       sections,
-      answerSectionIds: answerTodoList(todos).map((t) => t.entityId),
+      answerSectionIds: answerTodoList(allTodos).map((t) => t.entityId),
       actionIds: new Set(snapshot.actions.map((a) => a.id)),
       checklistIds: new Set(snapshot.checklists.map((c) => c.id)),
       settlements: snapshot.settlements,
@@ -346,7 +345,7 @@ function TripDetailScreen() {
       ownChoiceSectionIds,
       chatEnabled: chatOn,
     }
-  }, [trip, snapshot, timelineData, user?.id, isOrganizer, myParticipant, participants.length, todos, expensesData, chatOn])
+  }, [trip, snapshot, timelineData, user?.id, isOrganizer, myParticipant, participants.length, allTodos, expensesData, chatOn])
 
   const applyDeepLinkPlan = (plan: DeepLinkPlan) => {
     // A link to a form that writes must not open it on an archived trip: say why instead.
@@ -555,14 +554,14 @@ function TripDetailScreen() {
     setTodosScrollNonce((n) => n + 1)
   }
 
-  const fabForSpace = (): { icon: string; label: string; onClick: () => void } | null => {
+  const fabForSpace = (): { icon: IconName; label: string; onClick: () => void } | null => {
     switch (activeSpace) {
       case 'plan':
         // Organizers add anything; participants only suggest ideas (server-checked RPC); everyone else gets no Add entry.
         return !canAdd
           ? null
           : {
-              icon: '➕',
+              icon: 'add',
               label: 'Add',
               onClick: () => {
                 setAddToPlanAsQuestion(false)
@@ -570,9 +569,9 @@ function TripDetailScreen() {
               },
             }
       case 'money':
-        return write.moneyLocked ? null : { icon: ADD_EXPENSE_NAV_ICON, label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
+        return write.moneyLocked ? null : { icon: 'add', label: ADD_EXPENSE_LABEL, onClick: openQuickCapture }
       case 'people':
-        return isOrganizer ? { icon: '✉️', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
+        return isOrganizer ? { icon: 'person-add', label: 'Invite', onClick: () => setAddParticipantModalOpen(true) } : null
       case 'today':
       default:
         // No action on Today: the to-dos are one tap away in the header, and the middle slot stays an empty placeholder.
@@ -601,11 +600,7 @@ function TripDetailScreen() {
   const toShellTab = (id: SpaceId): AppShellTabItem => ({
     key: id,
     label: SPACE_META[id].label,
-    icon: (
-      <span className="text-lg leading-none" aria-hidden="true">
-        {SPACE_META[id].icon}
-      </span>
-    ),
+    icon: <Icon name={SPACE_META[id].icon} />,
     isActive: activeSpace === id,
     onClick: () => goSpace(id),
   })
@@ -620,11 +615,7 @@ function TripDetailScreen() {
           {
             key: 'console',
             label: 'Organiser tools',
-            icon: (
-              <span className="text-lg leading-none" aria-hidden="true">
-                🎛️
-              </span>
-            ),
+            icon: <Icon name="tools" size={20} />,
             isActive: false,
             onClick: () => setConsoleOpen(true),
           } satisfies AppShellTabItem,
@@ -636,12 +627,12 @@ function TripDetailScreen() {
 
   return (
     // --header-h is set here, not on :root: sheets are portals outside this element, so their sticky rows keep sticking to the sheet's own top.
-    <div data-trip-accent style={{ ...getTripAccentStyle(trip.id), '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
+    <div style={{ '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
       <AppShell
         tabs={shellTabs}
         sidebarTabs={sidebarTabs}
         onQuickAdd={fab?.onClick}
-        quickAddIcon={fab ? <span className="text-xl leading-none" aria-hidden="true">{fab.icon}</span> : undefined}
+        quickAddIcon={fab ? <Icon name={fab.icon} /> : undefined}
         quickAddLabel={fab?.label}
         sidebarHeader={
           <button
@@ -691,7 +682,6 @@ function TripDetailScreen() {
                     className="inline-flex items-center gap-1.5 min-h-11 px-3 text-sm font-medium text-[var(--text-accent)] hover:bg-[var(--surface-accent-soft)] rounded-[var(--radius-md)] transition-colors"
                     aria-label="Ask the assistant"
                   >
-                    <span aria-hidden="true">{chatEntryConfig.icon}</span>
                     <span>{chatEntryConfig.label}</span>
                   </button>
                 )}
@@ -717,7 +707,7 @@ function TripDetailScreen() {
                       {isOrganizer && (
                         <>
                           <MenuItem
-                            icon="🎛️"
+                            icon="tools"
                             label="Organiser tools"
                             onClick={() => {
                               setOverflowOpen(false)
@@ -725,7 +715,7 @@ function TripDetailScreen() {
                             }}
                           />
                           <MenuItem
-                            icon="✏️"
+                            icon="edit"
                             label="Edit trip"
                             onClick={() => {
                               setOverflowOpen(false)
@@ -734,7 +724,7 @@ function TripDetailScreen() {
                           />
                           {chatAvailability?.canManage && (
                             <MenuItem
-                              icon="✨"
+                              icon="settings"
                               label="Assistant settings"
                               onClick={() => {
                                 setOverflowOpen(false)
@@ -744,7 +734,7 @@ function TripDetailScreen() {
                           )}
                           {trip.status === 'trip_completed' && (
                             <MenuItem
-                              icon="🎉"
+                              icon="flag"
                               label="Recap"
                               onClick={() => {
                                 setOverflowOpen(false)
@@ -769,7 +759,7 @@ function TripDetailScreen() {
                       ))}
                       {lifecycleEntries.length > 0 && <div role="separator" className="my-1 border-t border-[var(--border-subtle)]" />}
                       <MenuItem
-                        icon="📅"
+                        icon="plan"
                         label="Add to your calendar"
                         onClick={() => {
                           setOverflowOpen(false)
@@ -777,7 +767,7 @@ function TripDetailScreen() {
                         }}
                       />
                       <MenuItem
-                        icon="👤"
+                        icon="person"
                         label="Profile"
                         onClick={() => {
                           setOverflowOpen(false)
@@ -785,7 +775,7 @@ function TripDetailScreen() {
                         }}
                       />
                       <MenuItem
-                        icon="↩️"
+                        icon="leave"
                         label="Sign out"
                         onClick={() => {
                           setOverflowOpen(false)
@@ -1096,7 +1086,7 @@ function TripDetailScreen() {
   )
 }
 
-function MenuItem({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+function MenuItem({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -1104,7 +1094,7 @@ function MenuItem({ icon, label, onClick }: { icon: string; label: string; onCli
       className="flex w-full min-h-11 items-center gap-2 px-3 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]"
       onClick={onClick}
     >
-      <span aria-hidden="true">{icon}</span>
+      <Icon name={icon} size={20} />
       {label}
     </button>
   )

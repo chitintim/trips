@@ -64,14 +64,14 @@ const isDarkMedia = (m) => /prefers-color-scheme:\s*dark/.test(m)
 export function themeVars(rules, theme) {
   const vars = {}
   const apply = (decls) => Object.assign(vars, decls)
-  const isBase = (s) => s === ':root' || s === '[data-trip-accent]'
+  const isBase = (s) => s === ':root'
   for (const r of rules) if (r.at === '@theme') apply(r.decls)
   for (const r of rules) if (!r.at && !r.media && r.selectors.some(isBase)) apply(r.decls)
   if (theme === 'light') {
     for (const r of rules) if (!r.at && !r.media && r.selectors.some((s) => /^:root\.light\b/.test(s))) apply(r.decls)
   } else {
     for (const r of rules) {
-      if (!r.at && isDarkMedia(r.media) && r.selectors.some((s) => /:root|\[data-trip-accent\]/.test(s))) apply(r.decls)
+      if (!r.at && isDarkMedia(r.media) && r.selectors.some((s) => s === ':root')) apply(r.decls)
     }
     for (const r of rules) {
       if (!r.at && !r.media && r.selectors.some((s) => /^:root\.dark\b/.test(s))) apply(r.decls)
@@ -172,7 +172,7 @@ export function ratio(fg, bg) {
 
 // ------------------------------------------------------------------- the pairs
 
-const SURFACES = ['--surface-page', '--surface-raised', '--surface-sunken']
+const SURFACES = ['--surface-page', '--surface-raised', '--surface-sunken', '--surface-sheet', '--surface-bar']
 const SOFT = ['--surface-accent-soft', '--surface-warn-soft', '--surface-danger-soft', '--surface-success-soft']
 
 /**
@@ -208,6 +208,14 @@ export function tokenPairs() {
   add('--text-warn-on-soft', '--surface-warn-soft', 4.5, 'warning text on its tint')
   add('--text-danger-on-soft', '--surface-danger-soft', 4.5, 'error text on its tint')
   add('--text-success-on-soft', '--surface-success-soft', 4.5, 'success text on its tint')
+  for (const bg of [...SURFACES, '--action-soft']) add('--text-action', bg, 4.5, 'links and quiet buttons')
+  for (const bg of ['--surface-page', '--surface-raised', '--surface-sheet', '--surface-bar']) {
+    add('--action', bg, 3, 'focus outline and selected outline')
+    add('--border-control', bg, 3, 'field and tick-circle outline')
+  }
+  add('--on-action', '--action', 4.5, 'text on a filled button')
+  add('--on-action', '--action-pressed', 4.5, 'text on a pressed filled button')
+  add('--on-danger', '--danger', 4.5, 'text on a filled destructive button or count')
   add('--text-on-accent', '--color-accent-600', 4.5, 'white on a primary button')
   add('--text-on-accent', '--color-danger-600', 4.5, 'white on a danger button or red badge')
   add('--text-on-accent', '--color-accent-700', 4.5, 'white on a pressed primary button')

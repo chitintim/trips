@@ -13,6 +13,10 @@ import type { ActionWithCompletions } from '../../features/actions/lib/actionSta
  * pill, Today's list, the dashboard badge and that person's row in the
  * organiser's "Waiting on" are the same number, because they all read
  * computeTodos. Three fixture trips shaped like the real ones.
+ *
+ * One exception, on purpose: somebody who has not answered "Are you coming?" is
+ * shown only the reply and money. "Waiting on" still lists everything, so for them
+ * it equals what is shown plus what is held (lib/todos/heldTodos).
  */
 
 const NOW = new Date(2026, 10, 16, 12, 0, 0)
@@ -218,8 +222,10 @@ describe('one count on every surface', () => {
         expect(todayCollapsed.total).toBe(header.count)
         if (todayCollapsed.seeAllCount != null) expect(todayCollapsed.seeAllCount).toBe(todayCollapsed.personal.length)
         expect(badge).toBe(header.count)
-        expect(row?.count ?? 0).toBe(header.count)
-        expect(waitingOn.byUser.get(p.user_id) ?? []).toEqual(header.todos)
+        expect(row?.count ?? 0).toBe(header.todos.length + header.held.length)
+        expect(waitingOn.byUser.get(p.user_id) ?? []).toEqual(header.allTodos)
+        expect(new Set([...header.todos, ...header.held])).toEqual(new Set(header.allTodos))
+        if (!header.holding) expect(header.held).toEqual([])
         expect(todoCountLabel(badge ?? 0)).toBe(todoCountLabel(header.count ?? 0))
       }
       expect(waitingOn.totalTodos).toBe(waitingOn.byPerson.reduce((n, r) => n + r.count, 0))
@@ -231,7 +237,7 @@ describe('one count on every surface', () => {
     expect(total(FIXTURES.japow)).toBeGreaterThan(10)
     expect(total(FIXTURES.sicily)).toBeGreaterThan(0)
     // Someone with more than five personal rows exercises the "See all" path.
-    expect(todayListModel(todoSurfaceCore(FIXTURES.japow, 'chai', NOW).todos, false).seeAllCount).not.toBeNull()
+    expect(todayListModel(todoSurfaceCore(FIXTURES.japow, 'sam', NOW).todos, false).seeAllCount).not.toBeNull()
   })
 
   it('fullLapsed: the maybe organiser and the no-reply person are not asked on any surface', () => {
@@ -278,9 +284,20 @@ describe('one count on every surface', () => {
   })
 
   it('loading (no snapshot) or nobody signed in shows no count at all, never 0', () => {
-    expect(todoSurfaceCore(null, 'sam', NOW)).toEqual({ todos: [], count: undefined, hasOverdue: false, info: [] })
+    expect(todoSurfaceCore(null, 'sam', NOW)).toEqual({ todos: [], holding: false, held: [], allTodos: [], count: undefined, hasOverdue: false, info: [] })
     expect(todoSurfaceCore(FIXTURES.japow, null, NOW).count).toBeUndefined()
     expect(tripCardBadgeCount(null, 'sam', NOW)).toBeUndefined()
+  })
+
+  it('japow, chai has not replied: the reply is asked, questions and to-dos wait, nothing is overdue', () => {
+    const chai = todoSurfaceCore(FIXTURES.japow, 'chai', NOW)
+    expect(chai.holding).toBe(true)
+    expect(chai.todos.map((t) => t.kind)).toEqual(['rsvp'])
+    expect(chai.held.map((t) => t.kind)).toContain('answer')
+    expect(chai.held.map((t) => t.kind)).toContain('task')
+    expect(chai.hasOverdue).toBe(false)
+    // "Not sure yet" is a reply; so is "Can't make it".
+    for (const id of ['ana', 'out', 'sam']) expect(todoSurfaceCore(FIXTURES.japow, id, NOW).holding).toBe(false)
   })
 
   it('blocked items are info, not to-dos: never counted on any surface', () => {
@@ -356,14 +373,14 @@ describe('Today count = the To-dos sheet "Yours" group, for task-type items', ()
 
   for (const id of ['tim', 'sam', 'chai', 'ana']) {
     it(`${id}: task to-dos on Today equal the sheet's Yours group`, () => {
-      const tasks = todoSurfaceCore(trip, id, NOW).todos.filter((t) => t.kind === 'task')
+      const tasks = todoSurfaceCore(trip, id, NOW).allTodos.filter((t) => t.kind === 'task')
       const yours = yoursFor(id).yours
       expect(tasks.map((t) => t.entityId).sort()).toEqual(yours.map((v) => v.id).sort())
     })
   }
 
   it('unclaimed Anyone items are nobody\'s to-do; claimed ones count for the claimer only', () => {
-    const ids = (u: string) => todoSurfaceCore(trip, u, NOW).todos.filter((t) => t.kind === 'task').map((t) => t.entityId)
+    const ids = (u: string) => todoSurfaceCore(trip, u, NOW).allTodos.filter((t) => t.kind === 'task').map((t) => t.entityId)
     for (const u of ['tim', 'sam', 'chai', 'ana']) expect(ids(u)).not.toContain('anyone-unclaimed')
     expect(ids('sam')).toContain('anyone-claimed-sam')
     expect(ids('tim')).not.toContain('anyone-claimed-sam')
@@ -385,7 +402,7 @@ describe('Today count = the To-dos sheet "Yours" group, for task-type items', ()
 })
 
 describe('organiser lifecycle fixtures (decide / tie / book / close answers)', () => {
-  const org = (key: string, uid = 'tim') => todoSurfaceCore(FIXTURES[key], uid, NOW).todos.filter((t) => t.group === 'organiser').map((t) => `${t.kind}:${t.link}`)
+  const org = (key: string, uid = 'tim') => todoSurfaceCore(FIXTURES[key], uid, NOW).allTodos.filter((t) => t.group === 'organiser').map((t) => `${t.kind}:${t.link}`)
 
   it('deadline passed with a clear leader -> Decide; with a tie -> Tie (never both)', () => {
     expect(org('deadlineLeader')).toEqual(['org_decide:?open=decide:d'])
@@ -394,34 +411,34 @@ describe('organiser lifecycle fixtures (decide / tie / book / close answers)', (
 
   it('decided with a real Book to-do: no synthetic duplicate; the assignee sees ONE task; Waiting on has no org_book', () => {
     expect(org('decidedRealBook')).toEqual([])
-    expect(todoSurfaceCore(FIXTURES.decidedRealBook, 'sam', NOW).todos.map((t) => t.id)).toEqual(['task:act-book'])
+    expect(todoSurfaceCore(FIXTURES.decidedRealBook, 'sam', NOW).allTodos.map((t) => t.id)).toEqual(['task:act-book'])
     expect(computeWaitingOn(FIXTURES.decidedRealBook, NOW).byItem.some((i) => i.kind === 'org_book')).toBe(false)
   })
 
   it('decided + booked: no Book to-do for anyone', () => {
     expect(org('decidedBooked')).toEqual([])
-    for (const p of crew) expect(todoSurfaceCore(FIXTURES.decidedBooked, p.user_id, NOW).todos.filter((t) => t.title.startsWith('Book:'))).toEqual([])
+    for (const p of crew) expect(todoSurfaceCore(FIXTURES.decidedBooked, p.user_id, NOW).allTodos.filter((t) => t.title.startsWith('Book:'))).toEqual([])
   })
 
   it('own-choice past its deadline: the organiser gets "Close answers", participants only their own pick', () => {
-    const t = todoSurfaceCore(FIXTURES.ownPastDeadline, 'tim', NOW).todos
+    const t = todoSurfaceCore(FIXTURES.ownPastDeadline, 'tim', NOW).allTodos
     expect(t.filter((x) => x.group === 'organiser').map((x) => x.title)).toEqual(['Close answers for Ski rental'])
-    expect(todoSurfaceCore(FIXTURES.ownPastDeadline, 'sam', NOW).todos.map((x) => x.kind)).toEqual(['answer'])
+    expect(todoSurfaceCore(FIXTURES.ownPastDeadline, 'sam', NOW).allTodos.map((x) => x.kind)).toEqual(['answer'])
   })
 
   it('the Today organiser card says what to do about it, and calls the tie out', () => {
     const s = FIXTURES.deadlineTie
-    const summary = buildOrganiserSummary(computeWaitingOn(s, NOW), 'tim', todoSurfaceCore(s, 'tim', NOW).todos)
+    const summary = buildOrganiserSummary(computeWaitingOn(s, NOW), 'tim', todoSurfaceCore(s, 'tim', NOW).allTodos)
     expect(summary.headline).toContain('1 tied')
     expect(summary.lines[0]).toBe('Tie: choose a winner for Where to stay — any organiser can do this (1)')
-    const leader = buildOrganiserSummary(computeWaitingOn(FIXTURES.deadlineLeader, NOW), 'tim', todoSurfaceCore(FIXTURES.deadlineLeader, 'tim', NOW).todos)
+    const leader = buildOrganiserSummary(computeWaitingOn(FIXTURES.deadlineLeader, NOW), 'tim', todoSurfaceCore(FIXTURES.deadlineLeader, 'tim', NOW).allTodos)
     expect(leader.headline).toContain('1 to decide')
     expect(leader.lines[0]).toBe('Decide: Where to stay — any organiser can do this (1)')
   })
 
   it('decided by anyone (or the auto-decide job) clears the Decide / Tie to-do on every surface', () => {
     const decided = { ...FIXTURES.deadlineTie, sections: [{ ...FIXTURES.deadlineTie.sections[0], status: 'completed', metadata: { decided_option_id: 'd-a' } }] }
-    expect(todoSurfaceCore(decided, 'tim', NOW).todos.some((t) => t.kind === 'org_tie' || t.kind === 'org_decide')).toBe(false)
+    expect(todoSurfaceCore(decided, 'tim', NOW).allTodos.some((t) => t.kind === 'org_tie' || t.kind === 'org_decide')).toBe(false)
     expect(computeWaitingOn(decided, NOW).byItem.some((i) => i.kind === 'org_tie' || i.kind === 'org_decide')).toBe(false)
   })
 })
@@ -441,7 +458,7 @@ describe('blocked money: the freeze to-do is the organiser\'s, never the people 
     expect(item!.unblocks).toBeGreaterThan(0)
     // The people it unblocks get an info line, not a to-do, and are not counted.
     for (const p of s.participants.filter((x) => !organisers.has(x.user_id))) {
-      expect(todoSurfaceCore(s, p.user_id, NOW).todos.some((t) => t.id === 'org_setup:freeze')).toBe(false)
+      expect(todoSurfaceCore(s, p.user_id, NOW).allTodos.some((t) => t.id === 'org_setup:freeze')).toBe(false)
     }
   })
 })

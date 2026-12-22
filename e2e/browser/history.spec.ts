@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely typed test data */
 /** The trip screen's history rules: tabs push entries, Back closes the top sheet first, old links land and tidy up. */
 import { test, expect, signIn, ID } from '../support/test'
-import { address, expectPageFree, openAddExpense, sheetSettled, tab } from '../support/app'
+import { address, expectPageFree, openAddExpense, sheetSettled, tab, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 
@@ -181,8 +181,7 @@ test('tapping the current tab adds no history entry', async ({ page }) => {
 
   test('the organiser console: Escape closes it and frees the page', async ({ page }) => {
     await page.goto(T)
-    await page.getByRole('button', { name: 'Trip menu' }).click()
-    await page.getByRole('menuitem', { name: 'Organise' }).click()
+    await openTripMenuItem(page, 'Organise')
     await expect(page.getByRole('dialog', { name: 'Organiser tools' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expectPageFree(page)

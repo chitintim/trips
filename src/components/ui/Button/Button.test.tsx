@@ -45,11 +45,10 @@ describe('Button: double-submit guard', () => {
 })
 
 describe('Button: size', () => {
-  it('small buttons are 40 px high with a 44 px hit area', () => {
+  it('small buttons are 44 px high', () => {
     render(<Button size="sm">Small</Button>)
     const cls = screen.getByRole('button', { name: 'Small' }).className
-    expect(cls).toContain('h-10')
-    expect(cls).toContain('before:-inset-0.5')
+    expect(cls).toContain('min-h-11')
   })
 })
 

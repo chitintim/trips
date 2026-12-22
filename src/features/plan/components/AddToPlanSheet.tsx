@@ -61,6 +61,8 @@ export interface AddToPlanSheetProps {
    * `add-to-plan` deep link with `asQuestion`).
    */
   defaultIsVote?: boolean
+  /** Opened from the bottom bar's Add sheet, which already asked what: go straight to that form. */
+  initialIntent?: AddIntent
 }
 
 /**
@@ -68,7 +70,7 @@ export interface AddToPlanSheetProps {
  * fields to save and keeps everything else behind "More options". Organisers get all three; members who are
  * coming get their own "just me" plan and an idea. Nobody is shown a form the server will refuse.
  */
-export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVote = false }: AddToPlanSheetProps) {
+export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVote = false, initialIntent }: AddToPlanSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -93,12 +95,13 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
   useEffect(() => {
     if (!isOpen) return
     setPickedPlace(null)
+    if (initialIntent) setValues((prev) => ({ ...prev, intent: initialIntent }))
     if (defaultIsVote) setValues((prev) => ({ ...prev, intent: 'question' }))
     // A day's "+" (or "Add something before the trip") must win over a restored draft's day, and it opens the chooser (what do you want to add to that
     // day?), not whatever form an earlier draft was left on, which used to be "A question for the group".
     if (defaultDate) setValues((prev) => ({ ...prev, intent: defaultIsVote ? 'question' : null, happening: { ...prev.happening, day: defaultDate } }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultIsVote, defaultDate])
+  }, [isOpen, defaultIsVote, defaultDate, initialIntent])
 
   const isDirty = JSON.stringify({ ...values, intent: null }) !== JSON.stringify({ ...seed, intent: null })
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)

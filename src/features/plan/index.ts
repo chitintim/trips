@@ -52,6 +52,7 @@ export type { PlanItemSheetProps } from './components/PlanItemSheet'
 
 export { AddToPlanSheet } from './components/AddToPlanSheet'
 export type { AddToPlanSheetProps } from './components/AddToPlanSheet'
+export type { AddIntent } from './lib/addFlow'
 
 export {
   composePlanItems,

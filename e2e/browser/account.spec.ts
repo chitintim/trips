@@ -1,12 +1,12 @@
 /** Profile: download my data, and delete my account (mocked backend; no real account is touched). */
 import { readFile } from 'node:fs/promises'
 import { test, expect, signIn, ID } from '../support/test'
+import { openTripMenuItem } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
 async function openProfile(page: import('@playwright/test').Page) {
   await page.goto(`/${ID.tripPlan}`)
-  await page.getByRole('button', { name: 'Trip menu' }).filter({ visible: true }).first().click()
-  await page.getByRole('button', { name: 'Profile' }).or(page.getByRole('menuitem', { name: 'Profile' })).click()
+  await openTripMenuItem(page, 'Profile')
   await expect(page.getByRole('button', { name: 'Download my data' })).toBeVisible()
 }
 

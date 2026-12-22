@@ -4,7 +4,7 @@
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
-import { openAddExpense } from '../support/app'
+import { openAddExpense, openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 
@@ -93,16 +93,14 @@ const ALSO_MEASURE: Array<{ name: string; open: (page: Page) => Promise<void> }>
     name: 'profile',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: 'Trip menu' }).click()
-      await page.getByRole('menuitem', { name: 'Profile' }).click()
+      await openTripMenuItem(page, 'Profile')
     },
   },
   {
     name: 'edit trip',
     open: async (page) => {
       await page.goto(T)
-      await page.getByRole('button', { name: 'Trip menu' }).click()
-      await page.getByRole('menuitem', { name: 'Edit trip' }).click()
+      await openTripMenuItem(page, 'Edit trip')
     },
   },
   {

@@ -64,6 +64,21 @@ describe('LeaveTripSheet', () => {
     expect(await screen.findByText(/You’re the only organiser/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Leave trip' })).toBeNull()
   })
+  it.each([
+    [['balance'], 'Settle up'],
+    [['open_payment'], 'Settle up'],
+    [['missing_rates'], 'Open Money'],
+    [['last_organiser'], 'Open People'],
+    [['last_organiser', 'missing_rates', 'balance'], 'Settle up'],
+    [['last_organiser', 'missing_rates'], 'Open Money'],
+  ])('offers the next step for %s', async (codes, label) => {
+    answer({ trip_leave_check: { can_leave: false, blockers: codes.map((code) => ({ code, net_minor: -100, amount: 1, currency: 'GBP' })) } })
+    const onClose = vi.fn()
+    renderWithProviders(<LeaveTripSheet {...props} onClose={onClose} onLeft={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: label }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(calls('leave_trip')).toEqual([])
+  })
   it('leaves after one confirm', async () => {
     answer({ trip_leave_check: { can_leave: true, blockers: [] }, leave_trip: { left: true } })
     const onLeft = vi.fn()
@@ -81,10 +96,16 @@ describe('DeleteTripSheet', () => {
     renderWithProviders(<DeleteTripSheet tripId="t1" tripName="Ski" onClose={vi.fn()} onDeleted={onDeleted} />)
     const button = (await screen.findByRole('button', { name: 'Delete for ever' })) as HTMLButtonElement
     expect(screen.getByText(/can’t be undone/)).toBeTruthy()
-    expect(button.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ski' } })
     expect(button.disabled).toBe(false)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'sk' } })
     fireEvent.click(button)
+    fireEvent.submit(document.querySelector('form')!)
+    expect(screen.getByText("Type the trip's name to confirm.")).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+    expect(calls('delete_trip')).toEqual([])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ski' } })
+    // looked up again: the line under the button goes once nothing is missing, and the button is drawn afresh
+    fireEvent.click(screen.getByRole('button', { name: 'Delete for ever' }))
     await waitFor(() => expect(onDeleted).toHaveBeenCalled())
     expect(calls('delete_trip')).toEqual([{ p_trip_id: 't1', p_confirm_name: 'ski', p_test_override: false }])
   })

@@ -1,8 +1,8 @@
 import { deviceZone, formatDay, isYmd, todayInZone } from '../../../lib/time'
 import { useState } from 'react'
-import { Button, Card, EmptyState, Modal, OptionCard, Section, Select, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
+import { Button, Card, DataList, EmptyState, Modal, OptionCard, Section, Select, SegmentedControl, Skeleton, useToast, type DataColumn } from '../../../components/ui'
 import { effectiveLabel, type ActionsScope, type AdminChatTripRow, type SiteMode, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
-import { useAdminChatSettings, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
+import { useAdminChatSettings, useSavingTripChat, useSetAdminChatSettings, useSetTripChatSettings } from '../lib/useChatSettings'
 
 const MODE_OPTIONS: { value: SiteMode; label: string }[] = [
   { value: 'off', label: 'Off' },
@@ -23,43 +23,39 @@ const ACTIONS_OPTIONS = [
   { value: 'on', label: 'On' },
 ]
 
-const th = 'px-2 py-2 text-left text-meta font-medium text-[var(--text-muted)] first:pl-4 last:pr-4'
-const td = 'px-2 py-2 align-middle first:pl-4 last:pr-4'
-
 const formatDate = (d: string | null) => (d ? formatDay(isYmd(d) ? d : todayInZone(d, deviceZone()), { year: true }) : '')
 const dates = (r: AdminChatTripRow) => (r.startDate || r.endDate ? [formatDate(r.startDate), formatDate(r.endDate)].filter(Boolean).join(' to ') : 'No dates')
 
-function TripRow({ row }: { row: AdminChatTripRow }) {
+/** One of a trip's two switches, in the table or in the phone's row. */
+function TripSelect({ row, setting }: { row: AdminChatTripRow; setting: 'chat' | 'actions' }) {
   const { showToast } = useToast()
   const save = useSetTripChatSettings(row.tripId)
-  const change = (v: { chat?: TripChatSetting; actions?: TripActionsSetting }) =>
-    save.mutate(v, { onError: (e) => showToast({ type: 'error', message: "Couldn't save that", description: (e as Error).message }) })
+  const saving = useSavingTripChat(row.tripId)
   return (
-    <tr className="border-t border-[var(--border-subtle)]">
-      <td className={td}>{row.name}</td>
-      <td className={`${td} whitespace-nowrap`}>{dates(row)}</td>
-      <td className={td}>
-        <Select
-          aria-label={`Assistant on ${row.name}`}
-          options={CHAT_OPTIONS}
-          value={row.chat}
-          disabled={save.isPending}
-          onChange={(e) => change({ chat: e.target.value as TripChatSetting })}
-        />
-      </td>
-      <td className={td}>
-        <Select
-          aria-label={`Actions on ${row.name}`}
-          options={ACTIONS_OPTIONS}
-          value={row.actions}
-          disabled={save.isPending}
-          onChange={(e) => change({ actions: e.target.value as TripActionsSetting })}
-        />
-      </td>
-      <td className={`${td} whitespace-nowrap`}>{effectiveLabel(row.effectiveChat, row.effectiveActions)}</td>
-    </tr>
+    <div className="w-36 text-left">
+      <Select
+        aria-label={`${setting === 'chat' ? 'Assistant' : 'Actions'} on ${row.name}`}
+        options={setting === 'chat' ? CHAT_OPTIONS : ACTIONS_OPTIONS}
+        value={row[setting]}
+        disabled={saving}
+        onChange={(e) =>
+          save.mutate(
+            setting === 'chat' ? { chat: e.target.value as TripChatSetting } : { actions: e.target.value as TripActionsSetting },
+            { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: (err as Error).message }) },
+          )
+        }
+      />
+    </div>
   )
 }
+
+const TRIP_COLUMNS: DataColumn<AdminChatTripRow>[] = [
+  { key: 'trip', header: 'Trip', cell: (r) => <span className="wrap-anywhere">{r.name}</span>, phone: 'title' },
+  { key: 'dates', header: 'Dates', cell: dates },
+  { key: 'chat', header: 'Assistant', cell: (r) => <TripSelect row={r} setting="chat" /> },
+  { key: 'actions', header: 'Actions', cell: (r) => <TripSelect row={r} setting="actions" /> },
+  { key: 'result', header: 'Result', cell: (r) => effectiveLabel(r.effectiveChat, r.effectiveActions) },
+]
 
 /** Dashboard -> "Assistant" tab. Rendered only for site admins (same gate as "AI usage"; the RPCs enforce it too). */
 export function AdminAssistantTab() {
@@ -94,7 +90,8 @@ export function AdminAssistantTab() {
 
   return (
     <div className="space-y-6">
-      <Section title="Assistant">
+      {/* The site-wide choices stay at reading width; the table below uses the page. */}
+      <Section title="Assistant" className="max-w-2xl">
         <Card>
           <p className="text-body text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
 
@@ -120,30 +117,7 @@ export function AdminAssistantTab() {
       </Section>
 
       <Section title="By trip">
-        {data.trips.length === 0 ? (
-          <p className="text-body text-[var(--text-secondary)]">No trips yet.</p>
-        ) : (
-          <Card noPadding>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[40rem] text-body">
-                <thead>
-                  <tr>
-                    {['Trip', 'Dates', 'Assistant', 'Actions', 'Result'].map((h) => (
-                      <th key={h} className={th}>
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.trips.map((r) => (
-                    <TripRow key={r.tripId} row={r} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
+        <DataList label="The assistant by trip" columns={TRIP_COLUMNS} rows={data.trips} rowKey={(r) => r.tripId} empty="No trips yet." />
       </Section>
 
       <Modal isOpen={confirmOff} onClose={() => setConfirmOff(false)} size="sm" title="Switch the assistant off?">

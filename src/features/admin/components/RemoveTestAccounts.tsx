@@ -38,8 +38,10 @@ export function RemoveTestAccounts() {
     setFailure(null)
   }
 
+  const confirmed = !!target && typed.trim().toLowerCase() === target.email.toLowerCase()
+
   const remove = async () => {
-    if (!target) return
+    if (!target || !confirmed) return
     setBusy(true)
     setFailure(null)
     const result = await requestDeletion({ action: 'remove_test_account', userId: target.id })
@@ -73,7 +75,7 @@ export function RemoveTestAccounts() {
         )}
         {target && (
           <Modal isOpen onClose={busy ? () => {} : () => open(null)} size="sm" title="Remove a test account">
-            <SheetForm onSubmit={remove} submitLabel="Remove account" submitVariant="danger" submitDisabled={typed.trim().toLowerCase() !== target.email.toLowerCase()} pending={busy} autoFocusSingleField={false}>
+            <SheetForm onSubmit={remove} submitLabel="Remove account" submitVariant="danger" missing={confirmed ? null : { text: 'Type the email address to confirm.', field: 'remove-test-email' }} pending={busy} autoFocusSingleField={false}>
               <p className="break-words text-body text-[var(--text-secondary)]">
                 {target.email} will not be able to sign in again, and its name becomes “Deleted member”. This cannot be undone. Money records stay. If it is on a trip with real people, the usual rules apply (nothing owed, not the only organiser).
               </p>
@@ -87,7 +89,7 @@ export function RemoveTestAccounts() {
                   </ul>
                 </Banner>
               )}
-              <Input label={`Type ${target.email} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+              <Input id="remove-test-email" label={`Type ${target.email} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
             </SheetForm>
           </Modal>
         )}

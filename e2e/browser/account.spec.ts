@@ -58,7 +58,15 @@ test('says why the account cannot be deleted, then deletes once nothing is in th
   await page.getByRole('button', { name: 'Delete my account' }).click()
   const sheet = page.getByRole('dialog').last()
   await expect(sheet.getByText('your name becomes “Deleted member”', { exact: false })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: 'Delete my account' })).toBeDisabled()
+  const button = sheet.getByRole('button', { name: 'Delete my account' })
+  await sheet.getByRole('textbox').fill('delete my')
+  await expect(button).toHaveCSS('opacity', '1')
+  await button.click()
+  await expect(sheet.getByText('Type the words above to confirm.')).toBeVisible()
+  await expect(sheet.getByRole('textbox')).toBeFocused()
+  await sheet.getByRole('textbox').press('Enter')
+  await expect(button).toBeVisible()
+  expect(mock.writesTo('functions/delete-account')).toHaveLength(0)
   await sheet.getByRole('textbox').fill('delete my account')
   await sheet.getByRole('button', { name: 'Delete my account' }).click()
   await expect(page).toHaveURL(/\/login$/)
@@ -129,4 +137,97 @@ test('signs out from Profile on the dashboard', async ({ page, mock }) => {
   await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
+})
+
+/** Anything in the admin page that is wider than the screen: the page itself, or something inside a box that scrolls sideways. */
+const tooWide = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const out: string[] = []
+    if (document.documentElement.scrollWidth > window.innerWidth) out.push(`page ${document.documentElement.scrollWidth}`)
+    for (const el of document.querySelectorAll<HTMLElement>('main *')) {
+      const box = el.getBoundingClientRect()
+      if (!box.width || el.closest('.sr-only')) continue
+      if (box.right > window.innerWidth + 0.5) out.push(`${el.tagName} ends at ${Math.round(box.right)}: ${el.textContent?.slice(0, 40)}`)
+    }
+    return out.slice(0, 5)
+  })
+
+const LONG = 'https://example.test/a-very-long-unbroken-address/abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz'
+
+/** Data for the admin tabs that are not the three big lists, each with long words in it. */
+function adminData(mock: MockBackend) {
+  const usage = { day: '2026-12-20', function_name: 'parse-receipt', model: 'claude-haiku-4-5-20251001', calls: 12, input_tokens: 1234567, output_tokens: 45678, cache_read_tokens: 9876543, cache_write_tokens: 12345, cost_usd: 1.23 }
+  mock.override({
+    match: (t) => t === 'rpc/admin_ai_usage_summary',
+    body: { days: 30, usage: [usage, { ...usage, function_name: 'trip-chat', day: '2026-12-19' }], actions: [{ kind: 'record_payment', proposed: 3, started: 2, done: 1, failed: 1, dismissed: 0, expired: 0, edited: 0 }] },
+  })
+  mock.override({
+    match: (t) => t === 'rpc/admin_health',
+    body: { generated_at: new Date().toISOString(), checks: [{ key: 'client_errors', title: 'Errors in browsers', status: 'amber', summary: '1 error today.', todo: 'Look at the list.', details: { by_message: [{ message: LONG, count: 1, versions: ['dev'] }] } }] },
+  })
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
+  mock.db.site_announcements = [{ id: 'a1', title: 'Welcome to the new home of your trips', body_md: LONG, starts_at: at(-1), ends_at: at(9), created_at: at(-1) }]
+  mock.db.announcement_dismissals = [{ id: 'd1', announcement_id: 'a1', user_id: ID.olive }]
+}
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [320, 'dark'],
+  [768, 'light'],
+  [1280, 'dark'],
+] as const) {
+  test(`admin tabs at ${width}px: nothing is wider than the page`, async ({ page, mock, problems }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'organiser')
+    adminData(mock)
+    await page.goto('/')
+    const open = (name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+    const phone = width < 768
+
+    await expect(page.getByText(LONG)).toBeVisible()
+    expect(await tooWide(page), 'Health').toEqual([])
+
+    await open('Announcements')
+    const list = page.getByRole(phone ? 'list' : 'table', { name: 'Site announcements' })
+    await expect(list.getByRole('button', { name: 'Edit' })).toBeVisible()
+    const [edit, remove] = await Promise.all(['Edit', 'Delete'].map(async (name) => (await list.getByRole('button', { name }).boundingBox())!))
+    expect(remove.y >= edit.y + edit.height || remove.x - (edit.x + edit.width) >= 23.5, 'Edit and Delete apart').toBe(true)
+    expect(await tooWide(page), 'Announcements').toEqual([])
+
+    await open('AI usage')
+    for (const name of ['AI usage by function', 'AI usage by day', 'Assistant actions']) await expect(page.getByRole(phone ? 'list' : 'table', { name })).toBeVisible()
+    await expect(page.getByText('claude-haiku-4-5-20251001').filter({ visible: true }).first()).toBeVisible()
+    if (!phone) await expect(page.getByRole('table', { name: 'AI usage by day' }).getByRole('cell').nth(1)).toHaveCSS('text-align', 'right')
+    expect(await tooWide(page), 'AI usage').toEqual([])
+
+    await open('Assistant')
+    const select = page.getByRole('combobox', { name: 'Assistant on Alpine Planning' })
+    await expect(select).toBeVisible()
+    expect((await page.getByRole('radiogroup', { name: 'Assistant mode' }).boundingBox())!.width).toBeLessThanOrEqual(672)
+    expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect(await tooWide(page), 'Assistant').toEqual([])
+    expect(problems.pageErrors).toEqual([])
+  })
+}
+
+test('a test account is removed only after its email is typed', async ({ page, mock }) => {
+  await signIn(page, mock, 'organiser')
+  const email = 'quite.a.long.test.account.address@example-domain-name.test'
+  for (const u of mock.db.users) Object.assign(u, { is_test: false, deleted_at: null })
+  mock.db.users.push({ ...mock.db.users[0], id: '00000000-0000-4000-8000-0000000000aa', full_name: 'Test account with quite a long name', email, role: 'user', is_test: true })
+  mock.override({ match: (t) => t === 'functions/delete-account', body: { success: true } })
+  await page.goto('/')
+  await page.getByRole('tab', { name: /^Users/ }).click()
+  await page.getByRole('button', { name: `Remove the test account ${email}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'Remove a test account' })
+  const button = sheet.getByRole('button', { name: 'Remove account' })
+  await sheet.getByRole('textbox').fill('quite')
+  await button.click()
+  await sheet.getByRole('textbox').press('Enter')
+  await expect(sheet.getByText('Type the email address to confirm.')).toBeVisible()
+  expect(mock.writesTo('functions/delete-account')).toHaveLength(0)
+  await sheet.getByRole('textbox').fill(email)
+  await button.click()
+  await expect.poll(() => mock.writesTo('functions/delete-account').length).toBe(1)
 })

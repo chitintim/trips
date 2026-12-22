@@ -7,7 +7,8 @@
 import { Suspense, type ComponentType } from 'react'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
-import { Modal, Skeleton, type IconName } from '../../components/ui'
+import { Modal, type IconName } from '../../components/ui'
+import { LaterSkeleton } from './components/LaterSkeleton'
 import type { ChatSheetProps } from './components/ChatSheet'
 
 // `ChatSheet` is loaded lazily (WSH perf pass, plan §16 code-splitting
@@ -46,7 +47,7 @@ export function LazyChatSheet(props: ChatSheetProps) {
         fallback={
           props.isOpen ? (
             <Modal isOpen onClose={props.onClose} size="lg" title="Assistant">
-              <Skeleton variant="list" lines={4} />
+              <LaterSkeleton />
             </Modal>
           ) : null
         }

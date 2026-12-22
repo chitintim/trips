@@ -1,11 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Input, Modal } from '../../components/ui'
+import { Banner, Button, Input, Modal, Skeleton } from '../../components/ui'
 import { OUTLINED_LINK } from '../../components/ui/Button/linkStyles'
 import { deviceZone, formatDeadline } from '../../lib/time'
 import { createCalendarLink, googleCalendarUrl, listCalendarLinks, revokeCalendarLink, webcalUrl } from './links'
 
 const KEY = ['calendar-links'] as const
+const NEW_LINK_WARNING = 'A new link turns the old one off, so a calendar using the old one stops updating.'
+// While loading, the likely words and buttons take their room unseen. CSS draws them, so they are not in the page's text a second time.
+const UNSEEN_WORDS = 'before:content-[attr(data-words)]'
+const BUTTON_ROOM = 'flex min-h-12 items-center px-4 py-3 text-body font-semibold'
 
 /**
  * One private calendar link: for a trip (`tripId`), or for all my trips (null). The database keeps only a fingerprint of the link, so its address can be shown
@@ -79,6 +83,17 @@ export function CalendarLinkPanel({
         </Banner>
       )}
 
+      {links.isPending && (
+        // The words that will most likely stand here, unseen, hold their exact room, so the sheet does not move when the answer comes.
+        <div className="relative">
+          <div aria-hidden="true" className="invisible space-y-4">
+            <p className={`font-medium ${UNSEEN_WORDS}`} data-words={`A link is on, made ${formatDeadline(new Date().toISOString(), deviceZone())}. No calendar has read it yet.`} />
+            {!readOnly && <p className={UNSEEN_WORDS} data-words={NEW_LINK_WARNING} />}
+          </div>
+          <Skeleton variant="text" lines={2} className="absolute inset-x-0 top-1" />
+        </div>
+      )}
+
       {shown && (
         <div className="space-y-3">
           <Input label="Your private link" readOnly value={shown.url} onFocus={(e) => e.currentTarget.select()} />
@@ -99,7 +114,7 @@ export function CalendarLinkPanel({
       )}
 
       {links.isSuccess && !current && readOnly && <p className="text-[var(--text-primary)]">This trip is archived, so a new link can’t be made.</p>}
-      {current && !shown && !readOnly && !confirmNew && <p>A new link turns the old one off, so a calendar using the old one stops updating.</p>}
+      {current && !shown && !readOnly && !confirmNew && <p>{NEW_LINK_WARNING}</p>}
 
       {message && <p role="status" className="font-medium text-[var(--text-primary)]">{message}</p>}
       <p className="text-body">
@@ -109,7 +124,17 @@ export function CalendarLinkPanel({
   )
 
   let footer: ReactNode
-  if (current && confirmNew && !shown) {
+  if (links.isPending) {
+    footer = (
+      <div className="relative">
+        <div aria-hidden="true" className="invisible flex flex-wrap justify-center gap-2">
+          {!readOnly && <span className={`${BUTTON_ROOM} border ${UNSEEN_WORDS}`} data-words="Make a new link" />}
+          <span className={`${BUTTON_ROOM} ${UNSEEN_WORDS}`} data-words="Turn this link off" />
+        </div>
+        <Skeleton variant="card" height="100%" className="absolute inset-0" aria-hidden="true" />
+      </div>
+    )
+  } else if (current && confirmNew && !shown) {
     footer = (
       <div className="space-y-3">
         <p className="text-body font-medium text-[var(--text-primary)]">Make a new link? The old one is turned off.</p>

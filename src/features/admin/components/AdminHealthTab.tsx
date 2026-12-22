@@ -21,6 +21,9 @@ function ErrorList({ check }: { check: HealthCheck }) {
   )
 }
 
+/** The scheduler's own names for the jobs; the reminder job's still says "daily" although it has run every hour since the reminder engine. */
+const JOB_WORDS: Record<string, string> = { 'auto-chase-daily': 'Reminders (every hour)' }
+
 function SchedulerLines({ check }: { check: HealthCheck }) {
   const list = check.details.scheduler
   if (!Array.isArray(list) || list.length === 0) return null
@@ -30,7 +33,7 @@ function SchedulerLines({ check }: { check: HealthCheck }) {
         const r = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>
         return (
           <li key={String(r.job ?? i)}>
-            Scheduler job {String(r.job ?? '')}: {r.status ? String(r.status) : 'has not run yet'}
+            Scheduler job {JOB_WORDS[String(r.job)] ?? String(r.job ?? '')}: {r.status ? String(r.status) : 'has not run yet'}
           </li>
         )
       })}

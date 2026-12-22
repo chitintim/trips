@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
+import { ACTIVITY_PAGE, useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { renderActivity } from '../../organizer'
 import { formatRelativeTime } from '../../notes'
@@ -12,7 +12,9 @@ const SHOWN = 8
  */
 export function RecentActivitySection({ tripId }: { tripId: string }) {
   const [open, setOpen] = useState(false)
-  const { data: entries = [] } = useActivityFeed(tripId)
+  const [shown, setShown] = useState(SHOWN)
+  // one more than is shown is enough to know whether there is more
+  const { data: entries = [] } = useActivityFeed(tripId, Math.ceil((shown + 1) / ACTIVITY_PAGE) * ACTIVITY_PAGE)
   const { data: participants = [] } = useParticipants(tripId)
 
   const nameFor = useMemo(() => {
@@ -35,7 +37,7 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
       </button>
       {open && (
         <ul className="mt-2 space-y-1.5">
-          {entries.slice(0, SHOWN).map((entry) => {
+          {entries.slice(0, shown).map((entry) => {
             const rendered = renderActivity(entry, nameFor(entry.actor), (id) => nameFor(id))
             return (
               <li key={entry.id} className="text-sm text-[var(--text-secondary)] flex items-baseline gap-2">
@@ -48,6 +50,11 @@ export function RecentActivitySection({ tripId }: { tripId: string }) {
             )
           })}
         </ul>
+      )}
+      {open && entries.length > shown && (
+        <button type="button" onClick={() => setShown((n) => n + SHOWN * 2)} className="mt-2 min-h-11 text-sm font-medium text-[var(--text-secondary)] underline underline-offset-2">
+          Show more
+        </button>
       )}
     </section>
   )

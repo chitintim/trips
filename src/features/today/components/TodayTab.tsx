@@ -75,7 +75,7 @@ export function TodayTab({
     )
   }
 
-  const todos = <YourTodosCard tripId={trip.id} onOpenAll={() => onOpenActions('actions')} />
+  const todos = <YourTodosCard tripId={trip.id} onOpenAll={() => onOpenActions('actions')} askedAbove={firstRun.show} />
   const yourCost = <YourCostCard trip={trip} />
   // Coming = on the trip; with RSVP tracking on, only once confirmed.
   const status = brief.myParticipant?.confirmation_status

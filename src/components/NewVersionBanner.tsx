@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSheetOpen } from './ui/Modal/useSheetOpen'
 import { applyUpdateAndReload, checkForServiceWorkerUpdate } from '../lib/appUpdate'
 import { APP_BUILD, createVersionWatcher, fetchDeployedBuild } from '../lib/appVersion'
 
@@ -11,6 +12,7 @@ import { APP_BUILD, createVersionWatcher, fetchDeployedBuild } from '../lib/appV
  */
 export function NewVersionBanner() {
   const [visible, setVisible] = useState(false)
+  const sheetOpen = useSheetOpen()
 
   useEffect(() => {
     const watcher = createVersionWatcher({
@@ -37,7 +39,7 @@ export function NewVersionBanner() {
     }
   }, [])
 
-  if (!visible) return null
+  if (!visible || sheetOpen) return null
   return (
     <div
       role="status"

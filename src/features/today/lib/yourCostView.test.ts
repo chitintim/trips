@@ -63,6 +63,12 @@ describe('buildYourCostView', () => {
     expect(view.basis).toBeNull()
   })
 
+  it('rough estimate with money already logged does not claim nothing is priced', () => {
+    const view = buildYourCostView({ ...run({ sections: [], trip: { ...TRIP, estimated_accommodation_cost: 800 } }), alreadySpent: 120 })
+    expect(view.spent).toContain('£120.00')
+    expect(view.subline).not.toContain('Nothing is priced')
+  })
+
   it('converted lines are approximate and show their own currency; a missing rate warns', () => {
     const sections = [sec({ id: 'x', title: 'Rail pass', section_type: 'transport', options: [opt({ id: 'o', title: 'Pass', price: 20000, currency: 'JPY' })] })]
     const withRate = buildYourCostView(run({ sections, fxRates: { JPY: 0.005 } }))

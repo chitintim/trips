@@ -8,6 +8,7 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { dateNote } from '../../../lib/tripWindow'
+import { justAfterMidnight } from '../lib/travelDraft'
 import { legsFromEvents, ownTravelRowIds, setMyTravel, travelLegErrors, travelSaveErrorMessage } from '../lib/myTravel'
 import { decideTravelSeed, travelFingerprint } from '../lib/travelDraft'
 import type { TravelLegField, TravelLegInput } from '../lib/myTravel'
@@ -317,6 +318,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
           />
         </div>
         {renderNote(m.date)}
+        {justAfterMidnight(m.date, m.time) && <p className="text-xs text-[var(--text-secondary)]">{justAfterMidnight(m.date, m.time)}</p>}
         <div className="grid grid-cols-2 gap-3">
           <Input
             label="Flight or train (optional)"

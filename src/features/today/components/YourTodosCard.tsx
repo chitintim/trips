@@ -50,7 +50,7 @@ function TodoRow({ todo, onOpen }: { todo: Todo; onOpen: (todo: Todo) => void })
  * Rows come straight from useTodos; tapping follows the engine's `?open=` link.
  * The empty state only appears when the engine returns nothing at all.
  */
-export function YourTodosCard({ tripId, onOpenAll }: { tripId: string; onOpenAll?: () => void }) {
+export function YourTodosCard({ tripId, onOpenAll, askedAbove = false }: { tripId: string; onOpenAll?: () => void; askedAbove?: boolean }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const sheet = useTodoGroups(tripId)
@@ -72,7 +72,9 @@ export function YourTodosCard({ tripId, onOpenAll }: { tripId: string; onOpenAll
 
   // replace: the link is read once and removed, so it must not leave an extra entry for Back to land on.
   const open = (todo: Todo) => navigate({ search: todo.link }, { replace: true })
-  const { personal, shownPersonal: shown, organiser } = todayListModel(todos, expanded)
+  // "Are you coming?" is asked by the card at the top of Today when that card is showing: it is listed once, there. It stays a to-do (and in the count).
+  const listed = askedAbove ? todos.filter((t) => t.kind !== 'rsvp') : todos
+  const { personal, shownPersonal: shown, organiser } = todayListModel(listed, expanded)
   const answers = answerTodoList(todos)
   // The card stays the personal list; this row is the way into the grouped To-dos sheet.
   const allRow = onOpenAll
@@ -98,6 +100,10 @@ export function YourTodosCard({ tripId, onOpenAll }: { tripId: string; onOpenAll
               </Button>
             )}
           </div>
+
+          {listed.length < todos.length && (
+            <p className="text-xs text-[var(--text-muted)]">Includes your reply, asked at the top of this page.</p>
+          )}
 
           {todos.length === 0 && (
             <div className="py-3">

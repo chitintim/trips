@@ -108,7 +108,7 @@ export type Counts = Record<string, number>
 
 export interface PlannedEmail {
   user_id: string
-  kind: 'digest' | 'waitlist_offer'
+  kind: 'digest' | 'waitlist_offer' | 'receipt_reminder'
   trip_ids: string[]
   kinds: string[]
   items: number

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui'
-import { openModalCount } from '../../../components/ui/Modal'
+import { openModalCount, useSheetOpen } from '../../../components/ui/Modal'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { selectVisibleAnnouncement, useVisibleAnnouncements } from '../../announcements'
@@ -41,6 +41,8 @@ export function LandingRedirectPrompt() {
     (announcements.data
       ? selectVisibleAnnouncement(announcements.data.announcements, announcements.data.dismissedIds) !== null
       : false)
+
+  const sheetOpen = useSheetOpen()
 
   useEffect(() => {
     if (open || !user || !trips || announcementLayerBusy) return
@@ -83,7 +85,7 @@ export function LandingRedirectPrompt() {
     navigate(`/${targetTrip.id}`)
   }, [open, paused, secondsLeft, targetTrip, navigate])
 
-  if (!open || !targetTrip) return null
+  if (!open || !targetTrip || sheetOpen) return null
 
   const stopCountdown = () => setPaused(true)
 

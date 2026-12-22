@@ -114,3 +114,22 @@ describe('followupActionTitle', () => {
     expect(followupActionTitle('Chalet Bergerie')).toBe('Book "Chalet Bergerie"')
   })
 })
+
+describe('resolveDecidedOptionId counts only people who still count', () => {
+  const section = { status: 'completed', metadata: null, voting_method: 'single', options: [{ id: 'a', status: 'available', order_index: 0 }, { id: 'b', status: 'available', order_index: 1 }] }
+  const votes = [
+    { option_id: 'a', user_id: 'stays' },
+    { option_id: 'b', user_id: 'left1' },
+    { option_id: 'b', user_id: 'left2' },
+  ] as never
+  const people = [
+    { user_id: 'stays', active: true, confirmation_status: 'confirmed' },
+    { user_id: 'left1', active: false, confirmation_status: 'confirmed' },
+    { user_id: 'left2', active: true, confirmation_status: 'declined' },
+  ]
+  it('ignores the votes of people who are out, unless the people are not loaded', () => {
+    expect(resolveDecidedOptionId(section, votes, people)).toBe('a')
+    expect(resolveDecidedOptionId(section, votes, [])).toBe('b')
+    expect(resolveDecidedOptionId(section, votes)).toBe('b')
+  })
+})

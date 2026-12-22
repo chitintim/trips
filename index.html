@@ -37,22 +37,32 @@
         var KEY = 'bundle-heal-at', WINDOW_MS = 120000;
         function now() { return new Date().getTime(); }
         function last() { try { return Number(w.sessionStorage.getItem(KEY)) || 0; } catch (e) { return 0; } }
-        function remember() { try { w.sessionStorage.setItem(KEY, String(now())); } catch (e) {} }
-        function showReload() {
+        // False when the mark cannot be written and read back (blocked storage): then nothing would stop a reload loop.
+        function remember() { try { w.sessionStorage.setItem(KEY, String(now())); return last() > 0; } catch (e) { return false; } }
+        function busy() { return !!(w.__tripsBusy && w.__tripsBusy()); }
+        function showReload(text, broken) {
           if (d.getElementById('bundle-heal-msg')) return;
           var box = d.createElement('div');
           box.id = 'bundle-heal-msg';
           box.setAttribute('role', 'alert');
           box.style.cssText = 'position:fixed;left:16px;right:16px;top:16px;z-index:2147483647;padding:14px 16px;border-radius:12px;background:#fff;color:#1b1916;border:1px solid #d6d3d1;font:16px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)';
-          box.appendChild(d.createTextNode('The app could not finish loading. '));
+          box.appendChild(d.createTextNode(text || 'The app could not finish loading. '));
           var a = d.createElement('a');
           a.href = w.location.href;
           a.textContent = 'Reload';
           a.style.cssText = 'font-weight:600;color:#0f766e;text-decoration:underline';
-          a.onclick = function(ev) { if (ev && ev.preventDefault) ev.preventDefault(); w.location.reload(); };
+          a.onclick = function(ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            function go() { w.location.reload(); }
+            // WebKit keeps a failed answer across a reload, so fetch the broken file past the cache first.
+            if (broken) w.fetch(broken, { cache: 'reload', credentials: 'same-origin' }).then(function(r) { return r.arrayBuffer(); }).then(go, go);
+            else go();
+          };
           box.appendChild(a);
           (d.body || d.documentElement).appendChild(box);
         }
+        var UNFINISHED = 'Part of the app did not load. Reload when you have finished here (anything not saved will be lost). ';
+        w.__tripsOfferReload = function() { showReload(UNFINISHED); };
         function heal(broken) {
           // Offline, a reload would swap the running app for the browser's "no internet" page. The screen says so itself (ErrorBoundary).
           if (w.navigator && w.navigator.onLine === false) {
@@ -60,11 +70,13 @@
             if (!root || !root.firstChild) showReload();
             return;
           }
+          // A sheet or a half-filled form is open: a reload would throw it away, so only offer one.
+          if (busy()) { showReload(UNFINISHED, broken); return; }
           // One refresh per broken page: main.tsx (lib/chunkRecovery.ts) uses the same two marks.
           if (w.__tripsRefreshing) return;
           var at = last();
           if (at && now() - at < WINDOW_MS) { showReload(); return; }
-          remember();
+          if (!remember()) { showReload(); return; }
           w.__tripsRefreshing = true;
           var done = false;
           function go() { if (done) return; done = true; w.location.reload(); }

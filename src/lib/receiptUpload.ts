@@ -103,6 +103,11 @@ async function compressImage(file: File): Promise<File> {
   }
 }
 
+/** A photo as the model can read it: HEIC converted to JPEG, then shrunk (the server refuses raw images over 3.6 MB). Throws ReceiptUploadError. */
+export async function prepareImageForReading(file: File): Promise<File> {
+  return compressImage(await convertHeicToJpeg(file))
+}
+
 export type ReceiptFileCheck = { ok: true } | { ok: false; message: string }
 
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif', 'pdf']

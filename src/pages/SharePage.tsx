@@ -22,6 +22,9 @@ import {
   type SharePayload,
   type ShareStage,
 } from './shareFlow'
+import { readyShareImage } from './shareImage'
+import { ReceiptUploadError } from '../lib/receiptUpload'
+import { ingestFailureReason } from '../features/decisions/lib/ingestError'
 import { OfflineBanner } from '../components/layout/OfflineBanner'
 
 /**
@@ -86,7 +89,7 @@ export function SharePage() {
     setStage('ingesting')
     setError(null)
     try {
-      const { data, error: invokeError } = await supabase.functions.invoke('ingest', { body: buildIngestBody(payload, tripId) })
+      const { data, error: invokeError } = await supabase.functions.invoke('ingest', { body: buildIngestBody(await readyShareImage(payload), tripId) })
       if (invokeError) throw invokeError
       if (!data?.success) throw new Error(data?.error || "Couldn't process what you shared")
 
@@ -132,7 +135,9 @@ export function SharePage() {
       setStage('done')
     } catch (err) {
       console.error('[share] ingest failed', err)
-      setError("We couldn't read what you shared. Check your connection and try again.")
+      // A photo that could not be prepared, or the function's own reason (too large, today's limit), in their words.
+      const reason = err instanceof ReceiptUploadError ? err.message : await ingestFailureReason(err)
+      setError(reason ?? "We couldn't read what you shared. Check your connection and try again.")
       setStage('error')
     }
   }

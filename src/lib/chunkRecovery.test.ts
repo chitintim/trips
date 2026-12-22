@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isSiteReachable, rearmChunkReload, reloadForNewVersion } from './chunkRecovery'
+import { markUnsaved } from './unfinishedWork'
 
 beforeEach(() => { rearmChunkReload() })
 
@@ -23,6 +24,19 @@ describe('reloadForNewVersion', () => {
     ;(window as Window & { __tripsRefreshing?: boolean }).__tripsRefreshing = true
     await reloadForNewVersion(reload, async () => true)
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('offers a reload instead while a form holds unsaved changes', async () => {
+    const reload = vi.fn()
+    const offer = vi.fn()
+    ;(window as Window & { __tripsOfferReload?: () => void }).__tripsOfferReload = offer
+    const release = markUnsaved()
+    await reloadForNewVersion(reload, async () => true)
+    expect(reload).not.toHaveBeenCalled()
+    expect(offer).toHaveBeenCalledTimes(1)
+    release()
+    await reloadForNewVersion(reload, async () => true)
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('never reloads when the server cannot be reached', async () => {

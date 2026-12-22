@@ -7,7 +7,7 @@ import { useSections } from '../../../lib/queries/usePlanning'
 import { useAuth } from '../../../hooks/useAuth'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { useTimeline, useMaterializeMilestone } from '../../../lib/queries/useTimeline'
-import { useParticipants } from '../../../lib/queries/useTrip'
+import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { formatDayHeader } from '../../timeline/lib/dayGrouping'
 import { addDays, boardDays } from '../../../lib/tripWindow'
@@ -124,7 +124,9 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   // open questions never show here. People who are out (declined, cancelled,
   // removed) keep no travel rows on the plan: "Dana arrives" for someone who
   // is not coming is noise, and counts towards a transfer nobody needs.
-  const outIds = useMemo(() => outUserIds(participants ?? []), [participants])
+  // The full roster: `participants` holds only active rows, so it can never say that someone was removed.
+  const { data: everyone } = useAllParticipants(trip.id)
+  const outIds = useMemo(() => outUserIds(everyone ?? participants ?? []), [everyone, participants])
   const days = useMemo(() => {
     const decidedIds = new Set((sections || []).filter((s) => s.status === 'completed').map((s) => s.id))
     return selectDaysItems(withoutOutTravel(items, eventsById, outIds), decidedIds)

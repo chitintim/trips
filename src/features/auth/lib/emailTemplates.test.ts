@@ -24,6 +24,19 @@ describe.each(['magic_link', 'confirmation'])('%s email template', (name) => {
   })
 })
 
+it('sends the password reset as a link, which is what /reset-password takes', () => {
+  const html = readFileSync(resolve(root, 'templates/recovery.html'), 'utf8')
+  expect(html).toContain('href="{{ .ConfirmationURL }}"')
+  expect(config).toContain('[auth.email.template.recovery]')
+})
+
+it.each(['magic_link', 'confirmation', 'recovery'])('the runbook gives the owner the current %s template and subject to paste', (name) => {
+  const runbook = readFileSync(resolve(root, '../docs/RUNBOOK.md'), 'utf8')
+  expect(runbook).toContain(readFileSync(resolve(root, `templates/${name}.html`), 'utf8'))
+  const subject = config.split(`[auth.email.template.${name}]`)[1].match(/^subject = "(.*)"$/m)![1]
+  expect(runbook).toContain(subject)
+})
+
 it('keeps the email OTP length at the 6 digits the UI expects', () => {
   expect(config).toMatch(/^otp_length = 6$/m)
 })

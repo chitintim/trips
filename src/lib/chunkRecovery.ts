@@ -5,6 +5,8 @@
  *     typed for the browser's own "no internet" page. Say so, and reload when the connection is back.
  * The error messages are the same in both cases, so ask the server for the page itself.
  */
+import { hasUnfinishedWork } from './unfinishedWork'
+
 const PROBE_TIMEOUT_MS = 5_000
 
 export async function isSiteReachable(fetcher: typeof fetch = (...a) => fetch(...a)): Promise<boolean> {
@@ -26,11 +28,23 @@ export async function isSiteReachable(fetcher: typeof fetch = (...a) => fetch(..
 // stops a loop when the file is still broken afterwards. Keep the names in step with index.html.
 const REFRESHED_AT_KEY = 'bundle-heal-at'
 const REFRESH_WINDOW_MS = 120_000
-type RefreshWindow = Window & { __tripsRefreshing?: boolean }
+type RefreshWindow = Window & {
+  __tripsRefreshing?: boolean
+  /** Read by index.html's self-heal. */
+  __tripsBusy?: () => boolean
+  /** index.html's "Reload" message (without reloading). */
+  __tripsOfferReload?: () => void
+}
+if (typeof window !== 'undefined') (window as RefreshWindow).__tripsBusy = hasUnfinishedWork
 
 function refreshUnderWayOrRecent(): boolean {
   if ((window as RefreshWindow).__tripsRefreshing) return true
-  const at = Number(sessionStorage.getItem(REFRESHED_AT_KEY)) || 0
+  let at = 0
+  try {
+    at = Number(sessionStorage.getItem(REFRESHED_AT_KEY)) || 0
+  } catch {
+    return false
+  }
   return at > 0 && Date.now() - at < REFRESH_WINDOW_MS
 }
 
@@ -38,12 +52,29 @@ function refreshUnderWayOrRecent(): boolean {
 export async function reloadForNewVersion(reload: () => void = () => window.location.reload(), probe: () => Promise<boolean> = isSiteReachable): Promise<void> {
   if (refreshUnderWayOrRecent()) return
   if (!(await probe()) || refreshUnderWayOrRecent()) return
+  // A sheet or a half-filled form is open, or the time of this refresh cannot be noted (so nothing would stop a loop): offer it instead.
+  if (hasUnfinishedWork() || !noteRefresh()) {
+    ;(window as RefreshWindow).__tripsOfferReload?.()
+    return
+  }
   ;(window as RefreshWindow).__tripsRefreshing = true
-  sessionStorage.setItem(REFRESHED_AT_KEY, String(Date.now()))
   reload()
+}
+
+function noteRefresh(): boolean {
+  try {
+    sessionStorage.setItem(REFRESHED_AT_KEY, String(Date.now()))
+    return Number(sessionStorage.getItem(REFRESHED_AT_KEY)) > 0
+  } catch {
+    return false
+  }
 }
 
 export function rearmChunkReload(): void {
   ;(window as RefreshWindow).__tripsRefreshing = false
-  sessionStorage.removeItem(REFRESHED_AT_KEY)
+  try {
+    sessionStorage.removeItem(REFRESHED_AT_KEY)
+  } catch {
+    /* blocked storage */
+  }
 }

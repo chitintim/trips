@@ -20,6 +20,7 @@ import { getMyTravelEvents, getMyExtraTravelLegs, travelEventFlightRef, travelEv
 import { formatTime } from '../../timeline'
 import { formatDateShort } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
+import { ReminderEmailsCard, type ReminderRow } from './ReminderEmailsCard'
 import { useRsvpStandings } from '../lib/useRsvpStanding'
 import { replyByEnd } from '../lib/replyBy'
 import { notSureSummary, standingReplacesAnswerButton, stillInvitedCount } from '../lib/peopleSummary'
@@ -211,6 +212,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           </Card>
         )
       )}
+
+      {myParticipant && <ReminderEmailsCard tripId={tripId} me={myParticipant as unknown as ReminderRow} />}
 
       {/* Travel details (UX_REDESIGN Part 2 "People additions"): self-service
           arrival/departure — the events land on the Plan board automatically. */}

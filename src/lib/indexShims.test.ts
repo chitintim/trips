@@ -185,10 +185,22 @@ describe('bundle-heal (index.html)', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('tolerates blocked storage', () => {
+  it('never reloads by itself when storage is blocked, so it cannot loop', async () => {
     ;(fakeWin.sessionStorage as { getItem: () => never }).getItem = () => { throw new Error('blocked') }
     boot()
     expect(() => fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/a.js'))).not.toThrow()
+    await settle()
+    expect(reload).not.toHaveBeenCalled()
+    expect(document.getElementById('bundle-heal-msg')).not.toBeNull()
+  })
+
+  it('offers a reload instead of doing it while a sheet or a half-filled form is open', async () => {
+    fakeWin.__tripsBusy = () => true
+    boot()
+    fire(failing('SCRIPT', 'https://trips.fontem.ai/assets/a.js'))
+    await settle()
+    expect(reload).not.toHaveBeenCalled()
+    expect(document.getElementById('bundle-heal-msg')?.textContent).toMatch(/when you have finished/)
   })
 })
 

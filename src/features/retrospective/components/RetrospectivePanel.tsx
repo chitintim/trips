@@ -268,7 +268,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
                         className="w-full rounded-t bg-accent-500"
                         style={{ height: `${Math.max(4, Math.round((d.amountMinor / maxDay) * 70))}px` }}
                       />
-                      <span className="text-[0.625rem] text-[var(--text-muted)]">{d.date.slice(8, 10)}</span>
+                      <span className="text-[0.6875rem] text-[var(--text-muted)]">{d.date.slice(8, 10)}</span>
                     </div>
                   ))}
                 </div>

@@ -253,7 +253,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 className="mt-1 w-5 h-5 accent-accent-600"
               />
               <span className="text-sm text-[var(--text-primary)]">
-                Don't show counts until it's decided
+                Don't show counts until it's decided or the answer-by time passes
                 <span className="block text-xs text-[var(--text-muted)]">
                   Stops people following the crowd. Otherwise everyone sees results as they come in.
                 </span>
@@ -279,7 +279,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
                 className="mt-1 w-5 h-5 accent-accent-600"
               />
               <span className="text-sm text-[var(--text-primary)]">
-                Don't show counts until it's decided
+                Don't show counts until it's decided or the answer-by time passes
                 <span className="block text-xs text-[var(--text-muted)]">
                   Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.
                 </span>

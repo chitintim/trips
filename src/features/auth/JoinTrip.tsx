@@ -11,6 +11,8 @@ import { formatMoney } from '../../lib/money'
 import { formatDateRange } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
+import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
+import { useRefreshIfStale } from './lib/useRefreshIfStale'
 
 interface InvitationPreview {
   trip_name: string
@@ -68,6 +70,8 @@ export function JoinTrip() {
   const guard = useSubmitGuard()
   const [joinError, setJoinError] = useState<string | null>(null)
 
+  useRefreshIfStale()
+
   const { data: preview, isLoading } = useQuery({
     queryKey: ['invitationPreview', code.toUpperCase()],
     queryFn: () => fetchInvitationPreview(code),
@@ -106,6 +110,23 @@ export function JoinTrip() {
     void handleJoinAsAuthenticated()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoJoin, user, preview])
+
+  // A sign-up from this device whose answer was lost: the code now reads as used although the person may be on the trip. Asking again is safe
+  // for the same person (acceptInvitation), so try once before saying the link is not valid.
+  const recoverStarted = useRef(false)
+  useEffect(() => {
+    if (isLoading || preview || !user || recoverStarted.current) return
+    if (readPendingSignup()?.code?.trim().toUpperCase() !== code.toUpperCase()) return
+    recoverStarted.current = true
+    void acceptInvitation(code)
+      .then(({ tripId }) => {
+        clearPendingSignup()
+        if (tripId) navigate(`/${tripId}`, { replace: true })
+      })
+      .catch(() => {
+        /* truly not usable: the page already says so, with a way to the person's trips */
+      })
+  }, [isLoading, preview, user, code, navigate])
 
   if (isLoading) {
     return (

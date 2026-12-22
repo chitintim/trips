@@ -30,7 +30,7 @@ Always sent, whatever the trip switches say, because they answer something a per
 
 - `live`: sends.
 - `digest_preview` (for the release window only): as `live`, but the daily email is only planned, except "We have an answer". Waitlist offers, receipt reminders and receipt results are sent.
-- `dry_run` (the default, and what a missing table or row means): no email, no claim rows, no waitlist writes; only the housekeeping the old daily job did (moves a trip's stage when its dates say so, decides questions at their deadline, applies receipt deadlines). It records what **would** have been sent in `reminder_run_log.plan` (user ids, trip ids, kinds, subject lines, local time; never an address). The result emails for receipts closed meanwhile are sent after going live (they stay recoverable for 7 days).
+- `dry_run` (the default, and what a missing table or row means): no email, no claim rows, no waitlist writes; only the housekeeping the old daily job did (moves a trip's stage when its dates say so, decides questions at their deadline, applies receipt deadlines). It records what **would** have been sent in `reminder_run_log.plan`, receipt reminders included (user ids, trip ids, kinds, subject lines, local time; never an address). The result emails for receipts closed meanwhile are sent after going live (they stay recoverable for 7 days).
 - `off`: does nothing at all (also stops those three).
 
 A request with `{"dry_run": true}` sends nothing and changes nothing except its own `reminder_run_log` row, in any mode.

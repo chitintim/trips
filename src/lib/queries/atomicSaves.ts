@@ -53,6 +53,27 @@ async function guarded(fn: string, run: () => PromiseLike<Rpc>): Promise<Rpc> {
   }
 }
 
+/**
+ * The argument names and types of these five functions (they write money, membership or permissions and are not in the generated types), so a misspelt
+ * or missing one does not compile. The one cast to the generated client is here.
+ */
+interface AtomicRpcs {
+  redeem_invitation: { p_code: string }
+  create_trip_v2: { p_trip: Record<string, unknown>; p_date_poll: DatePollInput | null; p_client_id: string }
+  save_booking: {
+    p_booking: Record<string, unknown>
+    p_event: Record<string, unknown> | null
+    p_expense: { id: string; expense: Record<string, unknown>; splits: Array<Record<string, unknown>> | null } | null
+    p_client_id: string
+    p_expected_updated_at: string | null
+    p_options: { remove_expense?: boolean; remove_event?: boolean } | null
+  }
+  save_question: { p_section: Record<string, unknown>; p_options: Array<Record<string, unknown>> | null; p_client_id: string; p_expected_updated_at: string | null }
+  put_on_plan: { p_option_id: string; p_event: Record<string, unknown>; p_client_id: string }
+}
+
+const atomicRpc = <F extends keyof AtomicRpcs>(fn: F, args: AtomicRpcs[F]) => guarded(fn, () => supabase.rpc(fn as never, args as never))
+
 const clean = (o: object): Record<string, unknown> => Object.fromEntries(Object.entries(o as Record<string, unknown>).filter(([, v]) => v !== undefined))
 
 // ---- invitations ------------------------------------------------------------------------------------------------------
@@ -66,7 +87,7 @@ export interface RedeemInvitationResult {
 
 /** Use an invitation code for the signed-in person and put them on the trip, in one step. */
 export async function redeemInvitation(code: string): Promise<RedeemInvitationResult> {
-  const res = await guarded('redeem_invitation', () => supabase.rpc('redeem_invitation' as never, { p_code: code } as never))
+  const res = await atomicRpc('redeem_invitation', { p_code: code })
   return unwrap<RedeemInvitationResult>('redeem_invitation', res)
 }
 
@@ -96,9 +117,7 @@ export interface DatePollInput {
 
 /** Create a trip, make the caller its organiser and (optionally) put up the "Trip dates" question, in one call. Returns the trip id (the same id when repeated). */
 export async function createTripV2(args: { clientId: string; trip: TripFields; datePoll?: DatePollInput | null }): Promise<string> {
-  const res = await guarded('create_trip_v2', () =>
-    supabase.rpc('create_trip_v2' as never, { p_trip: clean(args.trip), p_date_poll: args.datePoll ?? null, p_client_id: args.clientId } as never)
-  )
+  const res = await atomicRpc('create_trip_v2', { p_trip: clean(args.trip), p_date_poll: args.datePoll ?? null, p_client_id: args.clientId })
   return unwrap<string>('create_trip_v2', res)
 }
 
@@ -128,16 +147,14 @@ export interface SaveBookingArgs {
 }
 
 export async function saveBooking(args: SaveBookingArgs): Promise<SaveBookingResult> {
-  const res = await guarded('save_booking', () =>
-    supabase.rpc('save_booking' as never, {
-      p_booking: clean(args.booking),
-      p_event: args.event ? clean(args.event) : null,
-      p_expense: args.expense ? { id: args.expense.id, expense: clean(args.expense.expense), splits: args.expense.splits?.map(clean) ?? null } : null,
-      p_client_id: args.clientId,
-      p_expected_updated_at: args.expectedUpdatedAt ?? null,
-      p_options: args.options ?? null,
-    } as never)
-  )
+  const res = await atomicRpc('save_booking', {
+    p_booking: clean(args.booking),
+    p_event: args.event ? clean(args.event) : null,
+    p_expense: args.expense ? { id: args.expense.id, expense: clean(args.expense.expense), splits: args.expense.splits?.map(clean) ?? null } : null,
+    p_client_id: args.clientId,
+    p_expected_updated_at: args.expectedUpdatedAt ?? null,
+    p_options: args.options ?? null,
+  })
   return unwrap<SaveBookingResult>('save_booking', res)
 }
 
@@ -152,14 +169,12 @@ export interface SaveQuestionResult {
 }
 
 export async function saveQuestion(args: { clientId: string; section: Record<string, unknown>; options?: Array<Record<string, unknown>> | null; expectedUpdatedAt?: string | null }): Promise<SaveQuestionResult> {
-  const res = await guarded('save_question', () =>
-    supabase.rpc('save_question' as never, {
-      p_section: clean(args.section),
-      p_options: args.options ? args.options.map(clean) : null,
-      p_client_id: args.clientId,
-      p_expected_updated_at: args.expectedUpdatedAt ?? null,
-    } as never)
-  )
+  const res = await atomicRpc('save_question', {
+    p_section: clean(args.section),
+    p_options: args.options ? args.options.map(clean) : null,
+    p_client_id: args.clientId,
+    p_expected_updated_at: args.expectedUpdatedAt ?? null,
+  })
   return unwrap<SaveQuestionResult>('save_question', res)
 }
 
@@ -174,8 +189,6 @@ export interface PutOnPlanResult {
 
 /** Put an option on the plan once. A second call (a double tap, another organiser) returns the entry that already exists. */
 export async function putOnPlan(args: { optionId: string; clientId: string; event: Record<string, unknown> }): Promise<PutOnPlanResult> {
-  const res = await guarded('put_on_plan', () =>
-    supabase.rpc('put_on_plan' as never, { p_option_id: args.optionId, p_event: clean(args.event), p_client_id: args.clientId } as never)
-  )
+  const res = await atomicRpc('put_on_plan', { p_option_id: args.optionId, p_event: clean(args.event), p_client_id: args.clientId })
   return unwrap<PutOnPlanResult>('put_on_plan', res)
 }

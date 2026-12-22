@@ -404,12 +404,14 @@ Deno.test('list_expenses: filters by category, payer and dates; foreign amounts 
 // Plan, people, changes, places
 // ---------------------------------------------------------------------------
 
-Deno.test('get_plan: events and bookings, travel-details events left out, date filter works', async () => {
+Deno.test('get_plan: the Plan screen\'s items (travel too) and bookings, date filter works', async () => {
   const ctx = makeCtx(baseDb(), 'sam')
   const c = content(await call('get_plan', { date_from: null, date_to: null }, ctx))
-  assertEquals(c.event_count, 1)
-  assertStringIncludes(c.events[0].title, 'Walk to the lake')
-  assertEquals(c.events[0].category, 'Activity')
+  assertEquals(c.event_count, 2)
+  assertStringIncludes(c.events[0].title, 'BA123')
+  assertStringIncludes(c.events[1].title, 'Walk to the lake')
+  assertEquals(c.events[1].category, 'Activity')
+  assert(c.day_markers.length >= 2, 'arrival and departure day')
   assertEquals(c.bookings.length, 1)
   assertEquals(c.bookings[0].status, 'Confirmed')
   const none = content(await call('get_plan', { date_from: '2026-12-12', date_to: null }, ctx))

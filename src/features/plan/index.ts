@@ -67,8 +67,6 @@ export type {
   PlanItemBookingInfo,
   ComposePlanItemsInput,
   ComposePlanItemsResult,
-  SectionDateMetadata,
-  OptionDateMetadata,
 } from './lib/planItems'
 
 export { usePlanItems } from './lib/usePlanItems'

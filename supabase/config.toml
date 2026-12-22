@@ -204,12 +204,17 @@ otp_expiry = 3600
 # one-time token). Hosted project: paste the same HTML in Dashboard > Auth > Email Templates
 #.
 [auth.email.template.magic_link]
-subject = "{{ .Token }} is your Trips login code"
+subject = "{{ .Token }} is your Tim's Trip Planner sign-in code"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.confirmation]
-subject = "{{ .Token }} is your Trips verification code"
+subject = "{{ .Token }} is your Tim's Trip Planner verification code"
 content_path = "./supabase/templates/confirmation.html"
+
+# Password reset is the one link-based email: the app's /reset-password page expects the link (there is no field for a code).
+[auth.email.template.recovery]
+subject = "Reset your Tim's Trip Planner password"
+content_path = "./supabase/templates/recovery.html"
 
 # Uncomment to customize email template
 # [auth.email.template.invite]

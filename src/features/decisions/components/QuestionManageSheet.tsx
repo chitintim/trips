@@ -107,7 +107,7 @@ function ManageBody({
   const bookedOptionIds = useMemo(() => new Set(liveBookings.map((b) => b.option_id).filter((x): x is string => !!x)), [liveBookings])
   const { card } = useQuestionAnswers(trip, section, { bookedOptionIds })
 
-  const decidedOptionId = card.decided?.optionId ?? (section.status === 'completed' ? resolveDecidedOptionId(section, votes) : null)
+  const decidedOptionId = card.decided?.optionId ?? (section.status === 'completed' ? resolveDecidedOptionId(section, votes, participants) : null)
   const decidedOption = decidedOptionId ? section.options.find((o) => o.id === decidedOptionId) ?? null : null
   const booking = decidedOptionId ? liveBookings.find((b) => b.option_id === decidedOptionId) ?? null : null
   const scheduledEvent = decidedOptionId ? (events ?? []).find((e) => e.source_option_id === decidedOptionId) ?? null : null

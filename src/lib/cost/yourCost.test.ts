@@ -582,3 +582,16 @@ describe('a decided question: who counts', () => {
     expect(run({ sections, votes, participants }).lines[0]).toMatchObject({ deepLink: { optionId: 'cheap' }, low: 10, high: 10 })
   })
 })
+
+describe('an opt-in cost is shared only between people who still count', () => {
+  const boat = sec({ id: 'boat', title: 'Boat', status: 'completed', metadata: { decided_option_id: 'b', cost_scope: 'opt_in' }, options: [opt({ id: 'b', title: 'Boat', price: 90, price_type: 'total_split', selections: [{ user_id: ME }, { user_id: 'gone' }, { user_id: 'out' }] as never })] })
+  const participants = [
+    { user_id: ME, active: true, confirmation_status: 'confirmed' },
+    { user_id: 'gone', active: false, confirmation_status: 'confirmed' },
+    { user_id: 'out', active: true, confirmation_status: 'declined' },
+  ]
+  it('leaves out people who were removed or declined', () => {
+    expect(run({ sections: [boat], participants }).totals.high).toBe(90)
+    expect(run({ sections: [boat] }).totals.high).toBe(30)
+  })
+})

@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Applies the redesign's targets (build brief, section 5.1) to a folder of measurements. Prints one line per failed target and exits 1.
 //
-//   node e2e/design/check.mjs <folder>/measurements [--all]        (--all: also one line per screen under each failure)
+//   node e2e/design/check.mjs <folder>/measurements [--all] [--original]
+//
+// --all: also one line per screen under each failure. --original: the ruler as it was first written, with none of the exclusions listed in measure.ts.
+// Without it, what each exclusion removed is printed.
 //
 // Screens 320px wide are read from <folder>/320 when it is there. Contrast and `check-design --strict` are not in the measurements and are not checked here.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const TRIP_NAMES = ['Japow 2027', 'Croatia Sailing 2027', 'Dolomites 2026', 'Lisbon Long Weekend (the one with all the custard tarts)']
+export const TRIP_NAMES = ['Japow 2027', 'Croatia Sailing 2027', 'Dolomites 2026', 'Lisbon Long Weekend (the one with all the custard tarts)', 'Cornwall Surf Week 2027', 'Copenhagen Design Weekend 2025']
 
 export function load(dir) {
   if (!fs.existsSync(dir)) return []
@@ -24,6 +27,34 @@ const cut = (s) => s.truncated.filter((t) => !/Leaflet|OpenStreetMap/.test(t.tex
 const cutNames = (s) => cut(s).filter((t) => TRIP_NAMES.includes(t.text))
 const radius = (r) => (r === '50%' || parseFloat(r) >= 100 ? 'full' : r)
 const short = (v) => String(v).replace(/\s+/g, ' ').slice(0, 60)
+
+/** The same screens measured with no exclusions (see measure.ts). Older measurements carry no second set and stay as they are. */
+export const withoutExclusions = (screens) => screens.map((s) => ({ ...s, ...s.original }))
+
+/** What each exclusion took out, over all the screens given. One line each. */
+export function exclusions(screens) {
+  const sum = (key) => screens.reduce((n, s) => n + (s.excluded?.[key] ?? 0), 0)
+  const distinct = (list, get) => new Set(list.flatMap((s) => get(s) ?? [])).size
+  const gone = (get) => distinct(screens, (s) => get(s.original ?? s)) - distinct(screens, get)
+  return [
+    `avatar discs: ${gone((s) => s.appColours)} colours, ${gone((s) => s.offTokenColours)} of them no token's (${sum('discColourElements')} elements)`,
+    `zero-blur rings: ${gone((s) => Object.keys(s.shadows))} kinds of shadow (${sum('rings')} elements)`,
+    `map library corners: ${gone((s) => Object.keys(s.radii ?? {}).map(radius))} radii (${sum('mapCorners')} elements)`,
+    `map zoom buttons: ${sum('zoomPairs')} crowded pairs`,
+    `targets measured by their visible part: ${sum('hiddenPairs')} crowded pairs`,
+  ]
+}
+
+/** Today, Plan, Money and People as pages (no sheet over them): their content should start and end at the same place. */
+const EDGE_SCREENS = ['today', 'plan', 'money', 'people']
+function unevenEdges(screens) {
+  const measured = screens.filter((s) => EDGE_SCREENS.includes(s.screen) && s.edges && s.scope === 'page')
+  const key = (s) => `${Math.round(s.edges.left)} to ${Math.round(s.edges.right)}`
+  const counts = new Map()
+  for (const s of measured) counts.set(key(s), (counts.get(key(s)) ?? 0) + 1)
+  const usual = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
+  return { usual, rows: measured.filter((s) => key(s) !== usual).map((s) => [s.name, key(s)]) }
+}
 
 /**
  * The targets over the screens. `failures` have failed; `skipped` could not be judged because the measurements are older than the measure.
@@ -71,6 +102,17 @@ export function check(screens, narrow = []) {
   } else atMost('colours', 'colours (all of them: these measurements do not set avatars and the map apart)', union((s) => Object.keys(s.colours)), 30)
   atMost('shadows', 'kinds of shadow', union((s) => Object.keys(s.shadows)), 1)
   atMost('radii', 'corner radii', union((s) => Object.keys(s.radii).map(radius)), 5)
+  if (has('loadingRows')) none('loading', 'loading rows still on the page when it was measured', screens.filter((s) => !s.busy), (s) => (s.loadingRows ? [s.loadingRows] : []), (n) => `${n} loading`)
+  else skipped.push('loading rows')
+  if (has('brokenWords')) {
+    none('broken-words', 'words broken over lines at 390', screens, (s) => s.brokenWords, (w) => `${w.word} in "${w.text}"`)
+    none('broken-words-320', 'words broken over lines at 320', narrow.filter((s) => s.brokenWords), (s) => s.brokenWords, (w) => `${w.word} in "${w.text}"`)
+  } else skipped.push('words broken over lines')
+  for (const [id, list, width] of [['edges', screens, 390], ['edges-320', narrow, 320]]) {
+    const { usual, rows } = unevenEdges(list)
+    if (rows.length) fail(id, `content edges of Today, Plan, Money and People at ${width}: ${rows.length} screens differ from the usual ${usual} (target 0), first ${rows[0][0]} (${rows[0][1]})`, rows)
+  }
+  if (!screens.some((s) => s.edges !== undefined)) skipped.push('content edges')
   if (has('behindBars')) none('behind-bars', 'things hidden behind the header or bottom bar at the end of a page', screens, (s) => s.behindBars, (b) => `${b.bar}: ${b.text}`)
   else skipped.push('content behind the bars')
   none('sideways', 'sideways overflow at 390', screens, (s) => (s.horizontalPageOverflow ? ['page'] : []), (v) => v)
@@ -81,14 +123,18 @@ export function check(screens, narrow = []) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2)
   const dir = args.find((a) => !a.startsWith('--'))
-  const screens = dir ? load(dir) : []
+  const original = args.includes('--original')
+  const measured = dir ? load(dir) : []
+  const screens = original ? withoutExclusions(measured) : measured
   if (!screens.length) {
-    console.error('Usage: node e2e/design/check.mjs <folder>/measurements [--all]   (no measurements found)')
+    console.error('Usage: node e2e/design/check.mjs <folder>/measurements [--all] [--original]   (no measurements found)')
     process.exit(2)
   }
-  const narrow = load(path.join(dir, '320'))
+  const narrowMeasured = load(path.join(dir, '320'))
+  const narrow = original ? withoutExclusions(narrowMeasured) : narrowMeasured
   const { failures, skipped } = check(screens, narrow)
-  console.log(`${screens.length} screens at 390, ${narrow.length || 'none'} at 320.`)
+  console.log(`${screens.length} screens at 390, ${narrow.length || 'none'} at 320.${original ? ' The original ruler: no exclusions.' : ''}`)
+  if (!original) for (const line of exclusions(measured)) console.log(`EXCLUDED ${line}`)
   for (const f of failures) {
     console.log(`FAIL ${f.line}`)
     if (args.includes('--all')) for (const [name, what] of f.screens) console.log(`       ${name}  ${what}`)

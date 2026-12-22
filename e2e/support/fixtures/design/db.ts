@@ -32,6 +32,8 @@ export const D = {
   sail: uid(101),
   dolomites: uid(102),
   lisbon: uid(103),
+  cornwall: uid(104),
+  copenhagen: uid(105),
   qStay: uid(300),
   qTransfer: uid(301),
   qPass: uid(302),
@@ -302,6 +304,22 @@ function makeBeforeDb(): Db {
       end_date: '2024-05-06',
       confirmation_enabled: false,
     }),
+    // Two more for Priya, so Your trips shows six different date tiles. No money, no plan: the totals elsewhere stay as they are.
+    trip(D.cornwall, 'Cornwall Surf Week 2027', {
+      location: 'Newquay',
+      status: 'gathering_interest',
+      created_by: P.marcus,
+      start_date: '2027-09-04',
+      end_date: '2027-09-11',
+    }),
+    trip(D.copenhagen, 'Copenhagen Design Weekend 2025', {
+      location: 'Copenhagen',
+      status: 'trip_completed',
+      created_by: P.marcus,
+      start_date: '2025-10-10',
+      end_date: '2025-10-13',
+      confirmation_enabled: false,
+    }),
   ]
 
   const J = D.japow
@@ -316,12 +334,15 @@ function makeBeforeDb(): Db {
     member(J, P.elif, 'participant', 'confirmed'),
     member(J, P.tom, 'participant', 'waitlist', { waitlist_offer_expires_at: at(1.5), waitlisted_at: at(-22) }),
     member(J, P.hannah, 'participant', 'waitlist', { waitlisted_at: at(-9) }),
-    member(J, P.diego, 'participant', 'interested', { confirmation_note: 'Waiting to hear about leave from work, should know next week.' }),
+    // Not sure, and waiting on somebody: "Who's waiting on whom" has a line to show.
+    member(J, P.diego, 'participant', 'conditional', { conditional_type: 'users', conditional_user_ids: [P.hannah], confirmation_note: 'Waiting to hear about leave from work, should know next week.' }),
     member(J, P.nora, 'participant', 'pending'),
     member(D.sail, P.olivia, 'organizer', 'confirmed'),
     member(D.sail, P.priya, 'participant', 'pending'),
     ...[P.olivia, P.marcus, P.priya, P.alex].map((u, i) => member(D.dolomites, u, i === 0 ? 'organizer' : 'participant', 'confirmed')),
     ...[P.olivia, P.priya].map((u, i) => member(D.lisbon, u, i === 0 ? 'organizer' : 'participant', 'confirmed')),
+    ...[P.marcus, P.priya, P.jun].map((u, i) => member(D.cornwall, u, i === 0 ? 'organizer' : 'participant', 'confirmed')),
+    ...[P.marcus, P.priya, P.elif].map((u, i) => member(D.copenhagen, u, i === 0 ? 'organizer' : 'participant', 'confirmed')),
   ]
 
   // ---------------------------------------------------------------- money
@@ -665,7 +686,7 @@ function makeBeforeDb(): Db {
   ]
 
   const emailRow = (n: number, user_id: string, kind: string, ago: number): Row => ({ id: uid(1600 + n), trip_id: J, user_id, kind, channel: 'email', dedupe_key: `k${n}`, entity_id: null, entity_type: null, sent_at: at(-ago) })
-  const notifications = [emailRow(1, P.nora, 'rsvp_reminder', 2), emailRow(2, P.priya, 'question_reminder', 3), emailRow(3, P.diego, 'rsvp_reminder', 4), emailRow(4, P.tom, 'waitlist_offer', 0.5)]
+  const notifications = [emailRow(1, P.nora, 'pending_rsvp', 2), emailRow(2, P.priya, 'unvoted_poll', 3), emailRow(3, P.diego, 'pending_rsvp', 4), emailRow(4, P.tom, 'waitlist_offer', 0.5)]
 
   return {
     users,

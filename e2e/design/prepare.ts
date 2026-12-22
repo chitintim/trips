@@ -4,6 +4,7 @@ import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 import { D, NOW, NOW_DURING, P, at, dashboardFor, makeDesignDb } from '../support/fixtures/design/db'
 import { VIEWER_ID, type Screen } from './screens'
+import { TRIP_SET } from './out'
 
 const NO_MOTION = `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }`
 
@@ -46,19 +47,59 @@ export async function prepare(page: Page, mock: MockBackend, screen: Screen) {
       document.head.appendChild(style)
     })
   }, NO_MOTION)
-}
-
-export async function settled(page: Page) {
-  let last = ''
-  let same = 0
-  for (let i = 0; i < 40 && same < 4; i++) {
-    const now = await page.evaluate(() => `${document.querySelectorAll('*').length}:${document.body.innerText.length}:${document.querySelectorAll('.animate-pulse, .animate-shimmer, .skeleton').length}`)
-    same = now === last ? same + 1 : 0
-    last = now
-    await page.waitForTimeout(300)
+  if (TRIP_SET) {
+    // The page's own <html> says which set it wants, so say otherwise as the document is read, before anything is drawn.
+    await page.addInitScript((set) => {
+      const apply = () => {
+        const html = document.documentElement
+        if (html && html.getAttribute('data-trip-set') !== set) html.setAttribute('data-trip-set', set)
+      }
+      const observer = new MutationObserver(apply)
+      observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-trip-set'] })
+      apply()
+      document.addEventListener('DOMContentLoaded', () => {
+        apply()
+        observer.disconnect()
+      })
+    }, TRIP_SET)
   }
 }
 
+/** How long nothing may arrive before the page counts as quiet, and how long to wait for that before giving up. */
+const QUIET_MS = 800
+const GIVE_UP_MS = 20_000
+
+/**
+ * Waits until a screen has finished loading: no loading row or block on the page (the shared Skeleton is a status named "Loading") and no visible
+ * "Loading…", the mock backend has
+ * answered everything asked of it and nothing new has arrived for 800ms, and the page has stopped changing. A screen that never gets there is an error:
+ * better no picture than a picture of a loading state.
+ */
+export async function settled(page: Page, mock: MockBackend, screen: string, timeout = GIVE_UP_MS) {
+  const started = Date.now()
+  let last = ''
+  let same = 0
+  for (;;) {
+    const now = await page.evaluate(() => {
+      // The shared Skeleton, and the few places that only say "Loading…" (Settle up's own payment details, for one).
+      const words = [...document.querySelectorAll('body *')].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && /^\s*Loading(…|\.\.\.)\s*$/.test(n.textContent ?? '')) && el.getClientRects().length > 0 && !el.closest('.sr-only'))
+      const loading = [...document.querySelectorAll('[role="status"][aria-label="Loading"]'), ...words].map((el) => {
+        // Said by where it is: the sheet or section it sits in.
+        const home = el.closest('[role="dialog"], section, main')
+        return `loading ${home?.getAttribute('aria-label') ?? home?.querySelector('h1, h2, h3')?.textContent ?? home?.tagName.toLowerCase() ?? 'block'}`
+      })
+      return { loading, shape: `${document.querySelectorAll('*').length}:${document.body.innerText.length}` }
+    })
+    same = now.shape === last ? same + 1 : 0
+    last = now.shape
+    const waiting = [...now.loading, ...mock.pending().map((request) => `unanswered ${request}`)]
+    if (!waiting.length && same >= 2 && Date.now() - mock.lastRequestAt >= QUIET_MS) return
+    if (Date.now() - started > timeout) {
+      throw new Error(`${screen}: still loading after ${timeout / 1000}s: ${waiting.join('; ') || (same < 2 ? 'the page keeps changing' : 'requests keep arriving')}`)
+    }
+    await page.waitForTimeout(150)
+  }
+}
 
 function health() {
   const card = (key: string, title: string, status: string, summary: string, todo: string, details: Record<string, unknown> = {}) => ({ key, title, status, summary, todo, details })
@@ -130,7 +171,7 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen):
   if (!screen.busy) await page.waitForLoadState('networkidle')
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
   await page.waitForTimeout(500)
-  // Some cards arrive after the network first goes quiet: wait until the page has stopped changing.
-  if (!screen.busy) await settled(page)
+  // Some cards arrive after the network first goes quiet: wait for the loading rows to go and the mock to have answered.
+  if (!screen.busy) await settled(page, mock, `${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`)
   return steps
 }

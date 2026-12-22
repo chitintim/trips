@@ -9,7 +9,7 @@ export async function openDayGroups(page: Page) {
 
 /** The space buttons: the bottom bar on a phone, the sidebar on a desktop (the other one is hidden). */
 export function tab(page: Page, name: 'Today' | 'Plan' | 'Money' | 'People') {
-  return page.locator('nav, [data-bottom-nav]').getByRole('button', { name, exact: true }).or(page.getByRole('tab', { name, exact: true })).filter({ visible: true }).first()
+  return page.getByRole('navigation').getByRole('button', { name, exact: true }).filter({ visible: true }).first()
 }
 
 /** The path and query of the current address. */
@@ -33,24 +33,18 @@ export async function sheetSettled(page: Page) {
 
 export async function openAddExpense(page: Page) {
   await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
-  const amount = page.getByRole('textbox', { name: 'Amount' })
-  const byHand = page.getByRole('button', { name: /Enter it yourself/ })
-  // Before package D8 the sheet first asks "scan or enter"; after it, the form opens at once.
-  await expect(amount.or(byHand).first()).toBeVisible()
-  if (await byHand.isVisible()) await byHand.click()
-  await expect(amount).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
 }
 
-/** Opens the ••• trip menu and taps an entry, whether the menu is a pop-up menu (menuitem) or a sheet (button). */
+/** Opens the trip menu (a sheet) and taps an entry. */
 export async function openTripMenuItem(page: Page, name: string | RegExp) {
   await page.getByRole('button', { name: 'Trip menu' }).filter({ visible: true }).first().click()
   await tripMenuItem(page, name).click()
 }
-export const tripMenuItem = (page: Page, name: string | RegExp) =>
-  page.getByRole('menuitem', { name }).or(page.getByRole('dialog', { name: 'Trip menu' }).getByRole('button', { name })).first()
+export const tripMenuItem = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name: 'Trip menu' }).getByRole('button', { name }).first()
 
 export type AddKind = 'Expense' | 'Something that’s happening' | 'A question for the group' | 'An idea' | 'To-do' | 'Note'
-/** The bottom bar's Add slot (the sidebar button on a desktop), then one thing to add. Works once package D1 is in. */
+/** The bottom bar's Add slot (the sidebar button on a desktop), then one thing to add. */
 export async function openAdd(page: Page, what: AddKind) {
   await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
   await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()

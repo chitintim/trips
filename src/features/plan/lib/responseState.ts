@@ -11,7 +11,7 @@
  *    inactive people are not counted);
  *  - a Finished trip never says "Needs your answer".
  *
- * Chip words: "Needs your answer" / "Answered ✓" / "Decided" /
+ * Chip words: "Needs your answer" / "Answered" / "Decided" /
  * "Closed — no decision". Pure (no React/Supabase).
  */
 import { TODO_EMPTY_STATE } from '../../../lib/todos/copy'
@@ -50,7 +50,7 @@ export interface QuestionState {
 }
 
 export const CHIP_NEEDS_ANSWER = 'Needs your answer'
-export const CHIP_ANSWERED = 'Answered ✓'
+export const CHIP_ANSWERED = 'Answered'
 export const CHIP_DECIDED = 'Decided'
 export const CHIP_CLOSED_NO_DECISION = 'Closed with no answer'
 

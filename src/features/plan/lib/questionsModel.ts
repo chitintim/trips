@@ -8,7 +8,9 @@
  * - `questionsEmptyState`: truthful empty copy.
  * - `selectDaysItems`: what the Days lens shows (no open-question options).
  *
- * No React, no vote logic: answering is QuestionCard / AnswerControl / useAnswer.
+ * - `questionStatusLine`: the one line under a question's title in the list.
+ *
+ * No React, no vote logic: answering is AnswerControl / useAnswer.
  */
 import { selectDaysItems } from './planList'
 import {
@@ -16,6 +18,7 @@ import {
   type CardInput,
   type CardSection,
   type CardStage,
+  type QuestionCardModel,
 } from '../../decisions/lib/questionCardModel'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import type { PlanItem } from './planItems'
@@ -127,6 +130,22 @@ export function groupHeading(label: string, count: number): string {
   return `${label} (${count})`
 }
 
+export interface StatusLineInput {
+  card: Pick<QuestionCardModel, 'stage' | 'viewerState' | 'counts' | 'deadline' | 'decided' | 'ownClosedLabel'>
+  /** The row sits under "Needs your answer": the heading already says so. */
+  needsAnswer?: boolean
+  canManage?: boolean
+}
+
+/** One status line under a question's title: what was chosen, or whether you have answered, how many have and by when. */
+export function questionStatusLine({ card, needsAnswer = false, canManage = false }: StatusLineInput): string {
+  if (card.stage === 'decided' || card.stage === 'booked') return card.decided?.title ?? card.ownClosedLabel ?? (card.stage === 'booked' ? 'Booked' : 'Decided')
+  if (card.stage === 'closed') return card.counts.label || 'Nobody answered'
+  if (card.viewerState === 'no_options') return canManage ? 'No options yet. Add some so people can answer.' : 'No options yet.'
+  const mine = card.viewerState === 'answered' ? 'You’ve answered' : card.viewerState === 'needs_answer' && !needsAnswer ? 'Not answered yet' : ''
+  return [mine, card.counts.label, card.deadline?.label].filter(Boolean).join(' · ')
+}
+
 export interface QuestionsEmptyState {
   title: string
   description: string
@@ -157,7 +176,7 @@ export const NOTHING_OPEN_NOTE = 'Nothing is open right now.'
 
 export function daysBannerText(needsAnswerCount: number): string | null {
   if (needsAnswerCount <= 0) return null
-  return `${needsAnswerCount} question${needsAnswerCount === 1 ? ' needs' : 's need'} your answer →`
+  return `${needsAnswerCount} question${needsAnswerCount === 1 ? ' needs' : 's need'} your answer`
 }
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,10 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useId, useState, type ReactNode } from 'react'
-import { Badge, Button, PriceTag } from '../../../components/ui'
+import { Badge, Button, Icon, PriceTag } from '../../../components/ui'
 import type { OptionWithSelections, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
 import { useParticipants } from '../../../lib/queries/useTrip'
-import { useTripPermissions } from '../../../hooks/useTripPermissions'
-import { useSuggestionsAvailable } from '../../../lib/queries/useSuggestions'
+import { useCanSuggestOption } from '../lib/useCanSuggestOption'
 import { useQuestionPasses, useVotes } from '../../../lib/queries/usePlanning'
 import { AnswerControl } from './AnswerControl'
 import { EveryonesAnswers } from './EveryonesAnswers'
@@ -13,7 +12,6 @@ import { useOptionPrice } from '../lib/useOptionPrice'
 import { useQuestionAnswers } from '../lib/useQuestionAnswers'
 import { bookingNoteText } from '../lib/bookingNote'
 import { useActions } from '../../../lib/queries/useActions'
-import { canSuggestOption } from '../lib/suggestOption'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
 import { SuggestOptionRow } from './SuggestionMeta'
 import { CHANGE_ANY_TIME, NO_OPTIONS_NOTE, NO_OPTIONS_ORGANIZER_NOTE } from '../lib/answerCopy'
@@ -24,7 +22,7 @@ export interface QuestionCardProps {
   /** The question with nested options and selections (`useSections` row). */
   section: SectionWithOptions
   /**
-   * Organisers only. When present the card shows ONE "⋯ Manage" button that
+   * Organisers only. When present the card shows ONE "Manage" button that
    * calls this (the Manage sheet is slice 2D). Nothing else organiser-only
    * renders inside the card.
    */
@@ -38,7 +36,7 @@ export interface QuestionCardProps {
   defaultExpanded?: boolean
   /** Option ids with a live booking (Booked state). Legacy `option.status === 'booked'` is read from the options. */
   bookedOptionIds?: ReadonlySet<string>
-  /** Booked state detail line, e.g. "🧾 Booked · £1,989.60 paid by Chloe · ref HMX42". */
+  /** Booked state detail line, e.g. "Booked · £1,989.60 paid by Chloe · ref HMX42". */
   bookedSummary?: ReactNode
   /** Decided state sub-line for participants. Defaults to "Tim is booking this", read from the question's follow-up to-do. */
   bookingNote?: ReactNode
@@ -75,14 +73,12 @@ function ParticipantChoices({ trip, section }: { trip: Trip; section: SectionWit
 
 function LifecycleStrip({ steps }: { steps: StripStep[] }) {
   return (
-    <ol aria-label="Progress" className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+    <ol aria-label="Progress" className="flex flex-wrap items-center gap-2 text-meta text-[var(--text-muted)]">
       {steps.map((step, i) => (
-        <li key={step.key} aria-current={step.state === 'current' ? 'step' : undefined} className="flex items-center gap-1.5">
-          {i > 0 && <span aria-hidden="true" className={`h-px w-5 ${step.state === 'todo' ? 'bg-[var(--border-default)]' : 'bg-accent-500'}`} />}
-          <span aria-hidden="true" className={step.state === 'todo' ? 'text-[var(--text-muted)]' : 'text-[var(--text-accent)]'}>
-            {step.state === 'todo' ? '○' : '●'}
-          </span>
-          <span className={step.state === 'current' ? 'font-semibold text-[var(--text-primary)]' : step.state === 'todo' ? 'text-[var(--text-muted)]' : ''}>{step.label}</span>
+        <li key={step.key} aria-current={step.state === 'current' ? 'step' : undefined} className="flex items-center gap-2">
+          {i > 0 && <span aria-hidden="true" className="h-px w-4 bg-[var(--border-default)]" />}
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${step.state === 'todo' ? 'bg-[var(--border-control)]' : 'bg-[var(--text-primary)]'}`} />
+          <span className={step.state === 'current' ? 'font-semibold text-[var(--text-primary)]' : ''}>{step.label}</span>
           <span className="sr-only">{step.state === 'done' ? ' (done)' : step.state === 'current' ? ' (current)' : ' (to do)'}</span>
         </li>
       ))}
@@ -105,21 +101,11 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
   const titleId = useId()
   const bodyId = useId()
   const { card, control, headcount, viewer } = useQuestionAnswers(trip, section, { bookedOptionIds })
-  const suggestionsAvailable = useSuggestionsAvailable()
-  const { canManageTrip } = useTripPermissions(trip)
   const { data: participants } = useParticipants(trip.id)
   const { data: actions } = useActions(trip.id)
   const computedBookingNote = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
-  // Organizers add options through Manage; everyone else who is coming can suggest one.
   const readOnly = !!tripWriteState(trip).readOnly
-  const canSuggest = !readOnly && canSuggestOption({
-    rpcAvailable: suggestionsAvailable,
-    userId: (participants ?? []).some((p) => p.user_id === viewer.userId) ? viewer.userId : null,
-    viewerOut: !!viewer.out,
-    tripFinished: !!viewer.tripFinished,
-    canManageTrip: canManageTrip || !!onManage,
-    section,
-  })
+  const canSuggest = useCanSuggestOption(trip, section, viewer, !!onManage)
   const [expanded, setExpanded] = useState(defaultExpanded ?? card.defaultExpanded)
   const [showAll, setShowAll] = useState(false)
   const [showChoices, setShowChoices] = useState(false)
@@ -130,35 +116,26 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
     if (!decidedOption) return null
     if (renderPrice) return renderPrice(decidedOption, section)
     const p = priceOf(decidedOption)
-    return p ? <PriceTag price={p} className="w-full pl-7" /> : null
+    return p ? <PriceTag price={p} className="w-full" /> : null
   })()
 
   return (
-    <article
-      aria-labelledby={titleId}
-      className={`space-y-3 rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-4 ${card.muted ? 'opacity-75' : ''} ${className}`}
-    >
+    <article aria-labelledby={titleId} className={`space-y-3 ${className}`}>
       <header className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <h3 id={titleId} className="min-w-0 break-words text-base font-semibold text-[var(--text-primary)]">
+          <h3 id={titleId} className="min-w-0 flex-1 break-words text-body font-semibold text-[var(--text-primary)]">
             {card.title}
           </h3>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {card.chip && (
-              <Badge variant={TONE_TO_BADGE[card.chip.tone]} size="sm">
-                {card.chip.label}
-              </Badge>
-            )}
-            {onManage && (
-              <Button variant="ghost" size="sm" onClick={onManage} aria-label={`Manage question: ${card.title}`}>
-                <span aria-hidden="true">⋯ </span>Manage
-              </Button>
-            )}
-          </div>
+          {onManage && (
+            <Button variant="secondary" size="sm" className="shrink-0" onClick={onManage} aria-label={`Manage question: ${card.title}`}>
+              Manage
+            </Button>
+          )}
         </div>
-        <p className={`text-xs ${card.deadline?.passed ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`}>{card.subtitle}</p>
-        {card.autoDecideNote && <p className="text-xs text-[var(--text-muted)]">{card.autoDecideNote}</p>}
-        {card.closedNote && <p className="text-sm text-[var(--text-secondary)]">{card.closedNote}</p>}
+        {card.chip && <Badge variant={TONE_TO_BADGE[card.chip.tone]}>{card.chip.label}</Badge>}
+        <p className="text-meta text-[var(--text-muted)]">{card.subtitle}</p>
+        {card.autoDecideNote && <p className="text-meta text-[var(--text-muted)]">{card.autoDecideNote}</p>}
+        {card.closedNote && <p className="text-meta text-[var(--text-secondary)]">{card.closedNote}</p>}
       </header>
 
       {card.strip && <LifecycleStrip steps={card.strip} />}
@@ -180,18 +157,18 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
               />
             ) : (
               <div className="space-y-1">
-                {control.mySummary && <p className="text-sm font-medium text-[var(--text-primary)]">{control.mySummary}</p>}
-                {control.results.leaderLabel && <p className="text-xs text-[var(--text-secondary)]">{control.results.leaderLabel}</p>}
-                {control.results.hiddenNote && <p className="text-xs text-[var(--text-muted)]">{control.results.hiddenNote}</p>}
+                {control.mySummary && <p className="text-body font-medium text-[var(--text-primary)]">{control.mySummary}</p>}
+                {control.results.leaderLabel && <p className="text-meta text-[var(--text-secondary)]">{control.results.leaderLabel}</p>}
+                {control.results.hiddenNote && <p className="text-meta text-[var(--text-muted)]">{control.results.hiddenNote}</p>}
                 {(!readOnly || card.viewerState === 'no_options') && (
-                  <p className="text-xs text-[var(--text-muted)]">
+                  <p className="text-meta text-[var(--text-muted)]">
                     {card.viewerState === 'no_options' ? (onManage ? NO_OPTIONS_ORGANIZER_NOTE : NO_OPTIONS_NOTE) : CHANGE_ANY_TIME}
                   </p>
                 )}
               </div>
             )}
             {card.viewerState !== 'not_applicable' && card.viewerState !== 'no_options' && (
-              <Button variant="outline" size="sm" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((v) => !v)}>
+              <Button variant="secondary" size="sm" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((v) => !v)}>
                 {isIdeasBucket(section) ? (expanded ? 'Hide ideas' : 'Show ideas') : readOnly ? (expanded ? 'Hide options' : 'See options') : expanded ? 'Done' : control.mode === 'own' ? 'Change' : 'Change my answer'}
               </Button>
             )}
@@ -202,19 +179,21 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
         {(card.stage === 'decided' || card.stage === 'booked') && (
           <>
             {card.decided ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-sunken)] p-3">
-                <span aria-hidden="true">✅</span>
-                <span className="min-w-0 break-words font-medium text-[var(--text-primary)]">{card.decided.title}</span>
-                {decidedPrice}
+              <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
+                <Icon name="check" size={20} />
+                <div className="min-w-0 flex-1">
+                  <span className="block break-words text-body font-medium text-[var(--text-primary)]">{card.decided.title}</span>
+                  {decidedPrice}
+                </div>
               </div>
             ) : (
-              card.ownClosedLabel && <p className="text-sm font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>
+              card.ownClosedLabel && <p className="text-body font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>
             )}
-            {card.stage === 'booked' && bookedSummary && <div className="text-sm text-[var(--text-secondary)]">{bookedSummary}</div>}
-            {card.stage === 'decided' && (bookingNote ?? computedBookingNote) && <p className="text-sm text-[var(--text-secondary)]">{bookingNote ?? computedBookingNote}</p>}
-            {control.mySummary && <p className="text-xs text-[var(--text-muted)]">{control.mySummary}</p>}
-            <Button variant="ghost" size="sm" aria-expanded={showAll} aria-controls={bodyId} onClick={() => setShowAll((v) => !v)}>
-              {showAll ? 'Hide options and answers ▴' : 'See all options and answers ▾'}
+            {card.stage === 'booked' && bookedSummary && <div className="text-meta text-[var(--text-secondary)]">{bookedSummary}</div>}
+            {card.stage === 'decided' && (bookingNote ?? computedBookingNote) && <p className="text-meta text-[var(--text-secondary)]">{bookingNote ?? computedBookingNote}</p>}
+            {control.mySummary && <p className="text-meta text-[var(--text-muted)]">{control.mySummary}</p>}
+            <Button variant="quiet" size="sm" aria-expanded={showAll} aria-controls={bodyId} onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Hide options and answers' : 'See all options and answers'}
             </Button>
             {showAll && <AnswerControl trip={trip} section={section} closed renderPrice={renderPrice} hideInstruction focusOptionId={focusOptionId} />}
           </>
@@ -223,8 +202,8 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
         {/* Own choice: everyone can see what everyone chose in every state, including closed and finished. */}
         {control.mode === 'own' && control.results.visible && card.viewerState !== 'no_options' && (
           <>
-            <Button variant="ghost" size="sm" aria-expanded={showChoices} onClick={() => setShowChoices((v) => !v)}>
-              {showChoices ? 'Hide what everyone chose ▴' : 'See what everyone chose ▾'}
+            <Button variant="quiet" size="sm" aria-expanded={showChoices} onClick={() => setShowChoices((v) => !v)}>
+              {showChoices ? 'Hide what everyone chose' : 'See what everyone chose'}
             </Button>
             {showChoices && <ParticipantChoices trip={trip} section={section} />}
           </>

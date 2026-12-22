@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Modal, Button, Input, TextArea, SegmentedControl, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Banner, Input, SheetForm, TextArea, SegmentedControl, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { invalidateAfterQuestionChange, useQuestionPasses, useVotes } from '../../../lib/queries/usePlanning'
 import { useQueryClient } from '@tanstack/react-query'
 import { saveQuestion } from '../../../lib/queries/atomicSaves'
@@ -177,12 +177,24 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" title={isEditing ? 'Question settings' : 'New question'}>
-      <div className="space-y-4">
-        <Input label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required autoFocus />
+      <SheetForm
+        onSubmit={() => guard.run(handleSave)}
+        submitLabel={isEditing ? 'Save' : 'Create question'}
+        pending={saving}
+        missing={
+          !values.title.trim()
+            ? { text: 'Add a title.', field: 'question-title' }
+            : kindWarning && !ackKindChange
+              ? { text: 'Tick the box to confirm the change.', field: 'question-ack' }
+              : null
+        }
+        autoFocusSingleField={false}
+      >
+        <Input id="question-title" label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required autoFocus />
         <TextArea label="Description (optional)" value={values.description} onChange={(e) => updateField('description', e.target.value)} rows={2} />
 
         <div>
-          <label className="block text-sm font-medium text-[var(--text-primary)] mb-2">Kind of question</label>
+          <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">Kind of question</span>
           <SegmentedControl
             fullWidth
             size="sm"
@@ -193,7 +205,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
               { value: 'personal', label: 'Own choice' },
             ]}
           />
-          <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+          <p className="mt-2 text-meta text-[var(--text-muted)]">
             {values.decisionShape === 'vote'
               ? 'One answer for everyone — the group chooses between options.'
               : 'Each person chooses for themselves (rental gear, lessons). Add options with pricing after saving.'}
@@ -201,102 +213,65 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
         </div>
 
         {kindWarning && (
-          <div role="alert" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-3 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
-            <p className="font-medium">Change how people answer?</p>
-            <p className="break-words text-xs text-[var(--text-secondary)]">{kindWarning}</p>
-            <label className="flex cursor-pointer items-start gap-3">
-              <input type="checkbox" checked={ackKindChange} onChange={(e) => setAckKindChange(e.target.checked)} className="mt-0.5 h-5 w-5 accent-accent-600" />
-              <span className="text-xs">I understand. Change it anyway.</span>
+          <Banner tone="warn" role="alert" title="Change how people answer?">
+            <p>{kindWarning}</p>
+            <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3">
+              <input id="question-ack" type="checkbox" checked={ackKindChange} onChange={(e) => setAckKindChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+              <span>I understand. Change it anyway.</span>
             </label>
-          </div>
+          </Banner>
         )}
 
         {values.decisionShape === 'vote' && (
-          <>
-            <div>
-              <label className="block text-sm font-medium text-[var(--text-primary)] mb-2">How people answer</label>
-              <SegmentedControl
-                fullWidth
-                size="sm"
-                value={values.votingMethod}
-                onChange={(v) => updateField('votingMethod', v)}
-                options={[
-                  { value: 'single', label: 'Choose one' },
-                  { value: 'approval', label: 'Choose any' },
-                  { value: 'ranked', label: 'Rank them' },
-                ]}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input
-                label="Answer by (optional)"
-                type="datetime-local"
-                value={values.voteDeadline}
-                onChange={(e) => updateField('voteDeadline', e.target.value)}
-                helperText={`Answers are still accepted after this time, until it's decided. On the trip's clock (${zoneTimeLabel(tz)}).`}
-              />
-              <Input
-                label="Quorum (optional)"
-                type="number"
-                value={values.quorum}
-                onChange={(e) => updateField('quorum', e.target.value)}
-                placeholder="e.g. 5 answers"
-              />
-            </div>
-
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={values.hideVotesUntilClose}
-                onChange={(e) => updateField('hideVotesUntilClose', e.target.checked)}
-                className="mt-1 w-5 h-5 accent-accent-600"
-              />
-              <span className="text-sm text-[var(--text-primary)]">
-                Don't show counts until it's decided or the answer-by time passes
-                <span className="block text-xs text-[var(--text-muted)]">
-                  Stops people following the crowd. Otherwise everyone sees results as they come in.
-                </span>
-              </span>
-            </label>
-          </>
-        )}
-
-        {values.decisionShape === 'personal' && (
-          <>
-            <Input
-              label="Answer by (optional)"
-              type="datetime-local"
-              value={values.voteDeadline}
-              onChange={(e) => updateField('voteDeadline', e.target.value)}
-              helperText={`Answers are still accepted after this time. On the trip's clock (${zoneTimeLabel(tz)}).`}
+          <div>
+            <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">How people answer</span>
+            <SegmentedControl
+              fullWidth
+              size="sm"
+              value={values.votingMethod}
+              onChange={(v) => updateField('votingMethod', v)}
+              options={[
+                { value: 'single', label: 'Choose one' },
+                { value: 'approval', label: 'Choose any' },
+                { value: 'ranked', label: 'Rank them' },
+              ]}
             />
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={values.hideOwnChoiceAnswers}
-                onChange={(e) => updateField('hideOwnChoiceAnswers', e.target.checked)}
-                className="mt-1 w-5 h-5 accent-accent-600"
-              />
-              <span className="text-sm text-[var(--text-primary)]">
-                Don't show counts until it's decided or the answer-by time passes
-                <span className="block text-xs text-[var(--text-muted)]">
-                  Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.
-                </span>
-              </span>
-            </label>
-          </>
+          </div>
         )}
 
-        <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border-subtle)]">
-          <Button variant="outline" onClick={handleClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button onClick={() => void guard.run(handleSave)} isLoading={saving} disabled={!!kindWarning && !ackKindChange}>
-            {isEditing ? 'Save' : 'Create question'}
-          </Button>
-        </div>
-      </div>
+        <Input
+          label="Answer by (optional)"
+          type="datetime-local"
+          value={values.voteDeadline}
+          onChange={(e) => updateField('voteDeadline', e.target.value)}
+          helperText={
+            values.decisionShape === 'vote'
+              ? `Answers are still accepted after this time, until it's decided. On the trip's clock (${zoneTimeLabel(tz)}).`
+              : `Answers are still accepted after this time. On the trip's clock (${zoneTimeLabel(tz)}).`
+          }
+        />
+
+        {values.decisionShape === 'vote' && (
+          <Input label="Quorum (optional)" type="number" value={values.quorum} onChange={(e) => updateField('quorum', e.target.value)} placeholder="e.g. 5 answers" />
+        )}
+
+        <label className="flex min-h-11 cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={values.decisionShape === 'vote' ? values.hideVotesUntilClose : values.hideOwnChoiceAnswers}
+            onChange={(e) => updateField(values.decisionShape === 'vote' ? 'hideVotesUntilClose' : 'hideOwnChoiceAnswers', e.target.checked)}
+            className="h-6 w-6 shrink-0 accent-[var(--action)]"
+          />
+          <span className="text-body text-[var(--text-primary)]">
+            Don't show counts until it's decided or the answer-by time passes
+            <span className="block text-meta text-[var(--text-muted)]">
+              {values.decisionShape === 'vote'
+                ? 'Stops people following the crowd. Otherwise everyone sees results as they come in.'
+                : 'Off by default: everyone can see who chose what. Turn on to keep choices private until you decide.'}
+            </span>
+          </span>
+        </label>
+      </SheetForm>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}

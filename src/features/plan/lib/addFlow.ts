@@ -26,14 +26,14 @@ export type AddIntent = 'happening' | 'question' | 'idea'
 /** Exact first-screen copy (proposal 5.5 / 5.8). */
 export const INTENT_TILES: ReadonlyArray<{
   intent: AddIntent
-  icon: string
+  icon: 'plan' | 'question' | 'idea'
   title: string
   hint: string
   saveLabel: string
 }> = [
-  { intent: 'happening', icon: '📅', title: 'Something that’s happening', hint: 'A dinner, a flight, a day out. It goes on the plan.', saveLabel: 'Add to plan' },
-  { intent: 'question', icon: '❓', title: 'A question for the group', hint: 'Not sure yet? Give people options to answer.', saveLabel: 'Ask the group' },
-  { intent: 'idea', icon: '💡', title: 'An idea', hint: 'Just a thought or a link. The group can look at it later.', saveLabel: 'Add idea' },
+  { intent: 'happening', icon: 'plan', title: 'Something that’s happening', hint: 'A dinner, a flight, a day out. It goes on the plan.', saveLabel: 'Add to plan' },
+  { intent: 'question', icon: 'question', title: 'A question for the group', hint: 'Not sure yet? Give people options to answer.', saveLabel: 'Ask the group' },
+  { intent: 'idea', icon: 'idea', title: 'An idea', hint: 'Just a thought or a link. The group can look at it later.', saveLabel: 'Add idea' },
 ]
 
 export { IDEAS_QUESTION_TITLE, IDEAS_BUCKET_KEY }

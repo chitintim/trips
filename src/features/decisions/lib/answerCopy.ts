@@ -23,9 +23,17 @@ export const INSTRUCTION: Record<AnswerMode, string> = {
 
 /** Marker on the row you picked. Ranked rows show an ordinal pill instead. */
 export const SELECTED_MARKER: Record<Exclude<AnswerMode, 'ranked'>, string> = {
-  single: '✓ Your answer',
-  any: '✓',
-  own: '✓',
+  single: 'Your answer',
+  any: 'Chosen',
+  own: 'Chosen',
+}
+
+/** The one instruction above the options, in the answer flow and the question sheet. */
+export const HOW_TO_ANSWER: Record<AnswerMode, string> = {
+  single: 'Pick one',
+  any: 'Pick any that work',
+  ranked: 'Tap in order, favourite first',
+  own: 'Choose your own',
 }
 
 /** Disabled label for a question that no longer takes answers. */

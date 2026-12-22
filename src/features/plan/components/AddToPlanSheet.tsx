@@ -2,7 +2,7 @@ import { tripZone } from '../../../lib/time'
 import { offerable } from '../../../lib/deletedMember'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, Button, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Icon, SheetForm, useToast, ConfirmDiscardSheet, type MissingField } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
@@ -191,61 +191,78 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
     }
   }
 
+  // What still has to be filled in: the pinned button says it and moves there.
+  const problem =
+    intent === 'happening'
+      ? validateHappening(values.happening)
+      : intent === 'question'
+        ? validateQuestion(values.question)
+        : intent === 'idea'
+          ? ideaOnly
+            ? validateSuggestion(values.idea)
+            : validateIdea(values.idea)
+          : null
+  const field =
+    intent === 'happening'
+      ? !values.happening.title.trim()
+        ? 'add-what'
+        : !values.happening.day
+          ? 'add-day'
+          : undefined
+      : intent === 'question'
+        ? !values.question.title.trim()
+          ? 'add-question'
+          : 'add-options'
+        : !values.idea.title.trim()
+          ? 'add-idea'
+          : undefined
+  const missing: MissingField | null = problem ? { text: problem, field } : null
+
   // Never render a form the server would reject.
   if (permsLoading || intents.length === 0) return null
 
   return (
     <>
       <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={tile ? tile.title : 'Add'}>
-        <div className="space-y-4">
-          {!intent && <IntentChooser intents={intents} memberHappening={isMember} onChoose={(i) => setValues((prev) => ({ ...prev, intent: i }))} />}
+        {!intent && <IntentChooser intents={intents} memberHappening={isMember} onChoose={(i) => setValues((prev) => ({ ...prev, intent: i }))} />}
 
-          {intent === 'happening' && (
-            <HappeningForm
-              values={values.happening}
-              onChange={(p) => patch('happening', p)}
-              pickedPlace={pickedPlace}
-              onPickPlace={() => setPlacePickerOpen(true)}
-              onClearPlace={() => {
-                setPickedPlace(null)
-                patch('happening', { placeId: null, placeName: null })
-              }}
-              attendees={attendees}
-              onPullLink={setPasteUrl}
-              tripStart={trip.start_date}
-              tripEnd={trip.end_date}
-              justMe={isMember}
-              selfId={isMember ? undefined : user?.id}
-            />
-          )}
-          {intent === 'question' && (
-            <QuestionForm
-              zone={tripZone(trip)}
-              values={values.question}
-              onChange={(p) => patch('question', p)}
-              onTemplate={(title) => setValues((prev) => ({ ...prev, question: applyTemplate(prev.question, title) }))}
-              onPullLink={setPasteUrl}
-            />
-          )}
-          {intent === 'idea' && <IdeaForm values={values.idea} onChange={(p) => patch('idea', p)} onPullLink={setPasteUrl} />}
-
-          {intent && (
-            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
-              {intents.length > 1 ? (
-                <Button variant="ghost" onClick={() => setValues((prev) => ({ ...prev, intent: null }))} disabled={save.isSaving}>
-                  Back
-                </Button>
-              ) : (
-                <Button variant="ghost" onClick={handleClose} disabled={save.isSaving}>
-                  Cancel
-                </Button>
-              )}
-              <Button onClick={handleSave} isLoading={save.isSaving}>
-                {tile?.saveLabel}
+        {intent && (
+          <SheetForm onSubmit={handleSave} submitLabel={tile?.saveLabel ?? 'Save'} pending={save.isSaving} missing={missing} autoFocusSingleField={false}>
+            {!initialIntent && intents.length > 1 && (
+              <Button variant="quiet" size="sm" leftIcon={<Icon name="back" size={20} />} onClick={() => setValues((prev) => ({ ...prev, intent: null }))} disabled={save.isSaving}>
+                Back
               </Button>
-            </div>
-          )}
-        </div>
+            )}
+            {intent === 'happening' && (
+              <HappeningForm
+                values={values.happening}
+                onChange={(p) => patch('happening', p)}
+                pickedPlace={pickedPlace}
+                onPickPlace={() => setPlacePickerOpen(true)}
+                onClearPlace={() => {
+                  setPickedPlace(null)
+                  patch('happening', { placeId: null, placeName: null })
+                }}
+                attendees={attendees}
+                onPullLink={setPasteUrl}
+                tripStart={trip.start_date}
+                tripEnd={trip.end_date}
+                justMe={isMember}
+                selfId={isMember ? undefined : user?.id}
+              />
+            )}
+            {intent === 'question' && (
+              <QuestionForm
+                zone={tripZone(trip)}
+                values={values.question}
+                onChange={(p) => patch('question', p)}
+                onTemplate={(title) => setValues((prev) => ({ ...prev, question: applyTemplate(prev.question, title) }))}
+                onPullLink={setPasteUrl}
+              />
+            )}
+            {intent === 'idea' && <IdeaForm values={values.idea} onChange={(p) => patch('idea', p)} onPullLink={setPasteUrl} />}
+          </SheetForm>
+        )}
 
         <PlacePicker
           isOpen={placePickerOpen}

@@ -15,6 +15,7 @@ interface TripRowProps {
 
 /** A trip as a line in a list: past, archived, hidden and other people's public trips. */
 export function TripRow({ trip, tile = true, going = false, action }: TripRowProps) {
+  const needsYou = (trip.attention_count ?? 0) > 0
   return (
     <Row
       to={`/${trip.id}`}
@@ -28,11 +29,15 @@ export function TripRow({ trip, tile = true, going = false, action }: TripRowPro
         <>
           <span className="block">{trip.location}</span>
           <span className="block">{formatDateRange(trip.start_date, trip.end_date)}</span>
-          {going && <span className="block">{confirmedCountLabel(trip)}</span>}
-          {(trip.attention_count ?? 0) > 0 && (
-            <Badge variant="warning" size="sm">
-              Needs you
-            </Badge>
+          {(needsYou || going) && (
+            <span className="flex flex-wrap items-center gap-x-2" data-testid="trip-status">
+              {needsYou && (
+                <Badge variant="warning" size="sm">
+                  Needs you
+                </Badge>
+              )}
+              {going && <span>{confirmedCountLabel(trip)}</span>}
+            </span>
           )}
         </>
       }

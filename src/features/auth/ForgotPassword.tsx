@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { Banner, Button, Input, Card } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
-import { PLAIN_LINK } from './linkStyles'
+import { INLINE_LINK } from './linkStyles'
 import { validateEmail } from './lib/validation'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
 
@@ -89,7 +89,7 @@ export function ForgotPassword() {
         <Card.Footer>
           <p className="w-full text-center text-body text-[var(--text-secondary)]">
             Remember your password?{' '}
-            <Link to="/login" className={PLAIN_LINK}>
+            <Link to="/login" className={INLINE_LINK}>
               Sign in
             </Link>
           </p>

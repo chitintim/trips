@@ -14,7 +14,7 @@ async function openAdd(page: import('@playwright/test').Page, what: string) {
 async function fromDashboard(page: import('@playwright/test').Page) {
   await page.goto('/')
   // The organiser is an admin, whose dashboard is the console: use the participant view of the trips.
-  await page.getByRole('link', { name: /Alpine Planning/ }).or(page.getByRole('button', { name: /Alpine Planning/ })).first().click()
+  await page.getByRole('link', { name: /Alpine Planning/ }).first().click()
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible()
 }
 
@@ -101,10 +101,6 @@ test('tapping the current tab adds no history entry', async ({ page }) => {
   test('stacked sheets close one at a time with Escape and with Back', async ({ page }) => {
     await page.goto(`${T}/money`)
     await openAdd(page, 'Expense')
-    // Before package D8 the sheet first asks "scan or enter".
-    const byHand = page.getByRole('button', { name: /Enter it yourself/ })
-    await expect(page.getByRole('textbox', { name: 'Amount' }).or(byHand).first()).toBeVisible()
-    if (await byHand.isVisible()) await byHand.click()
     await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
     const editor = page.getByRole('dialog', { name: 'Add expense' })
     const confirm = page.getByRole('dialog', { name: 'Discard changes?' })

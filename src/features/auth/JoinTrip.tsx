@@ -14,7 +14,7 @@ import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
 import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
 import { useRefreshIfStale } from './lib/useRefreshIfStale'
 import { PublicShell } from './PublicShell'
-import { OUTLINED_LINK, PLAIN_LINK } from './linkStyles'
+import { INLINE_LINK, OUTLINED_LINK, PLAIN_LINK } from './linkStyles'
 
 interface InvitationPreview {
   trip_name: string
@@ -253,7 +253,7 @@ export function JoinTrip() {
               </Button>
               <p className="text-center text-meta text-[var(--text-muted)]">
                 Already have an account?{' '}
-                <Link to="/login" state={{ from: { pathname: `/join/${code.toUpperCase()}` } }} className={PLAIN_LINK}>
+                <Link to="/login" state={{ from: { pathname: `/join/${code.toUpperCase()}` } }} className={INLINE_LINK}>
                   Sign in
                 </Link>{' '}
                 to join with your existing account.

@@ -68,7 +68,7 @@ export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, child
 
         {onAdd && (
           <div className="px-3 pb-4">
-            <Button variant="secondary" fullWidth leftIcon={<Icon name="add" size={20} />} aria-haspopup="dialog" onClick={onAdd}>
+            <Button variant="secondary" fullWidth leftIcon={<Icon name="add" size={20} />} data-add="" aria-haspopup="dialog" onClick={onAdd}>
               Add
             </Button>
           </div>

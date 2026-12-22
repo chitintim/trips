@@ -65,7 +65,7 @@ BottomNavItem.displayName = 'BottomNav.Item'
 
 /** The middle slot: always "Add", always the same sheet. */
 const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', ...props }, ref) => (
-  <button ref={ref} type="button" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-action)] ${className}`.trim()} {...props}>
+  <button ref={ref} type="button" data-add="" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-action)] ${className}`.trim()} {...props}>
     <span aria-hidden="true" className="inline-flex h-6 w-9 items-center justify-center rounded-full bg-[var(--action-soft)]">
       <Icon name="add" size={20} />
     </span>

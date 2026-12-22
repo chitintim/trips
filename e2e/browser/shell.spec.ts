@@ -206,7 +206,74 @@ test('on a desktop the sidebar has the count, Organiser tools and Add, beside on
   const column = () => page.locator('main > div.relative').evaluate((el) => el.getBoundingClientRect().width - 32)
   expect(await column()).toBeLessThanOrEqual(672)
   await side.getByRole('button', { name: 'Money', exact: true }).click()
-  await expect.poll(column).toBeLessThanOrEqual(1040)
+  await expect.poll(() => address(page)).toBe(`${T}/money`)
+  expect(await column()).toBe(672)
   await side.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Add' })).toBeVisible()
+})
+
+test('Plan, Money and People say the trip’s dates under its name; Today does not', async ({ page, mock, isMobile }) => {
+  await signIn(page, mock)
+  Object.assign(trip(mock), { name: 'Japow 2027' })
+  if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+  const header = page.locator('[data-trip-header]')
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const space of ['', '/plan', '/money', '/people']) {
+      await page.goto(`${T}${space}`)
+      await expect(page.getByRole('heading', { level: 1, name: 'Japow 2027' })).toBeVisible()
+      const line = header.locator('p')
+      if (!space) await expect(line).toHaveCount(0)
+      else {
+        await expect(line).toHaveText(/\d{4} · \d+ days? to go$/)
+        const seen = await line.evaluate((el) => ({ size: getComputedStyle(el).fontSize, over: el.scrollWidth - el.clientWidth, cut: getComputedStyle(el).textOverflow }))
+        expect(seen).toMatchObject({ size: '14px', cut: 'clip' })
+        expect(seen.over).toBeLessThanOrEqual(0)
+      }
+      // The bar is 56px (and its hairline) with a one-line name, with the dates or without.
+      if (isMobile) expect((await header.boundingBox())!.height, `${scheme} ${space}`).toBeCloseTo(57, 0)
+    }
+  }
+  if (!isMobile) return
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto(`${T}/plan`)
+  await expect(header.locator('p')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})
+
+test('the content starts and ends at the same place on all four tabs', async ({ page, mock, isMobile }) => {
+  test.fixme(process.env.FIXES !== '1', 'needs F6, F7')
+  test.skip(!!isMobile, 'desktop only')
+  await signIn(page, mock)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const edges: Array<[number, number]> = []
+  for (const space of ['', '/plan', '/money', '/people']) {
+    await page.goto(`${T}${space}`)
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0)
+    edges.push(
+      await page.locator('main > div.relative').evaluate((box) => {
+        const rects = [...box.querySelectorAll('*')].filter((el) => !el.closest('.sr-only')).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1)
+        return [Math.min(...rects.map((r) => r.left)), Math.max(...rects.map((r) => r.right))] as [number, number]
+      })
+    )
+  }
+  for (const e of edges) expect(e).toEqual(edges[0])
+})
+
+test('closing a note opened from Add puts focus back on Add', async ({ page, mock }) => {
+  await signIn(page, mock)
+  await page.goto(T)
+  const add = addSlot(page)
+  for (const how of ['Close', 'Back'] as const) {
+    await add.click()
+    await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: /^Note/ }).click()
+    const note = page.getByRole('dialog', { name: 'New note' })
+    await expect(note).toBeVisible()
+    await sheetSettled(page)
+    if (how === 'Close') await note.getByRole('button', { name: 'Close' }).click()
+    else await page.goBack()
+    await expectPageFree(page)
+    await expect(add, how).toBeFocused()
+  }
 })

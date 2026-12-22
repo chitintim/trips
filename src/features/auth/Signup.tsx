@@ -14,7 +14,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
-import { PLAIN_LINK } from './linkStyles'
+import { INLINE_LINK } from './linkStyles'
 import { validateEmail, validateEmailConfirmation, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
 import {
@@ -531,10 +531,10 @@ export function Signup() {
                   setInvitationCode(e.target.value.toUpperCase())
                   setCodeError(null)
                 }}
-                placeholder="ABCD1234"
+                placeholder="e.g. ABCD1234"
                 required
                 disabled={validatingCode}
-                helperText="Enter the code exactly as provided (case-insensitive)"
+                helperText="Capital or small letters both work."
                 error={codeError ?? undefined}
                 autoFocus
               />
@@ -546,7 +546,7 @@ export function Signup() {
           <Card.Footer>
             <p className="w-full text-center text-body text-[var(--text-secondary)]">
               Already have an account?{' '}
-              <Link to="/login" state={signInState} className={PLAIN_LINK}>
+              <Link to="/login" state={signInState} className={INLINE_LINK}>
                 Sign in
               </Link>
             </p>

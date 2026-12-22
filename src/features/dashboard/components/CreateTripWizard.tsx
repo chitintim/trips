@@ -313,8 +313,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
 
         {step === 'basics' && (
           <SheetForm key="basics" onSubmit={goNext} submitLabel="Next" missing={basicsMissing}>
-            <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Chamonix 2027" required autoFocus />
-            <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Chamonix, France" required />
+            <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chamonix 2027" required autoFocus />
+            <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Chamonix, France" required />
           </SheetForm>
         )}
 
@@ -388,7 +388,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
             }
           >
             <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-              <Input label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="450" />
+              <Input label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>
             {publicToggle}

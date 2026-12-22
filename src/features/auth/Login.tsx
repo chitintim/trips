@@ -4,7 +4,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { Banner, Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
-import { PLAIN_LINK } from './linkStyles'
+import { INLINE_LINK, PLAIN_LINK } from './linkStyles'
 import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
@@ -291,7 +291,7 @@ export function Login() {
           <p className="w-full text-center text-body text-[var(--text-secondary)]">
             Don't have an account?{' '}
             {/* Someone sent here from an invitation who turns out to have no account keeps the code. */}
-            <Link to={signupPathFor(location.state)} className={PLAIN_LINK}>
+            <Link to={signupPathFor(location.state)} className={INLINE_LINK}>
               Sign up with invitation code
             </Link>
           </p>

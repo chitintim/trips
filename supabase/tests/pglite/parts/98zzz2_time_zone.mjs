@@ -15,7 +15,7 @@
   // ---- pre-flight: the worksheet groups A to C run before the apply and say "nothing here yet"
   // The WHOLE file runs before the apply (group D used to select trips.time_zone, which does not exist yet; the test used to cut the file there and so never ran it).
   // the shared stub trips table lacks two columns live has (the worksheet reads them)
-  await db.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS location text, ADD COLUMN IF NOT EXISTS status text`)
+  await db.exec(`ALTER TABLE trips ADD COLUMN IF NOT EXISTS location text, ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'gathering_interest'`)
   ok('preflight file has groups A-D', PRE.includes('-- D. WORKSHEET'))
   {
     const results = await db.exec(PRE)

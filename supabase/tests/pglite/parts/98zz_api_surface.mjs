@@ -253,7 +253,7 @@
     'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'lapse_expired_waitlist_offers', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer',
     // W5-B (20261222180000_money_ux.sql)
     'record_payment', 'delete_recorded_payment', 'restore_expense',
-    // T7 (20261223150000_money_rpcs.sql): 98zzz5_95_money_lockdown.mjs
+    // T7 (20261223150000_money_rpcs.sql): 98zzz7_7_money_lockdown.mjs
     'create_itemised_expense', 'ensure_claim_link', 'convert_to_plain_expense', 'delete_expense', 'set_payment_status', 'dispute_payment', 'add_settlement_carryover',
     // W2-F (20261222100000_admin_health.sql)
     'admin_health',

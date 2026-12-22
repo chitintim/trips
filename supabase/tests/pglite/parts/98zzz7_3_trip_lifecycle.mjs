@@ -14,7 +14,7 @@
 
   // live shapes the earlier stubs left out: the carried-balance source column and the foreign keys that make a deleted trip take its rows with it
   await ownx(`ALTER TABLE settlement_carryovers ADD COLUMN IF NOT EXISTS source_trip_id uuid;
-    CREATE TABLE IF NOT EXISTS comments (id uuid primary key default gen_random_uuid(), option_id uuid references options(id) on delete cascade, section_id uuid references planning_sections(id) on delete cascade, user_id uuid);
+    CREATE TABLE IF NOT EXISTS comments (id uuid primary key default gen_random_uuid(), option_id uuid references options(id) on delete cascade, section_id uuid references planning_sections(id) on delete cascade, user_id uuid, content text not null default 'x');
     CREATE TABLE IF NOT EXISTS trip_notes (id uuid primary key default gen_random_uuid(), trip_id uuid not null, user_id uuid);
     GRANT ALL ON comments, trip_notes TO authenticated, service_role;`)
   for (const t of ['trip_participants', 'settlements', 'bookings', 'activity_feed', 'planning_sections', 'trip_actions', 'trip_notes', 'notifications', 'places', 'trip_timeline_events', 'invitations', 'expenses']) {

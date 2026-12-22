@@ -23,8 +23,8 @@ describe('describeNotificationKind', () => {
     expect(renderActivity({ verb: 'brand_new_thing', entity: null, actor: null } as never, 'Sam').text).toBe('Something changed on the trip')
   })
 
-  it('falls back to a humanized label for unknown kinds instead of disappearing', () => {
-    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: 'mail', label: 'some future kind' })
+  it('calls an unknown kind "Reminder": it is listed, never by its stored key', () => {
+    expect(describeNotificationKind('some_future_kind')).toEqual({ icon: 'mail', label: 'Reminder' })
   })
 
   it('says who was added when someone else adds a person to the trip', () => {

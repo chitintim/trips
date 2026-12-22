@@ -238,9 +238,9 @@ const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
 
 /**
  * Human-readable label for a `notifications.kind` value. Unknown kinds
- * (e.g. a new kind a future auto-chase change starts writing) degrade to a
- * humanized version of the raw string rather than disappearing silently.
+ * (e.g. a new kind a future auto-chase change starts writing) read as
+ * "Reminder": listed, but never by their stored key.
  */
 export function describeNotificationKind(kind: string): NotificationKindInfo {
-  return NOTIFICATION_KIND_LABELS[kind] ?? { icon: 'mail', label: kind.replace(/_/g, ' ') }
+  return NOTIFICATION_KIND_LABELS[kind] ?? { icon: 'mail', label: 'Reminder' }
 }

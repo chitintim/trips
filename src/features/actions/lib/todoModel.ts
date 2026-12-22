@@ -234,6 +234,27 @@ export function groupTodos(views: ReadonlyArray<TodoView>, opts: { userId: strin
 }
 
 // ---------------------------------------------------------------------------
+// Who is left (an Everyone to-do's second line)
+// ---------------------------------------------------------------------------
+
+/** With this many or fewer still to tick, everybody is told who they are. */
+export const NAME_WHO_IS_LEFT_UP_TO = 3
+
+/**
+ * The people an Everyone row may name as still to do it, or none. Organisers and whoever made the to-do see them as long as it is open;
+ * anybody else only once three or fewer are left. Nobody does while their own to-dos wait for their reply.
+ */
+export function whoIsLeft(
+  view: Pick<TodoView, 'mode' | 'done' | 'leftIds' | 'createdBy'>,
+  viewer: Pick<Viewer, 'userId' | 'isOrganizer'>,
+  holding: boolean
+): string[] {
+  if (holding || view.done || view.mode !== 'everyone') return []
+  const runsIt = viewer.isOrganizer || (!!viewer.userId && view.createdBy === viewer.userId)
+  return runsIt || view.leftIds.length <= NAME_WHO_IS_LEFT_UP_TO ? view.leftIds : []
+}
+
+// ---------------------------------------------------------------------------
 // Due chip (calm: overdue is amber, never red; finished trips show none)
 // ---------------------------------------------------------------------------
 
@@ -254,8 +275,9 @@ export function dueChip(view: Pick<TodoView, 'due' | 'deadlineKind' | 'done' | '
   const prefix = before ? 'Before trip · ' : ''
   if (days === 0) return { label: `${prefix}Due today`, tone: 'soon' }
   if (days < 0 && held) return { label: before ? 'Before trip' : `Due ${formatDayMonth(view.due)}`, tone: 'plain' }
-  if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
-  return { label: `${prefix}${days} day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
+  // A no-break space: the number and its unit stay on one line.
+  if (days < 0) return { label: `${prefix}Overdue by ${Math.abs(days)}\u00a0day${Math.abs(days) === 1 ? '' : 's'}`, tone: 'overdue' }
+  return { label: `${prefix}${days}\u00a0day${days === 1 ? '' : 's'} left`, tone: days <= 2 ? 'soon' : 'plain' }
 }
 
 // ---------------------------------------------------------------------------

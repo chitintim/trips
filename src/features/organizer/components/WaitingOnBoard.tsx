@@ -14,7 +14,7 @@ import { isTripFinished } from '../../../lib/answers/answers'
 import { WAITING_ON_EMPTY, anyOrganizerLabel, formatDayMonth } from '../../../lib/todos/copy'
 import type { Todo, WaitingOnItem, WaitingOnPerson } from '../../../lib/todos/types'
 import { ActionsSheet } from '../../actions/components/ActionsSheet'
-import { NEW_TODO_LABEL, doneCountLabel } from '../../actions/lib/todoLabels'
+import { NEW_TODO_LABEL, doneCountLabel, leftLabel } from '../../actions/lib/todoLabels'
 import { shownTitle } from '../../actions/lib/todoText'
 import {
   escalatedUserIds,
@@ -44,19 +44,18 @@ interface NudgeTarget {
   blocker: Blocker
 }
 
-/** "5 things, 2 overdue" */
-function thingsLabel(count: number, overdue: number): string {
-  return `${count} ${count === 1 ? 'thing' : 'things'}${overdue > 0 ? `, ${overdue} overdue` : ''}`
+/** "5 things" */
+function thingsLabel(count: number): string {
+  return `${count}\u00a0${count === 1 ? 'thing' : 'things'}`
 }
 
 /** A row that opens what is under it, with the chevron pointing the way. */
-function OpenableRow({ open, onToggle, leading, title, meta, metaTone, badge, children }: {
+function OpenableRow({ open, onToggle, leading, title, meta, badge, children }: {
   open: boolean
   onToggle: () => void
   leading?: ReactNode
   title: ReactNode
   meta?: ReactNode
-  metaTone?: 'muted' | 'danger'
   badge?: ReactNode
   children: ReactNode
 }) {
@@ -66,7 +65,6 @@ function OpenableRow({ open, onToggle, leading, title, meta, metaTone, badge, ch
         leading={leading}
         title={title}
         meta={meta}
-        metaTone={metaTone}
         aria-expanded={open}
         chevron={false}
         onClick={onToggle}
@@ -177,36 +175,60 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
     const info = people.get(person.userId)
     const reminded = lastReminded.get(person.userId)
     const first = person.todos.find((t) => canNudge(person.userId, t))
-    const meta = [
-      thingsLabel(person.count, person.overdueCount),
+    const after = [
       reminded && showLastReminded(reminded, tripFinished) ? `Last reminded ${formatRelative(reminded).toLowerCase()}` : null,
       escalated.has(person.userId) ? 'needs a personal reminder' : null,
-    ]
+    ].filter(Boolean)
+    const name = info?.name ?? person.name
     const id = `person:${person.userId}`
     return (
       <OpenableRow
         key={id}
         open={openId === id}
         onToggle={() => toggle(id)}
-        leading={<UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} size="md" />}
-        title={info?.name ?? person.name}
-        meta={meta.filter(Boolean).join(' · ')}
-        metaTone={person.overdueCount > 0 ? 'danger' : 'muted'}
+        // Hidden from screen readers: the name is read from the row's title.
+        leading={
+          <span aria-hidden="true" className="flex">
+            <UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} alt={name} size="md" />
+          </span>
+        }
+        title={name}
+        meta={
+          <>
+            {thingsLabel(person.count)}
+            {person.overdueCount > 0 && (
+              <>
+                , <span className="text-[var(--text-danger)]">{`${person.overdueCount}\u00a0overdue`}</span>
+              </>
+            )}
+            {after.length > 0 && ` · ${after.join(' · ')}`}
+          </>
+        }
       >
-        <ul>
-          {person.todos.map((todo) => (
-            <li key={todo.id} className="border-b border-[var(--border-subtle)] px-4 py-3 last:border-b-0">
-              <span className="block break-words text-body text-[var(--text-primary)]">{shownTitle(todo.title)}</span>
-              {todo.overdue ? (
-                <span className="block text-meta text-[var(--text-danger)]">Overdue</span>
-              ) : (
-                todo.due && <span className="block text-meta text-[var(--text-muted)]">Due {formatDayMonth(todo.due, zone)}</span>
-              )}
-            </li>
-          ))}
-        </ul>
+        {person.todos.map((todo) => {
+          const nudgeable = canNudge(person.userId, todo)
+          const when = todo.overdue ? <span className="text-[var(--text-danger)]">Overdue</span> : todo.due ? `Due ${formatDayMonth(todo.due, zone)}` : null
+          return (
+            <Row
+              key={todo.id}
+              title={shownTitle(todo.title)}
+              meta={
+                when || nudgeable ? (
+                  <>
+                    {when}
+                    {when && nudgeable && ' · '}
+                    {nudgeable && 'Send a reminder'}
+                  </>
+                ) : undefined
+              }
+              onClick={nudgeable ? () => startNudge(person.userId, todo) : undefined}
+              chevron={false}
+              trailing={nudgeable ? <Icon name="bell" size={20} className="text-[var(--text-muted)]" /> : undefined}
+            />
+          )
+        })}
         {first && (
-          <div className="px-4 pb-4 pt-2">
+          <div className="border-t border-[var(--border-subtle)] px-4 pb-4 pt-3">
             <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, first)}>
               Send a reminder
             </Button>
@@ -218,8 +240,10 @@ export function WaitingOnBoard({ trip }: WaitingOnBoardProps) {
 
   const itemRow = (item: WaitingOnItem) => {
     const progress = progressLabel(item)
+    // Who it is still waiting on, by first name. Not for the organisers' own jobs: any one of them can do those.
+    const left = item.group === 'organiser' ? null : leftLabel(item.userIds.map((id) => nameOf(id).split(' ')[0]))
     const meta =
-      [progress, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due, zone)}` : null].filter(Boolean).join(' · ') ||
+      [progress, left, item.detail, item.due && !item.overdue ? `due ${formatDayMonth(item.due, zone)}` : null].filter(Boolean).join(' · ') ||
       (item.userIds.length > 1 ? `${item.userIds.length} people` : nameOf(item.userIds[0]))
     return (
       <OpenableRow

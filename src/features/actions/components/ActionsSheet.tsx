@@ -10,6 +10,7 @@ import { useTripActivityLog } from '../../organizer/lib/activity'
 import { ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useTodoGroups } from '../lib/useTodoGroups'
 import { useTodos } from '../../../lib/queries/useTodos'
+import type { Todo } from '../../../lib/todos/types'
 import { TODO_ICON, todoTitle } from '../../today/lib/todoRows'
 import type { SavedTodo } from '../lib/useTodoForm'
 import { TodoRow } from './TodoRow'
@@ -60,19 +61,17 @@ const LIST = '-mx-4'
 
 /**
  * "After you reply": everything that waits for the reply, the same number Today says is waiting. The shared to-dos are drawn as usual
- * (`children`); the questions and travel details that wait with them have no to-do of their own, so each is a row that opens it.
+ * (`children`); the questions that wait with them have no to-do of their own, so each is a row that opens it. (Travel details are only
+ * asked of somebody who is coming, so they never wait.)
  */
-function AfterReplySection({ tripId, shared, children }: { tripId: string; shared: number; children: ReactNode }) {
-  const navigate = useNavigate()
-  const { held } = useTodos(tripId)
-  const elsewhere = held.filter((t) => t.kind === 'answer' || t.kind === 'travel')
-  if (shared + elsewhere.length === 0) return null
+function AfterReplySection({ questions, shared, onOpen, children }: { questions: Todo[]; shared: number; onOpen: (todo: Todo) => void; children: ReactNode }) {
+  if (shared + questions.length === 0) return null
   return (
-    <Section id="todo-section-yours" level={3} title={SECTION_AFTER_REPLY} count={shared + elsewhere.length}>
+    <Section id="todo-section-yours" level={3} title={SECTION_AFTER_REPLY} count={shared + questions.length}>
       <p className="mb-2 text-meta text-[var(--text-muted)]">{AFTER_REPLY_HINT}</p>
       <Card noPadding className={LIST}>
-        {elsewhere.map((t) => (
-          <Row key={t.id} leading={<Icon name={TODO_ICON[t.kind]} />} title={todoTitle(t)} meta={t.subtitle ?? undefined} onClick={() => navigate(`/${tripId}${t.link}`)} />
+        {questions.map((t) => (
+          <Row key={t.id} leading={<Icon name={TODO_ICON[t.kind]} />} title={todoTitle(t)} meta={t.subtitle ?? undefined} onClick={() => onOpen(t)} />
         ))}
         {children}
       </Card>
@@ -111,6 +110,14 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   const claimItem = useClaimChecklistItem(tripId)
 
   const { views, groups, finished, archived, holding, isParticipant, today, isLoading, isError } = useTodoGroups(tripId)
+  const todos = useTodos(tripId)
+  const heldQuestions = holding ? todos.held.filter((t) => t.kind === 'answer') : []
+
+  // One sheet at a time: this one closes (taking `?sheet=todos` with it) before the question opens, and Back from the question is the trip.
+  const openQuestion = (todo: Todo) => {
+    onClose()
+    navigate(`/${tripId}${todo.link}`)
+  }
 
   // The sheet is conditionally mounted by its caller, so these initialisers run fresh on every open.
   const [form, setForm] = useState<{ editing: TodoView | null } | null>(null)
@@ -256,9 +263,10 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
     )
 
   const mayCreate = canCreate(viewer)
-  const isEmpty = views.length === 0
+  // Questions that wait for the reply count as something to show: Today says they are waiting here.
+  const isEmpty = views.length === 0 && heldQuestions.length === 0
   const newButton = (
-    <Button variant="secondary" fullWidth={!isEmpty} leftIcon={<Icon name="add" size={20} />} onClick={() => setForm({ editing: null })}>
+    <Button fullWidth leftIcon={<Icon name="add" size={20} />} onClick={() => setForm({ editing: null })}>
       {NEW_TODO_LABEL}
     </Button>
   )
@@ -269,7 +277,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         {archived && <Banner>{ARCHIVED_BANNER}</Banner>}
         {finished && !archived && <Banner>{TODOS_FINISHED_NOTE}</Banner>}
 
-        {isLoading ? (
+        {isLoading || (holding && views.length === 0 && todos.isLoading) ? (
           <Skeleton variant="list" lines={4} />
         ) : isError ? (
           <EmptyState
@@ -288,11 +296,10 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
             }
           />
         ) : isEmpty ? (
-          <EmptyState
-            title={finished ? TODOS_FINISHED_EMPTY_TITLE : TODOS_EMPTY_TITLE}
-            description={finished ? TODOS_FINISHED_EMPTY_BODY : TODOS_EMPTY_BODY}
-            action={mayCreate ? newButton : undefined}
-          />
+          <div>
+            <EmptyState title={finished ? TODOS_FINISHED_EMPTY_TITLE : TODOS_EMPTY_TITLE} description={finished ? TODOS_FINISHED_EMPTY_BODY : TODOS_EMPTY_BODY} />
+            {mayCreate && newButton}
+          </div>
         ) : (
           <>
             {mayCreate && newButton}
@@ -301,12 +308,12 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
                 <p className="text-meta text-[var(--text-muted)]">{YOURS_EMPTY}</p>
               </Section>
             )}
-            {holding && !finished && !archived ? (
-              <AfterReplySection tripId={tripId} shared={groups.yours.length}>
+            {holding ? (
+              <AfterReplySection questions={heldQuestions} shared={groups.yours.length} onOpen={openQuestion}>
                 {rows(groups.yours)}
               </AfterReplySection>
             ) : (
-              section('todo-section-yours', holding ? SECTION_AFTER_REPLY : SECTION_YOURS, groups.yours, holding ? AFTER_REPLY_HINT : undefined)
+              section('todo-section-yours', SECTION_YOURS, groups.yours)
             )}
             {section('todo-section-everyone', SECTION_EVERYONE, groups.everyone)}
             {section('todo-section-others', SECTION_OTHERS, groups.others)}

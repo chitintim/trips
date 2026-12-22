@@ -121,7 +121,7 @@ test('"Not sure yet" is a reply: the same to-do is then yours, and overdue', asy
   await signIn(page, mock, 'nora')
   await page.goto(`${T}?open=todos-all`)
   const yours = todosSheet(page).getByRole('region', { name: /^Yours/ })
-  await expect(yours.getByText(/Overdue by 5 days/)).toBeVisible()
+  await expect(yours.getByText(/Overdue by 5\sdays/)).toBeVisible()
 })
 
 test('20 to-dos on a 320px phone: nothing under 44px, nothing closer than 8px, no sideways scroll', async ({ page, mock }) => {
@@ -156,10 +156,11 @@ test('Organiser tools at 320px: four views on one line, one reminder button per 
 
   const person = tools.getByRole('button', { name: /Person Number3.*overdue/ })
   await expect(person).toHaveAttribute('aria-expanded', 'false')
-  await expect(tools.getByRole('button', { name: 'Send a reminder' })).toHaveCount(0)
+  await expect(tools.getByRole('button', { name: /Send a reminder/ })).toHaveCount(0)
   await person.click()
-  await expect(tools.getByRole('button', { name: 'Send a reminder' })).toHaveCount(1)
-  expect((await tools.getByRole('button', { name: 'Send a reminder' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // The button under the list, for the first; each line that may be reminded about is a row of its own.
+  await expect(tools.getByRole('button', { name: 'Send a reminder', exact: true })).toHaveCount(1)
+  expect((await tools.getByRole('button', { name: 'Send a reminder', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
   expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
 
   for (const name of tabs.slice(1)) {
@@ -189,4 +190,149 @@ test('a booking: the money deadline comes first, says "Booked", and its optional
   await expect(editor.getByRole('textbox', { name: 'Vendor' })).toHaveCount(0)
   await editor.getByRole('button', { name: 'Vendor and reference' }).click()
   await expect(editor.getByRole('textbox', { name: 'Vendor' })).toBeVisible()
+})
+
+/** How far each of these ends from the left edge of the window. */
+const rightEdges = async (...buttons: Locator[]) => Promise.all(buttons.map(async (b) => b.evaluate((e) => e.getBoundingClientRect().right)))
+
+for (const width of [390, 320]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`at ${width}px, ${colorScheme}: "New to-do" is filled and full width, and "I'll do it" ends level with it`, async ({ page, mock }) => {
+      addTodo(mock, 601, 'Book the airport transfer', { who_mode: 'anyone' })
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.setViewportSize({ width, height: 700 })
+      await signIn(page, mock, 'participant')
+      await page.goto(`${T}?open=todos-all`)
+      const sheet = todosSheet(page)
+      const add = sheet.getByRole('button', { name: 'New to-do' })
+      const take = sheet.getByRole('button', { name: "I'll do it" })
+      await expect(take).toBeVisible()
+      await expect
+        .poll(async () => {
+          const [a, b] = await rightEdges(add, take)
+          return Math.abs(a - b)
+        })
+        .toBeLessThanOrEqual(1)
+      expect((await add.boundingBox())!.width).toBeGreaterThanOrEqual(width - 41)
+      const painted = await add.evaluate((e) => {
+        const probe = document.body.appendChild(document.createElement('i'))
+        probe.style.backgroundColor = 'var(--action)'
+        const action = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return { button: getComputedStyle(e).backgroundColor, action }
+      })
+      expect(painted.button).toBe(painted.action)
+      // The theme really is the one asked for: the sheet's words are light on dark, or dark on light.
+      const red = await sheet.getByRole('heading', { name: 'Shared to-dos' }).evaluate((e) => Number(getComputedStyle(e).color.match(/\d+/)![0]))
+      expect(red > 128).toBe(colorScheme === 'dark')
+      expect(await tooSmallOrClose(sheet)).toEqual({ small: [], close: [], sideways: 0 })
+    })
+  }
+}
+
+test('with nothing yet, "New to-do" is still full width', async ({ page, mock }) => {
+  mock.db.trip_actions = []
+  mock.db.trip_checklists = []
+  await signIn(page, mock)
+  await page.goto(`${T}?open=todos-all`)
+  const sheet = todosSheet(page)
+  await expect(sheet.getByText('No shared to-dos yet.')).toBeVisible()
+  expect((await sheet.getByRole('button', { name: 'New to-do' }).boundingBox())!.width).toBeGreaterThanOrEqual(page.viewportSize()!.width > 640 ? 400 : page.viewportSize()!.width - 41)
+})
+
+test('a question that waits opens alone: Back returns to the trip and a reload opens nothing', async ({ page, mock }) => {
+  addTodo(mock, 602, 'Send your passport number')
+  await signIn(page, mock, 'nora')
+  await page.goto(T)
+  await page.getByRole('button', { name: /waiting/ }).click()
+  await todosSheet(page).getByRole('button', { name: /Where are we staying\?/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Your answers' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  expect(page.url()).not.toContain('sheet=todos')
+  await page.goBack()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${ID.tripPlan}(/[a-z]+)?$`))
+  // One more Back is the Today they came from, with no sheet brought back.
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`${ID.tripPlan}$`))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#root main').getByRole('button', { name: /waiting/ })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('somebody with nothing but questions waiting finds them in the sheet', async ({ page, mock }) => {
+  mock.db.trip_actions = []
+  mock.db.trip_checklists = []
+  await signIn(page, mock, 'nora')
+  await page.goto(`${T}?open=todos-all`)
+  const sheet = todosSheet(page)
+  await expect(sheet.getByRole('region', { name: /After you reply/ }).getByRole('button', { name: /Where are we staying\?/ })).toBeVisible()
+  await expect(sheet).not.toContainText('No shared to-dos yet.')
+})
+
+test('who is left: the organiser always, a member at three or fewer, nobody before they reply', async ({ page, mock }) => {
+  addTodo(mock, 602, 'Send me your passport number')
+  await signIn(page, mock)
+  await page.goto(`${T}?open=todos-all`)
+  const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send me your passport number' })
+  await expect(row).toContainText(/Left: \w+, \w+ and \d+ more/)
+})
+
+for (const [who, ticked, named] of [['participant', 0, false], ['participant', 2, true], ['nora', 2, false]] as const) {
+  test(`who is left, as ${who} with ${ticked} done: ${named ? 'named' : 'not named'}`, async ({ page, mock }) => {
+    addTodo(mock, 602, 'Send me your passport number')
+    for (const user_id of [ID.olive, ID.gina].slice(0, ticked)) mock.db.trip_action_completions.push({ action_id: uid(602), user_id, completed_at: new Date().toISOString() })
+    await signIn(page, mock, who)
+    await page.goto(`${T}?open=todos-all`)
+    const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send me your passport number' })
+    await expect(row).toContainText('Everyone')
+    if (named) await expect(row).toContainText('Left: Pat, Wanda and Nora')
+    else await expect(row).not.toContainText('Left:')
+  })
+}
+
+test('an archived trip has no "After you reply": the to-dos sit under their own headings, read only', async ({ page, mock }) => {
+  mock.db.trips.find((t) => t.id === ID.tripPlan)!.archived_at = new Date().toISOString()
+  addTodo(mock, 602, 'Send your passport number')
+  await signIn(page, mock, 'nora')
+  await page.goto(`${T}?open=todos-all`)
+  const sheet = todosSheet(page)
+  await expect(sheet.getByRole('region', { name: /^Yours/ }).getByText('Send your passport number')).toBeVisible()
+  await expect(sheet).not.toContainText('After you reply')
+  await expect(sheet.getByRole('checkbox')).toHaveCount(0)
+})
+
+test('Waiting on: only the overdue count is red, any to-do can be reminded about, and names say who is left', async ({ page, mock }) => {
+  addTodo(mock, 602, 'Send your passport number', { due_date: day(-5) })
+  addTodo(mock, 603, 'Pack the adapters')
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const tools = page.getByRole('dialog', { name: 'Organiser tools' })
+  const person = tools.getByRole('button', { name: /Pat Participant.*overdue/ })
+  const colours = await person.evaluate((b) => {
+    const red = b.querySelector('.text-meta span')!
+    return { line: getComputedStyle(red.parentElement!).color, red: getComputedStyle(red).color, words: red.textContent!.replace(/\s/g, ' ') }
+  })
+  expect(colours.words).toBe('1 overdue')
+  expect(colours.red).not.toBe(colours.line)
+  await expect(person.locator('[aria-label="Pat Participant"]')).toHaveText('P')
+  await person.click()
+  await tools.getByRole('button', { name: /Pack the adapters.*Send a reminder/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Remind Pat Participant' })).toContainText('Pack the adapters')
+  await page.getByRole('dialog', { name: 'Remind Pat Participant' }).getByRole('button', { name: 'Close' }).click()
+  await tools.getByRole('radio', { name: 'By item' }).or(tools.getByRole('tab', { name: 'By item' })).or(tools.getByRole('button', { name: 'By item' })).first().click()
+  await expect(tools.getByRole('button', { name: /Pack the adapters/ })).toContainText(/0 of \d+ done · Left: \w+, \w+ and \d+ more/)
+})
+
+test('Reminder settings: the browser does not check the numbers, and a large stored one does not block a save', async ({ page, mock }) => {
+  mock.db.trips.find((t) => t.id === ID.tripPlan)!.chase_settings = { enabled: true, max_reminders: 12 }
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  await page.getByRole('dialog', { name: 'Organiser tools' }).getByRole('button', { name: /Reminder settings/ }).click()
+  const form = page.getByRole('dialog', { name: 'Reminder settings' })
+  await form.getByRole('textbox', { name: /Wait before the first reminder/ }).fill('24.5')
+  await form.getByRole('button', { name: 'Save settings' }).click()
+  await expect(form).toHaveCount(0)
+  expect(mock.writesTo('rest/trips')[0].body).toMatchObject({ chase_settings: { delay_hours: 24, max_reminders: 12 } })
 })

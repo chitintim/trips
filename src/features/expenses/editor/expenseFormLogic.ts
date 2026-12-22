@@ -47,6 +47,14 @@ export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'cur
   return moneyToMajor(draft.amount, draft.currency)
 }
 
+/** How far a custom or percent split is from the total: "¥400 still to share out", "¥400 too much". */
+export function splitGap(mode: 'custom' | 'percentage', v: { sumMajor: number; targetMajor: number }, currency: string): string {
+  const scale = mode === 'percentage' ? 100 : toMinorUnits(1, currency)
+  const gap = Math.round(v.targetMajor * scale) - Math.round(v.sumMajor * scale)
+  const size = mode === 'percentage' ? `${Math.abs(gap) / 100}%` : formatMoney(fromMinorUnits(Math.abs(gap), currency), currency)
+  return gap >= 0 ? `${size} still to share out` : `${size} too much`
+}
+
 export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolean; amount: boolean }): { errors: FormErrors; canSubmit: boolean } {
   const amountParse = parseMoneyInput(draft.amount, draft.currency)
   const amountMajor = amountParse.ok ? amountParse.value : 0
@@ -80,10 +88,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   } else if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage') && amountMajor > 0) {
     const v = validateSplitSum(draft.splitMode, draft.splitEntries, draft.participantIds, amountMajor, draft.currency)
     if (!v.isValid) {
-      errors.split =
-        draft.splitMode === 'percentage'
-          ? `Percentages add up to ${v.sumMajor}%, they need to make 100%.`
-          : `Amounts add up to ${formatMoney(v.sumMajor, draft.currency)}, they need to make ${formatMoney(v.targetMajor, draft.currency)}.`
+      errors.split = splitGap(draft.splitMode, v, draft.currency)
       hard.push(true)
     }
   }

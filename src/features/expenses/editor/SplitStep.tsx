@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { Chip, Input, Button, Icon, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
+import { splitGap } from './expenseFormLogic'
+import { groupedAmount } from '../components/groupedAmount'
 import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
@@ -28,6 +31,26 @@ const SPLIT_MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
   { value: 'shares', label: 'Shares' },
   { value: 'itemized', label: 'Itemised' },
 ]
+
+/** One person's amount in a custom split: at least 112px, grouped once it is left. */
+function SplitAmount({ label, currency, value, onChange }: { label: string; currency: string; value: string; onChange: (value: string) => void }) {
+  const [left, setLeft] = useState(false)
+  return (
+    <div className="ml-auto">
+      <Input
+        aria-label={label}
+        inputMode="decimal"
+        value={left ? groupedAmount(value, currency) : value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setLeft(false)}
+        onBlur={() => setLeft(true)}
+        className="!w-36"
+        fullWidth={false}
+        leftAddon={currency}
+      />
+    </div>
+  )
+}
 
 /**
  * Split step (plan §10 #2): Equal / Custom / Percentage / Shares (with
@@ -145,25 +168,25 @@ export function SplitStep({
           return (
             <div key={p.user_id} className="flex flex-wrap items-center gap-2">
               <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
-              <span className="min-w-0 flex-1 break-words text-body font-medium text-[var(--text-primary)]">
+              <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
                 {p.user.full_name || p.user.email}
+                {draft.splitMode === 'shares' && computed && (
+                  <span className="block text-meta font-normal text-[var(--text-secondary)] tabular-nums">{formatMoney(computed.amountMajor, draft.currency)}</span>
+                )}
               </span>
 
               {draft.splitMode === 'equal' && (
-                <span className="text-body text-[var(--text-secondary)] tabular-nums">
+                <span className="ml-auto text-body text-[var(--text-secondary)] tabular-nums">
                   {computed ? formatMoney(computed.amountMajor, draft.currency) : '—'}
                 </span>
               )}
 
               {draft.splitMode === 'custom' && (
-                <Input
-                  aria-label={`Amount for ${p.user.full_name || p.user.email}`}
-                  inputMode="decimal"
+                <SplitAmount
+                  label={`Amount for ${p.user.full_name || p.user.email}`}
+                  currency={draft.currency}
                   value={entryValue(p.user_id)}
-                  onChange={(e) => updateEntry(p.user_id, e.target.value)}
-                  className="w-32"
-                  fullWidth={false}
-                  leftAddon={draft.currency}
+                  onChange={(value) => updateEntry(p.user_id, value)}
                 />
               )}
 
@@ -173,14 +196,14 @@ export function SplitStep({
                   inputMode="decimal"
                   value={entryValue(p.user_id)}
                   onChange={(e) => updateEntry(p.user_id, e.target.value)}
-                  className="w-24"
+                  className="!w-28 ml-auto"
                   fullWidth={false}
                   rightAddon="%"
                 />
               )}
 
               {draft.splitMode === 'shares' && (
-                <div className="flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-1">
                   <button
                     type="button"
                     aria-label={`Fewer shares for ${p.user.full_name || p.user.email}`}
@@ -204,11 +227,6 @@ export function SplitStep({
                   >
                     +
                   </button>
-                  {computed && (
-                    <span className="text-body text-[var(--text-secondary)] tabular-nums min-w-16 text-right">
-                      {formatMoney(computed.amountMajor, draft.currency)}
-                    </span>
-                  )}
                 </div>
               )}
             </div>
@@ -218,12 +236,7 @@ export function SplitStep({
 
       {validation && !validation.isValid && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">
-          {draft.splitMode === 'percentage'
-            ? `Percentages sum to ${validation.sumMajor}%, must equal 100%.`
-            : `Splits sum to ${formatMoney(validation.sumMajor, draft.currency)}, must equal ${formatMoney(
-                validation.targetMajor,
-                draft.currency
-              )}.`}
+          {splitGap(draft.splitMode as 'custom' | 'percentage', validation, draft.currency)}
         </p>
       )}
     </div>

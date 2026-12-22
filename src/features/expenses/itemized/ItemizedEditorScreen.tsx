@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Banner, Button, Icon, Modal, SegmentedControl, useToast } from '../../../components/ui'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
 import { useFormDraft } from '../../../lib/forms'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -109,6 +109,7 @@ export function ItemizedEditorScreen({
   const [checking, setChecking] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const panelId = useId()
 
   const handleDraftChange = (next: ItemizedDraft) => {
     setDraft(next)
@@ -244,15 +245,15 @@ export function ItemizedEditorScreen({
 
       <SegmentedControl
         options={[
-          { value: 'items', label: 'Line items' },
-          { value: 'adjustments', label: 'Tax & service' },
+          { value: 'items', label: 'Line items', controls: panelId },
+          { value: 'adjustments', label: 'Tax & service', controls: panelId },
         ]}
         value={tab}
         onChange={setTab}
         fullWidth
       />
-      <div role="tabpanel">
-        {tab === 'items' ? <LineItemEditor draft={draft} onChange={handleDraftChange} /> : <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />}
+      <div id={panelId} role="tabpanel" aria-label={tab === 'items' ? 'Line items' : 'Tax & service'}>
+        {tab === 'items' ? <LineItemEditor draft={draft} printed={initialDraft} onChange={handleDraftChange} /> : <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />}
       </div>
 
       <section aria-labelledby="itemized-who-heading" className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
@@ -291,23 +292,25 @@ export function ItemizedEditorScreen({
         </p>
       )}
 
-      <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] pt-3 pb-safe">
-        <Button variant="secondary" onClick={onBack} disabled={isSaving}>
-          Back
-        </Button>
-        <div className="min-w-0 flex-1">
-          <Button
-            variant="primary"
-            fullWidth
-            onClick={() => void handleSaveClick()}
-            isLoading={isSaving || checking}
-            disabled={noOneChosen || hasProblems}
-            aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
-          >
-            Save, then who had what
+      <SheetFooter>
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" onClick={onBack} disabled={isSaving}>
+            Back
           </Button>
+          <div className="min-w-0 flex-1">
+            <Button
+              variant="primary"
+              fullWidth
+              onClick={() => void handleSaveClick()}
+              isLoading={isSaving || checking}
+              disabled={noOneChosen || hasProblems}
+              aria-describedby={noOneChosen ? 'itemized-who-error' : undefined}
+            >
+              Save, then who had what
+            </Button>
+          </div>
         </div>
-      </div>
+      </SheetFooter>
 
       {showReceiptLightbox && receiptPath && (
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />

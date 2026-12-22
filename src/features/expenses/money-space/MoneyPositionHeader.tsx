@@ -127,9 +127,15 @@ export function MoneyPositionHeader({
   const parts = view && !square ? /^(You owe|You're owed) (.+)$/.exec(view.headline) : null
   const rowAmount = (key: string) => view?.rows.find((r) => r.key === key)?.amount
   const sumMeta = rowAmount('paid') && rowAmount('share') ? `You paid ${rowAmount('paid')}, your share is ${rowAmount('share')}` : undefined
-  const line = frozen
-    ? 'Balances are frozen while people settle up, so expenses can’t be added or changed.'
-    : square
+  // Nothing was ever recorded and there is nobody to pay: no rows about paying.
+  const alone = expenses.length + settlements.length + carryovers.length === 0 && !participants.some((p) => p.user_id !== currentUserId)
+  // Settle up (statement, past payments, export) is always one tap away: a row wherever the filled button is not.
+  const openRow = !alone && (square || onRecordPayment === null)
+  const line = frozen ? (
+    <>
+      <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">Expenses can’t be added or changed while people settle up.</span>
+    </>
+  ) : square
       ? expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
       : tripOver
         ? 'The trip is over. Settle up while everyone remembers.'
@@ -196,8 +202,9 @@ export function MoneyPositionHeader({
           />
         )}
         {hasSum && <Row title="How this adds up" meta={sumMeta} onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
-        {/* Where nothing can be recorded, the same place still leads to the payments. */}
-        {onRecordPayment === null ? <Row title="Open Settle up" onClick={onSettleUp} /> : <Row title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
+        {expenses.length > missing && <Row title="By category and day" meta="What you paid and owe" onClick={onSeeMyBreakdown} aria-haspopup="dialog" />}
+        {openRow && <Row title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
+        {!alone && onRecordPayment !== null && <Row title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
       </div>
 
       <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">

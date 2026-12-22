@@ -51,11 +51,13 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     return next
   }, [])
 
-  /** The scan the form shows. A new one remounts the form, so what was just scanned wins over anything typed or stored. */
+  /** The last scan read. The open form merges each new one into what is there (it is never remounted). */
   const [scanned, setScanned] = useState<{ path: string | null; parsed: QuickCaptureState['parsed'] } | null>(null)
   const [attachedPath, setAttachedPath] = useState<string | null>(null)
 
   const fileRef = useRef<File | null>(null)
+  /** "Just attach it": upload the file and leave it unread. */
+  const attachOnlyRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [parseElapsedMs, setParseElapsedMs] = useState(0)
@@ -122,14 +124,20 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
     }
   }
 
+  /** A receipt that was not read: an earlier scan's items and notes are not its. */
+  const attach = (path: string) => {
+    setScanned(null)
+    setAttachedPath(path)
+  }
+
   const runUpload = async (runId: number, file: File, keepOriginal = false) => {
     if (!user) return
     try {
       const result = await uploadReceipt(file, user.id, undefined, { keepOriginal })
       if (stateRef.current.runId !== runId) return // cancelled while uploading
-      if (keepOriginal) {
+      if (keepOriginal || attachOnlyRef.current) {
         update((s) => originalAttached(s, runId, result.path))
-        setAttachedPath(result.path)
+        attach(result.path)
         return
       }
       update((s) => uploaded(s, runId, result.path))
@@ -181,11 +189,16 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
 
   const handleEnterYourself = () => {
     const next = update(enterManually)
-    if (next.receiptPath) setAttachedPath(next.receiptPath)
+    if (next.receiptPath) attach(next.receiptPath)
   }
 
   const onScan = useCallback(() => void update(openScan), [update])
   const receiptScan = useMemo(() => ({ onScan, attachedPath }), [onScan, attachedPath])
+
+  const pick = (input: React.RefObject<HTMLInputElement | null>, attachOnly = false) => {
+    attachOnlyRef.current = attachOnly
+    input.current?.click()
+  }
 
   const onInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -231,11 +244,14 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               onChange={onInputChange}
             />
             <p className="text-body text-[var(--text-secondary)]">{SCAN_RECEIPT_CHOICE.hint}.</p>
-            <Button fullWidth data-autofocus onClick={() => cameraInputRef.current?.click()} leftIcon={<Icon name="camera" />}>
+            <Button fullWidth data-autofocus onClick={() => pick(cameraInputRef)} leftIcon={<Icon name="camera" />}>
               Take a photo
             </Button>
-            <Button variant="secondary" fullWidth onClick={() => libraryInputRef.current?.click()} leftIcon={<Icon name="image" />}>
+            <Button variant="secondary" fullWidth onClick={() => pick(libraryInputRef)} leftIcon={<Icon name="image" />}>
               Choose a photo or PDF
+            </Button>
+            <Button variant="quiet" fullWidth onClick={() => pick(libraryInputRef, true)}>
+              Just attach it
             </Button>
           </div>
         )}
@@ -252,7 +268,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
               </p>
             )}
             <Button variant="secondary" data-autofocus onClick={handleCancel}>
-              Stop reading
+              {attachOnlyRef.current ? 'Stop uploading' : 'Stop reading'}
             </Button>
           </div>
         )}
@@ -298,7 +314,6 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
   return (
     <ReceiptScanContext.Provider value={receiptScan}>
       <ExpenseEditorWizard
-        key={scanned?.path ?? 'quick-capture-form'}
         isOpen={isOpen}
         onClose={resetAndClose}
         trip={trip}

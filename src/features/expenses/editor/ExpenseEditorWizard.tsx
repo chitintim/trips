@@ -32,7 +32,9 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
+import { mergeScanIntoDraft, fieldsChanged, differs, type OwnedField, type ReceiptSays } from './mergeScan'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
+import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -225,20 +227,48 @@ export function ExpenseEditorWizard({
     return () => URL.revokeObjectURL(url)
   }, [receiptFile])
 
+  /** What the person has changed in this sitting: a scan leaves those alone (a restored draft is not in here). */
+  const changedHere = useRef(new Set<OwnedField>())
+  const editedHere = useRef(false)
   const patchDraft = (patch: Partial<ExpenseWizardDraft>) => {
+    editedHere.current = true
+    fieldsChanged(patch).forEach((f) => changedHere.current.add(f))
     setIsDirty(true)
     setDraft((prev) => ({ ...prev, ...patch }))
   }
+
+  // A scan read while the form is open is merged into it, once per photo. (A form opened with one already starts from it.)
+  const takenScan = useRef(initialParsedData ? initialReceiptPath : null)
+  const [receiptSays, setReceiptSays] = useState<ReceiptSays | null>(null)
+  useEffect(() => {
+    if (isEditMode || !initialParsedData || takenScan.current === initialReceiptPath) return
+    takenScan.current = initialReceiptPath
+    // Items left over from an earlier receipt must not turn up under this one.
+    clearStoredDraft(itemizedDraftKey)
+    // A restored form nobody has touched starts again under a new id: its own may already have been saved.
+    const fresh = isRestored && !editedHere.current ? newExpenseClientId() : null
+    const merged = mergeScanIntoDraft({ current: fresh ? { ...draft, clientId: fresh } : draft, blank: withDefaultPayer(initialValue, user?.id), parsed: initialParsedData, receiptPath: initialReceiptPath, changed: changedHere.current })
+    setDraft(merged.draft)
+    setReceiptSays(merged.receiptSays)
+    setReceiptFile(null)
+    setItemiseChoiceDismissed(false)
+    setShowRestored(false)
+    setIsDirty(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialParsedData, initialReceiptPath])
 
   // A photo the scan sheet hands over without reading it: attach it to the form as it stands.
   const scan = useContext(ReceiptScanContext)
   const attachedPath = scan?.attachedPath
   useEffect(() => {
     if (!attachedPath) return
+    clearStoredDraft(itemizedDraftKey)
+    takenScan.current = null
+    setReceiptSays(null)
     setReceiptFile(null)
     setIsDirty(true)
     setDraft((prev) => ({ ...prev, receiptPath: attachedPath }))
-  }, [attachedPath, setDraft])
+  }, [attachedPath, setDraft, itemizedDraftKey])
 
   const handleClosed = () => {
     clearDraft()
@@ -256,6 +286,7 @@ export function ExpenseEditorWizard({
     setReceiptFile(null)
     setIsDirty(false)
     setShowRestored(false)
+    changedHere.current.clear()
   }
 
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !isSaving)
@@ -610,6 +641,16 @@ export function ExpenseEditorWizard({
     return emptyItemizedDraft(draft.currency)
   }, [wasItemized, editingExpense, isEditMode, parsedReceipt, draft.currency])
 
+  // The items are the receipt's, so is their currency: where the person's own (kept at the scan) differs, itemising takes the receipt's amount and currency.
+  const openItemized = () => {
+    if (receiptSays && receiptSays.currency !== receiptSays.keptCurrency && draft.currency === receiptSays.keptCurrency) takeReceiptAmount()
+    setShowItemized(true)
+  }
+  const takeReceiptAmount = () => {
+    if (!receiptSays) return
+    patchDraft({ amount: receiptSays.amount, currency: receiptSays.currency, ...(receiptSays.currency !== draft.currency && { fxRateOverride: null }) })
+  }
+
   const noItemsParsedNotice = !isEditMode && !!parsedReceipt && parsedReceipt.line_items.length === 0
 
   const closedAt = isEditMode ? receiptColumnsOf(editingExpense)?.claimsClosedAt ?? null : null
@@ -794,10 +835,10 @@ export function ExpenseEditorWizard({
     <div className="space-y-2" role="group" aria-label="How to split this receipt">
       <p className="text-body text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
       <div className="flex flex-col sm:flex-row gap-2">
-        <Button type="button" variant="secondary" fullWidth onClick={() => setShowItemized(true)}>
+        <Button type="button" variant="primary" fullWidth onClick={openItemized}>
           {choice.label}
         </Button>
-        <Button type="button" variant="quiet" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
+        <Button type="button" variant="secondary" fullWidth onClick={() => setItemiseChoiceDismissed(true)}>
           Just split the total
         </Button>
       </div>
@@ -817,6 +858,20 @@ export function ExpenseEditorWizard({
         {notes.check && <p>{notes.check}</p>}
       </Banner>
     ) : null
+  const otherAmountSlot =
+    receiptSays && differs(draft, receiptSays.amount, receiptSays.currency) ? (
+      <Banner
+        tone="warn"
+        role="status"
+        action={
+          <Button type="button" variant="secondary" size="sm" onClick={takeReceiptAmount}>
+            Use that amount
+          </Button>
+        }
+      >
+        The receipt says {formatMoney(Number(receiptSays.amount), receiptSays.currency)}.
+      </Banner>
+    ) : null
   const restoredSlot = showRestored ? (
     <Banner
       role="status"
@@ -830,11 +885,12 @@ export function ExpenseEditorWizard({
     </Banner>
   ) : null
   const topSlot =
-    staleNoticeEl || scanNoteSlot || choiceSlot || restoredSlot ? (
+    staleNoticeEl || scanNoteSlot || otherAmountSlot || choiceSlot || restoredSlot ? (
       <div className="space-y-3">
         {restoredSlot}
         {staleNoticeEl}
         {scanNoteSlot}
+        {otherAmountSlot}
         {choiceSlot}
       </div>
     ) : undefined
@@ -856,7 +912,7 @@ export function ExpenseEditorWizard({
         timelineEvents={timelineEvents}
         tripStartDate={trip.start_date}
         tripEndDate={trip.end_date}
-        onGoToItemized={() => setShowItemized(true)}
+        onGoToItemized={openItemized}
         existingItemizedInfo={wasItemized ? { lineItemCount: existingLineItemCount, claimCount: existingClaimCount } : undefined}
         onItemizedSwitchBlocked={() =>
           showToast({
@@ -878,6 +934,7 @@ export function ExpenseEditorWizard({
           ) : undefined
         }
         topSlot={topSlot}
+        quietSubmit={showChoice}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
         currentUserId={user?.id ?? ''}
       />

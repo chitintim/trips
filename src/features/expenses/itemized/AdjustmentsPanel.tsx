@@ -108,7 +108,7 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 function ModeChoice({ label, value, onChange }: { label: string; value: AdjustmentMode; onChange: (mode: AdjustmentMode) => void }) {
   return (
     <div role="group" aria-label={label}>
-      <p className="mb-2 text-meta font-medium text-[var(--text-secondary)]">{label}</p>
+      <p className="mb-2 text-meta font-semibold text-[var(--text-secondary)]">{label}</p>
       <div className="flex flex-wrap gap-2">
         {MODE_OPTIONS.map((o) => (
           <Chip key={o.value} selected={value === o.value} onClick={() => onChange(o.value)}>

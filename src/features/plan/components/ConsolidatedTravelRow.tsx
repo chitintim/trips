@@ -37,7 +37,7 @@ export function ConsolidatedTravelRow({ group, usersById, onOpenMember, date = n
   const detail = [...(kind ? [kind] : []), `${group.members.length} people`, ...group.flightRefs, ...group.airportCodes].join(' · ')
 
   return (
-    <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+    <div className="row-line">
       <Row
         leading={<RowTime date={date} time={group.startTime ? formatTime(group.startTime) : null} icon={icon} />}
         title={`${names} ${verb}`}

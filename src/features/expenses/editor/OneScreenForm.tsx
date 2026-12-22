@@ -86,7 +86,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const splitProblem = errors.split ?? errors.people
 
   const line = (key: Exclude<OpenLine, null>, icon: IconName, value: string, body: ReactNode, meta?: string) => (
-    <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+    <div className="row-line">
       <Row
         leading={<Icon name={icon} />}
         title={value}

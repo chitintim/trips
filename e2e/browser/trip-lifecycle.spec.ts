@@ -60,7 +60,6 @@ test('leaving says what is in the way, then lets a settled person go', async ({ 
 })
 
 test('until the name matches, the delete button is a red outline', async ({ page, mock }) => {
-  test.fixme(process.env.FIXES !== '1', 'needs F1')
   await signIn(page, mock, 'organiser')
   rpc(mock, 'trip_delete_check', { can_delete: true, reason: null, override_available: false, counts: { people: 4, expenses: 0, payments: 0 } })
   await page.goto(T)

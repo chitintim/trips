@@ -361,7 +361,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
           <Row leading={<Icon name="clock" />} title={unplacedTitle} meta={named(unplaced[0])} aria-haspopup="dialog" onClick={() => onOpenItem(unplaced[0])} />
         )}
         {unplaced.length > 1 && (
-          <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+          <div className="row-line">
             <Disclosure title={unplacedTitle}>
               <div className="border-t border-[var(--border-subtle)]">
                 {unplaced.map((item) => (

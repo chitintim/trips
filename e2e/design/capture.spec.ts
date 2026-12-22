@@ -31,7 +31,6 @@ for (const screen of TRIP_SET ? SCREENS.filter((s) => TRIP_SET_SCREENS.includes(
     const project = info.project.name
     test.skip(project === 'desktop-light' && !screen.desktop && !TRIP_SET, 'desktop shots only for the main screens')
     test.skip(!!TRIP_SET && project === 'iphone-320', 'tile colours are compared in pictures, and the 320 wide project takes none')
-    test.fixme(!!screen.needs && process.env.FIXES !== '1', `needs ${screen.needs}`)
     const [profile, scheme] = project.split('-')
     // The 320 wide project only measures: no pictures, numbers in measurements/320/.
     const narrow = project === 'iphone-320'

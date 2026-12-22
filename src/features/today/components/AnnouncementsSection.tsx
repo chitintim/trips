@@ -105,7 +105,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
   if (lookingBack) {
     if (!isLoading && !isError && sorted.length === 0 && !composerOpen) return null
     return (
-      <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+      <div className="row-line">
         <Disclosure
           title={
             <span className="flex items-center gap-3">

@@ -24,7 +24,7 @@ export function MightCostSection({ trip }: { trip: Trip }) {
             href={link.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-14 items-center break-all border-t border-[var(--border-subtle)] px-4 py-3 text-body font-semibold text-[var(--text-action)] first:border-t-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
+            className="flex min-h-14 items-center break-all row-line px-4 py-3 text-body font-semibold text-[var(--text-action)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
           >
             Organiser’s link: {link.host}
           </a>

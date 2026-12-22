@@ -67,7 +67,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
           if (note) lines.push(`“${note}”`)
           const isNext = nextToOffer?.participant.user_id === p.user_id
           return (
-            <div key={p.user_id} className="border-t border-[var(--border-subtle)] first:border-t-0">
+            <div key={p.user_id} className="row-line">
               <PersonRow participant={p} isSelf={p.user_id === currentUserId} lines={lines} onManage={onManage} />
               {isOrganizer && (entry.hasActiveOffer || isNext) && (
                 // Under the name, not beside it: a long name keeps the whole width at 320px.

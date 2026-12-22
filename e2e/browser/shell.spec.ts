@@ -242,7 +242,6 @@ test('Plan, Money and People say the trip’s dates under its name; Today does n
 })
 
 test('the content starts and ends at the same place on all four tabs', async ({ page, mock, isMobile }) => {
-  test.fixme(process.env.FIXES !== '1', 'needs F6, F7')
   test.skip(!!isMobile, 'desktop only')
   await signIn(page, mock)
   await page.setViewportSize({ width: 1280, height: 900 })

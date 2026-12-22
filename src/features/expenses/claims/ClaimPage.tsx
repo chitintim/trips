@@ -662,7 +662,7 @@ export function ClaimPage() {
             </div>
             {shareProblem && <p className="text-meta text-[var(--text-secondary)]" role="status">{shareProblem}</p>}
             {shareReplaces && !shareProblem && <p className="text-meta text-[var(--text-secondary)]">{REPLACES_OWN_ENTRIES_WARNING} Everyone you pick gets an equal share instead.</p>}
-            <div className="flex justify-end gap-2">
+            <div className="flex items-start justify-end gap-2">
               <Button variant="quiet" onClick={() => setShareLineId(null)}>
                 Not now
               </Button>

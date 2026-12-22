@@ -7,7 +7,6 @@ import { ANON_KEY, APP_PORT, APP_URL, SUPABASE_URL } from './e2e/support/env'
  *
  *   E2E_PORT=4391 DESIGN_OUT=/some/folder npx playwright test -c playwright.design.config.ts
  *   DESIGN_TRIP_SET=wide ...   one set of date-tile colours: the six screens that show them, added to the folder (see e2e/design/out.ts)
- *   FIXES=1 ...                also the screens whose steps need another fix package merged
  */
 // WebKit cannot intercept requests once a service worker controls the page, so workers are blocked.
 const iphone = { ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' as const }

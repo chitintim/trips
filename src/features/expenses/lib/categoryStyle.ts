@@ -22,17 +22,18 @@ export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: 'Other',
 }
 
-/**
- * Chart colours for the donut and bars: the trip hues at the date tile's saturation and lightness, and a neutral for "Other".
- * (The name is from when these were hex codes.) The value is always written beside the mark.
- */
-export const CATEGORY_HEX: Record<ExpenseCategory, string> = {
-  accommodation: 'hsl(205 48% 40%)',
-  transport: 'hsl(250 48% 40%)',
-  food: 'hsl(330 48% 40%)',
-  activities: 'hsl(275 48% 40%)',
-  equipment: 'hsl(305 48% 40%)',
-  other: 'var(--border-control)',
+/** Each category keeps its own one of the six trip colours (src/styles/trip-tiles.css): the ring, its legend and any category mark read this. */
+export const CATEGORY_COLOR: Record<ExpenseCategory, string> = {
+  accommodation: 'var(--trip-1)',
+  transport: 'var(--trip-2)',
+  food: 'var(--trip-3)',
+  activities: 'var(--trip-4)',
+  equipment: 'var(--trip-5)',
+  other: 'var(--trip-6)',
+}
+
+export function categoryColour(category: string | null | undefined): string {
+  return CATEGORY_COLOR[(category as ExpenseCategory) ?? 'other'] ?? CATEGORY_COLOR.other
 }
 
 export function categoryIcon(category: string | null | undefined): IconName {

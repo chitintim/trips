@@ -60,7 +60,7 @@ function OpenableRow({ open, onToggle, leading, title, meta, badge, children }: 
   children: ReactNode
 }) {
   return (
-    <div className="border-t border-[var(--border-subtle)] first:border-t-0">
+    <div className="row-line">
       <Row
         leading={leading}
         title={title}

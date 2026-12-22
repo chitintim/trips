@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Input, Modal, Skeleton } from '../../components/ui'
 import { OUTLINED_LINK } from '../../components/ui/Button/linkStyles'
@@ -41,6 +41,14 @@ export function CalendarLinkPanel({
   const shown = made && (!links.data || current?.id === made.id) ? made : null
   const what = tripId ? 'your plan for this trip' : 'your plans for all your trips'
 
+  // The room the loading state took is kept, so the sheet does not shrink under a thumb when the answer is "no link yet" (shorter than the guess).
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const footRef = useRef<HTMLDivElement>(null)
+  const [floor, setFloor] = useState<{ body?: number; foot?: number }>({})
+  useLayoutEffect(() => {
+    if (links.isPending) setFloor({ body: bodyRef.current?.offsetHeight, foot: footRef.current?.offsetHeight })
+  }, [links.isPending])
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: KEY })
   const run = async (work: () => Promise<void>) => {
     setMessage(null)
@@ -72,7 +80,7 @@ export function CalendarLinkPanel({
   }
 
   const body = (
-    <div className="space-y-4 text-body text-[var(--text-secondary)]">
+    <div ref={bodyRef} style={{ minHeight: floor.body }} className="space-y-4 text-body text-[var(--text-secondary)]">
       <p>
         {tripId ? 'See this trip' : 'See all your trips'} in your own calendar app: your travel, the plan, stays, answer-by dates and your to-dos. It updates by itself. No costs or notes are
         included.
@@ -165,7 +173,14 @@ export function CalendarLinkPanel({
     footer = <Button type="button" variant="primary" fullWidth onClick={make}>Make my calendar link</Button>
   }
 
-  return frame(body, footer)
+  return frame(
+    body,
+    footer && (
+      <div ref={footRef} style={{ minHeight: floor.foot }}>
+        {footer}
+      </div>
+    ),
+  )
 }
 
 export function CalendarLinkSheet({ tripId, isOpen, onClose, readOnly }: { tripId: string | null; isOpen: boolean; onClose: () => void; readOnly?: boolean }) {

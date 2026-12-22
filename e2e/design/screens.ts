@@ -32,8 +32,6 @@ export interface Screen {
   db?: 'during'
   /** Do not wait for the network to settle (a request is being held). */
   busy?: boolean
-  /** Its steps only work with another fix package merged: skipped unless FIXES=1. */
-  needs?: 'F7'
   before?: (ctx: Ctx) => void | Promise<void>
   act?: (ctx: Ctx) => Promise<void>
 }
@@ -322,7 +320,7 @@ export const SCREENS: Screen[] = [
   },
   { nn: 39, screen: 'people', state: 'full-trip-not-replied', viewer: 'newcomer', url: `${J}/people` },
   // ----------------------------------------------------------- people
-  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people`, needs: 'F7', act: async (c) => expect(button(c.page, /^Reply tracking/)).toBeVisible() },
+  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people`, act: async (c) => expect(button(c.page, /^Reply tracking/)).toBeVisible() },
   { nn: 41, screen: 'people', state: 'list', viewer: 'participant', url: `${J}/people` },
   {
     nn: 42,
@@ -377,7 +375,6 @@ export const SCREENS: Screen[] = [
     state: 'reply-tracking-settings',
     viewer: 'organiser',
     url: `${J}/people`,
-    needs: 'F7',
     act: async (c) => {
       await tap(c, 'the Reply tracking row', button(c.page, /^Reply tracking/))
       await sheet(c)
@@ -818,7 +815,6 @@ export const SCREENS: Screen[] = [
     nn: 116,
     screen: 'people',
     state: 'reset-replies',
-    needs: 'F7',
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {

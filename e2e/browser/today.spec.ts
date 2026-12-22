@@ -238,7 +238,6 @@ test('bookings: a pending one says so, with or without a free-cancellation date'
 })
 
 test('time left is written in words: no "d left" on Today', async ({ page, mock }) => {
-  test.fixme(process.env.FIXES !== '1', 'needs F1')
   await signIn(page, mock, 'participant')
   mock.db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Lodge by the lifts', status: 'pending', booked_by: ID.olive, cancellation_deadline: new Date(Date.now() + 49 * 3_600_000).toISOString(), option_id: null, amount: null, currency: 'GBP', created_at: new Date().toISOString() })
   await page.goto(T)

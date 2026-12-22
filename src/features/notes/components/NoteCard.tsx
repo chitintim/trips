@@ -18,7 +18,7 @@ export function NoteCard({ note, canDelete, onDelete }: NoteCardProps) {
   const saving = isOptimisticId(note.id)
 
   return (
-    <div className="flex items-start gap-2 border-t border-[var(--border-subtle)] p-4 first:border-t-0">
+    <div className="flex items-start gap-2 row-line p-4">
       <div className="min-w-0 flex-1 space-y-1">
         <p className="break-words text-meta text-[var(--text-muted)]">
           <span className="font-semibold text-[var(--text-primary)]">{note.user?.full_name || note.user?.email || 'Someone'}</span>

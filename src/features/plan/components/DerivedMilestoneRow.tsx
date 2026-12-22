@@ -30,7 +30,7 @@ export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing,
   )
   // The words keep their room: where the button does not fit beside them it goes on a line of its own under them.
   return (
-    <div className="flex flex-wrap items-center border-t border-[var(--border-subtle)] first:border-t-0">
+    <div className="flex flex-wrap items-center row-line">
       {row}
       {canMaterialize && (
         <span className="ml-auto mr-2 flex py-1 pl-2">

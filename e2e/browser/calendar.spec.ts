@@ -76,3 +76,20 @@ for (const [width, scheme] of [
     expect(problems.pageErrors).toEqual([])
   })
 }
+
+for (const width of [390, 320] as const) {
+  test(`at ${width}px with no link yet, the sheet does not shrink when the answer arrives`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 1100 })
+    await signIn(page, mock, 'participant')
+    mock.override({ match: (t) => t === 'rpc/calendar_links_list', delay: 3000, status: 200, body: [] })
+    await page.goto(`/${ID.tripPlan}`)
+    await openTripMenuItem(page, /Add to your calendar/)
+    const sheet = page.getByRole('dialog', { name: 'Add to your calendar' })
+    await expect(sheet.getByRole('status', { name: 'Loading' }).first()).toBeVisible()
+    const top = async () => (await sheet.getByRole('heading', { name: 'Add to your calendar' }).boundingBox())!.y
+    await page.waitForTimeout(600) // the sheet has slid in
+    const before = await top()
+    await expect(sheet.getByRole('button', { name: 'Make my calendar link' })).toBeVisible()
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(8)
+  })
+}

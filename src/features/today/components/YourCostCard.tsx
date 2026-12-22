@@ -69,7 +69,6 @@ export function YourCostCard({ trip }: { trip: Trip }) {
                 return (
                   <Row
                     key={row.id}
-                    className="border-t"
                     title={row.label}
                     meta={[long ? amount : null, row.detail, row.chip].filter(Boolean).join(' · ') || undefined}
                     trailing={long ? undefined : amount}
@@ -78,7 +77,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
                 )
               })}
               {view.moreExpenses && (
-                <Row className="border-t" title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />
+                <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />
               )}
               {(notes.length > 0 || link) && (
                 <div className="space-y-1 border-t border-[var(--border-subtle)] px-4 py-3">

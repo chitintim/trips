@@ -143,12 +143,6 @@
 
   /* The six trip colours, one per hue in src/lib/tripColour.ts. The same in both themes: white passes on all of them, every pair is at least
      CIEDE2000 20 apart and each is at least 25 from the action colour and from every status colour (src/styles/contrast.test.ts). */
-  --trip-212: hsl(212 86% 46%);
-  --trip-222: hsl(222 53% 29%);
-  --trip-262: hsl(262 90% 50%);
-  --trip-266: hsl(266 25% 52%);
-  --trip-320: hsl(320 59% 26%);
-  --trip-324: hsl(324 82% 46%);
   --on-trip: #ffffff;
 
   /* Layout */

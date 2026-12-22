@@ -1,7 +1,5 @@
 import { EmptyState, Icon } from '../../../components/ui'
-import { TRIP_HUES } from '../../../lib/tripColour'
-import type { ExpenseCategory } from '../types'
-import { categoryLabel } from '../lib/categoryStyle'
+import { categoryColour, categoryLabel } from '../lib/categoryStyle'
 import { formatMoney } from '../lib/formatMoney'
 import type { CategoryBreakdownEntry } from './personalAnalytics'
 
@@ -10,17 +8,6 @@ export interface CategoryDonutChartProps {
   currency: string
   size?: number
 }
-
-/** Each category keeps its own one of the six trip colours, whatever is in the list and in whatever order (src/styles/trip-tiles.css). */
-const CATEGORY_TILE: Record<ExpenseCategory, (typeof TRIP_HUES)[number]> = {
-  accommodation: 1,
-  transport: 2,
-  food: 3,
-  activities: 4,
-  equipment: 5,
-  other: 6,
-}
-const colourOf = (category: ExpenseCategory) => `var(--trip-${CATEGORY_TILE[category] ?? CATEGORY_TILE.other})`
 
 /** Segments that touch are kept apart by this much of the ring (in the 100-wide drawing), so two colours never run into each other. */
 const GAP = 1
@@ -57,7 +44,7 @@ export function CategoryDonutChart({ entries, currency, size = 160 }: CategoryDo
             <circle
               key={entry.category}
               data-category={entry.category}
-              style={{ stroke: colourOf(entry.category) }}
+              style={{ stroke: categoryColour(entry.category) }}
               cx="50"
               cy="50"
               r={radius}
@@ -78,7 +65,7 @@ export function CategoryDonutChart({ entries, currency, size = 160 }: CategoryDo
       <ul className="space-y-2">
         {entries.map((entry) => (
           <li key={entry.category} className="flex items-center gap-2 text-meta">
-            <span data-category-dot={entry.category} aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: colourOf(entry.category) }} />
+            <span data-category-dot={entry.category} aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: categoryColour(entry.category) }} />
             <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">{categoryLabel(entry.category)}</span>
             <span className="tabular-nums text-[var(--text-muted)]">{Math.round(entry.percentOfMyTotal)}%</span>
             <span className="text-right font-medium tabular-nums text-[var(--text-primary)]">{formatMoney(entry.myTotalMajor, currency)}</span>

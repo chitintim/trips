@@ -776,7 +776,7 @@ function TripDetailScreen() {
 
       {/* Recap — entry card lives on Today (completed); component stays reachable here. */}
       {recapOpen && (
-        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Trip recap" historyKey="recap">
+        <Modal isOpen={recapOpen} onClose={() => setRecapOpen(false)} size="xl" title="Recap" historyKey="recap">
           <ErrorBoundary label="Recap">
             <Suspense fallback={<Skeleton variant="card" height={420} />}>
               <retroConfig.Component tripId={trip.id} />

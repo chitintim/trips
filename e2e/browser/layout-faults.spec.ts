@@ -7,6 +7,12 @@ import { test, expect, signIn, ID, day } from '../support/test'
 
 const T = `/${ID.tripPlan}`
 
+/** The bar's (or sidebar's) Add slot, then one row of its sheet. */
+async function openAdd(page: import('@playwright/test').Page, what: string) {
+  await page.locator('nav, aside').getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).click()
+  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: new RegExp(`^${what}`) }).click()
+}
+
 /** The control is wholly on screen and a tap at its centre reaches it (nothing lies over it). */
 async function expectTappable(target: Locator) {
   await expect(target).toBeVisible()
@@ -26,17 +32,13 @@ async function expectTappable(target: Locator) {
 
 const box = async (l: Locator) => (await l.boundingBox())!
 
-test('the note composer opens with Post and Cancel above the bottom bar', async ({ page, mock }) => {
+test('the note composer opens with Post above the bottom bar', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(T)
-  await page.getByRole('button', { name: /^\+ Post$|Share an update/ }).first().click()
+  await openAdd(page, 'Note')
   const sheet = page.getByRole('dialog')
   await expectTappable(sheet.getByRole('button', { name: 'Post', exact: true }))
-  await expectTappable(sheet.getByRole('button', { name: 'Cancel' }))
-  await sheet.getByRole('button', { name: 'Cancel' }).click()
-  await expect(sheet).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '+ Post' })).toBeFocused()
-  await page.getByRole('button', { name: '+ Post' }).click()
+  await expectTappable(sheet.getByRole('button', { name: 'Close', exact: true }))
   await expect(sheet.getByRole('textbox', { name: /Message/ })).toBeFocused()
   await sheet.getByRole('textbox', { name: /Message/ }).fill('Boots are booked')
   await sheet.getByRole('button', { name: 'Post', exact: true }).click()

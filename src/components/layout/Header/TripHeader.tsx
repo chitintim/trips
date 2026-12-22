@@ -16,10 +16,10 @@ export const TripHeader = forwardRef<HTMLElement, TripHeaderProps>(({ name, onBa
   <header ref={ref} data-trip-header="" className="sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-safe">
     <div className="mx-auto flex min-h-14 items-center px-1 md:max-w-[44rem] md:px-4">
       <IconButton icon="back" label="Back to your trips" onClick={onBack} className="md:hidden" />
-      <h1 className="min-w-0 flex-1 text-balance break-words px-1 py-2 text-body font-semibold leading-5 text-[var(--text-primary)] md:px-0">{name}</h1>
+      <h1 className="min-w-0 flex-1 text-balance break-words py-2 text-body font-semibold leading-5 text-[var(--text-primary)]">{name}</h1>
       <div className="flex shrink-0 items-center gap-2">
         {onAsk && (
-          <Button variant="quiet" size="sm" aria-label="Ask the assistant" onClick={onAsk}>
+          <Button variant="quiet" size="sm" className="min-w-11 !px-2" aria-label="Ask the assistant" onClick={onAsk}>
             Ask
           </Button>
         )}

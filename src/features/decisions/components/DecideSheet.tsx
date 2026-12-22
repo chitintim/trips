@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import { useNavigate } from 'react-router-dom'
-import { Badge, Button, Input, Modal, Select, SelectionAvatars, useToast } from '../../../components/ui'
+import { Banner, Button, Input, Modal, OptionCard, Select, SelectionAvatars, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useVotes } from '../../../lib/queries/usePlanning'
@@ -16,6 +16,7 @@ import { PlanWhenFields } from './PlanWhenFields'
 import type { OptionVoteWithUser, SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
 
+// one-primary: "Close answers" (own choice) and "Decide" are two different sheets.
 export interface DecideSheetProps {
   isOpen: boolean
   onClose: () => void
@@ -27,12 +28,12 @@ export interface DecideSheetProps {
 
 function ToggleRow({ checked, onChange, title, hint, children }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint?: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] p-3">
-      <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-accent-600" />
+    <div>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
         <span className="min-w-0">
-          <span className="block text-sm font-medium text-[var(--text-primary)]">{title}</span>
-          {hint && <span className="block text-xs text-[var(--text-muted)]">{hint}</span>}
+          <span className="block text-body font-medium text-[var(--text-primary)]">{title}</span>
+          {hint && <span className="block text-meta text-[var(--text-muted)]">{hint}</span>}
         </span>
       </label>
       {checked && children && <div className="mt-3 space-y-3">{children}</div>}
@@ -137,89 +138,67 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
 
   if (own) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Close answers: "${section.title}"`}>
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        size="sm"
+        title="Close answers"
+        footer={
+          <Button fullWidth onClick={handleConfirm} isLoading={decide.isPending}>
+            Close answers
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</p>
+          <p className="text-body text-[var(--text-secondary)]">
             Everyone chooses for themselves, so there is no winner. Closing stops new and changed answers; what people chose stays visible. You can reopen it later.
           </p>
-          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-            <Button variant="ghost" onClick={onClose} disabled={decide.isPending}>
-              Cancel
-            </Button>
-            <Button onClick={handleConfirm} isLoading={decide.isPending}>
-              Close answers
-            </Button>
-          </div>
         </div>
       </Modal>
     )
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="md" title={`Decide "${section.title}"`}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      title="Decide"
+      footer={
+        <Button fullWidth onClick={handleConfirm} isLoading={decide.isPending} missing={blocker ? { text: blocker } : null}>
+          {selected ? `Decide: ${selected.title}` : 'Decide'}
+        </Button>
+      }
+    >
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">Choose the winner. This closes the question and shows everyone the results.</p>
+        <div className="space-y-1">
+          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</p>
+          <p className="text-body text-[var(--text-secondary)]">Choose the winner. This closes the question and shows everyone the results.</p>
+        </div>
 
         {tie.tied && (
-          <div role="status" className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] p-2.5 text-sm text-[var(--text-primary)] dark:bg-warning-900/30">
-            <p className="font-medium">Tied</p>
-            <p className="mt-0.5 break-words text-xs text-[var(--text-secondary)]">
-              {tiedTitles.join(', ')} are level. Choose the winner below; nothing is picked for you.
-            </p>
-          </div>
+          <Banner tone="warn" role="status" title="Tied">
+            {tiedTitles.join(', ')} are level. Choose the winner below; nothing is picked for you.
+          </Banner>
         )}
 
         <div role="radiogroup" aria-label="Winning option" className="space-y-2">
           {activeOptions.map((option) => {
-            const tally = tallies.get(option.id)
-            const isSelected = selectedId === option.id
-            const isLeader = leaderId === option.id
-            const score = tally?.score ?? 0
+            const score = tallies.get(option.id)?.score ?? 0
             const voters = votersByOption.get(option.id) ?? []
-            // The avatars are a button of their own, so they sit beside the choice, not inside it.
+            const standing = tie.tied && tie.tiedOptionIds.includes(option.id) ? 'Tied' : !tie.tied && leaderId === option.id ? 'Leading' : null
+            const unit = method === 'ranked' ? 'point' : 'answer'
             return (
-              <div
+              <OptionCard
                 key={option.id}
-                className={`rounded-[var(--radius-lg)] border transition-colors ${
-                  isSelected ? 'border-accent-500 bg-[var(--surface-accent-soft)] dark:bg-accent-950/30' : 'border-[var(--border-default)] hover:border-accent-300'
-                }`}
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => setPickId(option.id)}
-                  className="flex w-full min-w-0 items-start gap-3 rounded-[var(--radius-lg)] p-3 text-left"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
-                      isSelected ? 'border-accent-600 bg-accent-600 shadow-[inset_0_0_0_2.5px_var(--surface-raised)]' : 'border-[var(--border-default)]'
-                    }`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words font-medium text-[var(--text-primary)]">{option.title}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-[var(--text-muted)]">
-                        {method === 'ranked' ? `${score} point${score === 1 ? '' : 's'}` : `${score} answer${score === 1 ? '' : 's'}`}
-                      </span>
-                      {tie.tied && tie.tiedOptionIds.includes(option.id) ? (
-                        <Badge variant="warning" size="sm">
-                          Tied
-                        </Badge>
-                      ) : (
-                        isLeader && (
-                          <Badge variant="info" size="sm">
-                            Leading
-                          </Badge>
-                        )
-                      )}
-                    </span>
-                  </span>
-                </button>
-                {voters.length > 0 && (
-                  /* The space around the avatars still picks the option; the avatars themselves only open the list. */
-                  <div className="flex px-3 pb-3 pl-10" onClick={(e) => e.target === e.currentTarget && setPickId(option.id)}>
+                kind="one"
+                selected={selectedId === option.id}
+                onClick={() => setPickId(option.id)}
+                title={option.title}
+                meta={[`${score} ${unit}${score === 1 ? '' : 's'}`, standing].filter(Boolean).join(' · ')}
+                footer={
+                  voters.length > 0 ? (
                     <SelectionAvatars
                       selections={voters.map((v) => ({
                         id: v.id,
@@ -237,15 +216,15 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
                       size="sm"
                       entityLabel="chose this"
                     />
-                  </div>
-                )}
-              </div>
+                  ) : undefined
+                }
+              />
             )
           })}
         </div>
-        <p className="text-xs text-[var(--text-muted)]">Answered as: {votingInstruction(method)}.</p>
+        <p className="text-meta text-[var(--text-muted)]">Answered as: {votingInstruction(method)}.</p>
 
-        <div className="space-y-2">
+        <div className="space-y-3">
           <ToggleRow checked={putOnPlan} onChange={(v) => patch({ plan: v })} title="Put it on the plan" hint={optionDate ? 'This option already has a date.' : 'Give the winner a day on the plan.'}>
             <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={(v) => patch({ date: v })} onStartTimeChange={(v) => patch({ time: v })} />
           </ToggleRow>
@@ -261,17 +240,6 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
               <Input label="Book by (optional)" type="date" value={dueDate} onChange={(e) => patch({ due: e.target.value })} fullWidth />
             </div>
           </ToggleRow>
-        </div>
-
-        {blocker && <p className="text-xs text-[var(--text-muted)]">{blocker}</p>}
-
-        <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <Button variant="ghost" onClick={onClose} disabled={decide.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={handleConfirm} isLoading={decide.isPending} disabled={!!blocker}>
-            {selected ? `Decide: ${selected.title}` : 'Decide'}
-          </Button>
         </div>
       </div>
     </Modal>

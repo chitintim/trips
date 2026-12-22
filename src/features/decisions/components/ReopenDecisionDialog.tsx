@@ -47,25 +47,33 @@ export function ReopenDecisionDialog({ isOpen, onClose, tripId, section, decided
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="sm" title={heading ?? `Reopen "${section.title}"?`}>
-      <div className="space-y-3">
-        {intro && <p className="text-sm text-[var(--text-secondary)]">{intro}</p>}
-        <p className="text-sm text-[var(--text-secondary)]">
-          {decidedTitle ? `"${decidedTitle}" will no longer be the answer. ` : ''}
-          The question opens again and everyone's existing answers are kept.
-        </p>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Anything already created from the answer, like something on the plan, a booking or a to-do, is{' '}
-          <strong>not undone automatically</strong>. Remove or update those yourself if they no longer apply.
-        </p>
-        <div className="flex justify-end gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <Button variant="ghost" onClick={onClose} disabled={updateSection.isPending}>
-            {cancelLabel ?? 'Cancel'}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      title={heading ?? 'Reopen this question?'}
+      footer={
+        <div className="flex flex-wrap gap-2 [&>*]:flex-1">
+          <Button variant="secondary" onClick={onClose} disabled={updateSection.isPending}>
+            {cancelLabel ?? 'Not now'}
           </Button>
           <Button onClick={handleReopen} isLoading={updateSection.isPending}>
             {confirmLabel ?? 'Reopen question'}
           </Button>
         </div>
+      }
+    >
+      <div className="space-y-3">
+        {!heading && <p className="break-words text-body font-semibold text-[var(--text-primary)]">{section.title}</p>}
+        {intro && <p className="text-body text-[var(--text-secondary)]">{intro}</p>}
+        <p className="text-body text-[var(--text-secondary)]">
+          {decidedTitle ? `"${decidedTitle}" will no longer be the answer. ` : ''}
+          The question opens again and everyone's existing answers are kept.
+        </p>
+        <p className="text-body text-[var(--text-secondary)]">
+          Anything already created from the answer, like something on the plan, a booking or a to-do, is{' '}
+          <strong>not undone automatically</strong>. Remove or update those yourself if they no longer apply.
+        </p>
       </div>
     </Modal>
   )

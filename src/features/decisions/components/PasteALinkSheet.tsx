@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Banner, Button, Input, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { formatMoney } from '../../../lib/money'
@@ -123,9 +123,21 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Pull details from a link">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      title="Pull details from a link"
+      footer={
+        preview ? (
+          <Button fullWidth onClick={handleApprove}>
+            Use these details
+          </Button>
+        ) : undefined
+      }
+    >
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-body text-[var(--text-secondary)]">
           Paste an Airbnb, Booking.com, restaurant, or Google Maps link. We’ll try to pull out the title, price and
           place for you to check before anything is used.
         </p>
@@ -148,48 +160,37 @@ export function PasteALinkSheet({ isOpen, onClose, tripId, onApproved, initialUr
             fullWidth
             autoFocus
           />
-          <Button type="submit" isLoading={loading} disabled={!url.trim()}>
+          <Button type="submit" variant={preview ? 'secondary' : 'primary'} isLoading={loading} missing={url.trim() ? null : { text: 'Paste a link first.' }}>
             Fetch
           </Button>
         </form>
 
         {error && (
-          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm flex items-center justify-between gap-3">
-            <span>{error}</span>
-            <Button type="button" size="sm" variant="outline" onClick={handleManualFallback}>
-              Type it in
-            </Button>
-          </div>
+          <Banner
+            tone="warn"
+            action={
+              <Button type="button" size="sm" variant="secondary" onClick={handleManualFallback}>
+                Type it in
+              </Button>
+            }
+          >
+            {error}
+          </Banner>
         )}
 
-        {nonOptionWarning && (
-          <div className="bg-[var(--surface-warn-soft)] border border-[var(--border-warn-soft)] text-[var(--text-warn-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
-            {nonOptionWarning}
-          </div>
-        )}
+        {nonOptionWarning && <Banner tone="warn">{nonOptionWarning}</Banner>}
 
         {preview && (
-          <div className="border border-[var(--border-default)] rounded-[var(--radius-md)] p-4 space-y-2">
-            <p className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide">Check before using</p>
-            <p className="font-semibold text-[var(--text-primary)]">{preview.title}</p>
-            {preview.description && <p className="text-sm text-[var(--text-secondary)]">{preview.description}</p>}
+          <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-4">
+            <p className="text-meta text-[var(--text-muted)]">Check before using</p>
+            <p className="break-words text-body font-semibold text-[var(--text-primary)]">{preview.title}</p>
+            {preview.description && <p className="break-words text-body text-[var(--text-secondary)]">{preview.description}</p>}
             {preview.price != null && (
-              <p className="text-sm text-[var(--text-primary)]">
-                {preview.currency ? formatMoney(preview.price, preview.currency) : preview.price}
-              </p>
+              <p className="text-body tabular-nums text-[var(--text-primary)]">{preview.currency ? formatMoney(preview.price, preview.currency) : preview.price}</p>
             )}
-            {preview.place_name && <p className="text-xs text-[var(--text-muted)]">📍 {preview.place_name}</p>}
-            <div className="flex justify-end pt-2">
-              <Button onClick={handleApprove}>Use these details</Button>
-            </div>
+            {preview.place_name && <p className="break-words text-meta text-[var(--text-muted)]">{preview.place_name}</p>}
           </div>
         )}
-
-        <div className="flex justify-end pt-2">
-          <Button variant="outline" onClick={handleClose}>
-            {preview ? 'Cancel' : 'Close'}
-          </Button>
-        </div>
       </div>
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />

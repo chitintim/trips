@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Button, Input, Modal, Select, useToast } from '../../../components/ui'
+import { Input, Modal, Select, SheetForm, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -75,8 +75,8 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="sm" title="Add a to-do">
-      <div className="space-y-4">
-        <Input label="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} required fullWidth />
+      <SheetForm onSubmit={handleCreate} submitLabel="Add to-do" pending={createAction.isPending || linking} missing={title.trim() ? null : { text: 'Say what needs doing.', field: 'followup-title' }} autoFocusSingleField={false}>
+        <Input id="followup-title" label="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} required fullWidth />
         <Select
           label="Who does it?"
           value={assignedTo}
@@ -89,15 +89,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
           }))}
         />
         <Input label="Due date (optional)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} fullWidth />
-        <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <Button variant="ghost" onClick={onClose} disabled={createAction.isPending || linking}>
-            Cancel
-          </Button>
-          <Button onClick={handleCreate} isLoading={createAction.isPending || linking} disabled={!title.trim()}>
-            Add to-do
-          </Button>
-        </div>
-      </div>
+      </SheetForm>
     </Modal>
   )
 }

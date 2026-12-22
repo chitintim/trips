@@ -12,6 +12,7 @@ import { shortDate } from '../lib/decideSheetModel'
 import { PlanWhenFields } from './PlanWhenFields'
 import type { Trip } from '../../../types'
 
+// one-primary: the form and the "already on the plan" answer never show together.
 export interface PutOnPlanTarget {
   optionId: string
   title: string
@@ -121,35 +122,41 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
 
   if (existingId) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`"${target.title}" is already on the plan`}>
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
-            {entry ? `It's on ${shortDate(entry.event_date)}. ` : ''}Nothing was added twice.
-          </p>
-          <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-            <Button variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-            <Button onClick={viewOnPlan}>View on the plan</Button>
-          </div>
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        size="sm"
+        title="Already on the plan"
+        footer={
+          <Button fullWidth onClick={viewOnPlan}>
+            View on the plan
+          </Button>
+        }
+      >
+        <div className="space-y-2">
+          <p className="break-words text-body font-semibold text-[var(--text-primary)]">{target.title}</p>
+          <p className="text-body text-[var(--text-secondary)]">{entry ? `It's on ${shortDate(entry.event_date)}. ` : ''}Nothing was added twice.</p>
         </div>
       </Modal>
     )
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="sm" title={`Put "${target.title}" on the plan`}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      title="Put it on the plan"
+      footer={
+        <Button fullWidth onClick={() => void guard.run(handleSave)} isLoading={saving} missing={date ? null : { text: 'Pick a day.' }}>
+          Put it on the plan
+        </Button>
+      }
+    >
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
+        <p className="break-words text-body font-semibold text-[var(--text-primary)]">{target.title}</p>
+        <p className="text-body text-[var(--text-secondary)]">Pick a day, and a time if it has one.</p>
         <PlanWhenFields tripStart={trip.start_date} tripEnd={trip.end_date} date={date} startTime={startTime} onDateChange={setDate} onStartTimeChange={setStartTime} />
-        <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
-          <Button variant="ghost" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button onClick={() => void guard.run(handleSave)} isLoading={saving} disabled={!date}>
-            Put it on the plan
-          </Button>
-        </div>
       </div>
     </Modal>
   )

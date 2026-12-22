@@ -19,6 +19,7 @@ import {
 } from '../lib/questionsModel'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 
+// one-primary: "Ask the group" shows only when there is nothing to list; "Answer all" and "Answer" are either/or.
 export interface QuestionsViewProps {
   trip: Trip
   list: UseQuestionListResult
@@ -160,7 +161,7 @@ export function QuestionsView({
                     Answer all ({needs.length})
                   </Button>
                 ) : (
-                  <Button fullWidth onClick={() => navigate(DEEP_LINKS.question(first.section.id).replace(/^[^?]*/, ''))}>
+                  <Button fullWidth onClick={() => navigate(DEEP_LINKS.question(first.section.id))}>
                     Answer
                   </Button>
                 )}

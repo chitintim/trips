@@ -5,6 +5,7 @@ import { freezeFlowIds, resolveFlowSteps, progressLabel, canAdvance, summariseFl
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { Trip } from '../../../types'
 
+// one-primary: a step shows only "Next"; the finish screen shows only one of "Answer them now" and "Done".
 export interface AnswerFlowProps {
   isOpen: boolean
   onClose: () => void

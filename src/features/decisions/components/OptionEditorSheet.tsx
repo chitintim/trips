@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal, Button, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
+import { Modal, Button, Disclosure, Icon, IconButton, Input, TextArea, Select, SheetForm, useToast } from '../../../components/ui'
 import { MoneyField } from '../../../components/ui/Input/MoneyField'
 import { useCreateOption, useUpdateOption, useDeleteOption, useUpdateSection, useSections, useVotes } from '../../../lib/queries/usePlanning'
 import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
@@ -299,16 +299,17 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         onSubmit={handleSave}
         submitLabel={isEditing ? 'Save changes' : 'Add option'}
         pending={isPending}
-        onCancel={handleClose}
+        missing={values.title.trim() ? null : { text: 'Add a title.', field: 'option-title' }}
+        autoFocusSingleField={false}
         extraActions={
           isEditing ? (
-            <Button type="button" variant="danger" size="sm" onClick={requestDelete} disabled={isPending || confirmingDelete}>
+            <Button type="button" variant="danger-quiet" size="sm" onClick={requestDelete} disabled={isPending || confirmingDelete}>
               Delete
             </Button>
           ) : undefined
         }
       >
-        <Input label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required />
+        <Input id="option-title" label="Title" value={values.title} onChange={(e) => updateField('title', e.target.value)} required />
         <TextArea
           label="Description (optional)"
           value={values.description}
@@ -319,24 +320,24 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
         {decisionShape === 'vote' && (
           <>
             <fieldset className="space-y-2">
-              <legend className="mb-1 block text-sm font-medium text-[var(--text-primary)]">How is this priced?</legend>
+              <legend className="mb-1 block text-meta font-semibold text-[var(--text-primary)]">How is this priced?</legend>
               {PRICING_CHOICES.map((choice) => (
                 <label
                   key={choice.basis}
-                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-3 ${
-                    values.basis === choice.basis ? 'border-accent-500 bg-[var(--surface-accent-soft)]' : 'border-[var(--border-subtle)]'
+                  className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-3 py-2 outline -outline-offset-1 ${
+                    values.basis === choice.basis ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : 'outline-1 outline-[var(--border-control)]'
                   }`}
                 >
                   <input
                     type="radio"
                     name="price-basis"
-                    className="mt-0.5 h-5 w-5 accent-accent-600"
+                    className="h-6 w-6 shrink-0 accent-[var(--action)]"
                     checked={values.basis === choice.basis}
                     onChange={() => chooseBasis(choice.basis)}
                   />
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium text-[var(--text-primary)]">{choice.label}</span>
-                    {values.basis === choice.basis && <span className="block text-xs text-[var(--text-muted)]">{PRICE_BASIS_HELP[choice.basis]}</span>}
+                    <span className="block text-body font-medium text-[var(--text-primary)]">{choice.label}</span>
+                    {values.basis === choice.basis && <span className="block text-meta text-[var(--text-muted)]">{PRICE_BASIS_HELP[choice.basis]}</span>}
                   </span>
                 </label>
               ))}
@@ -373,9 +374,9 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             </div>
 
             {values.basis === 'by_group_size' && (
-              <div className="space-y-2 p-3 bg-[var(--surface-sunken)] rounded-[var(--radius-md)]">
-                <p className="text-sm font-medium text-[var(--text-primary)]">Total price by group size</p>
-                <p className="text-xs text-[var(--text-muted)]">
+              <div className="space-y-2 p-3 bg-[var(--surface-sunken)] rounded-control">
+                <p className="text-body font-medium text-[var(--text-primary)]">Total price by group size</p>
+                <p className="text-meta text-[var(--text-muted)]">
                   For a venue that charges a different total depending on group size — e.g. "up to 6 people: £300", "up to 12: £450".
                 </p>
                 {values.tiers.map((row, i) => (
@@ -398,67 +399,61 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                       placeholder="Total price"
                       fullWidth
                     />
-                    <Button type="button" variant="ghost" size="sm" onClick={() => removeTierRow(i)} aria-label="Remove this row">
-                      ✕
-                    </Button>
+                    <IconButton icon="close" label="Remove this row" onClick={() => removeTierRow(i)} />
                   </div>
                 ))}
-                <Button type="button" variant="ghost" size="sm" onClick={addTierRow}>
-                  + Add a size
+                <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addTierRow}>
+                  Add a size
                 </Button>
               </div>
             )}
 
             {preview ? (
-              <p className="text-sm text-[var(--text-secondary)]" aria-live="polite" data-testid="price-preview">
+              <p className="text-body text-[var(--text-secondary)]" aria-live="polite" data-testid="price-preview">
                 <span className="font-medium text-[var(--text-primary)]">{preview.headline}</span> · {preview.basisLine}
               </p>
             ) : (
-              <p className="text-xs text-[var(--text-muted)]">No price yet — that’s fine, you can add one later.</p>
+              <p className="text-meta text-[var(--text-muted)]">No price yet — that’s fine, you can add one later.</p>
             )}
-            {problem && <p className="text-xs text-[var(--text-danger)]">{problem}</p>}
+            {problem && <p className="text-meta text-[var(--text-danger)]">{problem}</p>}
 
             {parentSection && (
               <label className="flex min-h-[44px] cursor-pointer items-start gap-3">
                 <input
                   type="checkbox"
-                  className="mt-0.5 h-5 w-5 accent-accent-600"
+                  className="h-6 w-6 shrink-0 accent-[var(--action)]"
                   checked={values.optionalCost}
                   onChange={(e) => updateField('optionalCost', e.target.checked)}
                 />
                 <span>
-                  <span className="block text-sm font-medium text-[var(--text-primary)]">{OPTIONAL_COST_LABEL}</span>
-                  <span className="block text-xs text-[var(--text-muted)]">{OPTIONAL_COST_HELP}</span>
+                  <span className="block text-body font-medium text-[var(--text-primary)]">{OPTIONAL_COST_LABEL}</span>
+                  <span className="block text-meta text-[var(--text-muted)]">{OPTIONAL_COST_HELP}</span>
                 </span>
               </label>
             )}
 
             {(values.gridRow || values.gridColumn || option?.price_type === 'per_person_tiered') && (
-              <details className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3" open={!!(values.gridRow || values.gridColumn)}>
-                <summary className="cursor-pointer text-sm font-medium text-[var(--text-primary)]">Grid layout</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <Input
-                    label="Matrix row"
-                    value={values.gridRow}
-                    onChange={(e) => updateField('gridRow', e.target.value)}
-                    placeholder="e.g. Level A"
-                    helperText="Options sharing a row/column pair form a matrix"
-                  />
-                  <Input
-                    label="Matrix column"
-                    value={values.gridColumn}
-                    onChange={(e) => updateField('gridColumn', e.target.value)}
-                    placeholder="e.g. Skis+Boots"
-                  />
-                </div>
-              </details>
+              <div className="-mx-4">
+                <Disclosure title="Grid layout" defaultOpen={!!(values.gridRow || values.gridColumn)}>
+                  <div className="grid grid-cols-2 gap-3 px-4 [&>*]:min-w-0">
+                    <Input
+                      label="Matrix row"
+                      value={values.gridRow}
+                      onChange={(e) => updateField('gridRow', e.target.value)}
+                      placeholder="e.g. Level A"
+                      helperText="Options sharing a row/column pair form a matrix"
+                    />
+                    <Input label="Matrix column" value={values.gridColumn} onChange={(e) => updateField('gridColumn', e.target.value)} placeholder="e.g. Skis+Boots" />
+                  </div>
+                </Disclosure>
+              </div>
             )}
           </>
         )}
 
         {decisionShape === 'personal' && (
-          <div className="space-y-3 p-3 bg-[var(--surface-sunken)] rounded-[var(--radius-md)]">
-            <p className="text-sm font-medium text-[var(--text-primary)]">Catalog pricing</p>
+          <div className="space-y-3 p-3 bg-[var(--surface-sunken)] rounded-control">
+            <p className="text-body font-medium text-[var(--text-primary)]">Catalog pricing</p>
             <div className="grid grid-cols-2 gap-3">
               <MoneyField
                 label="Price per day (optional)"
@@ -484,7 +479,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
             />
 
             <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-              <p className="text-xs font-medium text-[var(--text-secondary)]">Variants (optional — e.g. Adult vs Kids)</p>
+              <p className="text-meta font-medium text-[var(--text-secondary)]">Variants (optional — e.g. Adult vs Kids)</p>
               {values.variants.map((row, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <Input value={row.label} onChange={(e) => updateVariantRow(i, 'label', e.target.value)} placeholder="Label" fullWidth />
@@ -504,13 +499,11 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
                     placeholder="Flat"
                     className="w-24"
                   />
-                  <Button type="button" variant="ghost" size="sm" onClick={() => removeVariantRow(i)}>
-                    ✕
-                  </Button>
+                  <IconButton icon="close" label="Remove this variant" onClick={() => removeVariantRow(i)} />
                 </div>
               ))}
-              <Button type="button" variant="ghost" size="sm" onClick={addVariantRow}>
-                + Add a variant
+              <Button type="button" variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={addVariantRow}>
+                Add a variant
               </Button>
             </div>
           </div>

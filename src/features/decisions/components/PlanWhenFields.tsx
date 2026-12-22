@@ -20,7 +20,7 @@ export interface PlanWhenFieldsProps {
 export function PlanWhenFields({ tripStart, tripEnd, date, startTime, onDateChange, onStartTimeChange, disabled }: PlanWhenFieldsProps) {
   const note = tripStart && tripEnd && date ? dateNote(date, tripStart, tripEnd) : null
   return (
-    <div className="grid grid-cols-2 items-start gap-3">
+    <div className="grid grid-cols-2 items-start gap-3 [&>*]:min-w-0">
       <Input label="Day" type="date" value={date} onChange={(e) => onDateChange(e.target.value)} disabled={disabled} helperText={note?.text} required />
       <Input label="Time (optional)" type="time" value={startTime} onChange={(e) => onStartTimeChange(e.target.value)} disabled={disabled} />
     </div>

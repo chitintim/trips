@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Button, Input, useToast } from '../../../components/ui'
+import { Button, Icon, Input, useToast } from '../../../components/ui'
 import { externalHostLabel, safeExternalUrl } from '../../../lib/externalLink'
 import { useSuggestOption, useWithdrawSuggestion } from '../../../lib/queries/useSuggestions'
 import { SUGGEST_ENTRY_LABEL, SUGGEST_TITLE_MAX, normalizeSuggestionLink, validateSuggestion } from '../lib/suggestOption'
@@ -44,22 +44,21 @@ export function SuggestOptionRow({ tripId, sectionId, onAdded }: { tripId: strin
 
   if (!open) {
     return (
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <span aria-hidden="true">＋ </span>
+      <Button variant="quiet" size="sm" leftIcon={<Icon name="add" size={20} />} onClick={() => setOpen(true)}>
         {SUGGEST_ENTRY_LABEL}
       </Button>
     )
   }
 
   return (
-    <form onSubmit={submit} className="space-y-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] p-3" aria-label={SUGGEST_ENTRY_LABEL}>
+    <form onSubmit={submit} className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-3" aria-label={SUGGEST_ENTRY_LABEL}>
       <Input label="Your suggestion" value={title} maxLength={SUGGEST_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Hotel Aurora" autoFocus />
       <Input label="Link (optional)" type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://..." />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={reset} disabled={suggest.isPending}>
-          Cancel
+        <Button type="button" variant="quiet" size="sm" onClick={reset} disabled={suggest.isPending}>
+          Not now
         </Button>
-        <Button type="submit" size="sm" isLoading={suggest.isPending}>
+        <Button type="submit" variant="secondary" size="sm" isLoading={suggest.isPending}>
           Add option
         </Button>
       </div>
@@ -74,11 +73,12 @@ export function SuggestedMeta({ tripId, optionId, label, canWithdraw, sourceUrl 
   const { showToast } = useToast()
   const withdraw = useWithdrawSuggestion(tripId)
   return (
-    <p className="mt-1 flex items-center gap-2 pl-1 text-xs text-[var(--text-muted)]">
+    <p className="flex flex-wrap items-center gap-x-3 text-meta text-[var(--text-muted)]">
       <span>{label}</span>
       {href && host && (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-700 underline-offset-2 hover:underline dark:text-accent-300">
-          ↗ {host}
+        <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-medium text-[var(--text-action)] underline-offset-2 hover:underline">
+          <Icon name="external" size={20} />
+          {host}
         </a>
       )}
       {canWithdraw && (
@@ -91,7 +91,7 @@ export function SuggestedMeta({ tripId, optionId, label, canWithdraw, sourceUrl 
               onError: (err) => showToast({ type: 'error', message: "Couldn't withdraw this", description: err.message }),
             })
           }
-          className="font-medium text-accent-700 underline-offset-2 hover:underline disabled:opacity-60 dark:text-accent-300"
+          className="inline-flex min-h-11 items-center font-medium text-[var(--text-action)] underline-offset-2 hover:underline disabled:opacity-60"
         >
           Withdraw
         </button>

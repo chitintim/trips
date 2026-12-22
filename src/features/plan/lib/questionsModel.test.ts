@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUP_HEADINGS, daysBannerText, defaultLens, groupQuestions, questionsEmptyState, selectDaysItems, selectMapItems, showAnswerAll } from './questionsModel'
+import { GROUP_HEADINGS, questionStatusLine, daysBannerText, defaultLens, groupQuestions, questionsEmptyState, selectDaysItems, selectMapItems, showAnswerAll } from './questionsModel'
 import { option, section, vote } from '../../decisions/lib/answerFixtures'
 import type { PlanItem } from './planItems'
 
@@ -132,5 +132,28 @@ describe('selectMapItems', () => {
     const booked = it0({ id: 'booked', stage: 'booked' })
     const open = it0({ id: 'open', sectionId: 's2' })
     expect(selectMapItems([event, loser, winner, booked, open], decided).map((i) => i.id)).toEqual(['e', 'winner', 'booked', 'open'])
+  })
+})
+
+describe('questionStatusLine', () => {
+  const card = (over: Partial<Parameters<typeof questionStatusLine>[0]['card']> = {}): Parameters<typeof questionStatusLine>[0]['card'] => ({
+    stage: 'open',
+    viewerState: 'needs_answer',
+    counts: { answered: 5, total: 12, label: '5 of 12 answered' },
+    deadline: null,
+    decided: null,
+    ownClosedLabel: null,
+    ...over,
+  })
+  it('says how far along an open question is, and whether you have answered', () => {
+    expect(questionStatusLine({ card: card(), needsAnswer: true })).toBe('5 of 12 answered')
+    expect(questionStatusLine({ card: card() })).toBe('Not answered yet · 5 of 12 answered')
+    expect(questionStatusLine({ card: card({ viewerState: 'answered', deadline: { iso: 'x', label: 'answer by Sat 9 Jan', passed: false } }) })).toBe('You’ve answered · 5 of 12 answered · answer by Sat 9 Jan')
+  })
+  it('names what was decided, and says when there is nothing to answer', () => {
+    expect(questionStatusLine({ card: card({ stage: 'decided', decided: { optionId: 'o', title: 'Villa Shirakaba' } }) })).toBe('Villa Shirakaba')
+    expect(questionStatusLine({ card: card({ stage: 'booked', ownClosedLabel: 'Answers closed' }) })).toBe('Answers closed')
+    expect(questionStatusLine({ card: card({ stage: 'closed', counts: { answered: 0, total: 12, label: '' } }) })).toBe('Nobody answered')
+    expect(questionStatusLine({ card: card({ viewerState: 'no_options' }), canManage: true })).toBe('No options yet. Add some so people can answer.')
   })
 })

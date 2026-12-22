@@ -38,10 +38,9 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
 
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
   ({ selected = false, onClick, onDismiss, icon, size: _size, disabled, className = '', children, ...props }, ref) => {
-    const stateStyles = selected
-      ? 'border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)] font-semibold'
-      : 'border-[var(--border-default)] bg-[var(--surface-raised)] text-[var(--text-primary)] font-medium hover:bg-[var(--surface-sunken)]'
-    const shared = 'border text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40'
+    // The look is the `chip` utility in src/index.css, shared with the wrapped tabs.
+    const shared = 'chip transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40'
+    const chosen = selected ? '' : undefined
 
     const body = (
       <button
@@ -50,9 +49,8 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
         disabled={disabled}
         onClick={onClick}
         aria-pressed={selected}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 py-2 text-left ${shared} ${stateStyles} ${
-          onDismiss ? 'rounded-l-full border-r-0 pl-4 pr-2' : `rounded-full px-4 ${className}`
-        }`.trim()}
+        data-selected={chosen}
+        className={`text-left ${shared} ${onDismiss ? 'rounded-r-none border-r-0 pr-2' : className}`.trim()}
         {...props}
       >
         {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
@@ -72,7 +70,8 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
           disabled={disabled}
           onClick={onDismiss}
           aria-label="Remove"
-          className={`inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-r-full border-l-0 ${shared} ${stateStyles}`}
+          data-selected={chosen}
+          className={`w-11 shrink-0 rounded-l-none border-l-0 px-0 ${shared}`}
         >
           <Icon name="close" size={20} />
         </button>

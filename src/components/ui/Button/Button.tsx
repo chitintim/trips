@@ -117,6 +117,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     const [showMissing, setShowMissing] = useState(false)
     // Once it has been filled in, a later gap waits for the next tap before saying so again.
     if (!missing && showMissing) setShowMissing(false)
+    // While the field the line is about is marked (tapped and pointed at), the field names the line too. Again after every render: the line
+    // may have moved on to another field, or the field may have drawn its attributes afresh.
+    const markedField = showMissing ? missing?.field : undefined
+    useEffect(() => {
+      const field = markedField ? document.getElementById(markedField) : null
+      if (!field) return
+      const ids = () => (field.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== noteId)
+      field.setAttribute('aria-describedby', [...ids(), noteId].join(' '))
+      return () => {
+        const rest = ids().join(' ')
+        if (rest) field.setAttribute('aria-describedby', rest)
+        else field.removeAttribute('aria-describedby')
+      }
+    })
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
       if (missing) {
         e.preventDefault() // a submit button must not submit either

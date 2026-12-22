@@ -60,7 +60,7 @@ export function SegmentedControl<T extends string = string>({
             tabIndex={isActive ? 0 : -1}
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
-            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-badge px-2 text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-control px-2 text-meta transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40 ${
               fullWidth ? 'flex-auto' : ''
             } ${
               isActive

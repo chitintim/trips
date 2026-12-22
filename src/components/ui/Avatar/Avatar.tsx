@@ -83,7 +83,7 @@ function nameOnRow(row: unknown): string {
 
 /** A person's own colour, softened into the surface, so that no disc shouts and dark ink reads on it in both themes. */
 const softDisc = (colour: string) => ({ '--disc': colour }) as CSSProperties
-const DISC = 'bg-[color-mix(in_srgb,var(--disc)_24%,var(--surface-raised))]'
+const DISC = 'bg-[color-mix(in_srgb,var(--disc)_var(--disc-mix),var(--surface-raised))]'
 const NO_COLOUR = 'bg-[var(--surface-sunken)]'
 
 const shapeStyles = {

@@ -168,7 +168,7 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
         disabled={disabled}
         onClick={() => onChange(value)}
         className={`
-          max-md:in-data-wrap:rounded-full max-md:in-data-wrap:border ${isActive ? 'max-md:in-data-wrap:border-[var(--action)] max-md:in-data-wrap:bg-[var(--action-soft)]' : 'max-md:in-data-wrap:border-[var(--border-default)] max-md:in-data-wrap:bg-[var(--surface-raised)]'}
+          max-md:in-data-wrap:chip
           relative shrink-0 min-h-11 px-3 py-2 text-body font-medium whitespace-nowrap
           transition-colors duration-150
           focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]

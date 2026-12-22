@@ -97,6 +97,34 @@
   &:first-child::before { display: none; }
 }
 
+/* A line above a block that is not a row: 16px in from both sides, drawn even above the first. A row has row-line. */
+@utility inset-line {
+  position: relative;
+  &::before { content: ''; position: absolute; top: 0; left: 1rem; right: 1rem; height: 1px; background: var(--border-subtle); pointer-events: none; }
+}
+
+/* The one chip: Chip, and the tabs of <Tabs.List wrap> on a phone. Chosen is said by data-selected or aria-selected. */
+@utility chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: 500;
+  &:hover { background: var(--surface-sunken); }
+  &[data-selected], &[aria-selected='true'] { border-color: var(--action); background: var(--action-soft); color: var(--text-action); font-weight: 600; }
+}
+
 /* ====================================================================== */
 /* Base surface / text tokens - swap by color-scheme and .dark override   */
 /* ====================================================================== */
@@ -136,6 +164,8 @@
   --surface-warn-soft: #faefd9;
 
   --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
+  /* How much of a person's own colour is in their disc. */
+  --disc-mix: 24%;
 
   /* The chosen segment: a raised tile in light; in dark it needs a lighter fill and an outline to be seen. */
   --segment-on: #ffffff;
@@ -183,9 +213,10 @@
     --text-success: #7fcf98;
     --surface-success-soft: #1b3123;
     --text-warn: #eac072;
-    --surface-warn-soft: #382b12;
+    --surface-warn-soft: #332b1e;
 
     --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
+    --disc-mix: 40%;
     --segment-on: #4d473f;
     --segment-ring: #8f8678;
   }
@@ -222,9 +253,10 @@
   --text-success: #7fcf98;
   --surface-success-soft: #1b3123;
   --text-warn: #eac072;
-  --surface-warn-soft: #382b12;
+  --surface-warn-soft: #332b1e;
 
   --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
+  --disc-mix: 40%;
   --segment-on: #4d473f;
   --segment-ring: #8f8678;
 }
@@ -263,6 +295,8 @@
   --surface-warn-soft: #faefd9;
 
   --shadow-float: 0 8px 28px rgb(31 28 24 / 0.18);
+  /* How much of a person's own colour is in their disc. */
+  --disc-mix: 24%;
   --segment-on: #ffffff;
   --segment-ring: transparent;
 }
@@ -563,4 +597,19 @@ body:has([aria-modal='true']) .toast-stack {
     width: min(24rem, calc(100vw - 2rem));
     transform: translateX(-50%);
   }
+}
+
+/* Stacked sheets (components/ui/Modal/modalStack.ts). Only the top one is seen: the one below stays mounted, with its scroll and what was typed,
+   but hidden. The first sheet's dimming stays for all of them, so it neither doubles nor flickers. Unlayered, to beat the utilities. */
+[data-modal-root][data-sheet-below] [data-sheet-panel] {
+  visibility: hidden;
+}
+[data-modal-root][data-sheet-over] {
+  background: transparent;
+}
+
+/* A Disclosure draws its own inset line; a divided list around it does not add an edge to edge one. */
+.divide-y > [data-disclosure] {
+  border-top-width: 0;
+  border-bottom-width: 0;
 }

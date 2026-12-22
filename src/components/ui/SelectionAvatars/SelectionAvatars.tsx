@@ -217,7 +217,7 @@ export function SelectionAvatars({
       <button
         ref={buttonRef}
         type="button"
-        className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
+        className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-[var(--text-secondary)] -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
         onClick={() => setShowPopover((open) => !open)}
         aria-label="View all selections"
         aria-expanded={showPopover}

@@ -27,6 +27,7 @@ export { OptionCard } from './OptionCard'
 export type { OptionCardProps } from './OptionCard'
 
 // Form Components
+export { LABEL_CLASS } from './labelClass'
 export { Button } from './Button'
 export type { MissingField } from './Button'
 export { Input } from './Input'

@@ -304,6 +304,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
               ${className}
             `.trim().replace(/\s+/g, ' ')}
             tabIndex={-1}
+            data-sheet-panel=""
             style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
             {...props}
           >

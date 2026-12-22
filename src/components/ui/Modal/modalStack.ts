@@ -151,7 +151,13 @@ function applyInert() {
   if (typeof document === 'undefined') return
   const top = stack[stack.length - 1]
   setInert(document.getElementById('root'), stack.length > 0)
-  for (const e of stack) setInert(e.getRoot(), e !== top)
+  stack.forEach((e, i) => {
+    const root = e.getRoot()
+    setInert(root, e !== top)
+    // Seen (src/index.css): a sheet under another is hidden, and one over another leaves the dimming to the first.
+    root?.toggleAttribute('data-sheet-below', e !== top)
+    root?.toggleAttribute('data-sheet-over', i > 0)
+  })
 }
 
 // ---------------------------------------------------------------------------

@@ -18,7 +18,7 @@ export function TickCircle({ checked, onChange, label, disabled }: TickCirclePro
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span className={`flex h-7 w-7 items-center justify-center rounded-full border-2 ${checked ? 'border-[var(--action)] bg-[var(--action)] text-[var(--on-action)]' : 'border-[var(--border-control)]'}`}>
         {checked && <Icon name="check" size={20} />}

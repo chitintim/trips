@@ -97,13 +97,13 @@ jobs:
       - id: read
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
 
-  # Playwright smoke. Slower and less steady than the rest, so deploy.yml does not wait for it; it is here so a red smoke test is seen
-  # on every push to master as well as on pull requests.
+  # Playwright smoke and browser pass. Slower and less steady than the rest, so deploy.yml does not wait for them; they are here so a red test
+  # is seen on every push to master as well as on pull requests.
   #
-  # It runs in Playwright's own image, which already holds the browsers and the Linux libraries they need, so nothing is installed
+  # They run in Playwright's own image, which already holds the browsers and the Linux libraries they need, so nothing is installed
   # on the day. (`playwright install --with-deps` fetches some 70 packages from the Ubuntu mirror; on 2026-12-22 the mirror was so
   # slow that the job's 20 minutes ran out before a single test.)
-  e2e:
+  e2e-smoke:
     needs: playwright-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -122,14 +122,42 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
-      # The built app (built once, by this config's web server), signed in against a mocked backend (no real server is contacted).
-      - name: E2E browser pass
-        if: ${{ !cancelled() }}
-        run: npx playwright test -c playwright.browser.config.ts
       - name: Keep the Playwright report when it fails
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-smoke
+          path: playwright-report/
+          retention-days: 7
+
+  # The built app, signed in against a mocked backend (no real server is contacted). In four parts, each building the app once by the
+  # config's web server: in one job it needs about 22 minutes, more than the 20 it may take.
+  e2e:
+    needs: playwright-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: E2E browser pass (part ${{ matrix.shard }} of 4)
+        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/4 --reporter=list,html
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+      - name: Keep the Playwright report when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-shard-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7

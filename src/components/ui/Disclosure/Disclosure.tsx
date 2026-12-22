@@ -17,7 +17,8 @@ export function Disclosure({ title, meta, defaultOpen = false, open, onOpenChang
   const isOpen = open ?? inner
   const bodyId = useId()
   return (
-    <div>
+    // Its own line, 16px in, when it follows something; none as the first of its box.
+    <div data-disclosure="" className="row-line">
       {/* A row that opens in place: like any two rows of a list, it may touch its neighbours. */}
       <button
         data-row=""

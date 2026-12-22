@@ -10,6 +10,8 @@ import {
 
 /** 44px or more: Tailwind's h-11 / min-h-11 and up. */
 const TALL = /(?<![\w-])(?:min-)?h-(?:11|12|14)(?![\w-])/
+  // `chip` is 44px high in src/index.css.
+  const tall = new RegExp(`${TALL.source}|(?<![\\w-])chip(?![\\w-])`)
 
 describe('every control is at least 44px high', () => {
   it('buttons, chips, segments, tabs, fields and icon buttons', () => {
@@ -35,7 +37,7 @@ describe('every control is at least 44px high', () => {
     )
     const controls = [...document.querySelectorAll('button')]
     expect(controls.length).toBeGreaterThanOrEqual(13)
-    for (const el of controls) expect(el.className, el.textContent || el.getAttribute('aria-label') || '').toMatch(TALL)
+    for (const el of controls) expect(el.className, el.textContent || el.getAttribute('aria-label') || '').toMatch(tall)
   })
 
   it('fields of every size are 48px with 16px text and a control outline', () => {
@@ -199,9 +201,11 @@ describe('parts', () => {
         <SegmentedControl options={[{ value: 'a', label: 'Questions', badge: 3 }]} value="a" onChange={() => {}} />
       </>
     )
-    const chip = screen.getByRole('button', { name: 'All' }).className
-    expect(chip).toContain('bg-[var(--action-soft)]')
-    expect(chip).not.toContain('text-white')
+    const chip = screen.getByRole('button', { name: 'All' })
+    // The chosen look is the `chip` utility's, in src/index.css.
+    expect(chip.className).toMatch(/(?<![\w-])chip(?![\w-])/)
+    expect(chip.hasAttribute('data-selected')).toBe(true)
+    expect(chip.className).not.toContain('text-white')
     expect(screen.getByLabelText('3 open').className).not.toContain('bg-')
   })
 
@@ -217,7 +221,7 @@ describe('parts', () => {
     render(<UserAvatar alt="olivia" avatarData={{ emoji: '🦊', bgColor: '#ff0000' }} />)
     const disc = screen.getByRole('img', { name: 'olivia' })
     expect(disc.style.getPropertyValue('--disc')).toBe('#ff0000')
-    expect(disc.className).toContain('var(--disc)_24%')
+    expect(disc.className).toContain('var(--disc)_var(--disc-mix)')
     expect(disc.className).not.toContain('text-white')
   })
 

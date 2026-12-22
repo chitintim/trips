@@ -1,6 +1,8 @@
+import { Children } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
+import { isOwnAddress, linkName } from '../../../lib/readableTitle'
 
 export interface MarkdownProps {
   /** Raw markdown source. */
@@ -39,16 +41,21 @@ export function Markdown({ children, className = '' }: MarkdownProps) {
           h5: ({ children }) => <h5 className="text-body font-medium text-[var(--text-secondary)]">{children}</h5>,
           h6: ({ children }) => <h6 className="text-meta font-semibold text-[var(--text-muted)]">{children}</h6>,
           p: ({ children }) => <p className="leading-relaxed">{children}</p>,
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[var(--text-action)] underline underline-offset-2 break-all"
-            >
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => {
+            // A bare address is called by its site; a written title stays. The site name moves to a new line whole before it breaks.
+            const text = Children.toArray(children)
+            const bare = !!href && text.every((c) => typeof c === 'string') && isOwnAddress(text.join(''), href)
+            return (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`text-[var(--text-action)] underline underline-offset-2 ${bare ? 'inline-block max-w-full break-all' : 'break-words'}`}
+              >
+                {bare ? linkName(href) : children}
+              </a>
+            )
+          },
           ul: ({ children }) => <ul className="list-disc pl-6 space-y-1">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal pl-6 space-y-1">{children}</ol>,
           li: ({ children }) => <li className="leading-relaxed">{children}</li>,

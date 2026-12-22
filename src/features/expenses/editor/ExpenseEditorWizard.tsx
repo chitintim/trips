@@ -34,6 +34,9 @@ import { OneScreenForm } from './OneScreenForm'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
+import { queryKeys } from '../../../lib/queries/queryKeys'
+import { restoreExpense, restoreRefusalMessage } from '../../../lib/queries/useExpenseUndo'
+import { ExpenseHistoryNote } from './ExpenseHistoryNote'
 import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type SendOutcome } from '../claims/receiptTable'
 import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
@@ -381,11 +384,27 @@ export function ExpenseEditorWizard({
     }
   }
 
+  /** Put a just-deleted expense back (the Undo on the "Expense deleted" toast). Runs after this screen has closed, so it touches no screen state. */
+  const undoDelete = async (expenseId: string) => {
+    try {
+      await restoreExpense(expenseId)
+      showToast({ type: 'success', message: 'Expense put back' })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't put the expense back", description: restoreRefusalMessage(err) })
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.expenses(trip.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(trip.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.actions(trip.id) })
+    }
+  }
+
   const handleDelete = async () => {
     if (!editingExpense) return
     try {
-      await deleteExpense.mutateAsync(editingExpense.id)
-      showToast({ type: 'success', message: 'Expense deleted' })
+      const deletedId = editingExpense.id
+      await deleteExpense.mutateAsync(deletedId)
+      // Undo: the database keeps the deleted expense (with its splits, and a receipt's items and claims) for 30 days; the toast offers it for a few seconds.
+      showToast({ type: 'success', message: 'Expense deleted', duration: 8000, action: { label: 'Undo', onClick: () => void undoDelete(deletedId) } })
       setConfirmingDelete(false)
       handleClosed()
     } catch (err) {
@@ -738,6 +757,15 @@ export function ExpenseEditorWizard({
 
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
+      {isEditMode && editingExpense && (
+        <ExpenseHistoryNote
+          tripId={trip.id}
+          expenseId={editingExpense.id}
+          currency={editingExpense.currency}
+          tripTimeZone={(trip as { time_zone?: string | null }).time_zone}
+          nameOf={(id) => participants.find((p) => p.user_id === id)?.user.full_name || 'someone'}
+        />
+      )}
       <OneScreenForm
         draft={draft}
         onChange={patchDraft}
@@ -777,7 +805,7 @@ export function ExpenseEditorWizard({
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this expense?">
           <div className="space-y-4">
             <p className="text-sm text-[var(--text-secondary)]">
-              This can't be undone.
+              You can undo this for a few seconds afterwards.
               {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}
             </p>
             <div className="flex items-center gap-3">

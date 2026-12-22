@@ -1,0 +1,115 @@
+/**
+ * Pure logic for "Record a payment" (W5-B): the form's validation, the plain-words messages for what the database can refuse, and the button / toast wording.
+ * No React and no network here, so every sentence is tested.
+ */
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
+import { formatMoneyMinor } from '../lib/formatMoney'
+
+export type PaymentDirection = 'i_paid' | 'they_paid'
+
+export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const
+
+export interface RecordPaymentForm {
+  direction: PaymentDirection
+  otherUserId: string
+  amountText: string
+  /** One of PAYMENT_METHODS. */
+  method: string
+  /** Used when `method` is 'Other'. */
+  customMethod: string
+  /** YYYY-MM-DD, the day it was paid. */
+  paidOn: string
+  note: string
+}
+
+export type RecordPaymentCheck =
+  | { ok: true; amountMajor: number; amountMinor: number; method: string | null; note: string | null }
+  | { ok: false; field: 'person' | 'amount' | 'date' | 'method'; reason: string; /** A blank amount: stay quiet until the person types. */ quiet: boolean }
+
+/** The most a hand-recorded payment can be dated ahead of today (the database allows one day for time zones). */
+export function validateRecordPayment(form: RecordPaymentForm, currency: string, today: string): RecordPaymentCheck {
+  if (!form.otherUserId) return { ok: false, field: 'person', reason: form.direction === 'i_paid' ? 'Choose who you paid.' : 'Choose who paid you.', quiet: true }
+  const parsed = parseMoneyInput(form.amountText, currency)
+  if (!parsed.ok) return { ok: false, field: 'amount', reason: parsed.reason, quiet: parsed.empty }
+  if (parsed.minor <= 0) return { ok: false, field: 'amount', reason: 'Enter an amount above zero.', quiet: false }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.paidOn)) return { ok: false, field: 'date', reason: 'Choose the day it was paid.', quiet: false }
+  if (form.paidOn > today) return { ok: false, field: 'date', reason: "That day hasn't happened yet.", quiet: false }
+  const method = form.method === 'Other' ? form.customMethod.trim() : form.method
+  if (form.method === 'Other' && !method) return { ok: false, field: 'method', reason: 'Say how it was paid.', quiet: true }
+  return { ok: true, amountMajor: parsed.value, amountMinor: parsed.minor, method: method || null, note: form.note.trim() || null }
+}
+
+/** What the primary button says: the outcome, not "Submit". */
+export function recordButtonLabel(form: RecordPaymentForm, currency: string, otherName: string, check: RecordPaymentCheck): string {
+  if (!check.ok) return 'Record payment'
+  const money = formatMoneyMinor(check.amountMinor, currency)
+  return form.direction === 'i_paid' ? `Record that I paid ${otherName} ${money}` : `Record that ${otherName} paid me ${money}`
+}
+
+/** The sentence under the form: what happens next, for whom. */
+export function recordHint(direction: PaymentDirection, otherName: string): string {
+  return direction === 'i_paid'
+    ? `${otherName} will be asked to confirm they received it. Until they do, it doesn't change the balances.`
+    : `This counts straight away: you are saying you received it, which only lowers what ${otherName} owes you.`
+}
+
+export function recordedToast(status: string, direction: PaymentDirection, otherName: string, replayed: boolean): { message: string; description?: string } {
+  if (replayed) return { message: 'Payment recorded', description: 'It was already saved.' }
+  return status === 'confirmed' || direction === 'they_paid'
+    ? { message: 'Payment recorded', description: `${otherName}'s payment is counted in the balances.` }
+    : { message: 'Payment recorded', description: `Waiting for ${otherName} to confirm they received it.` }
+}
+
+/** The warning shown when the amount is more than the payer owes (plus 10%). */
+export function overDebtWarning(figuresOwesMinor: number, currency: string, direction: PaymentDirection, otherName: string): string {
+  const who = direction === 'i_paid' ? 'you owe' : `${otherName} owes`
+  return figuresOwesMinor <= 0
+    ? `By the current balances ${direction === 'i_paid' ? 'you owe nothing' : `${otherName} owes nothing`}. Record it anyway if it is right.`
+    : `That is more than the ${formatMoneyMinor(figuresOwesMinor, currency)} ${who} in total. Record it anyway if it is right.`
+}
+
+/** A refusal in plain words (by the database's hint). Never a raw message. */
+export function recordPaymentErrorMessage(err: unknown): string {
+  const e = err as { hint?: string; message?: string } | null
+  switch (e?.hint) {
+    case 'frozen':
+      return 'Balances are frozen while people settle up, so the payments are the ones listed on Settle up. Mark one of those as paid, or ask an organiser to unfreeze.'
+    case 'not_member':
+      return "That person isn't on this trip, or you aren't."
+    case 'not_party':
+      return 'You can only record a payment you made or one you received.'
+    case 'amount':
+      return "That amount doesn't work for this currency. Check the decimals."
+    case 'date':
+      return "That day hasn't happened yet."
+    case 'client_id_taken':
+      return "Couldn't record that payment. Close this and try again."
+    case 'reload':
+      return e.message ?? 'Payments are being updated. Reload the page and try again.'
+    default:
+      return "Couldn't record the payment. Check your connection and try again."
+  }
+}
+
+/** A refusal to remove a hand-recorded payment. */
+export function removePaymentErrorMessage(err: unknown): string {
+  const e = err as { hint?: string; message?: string } | null
+  switch (e?.hint) {
+    case 'frozen':
+      return 'Balances are frozen, so this payment is part of what people are settling. An organiser can unfreeze them first.'
+    case 'not_allowed':
+      return "You can't remove this payment. Ask an organiser."
+    case 'not_recorded':
+      return 'This payment is from the suggested list, so it can be undone with "I haven\'t paid yet" instead.'
+    case 'reload':
+      return e.message ?? 'Payments are being updated. Reload the page and try again.'
+    default:
+      return "Couldn't remove the payment. Check your connection and try again."
+  }
+}
+
+export const REMOVE_PAYMENT_TITLE = 'Remove this payment?'
+export const removePaymentBody = (receiverName: string, confirmed: boolean) =>
+  confirmed
+    ? `It was recorded by hand and ${receiverName} has already received it. Removing it puts the money back on the balances.`
+    : `It was recorded by hand, so there is no suggestion to go back to. ${receiverName} is no longer asked to confirm it.`

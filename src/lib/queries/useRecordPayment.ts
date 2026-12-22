@@ -1,0 +1,127 @@
+/**
+ * "Record a payment" (W5-B): "I paid Sam £40" at any time, without freezing the trip.
+ *
+ * One idempotent RPC (record_payment, migration 20261222180000): the payer's record waits for the receiver to confirm, exactly as a marked-paid payment does; the
+ * receiver's own record ("Sam paid me") is confirmed at once. This file only talks to the database and refreshes the screens; the wording and validation live in
+ * src/features/expenses/settle-up/recordPaymentLogic.ts.
+ *
+ * Email: the payer's record is a payment that has just become "marked paid", which is the one event the app already emails the receiver about (payment-notice, event
+ * 'paid'), so it goes through the same helper the Mark paid sheet uses. Nothing new is sent. Pass `notifyReceiver: false` to send nothing (the hook for a different
+ * policy, e.g. when reminders move to W4-B's rules).
+ */
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { callRpc, isMissingRpc, rpcError, type RpcError } from './useExpenses'
+import { queryKeys } from './queryKeys'
+import { notifyPaymentEventAndRefresh } from './notifyPaymentEvent'
+import type { Settlement } from './useSettlements'
+
+/** What record_payment answers. `replayed` = this exact request had been recorded already (a double tap or a retry): nothing new was written. */
+export interface RecordPaymentResult {
+  id: string
+  status: 'marked_paid' | 'confirmed'
+  amount: number
+  from_user_id: string
+  to_user_id: string
+  replayed: boolean
+  /** What the payer owed (minor units) just before this payment; null on a replay. */
+  owes_minor: number | null
+}
+
+export interface RecordPaymentArgs {
+  tripId: string
+  /** The person who received the money. */
+  toUserId: string
+  /** The person who paid. Leave out when you are the payer; set it (to someone else) when you are the receiver and are recording "they paid me". */
+  fromUserId?: string | null
+  /** The amount in the trip's own currency, in major units (the server checks the decimals). */
+  amountMajor: number
+  note?: string | null
+  method?: string | null
+  /** The day it was paid, YYYY-MM-DD (default today). */
+  paidOn?: string | null
+  /** The id the form chose when it opened: the same id sent twice makes one payment. */
+  clientId: string
+  /** "Record it anyway", after the "more than you owe" warning. */
+  confirmOver?: boolean
+}
+
+/** A thrown Error with the database's plain message plus `hint` / `code` / `details`. */
+export type RecordPaymentError = Error & { hint?: string; code?: string; details?: string }
+
+function toError(error: RpcError & { details?: string }): RecordPaymentError {
+  return Object.assign(rpcError(error), { details: error.details })
+}
+
+/** `true` for a row made with "Record a payment" (it can be removed, never taken back to a suggestion). */
+export function isRecordedByHand(s: Pick<Settlement, 'id'> & { recorded_adhoc?: boolean | null }): boolean {
+  return s.recorded_adhoc === true
+}
+
+/** The figures an 'over_debt' refusal carries (minor units), or null when the error is something else. */
+export function overDebtFigures(err: unknown): { owesMinor: number; amountMinor: number } | null {
+  const e = err as { hint?: string; details?: string } | null
+  if (!e || e.hint !== 'over_debt') return null
+  try {
+    const d = JSON.parse(e.details ?? '{}') as { owes_minor?: unknown; amount_minor?: unknown }
+    return { owesMinor: Number(d.owes_minor ?? 0), amountMinor: Number(d.amount_minor ?? 0) }
+  } catch {
+    return { owesMinor: 0, amountMinor: 0 }
+  }
+}
+
+export async function recordPayment(a: RecordPaymentArgs): Promise<RecordPaymentResult> {
+  const { data, error } = await callRpc('record_payment', {
+    p_trip_id: a.tripId,
+    p_to_user: a.toUserId,
+    p_amount: a.amountMajor,
+    p_note: a.note ?? null,
+    p_client_id: a.clientId,
+    p_from_user: a.fromUserId ?? null,
+    p_method: a.method ?? null,
+    p_paid_on: a.paidOn ?? null,
+    p_confirm_over: a.confirmOver ?? false,
+  })
+  if (error) {
+    if (isMissingRpc(error, 'record_payment')) throw Object.assign(new Error('Recording payments is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
+    throw toError(error)
+  }
+  return data as RecordPaymentResult
+}
+
+export async function removeRecordedPayment(settlementId: string): Promise<{ removed: boolean; already: boolean }> {
+  const { data, error } = await callRpc('delete_recorded_payment', { p_settlement_id: settlementId })
+  if (error) {
+    if (isMissingRpc(error, 'delete_recorded_payment')) throw Object.assign(new Error('Removing payments is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
+    throw toError(error)
+  }
+  return data as { removed: boolean; already: boolean }
+}
+
+/** What a payment changes on screen: Settle up, the Money header, the feed, to-dos, and the Today card. */
+export function invalidateAfterPaymentChange(queryClient: ReturnType<typeof useQueryClient>, tripId: string): void {
+  queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) })
+  queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })
+  queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed(tripId) })
+  queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
+}
+
+export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolean } = {}) {
+  const queryClient = useQueryClient()
+  const notifyReceiver = opts.notifyReceiver ?? true
+  return useMutation({
+    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPayment({ ...args, tripId }),
+    onSuccess: (res) => {
+      // Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends (the receiver is asked to confirm).
+      if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, tripId, res.id, 'paid')
+    },
+    onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
+  })
+}
+
+export function useRemoveRecordedPayment(tripId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (settlementId: string) => removeRecordedPayment(settlementId),
+    onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
+  })
+}

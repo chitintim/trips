@@ -248,7 +248,9 @@
     // W3-B (20261222120000_plan_apply.sql)
     'claim_proposal_action', 'release_proposal_action', 'record_proposal_created',
     // W4-A (20261222140000_people_waitlist_invites.sql)
-    'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer']
+    'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer',
+    // W5-B (20261222180000_money_ux.sql)
+    'record_payment', 'delete_recorded_payment', 'restore_expense']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

@@ -44,7 +44,7 @@ if (!(await admin.query(`select to_regclass('public.cap_test_ready') t`)).rows[0
     CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
     DO $t$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'participant_role') THEN CREATE TYPE participant_role AS ENUM ('organizer','participant'); END IF; END $t$;
     CREATE TABLE IF NOT EXISTS users (id uuid primary key, role text default 'member', full_name text, first_name text);
-    CREATE TABLE IF NOT EXISTS trips (id uuid primary key default gen_random_uuid(), name text default 'trip', created_by uuid, confirmation_enabled boolean default false);
+    CREATE TABLE IF NOT EXISTS trips (id uuid primary key default gen_random_uuid(), name text default 'trip', location text NOT NULL, created_by uuid, confirmation_enabled boolean default false);
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS capacity_limit integer;
     CREATE TABLE IF NOT EXISTS trip_participants (trip_id uuid references trips(id) on delete cascade, user_id uuid, role participant_role default 'participant', active bool default true, confirmation_status text default 'pending', primary key(trip_id,user_id));
     ALTER TABLE trip_participants ADD COLUMN IF NOT EXISTS confirmation_note text, ADD COLUMN IF NOT EXISTS conditional_type text DEFAULT 'none', ADD COLUMN IF NOT EXISTS conditional_date date,
@@ -72,7 +72,7 @@ for (let i = 1; i <= 12; i++) await q(`insert into users(id,full_name) values ($
 
 let seq = 0
 const newTrip = async (cap, people, organisers = 0) => {
-  const id = (await q(`insert into trips(name,created_by,confirmation_enabled,capacity_limit) values ($1,$2,true,$3) returning id`, ['cap trip ' + (++seq), U(11), cap]))[0].id
+  const id = (await q(`insert into trips(name,created_by,confirmation_enabled,capacity_limit,location) values ($1,$2,true,$3,'nowhere') returning id`, ['cap trip ' + (++seq), U(11), cap]))[0].id
   for (let i = 1; i <= people; i++) await q(`insert into trip_participants(trip_id,user_id,role,active,confirmation_status) values ($1,$2,$3,true,'pending')`, [id, U(900 + i), i <= organisers ? 'organizer' : 'participant'])
   return id
 }

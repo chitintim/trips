@@ -87,6 +87,8 @@ export interface RunResult {
   escalations: unknown[]
   receipt_passes: unknown
   emails_sent: number
+  /** Top-level so the heartbeat (which keeps only plain values) records it for the admin Health tab. */
+  scanned_trips: number
   email_channel_available: boolean
   planned: PlannedEmail[]
 }
@@ -151,6 +153,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
       escalations: reminders.escalations,
       receipt_passes: receipts,
       emails_sent: (reminders.counts.emails_sent ?? 0) + (waitlist.counts.offer_emails_sent ?? 0),
+      scanned_trips: reminders.scanned_trips,
       email_channel_available: sender.available,
       planned,
     }

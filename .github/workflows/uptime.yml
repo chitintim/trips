@@ -1,0 +1,89 @@
+name: Uptime
+
+# Fails visibly (and GitHub emails the repository owner about a failed run) when the site or the daily reminder run is unhealthy.
+#  - every 30 minutes: the site answers, the payment-confirmation function answers sensibly, the database answers.
+#  - once a day, at 11:15 UTC (two hours after the 09:00 reminder run): the daily run has worked in the last 26 hours.
+# No new account and no new secret: it only calls PUBLIC addresses. The one thing it needs is the project's public (anon) key, which is
+# already stored for deploy.yml as the secret VITE_SUPABASE_ANON_KEY (it is shipped inside the website anyway). If that secret is empty
+# here, the two database checks are skipped with a yellow warning instead of failing, and the site and function checks still run.
+# Owner action (docs/RUNBOOK.md, "Uptime"): turn on email for failed workflow runs (GitHub, Settings, Notifications, Actions). GitHub switches
+# scheduled workflows off after 60 days without a push to the repository; a push or "Run workflow" brings it back.
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+    - cron: '15 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://trips.fontem.ai
+  SUPABASE_URL: https://vrmhwfrpdaiovulornli.supabase.co
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The website answers
+        run: |
+          set -euo pipefail
+          body="$(curl -fsS --max-time 20 --retry 2 --retry-delay 5 "$SITE_URL/version.json")"
+          echo "$body"
+          echo "$body" | jq -e '.build' >/dev/null || { echo "::error title=Website::version.json has no build id"; exit 1; }
+
+      - name: The payment-confirmation function answers (a call with nothing in it must be refused with 400, not crash)
+        run: |
+          set -uo pipefail
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 5 -X POST \
+            -H "Origin: $SITE_URL" -H 'Content-Type: application/json' --data '{}' \
+            "$SUPABASE_URL/functions/v1/payment-confirm" || true)"
+          echo "payment-confirm answered HTTP $code"
+          case "$code" in
+            400|405|429) ;;
+            *) echo "::error title=payment-confirm::expected 400 (or 405/429), got $code. Open Supabase, Edge Functions, payment-confirm, Logs."; exit 1 ;;
+          esac
+
+      - name: The database answers (health_ping)
+        id: ping
+        env:
+          ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANON_KEY:-}" ]; then
+            echo "::warning title=Uptime::The secret VITE_SUPABASE_ANON_KEY is empty here, so the database checks were skipped. Add it (it is the public key already used by deploy.yml)."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          out="$(curl -fsS --max-time 20 --retry 2 --retry-delay 5 -X POST \
+            -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Content-Type: application/json' --data '{}' \
+            "$SUPABASE_URL/rest/v1/rpc/health_ping")" || { echo "::error title=Database::health_ping did not answer. Open Supabase, then Logs, API."; exit 1; }
+          echo "$out"
+          echo "$out" | jq -e '.ok == true' >/dev/null || { echo "::error title=Database::health_ping did not say ok"; exit 1; }
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+          echo "last=$(echo "$out" | jq -r '.last_auto_chase_ok_at // ""')" >> "$GITHUB_OUTPUT"
+
+      - name: The daily reminder run worked in the last 26 hours (once a day)
+        if: ${{ steps.ping.outputs.skipped == 'false' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '15 11 * * *') }}
+        env:
+          LAST: ${{ steps.ping.outputs.last }}
+        run: |
+          set -euo pipefail
+          if [ -z "${LAST:-}" ]; then
+            echo "::error title=Daily run::No successful daily reminder run has ever been recorded. If auto-chase was only just redeployed, wait for the next 09:00 UTC run; otherwise open Supabase, Edge Functions, auto-chase, Logs."
+            exit 1
+          fi
+          last_s="$(date -u -d "$LAST" +%s)"
+          now_s="$(date -u +%s)"
+          age_h=$(( (now_s - last_s) / 3600 ))
+          echo "last good daily run: $LAST ($age_h hours ago)"
+          if [ "$age_h" -ge 26 ]; then
+            echo "::error title=Daily run::The daily reminder run last worked $age_h hours ago (more than 26). Open Supabase, Edge Functions, auto-chase, Logs; the Health tab on the dashboard has the details."
+            exit 1
+          fi

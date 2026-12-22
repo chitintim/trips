@@ -13,6 +13,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
+  // e2e/browser runs against a production build and a mocked backend: see playwright.browser.config.ts.
+  testIgnore: '**/browser/**',
   timeout: 15_000,
   expect: { timeout: 5_000 },
   fullyParallel: true,

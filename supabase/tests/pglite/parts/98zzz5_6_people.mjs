@@ -355,6 +355,8 @@
     ok('revoke: the organiser can', !(await call(301, `select revoke_invitation($1) j`, [M2.invitation_id])).e)
     ok('revoke: twice is fine', !(await call(301, `select revoke_invitation($1) j`, [M2.invitation_id])).e)
     await fails('join: a revoked link is refused', 306, `select join_trip_via_link($1) j`, [M2.code], { hint: 'revoked' })
+    await fails('redeem_invitation refuses a switched-off link too (it cannot be used to get round join_trip_via_link)', 306, `select redeem_invitation($1) j`, [M2.code], { hint: 'invite_not_found' })
+    await fails('redeem_invitation refuses a full link', 306, `select redeem_invitation($1) j`, [L.code], { hint: 'invite_not_found' })
     eq('revoke: the existing validate says expired and the preview is empty', [(await call('anon', `select reason r from validate_invitation_code($1)`, [M2.code])).r.r, (await call('anon', `select count(*)::int n from get_invitation_preview($1)`, [M2.code])).r.n], ['expired', 0])
     eq('revoke: the list shows it as revoked', (await call(301, `select state s from list_trip_invitations($1) x where x.id=$2`, [A, M2.invitation_id])).r.s, 'revoked')
     const M3 = (await call(301, `select * from create_trip_invitation($1, 10, 1)`, [A])).r

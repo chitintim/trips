@@ -36,7 +36,8 @@ SET LOCAL lock_timeout = '5s';
 --   their direct "add participant" upserts go through the same triggers; they simply cannot jump the queue or take a held place any more.
 --
 -- DEPENDS ON: the API-surface migration 20261221090000 (is_trip_organizer / is_trip_participant answer for ACTIVE people only; guard_participant_self_update / guard_participant_delete exist).
---   Does not depend on any other wave-2..4 migration. Function objects named here are new, except enforce_capacity_limit (replaced; same name, same trigger).
+--   Needs 20261222090000_atomic_creates.sql first (redeem_invitation is replaced here). Function objects named here are new, except enforce_capacity_limit (same name,
+--   same trigger) and redeem_invitation.
 --
 -- ROLLBACK: supabase/rehearsal/20261222140000_people_rollback.sql (puts the old capacity trigger body back, drops the new triggers and functions; the new columns and the invite rows stay, harmless).
 -- RE-RUNNABLE: CREATE OR REPLACE / IF NOT EXISTS / DROP ... IF EXISTS only. Safe to paste inside begin; ... commit;.
@@ -72,7 +73,7 @@ BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY[
       'public.is_admin(uuid)', 'public.is_trip_organizer(uuid,uuid)', 'public.is_trip_participant(uuid,uuid)', 'public.assert_can_manage_trip(uuid,uuid)', 'public.generate_invitation_code()',
       'public.invitation_code_locked_out(text)', 'public.log_invitation_probe(text,boolean,text)', 'public.guard_participant_self_update()', 'public.guard_participant_delete()',
-      'public.enforce_capacity_limit()', 'public.get_confirmed_count(uuid)']) AS s WHERE to_regprocedure(s) IS NULL;
+      'public.enforce_capacity_limit()', 'public.get_confirmed_count(uuid)', 'public.redeem_invitation(text)']) AS s WHERE to_regprocedure(s) IS NULL;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'people migration: these functions are missing (is the API-surface migration 20261221090000 applied?): %', v_missing;
   END IF;
@@ -780,6 +781,78 @@ AS $$
     AND confirmation_status = 'confirmed'
     AND active;
 $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 7c. redeem_invitation (from 20261222090000_atomic_creates.sql, applied first): the same function, now refusing a multi-use link. Without this, calling it
+--     directly with a link code would join even after the link was switched off or had reached its limit.
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.redeem_invitation(p_code text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_inv public.invitations%ROWTYPE;
+  v_code text := upper(btrim(coalesce(p_code, '')));
+  v_replayed boolean := false;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to use an invitation.' USING ERRCODE = '42501', HINT = 'not_signed_in';
+  END IF;
+  IF v_code = '' OR char_length(v_code) > 64 THEN
+    RAISE EXCEPTION 'That invitation code is not valid. Check it and try again.' USING ERRCODE = 'P0001', HINT = 'invite_not_found';
+  END IF;
+  IF public.invitation_code_locked_out(v_code) THEN
+    RAISE EXCEPTION 'That invitation code is not valid. Check it and try again.' USING ERRCODE = 'P0001', HINT = 'invite_not_found';
+  END IF;
+
+  -- lock the invitation: two people redeeming the same code at once take turns, so a single-use code is single-use
+  SELECT * INTO v_inv FROM public.invitations i WHERE i.code = v_code FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That invitation code is not valid. Check it and try again.' USING ERRCODE = 'P0001', HINT = 'invite_not_found';
+  END IF;
+
+  -- an organiser's trip link is joined only through join_trip_via_link, which honours "switched off" and the use limit
+  IF v_inv.multi_use THEN
+    RAISE EXCEPTION 'That invitation code is not valid. Check it and try again.' USING ERRCODE = 'P0001', HINT = 'invite_not_found';
+  END IF;
+
+  IF v_inv.used_by IS NOT NULL AND v_inv.used_by = v_uid THEN
+    -- the same person again (a retry, a double tap, a page reload): fine, and the trip place below is re-checked rather than trusted
+    v_replayed := true;
+  ELSIF v_inv.used_by IS NOT NULL THEN
+    RAISE EXCEPTION 'This invitation has already been used. Ask your organiser for a new one.' USING ERRCODE = 'P0001', HINT = 'invite_used';
+  ELSE
+    IF v_inv.expires_at IS NOT NULL AND v_inv.expires_at < now() THEN
+        RAISE EXCEPTION 'This invitation has expired. Ask your organiser for a new one.' USING ERRCODE = 'P0001', HINT = 'invite_expired';
+    END IF;
+    IF v_inv.current_uses >= coalesce(v_inv.max_uses, 1) THEN
+        RAISE EXCEPTION 'This invitation has already been used. Ask your organiser for a new one.' USING ERRCODE = 'P0001', HINT = 'invite_used';
+    END IF;
+    IF v_inv.trip_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = v_inv.trip_id AND tp.user_id = v_uid AND NOT tp.active) THEN
+      -- an organiser took this person off the trip: an invitation does not undo that (the code stays unused)
+      RAISE EXCEPTION 'You were taken off this trip. Ask an organiser to add you back.' USING ERRCODE = 'P0001', HINT = 'removed';
+    END IF;
+    UPDATE public.invitations i
+       SET used_by = v_uid, used_at = now(), current_uses = i.current_uses + 1, status = 'pending_verification'::public.invitation_status
+     WHERE i.id = v_inv.id;
+  END IF;
+
+  IF v_inv.trip_id IS NOT NULL THEN
+    -- A new person starts as "no reply yet" (the column defaults). Someone who is already on the trip keeps their place, role and answer.
+    INSERT INTO public.trip_participants (trip_id, user_id, role)
+    VALUES (v_inv.trip_id, v_uid, 'participant')
+    ON CONFLICT (trip_id, user_id) DO NOTHING;
+  END IF;
+
+  RETURN jsonb_build_object('invitation_id', v_inv.id, 'trip_id', v_inv.trip_id, 'replayed', v_replayed);
+END
+$$;
+REVOKE ALL ON FUNCTION public.redeem_invitation(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.redeem_invitation(text) TO authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 8. Grants (every function on purpose; nothing for anon or PUBLIC)

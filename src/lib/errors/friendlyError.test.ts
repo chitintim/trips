@@ -125,3 +125,28 @@ describe('classifyLoadFailure: four different reasons, four different screens', 
     expect(classifyLoadFailure(null, 'receipt').title).toMatch(/this receipt/)
   })
 })
+
+describe('a refusal our database words itself', () => {
+  it.each([
+    ['23514', 'last_organiser', 'A trip needs at least one organiser. Make someone else an organiser first.'],
+    ['42501', 'removed', 'An organiser took you off this trip. Ask them to add you back.'],
+    ['22023', 'used_up', 'This invite link has been used by as many people as it allows. Ask an organiser for a new one.'],
+    ['22023', 'not_member', 'That person is not on this trip.'],
+  ])('keeps the sentence (%s %s)', (code, hint, message) => {
+    expect(friendlyError({ code, hint, message }).message).toBe(message)
+  })
+
+  it('ends it with a full stop and spells organiser the British way', () => {
+    expect(friendlyError({ code: '42501', hint: 'not_organizer', message: 'Only trip organizers and admins can do this' }).message).toBe('Only trip organisers and admins can do this.')
+  })
+
+  it('does not show a field name', () => {
+    expect(friendlyError({ code: '22023', hint: 'bad_trip', message: 'That trip has a field this version cannot save (cover_url).' }).message).toBe(
+      "Some of what you entered isn't valid. Check it, then try again.",
+    )
+  })
+
+  it('leaves a Postgres hint (a sentence, not a token) to the usual rules', () => {
+    expect(friendlyError({ code: '42501', hint: 'Grant the required privileges.', message: 'Nope' }).kind).toBe('forbidden')
+  })
+})

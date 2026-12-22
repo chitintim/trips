@@ -218,7 +218,7 @@ BEGIN
   END IF;
 
   IF public._trip_frozen_raw(p_trip_id) THEN
-    RAISE EXCEPTION 'Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organizer to unfreeze.'
+    RAISE EXCEPTION 'Balances are frozen, so the payments are the ones listed in Settle up. Mark one of those as paid, or ask an organiser to unfreeze.'
       USING ERRCODE = 'P0001', HINT = 'frozen';
   END IF;
 
@@ -298,10 +298,10 @@ BEGIN
   IF NOT (v_admin OR v_org
           OR (v_row.status = 'marked_paid' AND (v_row.from_user_id = v_uid OR v_row.created_by = v_uid))
           OR (v_row.status = 'confirmed' AND v_row.created_by = v_uid AND v_row.created_at > now() - interval '24 hours')) THEN
-    RAISE EXCEPTION 'You cannot remove this payment. Ask an organizer.' USING ERRCODE = '42501', HINT = 'not_allowed';
+    RAISE EXCEPTION 'You cannot remove this payment. Ask an organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   IF public._trip_frozen_raw(v_row.trip_id) THEN
-    RAISE EXCEPTION 'Balances are frozen, so this payment is part of what people are settling. An organizer can unfreeze them in Settle up first.' USING ERRCODE = 'P0001', HINT = 'frozen';
+    RAISE EXCEPTION 'Balances are frozen, so this payment is part of what people are settling. An organiser can unfreeze them in Settle up first.' USING ERRCODE = 'P0001', HINT = 'frozen';
   END IF;
 
   DELETE FROM public.settlements WHERE id = v_row.id;
@@ -416,7 +416,7 @@ BEGIN
   -- the same people who could delete it (its payer, an organiser, a site admin), and whoever did delete it
   IF NOT (h.actor = v_uid OR (v_before ->> 'paid_by')::uuid = v_uid OR public.is_trip_organizer(v_trip, v_uid)
           OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
-    RAISE EXCEPTION 'You cannot restore this expense. Ask the person who paid, or an organizer.' USING ERRCODE = '42501', HINT = 'not_allowed';
+    RAISE EXCEPTION 'You cannot restore this expense. Ask the person who paid, or an organiser.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   -- someone taken off the trip can no longer change its money, whatever they paid or deleted before
   IF NOT (public.is_trip_participant(v_trip, v_uid) OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.role::text = 'admin')) THEN
@@ -435,7 +435,7 @@ BEGIN
     RAISE EXCEPTION 'This expense was deleted more than 30 days ago, so it can no longer be restored' USING ERRCODE = 'P0001', HINT = 'expired';
   END IF;
   IF public._trip_frozen_raw(v_trip) THEN
-    RAISE EXCEPTION 'Balances are frozen while people settle up, so the expense cannot be put back. An organizer can unfreeze them in Settle up.'
+    RAISE EXCEPTION 'Balances are frozen while people settle up, so the expense cannot be put back. An organiser can unfreeze them in Settle up.'
       USING ERRCODE = 'P0001', HINT = 'frozen';
   END IF;
   IF coalesce((v_before ->> 'ai_parsed')::boolean, false) AND NOT (v_before ? 'line_items') THEN

@@ -81,8 +81,8 @@ export function clientErrorGroups(check: HealthCheck | undefined): ClientErrorGr
   })
 }
 
-export async function fetchAdminHealth(call: typeof callRpc = callRpc): Promise<HealthReport> {
-  const { data, error } = await call<unknown>('admin_health', {})
+export async function fetchAdminHealth(rpc: typeof callRpc = callRpc): Promise<HealthReport> {
+  const { data, error } = await rpc<unknown>('admin_health', {})
   if (error) throw new Error(error.message)
   return parseHealthReport(data)
 }

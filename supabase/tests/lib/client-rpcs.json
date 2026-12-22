@@ -4,6 +4,7 @@
     "add_trip_participant",
     "admin_ai_usage_summary",
     "admin_get_chat_settings",
+    "admin_health",
     "admin_set_chat_settings",
     "apply_receipt_deadline",
     "begin_chat_action",

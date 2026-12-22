@@ -137,7 +137,25 @@ const HINT_MESSAGES: Record<string, { kind: ErrorKind; title: string; next: stri
   confirmed: { kind: 'refused', title: 'That is already confirmed.', next: 'Reload to see the latest.' },
   duplicate_payments: { kind: 'conflict', title: 'That payment was already recorded.', next: 'Reload to see it.' },
   no_profile: { kind: 'refused', title: "Your profile isn't set up yet.", next: 'Finish setting it up, then try again.' },
+  not_authenticated: { kind: 'session', title: 'You need to sign in again.', next: 'Sign in, then try again. What you typed is kept on this screen.' },
 }
+
+/** Hints where the database's own sentence says more than ours (which person is not on the trip, who may do it, the limit). */
+const OWN_WORDS_FIRST = new Set(['forbidden', 'not_member', 'bad_amount'])
+
+/**
+ * Our database functions refuse with a one-word hint and a sentence written for a person. Returns that sentence (tidied), or '' when the
+ * error is not one of those, so that the SQLSTATE rules below never replace "A trip needs at least one organiser" with "isn't valid".
+ */
+function ownSentence(p: Parts): string {
+  if (!/^[a-z]+(_[a-z]+)*$/.test(p.hint) || !/^[0-9A-Z]{5}$/.test(p.code)) return ''
+  const text = p.message.trim()
+  // An underscore means a column or field name got into the words.
+  if (!/\s/.test(text) || looksTechnical(text) || /\w_\w/.test(text)) return ''
+  return `${text.replace(/organizer/g, 'organiser').replace(/Organizer/g, 'Organiser')}${/[.!?]$/.test(text) ? '' : '.'}`
+}
+
+const KIND_BY_CODE: Record<string, ErrorKind> = { '42501': 'forbidden', '22023': 'invalid', '23514': 'invalid', '23505': 'conflict', P0002: 'not_found' }
 
 function make(kind: ErrorKind, title: string, next: string, retryable: boolean, technical: string): FriendlyError {
   return { kind, title, next, message: `${title} ${next}`.trim(), retryable, technical }
@@ -166,7 +184,9 @@ export function friendlyError(err: unknown): FriendlyError {
   const refusal = refusalMessage({ hint: p.hint })
   if (refusal) return make('refused', refusal, '', false, technical)
   const byHint = p.hint ? HINT_MESSAGES[p.hint] : undefined
-  if (byHint) return make(byHint.kind, byHint.title, byHint.next, false, technical)
+  const own = ownSentence(p)
+  if (byHint && !(own && OWN_WORDS_FIRST.has(p.hint))) return make(byHint.kind, byHint.title, byHint.next, false, technical)
+  if (own) return make(KIND_BY_CODE[p.code] ?? byHint?.kind ?? 'refused', own, '', false, technical)
 
   // 2. No connection at all.
   if (p.name === 'FunctionsFetchError' || OFFLINE_RE.test(msg) || (isOffline() && !p.status && !p.code && (!msg || looksTechnical(msg)))) {

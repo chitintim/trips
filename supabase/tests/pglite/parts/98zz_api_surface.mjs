@@ -250,7 +250,9 @@
     // W4-A (20261222140000_people_waitlist_invites.sql)
     'add_trip_participant', 'create_trip_invitation', 'join_trip_via_link', 'lapse_expired_waitlist_offers', 'list_addable_people', 'list_trip_invitations', 'offer_waitlist_place', 'revoke_invitation', 'set_participant_role', 'withdraw_waitlist_offer',
     // W5-B (20261222180000_money_ux.sql)
-    'record_payment', 'delete_recorded_payment', 'restore_expense']
+    'record_payment', 'delete_recorded_payment', 'restore_expense',
+    // W2-F (20261222100000_admin_health.sql)
+    'admin_health']
   const missingSrc = []
   for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])

@@ -36,6 +36,8 @@ SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION IF EXISTS public.redeem_invitation(text); DROP FUNCTION IF EXISTS public.create_trip_v2(jsonb, jsonb, uuid);
 --   DROP FUNCTION IF EXISTS public.save_booking(jsonb, jsonb, jsonb, uuid, timestamptz, jsonb); DROP FUNCTION IF EXISTS public.save_question(jsonb, jsonb, uuid, timestamptz);
 --   DROP FUNCTION IF EXISTS public.put_on_plan(uuid, jsonb, uuid); DROP FUNCTION IF EXISTS public._can_manage_trip(uuid, uuid);
+--   DROP TRIGGER IF EXISTS zz_row_version ON public.expenses; DROP TRIGGER IF EXISTS zz_row_version ON public.bookings; DROP TRIGGER IF EXISTS zz_row_version ON public.planning_sections;
+--   DROP FUNCTION IF EXISTS public._bump_row_version();
 --
 -- RE-RUNNABLE: CREATE OR REPLACE. Safe to paste inside begin; ... commit;.
 
@@ -760,5 +762,30 @@ $$;
 REVOKE ALL ON FUNCTION public.put_on_plan(uuid, jsonb, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.put_on_plan(uuid, jsonb, uuid) TO authenticated;
 COMMENT ON FUNCTION public.put_on_plan(uuid, jsonb, uuid) IS 'Puts an option on the plan as a plan entry linked by source_option_id. If the option is already on the plan the existing entry is returned and nothing is written, so a double tap or a second organiser cannot make two.';
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- updated_at is the version the editors compare ("someone else saved in between"), so it must change on EVERY update. now() is the time the transaction began: two
+-- writes can carry the same value (the same clock tick), and a transaction that began earlier can write an OLDER one. This makes it strictly increase per row.
+-- The trigger name sorts after set_updated_at, so it has the last word.
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._bump_row_version()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF OLD.updated_at IS NOT NULL THEN
+    NEW.updated_at := greatest(coalesce(NEW.updated_at, now()), OLD.updated_at + interval '1 microsecond');
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public._bump_row_version() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS zz_row_version ON public.expenses;
+CREATE TRIGGER zz_row_version BEFORE UPDATE ON public.expenses FOR EACH ROW EXECUTE FUNCTION public._bump_row_version();
+DROP TRIGGER IF EXISTS zz_row_version ON public.bookings;
+CREATE TRIGGER zz_row_version BEFORE UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION public._bump_row_version();
+DROP TRIGGER IF EXISTS zz_row_version ON public.planning_sections;
+CREATE TRIGGER zz_row_version BEFORE UPDATE ON public.planning_sections FOR EACH ROW EXECUTE FUNCTION public._bump_row_version();
 
 NOTIFY pgrst, 'reload schema';

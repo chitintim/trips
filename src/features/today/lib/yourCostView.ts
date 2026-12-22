@@ -240,7 +240,10 @@ export function buildYourCostView(model: YourCostModel): YourCostView {
       rows: [],
       basis: null,
       headline: `${ROUGH_ESTIMATE_LABEL}: ${rough}`,
-      subline: 'Nothing is priced yet. This is replaced by real prices as the group decides.',
+      // Money already logged means "nothing is priced" would be false: say what the estimate is waiting for instead.
+      subline: spent
+        ? 'Replaced by real prices as the group decides them. Expenses already logged are counted separately below.'
+        : 'Nothing is priced yet. This is replaced by real prices as the group decides.',
       spent,
       comparison: null,
       empty: null,

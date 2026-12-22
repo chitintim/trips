@@ -231,3 +231,84 @@ test('a test account is removed only after its email is typed', async ({ page, m
   await button.click()
   await expect.poll(() => mock.writesTo('functions/delete-account').length).toBe(1)
 })
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [390, 'dark'],
+  [320, 'light'],
+  [320, 'dark'],
+] as const) {
+  test(`delete my account at ${width}px ${scheme}: Cancel beside the red button, and it sends nothing`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'participant')
+    mock.override({ match: (t) => t === 'rpc/account_deletion_check', body: { deleted: false, blockers: [] } })
+    await openProfile(page)
+    await page.getByRole('button', { name: 'Delete my account' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Delete my account' })
+    await sheet.getByRole('textbox').fill('delete my account')
+    const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true })
+    const red = sheet.getByRole('button', { name: 'Delete my account' })
+    await page.waitForTimeout(500) // the sheet has slid in
+    const [a, b] = [(await cancel.boundingBox())!, (await red.boundingBox())!]
+    expect(Math.abs(a.y - b.y), 'one line').toBeLessThanOrEqual(1)
+    expect(a.x + a.width, 'side by side').toBeLessThan(b.x)
+    expect(Math.min(a.height, b.height)).toBeGreaterThanOrEqual(44)
+    expect(b.x + b.width).toBeLessThanOrEqual(width)
+    await cancel.click()
+    await expect(sheet).toHaveCount(0)
+    expect(mock.writesTo('functions/delete-account')).toHaveLength(0)
+  })
+
+  test(`emails and reminders at ${width}px ${scheme}: Done is in view, and the choice is already saved`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'participant')
+    await openProfile(page)
+    await page.getByRole('button', { name: /^Emails and reminders/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Emails and reminders' })
+    const done = sheet.getByRole('button', { name: 'Done', exact: true })
+    await expect(done).toBeInViewport({ ratio: 1 })
+    await expect(sheet.getByText('Changes save as you make them.')).toBeInViewport()
+    expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await sheet.getByRole('checkbox', { name: /^Email notifications/ }).click()
+    await expect(sheet.getByText('Saved', { exact: true })).toBeVisible()
+    const saved = mock.writesTo('rest/users').length
+    expect(saved).toBe(1)
+    await done.click()
+    await expect(sheet).toHaveCount(0)
+    expect(mock.writesTo('rest/users')).toHaveLength(saved)
+  })
+}
+
+test('the picture hint in Profile reads as one plain sentence', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  Object.assign(mock.db.users.find((u) => u.id === ID.pat)!, { avatar_url: null, avatar_data: { emoji: '🙂', accessory: null, bgColor: '#888888' } })
+  await openProfile(page)
+  await expect(page.getByText('Add a photo or pick a travel icon.')).toBeVisible()
+})
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [320, 'dark'],
+  [390, 'dark'],
+  [320, 'light'],
+] as const) {
+  test(`assistant settings at ${width}px ${scheme}: Done is in view, and the choice is already saved`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'organiser')
+    mock.override({ match: (t) => t === 'rpc/set_trip_chat_settings', body: { chat: false, actions: false, can_manage: true, can_force_on: true, trip: { chat: 'off', actions: 'inherit' }, site: { mode: 'actions', actions_scope: 'all' } } })
+    await page.goto(`/${ID.tripPlan}`)
+    await openTripMenuItem(page, 'Assistant settings')
+    const sheet = page.getByRole('dialog', { name: 'Assistant', exact: true })
+    const done = sheet.getByRole('button', { name: 'Done', exact: true })
+    await expect(done).toBeInViewport({ ratio: 1 })
+    expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await sheet.getByRole('tablist', { name: 'Assistant on this trip' }).getByRole('tab', { name: 'Off' }).click()
+    await expect.poll(() => mock.writes.filter((w) => w.target.startsWith('rpc/set_trip_chat')).length).toBe(1)
+    await done.click()
+    await expect(sheet).toHaveCount(0)
+    expect(mock.writes.filter((w) => w.target.startsWith('rpc/set_trip_chat'))).toHaveLength(1)
+  })
+}

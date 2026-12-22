@@ -170,9 +170,6 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       <div className="space-y-2">
         <h2 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h2>
         <p className="break-words text-meta text-[var(--text-muted)]">{[when, trip.location].filter(Boolean).join(' · ')}</p>
-        <Button variant="secondary" size="sm" onClick={handleCopySummary}>
-          Copy summary text
-        </Button>
       </div>
 
       {/* ---- AI recap ---------------------------------------------------- */}
@@ -292,6 +289,12 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
           </Card>
         </Section>
       )}
+
+      <div className="flex justify-center">
+        <Button variant="quiet" size="sm" onClick={handleCopySummary}>
+          Copy summary text
+        </Button>
+      </div>
     </div>
   )
 }

@@ -55,7 +55,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
           </div>
         </div>
       ) : (
-        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" missing={confirmed ? null : { text: 'Type the words above to confirm.', field: 'delete-account-phrase' }} pending={busy} autoFocusSingleField={false}>
+        <SheetForm onSubmit={submit} submitLabel="Delete my account" submitVariant="danger" onCancel={onClose} missing={confirmed ? null : { text: 'Type the words above to confirm.', field: 'delete-account-phrase' }} pending={busy} autoFocusSingleField={false}>
           <div className="space-y-3 text-body text-[var(--text-secondary)]">
             {check.data.deleted ? (
               <p>Your details have already been removed. This finishes closing your sign-in.</p>

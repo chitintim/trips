@@ -1,4 +1,4 @@
-import { Modal, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
+import { Modal, SegmentedControl, SheetDone, Skeleton, useToast } from '../../../components/ui'
 import { actionsChoices, effectiveLabel, tripControlState, type TripActionsSetting, type TripChatSetting } from '../lib/chatSettings'
 import { useChatAvailability, useSetTripChatSettings } from '../lib/useChatSettings'
 
@@ -23,6 +23,7 @@ export function AssistantTripSettings({ tripId, isOpen, onClose }: { tripId: str
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="md" title="Assistant">
+      <SheetDone onDone={onClose} />
       {!a || !a.canManage ? (
         <Skeleton variant="list" lines={2} />
       ) : (

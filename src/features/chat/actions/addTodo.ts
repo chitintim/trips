@@ -50,7 +50,6 @@ export const addTodoModule: ActionModule = {
     const due = params.before_trip ? 'Before the trip' : params.due_date ? formatDay(params.due_date) : 'No date'
     const rows = [
       { label: 'To-do', value: params.title.trim(), quoted: true, field: 'title' },
-      { label: 'For', value: who.label },
       { label: 'Due', value: due },
       ...(params.due_date && !params.before_trip ? [{ label: 'Reminders', value: reminderWords(who.kind, who.name) }] : []),
       ...(params.notes?.trim() ? [{ label: 'Notes', value: params.notes.trim(), quoted: true }] : []),
@@ -58,7 +57,8 @@ export const addTodoModule: ActionModule = {
     ]
     return {
       icon: 'todos',
-      title: 'Add a to-do',
+      title: `Add a to-do for ${who.kind === 'me' ? 'you' : who.kind === 'everyone' ? 'everyone' : who.kind === 'anyone' ? 'anyone to take' : who.name}`,
+      titleSaysIt: true,
       rows,
       line: `Add to-do "${params.title.trim()}"${who.kind === 'me' ? '' : ` for ${who.label.toLowerCase() === 'everyone' ? 'everyone' : who.name}`}`,
       confirmLabel: 'Add to-do',

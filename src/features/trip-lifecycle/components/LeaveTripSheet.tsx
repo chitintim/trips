@@ -77,7 +77,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
         check.data?.can_leave ? (
           <div className="flex gap-3">
             <Button type="button" variant="secondary" fullWidth onClick={onClose} disabled={leave.isPending}>
-              Stay
+              Cancel
             </Button>
             <Button type="button" variant="danger" fullWidth onClick={run} isLoading={leave.isPending}>
               Leave trip

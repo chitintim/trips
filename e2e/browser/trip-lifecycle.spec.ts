@@ -127,3 +127,56 @@ test('archived trips sit in their own section of the list', async ({ page, mock 
   await page.getByRole('button', { name: /Archived \(1\)/ }).click()
   await expect(page.getByRole('heading', { name: 'Alpine Planning' })).toBeVisible()
 })
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [320, 'dark'],
+  [390, 'dark'],
+  [320, 'light'],
+] as const) {
+  for (const [entry, title, redName, check] of [
+    ['Delete trip', 'Delete this trip?', 'Delete for ever', 'trip_delete_check'],
+    ['Leave trip', 'Leave this trip?', 'Leave trip', 'trip_leave_check'],
+  ] as const) {
+    test(`${entry} at ${width}px ${scheme}: Cancel beside the red button, and nothing is sent`, async ({ page, mock }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.emulateMedia({ colorScheme: scheme })
+      await signIn(page, mock, entry === 'Leave trip' ? 'participant' : 'organiser')
+      rpc(mock, check, { can_delete: true, can_leave: true, blockers: [], reason: null, override_available: false, counts: { people: 4, expenses: 0, payments: 0 } })
+      await page.goto(T)
+      await menu(page, entry)
+      const sheet = page.getByRole('dialog', { name: title })
+      const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true })
+      const red = sheet.getByRole('button', { name: redName })
+      await expect(red).toBeVisible()
+      await page.waitForTimeout(500) // the sheet has slid in
+      const [a, b] = [(await cancel.boundingBox())!, (await red.boundingBox())!]
+      expect(Math.abs(a.y - b.y), 'one line').toBeLessThanOrEqual(1)
+      expect(a.x + a.width, 'side by side').toBeLessThan(b.x)
+      expect(Math.min(a.height, b.height)).toBeGreaterThanOrEqual(44)
+      expect(b.x + b.width).toBeLessThanOrEqual(width)
+      await cancel.click()
+      await expect(sheet).toHaveCount(0)
+      expect(mock.writesTo('rpc/delete_trip')).toHaveLength(0)
+      expect(mock.writesTo('rpc/leave_trip')).toHaveLength(0)
+    })
+  }
+
+  test(`the recap at ${width}px ${scheme}: writing it is the one filled button, copying comes last`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'organiser')
+    await page.goto(`/${ID.tripDone}`)
+    await menu(page, 'Recap')
+    const sheet = page.getByRole('dialog', { name: 'Recap' })
+    const write = sheet.getByRole('button', { name: 'Write the recap' })
+    const copy = sheet.getByRole('button', { name: 'Copy summary text' })
+    await expect(write).toBeVisible()
+    await page.mouse.move(0, 0)
+    await expect.poll(() => paint(write, '--action')).toBe(true)
+    expect(await copy.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth])).toEqual(['rgba(0, 0, 0, 0)', '0px'])
+    expect((await copy.boundingBox())!.y).toBeGreaterThan((await write.boundingBox())!.y)
+    expect(await sheet.getByRole('button').last().textContent()).toBe('Copy summary text')
+    expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  })
+}

@@ -68,6 +68,7 @@ export function ForgotPassword() {
               </Banner>
             )}
             <Input
+              id="forgot-email"
               label="Email"
               type="email"
               value={email}
@@ -81,7 +82,7 @@ export function ForgotPassword() {
               autoFocus
               error={emailError ?? undefined}
             />
-            <Button type="submit" variant="primary" fullWidth isLoading={loading}>
+            <Button type="submit" variant="primary" fullWidth isLoading={loading} missing={email.trim() ? null : { text: 'Enter your email.', field: 'forgot-email' }}>
               Send reset link
             </Button>
           </form>

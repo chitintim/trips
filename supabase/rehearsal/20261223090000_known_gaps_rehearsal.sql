@@ -865,6 +865,7 @@ BEGIN
     PERFORM set_config('rehearsal.race', 'on', true);
     v_r := pg_temp.rh_call(v_admin, 'authenticated', format('select public.decide_question(%L::uuid, %L::uuid, %L::jsonb, NULL::jsonb)', v_sec, v_opt2, '{"date":"2027-01-12"}'));
     PERFORM pg_temp.rh_rec('decide_question.loser', (v_r ->> 'ok')::boolean AND (v_r -> 'r' ->> 'event_id') IS NOT NULL
+      AND (SELECT title FROM public.trip_timeline_events WHERE id = (v_r -> 'r' ->> 'event_id')::uuid) = 'REHEARSAL first'
       AND (SELECT count(*) FROM public.trip_timeline_events WHERE source_option_id = v_opt2) = 1 AND (SELECT status::text FROM public.planning_sections WHERE id = v_sec) = 'completed',
       coalesce(v_r ->> 'code', 'decided, pointing at the existing entry'));
   EXCEPTION WHEN OTHERS THEN

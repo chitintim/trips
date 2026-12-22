@@ -303,7 +303,7 @@ $$;
 DO $$
 DECLARE v_n int; v_bad int; v_text text;
 BEGIN
-  SELECT count(*), count(*) FILTER (WHERE NOT ok) INTO v_n, v_bad FROM _probe;
+  SELECT count(*), count(*) FILTER (WHERE ok IS NOT TRUE) INTO v_n, v_bad FROM _probe;
   SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
   RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 175 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
 END

@@ -148,7 +148,7 @@ BEGIN
     PERFORM pg_temp.rh_rec('post.acl_balance', coalesce(v_a, '') LIKE '%service_role=X%' AND coalesce(v_a, '') NOT LIKE '%anon=%' AND coalesce(v_a, '') NOT LIKE '%authenticated=%' AND coalesce(v_a, '') !~ '(^\{|,)=X', 'service_role only (as before)');
     SELECT proacl::text INTO v_a FROM pg_proc WHERE proname = 'freeze_settlements' AND pronamespace = 'public'::regnamespace;
     PERFORM pg_temp.rh_rec('post.acl_freeze', coalesce(v_a, '') LIKE '%authenticated=X%' AND coalesce(v_a, '') NOT LIKE '%anon=%' AND coalesce(v_a, '') !~ '(^\{|,)=X', 'authenticated + service_role, not anon / PUBLIC');
-    PERFORM pg_temp.rh_rec('post.client_cannot_read_ledger', (pg_temp.rh_call(NULL, 'authenticated', 'select 1 from public.trip_ledger_minor(gen_random_uuid())') -> 'ok') = 'false'::jsonb, 'authenticated is refused');
+    PERFORM pg_temp.rh_rec('post.client_cannot_read_ledger', (pg_temp.rh_call(NULL, 'authenticated', 'select 1 from public.trip_ledger_minor(gen_random_uuid())') ->> 'code') = '42501', 'authenticated is refused');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('post', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;
@@ -170,10 +170,10 @@ BEGIN
     SELECT coalesce(jsonb_agg(jsonb_build_object('t', left(trip::text, 8), 'u', left(usr::text, 8), 'old', old_minor, 'new', new_minor) ORDER BY abs(new_minor - old_minor) DESC, trip, usr), '[]'::jsonb)::text INTO v_cmp
       FROM (SELECT * FROM _cmp WHERE new_minor <> old_minor ORDER BY abs(new_minor - old_minor) DESC, trip, usr LIMIT 60) q;
     INSERT INTO _rh_ctx VALUES ('compare', left(v_cmp, 3800));
-    PERFORM pg_temp.rh_rec('sweep.every_trip_sums_to_zero', v_bad = 0, format('%s trips checked; not zero: %s %s', v_trips, v_bad, left(v_unsum, 120)));
+    PERFORM pg_temp.rh_rec('sweep.every_trip_sums_to_zero', v_bad = 0 AND (EXISTS (SELECT 1 FROM _cmp) OR NOT EXISTS (SELECT 1 FROM public.expense_splits)), format('%s trips checked; not zero: %s %s', v_trips, v_bad, left(v_unsum, 120)));
     PERFORM pg_temp.rh_rec('sweep.old_vs_new', true, format('people whose balance differs: %s in %s trips, largest difference %s minor units (listed after COMPARE)', v_diff_people, v_diff_trips, v_maxdiff));
     -- The wrapper is the exact ledger, except on a FROZEN trip, where a person within the tolerance (one minor unit, plus one per expense in another currency they are in) reads as 0.
-    PERFORM pg_temp.rh_rec('sweep.wrapper_equals_ledger', count(*) FILTER (WHERE w.net_minor IS DISTINCT FROM x.want) = 0,
+    PERFORM pg_temp.rh_rec('sweep.wrapper_equals_ledger', (count(*) > 0 OR NOT EXISTS (SELECT 1 FROM public.expense_splits)) AND count(*) FILTER (WHERE w.net_minor IS DISTINCT FROM x.want) = 0,
         format('wrong: %s of %s people; frozen-trip rounding read as settled: %s', count(*) FILTER (WHERE w.net_minor IS DISTINCT FROM x.want), count(*), count(*) FILTER (WHERE x.want <> x.new_minor)))
       FROM (
         SELECT c.trip, c.usr, c.new_minor,
@@ -226,6 +226,7 @@ BEGIN
       END IF;
     END IF;
     SELECT t.id INTO v_src FROM public.trips t WHERE t.id <> v_trip ORDER BY t.id LIMIT 1;
+    IF v_frozen THEN UPDATE public.trips SET settlement_snapshot = NULL WHERE id = v_trip; v_frozen := false; END IF;   -- unfrozen for this transaction only, so the steps below run
     INSERT INTO _rh_ctx VALUES ('trip', v_trip::text), ('base', v_base), ('foreign', v_foreign), ('src', coalesce(v_src::text, ''));
     IF v_org IS NOT NULL THEN INSERT INTO _rh_ctx VALUES ('org', v_org::text); END IF;
     IF v_mem IS NOT NULL THEN INSERT INTO _rh_ctx VALUES ('mem', v_mem::text); END IF;
@@ -233,6 +234,7 @@ BEGIN
     PERFORM pg_temp.rh_rec('setup.people', v_org IS NOT NULL AND v_mem IS NOT NULL AND v_new IS NOT NULL, format('manager %s, member %s, third person %s; trip already frozen: %s', v_org IS NOT NULL, v_mem IS NOT NULL, v_new IS NOT NULL, v_frozen));
     IF v_org IS NULL OR v_mem IS NULL OR v_new IS NULL OR v_frozen THEN RETURN; END IF;
     -- EUR 10.00 at 0.8333 paid by the manager, split 3.34 / 3.33 / 3.33 (the reviewer's example): the old rule leaves the trip one penny out
+    INSERT INTO _rh_ctx SELECT 'before', coalesce(jsonb_object_agg(l.user_id, l.net_minor), '{}'::jsonb)::text FROM public.trip_ledger_minor(v_trip) l;
     INSERT INTO public.expenses (trip_id, paid_by, amount, currency, fx_rate, description) VALUES (v_trip, v_org, 10.00, v_foreign, 0.8333, 'REHEARSAL ledger example') RETURNING id INTO v_e1;
     INSERT INTO public.expense_splits (expense_id, user_id, amount) VALUES (v_e1, v_org, 3.34), (v_e1, v_mem, 3.33), (v_e1, v_new, 3.33);
     INSERT INTO _rh_ctx VALUES ('e1', v_e1::text);
@@ -252,24 +254,27 @@ BEGIN
   BEGIN
     SELECT coalesce(sum(net_minor), 0) INTO v_sum FROM public.trip_ledger_minor(v_trip);
     PERFORM pg_temp.rh_rec('ledger.test_trip_sums_to_zero', v_sum = 0, 'sum of the test trip''s ledger: ' || v_sum);
-    PERFORM pg_temp.rh_rec('ledger.example_shares_exact', (SELECT l.net_minor FROM public.trip_ledger_minor(v_trip) l WHERE l.user_id = pg_temp.rh_ctx('org')::uuid) IS NOT NULL
-      AND (SELECT sum(abs(l.net_minor)) FROM public.trip_ledger_minor(v_trip) l) >= 0, 'ledger answers for the manager');
+    -- what the example changed for each of its three people, to within a minor unit of rounding (two for the payer), and nothing left over between them
+    PERFORM pg_temp.rh_rec('ledger.example_shares_exact', (SELECT count(*) = 3 AND sum(d.delta) = 0 AND bool_and(abs(d.delta - d.share * 0.8333 * power(10::numeric, public.currency_exponent(v_base))) <= d.slack)
+      FROM (SELECT l.net_minor - coalesce((pg_temp.rh_ctx('before')::jsonb ->> l.user_id::text)::numeric, 0) AS delta, x.share, x.slack
+            FROM (VALUES (v_org, 6.66, 2), (pg_temp.rh_ctx('mem')::uuid, -3.33, 1), (pg_temp.rh_ctx('new')::uuid, -3.33, 1)) x(usr, share, slack)
+            JOIN public.trip_ledger_minor(v_trip) l ON l.user_id = x.usr) d), 'the ledger moved by each person''s share of the example');
     v_ex := pg_temp.rh_exact(v_trip, v_base);
     v_sugg_n := jsonb_array_length(v_ex);
 
     -- (c) a foreign expense with no rate refuses the freeze, naming it
     INSERT INTO public.expenses (trip_id, paid_by, amount, currency, fx_rate, description) VALUES (v_trip, v_org, 5.00, 'JPY', NULL, 'REHEARSAL no rate') RETURNING id INTO v_missing;
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.freeze_settlements(%L, %L::jsonb, %L::jsonb, ARRAY[]::uuid[])', v_trip, '{"transactions":[]}', v_ex::text));
-    PERFORM pg_temp.rh_rec('freeze.missing_rates', v_r ->> 'hint' = 'missing_rates' OR v_r ->> 'hint' IN ('unclaimed_receipts', 'overclaimed_receipts'), v_r::text);
+    PERFORM pg_temp.rh_rec('freeze.missing_rates', v_r ->> 'hint' = 'missing_rates', v_r::text);
     DELETE FROM public.expenses WHERE id = v_missing;
 
-    -- the exact suggestions pass; other guards (unclaimed / duplicates) may answer first on the live test trip and then the step is a skip that passes
+    -- the exact suggestions pass; if another guard (unclaimed / duplicates) answers first, the freeze steps were not checked and that is a failure
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.freeze_settlements(%L, %L::jsonb, %L::jsonb, ARRAY[]::uuid[])', v_trip, '{"transactions":[]}', v_ex::text));
     IF (v_r ->> 'ok')::boolean THEN
       PERFORM pg_temp.rh_rec('freeze.exact_suggestions_accepted', (v_r -> 'r' ->> 'inserted')::int = v_sugg_n, v_r::text);
       UPDATE public.trips SET settlement_snapshot = NULL WHERE id = v_trip; DELETE FROM public.settlements WHERE trip_id = v_trip AND status = 'suggested';
     ELSE
-      PERFORM pg_temp.rh_rec('freeze.exact_suggestions_accepted', v_r ->> 'hint' IN ('unclaimed_receipts', 'overclaimed_receipts', 'duplicate_payments', 'stale'), 'skipped: another guard answered first ' || v_r::text);
+      PERFORM pg_temp.rh_rec('freeze.exact_suggestions_accepted', false, 'NOT CHECKED: another guard answered first ' || v_r::text);
     END IF;
     IF (v_r ->> 'ok')::boolean THEN
       -- the deployed client's drift (one minor unit on one payment) is inside the tolerance of the one foreign expense
@@ -291,15 +296,15 @@ BEGIN
     -- carryover / base currency while frozen (client role), allowed when not frozen
     IF pg_temp.rh_ctx('src') <> '' THEN
       v_r := pg_temp.rh_call(v_org, 'authenticated', format('insert into public.settlement_carryovers (trip_id, source_trip_id, from_user_id, to_user_id, amount, currency, created_by) values (%L, %L, %L, %L, 1, %L, %L)', v_trip, pg_temp.rh_ctx('src'), pg_temp.rh_ctx('mem'), v_org, v_base, v_org));
-      PERFORM pg_temp.rh_rec('carryover.insert_allowed_unfrozen', (v_r ->> 'ok')::boolean OR v_r ->> 'code' = '42501', 'unfrozen insert by the manager: ' || v_r::text);
+      PERFORM pg_temp.rh_rec('carryover.insert_allowed_unfrozen', (v_r ->> 'ok')::boolean, 'unfrozen insert by the manager: ' || v_r::text);
     END IF;
     UPDATE public.trips SET settlement_snapshot = '{"transactions":[]}'::jsonb WHERE id = v_trip;
     IF pg_temp.rh_ctx('src') <> '' THEN
       v_r := pg_temp.rh_call(v_org, 'authenticated', format('insert into public.settlement_carryovers (trip_id, source_trip_id, from_user_id, to_user_id, amount, currency, created_by) values (%L, %L, %L, %L, 2, %L, %L)', v_trip, pg_temp.rh_ctx('src'), pg_temp.rh_ctx('mem'), v_org, v_base, v_org));
-      PERFORM pg_temp.rh_rec('carryover.insert_refused_when_frozen', v_r ->> 'hint' = 'frozen' OR v_r ->> 'code' = '42501', v_r::text);
+      PERFORM pg_temp.rh_rec('carryover.insert_refused_when_frozen', v_r ->> 'hint' = 'frozen', v_r::text);
     END IF;
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('update public.trips set base_currency = %L where id = %L', CASE WHEN v_base = 'USD' THEN 'EUR' ELSE 'USD' END, v_trip));
-    PERFORM pg_temp.rh_rec('base_currency.change_refused_when_frozen', v_r ->> 'hint' = 'frozen' OR v_r ->> 'code' = '42501', v_r::text);
+    PERFORM pg_temp.rh_rec('base_currency.change_refused_when_frozen', v_r ->> 'hint' = 'frozen', v_r::text);
 
     -- apply_fx_rate: frozen refuses; unfrozen applies; a client cannot call it. The test expense carries the rate it was entered with (source NULL = final), so it is refused first and then made provisional ('latest').
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select public.apply_fx_rate(%L, 0.9, %L::date, %L)', pg_temp.rh_ctx('e1'), current_date, 'latest'));
@@ -313,7 +318,7 @@ BEGIN
     SELECT count(*) INTO v_cnt FROM public.expenses WHERE id = pg_temp.rh_ctx('e1')::uuid AND fx_rate = 0.9 AND rate_source = 'latest';
     PERFORM pg_temp.rh_rec('fx.row_written', v_cnt = 1, 'rate and source are on the row');
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.apply_fx_rate(%L, 0.9, %L::date, %L)', pg_temp.rh_ctx('e1'), current_date, 'latest'));
-    PERFORM pg_temp.rh_rec('fx.client_refused', (v_r ->> 'ok')::boolean = false, v_r::text);
+    PERFORM pg_temp.rh_rec('fx.client_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', v_r::text);
     SELECT coalesce(sum(net_minor), 0) INTO v_sum FROM public.trip_ledger_minor(v_trip);
     PERFORM pg_temp.rh_rec('ledger.still_zero_after_new_rate', v_sum = 0, 'sum ' || v_sum);
   EXCEPTION WHEN OTHERS THEN

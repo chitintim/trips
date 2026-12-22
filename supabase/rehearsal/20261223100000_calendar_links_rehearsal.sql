@@ -252,7 +252,7 @@ BEGIN
     v_feed := public.calendar_feed(v_hash);
     INSERT INTO _rehearsal VALUES ('feed.entries', (SELECT string_agg(e ->> 'title', ',') FROM jsonb_array_elements(v_feed -> 'trips' -> 0 -> 'events') e) = 'Everyone', 'only what this person sees');
     INSERT INTO _rehearsal VALUES ('feed.todo', jsonb_array_length(v_feed -> 'trips' -> 0 -> 'todos') = 1, 'own to-do');
-    INSERT INTO _rehearsal VALUES ('feed.no_cost', v_feed::text NOT LIKE '%4200%', 'no cost in the rows');
+    INSERT INTO _rehearsal VALUES ('feed.no_cost', jsonb_array_length(v_feed -> 'trips' -> 0 -> 'events') > 0 AND NOT jsonb_path_exists(v_feed, '$.**.cost') AND NOT jsonb_path_exists(v_feed, '$.** ? (@ == 4200 || @ == "4200")'), 'no cost key, and no value that is the cost');
     INSERT INTO _rehearsal VALUES ('list', jsonb_array_length(public.calendar_links_list()) = 1, 'one link listed');
     INSERT INTO _rehearsal VALUES ('revoke', public.calendar_link_revoke((v_link ->> 'id')::uuid) AND public.calendar_feed(v_hash) IS NULL, 'switched off means nothing');
     INSERT INTO _rehearsal VALUES ('grants', NOT has_function_privilege('anon', 'public.calendar_link_create(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.calendar_links_list()', 'EXECUTE')
@@ -267,7 +267,7 @@ $rh$;
 DO $rh$
 DECLARE v_fail int; v_json text;
 BEGIN
-  SELECT count(*) FILTER (WHERE NOT coalesce(ok, false)), json_agg(json_build_object('step', step, 'ok', ok, 'detail', detail))::text INTO v_fail, v_json FROM _rehearsal;
+  SELECT count(*) FILTER (WHERE NOT coalesce(ok, false)) + CASE WHEN count(*) >= 8 THEN 0 ELSE 1 END, json_agg(json_build_object('step', step, 'ok', ok, 'detail', detail))::text INTO v_fail, v_json FROM _rehearsal;
   RAISE EXCEPTION '%', 'REHEARSAL ' || CASE WHEN v_fail = 0 THEN 'PASS' ELSE 'FAIL' END || ' [' || v_json || ']';
 END
 $rh$;

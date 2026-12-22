@@ -672,6 +672,7 @@ BEGIN
   -- the edge function (service role / owner) stores two proposals for A
   INSERT INTO public.chat_actions (trip_id, user_id, turn_id, kind, params, preview, basis, requires) VALUES (v_trip, v_a, gen_random_uuid(), 'add_todo', '{"title":"REHEARSAL"}', '{}', '{}', 'tap') RETURNING id INTO v_id;
   INSERT INTO public.chat_actions (trip_id, user_id, turn_id, kind, params, preview, basis, requires) VALUES (v_trip, v_a, gen_random_uuid(), 'answer', '{}', '{}', '{}', 'review') RETURNING id INTO v_id2;
+  INSERT INTO public.chat_actions (trip_id, user_id, turn_id, kind, params, preview, basis, requires) VALUES (v_trip, v_b, gen_random_uuid(), 'add_todo', '{"title":"REHEARSAL"}', '{}', '{}', 'tap');   -- one of B's, which A must not see
   BEGIN
     PERFORM pg_temp.rh_jwt(v_b);
     SET LOCAL ROLE authenticated;
@@ -698,7 +699,7 @@ BEGIN
     PERFORM pg_temp.rh_rec('actions.finish', (v_r3 ->> 'finished')::boolean AND v_r3 #>> '{action,status}' = 'done', v_r3 #>> '{action,status}');
     PERFORM pg_temp.rh_rec('actions.undone', (v_r5 ->> 'undone')::boolean AND v_r5 #> '{action,result,undone_at}' IS NOT NULL, v_r5 #>> '{action,result}');
     PERFORM pg_temp.rh_rec('actions.dismiss', (v_r4 ->> 'dismissed')::boolean, v_r4 #>> '{action,status}');
-    PERFORM pg_temp.rh_rec('actions.client_reads_own_only', v_n >= 2, 'A reads her proposals: ' || v_n);
+    PERFORM pg_temp.rh_rec('actions.client_reads_own_only', v_n >= 2 AND v_n = (SELECT count(*) FROM public.chat_actions WHERE user_id = v_a), 'A reads her proposals: ' || v_n);
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     PERFORM pg_temp.rh_rec('actions.begin', false, 'ERROR ' || SQLSTATE || ' ' || SQLERRM);

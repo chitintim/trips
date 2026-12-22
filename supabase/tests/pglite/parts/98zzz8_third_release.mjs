@@ -110,11 +110,10 @@
     ok('archived: a calendar link can still be switched off', !(await call(8607, `select calendar_link_revoke($1) j`, [link.id])).e)
     const all = (await call(8607, `select calendar_link_create(null) j`)).r?.j
     const feed = (await call('svc', `select calendar_feed(encode(sha256(convert_to($1,'UTF8')),'hex')) j`, [all.token])).r?.j
-    ok('archived: left out of the all-trips calendar', feed.trips.every(t => t.id !== a), feed.trips.map(t => t.id))
-    for (const [label, sql, params] of [
-      ['record a payment', `select record_payment($1,$2,1,null,$3)`, [a, P(7), '00000000-0000-0000-0000-0000000ab0a1']],
-      ['delete an expense', `select delete_expense($1)`, [exa]],
-    ]) await fails('archived: ' + label, 8609, sql, params)
+    ok('archived: left out of the all-trips calendar', feed.trips.some(t => t.id === paid) && feed.trips.every(t => t.id !== a), feed.trips.map(t => t.id))
+    // each as someone who could otherwise do it, so that only the archive can be what refuses
+    await fails('archived: record a payment', 8609, `select record_payment($1,$2,1,null,$3)`, [a, P(7), '00000000-0000-0000-0000-0000000ab0a1'], { hint: 'archived' })
+    await fails('archived: delete an expense', 8607, `select delete_expense($1)`, [exa], { hint: 'archived' })
     ok('archived: muting its reminders is still allowed', !(await call('svc', `update trip_participants set reminders_muted=true where trip_id=$1 and user_id=$2`, [a, P(9)])).e)
     await q(`update trips set settlement_snapshot = jsonb_build_object('balances', jsonb_build_array(jsonb_build_object('userId',$2::text,'name','Third Person','netBalance',0))) where id=$1`, [a, P(9)])
     await run(`GRANT UPDATE ON users TO authenticated`)

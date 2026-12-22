@@ -89,7 +89,7 @@ BEGIN
     v_r := pg_temp.rh_call(v_x, 'authenticated', v_read);
     PERFORM pg_temp.rh_rec('3b.stranger_sees_nothing', v_r #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(NULL, 'anon', v_read);
-    PERFORM pg_temp.rh_rec('3c.anon_refused', NOT (v_r ->> 'ok')::boolean, coalesce(v_r ->> 'code', 'it worked'));
+    PERFORM pg_temp.rh_rec('3c.anon_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'it worked'));
     -- the fixture edits below are the database owner's own: drop the last impersonation first
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
     UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_p;

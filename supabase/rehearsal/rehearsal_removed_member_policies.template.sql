@@ -38,7 +38,7 @@ $f$;
 CREATE FUNCTION pg_temp.good(p_step text, p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN PERFORM pg_temp.rh_rec(p_step, (p ->> 'ok')::boolean, p::text); RETURN p -> 'r'; END $f$;
 CREATE FUNCTION pg_temp.bad(p_step text, p jsonb, p_hint text) RETURNS void LANGUAGE sql AS $f$
-  SELECT pg_temp.rh_rec(p_step, NOT (p ->> 'ok')::boolean AND (p_hint IS NULL OR p ->> 'hint' = p_hint), p::text)
+  SELECT pg_temp.rh_rec(p_step, NOT (p ->> 'ok')::boolean AND CASE WHEN p_hint IS NULL THEN p ->> 'code' = '42501' ELSE p ->> 'hint' = p_hint END, p::text)
 $f$;
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261223140000_removed_member_policies.sql) =====
 @@MIGRATION@@

@@ -253,7 +253,7 @@ BEGIN
     PERFORM public.set_receipt_claims(v_e, jsonb_build_array(jsonb_build_object('line_item_id', v_l3, 'user_ids', jsonb_build_array(v_a))));
     RESET ROLE;
     DELETE FROM public.expense_item_claims WHERE line_item_id = v_l3;   -- only reachable when B can manage: undo
-    PERFORM pg_temp.rh_rec('client.toggle_other_refused', coalesce(v_mgr, false), CASE WHEN v_mgr THEN 'SKIPPED: B can manage this trip, so B may do this' ELSE 'NOT refused' END);
+    PERFORM pg_temp.rh_rec('client.toggle_other_refused', false, CASE WHEN v_mgr THEN 'NOT CHECKED: B can manage this trip, so B may do this' ELSE 'NOT refused' END);
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
@@ -452,7 +452,7 @@ BEGIN
     RESET ROLE;
     GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT, v_detail = PG_EXCEPTION_DETAIL;
     -- other itemised receipts on the test trip may legitimately still block; that is fine as long as THIS receipt is not named
-    PERFORM pg_temp.rh_rec('freeze.ok_after_sharing', v_hint IN ('unclaimed_receipts', 'overclaimed_receipts') AND position(v_e::text in coalesce(v_detail, '')) = 0,
+    PERFORM pg_temp.rh_rec('freeze.ok_after_sharing', v_hint IN ('unclaimed_receipts', 'overclaimed_receipts') AND coalesce(v_detail, '') <> '' AND position(v_e::text in v_detail) = 0,
       'refused: ' || SQLSTATE || ' hint=' || coalesce(v_hint, '') || ' ' || SQLERRM || ' detail=' || coalesce(left(v_detail, 150), '') || ' (OK only if it names other receipts)');
     UPDATE public.trips SET settlement_snapshot = jsonb_build_object('transactions', '[]'::jsonb) WHERE id = v_trip AND settlement_snapshot IS NULL;  -- so the locked-claims checks can run
   END;

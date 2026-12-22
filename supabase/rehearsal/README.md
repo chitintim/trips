@@ -85,5 +85,5 @@ like the others: paste the whole file into the SQL editor as ONE batch; the resu
 It uses the real site admin and a real organiser, plain member and outsider of the test trip (no user row is changed), impersonating them with claims + `SET LOCAL ROLE authenticated|anon`.
 Checks: names free and helpers present before; RLS on, no policies, no client privilege, function privileges, seed (site `actions`/`upcoming`, test trip `actions = on`) after; member / organiser /
 admin reads; anon, outsider, member-set, direct table read/write and organiser-as-admin all refused; organiser switch off / back to inherit / cannot force on / invalid value; admin force on; the
-frozen test trip (frozen inside the transaction; skipped with a note if the database refuses that) still accepts the organiser; site mode `answers` and `off`; the admin list covers every trip;
+frozen test trip (frozen inside the transaction; a failing step if the database refuses that) still accepts the organiser; site mode `answers` and `off`; the admin list covers every trip;
 the site row cannot be deleted. Pre-flight: group 26 of `supabase/PRE_APPLY_CHECKS.sql`.

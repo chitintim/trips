@@ -117,7 +117,7 @@ $rh$;
 -- ===== 2. old clients ==========================================================================================================================================
 DO $rh$
 DECLARE
-  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_org uuid := nullif(pg_temp.rh_ctx('org'), '')::uuid; v_pa uuid := pg_temp.rh_ctx('pa')::uuid; v_r jsonb;
+  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_org uuid := nullif(pg_temp.rh_ctx('org'), '')::uuid; v_pa uuid := pg_temp.rh_ctx('pa')::uuid; v_r jsonb; v_x1 text; v_x2 text;
 BEGIN
   IF v_pa IS NULL THEN PERFORM pg_temp.rh_rec('old.skipped', false, 'no temporary people (setup failed)'); RETURN; END IF;
   BEGIN
@@ -129,7 +129,10 @@ BEGIN
     END IF;
     v_r := pg_temp.rh_call(v_pa, 'authenticated', format('select to_jsonb(u) from public.users u where u.id = %L', v_pa));
     PERFORM pg_temp.rh_rec('old.select_star_users', (v_r ->> 'ok')::boolean AND v_r -> 'r' ? 'time_zone' AND v_r -> 'r' -> 'time_zone' = 'null'::jsonb, 'a person reads their own row: the old fields plus time_zone = null');
-    PERFORM pg_temp.rh_rec('old.write_without_zone', (SELECT (pg_temp.rh_call(v_pa, 'authenticated', format('update public.users set first_name = first_name where id = %L', v_pa))) ->> 'ok')::boolean, 'an update that does not name time_zone works');
+    SELECT ctid::text INTO v_x1 FROM public.users WHERE id = v_pa;
+    v_r := pg_temp.rh_call(v_pa, 'authenticated', format('update public.users set first_name = first_name where id = %L', v_pa));
+    SELECT ctid::text INTO v_x2 FROM public.users WHERE id = v_pa;
+    PERFORM pg_temp.rh_rec('old.write_without_zone', (v_r ->> 'ok')::boolean AND v_x1 <> v_x2, 'an update that does not name time_zone works');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('old', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;
@@ -152,10 +155,10 @@ BEGIN
     PERFORM pg_temp.rh_rec('rpc.refuses_unknown', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '22023' AND v_r ->> 'hint' = 'bad_time_zone' AND (SELECT time_zone FROM public.users WHERE id = v_pa) = 'Asia/Tokyo', 'an unknown name is refused (22023, bad_time_zone) and the stored zone is left alone');
     v_r := pg_temp.rh_call(v_pa, 'authenticated', 'select to_jsonb(public.set_my_time_zone(''posix/Asia/Tokyo''))');
     PERFORM pg_temp.rh_rec('rpc.refuses_alias', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'bad_time_zone', 'the posix/ alias is refused');
-    SELECT xmin::text INTO v_x1 FROM public.users WHERE id = v_pa;
-    PERFORM pg_temp.rh_call(v_pa, 'authenticated', 'select to_jsonb(public.set_my_time_zone(''Asia/Tokyo''))');
-    SELECT xmin::text INTO v_x2 FROM public.users WHERE id = v_pa;
-    PERFORM pg_temp.rh_rec('rpc.unchanged_no_write', v_x1 = v_x2, 'setting the value it already has writes nothing (the users table is on realtime)');
+    SELECT ctid::text INTO v_x1 FROM public.users WHERE id = v_pa;
+    v_r := pg_temp.rh_call(v_pa, 'authenticated', 'select to_jsonb(public.set_my_time_zone(''Asia/Tokyo''))');
+    SELECT ctid::text INTO v_x2 FROM public.users WHERE id = v_pa;
+    PERFORM pg_temp.rh_rec('rpc.unchanged_no_write', (v_r ->> 'ok')::boolean AND v_x1 = v_x2, 'setting the value it already has writes nothing (the users table is on realtime)');
     v_r := pg_temp.rh_call(v_pa, 'authenticated', 'select to_jsonb(public.set_my_time_zone(NULL))');
     PERFORM pg_temp.rh_rec('rpc.clears', (v_r ->> 'ok')::boolean AND (SELECT time_zone FROM public.users WHERE id = v_pa) IS NULL, 'NULL clears it');
     v_r := pg_temp.rh_call(NULL, 'anon', 'select to_jsonb(public.set_my_time_zone(''Asia/Tokyo''))');

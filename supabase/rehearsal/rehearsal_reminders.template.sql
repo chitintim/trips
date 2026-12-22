@@ -144,7 +144,7 @@ BEGIN
     v_r := pg_temp.rh_call(NULL, 'service_role', 'select to_jsonb((select mode from public.reminder_engine_config))');
     PERFORM pg_temp.rh_rec('grants.service_reads', (v_r ->> 'ok')::boolean AND v_r ->> 'r' = 'dry_run', 'the service role reads the engine config');
     v_r := pg_temp.rh_call(NULL, 'service_role', 'insert into public.reminder_engine_config (id) values (false)');
-    PERFORM pg_temp.rh_rec('grants.one_row', NOT (v_r ->> 'ok')::boolean, 'a second config row is impossible');
+    PERFORM pg_temp.rh_rec('grants.one_row', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' IN ('23505', '23514'), 'a second config row is impossible');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('grants', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));
   END;
@@ -154,19 +154,20 @@ $rh$;
 -- ===== 4. new trips: nothing after the migration; reminders on after the cut-over statement (run here inside the transaction, rolled back) =====================
 DO $rh$
 DECLARE
-  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_old uuid := gen_random_uuid(); v_new uuid := gen_random_uuid(); v_cs jsonb;
+  v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_old uuid := gen_random_uuid(); v_new uuid := gen_random_uuid(); v_cs jsonb; v_old_cs jsonb;
 BEGIN
   BEGIN
     INSERT INTO public.trips (id, name, location, start_date, end_date, created_by)
     SELECT v_old, 'Rehearsal new trip', 'Nowhere', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
     SELECT chase_settings INTO v_cs FROM public.trips WHERE id = v_old;
-    PERFORM pg_temp.rh_rec('default.before_cutover', pg_temp.rh_ctx('dflt0') <> 'none' OR v_cs IS NULL, 'a trip made after the migration and before the cut-over has no reminder settings (the old auto-chase sends it nothing)');
+    v_old_cs := v_cs;
+    PERFORM pg_temp.rh_rec('default.before_cutover', v_cs IS NULL, 'a trip made after the migration and before the cut-over has no reminder settings (the old auto-chase sends it nothing)');
     ALTER TABLE public.trips ALTER COLUMN chase_settings SET DEFAULT '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb;
     INSERT INTO public.trips (id, name, location, start_date, end_date, created_by)
     SELECT v_new, 'Rehearsal new trip 2', 'Nowhere', coalesce(start_date, current_date), coalesce(end_date, current_date), created_by FROM public.trips WHERE id = v_trip;
     SELECT chase_settings INTO v_cs FROM public.trips WHERE id = v_new;
     PERFORM pg_temp.rh_rec('default.after_cutover', v_cs = '{"enabled": true, "action_reminders": true, "auto_decide": false}'::jsonb
-      AND (SELECT chase_settings FROM public.trips WHERE id = v_old) IS NOT DISTINCT FROM (CASE WHEN pg_temp.rh_ctx('dflt0') = 'none' THEN NULL ELSE (SELECT chase_settings FROM public.trips WHERE id = v_old) END),
+      AND (SELECT chase_settings FROM public.trips WHERE id = v_old) IS NOT DISTINCT FROM v_old_cs,
       'after the cut-over statement a new trip gets reminders on and automatic decisions off; rows already there are untouched');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('default', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 80));

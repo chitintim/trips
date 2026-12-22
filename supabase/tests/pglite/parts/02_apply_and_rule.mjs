@@ -200,7 +200,7 @@ const EIGHT = [2, 3, 4, 21, 22, 23, 24, 25]           // 24 = Marj, 25 = Louis; 
     x = await call(3, `insert into expense_claim_responses(expense_id,user_id,response,responded_at) values ($1,$2,'done','2001-01-01') returning (responded_at > now() - interval '1 minute') fresh`, [RE.id, U(3)])
     eq('responded_at is the server time', x.r, { fresh: true })
     x = await call(3, `update expense_claim_responses set expense_id=$3 where expense_id=$1 and user_id=$2`, [RE.id, U(3), RE.lines[0]])
-    ok('cannot move a response (FK / guard)', !!x.e)
+    eq('cannot move a response (FK / guard)', x.e?.hint, 'bad_response')
   })
   // person with an own claim, via client
   const own = await asC(async () => call(2, `insert into expense_claim_responses(expense_id,user_id,response) values ($1,$2,'done') on conflict (expense_id,user_id) do update set response='done' returning 1 n`, [RE.id, U(2)]))

@@ -2353,7 +2353,7 @@ BEGIN
     SET LOCAL ROLE authenticated;
     PERFORM public.extend_receipt_deadline(v_e, now() + interval '5 days');
     RESET ROLE;
-    PERFORM pg_temp.rh_rec('send.ordinary_person_refused', coalesce(pg_temp.rh_ctx('b_manager')::boolean, false), CASE WHEN pg_temp.rh_ctx('b_manager')::boolean THEN 'SKIPPED: B can manage this trip' ELSE 'NOT refused' END);
+    PERFORM pg_temp.rh_rec('send.ordinary_person_refused', false, CASE WHEN pg_temp.rh_ctx('b_manager')::boolean THEN 'NOT CHECKED: B can manage this trip' ELSE 'NOT refused' END);
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
@@ -2366,14 +2366,15 @@ BEGIN
     PERFORM pg_temp.rh_jwt(v_b);
     SET LOCAL ROLE authenticated;
     UPDATE public.expenses SET claim_deadline = now() + interval '40 days', claims_closed_at = now(), claims_sent_at = NULL WHERE id = v_e;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
     RESET ROLE;
     SELECT claim_deadline INTO v_d2 FROM public.expenses WHERE id = v_e;
-    PERFORM pg_temp.rh_rec('guard.expense_state_pinned', v_d2 = v_dl AND (SELECT claims_closed_at IS NULL AND claims_sent_at IS NOT NULL FROM public.expenses WHERE id = v_e),
-      format('deadline unchanged=%s closed_at null and sent_at kept=%s (or the UPDATE was not allowed for B at all)', v_d2 = v_dl, (SELECT claims_closed_at IS NULL AND claims_sent_at IS NOT NULL FROM public.expenses WHERE id = v_e)));
+    PERFORM pg_temp.rh_rec('guard.expense_state_pinned', v_n = 1 AND v_d2 = v_dl AND (SELECT claims_closed_at IS NULL AND claims_sent_at IS NOT NULL FROM public.expenses WHERE id = v_e),
+      format('rows=%s deadline unchanged=%s closed_at null and sent_at kept=%s', v_n, v_d2 = v_dl, (SELECT claims_closed_at IS NULL AND claims_sent_at IS NOT NULL FROM public.expenses WHERE id = v_e)));
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     SELECT claim_deadline INTO v_d2 FROM public.expenses WHERE id = v_e;
-    PERFORM pg_temp.rh_rec('guard.expense_state_pinned', v_d2 = v_dl, 'UPDATE refused (' || SQLSTATE || '); deadline unchanged=' || (v_d2 = v_dl));
+    PERFORM pg_temp.rh_rec('guard.expense_state_pinned', false, 'the UPDATE raised (' || SQLSTATE || '), so the guard was not exercised; deadline unchanged=' || (v_d2 = v_dl));
   END;
 END
 $rh$;
@@ -2762,7 +2763,7 @@ BEGIN
     SET LOCAL ROLE authenticated;
     PERFORM public.reitemize_expense(v_e, '{}'::jsonb, jsonb_build_array(jsonb_build_object('name_original', 'x', 'quantity', 1, 'unit_price', 1, 'subtotal', 1, 'total_amount', 1)));
     RESET ROLE;
-    PERFORM pg_temp.rh_rec('reitemise.ordinary_person_refused', coalesce(pg_temp.rh_ctx('b_manager')::boolean, false), CASE WHEN pg_temp.rh_ctx('b_manager')::boolean THEN 'SKIPPED: B can manage' ELSE 'NOT refused' END);
+    PERFORM pg_temp.rh_rec('reitemise.ordinary_person_refused', false, CASE WHEN pg_temp.rh_ctx('b_manager')::boolean THEN 'NOT CHECKED: B can manage' ELSE 'NOT refused' END);
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
@@ -2802,6 +2803,7 @@ BEGIN
   END;
   -- unfreeze deletes stale suggestions and never real payments
   BEGIN
+    INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, created_by, settled_at) VALUES (v_trip, v_b, v_a, 2.00, 'GBP', 'marked_paid', v_a, now());   -- a real payment that must survive
     SELECT count(*) INTO v_pay_before FROM public.settlements WHERE trip_id = v_trip AND status IN ('marked_paid', 'confirmed');
     PERFORM pg_temp.rh_jwt(v_a);
     SET LOCAL ROLE authenticated;
@@ -2814,7 +2816,7 @@ BEGIN
     RESET ROLE;
     SELECT count(*) INTO v_pay_after FROM public.settlements WHERE trip_id = v_trip AND status IN ('marked_paid', 'confirmed');
     SELECT count(*) INTO v_susp FROM public.settlements s WHERE s.trip_id = v_trip AND s.status = 'suggested' AND s.receipt_disputed_at IS NULL;
-    PERFORM pg_temp.rh_rec('unfreeze.drops_stale_suggestions', (v_u ->> 'unfrozen')::boolean AND (v_u ->> 'deleted_suggested')::int >= 1 AND v_susp = 0 AND v_pay_before = v_pay_after
+    PERFORM pg_temp.rh_rec('unfreeze.drops_stale_suggestions', (v_u ->> 'unfrozen')::boolean AND (v_u ->> 'deleted_suggested')::int >= 1 AND v_susp = 0 AND v_pay_before >= 1 AND v_pay_before = v_pay_after
       AND (SELECT settlement_snapshot IS NULL FROM public.trips WHERE id = v_trip), format('result=%s suggested left=%s real payments before/after=%s/%s', v_u, v_susp, v_pay_before, v_pay_after));
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -2891,7 +2893,7 @@ BEGIN
     PERFORM pg_temp.rh_rec('reitemise.with_leftovers_and_removed_line', (v_r ->> 'leftovers_cleared')::boolean AND (SELECT leftover_mode IS NULL FROM public.expenses WHERE id = v_e7)
       AND NOT EXISTS (SELECT 1 FROM public.expense_item_claims WHERE expense_id = v_e7 AND (leftover_amount > 0 OR leftover_quantity > 0))
       AND v_sum = 11.00 AND (SELECT count(*) FROM public.expense_line_items WHERE expense_id = v_e7) = 1 AND (SELECT amount FROM public.expenses WHERE id = v_e7) = 11.00
-      AND jsonb_array_length(v_r -> 'reconfirm_user_ids') >= 0,
+      AND jsonb_typeof(v_r -> 'reconfirm_user_ids') = 'array',
       format('leftovers_cleared=%s claims total=%s lines=%s', v_r ->> 'leftovers_cleared', v_sum, (SELECT count(*) FROM public.expense_line_items WHERE expense_id = v_e7)));
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -2900,18 +2902,14 @@ BEGIN
   -- (d) a PLAIN expense with real split rows converted to itemised (the split row is copied from any existing row so unknown NOT NULL columns do not matter)
   BEGIN
     INSERT INTO public.expenses (trip_id, paid_by, amount, currency, description, status, ai_parsed) VALUES (v_trip, v_a, 10.00, 'GBP', 'REHEARSAL plain with splits (rolled back)', 'confirmed', false) RETURNING id INTO v_e9;
-    BEGIN
-      INSERT INTO public.expense_splits SELECT (jsonb_populate_record(NULL::public.expense_splits, to_jsonb(s) || jsonb_build_object('expense_id', v_e9, 'id', gen_random_uuid()))).* FROM (SELECT * FROM public.expense_splits LIMIT 1) s;
-    EXCEPTION WHEN OTHERS THEN
-      NULL;
-    END;
+    INSERT INTO public.expense_splits (expense_id, user_id, amount) VALUES (v_e9, v_a, 10.00);
     SELECT count(*) INTO v_sp FROM public.expense_splits WHERE expense_id = v_e9;
     PERFORM pg_temp.rh_jwt(v_a);
     SET LOCAL ROLE authenticated;
     v_r := public.reitemize_expense(v_e9, '{}'::jsonb, jsonb_build_array(jsonb_build_object('name_original', 'x', 'quantity', 1, 'unit_price', 12, 'subtotal', 12, 'total_amount', 12)));
     RESET ROLE;
-    PERFORM pg_temp.rh_rec('reitemise.plain_with_splits', (SELECT count(*) FROM public.expense_splits WHERE expense_id = v_e9) = 0 AND (SELECT ai_parsed AND status::text = 'unallocated' FROM public.expenses WHERE id = v_e9)
-      AND (v_r ->> 'needs_link')::boolean, format('split rows before=%s (0 = no split row existed to copy: only the conversion was exercised) needs_link=%s', v_sp, v_r ->> 'needs_link'));
+    PERFORM pg_temp.rh_rec('reitemise.plain_with_splits', v_sp >= 1 AND (SELECT count(*) FROM public.expense_splits WHERE expense_id = v_e9) = 0 AND (SELECT ai_parsed AND status::text = 'unallocated' FROM public.expenses WHERE id = v_e9)
+      AND (v_r ->> 'needs_link')::boolean, format('split rows before=%s needs_link=%s', v_sp, v_r ->> 'needs_link'));
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
     PERFORM pg_temp.rh_rec('reitemise.plain_with_splits', false, 'ERROR ' || SQLSTATE || ' ' || SQLERRM);
@@ -2975,7 +2973,7 @@ BEGIN
   END;
   SELECT count(*) INTO v_n FROM public.notifications;
   PERFORM pg_temp.rh_rec('side_effects.no_notifications', v_n = pg_temp.rh_ctx('notif0')::integer, format('notifications before=%s now=%s (the database never sends mail)', pg_temp.rh_ctx('notif0'), v_n));
-  SELECT count(*) INTO v_na FROM public.activity_feed WHERE created_at >= now() - interval '1 hour' AND metadata ->> 'via' = 'email_link';
+  SELECT count(*) INTO v_na FROM public.activity_feed WHERE created_at >= now() AND metadata ->> 'via' = 'email_link';   -- now() = the start of this transaction: only its own rows
   PERFORM pg_temp.rh_rec('side_effects.activity', v_na >= 2, format('%s activity rows written via the link (done / undo / done)', v_na));
 END
 $rh$;

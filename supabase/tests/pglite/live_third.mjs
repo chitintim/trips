@@ -162,7 +162,7 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   const x = await as(P(8), `update users set payment_details = '{"note":"mine now"}' where id=$1`, [P(7)])
   eq('somebody else\'s payment details: no row is touched', [!!x.e, x.n], [false, 0])
   eq('own payment details: one row', (await as(P(8), `update users set payment_details = '{"note":"a"}' where id=$1`, [P(8)])).n, 1)
-  ok('own role cannot be changed on the way', !!(await as(P(8), `update users set payment_details = '{"note":"b"}', role = 'admin' where id=$1`, [P(8)])).e)
+  ok('own role cannot be changed on the way', /Only admins may change user roles/.test((await as(P(8), `update users set payment_details = '{"note":"b"}', role = 'admin' where id=$1`, [P(8)])).e?.message ?? ''))
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the public claim link on an archived / frozen trip
@@ -250,7 +250,7 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   eq('sign-up still makes the profile with the address', await email(), 'first@invalid.example')
   await refused('a person cannot write another address into their profile', who, 'forbidden', `update users set email = 'victim@invalid.example' where id=$1`, [who])
   await refused('... not even together with a name', who, 'forbidden', `update users set full_name = 'X', email = 'victim@invalid.example' where id=$1`, [who])
-  ok('... nor by an upsert', !!(await as(who, `insert into users(id, email) values ($1, 'victim@invalid.example') on conflict (id) do update set email = excluded.email`, [who])).e)
+  ok('... nor by an upsert', (await as(who, `insert into users(id, email) values ($1, 'victim@invalid.example') on conflict (id) do update set email = excluded.email`, [who])).e?.code === '42501')
   eq('... and the address is unchanged', await email(), 'first@invalid.example')
   eq('the rest of the profile saves', (await as(who, `update users set full_name = 'Named', email = 'first@invalid.example' where id=$1`, [who])).n, 1)
   await own(`update auth.users set email = 'second@invalid.example' where id=$1`, [who])

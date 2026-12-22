@@ -201,10 +201,10 @@ BEGIN
   v_r := pg_temp.rh_call(v_mem, 'authenticated', format('insert into public.trip_timeline_events (trip_id, event_date, title, created_by, participant_ids) values (%s, %L, ''rh direct'', %L, ARRAY[%L::uuid])', v_t, v_s, v_mem, v_mem));
   PERFORM pg_temp.rh_rec('8.direct_insert_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501' AND NOT EXISTS (SELECT 1 FROM public.trip_timeline_events e WHERE e.title = 'rh direct'), coalesce(v_r ->> 'code', ''));
   v_r := pg_temp.rh_call(v_mem, 'authenticated', format('update public.trip_timeline_events set title = ''rh hacked'' where trip_id = %s', v_t));
-  PERFORM pg_temp.rh_rec('8b.direct_update_refused', NOT EXISTS (SELECT 1 FROM public.trip_timeline_events e WHERE e.title = 'rh hacked'), 'no row changed');
+  PERFORM pg_temp.rh_rec('8b.direct_update_refused', ((v_r ->> 'ok')::boolean OR v_r ->> 'code' = '42501') AND NOT EXISTS (SELECT 1 FROM public.trip_timeline_events e WHERE e.title = 'rh hacked'), 'no row changed');
   v_before := (SELECT count(*) FROM public.trip_timeline_events WHERE trip_id = v_trip)::text;
   v_r := pg_temp.rh_call(v_mem, 'authenticated', format('delete from public.trip_timeline_events where trip_id = %s', v_t));
-  PERFORM pg_temp.rh_rec('8c.direct_delete_refused', (SELECT count(*) FROM public.trip_timeline_events WHERE trip_id = v_trip)::text = v_before, 'no row deleted');
+  PERFORM pg_temp.rh_rec('8c.direct_delete_refused', ((v_r ->> 'ok')::boolean OR v_r ->> 'code' = '42501') AND (SELECT count(*) FROM public.trip_timeline_events WHERE trip_id = v_trip)::text = v_before, 'no row deleted');
 
   -- 9. the organiser makes a travel row for B directly; B's RPC updates it and then clears it
   v_known := pg_temp.rh_own(v_mem);

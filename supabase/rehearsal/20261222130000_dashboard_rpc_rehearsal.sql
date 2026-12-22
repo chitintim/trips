@@ -376,12 +376,12 @@ BEGIN
     e1 := (SELECT x FROM jsonb_array_elements(v_r -> 'r') x WHERE x -> 'trip' ->> 'id' = v_t1);
     e2 := (SELECT x FROM jsonb_array_elements(v_r -> 'r') x WHERE x -> 'trip' ->> 'id' = v_t2);
     PERFORM pg_temp.rh_rec('see.c_private_hidden', (v_r ->> 'ok')::boolean AND e1 IS NULL, 'a private trip does not appear for someone who is not on it');
-    PERFORM pg_temp.rh_rec('see.c_public_not_member', e2 IS NULL OR (NOT (e2 ->> 'is_member')::boolean AND e2 -> 'my_role' = 'null'::jsonb AND (e2 ->> 'attention')::int = 0), 'a public trip, if shown, is not theirs: not a member, no role, attention 0');
+    PERFORM pg_temp.rh_rec('see.c_public_not_member', (v_r ->> 'ok')::boolean AND (e2 IS NULL OR (NOT (e2 ->> 'is_member')::boolean AND e2 -> 'my_role' = 'null'::jsonb AND (e2 ->> 'attention')::int = 0)), 'a public trip, if shown, is not theirs: not a member, no role, attention 0');
     -- a removed person is not a member
     UPDATE public.trip_participants SET active = false WHERE trip_id = v_t1::uuid AND user_id = v_b;
     v_r := pg_temp.rh_call(v_b, 'authenticated', 'select public.my_dashboard()');
     e1 := (SELECT x FROM jsonb_array_elements(v_r -> 'r') x WHERE x -> 'trip' ->> 'id' = v_t1);
-    PERFORM pg_temp.rh_rec('see.removed_not_member', e1 IS NULL OR (NOT (e1 ->> 'is_member')::boolean AND (e1 ->> 'attention')::int = 0), 'a removed person is not a member and has no attention there');
+    PERFORM pg_temp.rh_rec('see.removed_not_member', (v_r ->> 'ok')::boolean AND (e1 IS NULL OR (NOT (e1 ->> 'is_member')::boolean AND (e1 ->> 'attention')::int = 0)), 'a removed person is not a member and has no attention there');
     v_r := pg_temp.rh_call(NULL, 'anon', 'select public.my_dashboard()');
     PERFORM pg_temp.rh_rec('see.anon_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', 'anon cannot call it');
   EXCEPTION WHEN OTHERS THEN

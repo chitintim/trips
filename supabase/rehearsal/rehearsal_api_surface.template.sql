@@ -215,7 +215,7 @@ BEGIN
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$insert into public.option_votes (option_id, user_id) values (%L, %L)$q$, v_opt, v_p1));
   PERFORM pg_temp.rh_rec('member.votes', (v_r ->> 'ok')::boolean, v_r::text);
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$update public.option_votes set option_id = %L where user_id = %L$q$, v_opt2, v_p1));
-  PERFORM pg_temp.rh_rec('member.moves_vote_in_trip', (v_r ->> 'ok')::boolean, v_r::text);
+  PERFORM pg_temp.rh_rec('member.moves_vote_in_trip', (v_r ->> 'ok')::boolean AND EXISTS (SELECT 1 FROM public.option_votes WHERE option_id = v_opt2 AND user_id = v_p1), v_r::text);
   v_r := pg_temp.rh_call(v_p1, 'authenticated', format($q$update public.option_votes set option_id = %L where user_id = %L$q$, v_opt_other, v_p1));
   PERFORM pg_temp.rh_rec('member.vote_cross_trip_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', v_r::text);
   -- own travel

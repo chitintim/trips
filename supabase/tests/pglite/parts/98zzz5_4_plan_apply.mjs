@@ -103,7 +103,7 @@
     const ok128 = await call(CREATOR, `select claim_proposal_action($1, $2) j`, [P, 'k'.repeat(128)])
     eq('a 128-character key is fine', ok128.r?.j, true)
     // an organiser of ANOTHER trip is not allowed on this one
-    await fails('an organiser of a different trip cannot claim', 2, `select claim_proposal_action($1, 'x') j`, [await newProposal(ORG, TP)], {})
+    await fails('an organiser of a different trip cannot claim', 2, `select claim_proposal_action($1, 'x') j`, [await newProposal(ORG, TP)], { hint: 'not_allowed' })
   }
 
   // ---- release and record

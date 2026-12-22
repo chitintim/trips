@@ -73,7 +73,8 @@
     await fails('archived: no split change (found through the expense)', u(1), `delete from expense_splits where expense_id=$1`, [e], { hint: 'archived' })
     await fails('archived: no new payment', u(2), `insert into settlements(trip_id,from_user_id,to_user_id,amount,currency,status,settled_at,created_by) values ($1,$2,$3,1,'GBP','marked_paid',now(),$2)`, [t, P(2), P(1)], { hint: 'archived' })
     await fails('archived: no reply change', u(3), `update trip_participants set confirmation_status='confirmed' where trip_id=$1 and user_id=$2`, [t, P(3)], { hint: 'archived' })
-    await fails('archived: no new person', u(1), `select add_trip_participant($1,$2)`, [t, P(4)])
+    await mkTrip(90, [[1, 'organizer'], [4, 'participant']])   // so that person 4 can be added, and only the archive refuses
+    await fails('archived: no new person', u(1), `select add_trip_participant($1,$2)`, [t, P(4)], { hint: 'archived' })
     await fails('archived: no invite link', u(1), `select * from create_trip_invitation($1)`, [t], { hint: 'archived' })
     await fails('archived: no trip edit', u(1), `update trips set name = 'z' where id=$1`, [t], { hint: 'archived' })
     await fails('archived: no plan edit', u(1), `insert into trip_timeline_events(trip_id,event_date,title,created_by) values ($1,'2027-03-02','x',$2)`, [t, P(1)], { hint: 'archived' })
@@ -115,7 +116,7 @@
     eq('left: the unfinished to-do is released', (await own1(`select assigned_to a from trip_actions where trip_id=$1`, [t])).a, null)
     ok('a trip I left is not in my list', !(await as(u(2), `select my_dashboard() j`)).rows[0].j.some(x => x.trip.id === t))
     ok('leaving twice is not an error', !(await call(u(2), `select leave_trip($1)`, [t])).e)
-    await fails('a confirmation cannot put a leaver back', u(2), `update trip_participants set active=true where trip_id=$1 and user_id=$2`, [t, P(2)])
+    await fails('a confirmation cannot put a leaver back', u(2), `update trip_participants set active=true where trip_id=$1 and user_id=$2`, [t, P(2)], { hint: 'forbidden' })
     // back in through a live link; a removed person cannot, and cannot fake having left
     const code = (await as(u(1), `select code from create_trip_invitation($1)`, [t])).rows[0].code
     ok('a person who left can come back through a link', !(await call(u(2), `select join_trip_via_link($1)`, [code])).e)

@@ -115,7 +115,7 @@ $rh$;
 -- ===== 2. behaviour ===========================================================================================================================================
 DO $rh$
 DECLARE
-  v_s uuid; v_trip uuid; v_org uuid; v_r jsonb; v_in_scope integer; v_needed integer; v_s2 uuid; v_s3 uuid; v_s4 uuid; v_o1 uuid; v_o2 uuid; v_o3 uuid; v_a uuid; v_e uuid; v_f uuid; v_act integer;
+  v_s uuid; v_trip uuid; v_org uuid; v_r jsonb; v_in_scope integer; v_needed integer; v_s2 uuid; v_s3 uuid; v_s4 uuid; v_o1 uuid; v_o2 uuid; v_o3 uuid; v_a uuid; v_e uuid; v_f uuid; v_act integer; v_short jsonb;
 BEGIN
   BEGIN
     IF pg_temp.rh_ctx('sec1') IS NULL THEN PERFORM pg_temp.rh_rec('behaviour', false, 'no section (setup did not run)'); RETURN; END IF;
@@ -130,13 +130,19 @@ BEGIN
     -- the daily job (service role): Osaka wins on in-scope answers; it reports the in-scope count
     SELECT count(*) INTO v_in_scope FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND public.question_voter_in_scope(v_trip, tp.user_id);
     v_needed := GREATEST(1, ceil(v_in_scope / 2.0)::integer);
+    BEGIN
+      DELETE FROM public.option_votes WHERE user_id <> v_a AND option_id IN (SELECT id FROM public.options WHERE section_id = v_s);
+      v_short := pg_temp.rh_call(NULL, 'service_role', format('select public.auto_decide_question(%L)', v_s));
+      RAISE EXCEPTION 'undo' USING ERRCODE = 'RH001';
+    EXCEPTION WHEN SQLSTATE 'RH001' THEN NULL;
+    END;
     v_r := pg_temp.rh_call(NULL, 'service_role', format('select public.auto_decide_question(%L)', v_s));
     PERFORM pg_temp.rh_rec('job.decides_on_in_scope_answers', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,decided}') = 'true' AND (v_r #>> '{r,option_title}') = 'Osaka' AND (v_r #>> '{r,answers}') = '5',
       coalesce(v_r::text, ''));
     PERFORM pg_temp.rh_rec('job.question_closed_with_stamp', EXISTS (SELECT 1 FROM public.planning_sections ps WHERE ps.id = v_s AND ps.status::text = 'completed' AND ps.metadata ->> 'decided_option_id' = pg_temp.rh_ctx('osaka')), 'closed, winner stamped');
-    PERFORM pg_temp.rh_rec('job.needed_is_half_of_in_scope', v_needed >= 1 AND v_in_scope >= 5, format('in scope %s, needed %s', v_in_scope, v_needed));
+    PERFORM pg_temp.rh_rec('job.needed_is_half_of_in_scope', (v_short #>> '{r,needed}')::int = v_needed AND v_in_scope >= 5, format('in scope %s, needed %s', v_in_scope, v_needed));
     v_r := pg_temp.rh_call(v_org, 'authenticated', format('select public.auto_decide_question(%L)', v_s));
-    PERFORM pg_temp.rh_rec('job.refuses_a_signed_in_person', NOT (v_r ->> 'ok')::boolean, coalesce(v_r ->> 'code', ''));
+    PERFORM pg_temp.rh_rec('job.refuses_a_signed_in_person', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', ''));
 
     -- the organiser's Decide: the "tied" flag counts in-scope voters only
     -- the same votes again, without the removed person: Osaka 3 (A, B, C) and Kyoto 3 on a raw count (D declined, E, F), so the OLD flag said "tied"; in scope it is 3 to 2

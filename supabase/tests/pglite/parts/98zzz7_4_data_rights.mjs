@@ -114,7 +114,7 @@
     eq('attaching the guards is for the owner only', await priv('attach_deleted_account_guards()'), { a: false, u: false, s: false })
     eq('account_deletion_check: signed in', await priv('account_deletion_check()'), { a: false, u: true, s: true })
     eq('the blockers helper is not callable through the API', (await priv('_account_blockers(uuid)')).u, false)
-    ok('a signed-in person cannot call delete_account', !!(await call(701, `select delete_account($1,$2)`, [P(1), P(1)])).e)
+    ok('a signed-in person cannot call delete_account', (await call(701, `select delete_account($1,$2)`, [P(1), P(1)])).e?.code === '42501')
   }
 
   // ---- preconditions
@@ -256,7 +256,7 @@
     await ownx(`CREATE OR REPLACE FUNCTION public.test_definer_write() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=public AS $$ insert into rate_limits(user_id, feature, tokens) values (auth.uid(), 'probe', 1) $$; GRANT EXECUTE ON FUNCTION public.test_definer_write() TO authenticated`)
     await fails('... including through a definer function', 701, `select test_definer_write()`, [], { hint: 'account_deleted' })
     await ownx(`DROP FUNCTION public.test_definer_write()`)
-    ok('storage upload refused for the old token', !!(await call(701, `insert into storage.objects(bucket_id, name) values ('receipts', 'x')`)).e)
+    ok('storage upload refused for the old token', /row-level security/.test((await call(701, `insert into storage.objects(bucket_id, name) values ('receipts', 'x')`)).e?.message ?? ''))
     ok('... and allowed for a live one', !(await call(702, `insert into storage.objects(bucket_id, name) values ('receipts', 'y')`)).e)
     eq('is_active_user', [(await call(701, 'select is_active_user() a')).r.a, (await call(702, 'select is_active_user() a')).r.a], [false, true])
   }
@@ -362,7 +362,7 @@
     await expense(B, P(4), 20, [[P(4), 10], [P(5), 10]])
     eq('not a test account: the admin cannot remove it', kinds(await del(P(5), U(10))), ['not_test_account'])
     eq('a test account on a trip with a real person keeps the money rule', kinds(await del(P(4), U(10))), ['balance'])
-    ok('a non-admin cannot remove another account', !!(await call('svc', `select delete_account($1,$2)`, [P(4), P(3)])).e)
+    ok('a non-admin cannot remove another account', (await call('svc', `select delete_account($1,$2)`, [P(4), P(3)])).e?.hint === 'forbidden')
     await own(`update users set is_test=true where id=$1`, [P(5)])
     const l = await ledger(B)
     const r = await del(P(4), U(10))

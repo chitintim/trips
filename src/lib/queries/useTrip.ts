@@ -4,6 +4,10 @@ import { Trip, TripInsert, TripUpdate, TripParticipant, User } from '../../types
 import { queryKeys } from './queryKeys'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
+import { callRpc } from '../callRpc'
+import { fetchAll } from './fetchAll'
+import { sharedRead } from './sharedRead'
+import { isRpcMissingError } from './useDecide'
 
 export interface ParticipantWithUser extends TripParticipant {
   user: User
@@ -21,6 +25,38 @@ export interface TripWithCount extends Trip {
   is_member?: boolean
   /** The signed-in person's role on this trip when they are an active participant, else null. */
   my_role?: 'organizer' | 'participant' | null
+  /** People on the roster who have not answered yet (`my_dashboard`). */
+  invited_count?: number
+  /**
+   * How many things on this trip need the signed-in person, counted by the database in the same call that lists the trips (`my_dashboard`). A simplified count: the
+   * dashboard only says "needs you" when it is above zero; the exact list is the to-do engine's, which runs when the trip is opened. Undefined = not known (the
+   * database function is not there yet), 0 = nothing.
+   */
+  attention_count?: number
+}
+
+/** One element of what `my_dashboard()` returns. */
+export interface DashboardRow {
+  trip: Trip
+  is_member: boolean
+  my_role: 'organizer' | 'participant' | null
+  going: number
+  invited: number
+  participant_count: number
+  capacity: number | null
+  attention: number
+}
+
+export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
+  return {
+    ...row.trip,
+    confirmed_count: row.going,
+    participant_count: row.participant_count,
+    invited_count: row.invited,
+    is_member: row.is_member,
+    my_role: row.my_role,
+    attention_count: row.attention,
+  }
 }
 
 /**
@@ -33,58 +69,67 @@ export function useTrips() {
   return useQuery({
     queryKey: queryKeys.trips(),
     queryFn: async (): Promise<TripWithCount[]> => {
-      const { data: tripsData, error } = await supabase
-        .from('trips')
-        .select('*')
-        .order('start_date', { ascending: false })
-
-      throwIfError(error)
-      if (!tripsData) return []
-
-      // Which of these trips the signed-in person is really on (their own roster rows; RLS shows them their own).
-      const { data: sessionData } = await supabase.auth.getSession()
-      const myId = sessionData.session?.user.id
-      const roleByTrip = new Map<string, 'organizer' | 'participant'>()
-      if (myId) {
-        const { data: mine, error: mineError } = await supabase
-          .from('trip_participants')
-          .select('trip_id, role')
-          .eq('user_id', myId)
-          .eq('active', true)
-        throwIfError(mineError)
-        for (const row of mine ?? []) roleByTrip.set(row.trip_id, row.role)
-      }
-
-      const tripsWithCounts = await Promise.all(
-        tripsData.map(async (trip) => {
-          const [{ count: confirmedCount }, { count: participantCount }] = await Promise.all([
-            supabase
-              .from('trip_participants')
-              .select('*', { count: 'exact', head: true })
-              .eq('trip_id', trip.id)
-              .eq('active', true)
-              .eq('confirmation_status', 'confirmed'),
-            supabase
-              .from('trip_participants')
-              .select('*', { count: 'exact', head: true })
-              .eq('trip_id', trip.id)
-              .eq('active', true),
-          ])
-
-          const myRole = roleByTrip.get(trip.id) ?? null
-          return {
-            ...trip,
-            confirmed_count: confirmedCount || 0,
-            participant_count: participantCount || 0,
-            is_member: myRole !== null,
-            my_role: myRole,
-          }
-        })
-      )
-
-      return tripsWithCounts
+      // ONE call lists every trip the person can see with its counts and their own "needs you" count (it used to be the trips, then two count requests per trip,
+      // then the whole data set of every trip just for a badge).
+      const { data, error } = await callRpc<DashboardRow[]>('my_dashboard', {})
+      if (!error && Array.isArray(data)) return data.map(tripFromDashboardRow)
+      // The function is not in the database yet (this page shipped first): read the way it used to, without the "needs you" count.
+      if (error && isRpcMissingError(error, 'my_dashboard')) return legacyTrips()
+      throw new Error(error?.message ?? 'Could not load your trips')
     },
   })
+}
+
+/** The way the dashboard list was read before `my_dashboard`: kept only as the fallback for a database that does not have the function yet. */
+async function legacyTrips(): Promise<TripWithCount[]> {
+  const { data: tripsData, error } = await supabase
+    .from('trips')
+    .select('*')
+    .order('start_date', { ascending: false })
+
+  throwIfError(error)
+  if (!tripsData) return []
+
+  // Which of these trips the signed-in person is really on (their own roster rows; RLS shows them their own).
+  const { data: sessionData } = await supabase.auth.getSession()
+  const myId = sessionData.session?.user.id
+  const roleByTrip = new Map<string, 'organizer' | 'participant'>()
+  if (myId) {
+    const { data: mine, error: mineError } = await supabase
+      .from('trip_participants')
+      .select('trip_id, role')
+      .eq('user_id', myId)
+      .eq('active', true)
+    throwIfError(mineError)
+    for (const row of mine ?? []) roleByTrip.set(row.trip_id, row.role)
+  }
+
+  return Promise.all(
+    tripsData.map(async (trip) => {
+      const [{ count: confirmedCount }, { count: participantCount }] = await Promise.all([
+        supabase
+          .from('trip_participants')
+          .select('*', { count: 'exact', head: true })
+          .eq('trip_id', trip.id)
+          .eq('active', true)
+          .eq('confirmation_status', 'confirmed'),
+        supabase
+          .from('trip_participants')
+          .select('*', { count: 'exact', head: true })
+          .eq('trip_id', trip.id)
+          .eq('active', true),
+      ])
+
+      const myRole = roleByTrip.get(trip.id) ?? null
+      return {
+        ...trip,
+        confirmed_count: confirmedCount || 0,
+        participant_count: participantCount || 0,
+        is_member: myRole !== null,
+        my_role: myRole,
+      }
+    })
+  )
 }
 
 /** Single trip by id. */
@@ -105,20 +150,26 @@ export function useTrip(tripId: string | undefined) {
   })
 }
 
+/** Every roster row of the trip (removed people included) with the user joined. Read once, whichever of the two lists below asks first. */
+function readRoster(tripId: string): Promise<ParticipantWithUser[]> {
+  return sharedRead(`roster:${tripId}`, () =>
+    fetchAll<ParticipantWithUser>(
+      (from, to) =>
+        supabase
+          .from('trip_participants')
+          .select(`*, user:user_id (*)`)
+          .eq('trip_id', tripId)
+          .order('user_id')
+          .range(from, to) as unknown as PromiseLike<{ data: ParticipantWithUser[] | null; error: { message: string } | null }>
+    )
+  )
+}
+
 /** Active participants + joined user rows, as used across TripDetail and its tabs. */
 export function useParticipants(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.participants(tripId || ''),
-    queryFn: async (): Promise<ParticipantWithUser[]> => {
-      const { data, error } = await supabase
-        .from('trip_participants')
-        .select(`*, user:user_id (*)`)
-        .eq('trip_id', tripId as string)
-        .eq('active', true)
-
-      throwIfError(error)
-      return (data as unknown as ParticipantWithUser[]) || []
-    },
+    queryFn: async (): Promise<ParticipantWithUser[]> => (await readRoster(tripId as string)).filter((p) => p.active),
     enabled: !!tripId,
   })
 }
@@ -134,15 +185,7 @@ export function useParticipants(tripId: string | undefined) {
 export function useAllParticipants(tripId: string | undefined) {
   return useQuery({
     queryKey: [...queryKeys.participants(tripId || ''), 'all'],
-    queryFn: async (): Promise<ParticipantWithUser[]> => {
-      const { data, error } = await supabase
-        .from('trip_participants')
-        .select(`*, user:user_id (*)`)
-        .eq('trip_id', tripId as string)
-
-      throwIfError(error)
-      return (data as unknown as ParticipantWithUser[]) || []
-    },
+    queryFn: async (): Promise<ParticipantWithUser[]> => readRoster(tripId as string),
     enabled: !!tripId,
   })
 }

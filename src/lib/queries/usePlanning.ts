@@ -14,6 +14,9 @@ import {
 } from '../../types'
 import { Tables, type Json } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll } from './fetchAll'
+import { sharedRead } from './sharedRead'
+import { USER_PUBLIC_COLUMNS } from './userColumns'
 import { useTripActivityLog } from '../../features/organizer/lib/activity'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import type { InvalidatingClient } from './mutationUndo'
@@ -56,6 +59,46 @@ export interface SectionWithOptions extends PlanningSection {
 }
 
 /**
+ * The question tree as the database returns it: sections, their options, and under each option the selections and the votes with the person embedded.
+ * ONE request feeds both `useSections` and `useVotes` (the votes used to be two more requests: the option ids first, then the votes by id). The two keep
+ * their own cache entries, so an answer that only changes votes still invalidates only the votes.
+ */
+type SectionTreeRow = Omit<SectionWithOptions, 'options'> & {
+  options: Array<OptionWithSelections & { option_votes: OptionVoteWithUser[] | null }>
+}
+
+function readSectionTree(tripId: string): Promise<SectionTreeRow[]> {
+  return sharedRead(`sectionTree:${tripId}`, () =>
+    fetchAll<SectionTreeRow>(
+      (from, to) =>
+        supabase
+          .from('planning_sections')
+          .select(
+            `
+          *,
+          options (
+            *,
+            selections (
+              *,
+              user:user_id (${USER_PUBLIC_COLUMNS})
+            ),
+            option_votes (
+              *,
+              user:user_id (${USER_PUBLIC_COLUMNS})
+            )
+          )
+        `
+          )
+          .eq('trip_id', tripId)
+          .order('order_index', { ascending: true })
+          .order('id')
+          .order('order_index', { referencedTable: 'options', ascending: true })
+          .range(from, to) as unknown as PromiseLike<{ data: SectionTreeRow[] | null; error: { message: string } | null }>
+    )
+  )
+}
+
+/**
  * Sections + nested options + nested selections, matching PlanningTabV2's
  * fetchPlanningSections select shape exactly (including the sort applied
  * client-side by status then order_index).
@@ -64,27 +107,11 @@ export function useSections(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.sections(tripId || ''),
     queryFn: async (): Promise<SectionWithOptions[]> => {
-      const { data, error } = await supabase
-        .from('planning_sections')
-        .select(
-          `
-          *,
-          options (
-            *,
-            selections (
-              *,
-              user:user_id (*)
-            )
-          )
-        `
-        )
-        .eq('trip_id', tripId as string)
-        .order('order_index', { ascending: true })
-        .order('order_index', { referencedTable: 'options', ascending: true })
+      const data = await readSectionTree(tripId as string)
 
-      throwIfError(error)
-
-      const sortedSections = [...((data as unknown as SectionWithOptions[]) || [])].sort((a, b) => {
+      const sortedSections = data
+        .map((section) => ({ ...section, options: section.options.map(({ option_votes: _votes, ...option }) => option) }) as SectionWithOptions)
+        .sort((a, b) => {
         const statusOrder: Record<string, number> = { in_progress: 1, not_started: 2, completed: 3 }
         const orderA = statusOrder[a.status] || 4
         const orderB = statusOrder[b.status] || 4
@@ -131,27 +158,8 @@ export function useVotes(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.votes(tripId || ''),
     queryFn: async (): Promise<OptionVoteWithUser[]> => {
-      const { data: sections, error: sectionsErr } = await supabase
-        .from('planning_sections')
-        .select('id, options(id)')
-        .eq('trip_id', tripId as string)
-      throwIfError(sectionsErr)
-
-      const sectionsWithOptions = (sections || []) as unknown as Array<{ id: string; options: { id: string }[] | null }>
-      const optionIds = sectionsWithOptions.flatMap((s) => (s.options || []).map((o) => o.id))
-      if (optionIds.length === 0) return []
-
-      const { data, error } = await supabase
-        .from('option_votes')
-        .select(
-          `
-          *,
-          user:user_id (*)
-        `
-        )
-        .in('option_id', optionIds)
-      throwIfError(error)
-      return (data as unknown as OptionVoteWithUser[]) || []
+      const tree = await readSectionTree(tripId as string)
+      return tree.flatMap((section) => section.options.flatMap((option) => option.option_votes ?? []))
     },
     enabled: !!tripId,
   })
@@ -296,8 +304,9 @@ export function useQuestionPasses(tripId: string | undefined): UseQuestionPasses
       }))
     },
     enabled: !!tripId,
-    // Do not hammer a table that may not exist yet.
-    retry: false,
+    // A dropped connection gets two more tries (a failed read would otherwise switch passes off until the page is reloaded); a table that is not there, or a
+    // refusal, is not tried again.
+    retry: (count, err) => count < 2 && !['42P01', 'PGRST205', '42501'].includes((err as { code?: string } | null)?.code ?? ''),
     staleTime: 15_000,
   })
   return {

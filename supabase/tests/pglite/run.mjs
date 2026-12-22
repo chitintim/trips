@@ -33,6 +33,7 @@ const suites = {
   rehearsaltimezones: () => { process.env.REH_FILE = '20261221110000_time_zones_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql'; return path.join(here, 'rehearsal_dry.mjs') },
   rehearsalsaveexpense: () => { process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql'; return path.join(here, 'rehearsal_dry_save_expense.mjs') },
   rehearsalledger: () => { process.env.REH_FILE = '20261221130000_ledger_v2_rehearsal.sql'; process.env.REH_PRE = '20261221100000_ai_budget.sql,20261221110000_time_zones.sql,20261221120000_save_expense.sql'; return path.join(here, 'rehearsal_dry.mjs') },
+  rehearsaldashboard: () => path.join(here, 'rehearsal_dry_dashboard.mjs'),   // W3-D: my_dashboard() (its own harness: stubs for the planning tables, on top of the time zone migration)
   rehearsal4: () => { process.env.REH_FILE = '20261128090000_freeze_and_claims_rehearsal.sql'; return path.join(here, 'rehearsal_dry.mjs') },
 }
 const want = process.argv[2] ?? 'all'

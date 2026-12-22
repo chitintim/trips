@@ -37,6 +37,7 @@ import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../money/balances.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
+import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>
@@ -133,16 +134,16 @@ export async function fetchSnapshotData(client: SupabaseClient, tripId: string):
   try {
     const [tripRes, partRes, sectionRes, actionRes, completionRes, checklistRes, expenseRes, settlementRes, carryoverRes, timelineRes, bookingRes] = await Promise.all([
       client.from('trips').select('*').eq('id', tripId).maybeSingle(),
-      client.from('trip_participants').select('*').eq('trip_id', tripId),
-      client.from('planning_sections').select('*').eq('trip_id', tripId).order('order_index', { ascending: true }),
-      client.from('trip_actions').select('*').eq('trip_id', tripId).order('created_at', { ascending: true }),
-      client.from('trip_action_completions').select('action_id, user_id, completed_at').eq('trip_id', tripId),
-      client.from('trip_checklists').select('*').eq('trip_id', tripId).order('created_at', { ascending: true }),
-      client.from('expenses').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
-      client.from('settlements').select('*').eq('trip_id', tripId),
-      client.from('settlement_carryovers').select('*').eq('trip_id', tripId),
-      client.from('trip_timeline_events').select('*').eq('trip_id', tripId).order('event_date').order('start_time').order('sort_order'),
-      client.from('bookings').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
+      readAll((f, t) => withRange(client.from('trip_participants').select('*').eq('trip_id', tripId).order('user_id'), f, t)),
+      readAll((f, t) => withRange(client.from('planning_sections').select('*').eq('trip_id', tripId).order('order_index', { ascending: true }).order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('trip_actions').select('*').eq('trip_id', tripId).order('created_at', { ascending: true }).order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('trip_action_completions').select('action_id, user_id, completed_at').eq('trip_id', tripId).order('action_id').order('user_id'), f, t)),
+      readAll((f, t) => withRange(client.from('trip_checklists').select('*').eq('trip_id', tripId).order('created_at', { ascending: true }).order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('expenses').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }).order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('settlements').select('*').eq('trip_id', tripId).order('created_at').order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('settlement_carryovers').select('*').eq('trip_id', tripId).order('created_at').order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('trip_timeline_events').select('*').eq('trip_id', tripId).order('event_date').order('start_time').order('sort_order').order('id'), f, t)),
+      readAll((f, t) => withRange(client.from('bookings').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }).order('id'), f, t)),
     ])
 
     if (tripRes.error || !tripRes.data) return null
@@ -165,22 +166,22 @@ export async function fetchSnapshotData(client: SupabaseClient, tripId: string):
     const userIds = [...new Set(allParticipantRows.map((p) => p.user_id as string))]
 
     // Options -> selections -> votes depend on the section ids.
-    const optionRes = sectionIds.length > 0 ? await client.from('options').select('*').in('section_id', sectionIds).order('order_index', { ascending: true }) : { data: [], error: null }
+    const optionRes = sectionIds.length > 0 ? await readAllIn(sectionIds, (ids, f, t) => withRange(client.from('options').select('*').in('section_id', ids).order('order_index', { ascending: true }).order('id'), f, t)) : { data: [], error: null }
     const optionRows = must<Row>(optionRes as Res, 'options')
     const optionIds = optionRows.map((o) => o.id as string)
 
     const empty = Promise.resolve({ data: [], error: null } as Res)
     const [selectionRes, voteRes, userRes, splitRes, lineRes, claimRes, linkRes, linkedSelRes, passes, responses] = await Promise.all([
-      optionIds.length > 0 ? client.from('selections').select('*').in('option_id', optionIds) : empty,
-      optionIds.length > 0 ? client.from('option_votes').select('*').in('option_id', optionIds) : empty,
-      userIds.length > 0 ? client.from('users').select('id, full_name, first_name').in('id', userIds) : empty,
-      expenseIds.length > 0 ? client.from('expense_splits').select('*').in('expense_id', expenseIds) : empty,
-      itemizedIds.length > 0 ? client.from('expense_line_items').select('*').in('expense_id', itemizedIds).order('line_number') : empty,
-      itemizedIds.length > 0 ? client.from('expense_item_claims').select('*').in('expense_id', itemizedIds) : empty,
-      itemizedIds.length > 0 ? client.from('expense_allocation_links').select('*').in('expense_id', itemizedIds) : empty,
-      optionLinkedIds.length > 0 ? client.from('selections').select('option_id, user_id').in('option_id', optionLinkedIds) : empty,
-      soft(client.from('question_passes').select('section_id, user_id, kind, created_at').in('section_id', sectionIds), 'question_passes'),
-      soft(client.from('expense_claim_responses').select('expense_id, user_id, response').in('expense_id', expenseIds), 'expense_claim_responses'),
+      optionIds.length > 0 ? readAllIn(optionIds, (ids, f, t) => withRange(client.from('selections').select('*').in('option_id', ids).order('id'), f, t)) : empty,
+      optionIds.length > 0 ? readAllIn(optionIds, (ids, f, t) => withRange(client.from('option_votes').select('*').in('option_id', ids).order('id'), f, t)) : empty,
+      userIds.length > 0 ? readAllIn(userIds, (ids, f, t) => withRange(client.from('users').select('id, full_name, first_name').in('id', ids).order('id'), f, t)) : empty,
+      expenseIds.length > 0 ? readAllIn(expenseIds, (ids, f, t) => withRange(client.from('expense_splits').select('*').in('expense_id', ids).order('id'), f, t)) : empty,
+      itemizedIds.length > 0 ? readAllIn(itemizedIds, (ids, f, t) => withRange(client.from('expense_line_items').select('*').in('expense_id', ids).order('line_number').order('id'), f, t)) : empty,
+      itemizedIds.length > 0 ? readAllIn(itemizedIds, (ids, f, t) => withRange(client.from('expense_item_claims').select('*').in('expense_id', ids).order('id'), f, t)) : empty,
+      itemizedIds.length > 0 ? readAllIn(itemizedIds, (ids, f, t) => withRange(client.from('expense_allocation_links').select('*').in('expense_id', ids).order('id'), f, t)) : empty,
+      optionLinkedIds.length > 0 ? readAllIn(optionLinkedIds, (ids, f, t) => withRange(client.from('selections').select('option_id, user_id').in('option_id', ids).order('option_id').order('user_id'), f, t)) : empty,
+      soft(readAllIn(sectionIds, (ids, f, t) => withRange(client.from('question_passes').select('section_id, user_id, kind, created_at').in('section_id', ids).order('section_id').order('user_id'), f, t)), 'question_passes'),
+      soft(readAllIn(expenseIds, (ids, f, t) => withRange(client.from('expense_claim_responses').select('expense_id, user_id, response').in('expense_id', ids).order('expense_id').order('user_id'), f, t)), 'expense_claim_responses'),
     ])
 
     const selections = must<Row>(selectionRes as Res, 'selections')

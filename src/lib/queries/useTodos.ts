@@ -165,7 +165,7 @@ export function useTodos(tripId: string | undefined): UseTodosResult {
   }, [snapshot, user, isLoading, isError])
 }
 
-/** Just the count (header pill, dashboard TripCard badge). `count` is `undefined` while loading. */
+/** Just the count (header pill). `count` is `undefined` while loading. The dashboard trip cards no longer use it: they take the count from `my_dashboard`. */
 export function useTodoCount(tripId: string | undefined): { count: number | undefined; hasOverdue: boolean; isLoading: boolean } {
   const { count, hasOverdue: overdue, isLoading } = useTodos(tripId)
   return { count, hasOverdue: overdue, isLoading }

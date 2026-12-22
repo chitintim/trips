@@ -3,6 +3,10 @@ import { supabase } from '../supabase'
 import { Expense, ExpenseSplit, ExpenseInsert, ExpenseUpdate, User } from '../../types'
 import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll, type PageResult } from './fetchAll'
+import { sharedRead } from './sharedRead'
+import { USER_PUBLIC_COLUMNS } from './userColumns'
+import { fetchSettlements } from './readSettlements'
 import { assertRowsAffected } from './assertRowsAffected'
 import { toMinorUnits } from '../money'
 import { refreshAfterRefusal } from '../writeRefusals'
@@ -27,29 +31,10 @@ export interface ExpenseWithDetails extends Expense {
   expected_participants: string[]
 }
 
-/** Rows the database returns per request (PostgREST's default cap); a bigger list is read page by page. */
-export const READ_PAGE_SIZE = 1000
-/** More pages than this means something is wrong (a runaway query), not a big trip. */
-export const READ_MAX_PAGES = 20
+export { fetchAll, READ_PAGE_SIZE, READ_MAX_PAGES } from './fetchAll'
 
-type PageResult<T> = { data: T[] | null; error: { message: string } | null }
-
-/**
- * Reads EVERY row of a query, one `.range` page at a time. A plain select silently stops at 1,000 rows, which would drop expenses, lines or claims
- * from the balances without any error. `fetchPage(from, to)` must run the same ordered query for that inclusive range (order by a unique column so pages
- * never overlap). Throws when the last page is still full after READ_MAX_PAGES pages: a partial list is never returned as if it were whole.
- */
-export async function fetchAll<T>(fetchPage: (from: number, to: number) => PromiseLike<PageResult<T>>, pageSize = READ_PAGE_SIZE): Promise<T[]> {
-  const rows: T[] = []
-  for (let page = 0; page < READ_MAX_PAGES; page++) {
-    const { data, error } = await fetchPage(page * pageSize, page * pageSize + pageSize - 1)
-    if (error) throw error
-    const got = data ?? []
-    rows.push(...got)
-    if (got.length < pageSize) return rows
-  }
-  throw new Error('This trip has more records than can be loaded at once. Please contact support.')
-}
+/** Expenses read per request: smaller than the cap because each row brings its splits, lines and claims along. */
+const EXPENSE_PAGE_SIZE = 250
 
 /**
  * Full expenses list for a trip, assembled exactly like ExpensesTab's
@@ -63,92 +48,50 @@ export function useExpenses(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.expenses(tripId || ''),
     queryFn: async (): Promise<{ expenses: ExpenseWithDetails[]; settlements: Tables<'settlements'>[] }> => {
-      const expensesData = await fetchAll((from, to) =>
-        supabase
-          .from('expenses')
-          .select(
-            `
+      // ONE read for the expenses together with their splits, receipt lines, claims, receipt link and the people who picked the linked option (they used to be
+      // a second wave of three or four requests), and the settlements alongside it, shared with `useSettlements` so the table is read once. The page is
+      // smaller than the default because every row carries its children.
+      type ClaimRow = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }
+      type Embedded = ExpenseWithDetails & {
+        line_items: ExpenseLineItem[] | null
+        claims: ClaimRow[] | null
+        allocation_links: ExpenseAllocationLink[] | null
+        option_selections: { selections: { user_id: string }[] | null } | null
+      }
+      const [expensesData, settlementsData] = await Promise.all([
+        fetchAll<Embedded>(
+          (from, to) =>
+            supabase
+              .from('expenses')
+              .select(
+                `
           *,
-          payer:paid_by (*),
+          payer:paid_by (${USER_PUBLIC_COLUMNS}),
           splits:expense_splits (
             *,
-            user:user_id (*)
-          )
+            user:user_id (${USER_PUBLIC_COLUMNS})
+          ),
+          line_items:expense_line_items (*),
+          claims:expense_item_claims (*, user:users!expense_item_claims_user_id_fkey (id, full_name, avatar_url, avatar_data)),
+          allocation_links:expense_allocation_links (*),
+          option_selections:options!expenses_option_id_fkey (selections (user_id))
         `
-          )
-          .eq('trip_id', tripId as string)
-          .order('created_at', { ascending: false })
-          .order('id')
-          .range(from, to)
-      )
-
-      const rawExpenses = (expensesData || []) as unknown as ExpenseWithDetails[]
-
-      const itemizedExpenseIds = rawExpenses.filter((e) => e.ai_parsed && e.status).map((e) => e.id)
-
-      const optionIds = [...new Set(rawExpenses.filter((e) => e.option_id).map((e) => e.option_id as string))]
-
-      type ClaimRow = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 'avatar_url' | 'avatar_data'> }
-      const [lineItemsData, claimsData, linksData, selectionsData, settlementsData] = await Promise.all([
-        itemizedExpenseIds.length > 0
-          ? fetchAll<ExpenseLineItem>((from, to) =>
-              supabase.from('expense_line_items').select('*').in('expense_id', itemizedExpenseIds).order('expense_id').order('line_number').order('id').range(from, to)
-            )
-          : Promise.resolve([] as ExpenseLineItem[]),
-        itemizedExpenseIds.length > 0
-          ? fetchAll<ClaimRow>(
-              (from, to) =>
-                supabase
-                  .from('expense_item_claims')
-                  .select('*, user:users!expense_item_claims_user_id_fkey (id, full_name, avatar_url, avatar_data)')
-                  .in('expense_id', itemizedExpenseIds)
-                  .order('id')
-                  .range(from, to) as unknown as PromiseLike<PageResult<ClaimRow>>
-            )
-          : Promise.resolve([] as ClaimRow[]),
-        itemizedExpenseIds.length > 0
-          ? fetchAll<ExpenseAllocationLink>((from, to) => supabase.from('expense_allocation_links').select('*').in('expense_id', itemizedExpenseIds).order('id').range(from, to))
-          : Promise.resolve([] as ExpenseAllocationLink[]),
-        optionIds.length > 0
-          ? fetchAll<{ option_id: string; user_id: string }>((from, to) =>
-              supabase.from('selections').select('option_id, user_id').in('option_id', optionIds).order('option_id').order('user_id').range(from, to)
-            )
-          : Promise.resolve([] as { option_id: string; user_id: string }[]),
-        fetchAll<Tables<'settlements'>>((from, to) => supabase.from('settlements').select('*').eq('trip_id', tripId as string).order('created_at').order('id').range(from, to)),
+              )
+              .eq('trip_id', tripId as string)
+              .order('created_at', { ascending: false })
+              .order('id')
+              .range(from, to) as unknown as PromiseLike<PageResult<Embedded>>,
+          EXPENSE_PAGE_SIZE
+        ),
+        sharedRead(`settlements:${tripId}`, () => fetchSettlements(tripId as string)),
       ])
 
-      const lineItemsByExpense = new Map<string, ExpenseLineItem[]>()
-      for (const item of lineItemsData) {
-        const list = lineItemsByExpense.get(item.expense_id) || []
-        list.push(item)
-        lineItemsByExpense.set(item.expense_id, list)
-      }
-
-      type ClaimWithUser = ClaimRow
-      const claimsByExpense = new Map<string, ClaimWithUser[]>()
-      for (const claim of claimsData) {
-        const list = claimsByExpense.get(claim.expense_id) || []
-        list.push(claim)
-        claimsByExpense.set(claim.expense_id, list)
-      }
-
-      const linkByExpense = new Map<string, ExpenseAllocationLink>()
-      for (const link of linksData) {
-        linkByExpense.set(link.expense_id, link)
-      }
-
-      const optionSelections: Record<string, string[]> = {}
-      for (const sel of selectionsData) {
-        if (!optionSelections[sel.option_id]) optionSelections[sel.option_id] = []
-        optionSelections[sel.option_id].push(sel.user_id)
-      }
-
-      const expenses: ExpenseWithDetails[] = rawExpenses.map((expense) => ({
+      const expenses: ExpenseWithDetails[] = expensesData.map(({ line_items, claims, allocation_links, option_selections, ...expense }) => ({
         ...expense,
-        line_items: lineItemsByExpense.get(expense.id) || [],
-        claims: claimsByExpense.get(expense.id) || [],
-        allocation_link: linkByExpense.get(expense.id) || null,
-        expected_participants: expense.option_id ? optionSelections[expense.option_id] || [] : [],
+        line_items: [...(line_items ?? [])].sort((a, b) => a.line_number - b.line_number || (a.id < b.id ? -1 : 1)),
+        claims: [...(claims ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+        allocation_link: allocation_links?.[0] ?? null,
+        expected_participants: expense.option_id ? (option_selections?.selections ?? []).map((s) => s.user_id) : [],
       }))
 
       return { expenses, settlements: settlementsData }

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Tables, TablesInsert, TablesUpdate } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll } from './fetchAll'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import { useAuth } from '../../hooks/useAuth'
 import { buildReopenedMetadata } from '../../features/decisions/lib/resolveDecision'
@@ -14,13 +15,9 @@ export function useBookings(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.bookings(tripId || ''),
     queryFn: async (): Promise<Booking[]> => {
-      const { data, error } = await supabase
-        .from('bookings')
-        .select('*')
-        .eq('trip_id', tripId as string)
-        .order('created_at', { ascending: false })
-      throwIfError(error)
-      return data || []
+      return fetchAll<Booking>((from, to) =>
+        supabase.from('bookings').select('*').eq('trip_id', tripId as string).order('created_at', { ascending: false }).order('id').range(from, to)
+      )
     },
     enabled: !!tripId,
   })

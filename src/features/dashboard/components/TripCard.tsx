@@ -1,60 +1,43 @@
-import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Card, Deadline } from '../../../components/ui'
 import { replyByEnd } from '../../people/lib/replyBy'
 import { StageRail, getTripAccentStyle } from '../../../components/layout'
-import { useTodoCount } from '../../../lib/queries/useTodos'
 import { getTripStatusLabel } from '../../../lib/tripStatus'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
-import { todoCountLabel } from '../../actions/lib/todoLabels'
 import { effectiveTripStage } from '../../../lib/tripStage'
-import { daysUntilClamped } from '../../../lib/dates'
+import { diffDays, formatDateRange, tripToday } from '../../../lib/time'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 
 interface TripCardProps {
   trip: TripWithCount
-  /** Reports this card's needs-attention badge count up (dashboard ordering). */
-  onAttentionCount?: (tripId: string, count: number | undefined) => void
-}
-
-function formatDateRange(startDate: string, endDate: string): string {
-  const start = new Date(startDate)
-  const end = new Date(endDate)
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
-  if (start.getFullYear() === end.getFullYear()) {
-    return `${start.toLocaleDateString('en-GB', opts)} – ${end.toLocaleDateString('en-GB', opts)}, ${start.getFullYear()}`
-  }
-  return `${start.toLocaleDateString('en-GB', { ...opts, year: 'numeric' })} – ${end.toLocaleDateString('en-GB', { ...opts, year: 'numeric' })}`
 }
 
 /**
  * Dashboard trip card: per-trip accent (via getTripAccentStyle, deterministic
  * from trip id until a real accent_hue column exists), compact stage rail,
- * countdown, and needs-attention badge count for the current user on this
- * trip.
+ * countdown, and a "Needs you" badge when something on this trip waits for
+ * the current user. The badge comes with the trip list (`my_dashboard`): the
+ * card loads nothing of its own, and the exact to-do list is worked out only
+ * when the trip is opened.
  */
-export function TripCard({ trip, onAttentionCount }: TripCardProps) {
+export function TripCard({ trip }: TripCardProps) {
   const navigate = useNavigate()
-  // The same engine count as the trip's header pill and Today's list.
-  const { count: totalAttentionCount } = useTodoCount(trip.id)
-
-  useEffect(() => {
-    onAttentionCount?.(trip.id, totalAttentionCount)
-  }, [onAttentionCount, trip.id, totalAttentionCount])
+  const needsYou = (trip.attention_count ?? 0) > 0
 
   // Stage-driven UI runs on the EFFECTIVE stage (date-upgraded, never
   // downgraded) — a trip whose dates have started reads as ongoing even if
   // the organizer hasn't bumped the stored status yet.
   const stage = effectiveTripStage(trip)
 
-  const now = Date.now()
-  const isUpcoming = new Date(trip.start_date).getTime() > now
+  // "Today" is the trip's own calendar day (src/lib/time), so the countdown is the same for everyone.
+  const today = tripToday(trip as { time_zone?: string | null }) // `time_zone` is in the row; the generated types learn it at the next regeneration
+  const isUpcoming = trip.start_date > today
   const isOngoing = stage === 'trip_ongoing'
 
   // Countdown chip (UX_REDESIGN.md Part 3 "Countdown: ... dashboard
   // TripCard chip"): days-to-go for upcoming trips, computed off local
   // midnight so it doesn't flicker between values within the same day.
-  const daysToGo = isUpcoming ? daysUntilClamped(trip.start_date) : null
+  const daysToGo = isUpcoming ? diffDays(today, trip.start_date) : null
 
   return (
     <div data-trip-accent style={getTripAccentStyle(trip.id)}>
@@ -66,9 +49,9 @@ export function TripCard({ trip, onAttentionCount }: TripCardProps) {
               <h3 className="font-semibold text-[var(--text-primary)] truncate">{trip.name}</h3>
               <p className="text-sm text-[var(--text-secondary)] truncate">{trip.location}</p>
             </div>
-            {totalAttentionCount !== undefined && totalAttentionCount > 0 && (
+            {needsYou && (
               <Badge variant="warning" size="sm" dot>
-                {todoCountLabel(totalAttentionCount)}
+                Needs you
               </Badge>
             )}
           </div>

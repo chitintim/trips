@@ -3,6 +3,7 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from '@tansta
 import { supabase } from '../supabase'
 import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
+import { fetchAll } from './fetchAll'
 import { useOptimisticMutation } from './makeOptimisticMutation'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import { callClaimTodo } from './claimTodo'
@@ -15,13 +16,9 @@ export function useChecklists(tripId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.checklists(tripId || ''),
     queryFn: async (): Promise<ChecklistItem[]> => {
-      const { data, error } = await supabase
-        .from('trip_checklists')
-        .select('*')
-        .eq('trip_id', tripId as string)
-        .order('created_at', { ascending: true })
-      if (error) throw error
-      return data || []
+      return fetchAll<ChecklistItem>((from, to) =>
+        supabase.from('trip_checklists').select('*').eq('trip_id', tripId as string).order('created_at', { ascending: true }).order('id').range(from, to)
+      )
     },
     enabled: !!tripId,
   })

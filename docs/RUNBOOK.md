@@ -300,22 +300,22 @@ Archive / leave / delete a trip, data download and account deletion, calendar li
 | When | What |
 |---|---|
 | Before day 1 | (1). `git archive f755f5b supabase` into a `rollback-f755f5b/` folder: **the function rollback source is `f755f5b`** (the live hotfix), not `13fb64a` |
-| Day 1 | migrations 1 to 6 of (2): everything except the money functions. The current front end stays. Then wait overnight: `client_errors` and the Health tab show nothing new |
-| Day 2 | migration 7 (money, part A), functions (4), the chat canary, the front end and `trip-chat` (5), then the live checks (6) |
+| Day 1 | migrations 1 to 7 of (2): everything except the money functions. The current front end stays. Then wait overnight: `client_errors` and the Health tab show nothing new |
+| Day 2 | migration 8 (money, part A), functions (4), the chat canary, the front end and `trip-chat` (5), then the live checks (6) |
 | A week or more later | the money lockdown (7), with its own go-ahead |
 
 Each database step: not between :55 and :10 (hourly job) and not around 16:30 UTC (exchange rates). Creating the triggers takes brief exclusive locks on `trips`, `users` and `trip_participants` (rehearsals too, so each run can pause the app for a few seconds); `lock_timeout = 5s` fails safe. The database stays ahead of the front end throughout, and the safe place to pause is after any whole migration.
 
 #### (1) Before anything (read only)
 
-1. Live is the second release plus its hotfix (`f755f5b`): the front end's `/version.json` and the last deployed `auto-chase` agree with that. Note the build ids you see.
-2. `git merge-base --is-ancestor f755f5b <released commit>` succeeds. CI and Database tests are green on the released branch (Database tests includes the live-shaped dry run and the two-connection races).
-3. Run every pre-flight (`supabase/rehearsal/202612230*_preflight.sql` and `…202612231[0-5]*_preflight.sql`) with `npx -y supabase@latest db query --remote=vrmhwfrpdaiovulornli --read-only`, one statement at a time.
-   Results on live on 2026-12-22 (counts only): 090000 four bodies expected, not applied, never-confirmed accounts 2; 110000 no new names, five replaced bodies expected, **3 replies whose condition date has passed**, no blocking foreign keys; 120000 `a_missing = 2` (until 110000 is in; its group B expects `1, 0, 1, 0`), admins 1, profiles without a sign-in 0; 130000 all free, 0 people with free-text details; 140000 `policies = 20`, `new_functions = 0`, `helpers = 2`; 150000 `new_functions = 0`, six bodies expected.
+1. Live is the second release plus its two hotfixes: the front end's `/version.json` shows `17efa9b…` (the design-review fixes), and the edge functions are still those of `f755f5b` (`17efa9b` changed no function). Note the build ids you see; a build that is not on the lockdown's list of older builds (section (7)) is added there before part B.
+2. `git merge-base --is-ancestor 17efa9b <released commit>` succeeds. CI and Database tests are green on the released branch (Database tests includes the live-shaped dry run and the two-connection races).
+3. Run every pre-flight (`supabase/rehearsal/202612230*_preflight.sql` and `…202612231[0-5]*_preflight.sql`, eight files) with `npx -y supabase@latest db query --remote=vrmhwfrpdaiovulornli --read-only`, one statement at a time.
+   Results on live on 2026-12-22 (counts only): 090000 four bodies expected, not applied, never-confirmed accounts 2; 110000 no new names, five replaced bodies expected, **3 replies whose condition date has passed**, no blocking foreign keys; 120000 `a_missing = 2` (until 110000 is in; its group B expects `1, 0, 1, 0`), admins 1, profiles without a sign-in 0; 130000 all free, 0 people with free-text details; 140000 `policies = 20`, `new_functions = 0`, `helpers = 2`; 145000 `sync_functions = 2`, `new_functions = 0`, `mismatch = 0`; 150000 `new_functions = 0`, six bodies expected.
 4. Record the current function versions (`list_edge_functions`) for rollback.
 5. **Write probe**: run `supabase/rehearsal/third_release_write_probe.sql` in the SQL editor (it rolls back). It must say `PROBE PASS`. Keep the line: every later run must say the same (three steps more once the calendar table exists).
 
-#### (2) Database: seven migrations, in this order
+#### (2) Database: eight migrations, in this order
 
 For each: pre-flight, then the rehearsal (the whole `…_rehearsal.sql` in the SQL editor: must answer `REHEARSAL PASS` and changes nothing), then the migration (wrapped in `BEGIN; … COMMIT;`, section 1.2), then record it, then the check, **then the write probe again**. One at a time. Each rehearsal expects the ones above it to be applied already. All of them, and the probe, pass locally on a live-shaped database (`node supabase/tests/pglite/run.mjs livethird`).
 
@@ -327,9 +327,10 @@ For each: pre-flight, then the rehearsal (the whole `…_rehearsal.sql` in the S
 | 4 | 1 | `20261223120000_data_rights` (needs 3) | Account deletion and time-zone choice (details: **1.8.1**). The sign-in tables are not touched; one guard trigger is added to every public table | the queries in 1.8.1, "Checks after applying" | Nothing. In the Supabase dashboard, deleting a user who has money records or a trip others are on is now refused |
 | 5 | 1 | `20261223130000_payment_handles` | `payment_handles`, its functions, a "details changed" trigger on `users.payment_details` | `select has_table_privilege('anon','public.payment_handles','SELECT');` false; save free-text payment details from the old app | Nothing |
 | 6 | 1 | `20261223140000_removed_member_policies` | Somebody taken off a trip loses its questions, options, comments, choices, own votes and reactions, and receipt files (no money in it) | `select count(*) from pg_proc where proname in ('_can_edit_plan','_receipt_file_locked');` is 2 | Nothing for anybody on the trip |
-| 7 | 2 | `20261223150000_money_rpcs` (part A) | Money functions; `save_expense`, `record_payment` and the receipt functions replaced; direct writes are counted, not refused | `select obj_description('public.delete_expense(uuid)'::regprocedure,'pg_proc');` shows `money rpcs since …`; from the **old** front end add, edit, delete and Undo an expense and record a payment; `supabase/checks/money_integrity.sql` | Saving works. Two new refusals, each shown as a plain sentence by the old screen: only the payer, whoever added it or an organiser can change an expense's amount, currency, rate or payer; an itemised total cannot be changed on its own. A person removed from a trip can no longer use their receipt link |
+| 7 | 1 | `20261223145000_profile_email_guard` | A signed-in person can no longer write the `email` column of their own profile (the address every reminder and notice is sent to). Sign-up, the confirmed email change and the admin's correction still set it | `select tgenabled from pg_trigger where tgname='zz_guard_profile_email';` is `O`; save your name in the old app | Nothing (no screen sends the column) |
+| 8 | 2 | `20261223150000_money_rpcs` (part A) | Money functions; `save_expense`, `record_payment` and the receipt functions replaced; direct writes are counted, not refused | `select obj_description('public.delete_expense(uuid)'::regprocedure,'pg_proc');` shows `money rpcs since …`; from the **old** front end add, edit, delete and Undo an expense and record a payment; `supabase/checks/money_integrity.sql` | Saving works. Two new refusals, each shown as a plain sentence by the old screen: only the payer, whoever added it or an organiser can change an expense's amount, currency, rate or payer; an itemised total cannot be changed on its own. A person removed from a trip can no longer use their receipt link |
 
-After migration 5 and again after migration 7, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too (130000 also calls it itself); then the "unguarded tables" query in 1.8.1 must return no rows.
+After migration 5 and again after migration 8, run `select public.attach_deleted_account_guards();` (SQL editor) so that tables made after migration 4 refuse deleted accounts too (130000 also calls it itself); then the "unguarded tables" query in 1.8.1 must return no rows.
 
 **Old tabs.** All four behaviour changes (to-dos released on removal; amount changes restricted; itemised total locked; direct trip delete refused) are acceptable for a tab left open for days: none loses data, the two refusals keep the form and say why in words, and no database change was softened.
 
@@ -343,7 +344,7 @@ Afterwards run `supabase/checks/api_surface.sql` (all rows ok) and `supabase/che
 
 None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do) and `delete-account` uses only the built-in keys.
 
-#### (4) Edge functions, after the seven migrations and before the front end
+#### (4) Edge functions, after the eight migrations and before the front end
 
 `npx -y supabase@latest functions deploy <name> --remote=vrmhwfrpdaiovulornli --use-api --yes`, one at a time, adding `--no-verify-jwt` only where shown. Every one of these imports changed shared code.
 
@@ -354,6 +355,7 @@ None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do)
 | 3 | `payment-notice` | | smoke C |
 | 4 | `payment-confirm` | `--no-verify-jwt` | smoke D |
 | 5 | `receipt-notice` | | smoke E |
+| 5b | `receipt-claim` | `--no-verify-jwt` | smoke J (answers a plain message on an archived or frozen trip) |
 | 6 | `parse-receipt`, `reorganize-plan` | | smoke F and G. Model request unchanged (they only refuse an archived trip) |
 | 7 | `ingest` | | smoke H, then the **real-request gate** below (photo and PDF), plus one pasted link |
 | 8 | `nudge-draft` | | smoke I, then the **real-request gate** below |
@@ -364,7 +366,7 @@ None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do)
 **Smoke checks.** "No token: 401" is answered by the gateway and does not show that a function starts. Each check below reaches the function's own code and writes nothing (a rate-limit counter at most). A `500`, `503`, `546` or "BOOT_ERROR" is a failure.
 
 - **A** (terminal; a well-formed link that does not exist, so the database is asked): `curl -s -o /dev/null -w '%{http_code}\n' "https://vrmhwfrpdaiovulornli.supabase.co/functions/v1/trip-calendar/$(printf '0%.0s' {1..64}).ics"` answers `404`. `503` means `calendar_feed` is broken.
-- **B to I:** open `https://trips.fontem.ai` signed in, paste the helper from the `ingest` gate below into the console, then:
+- **B to J:** open `https://trips.fontem.ai` signed in, paste the helper from the `ingest` gate below into the console, then:
 
 | | Call | Pass |
 |---|---|---|
@@ -376,12 +378,13 @@ None new. `trip-calendar` uses `APP_BASE_URL` if set (as the other functions do)
 | G | `await call('reorganize-plan', {})` | `422`, "Choose a trip first." |
 | H | `await call('ingest', {})` | `422` |
 | I | `await call('nudge-draft', {})` | `422`, "That request couldn't be read." |
+| J | `await call('receipt-claim', { t: 'a'.repeat(43), action: 'peek' })` (reads the token table) | `200`, `state: 'invalid'` |
 
-`receipt-claim`, `invite-signup`, `email-unsubscribe` (as the hotfix left it), `admin-invitation-account` and `refresh-fx-rates` are unchanged (16 functions in all).
+`invite-signup`, `email-unsubscribe` (as the hotfix left it), `admin-invitation-account` and `refresh-fx-rates` are unchanged (16 functions in all).
 
 #### (5) Front end, then `trip-chat`
 
-1. Fast-forward `master` to the released commit and push (the owner's uncommitted expense files are not touched; if git refuses, stop). It must not go out before migration 7 (`150000`): saving would answer "Saving is being updated".
+1. Fast-forward `master` to the released commit and push (the owner's uncommitted expense files are not touched; if git refuses, stop). It must not go out before migration 8 (`150000`): saving would answer "Saving is being updated".
 2. Watch `checks`, `deploy`, CI and Database tests. **CI `e2e`:** the three "503 on a chunk" tests failed on GitHub with `ECONNREFUSED 127.0.0.1:4173`; the preview server now binds `127.0.0.1` explicitly. Watch that job: if those three still fail, or the job's web server never becomes ready, look at `e2e/support/env.ts` (`APP_BIND`).
 3. `/version.json` shows the commit; write it down (part B needs it).
 4. Promote `trip-chat`, only after the chat gate below has passed: from the same released commit, `npx -y supabase@latest functions deploy trip-chat --remote=vrmhwfrpdaiovulornli --use-api --yes`. Then in the app, on the test trip: ask "What is on the plan?"; ask to move a to-do you made by hand, Confirm, Undo. Check the logs as in the gate. Then remove the copy: `npx -y supabase@latest functions delete trip-chat-next --project-ref vrmhwfrpdaiovulornli`.
@@ -508,7 +511,7 @@ The queries are in `supabase/rehearsal/20261223160000_money_lockdown_preflight.s
 
 ```sql
 with t as (select timestamptz '<T0>' as t0),
-old(b) as (select unnest(array['trips-web/13fb64af9125','trips-web/f755f5bc4588' /* and the earlier ones listed in the pre-flight */]))
+old(b) as (select unnest(array['trips-web/13fb64af9125','trips-web/f755f5bc4588','trips-web/17efa9b0006d' /* and the earlier ones listed in the pre-flight */]))
 select count(*) filter (where w.at > t.t0 and (w.build is null or w.build not in (select b from old))) as unknown_or_new,
        count(*) filter (where w.at > now() - interval '72 hours') as last_72h, max(w.at) as last_direct_write
 from t left join public.client_direct_writes w on true;
@@ -525,6 +528,7 @@ Roll back the layer that broke, newest first. Front end: `git revert` and push; 
 | Migration | Rollback file (`supabase/rehearsal/`) | Before you run it | What is lost |
 |---|---|---|---|
 | 150000 money | `…150000_money_rpcs_rollback.sql` (after 160000's, if applied) | **Only once the old front end is back.** The new app has no fallback: every money save would say "Saving is being updated". Otherwise fix forward | Nothing |
+| 145000 email guard | `…145000_profile_email_guard_rollback.sql` | | Nothing |
 | 140000 policies | `…140000_removed_member_policies_rollback.sql` | | Nothing |
 | 130000 payment handles | `…130000_payment_handles_rollback.sql` | Front end back | **Saved payment details** |
 | 120000 data rights | `…120000_data_rights_rollback.sql` (**before 110000's**; see 1.8.1, "Rollback") | **Turn `delete-account` off first** and finish any half-done deletion | Accounts already deleted stay deleted |

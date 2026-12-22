@@ -9,7 +9,7 @@
 -- 1. GO when unknown_or_new = 0 and last_72h = 0
 WITH t AS (SELECT timestamptz '2999-01-01 00:00+00' AS t0),   -- <T0>
 old(b) AS (SELECT unnest(ARRAY['trips-web/c877b364b374', 'trips-web/e8e8330d2b76', 'trips-web/d04d2b1f0ce9', 'trips-web/832f352f8604', 'trips-web/ee1cf9c57e59', 'trips-web/534f6aab9384',
-                              'trips-web/6de02ad9e219', 'trips-web/b0063db60f7b', 'trips-web/6aa1038a0ace', 'trips-web/31026939564d', 'trips-web/13fb64af9125', 'trips-web/f755f5bc4588']))
+                              'trips-web/6de02ad9e219', 'trips-web/b0063db60f7b', 'trips-web/6aa1038a0ace', 'trips-web/31026939564d', 'trips-web/13fb64af9125', 'trips-web/f755f5bc4588','trips-web/17efa9b0006d']))
 SELECT count(*) FILTER (WHERE w.at > t.t0 AND (w.build IS NULL OR w.build NOT IN (SELECT b FROM old))) AS unknown_or_new,
        count(*) FILTER (WHERE w.at > now() - interval '72 hours') AS last_72h,
        max(w.at) AS last_direct_write,

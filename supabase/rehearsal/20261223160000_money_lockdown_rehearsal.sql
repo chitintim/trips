@@ -1586,7 +1586,7 @@ DECLARE
   v_seen text;
   -- builds that still write directly: everything before the front end of part A. Never add the build that ships with part A or a later one.
   v_old text[] := ARRAY['trips-web/c877b364b374', 'trips-web/e8e8330d2b76', 'trips-web/d04d2b1f0ce9', 'trips-web/832f352f8604', 'trips-web/ee1cf9c57e59',
-                        'trips-web/534f6aab9384', 'trips-web/6de02ad9e219', 'trips-web/b0063db60f7b', 'trips-web/6aa1038a0ace', 'trips-web/31026939564d', 'trips-web/13fb64af9125', 'trips-web/f755f5bc4588']
+                        'trips-web/534f6aab9384', 'trips-web/6de02ad9e219', 'trips-web/b0063db60f7b', 'trips-web/6aa1038a0ace', 'trips-web/31026939564d', 'trips-web/13fb64af9125', 'trips-web/f755f5bc4588','trips-web/17efa9b0006d']
                   || coalesce(string_to_array(replace(nullif(current_setting('money_lockdown.old_builds', true), ''), ' ', ''), ','), ARRAY[]::text[]);
 BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY[

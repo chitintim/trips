@@ -1,4 +1,5 @@
 import { TextareaHTMLAttributes, forwardRef, useId } from 'react'
+import { LABEL_CLASS } from '../labelClass'
 
 // ============================================================================
 // TYPES
@@ -101,7 +102,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         {label && (
           <label
             htmlFor={textareaId}
-            className="mb-1 block text-meta font-semibold text-[var(--text-primary)]"
+            className={`mb-1 block ${LABEL_CLASS}`}
           >
             {label}
           </label>

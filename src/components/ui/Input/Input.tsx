@@ -1,4 +1,5 @@
 import { InputHTMLAttributes, forwardRef, useId, useState } from 'react'
+import { LABEL_CLASS } from '../labelClass'
 import { inputHints } from './inputHints'
 import { DATE_LIKE_INPUT_CLASSES, INPUT_WRAPPER_CLASSES, emptyDateHint, isDateLikeType } from './inputClasses'
 
@@ -122,7 +123,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="mb-1 block text-meta font-semibold text-[var(--text-primary)]"
+            className={`mb-1 block ${LABEL_CLASS}`}
           >
             {label}
           </label>

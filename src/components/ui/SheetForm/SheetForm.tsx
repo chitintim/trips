@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef } from 'react'
+import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, type MissingField } from '../Button'
 import { SheetFooterContext } from '../Modal/sheetFooterContext'
@@ -56,19 +56,32 @@ export function SheetForm(props: SheetFormProps) {
     className = '',
     children,
   } = props
-  // A caller that passes `missing` at all (an `undefined` when complete included) keeps the line's space; one that never does gets a bare button.
-  const buttonMissing = 'missing' in props ? (missing ?? null) : undefined
   const formRef = useRef<HTMLFormElement>(null)
   const runningRef = useRef(false)
   const focusedRef = useRef(false)
   const submitRef = useRef<HTMLButtonElement>(null)
   const formId = useId()
+  // A number box holding something that is not a number ("1e") reads as empty to the form. It counts as missing instead, so nothing is
+  // saved without it. `sawBadNumber` keeps the line's space afterwards, so the button is not drawn afresh again.
+  const [badNumber, setBadNumber] = useState<string | null>(null)
+  const [sawBadNumber, setSawBadNumber] = useState(false)
+  if (badNumber && !sawBadNumber) setSawBadNumber(true)
+  const findBadNumber = () => {
+    const box = Array.from(formRef.current?.querySelectorAll<HTMLInputElement>('input[type="number"]:not([disabled])') ?? []).find((i) => i.validity.badInput)
+    if (box && !box.id) box.id = `${formId}-number`
+    return box?.id ?? null
+  }
+  const stillMissing = badNumber ? { text: 'Enter a number.', field: badNumber } : missing
+  // A caller that passes `missing` at all (an `undefined` when complete included) keeps the line's space; one that never does gets a bare button.
+  const buttonMissing = badNumber || sawBadNumber || 'missing' in props ? (stillMissing ?? null) : undefined
   const footer = useContext(SheetFooterContext)
   const claim = footer?.claim
   useLayoutEffect(() => claim?.(), [claim])
 
-  // Runs after every render because sheets reveal fields ("Add booking details").
+  // Runs after every render because sheets reveal fields ("Add booking details"); setting the same value again changes nothing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
+    setBadNumber(findBadNumber())
     const form = formRef.current
     if (!form) return
     const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(FIELD_SELECTOR))
@@ -88,8 +101,13 @@ export function SheetForm(props: SheetFormProps) {
     e.preventDefault()
     if (runningRef.current || pending) return
     // Enter can submit without the button having been tapped: let the button say what is missing.
-    if (missing) {
+    if (stillMissing) {
       submitRef.current?.click()
+      return
+    }
+    const bad = findBadNumber()
+    if (bad) {
+      setBadNumber(bad)
       return
     }
     runningRef.current = true
@@ -108,7 +126,7 @@ export function SheetForm(props: SheetFormProps) {
       form={formId}
       fullWidth
       // Deleting is only filled red once everything it asks for is there.
-      variant={submitVariant === 'danger' && missing ? 'danger-outline' : submitVariant}
+      variant={submitVariant === 'danger' && stillMissing ? 'danger-outline' : submitVariant}
       isLoading={pending}
       disabled={submitDisabled}
       missing={buttonMissing}
@@ -135,7 +153,7 @@ export function SheetForm(props: SheetFormProps) {
 
   return (
     // noValidate: the browser's own url, min and max checks would block a save without a word of ours.
-    <form ref={formRef} id={formId} noValidate onSubmit={handleSubmit} className={`flex flex-col gap-4 ${className}`.trim()}>
+    <form ref={formRef} id={formId} noValidate onSubmit={handleSubmit} onInput={() => setBadNumber(findBadNumber())} className={`flex flex-col gap-4 ${className}`.trim()}>
       <div className="space-y-4">{children}</div>
       {footer ? footer.node && createPortal(actions, footer.node) : actions}
     </form>

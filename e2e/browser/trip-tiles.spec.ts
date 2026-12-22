@@ -30,5 +30,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(strokes.map(([, colour]) => colour)).not.toContain('none')
     expect(new Set(strokes.map(([, colour]) => colour)).size).toBe(CATEGORIES.length)
     expect(dots).toEqual(strokes)
+    if (colorScheme === 'dark') {
+      // Each segment at least 3:1 against a sheet.
+      const sheet = await page.evaluate(() => {
+        const el = document.createElement('div')
+        el.style.backgroundColor = 'var(--surface-sheet)'
+        document.body.append(el)
+        const colour = getComputedStyle(el).backgroundColor
+        el.remove()
+        return colour
+      })
+      const light = (rgb: string) => {
+        const [r, g, b] = rgb.match(/[\d.]+/g)!.slice(0, 3).map((v) => Number(v) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      for (const [category, colour] of strokes) {
+        const [hi, lo] = [light(colour!), light(sheet)].sort((a, b) => b - a)
+        expect((hi + 0.05) / (lo + 0.05), category!).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
 }

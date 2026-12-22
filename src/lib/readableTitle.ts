@@ -39,3 +39,18 @@ export function linkName(href: string, title?: string | null): string {
   if (known && !readableTitle(known).href) return known
   return externalHostLabel(href) ?? known ?? href
 }
+
+/** Is a link's text just the address it opens? ("www.example.test/a" for "https://www.example.test/a"). Web addresses only. */
+export function isOwnAddress(text: string, href: string): boolean {
+  if (!/^https?:\/\//i.test(href)) return false
+  const bare = (value: string) => {
+    let out = value.trim()
+    try {
+      out = decodeURI(out)
+    } catch {
+      // a stray % stays as written
+    }
+    return out.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '').toLowerCase()
+  }
+  return bare(text) === bare(href)
+}

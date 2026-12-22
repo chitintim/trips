@@ -1,4 +1,5 @@
 import { SelectHTMLAttributes, forwardRef, useId } from 'react'
+import { LABEL_CLASS } from '../labelClass'
 import { Icon } from '../Icon'
 
 // ============================================================================
@@ -117,7 +118,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         {label && (
           <label
             htmlFor={selectId}
-            className="mb-1 block text-meta font-semibold text-[var(--text-primary)]"
+            className={`mb-1 block ${LABEL_CLASS}`}
           >
             {label}
           </label>

@@ -25,22 +25,23 @@ export interface RecordPaymentResult {
   replayed: boolean
   /** What the payer owed (minor units) just before this payment; null on a replay. */
   owes_minor: number | null
-  /** The same payment (payer, receiver, amount) recorded by SOMEBODY ELSE in the last 10 minutes. This one was recorded too; the person is asked. */
-  possible_duplicate?: PossibleDuplicate | null
 }
 
+/** The payment already on record, as the 'possible_duplicate' refusal describes it. Nothing was written. */
 export interface PossibleDuplicate {
   id: string
-  recorded_by: string
+  status: 'marked_paid' | 'confirmed'
+  recorded_by: string | null
   recorded_by_name: string
+  recorded_at: string
 }
 
-/** The other person's record, from an answer's `possible_duplicate` or an 'over_debt' refusal's detail (where nothing was written). */
 export function duplicateOf(err: unknown): PossibleDuplicate | null {
   const e = err as { hint?: string; details?: string } | null
-  if (!e || e.hint !== 'over_debt') return null
+  if (!e || e.hint !== 'possible_duplicate') return null
   try {
-    return (JSON.parse(e.details ?? '{}') as { possible_duplicate?: PossibleDuplicate | null }).possible_duplicate ?? null
+    const d = JSON.parse(e.details ?? '') as PossibleDuplicate
+    return typeof d.id === 'string' ? d : null
   } catch {
     return null
   }
@@ -62,6 +63,8 @@ export interface RecordPaymentArgs {
   clientId: string
   /** "Record it anyway", after the "more than you owe" warning. */
   confirmOver?: boolean
+  /** Look first: if this payment seems to be on record already, write nothing and refuse (see `duplicateOf`). False for "Record anyway". */
+  askDuplicate?: boolean
 }
 
 /** A thrown Error with the database's plain message plus `hint` / `code` / `details`. */
@@ -99,6 +102,7 @@ export async function recordPayment(a: RecordPaymentArgs): Promise<RecordPayment
     p_method: a.method ?? null,
     p_paid_on: a.paidOn ?? null,
     p_confirm_over: a.confirmOver ?? false,
+    p_ask_duplicate: a.askDuplicate ?? false,
   })
   if (error) {
     if (isMissingRpc(error, 'record_payment')) throw Object.assign(new Error('Recording payments is being updated. Wait a minute, reload the page and try again.'), { hint: 'reload' })
@@ -124,19 +128,13 @@ export function invalidateAfterPaymentChange(queryClient: ReturnType<typeof useQ
   queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
 }
 
-/** Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends. */
-export function notifyRecordedPayment(queryClient: ReturnType<typeof useQueryClient>, tripId: string, res: RecordPaymentResult): void {
-  if (res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, tripId, res.id, 'paid')
-}
-
 /**
- * Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant.
- * `askAboutDuplicate`: a screen that asks "is it the same one?" holds the email until the person says to keep it (not when they already insisted).
+ * Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant. A refusal (a likely duplicate among them) throws, so nothing is sent.
+ * Only a payer's record, and only the first time it is saved, is emailed: the same event the Mark paid sheet sends.
  */
-export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true, askAboutDuplicate = false): Promise<RecordPaymentResult> {
+export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
   const res = await recordPayment(args)
-  const held = askAboutDuplicate && !!res.possible_duplicate && !args.confirmOver
-  if (notifyReceiver && !held) notifyRecordedPayment(queryClient, args.tripId, res)
+  if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
   return res
 }
 
@@ -144,7 +142,7 @@ export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolea
   const queryClient = useQueryClient()
   const notifyReceiver = opts.notifyReceiver ?? true
   return useMutation({
-    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver, true),
+    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
     onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
   })
 }

@@ -15,6 +15,8 @@ const BENIGN_QUERY_ERROR_PATTERNS = [
 ]
 
 function isBenignQueryError(error: unknown): boolean {
+  // record_payment asking "is it the same one?" is a question for the person, not a fault
+  if ((error as { hint?: unknown } | null)?.hint === 'possible_duplicate') return true
   const message = error instanceof Error ? error.message : String(error)
   return BENIGN_QUERY_ERROR_PATTERNS.some((pattern) => pattern.test(message))
 }

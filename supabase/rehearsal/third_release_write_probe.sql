@@ -1,4 +1,4 @@
--- THIRD RELEASE WRITE PROBE: the writes the front end that is live now (f755f5b) makes, and one insert, update and delete on every table the archive guard sits on.
+-- THIRD RELEASE WRITE PROBE: the writes the front end that is live now (17efa9b; its functions are those of f755f5b) makes, and one insert, update and delete on every table the archive guard sits on.
 -- Run it in the SQL editor (not the read-only CLI) BEFORE the first migration and AFTER each one. It ENDS WITH AN ERROR so that EVERYTHING ROLLS BACK: nothing is kept, nothing is sent.
 -- PASS is "PROBE PASS (n steps, 0 failed)". The number of steps is the same every time, except that calendar_feed_links adds 3 once 20261223100000 is in.
 -- After the money lockdown (20261223160000, a week later) the direct money writes of part A are refused by design: do not expect PASS then.
@@ -23,10 +23,13 @@ BEGIN
   INSERT INTO _ids SELECT 'me', id FROM public.users WHERE role::text = 'admin' ORDER BY id LIMIT 1;
   INSERT INTO _ids SELECT 'm', u.id FROM public.users u WHERE u.role::text <> 'admin'
      AND NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.user_id = u.id AND p.trip_id IN (pg_temp.id('trip'), pg_temp.id('src'))) ORDER BY u.id LIMIT 1;
-  IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL THEN
-    RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and one user on neither test trip]';
+  -- a second person on neither test trip, for joining and adding
+  INSERT INTO _ids SELECT 'm2', u.id FROM public.users u WHERE u.role::text <> 'admin' AND u.id <> pg_temp.id('m')
+     AND NOT EXISTS (SELECT 1 FROM public.trip_participants p WHERE p.user_id = u.id AND p.trip_id IN (pg_temp.id('trip'), pg_temp.id('src'))) ORDER BY u.id DESC LIMIT 1;
+  IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL OR pg_temp.id('m2') IS NULL THEN
+    RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and two users on neither test trip]';
   END IF;
-  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay'] LOOP
+  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3'] LOOP
     INSERT INTO _ids VALUES (k, gen_random_uuid());
   END LOOP;
   INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (pg_temp.id('trip'), pg_temp.id('m'), 'participant')
@@ -71,6 +74,10 @@ DECLARE
   t uuid := pg_temp.id('trip'); me uuid := pg_temp.id('me'); m uuid := pg_temp.id('m'); e uuid := pg_temp.id('e'); ei uuid := pg_temp.id('ei');
   v_a boolean := to_regprocedure('public.delete_expense(uuid)') IS NOT NULL;   -- money part A is in
   v_exp jsonb; v_split jsonb;
+  m2 uuid := pg_temp.id('m2'); q uuid := pg_temp.id('q'); q2 uuid := pg_temp.id('q2');
+  opt1 text; v_ask boolean := to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)') IS NOT NULL;
+  -- record_payment exactly as the live front end calls it: nine named arguments, no p_ask_duplicate
+  pay9 text := 'select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 1, p_note => null, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => ''Cash'', p_paid_on => current_date, p_confirm_over => true)';
   stamp text := '(select updated_at from public.expenses where id = %L)';
 BEGIN
   PERFORM pg_temp.p('old.dashboard', 'me', 'select public.my_dashboard()');
@@ -116,6 +123,41 @@ BEGIN
   PERFORM pg_temp.p('old.suggestion.add', 'me', format('insert into public.ai_proposals(id,trip_id,created_by,actions) values (%L,%L,%L,''[]'')', pg_temp.id('prop'), t, me));
   PERFORM pg_temp.p('old.suggestion.approve', 'me', format('update public.ai_proposals set status = ''approved'', reviewed_by = %L, applied_at = now() where id=%L', me, pg_temp.id('prop')));
 
+  -- joining and people
+  PERFORM pg_temp.p('old.invite.for_join', 'me', format('select * from public.create_trip_invitation(%L)', t));
+  PERFORM set_config('app.probe_code', (SELECT code FROM public.invitations WHERE trip_id = t ORDER BY created_at DESC, code LIMIT 1), true);
+  PERFORM pg_temp.p('old.time_zone', 'm', 'select public.set_my_time_zone(''Europe/London'')');
+  PERFORM pg_temp.p('old.person.add', 'me', format('select public.add_trip_participant(%L::uuid, %L::uuid)', t, m2));
+  PERFORM pg_temp.p('old.person.role', 'me', format('select public.set_participant_role(%L::uuid, %L::uuid, ''organizer'')', t, m2));
+  PERFORM pg_temp.p('old.join_link.already_on', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_code', true)));
+  PERFORM pg_temp.p('old.profile.full_save', 'm', format('update public.users set full_name = full_name, first_name = first_name, last_name = last_name, avatar_url = avatar_url, avatar_data = avatar_data, email_notifications_enabled = email_notifications_enabled where id=%L', m));
+  PERFORM pg_temp.p('old.upload.receipt', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''receipts'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
+  PERFORM pg_temp.p('old.upload.avatar', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
+  PERFORM pg_temp.p('old.announcement.make', 'me', format('insert into public.site_announcements(id, title, body_md, ends_at, created_by) values (%L, ''probe'', ''probe'', now() + interval ''1 day'', %L)', pg_temp.id('ann'), me));
+  PERFORM pg_temp.p('old.announcement.dismiss', 'm', format('insert into public.announcement_dismissals(announcement_id, user_id) values (%L, %L)', pg_temp.id('ann'), m));
+
+  -- questions, decisions, bookings, own plans and travel through their functions
+  PERFORM pg_temp.p('old.rpc.save_question', 'me', format('select public.save_question(%L::jsonb, %L::jsonb, %L::uuid)', jsonb_build_object('trip_id', t, 'section_type', 'activities', 'title', 'probe q'), '[{"title":"probe a"},{"title":"probe b"}]', q));
+  PERFORM pg_temp.p('old.rpc.save_question_2', 'me', format('select public.save_question(%L::jsonb, %L::jsonb, %L::uuid)', jsonb_build_object('trip_id', t, 'section_type', 'activities', 'title', 'probe q2'), '[{"title":"probe c"}]', q2));
+  opt1 := (SELECT id::text FROM public.options WHERE section_id = q ORDER BY title LIMIT 1);
+  PERFORM pg_temp.p('old.rpc.suggest_option', 'm', format('select public.suggest_option(%L::uuid, ''probe suggestion'')', q));
+  PERFORM pg_temp.p('old.rpc.put_on_plan', 'me', format('select public.put_on_plan(%L::uuid, %L::jsonb, %L::uuid)', opt1, jsonb_build_object('title', 'probe', 'event_date', current_date), pg_temp.id('qev')));
+  PERFORM pg_temp.p('old.rpc.decide_question', 'me', format('select public.decide_question(%L::uuid, %L::uuid)', q, opt1));
+  PERFORM pg_temp.p('old.rpc.mark_booked', 'me', format('select public.mark_booked(%L::uuid)', opt1));
+  PERFORM pg_temp.p('old.rpc.unmark_booked', 'me', format('select public.unmark_booked(%L::uuid)', opt1));
+  PERFORM pg_temp.p('old.rpc.delete_question', 'me', format('select public.delete_question(%L::uuid)', q2));
+  PERFORM pg_temp.p('old.rpc.save_booking', 'me', format('select public.save_booking(%L::jsonb, NULL, NULL, %L::uuid)', jsonb_build_object('trip_id', t, 'title', 'probe', 'status', 'reserved'), pg_temp.id('bk')));
+  PERFORM pg_temp.p('old.rpc.save_my_plan_item', 'm', format('select public.save_my_plan_item(%L::uuid, NULL, %L::jsonb)', t, jsonb_build_object('title', 'probe', 'date', current_date + 1)));
+  PERFORM pg_temp.p('old.rpc.set_my_travel', 'm', format('select public.set_my_travel(%L::uuid, %L::jsonb, ''{}''::uuid[])', t, jsonb_build_array(jsonb_build_object('direction', 'arrival', 'date', current_date + 1))));
+  PERFORM pg_temp.p('old.todo.anyone', 'me', format('insert into public.trip_actions(id,trip_id,title,created_by,who_mode) values (%L,%L,''probe any'',%L,''anyone'')', pg_temp.id('any'), t, me));
+  PERFORM pg_temp.p('old.rpc.claim_todo', 'm', format('select public.claim_todo(''action'', %L::uuid, ''claim'')', pg_temp.id('any')));
+  PERFORM pg_temp.p('old.checklist.add', 'me', format('insert into public.trip_checklists(id,trip_id,title,created_by) values (%L,%L,''probe'',%L)', pg_temp.id('chk2'), t, me));
+  PERFORM pg_temp.p('old.checklist.tick', 'me', format('update public.trip_checklists set done = true where id=%L', pg_temp.id('chk2')));
+
+  -- freeze and unfreeze, before the payments below
+  PERFORM pg_temp.p('old.rpc.freeze', 'me', format('select public.freeze_settlements(%L::uuid, ''{"transactions":[]}''::jsonb, ''[]''::jsonb, ARRAY(select id from public.settlements where trip_id=%L and status not in (''suggested'',''confirmed'')))', t, t));
+  PERFORM pg_temp.p('old.rpc.unfreeze', 'me', format('select public.unfreeze_settlements(%L::uuid)', t));
+
   -- money: saved through save_expense, itemised receipts and payments written directly (as the live front end does)
   v_exp := jsonb_build_object('trip_id', t, 'paid_by', me, 'amount', 30, 'currency', 'GBP', 'description', 'probe', 'payment_date', current_date);
   v_split := jsonb_build_array(jsonb_build_object('user_id', me, 'amount', 15, 'split_type', 'equal'), jsonb_build_object('user_id', m, 'amount', 15, 'split_type', 'equal'));
@@ -132,9 +174,19 @@ BEGIN
   PERFORM pg_temp.p('old.itemised.link', 'me', format('insert into public.expense_allocation_links(expense_id,trip_id,code,created_by) values (%L,%L,%L,%L)', ei, t, upper(substr(md5(ei::text), 1, 8)), me));
   PERFORM pg_temp.p('old.itemised.claim', 'm', format('select public.set_my_receipt_claims(%L::uuid, %L::jsonb)', ei, jsonb_build_array(jsonb_build_object('line_item_id', pg_temp.id('line'), 'quantity', 1, 'amount_owed', 10))));
   PERFORM pg_temp.p('new.itemised.total_changed_alone', 'me', format('select public.save_expense(''{"amount":11}'', null, %L::uuid, ' || stamp || ')', ei, ei), CASE WHEN v_a THEN 'itemised_total' END);
+  PERFORM pg_temp.p('old.rpc.respond_to_receipt', 'm', format('select public.respond_to_receipt(%L::uuid, ''done'')', ei));
+  PERFORM pg_temp.p('old.rpc.reitemize', 'me', format('select public.reitemize_expense(%L::uuid, ''{}''::jsonb, %L::jsonb)', ei, jsonb_build_array(jsonb_build_object('id', pg_temp.id('line'), 'name_original', 'probe', 'quantity', 1, 'unit_price', 10, 'subtotal', 10, 'total_amount', 10))));
   PERFORM pg_temp.p('old.itemised.unlink', 'me', format('delete from public.expense_allocation_links where expense_id=%L', ei));
   PERFORM pg_temp.p('old.payment.record', 'm', format('select public.record_payment(%L::uuid, %L::uuid, 1, null, %L::uuid)', t, me, pg_temp.id('pay')));
   PERFORM pg_temp.p('old.payment.confirm', 'me', format('update public.settlements set status = ''confirmed'' where trip_id=%L and from_user_id=%L and status = ''marked_paid''', t, m));
+  -- the same payment from both phones, as the live front end records it: both are written, nobody is asked
+  PERFORM pg_temp.p('old.payment.record_named', 'm', format(pay9, t, me, pg_temp.id('payn'), m));
+  PERFORM pg_temp.p('old.payment.same_from_other_phone', 'me', format(pay9, t, me, pg_temp.id('payn2'), m));
+  PERFORM pg_temp.p('old.payment.both_written', 'owner', format('select 1 where (select count(*) from public.settlements where client_id in (%L, %L)) = 2', pg_temp.id('payn'), pg_temp.id('payn2')));
+  -- the new front end asks first: from 20261223150000 it is refused and nothing is written
+  PERFORM pg_temp.p('new.payment.asked_first', 'm', CASE WHEN v_ask THEN format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 1, p_note => null, p_client_id => %L::uuid, p_confirm_over => true, p_ask_duplicate => true)', t, me, pg_temp.id('payn3')) ELSE 'select 1' END,
+    CASE WHEN v_ask THEN 'possible_duplicate' END);
+  PERFORM pg_temp.p('new.payment.nothing_written', 'owner', format('select 1 where not exists (select 1 from public.settlements where client_id = %L)', pg_temp.id('payn3')));
   PERFORM pg_temp.p('old.carryover', 'me', format('insert into public.settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,1,''GBP'',%L)', t, pg_temp.id('src'), m, me, me));
 
 END
@@ -253,7 +305,7 @@ DECLARE v_n int; v_bad int; v_text text;
 BEGIN
   SELECT count(*), count(*) FILTER (WHERE NOT ok) INTO v_n, v_bad FROM _probe;
   SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
-  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 140 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
+  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 175 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
 END
 $$;
 ROLLBACK;

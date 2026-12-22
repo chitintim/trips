@@ -1,15 +1,24 @@
 /** Card for "I paid Sam £40" / "Sam paid me": the Record a payment sheet's rules, wording and write. */
 import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
 import { recordHint, recordPaymentErrorMessage } from '../../expenses/settle-up/recordPaymentLogic'
-import { invalidateAfterPaymentChange, overDebtFigures } from '../../../lib/queries/useRecordPayment'
+import { duplicateOf, invalidateAfterPaymentChange, overDebtFigures } from '../../../lib/queries/useRecordPayment'
 import { fromMinorUnits, toMinorUnits } from '../../../lib/money'
 import { todayLocal } from '../../../lib/time/tripToday'
 import type { RecordPaymentParams } from '../lib/payload'
-import type { ActionModule, LiveData } from './types'
+import type { ActionModule, ExecCtx, ExecOutcome, LiveData } from './types'
 import { formatDay, isDay, isInt, isNonEmptyStr, isStrOrNull, money, personName } from './common'
 
 const FROZEN = 'Balances are frozen, so the payments are the ones listed on Settle up.'
 export const ALREADY_RECORDED = 'That payment is already recorded, so nothing new was added.'
+export const CONFIRMED_EXISTING = 'Payment confirmed.'
+/** How far back record_payment looks for the same payment (its refusal is what asks the person). */
+const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
+
+/** "Record anyway" saves under its own id: never the card's, and the same one however often it is tapped. */
+export function anywayClientId(id: string): string {
+  const last = parseInt(id.slice(-1), 16)
+  return Number.isNaN(last) ? `${id}-anyway` : `${id.slice(0, -1)}${(last ^ 1).toString(16)}`
+}
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as RecordPaymentParams
 
 const parties = (params: RecordPaymentParams, me: string) =>
@@ -29,6 +38,32 @@ function owesMinor(live: LiveData, from: string): number | null {
     else if (s.to_user_id === from) pending -= toMinorUnits(s.amount, base)
   }
   return Math.max(0, -(net + pending))
+}
+
+/** The write, at confirm time (`anyway`: the person has been told it looks recorded already and wants a second one). */
+async function record(params: RecordPaymentParams, ctx: ExecCtx, anyway: boolean): Promise<ExecOutcome> {
+  let res
+  try {
+    res = await ctx.deps.recordPayment(ctx.queryClient, {
+      tripId: ctx.tripId,
+      toUserId: params.direction === 'i_paid' ? params.other_user_id : ctx.userId,
+      fromUserId: params.direction === 'i_paid' ? null : params.other_user_id,
+      amountMajor: fromMinorUnits(params.amount_minor, params.currency),
+      note: params.note,
+      method: params.method,
+      paidOn: params.paid_on,
+      clientId: anyway ? anywayClientId(params.client_id) : params.client_id,
+      askDuplicate: !anyway,
+    })
+  } catch (err) {
+    if (duplicateOf(err)) throw err // nothing was written: the card asks
+    // The database's refusal in the sheet's own words.
+    const message = overDebtFigures(err) ? 'That is more than is owed now. Record it on Settle up if it is right.' : recordPaymentErrorMessage(err)
+    throw Object.assign(new Error(message), { cause: err })
+  }
+  // replayed: the database already had this payment (the other card for it got there first), so nothing was written now.
+  if (res.replayed) return { result: { settlement_id: res.id, status: res.status, replayed: true }, doneText: ALREADY_RECORDED }
+  return { result: { settlement_id: res.id, status: res.status }, doneText: 'Payment recorded.' }
 }
 
 export const recordPaymentModule: ActionModule = {
@@ -79,6 +114,14 @@ export const recordPaymentModule: ActionModule = {
     if (params.paid_on > todayLocal(live.now ?? new Date())) return 'That day hasn’t happened yet.'
     if (!live.money) return null
     const { from, to } = parties(params, live.userId)
+    // The same money recorded in the last few minutes is for the database to find at confirm time: it writes nothing and the card asks "is it the same one?".
+    const now = (live.now ?? new Date()).getTime()
+    const justNow = live.money.settlements.some(
+      (s) =>
+        s.from_user_id === from && s.to_user_id === to && (s.status === 'marked_paid' || s.status === 'confirmed') && (s.currency || live.baseCurrency) === params.currency &&
+        toMinorUnits(s.amount, params.currency) === params.amount_minor && !!s.created_at && now - Date.parse(s.created_at) < DUPLICATE_WINDOW_MS
+    )
+    if (justNow) return null
     // The same money put on record since this card was made (by another card, or on Settle up).
     const seen = action.basis.seen_payment_ids
     const since =
@@ -96,29 +139,17 @@ export const recordPaymentModule: ActionModule = {
     return null
   },
 
-  async execute(action, ctx) {
+  execute: (action, ctx) => record(p(action), ctx, false),
+
+  async resolveDuplicate(action, ctx, choice, existing) {
     const params = p(action)
-    let res
-    try {
-      res = await ctx.deps.recordPayment(ctx.queryClient, {
-        tripId: ctx.tripId,
-        toUserId: params.direction === 'i_paid' ? params.other_user_id : ctx.userId,
-        fromUserId: params.direction === 'i_paid' ? null : params.other_user_id,
-        amountMajor: fromMinorUnits(params.amount_minor, params.currency),
-        note: params.note,
-        method: params.method,
-        paidOn: params.paid_on,
-        clientId: params.client_id,
-      })
-    } catch (err) {
-      // The database's refusal in the sheet's own words.
-      const message = overDebtFigures(err) ? 'That is more than is owed now. Record it on Settle up if it is right.' : recordPaymentErrorMessage(err)
-      throw Object.assign(new Error(message), { cause: err })
-    }
-    // replayed: the database already had this payment (the other card for it got there first), so nothing was written now.
-    if (res.replayed) return { result: { settlement_id: res.id, status: res.status, replayed: true }, doneText: ALREADY_RECORDED }
-    const other = res.possible_duplicate?.recorded_by_name
-    return { result: { settlement_id: res.id, status: res.status }, doneText: other ? `Payment recorded. ${other} already recorded this payment: if it is the same one, undo this one.` : 'Payment recorded.' }
+    if (choice === 'anyway') return record(params, ctx, true)
+    const result = { settlement_id: existing.id, status: existing.status, replayed: true }
+    // only the person receiving it can confirm it; anyone else has nothing to do
+    if (params.direction !== 'they_paid' || existing.status !== 'marked_paid') return { result, doneText: ALREADY_RECORDED }
+    await ctx.deps.confirmPayment(ctx.queryClient, ctx.tripId, existing.id)
+    ctx.logActivity({ verb: 'settlement_confirmed', entity: { type: 'settlement', id: existing.id, label: `${personName(ctx.live(), params.other_user_id)} → You` } })
+    return { result: { ...result, status: 'confirmed', confirmed_existing: true }, doneText: CONFIRMED_EXISTING }
   },
 
   undoBlocked(action, live) {

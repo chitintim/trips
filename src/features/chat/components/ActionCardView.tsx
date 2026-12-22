@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button } from '../../../components/ui'
 import type { CardPhase } from '../lib/confirmFlow'
 import type { CardView } from '../actions/types'
@@ -22,11 +23,13 @@ export interface ActionCardViewProps {
   /** A stuck card asks "Did this go through?": these two answer it (without them the old single Dismiss is shown). */
   onWentThrough?: () => void
   onDidNot?: () => void
+  /** A question that must be answered before anything is written: it takes the place of the buttons and the status lines. */
+  question?: ReactNode
   /** The trip is read-only: say why, and offer no button (the database refuses Confirm, Not now and Undo alike). */
   readOnlyReason?: string
 }
 
-const TERMINAL_TEXT: Partial<Record<CardPhase, string>> = {
+const TERMINAL_TEXT: Partial<Record<CardPhase | 'asking', string>> = {
   dismissed: 'Not now. Nothing was changed.',
   expired: 'This suggestion has expired. Ask me again if you still want it.',
   edited: 'You changed this on its own screen instead.',
@@ -37,7 +40,9 @@ const TERMINAL_TEXT: Partial<Record<CardPhase, string>> = {
  * One suggested action, drawn only from structured data (`view` is built from the action's params and the app's live data,
  * never from anything the model wrote). Tap tier: a compact row. Review tier: every fact, then Confirm / Not now.
  */
-export function ActionCardView(p: ActionCardViewProps) {
+export function ActionCardView(props: ActionCardViewProps) {
+  // while a question shows, the card draws its facts and the question only
+  const p = props.question && !props.readOnlyReason ? { ...props, phase: 'asking' as const } : props
   const live = p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off'
   const canConfirm = (p.phase === 'proposed' || p.phase === 'blocked') && !p.invalid
   return (
@@ -89,6 +94,7 @@ export function ActionCardView(p: ActionCardViewProps) {
         </>
       )}
 
+      {p.phase === 'asking' && <div className="mt-3">{p.question}</div>}
       {live && p.readOnlyReason && (
         <p role="status" className="mt-2 text-sm text-[var(--text-secondary)]">
           {p.readOnlyReason}

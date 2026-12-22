@@ -4,9 +4,13 @@ import { moduleFor } from '../actions'
 import { withOrigins } from '../actions/common'
 import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, type ChatRpc } from '../lib/chatApi'
-import { canUndo, cardPhase, confirmAction, dismissAction, outcomeLine, resolveStuck, stuckMessage, undoAction, wasUndone, INVALID_MESSAGE } from '../lib/confirmFlow'
+import { canUndo, cardPhase, confirmAction, dismissAction, outcomeLine, resolveDuplicate, resolveStuck, stuckMessage, undoAction, wasUndone, INVALID_MESSAGE, type ConfirmOutcome } from '../lib/confirmFlow'
+import type { DuplicateChoice } from '../actions/types'
+import type { PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
+import { DuplicatePaymentQuestion } from '../../expenses/settle-up/DuplicatePaymentQuestion'
 import type { ChatActionEnvelope } from '../lib/payload'
 import { ActionCardView } from './ActionCardView'
+import { personName } from '../actions/common'
 
 const UNDONE_KEY = 'trips-chat-undone'
 
@@ -22,6 +26,26 @@ function rememberUndone(id: string): void {
     const s = readUndone()
     s.add(id)
     localStorage.setItem(UNDONE_KEY, JSON.stringify([...s].slice(-200)))
+  } catch {
+    /* per-device convenience only */
+  }
+}
+
+// The open "already recorded" questions, kept on the device so that closing the chat does not lose one. Nothing is written while one is open.
+const ASKING_KEY = 'trips-chat-asking'
+function readAsking(): Record<string, PossibleDuplicate> {
+  try {
+    return JSON.parse(localStorage.getItem(ASKING_KEY) ?? '{}') as Record<string, PossibleDuplicate>
+  } catch {
+    return {}
+  }
+}
+function rememberAsking(id: string, existing: PossibleDuplicate | null): void {
+  try {
+    const all = readAsking()
+    if (existing) all[id] = existing
+    else delete all[id]
+    localStorage.setItem(ASKING_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-20))))
   } catch {
     /* per-device convenience only */
   }
@@ -55,6 +79,13 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
   const [blocked, setBlocked] = useState<string | null>(null)
   const [offHere, setOffHere] = useState(false)
   const undone = undoneHere || wasUndone(action)
+  const [asking, setAsking] = useState<PossibleDuplicate | null>(() => readAsking()[action.id] ?? null)
+  const [askError, setAskError] = useState<string | null>(null)
+  const ask = (existing: PossibleDuplicate | null, error: string | null = null) => {
+    rememberAsking(action.id, existing)
+    setAsking(existing)
+    setAskError(error)
+  }
   const tapped = useRef(false)
 
   const invalid = !mod || !mod.validate(action.params)
@@ -70,6 +101,46 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
   const fallback: ChatActionEnvelope = action
   const patch = (status: ChatActionEnvelope['status'], extra: Partial<ChatActionEnvelope> = {}): ChatActionEnvelope => ({ ...fallback, status, ...extra })
 
+  const handle = (out: ConfirmOutcome) => {
+    switch (out.kind) {
+      case 'done':
+        ask(null)
+        setDoneText(out.doneText)
+        runtime.onUpdate(out.action && out.action.status === 'done' ? out.action : patch('done', { result: out.result, finished_at: new Date().toISOString() }))
+        break
+      case 'duplicate':
+        ask(out.existing, out.message ?? null)
+        break
+      case 'busy':
+        break
+      case 'stale':
+        setStaleNow(out.reason)
+        break
+      case 'invalid':
+        setBlocked(INVALID_MESSAGE)
+        break
+      case 'blocked':
+        setBlocked(out.message)
+        break
+      case 'actions_off':
+        setOffHere(true)
+        runtime.refreshAvailability?.()
+        break
+      case 'failed':
+        setMessage(out.message)
+        runtime.onUpdate(out.action ?? patch('failed', { error: out.message }))
+        break
+      case 'expired':
+        runtime.onUpdate(out.action ?? patch('expired'))
+        break
+      case 'not_proposed':
+      case 'already_started':
+        runtime.onUpdate(out.action ?? patch('executing'))
+        void runtime.recheckServer()
+        break
+    }
+  }
+
   const onConfirm = async () => {
     if (tapped.current || running) return // double tap: the first one is already running
     tapped.current = true
@@ -77,45 +148,39 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
     setMessage(null)
     setBlocked(null)
     try {
-      const out = await confirmAction(action, { rpc: runtime.rpc, ctx: runtime.makeCtx() })
-      switch (out.kind) {
-        case 'done':
-          setDoneText(out.doneText)
-          runtime.onUpdate(out.action && out.action.status === 'done' ? out.action : patch('done', { result: out.result, finished_at: new Date().toISOString() }))
-          break
-        case 'busy':
-          break
-        case 'stale':
-          setStaleNow(out.reason)
-          break
-        case 'invalid':
-          setBlocked(INVALID_MESSAGE)
-          break
-        case 'blocked':
-          setBlocked(out.message)
-          break
-        case 'actions_off':
-          setOffHere(true)
-          runtime.refreshAvailability?.()
-          break
-        case 'failed':
-          setMessage(out.message)
-          runtime.onUpdate(out.action ?? patch('failed', { error: out.message }))
-          break
-        case 'expired':
-          runtime.onUpdate(out.action ?? patch('expired'))
-          break
-        case 'not_proposed':
-        case 'already_started':
-          runtime.onUpdate(out.action ?? patch('executing'))
-          void runtime.recheckServer()
-          break
-      }
+      handle(await confirmAction(action, { rpc: runtime.rpc, ctx: runtime.makeCtx() }))
     } finally {
       tapped.current = false
       setRunning(false)
     }
   }
+
+  const onAnswer = async (choice: DuplicateChoice) => {
+    if (tapped.current || !asking) return
+    tapped.current = true
+    setRunning(true)
+    setAskError(null)
+    try {
+      handle(await resolveDuplicate(action, choice, asking, { rpc: runtime.rpc, ctx: runtime.makeCtx() }))
+    } finally {
+      tapped.current = false
+      setRunning(false)
+    }
+  }
+
+  // only while the action is still open (another device may have closed it)
+  const question =
+    asking && (action.status === 'proposed' || action.status === 'executing') ? (
+      <DuplicatePaymentQuestion
+        existing={asking}
+        viewerId={live.userId}
+        receiverName={action.params.direction === 'i_paid' ? personName(live, String(action.params.other_user_id)) : null}
+        busy={running}
+        error={askError}
+        onSame={() => void onAnswer('same')}
+        onAnyway={() => void onAnswer('anyway')}
+      />
+    ) : undefined
 
   const onDismiss = async () => {
     setRunning(true)
@@ -188,6 +253,7 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
       onDidNot={phase === 'stuck' ? () => void onStuckAnswer(false) : undefined}
       onAskAgain={runtime.askAgain ? () => runtime.askAgain?.(view.line) : undefined}
       readOnlyReason={live.archived ? ARCHIVED_REFUSAL : undefined}
+      question={question}
     />
   )
 }

@@ -164,11 +164,19 @@ for (let it = 0; it < ITER; it++) {
     const res = await race('carry x carry', [], call, call)
     ok('carry x carry: one row, the same answer', res.every(r => r.ok) && res[0].row.id === res[1].row.id && (await count(`select count(*)::int n from settlement_carryovers where source_trip_id = $1`, [src])) === 1, res)
   }
-  { // 8. payer and receiver record the same payment at once
+  { // 8. payer and receiver record the same payment at once, both asking first: one writes, the other is refused and writes nothing
+    const t = await newTrip([[bob]]); await addExpense(t, org, bob, 40)
+    const sql = `select record_payment($1, $2, 8, null, gen_random_uuid(), $3, null, null, false, true) j`
+    const res = await race('record x record', ['possible_duplicate'], [bob, sql, [t, org, bob]], [org, sql, [t, org, bob]])
+    const n = await count(`select count(*)::int n from settlements where trip_id = $1`, [t])
+    const lines = await count(`select count(*)::int n from activity_feed where trip_id = $1 and verb in ('settlement_marked_paid', 'settlement_confirmed')`, [t])
+    ok('record x record: exactly one written, the other told about it', res.filter(r => r.ok).length === 1 && res.filter(r => r.hint === 'possible_duplicate').length === 1 && n === 1 && lines === 1, [res, n, lines])
+  }
+  { // 9. neither asks (today's front end, and "Record anyway"): both are written
     const t = await newTrip([[bob]]); await addExpense(t, org, bob, 40)
     const sql = `select record_payment($1, $2, 8, null, gen_random_uuid(), $3) j`
-    const res = await race('record x record', [], [bob, sql, [t, org, bob]], [org, sql, [t, org, bob]])
-    ok('record x record: both recorded, exactly one told about the other', res.every(r => r.ok) && res.filter(r => r.row.j.possible_duplicate).length === 1, res)
+    const res = await race('record x record unasked', [], [bob, sql, [t, org, bob]], [org, sql, [t, org, bob]])
+    ok('record x record unasked: both recorded', res.every(r => r.ok) && (await count(`select count(*)::int n from settlements where trip_id = $1`, [t])) === 2, res)
   }
 }
 console.log('refusals', JSON.stringify(seen))

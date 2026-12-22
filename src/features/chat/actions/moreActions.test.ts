@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../lib/supabase', () => ({ supabase: {} }))
 
 import { moduleFor } from './index'
-import { canUndo, confirmAction, outcomeLine } from '../lib/confirmFlow'
+import { canUndo, confirmAction, resolveDuplicate, outcomeLine } from '../lib/confirmFlow'
 import type { ChatRpc } from '../lib/chatApi'
 import type { ChatDeps } from './deps'
 import type { ExecCtx, LiveData } from './types'
 import { ANA, ME, SAM, envelope, liveFixture } from '../lib/chatFixtures'
 import type { ActionKind } from '../lib/payload'
+import { ALREADY_RECORDED } from './recordPayment'
 
 const NOW = new Date('2026-11-17T12:00:00Z')
 
@@ -43,6 +44,7 @@ function deps() {
     saveConfirmation: vi.fn(async () => ({ status: 'waitlist' })),
     recordPayment: vi.fn(async () => ({ id: 's1', status: 'marked_paid', replayed: false })),
     removeRecordedPayment: vi.fn(async () => ({ removed: true, already: false })),
+    confirmPayment: vi.fn(async () => undefined),
     updateTodo: vi.fn(async () => undefined),
     updateChecklistItem: vi.fn(async () => undefined),
   }
@@ -64,6 +66,7 @@ const rpc = () =>
     markUndone: vi.fn(),
   }) as unknown as ChatRpc
 
+const finishOf = (r: ChatRpc) => (r as unknown as { finish: ReturnType<typeof vi.fn> }).finish
 const writes = (d: ReturnType<typeof deps>) => Object.values(d).reduce((n, f) => n + f.mock.calls.length, 0)
 const mod = (kind: ActionKind) => moduleFor(kind)!
 const text = (kind: ActionKind, params: Record<string, unknown>, data: LiveData, over = {}) => JSON.stringify(mod(kind).view(envelope(kind, params, over), data))
@@ -170,6 +173,58 @@ describe('Are you coming?', () => {
   })
 })
 
+describe('record a payment: already on record at confirm time', () => {
+  const params = { direction: 'i_paid', other_user_id: SAM, amount_minor: 1000, currency: 'GBP', paid_on: '2026-11-17', method: 'Cash', note: null, client_id: '00000000-0000-4000-9000-00000000e002' }
+  const existing = { id: 's0', status: 'marked_paid' as const, recorded_by: SAM, recorded_by_name: 'Sam', recorded_at: NOW.toISOString() }
+  const refuse = (d: ReturnType<typeof deps>) => d.recordPayment.mockRejectedValueOnce(Object.assign(new Error('raw'), { hint: 'possible_duplicate', details: JSON.stringify(existing) }))
+  const data = (status = 'marked_paid', age = 60_000) =>
+    live({ money: money(receipt(), { settlements: [{ id: 's0', status, from_user_id: ME, to_user_id: SAM, amount: 10, currency: 'GBP', created_at: new Date(NOW.getTime() - age).toISOString() }] as never }) })
+
+  it('a payment recorded minutes ago does not stale the card: the database is asked and writes nothing', () => {
+    expect(mod('record_payment').recheck(envelope('record_payment', params), data())).toBeNull()
+    expect(mod('record_payment').recheck(envelope('record_payment', params), data('confirmed'))).toBeNull()
+    expect(mod('record_payment').recheck(envelope('record_payment', params), data('marked_paid', 11 * 60_000))).toMatch(/already recorded/)
+  })
+
+  it('the refusal leaves the action open, and "the same one" closes it with nothing written', async () => {
+    const { ctx, d } = mkCtx(data())
+    refuse(d)
+    const r = rpc()
+    const action = envelope('record_payment', params)
+    expect(await confirmAction(action, { rpc: r, ctx })).toEqual({ kind: 'duplicate', existing })
+    expect(finishOf(r)).not.toHaveBeenCalled()
+    const out = await resolveDuplicate(action, 'same', existing, { rpc: r, ctx })
+    expect(out).toMatchObject({ kind: 'done', result: { settlement_id: 's0', replayed: true }, doneText: ALREADY_RECORDED })
+    expect(writes(d)).toBe(1)
+    expect(d.confirmPayment).not.toHaveBeenCalled()
+    expect(finishOf(r)).toHaveBeenCalledTimes(1)
+  })
+
+  it('"the same one" from the receiver confirms the waiting payment', async () => {
+    const { ctx, d } = mkCtx(data())
+    const action = envelope('record_payment', { ...params, direction: 'they_paid' })
+    const out = await resolveDuplicate(action, 'same', existing, { rpc: rpc(), ctx })
+    expect(d.confirmPayment).toHaveBeenCalledWith(expect.anything(), 't1', 's0')
+    expect(d.recordPayment).not.toHaveBeenCalled()
+    expect(out).toMatchObject({ kind: 'done', doneText: 'Payment confirmed.' })
+    expect(outcomeLine(envelope('record_payment', params, { status: 'done', result: (out as { result: Record<string, unknown> }).result }))).toBe('Payment confirmed.')
+  })
+
+  it('"record anyway" writes under its own id without asking; a failure keeps the question', async () => {
+    const { ctx, d } = mkCtx(data())
+    d.recordPayment.mockRejectedValueOnce(Object.assign(new Error('raw'), { hint: 'frozen' }))
+    const r = rpc()
+    const action = envelope('record_payment', params)
+    expect(await resolveDuplicate(action, 'anyway', existing, { rpc: r, ctx })).toMatchObject({ kind: 'duplicate', message: expect.stringMatching(/frozen/) })
+    expect(finishOf(r)).not.toHaveBeenCalled()
+    expect((await resolveDuplicate(action, 'anyway', existing, { rpc: r, ctx })).kind).toBe('done')
+    const sent = d.recordPayment.mock.calls.map((c) => (c as unknown[])[1] as { clientId: string; askDuplicate: boolean })
+    expect(sent.map((s) => s.askDuplicate)).toEqual([false, false])
+    expect(sent[0].clientId).toBe('00000000-0000-4000-9000-00000000e003')
+    expect(sent[1].clientId).toBe(sent[0].clientId)
+  })
+})
+
 describe('record a payment', () => {
   const params = { direction: 'i_paid', other_user_id: SAM, amount_minor: 1000, currency: 'GBP', paid_on: '2026-11-17', method: 'Cash', note: null, client_id: 'cid-1' }
   const owing = () => live({ money: money(receipt({}, [{ user_id: ME, line_item_id: 'ramen', quantity_claimed: 1, amount_owed: 10 }])) })
@@ -181,7 +236,7 @@ describe('record a payment', () => {
     const out = await confirmAction(envelope('record_payment', params), { rpc: rpc(), ctx })
     expect(out.kind).toBe('done')
     expect(writes(d)).toBe(1)
-    expect((d.recordPayment.mock.calls[0] as unknown[])[1]).toEqual({ tripId: 't1', toUserId: SAM, fromUserId: null, amountMajor: 10, note: null, method: 'Cash', paidOn: '2026-11-17', clientId: 'cid-1' })
+    expect((d.recordPayment.mock.calls[0] as unknown[])[1]).toEqual({ tripId: 't1', toUserId: SAM, fromUserId: null, amountMajor: 10, note: null, method: 'Cash', paidOn: '2026-11-17', clientId: 'cid-1', askDuplicate: true })
   })
 
   it('offers Undo while it can still be removed', () => {

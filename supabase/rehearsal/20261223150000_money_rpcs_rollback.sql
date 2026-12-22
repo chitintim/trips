@@ -847,7 +847,8 @@ $function$;
 
 DROP FUNCTION IF EXISTS public._removed_from_trip(uuid, uuid);
 
--- record_payment as 20261222180000 left it
+-- record_payment as 20261222180000 left it (part A replaced the signature, so the 10-argument one goes first and the grants are given again)
+DROP FUNCTION IF EXISTS public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean);
 CREATE OR REPLACE FUNCTION public.record_payment(
   p_trip_id uuid, p_to_user uuid, p_amount numeric, p_note text, p_client_id uuid,
   p_from_user uuid DEFAULT NULL, p_method text DEFAULT NULL, p_paid_on date DEFAULT NULL, p_confirm_over boolean DEFAULT false)
@@ -970,5 +971,7 @@ BEGIN
   RETURN jsonb_build_object('id', v_row.id, 'status', v_row.status, 'amount', v_row.amount, 'from_user_id', v_row.from_user_id, 'to_user_id', v_row.to_user_id, 'replayed', false, 'owes_minor', v_owes);
 END
 $fn$;
+REVOKE ALL ON FUNCTION public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean) TO authenticated, service_role;
 NOTIFY pgrst, 'reload schema';
 COMMIT;

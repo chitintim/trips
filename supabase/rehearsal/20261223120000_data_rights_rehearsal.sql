@@ -33,8 +33,9 @@ SET LOCAL statement_timeout = '60s';
 --
 -- BACKWARD COMPATIBLE with the second-release front end and functions: new columns have defaults, set_my_time_zone keeps its signature, list_addable_people keeps
 --   its shape (it now leaves out deleted accounts).
--- DEPENDS ON: 20261221090000 (membership helpers), 20261221130000 (trip_participant_balance_minor), 20261222140000 (people), 20261222150000 (reminders_muted).
---   Does not depend on any other 20261223 migration. users.is_test is added here too if the archive / leave migration has not already added it.
+-- DEPENDS ON: 20261221090000 (membership helpers), 20261221130000 (trip_participant_balance_minor), 20261222140000 (people), 20261222150000 (reminders_muted)
+--   and 20261223110000 (archive / leave): users.is_test (its one definition, guard and setter set_user_test_flag) and _do_leave(), which takes the person off
+--   their unfinished trips. Roll this file back BEFORE rolling that one back.
 -- ROLLBACK: supabase/rehearsal/20261223120000_data_rights_rollback.sql
 -- RE-RUNNABLE.
 
@@ -55,16 +56,17 @@ BEGIN
      OR to_regprocedure('public.set_my_time_zone(text)') IS NULL THEN
     RAISE EXCEPTION 'data rights migration: the earlier releases (ledger, people, time zones) are not applied';
   END IF;
+  IF to_regprocedure('public._do_leave(uuid,uuid)') IS NULL OR to_regprocedure('public.set_user_test_flag(uuid,boolean)') IS NULL THEN
+    RAISE EXCEPTION 'data rights migration: apply 20261223110000_trip_lifecycle.sql first';
+  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1. Columns, the audit table
 -- ---------------------------------------------------------------------------------------------------------------------
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS time_zone_manual boolean NOT NULL DEFAULT false;
 COMMENT ON COLUMN public.users.deleted_at IS 'Set when the account was deleted. The row stays as "Former member" so other people''s money history is unchanged.';
-COMMENT ON COLUMN public.users.is_test IS 'A test account. Only a site admin can change it.';
 COMMENT ON COLUMN public.users.time_zone_manual IS 'The person picked users.time_zone themselves; the device zone does not overwrite it.';
 
 -- No personal data: ids of rows that are already anonymous, who asked, and when.
@@ -86,7 +88,7 @@ CREATE POLICY account_deletions_admin_read ON public.account_deletions FOR SELEC
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 2. Guards
 -- ---------------------------------------------------------------------------------------------------------------------
--- A signed-in person cannot set deleted_at or is_test, and a deleted account's old session cannot edit it. NOT security definer: current_user tells a direct
+-- A signed-in person cannot set deleted_at (users.is_test has its own guard from the archive / leave migration), and a deleted account's old session cannot edit it. NOT security definer: current_user tells a direct
 -- write (authenticated) from one made inside a definer function.
 CREATE OR REPLACE FUNCTION public.guard_account_columns()
 RETURNS trigger
@@ -101,7 +103,6 @@ BEGIN
     IF NEW.deleted_at IS NOT NULL THEN
       RAISE EXCEPTION 'That cannot be set here.' USING ERRCODE = '42501', HINT = 'forbidden';
     END IF;
-    NEW.is_test := false;
     RETURN NEW;
   END IF;
   IF OLD.deleted_at IS NOT NULL THEN
@@ -109,10 +110,6 @@ BEGIN
   END IF;
   IF NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
     RAISE EXCEPTION 'That cannot be set here.' USING ERRCODE = '42501', HINT = 'forbidden';
-  END IF;
-  -- quietly kept as it was, as the trip lifecycle migration's own guard does
-  IF NEW.is_test IS DISTINCT FROM OLD.is_test AND NOT coalesce(public.is_admin(auth.uid()), false) THEN
-    NEW.is_test := OLD.is_test;
   END IF;
   RETURN NEW;
 END
@@ -150,10 +147,13 @@ AS $$
 DECLARE
   v_name text := coalesce(nullif(btrim(NEW.full_name), ''), nullif(btrim(NEW.first_name), ''), 'Former member');
   v_id text := NEW.id::text;
+  v_prev text := coalesce(current_setting('app.trip_lifecycle', true), '');
 BEGIN
   IF NEW.full_name IS NOT DISTINCT FROM OLD.full_name AND NEW.first_name IS NOT DISTINCT FROM OLD.first_name THEN
     RETURN NEW;
   END IF;
+  -- a name is not the trip's content: an archived trip's stored names may follow it (the archive guard would otherwise refuse the person's own rename)
+  PERFORM set_config('app.trip_lifecycle', '1', true);
   UPDATE public.trips t SET settlement_snapshot = t.settlement_snapshot
     || CASE WHEN jsonb_typeof(t.settlement_snapshot -> 'transactions') = 'array' THEN jsonb_build_object('transactions',
          (SELECT coalesce(jsonb_agg(x.e
@@ -164,6 +164,7 @@ BEGIN
          (SELECT coalesce(jsonb_agg(x.e || CASE WHEN x.e ->> 'userId' = v_id THEN jsonb_build_object('name', v_name) ELSE '{}'::jsonb END ORDER BY x.n), '[]'::jsonb)
             FROM jsonb_array_elements(t.settlement_snapshot -> 'balances') WITH ORDINALITY AS x(e, n))) ELSE '{}'::jsonb END
    WHERE jsonb_typeof(t.settlement_snapshot) = 'object' AND position(v_id IN t.settlement_snapshot::text) > 0;
+  PERFORM set_config('app.trip_lifecycle', v_prev, true);
   RETURN NEW;
 END
 $$;
@@ -427,6 +428,15 @@ BEGIN
   -- invite links they made are switched off
   UPDATE public.invitations SET status = 'expired', revoked_at = now(), revoked_by = p_actor, expires_at = least(coalesce(expires_at, now()), now())
    WHERE created_by = p_user AND revoked_at IS NULL AND status::text <> 'completed';
+
+  -- off every unfinished trip the way "Leave trip" does it (places freed, to-dos released, the activity line). Where leaving refuses (the only organiser of a trip
+  -- nobody else is on, or a test account removed with money on it) the update below still takes the place away. Finished trips keep the place.
+  FOR v_trip IN
+    SELECT p.trip_id FROM public.trip_participants p JOIN public.trips t ON t.id = p.trip_id
+     WHERE p.user_id = p_user AND p.active AND t.status::text <> 'trip_completed' AND t.end_date >= CURRENT_DATE ORDER BY p.trip_id
+  LOOP
+    PERFORM public._do_leave(v_trip, p_user);
+  END LOOP;
 
   -- memberships: off every unfinished trip; finished trips keep the place (the history reads as it was, under the new name). The role is left alone: an inactive
   -- place carries no rights, and the role guard refuses changes made without a signed-in organiser.

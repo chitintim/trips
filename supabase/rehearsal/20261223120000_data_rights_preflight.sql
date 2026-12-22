@@ -1,7 +1,7 @@
 -- PRE-FLIGHT for 20261223120000_data_rights.sql. READ-ONLY: paste into the Supabase SQL editor (or `supabase db query --remote=<ref> --read-only`); nothing is written.
 
--- A. The earlier releases are there (Safe: a_missing = 0)
-SELECT (SELECT count(*) FROM unnest(ARRAY['public.trip_participant_balance_minor(uuid,uuid)', 'public.list_addable_people(uuid)', 'public.set_my_time_zone(text)', 'public.is_admin(uuid)']) s
+-- A. The earlier releases are there, the archive / leave migration (20261223110000) included (Safe: a_missing = 0)
+SELECT (SELECT count(*) FROM unnest(ARRAY['public.trip_participant_balance_minor(uuid,uuid)', 'public.list_addable_people(uuid)', 'public.set_my_time_zone(text)', 'public.is_admin(uuid)', 'public._do_leave(uuid,uuid)', 'public.set_user_test_flag(uuid,boolean)']) s
          WHERE to_regprocedure(s) IS NULL) AS a_missing;
 
 -- B. The cascade that is replaced, and nothing of this migration yet (Safe before the apply: b_fk = 1, b_new_functions = 0)

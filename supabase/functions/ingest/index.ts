@@ -29,6 +29,7 @@ import { fetchPublicText } from './safeFetch.ts'
 import { parseJsonAnswer } from '../_shared/promptedJson.ts'
 import { buildIngestRequest } from './modelRequest.ts'
 import { ingestEstimateUsd, parseIngestRequest } from './request.ts'
+import { eventTime } from './eventTime.ts'
 
 /** Random idempotency key for proposal actions. */
 function idempotencyKey(): string {
@@ -175,6 +176,12 @@ Deno.serve(async (req) => {
     } catch (parseError) {
       if (parseError instanceof AiCallError) throw parseError
       throw new AiCallError('unreadable', 'response did not match IngestResult', "We couldn't make sense of that. Try pasting less, or add it by hand.")
+    }
+
+    // Times arrive as the model wrote them: only HH:MM gets through to the proposal and the client.
+    if (result.classification === 'event') {
+      result.event.start_time = eventTime(result.event.start_time)
+      result.event.end_time = eventTime(result.event.end_time)
     }
 
     // For receipts, run the reconciliation engine so the review UI can show

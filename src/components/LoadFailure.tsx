@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState } from './ui'
+import { Button, Card, EmptyState, Icon, type IconName } from './ui'
 import { classifyLoadFailure } from '../lib/errors/friendlyError'
 
 interface LoadFailureProps {
@@ -10,7 +10,7 @@ interface LoadFailureProps {
   backLabel?: string
 }
 
-const ICON: Record<string, string> = { not_found: '🔍', no_access: '🔒', offline: '📡', server: '🛠️', session: '🔑' }
+const ICON: Record<string, IconName> = { not_found: 'search', no_access: 'lock', offline: 'offline', server: 'warning', session: 'key' }
 
 /**
  * Why a page could not be shown, in its own words: not found, no access, offline or slow, or trouble on our side. Each says what to do next;
@@ -20,10 +20,10 @@ export function LoadFailure({ error, onRetry, onBack, backLabel = 'Back to your 
   const view = classifyLoadFailure(error ?? null)
   return (
     <main className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-      <Card className="max-w-md">
-        <Card.Content className="py-12">
+      <Card className="w-full max-w-md">
+        <Card.Content>
           <EmptyState
-            icon={ICON[view.kind] ?? '⚠️'}
+            icon={<Icon name={ICON[view.kind] ?? 'warning'} />}
             title={view.title}
             description={view.description}
             action={

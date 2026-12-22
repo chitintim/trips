@@ -1,10 +1,11 @@
+// one-primary: one step is shown at a time
 import { useState, FormEvent, useEffect, useMemo } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
 import { useFormDraft } from '../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../lib/forms/useUnsavedChangesGuard'
-import { Button, Input, Card, SegmentedControl, Stepper, Avatar } from '../../components/ui'
+import { Avatar, Banner, Button, Card, Disclosure, Icon, Input, SegmentedControl, Stepper } from '../../components/ui'
 import { AvatarBuilder } from '../../components/AvatarBuilder'
 import { AvatarIconPicker } from '../../components/AvatarIconPicker'
 import { AvatarPhotoPicker } from '../../components/AvatarPhotoPicker'
@@ -13,6 +14,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
+import { PLAIN_LINK } from './linkStyles'
 import { validateEmail, validateEmailConfirmation, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
 import {
@@ -31,7 +33,9 @@ type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
 // pickers, since they're the same design).
+// design-ok: the default avatar a person can change (stored data, not a screen colour)
 const DEFAULT_ICON: { icon: AvatarIconName; bgColor: string } = { icon: 'mountain', bgColor: '#0ea5e9' }
+// design-ok: the same default in the older emoji shape
 const DEFAULT_EMOJI_AVATAR: AvatarData = { emoji: '😊', accessory: null, bgColor: '#0ea5e9' }
 
 /** Fields draft-persisted across the details step (Form & Flow Standard §5.2)
@@ -476,7 +480,7 @@ export function Signup() {
     return (
       <>
       {passwordNote && (
-        <p role="status" className="mx-auto max-w-md px-4 pt-4 text-center text-sm text-[var(--text-secondary)]">
+        <p role="status" className="mx-auto max-w-md px-4 pt-4 text-center text-body text-[var(--text-secondary)]">
           {passwordNote}
         </p>
       )}
@@ -514,7 +518,7 @@ export function Signup() {
             : 'Set up your profile and avatar'
       }
     >
-      <Stepper steps={stepperSteps} current={step} size="sm" className="mb-5" />
+      <Stepper steps={stepperSteps} current={step} size="sm" />
       {step === 'invitation' && (
         <Card>
           <Card.Content>
@@ -540,9 +544,9 @@ export function Signup() {
             </form>
           </Card.Content>
           <Card.Footer>
-            <p className="text-center text-sm text-[var(--text-secondary)]">
+            <p className="w-full text-center text-body text-[var(--text-secondary)]">
               Already have an account?{' '}
-              <Link to="/login" state={signInState} className="text-[var(--text-accent)] font-medium hover:underline">
+              <Link to="/login" state={signInState} className={PLAIN_LINK}>
                 Sign in
               </Link>
             </p>
@@ -553,16 +557,21 @@ export function Signup() {
       {step === 'details' && (
         <Card>
           <Card.Content>
-            <form onSubmit={handleCreateAccount} className="space-y-5" noValidate>
+            <form onSubmit={handleCreateAccount} className="space-y-4" noValidate>
               {signupError && (
-                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
-                  <p>{signupError}</p>
-                  {finalizeRetryUserId && (
-                    <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
-                      Try again
-                    </Button>
-                  )}
-                </div>
+                <Banner
+                  tone="danger"
+                  role="alert"
+                  action={
+                    finalizeRetryUserId ? (
+                      <Button variant="secondary" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
+                        Try again
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {signupError}
+                </Banner>
               )}
 
               <SegmentedControl
@@ -570,7 +579,7 @@ export function Signup() {
                 value={accountMode}
                 onChange={setAccountMode}
                 options={[
-                  { value: 'otp', label: 'Email code (no password)' },
+                  { value: 'otp', label: 'Email code' },
                   { value: 'password', label: 'Set a password' },
                 ]}
               />
@@ -580,9 +589,9 @@ export function Signup() {
                   confirmation email never arrived and the invite then read
                   as used/expired with no recovery path. Short and upfront
                   rather than buried in helper text. */}
-              <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-dashed border-[var(--border-accent-soft)] bg-accent-50/50 dark:bg-accent-950/20 px-3 py-2.5">
-                <span aria-hidden="true" className="text-base leading-none mt-0.5">✉️</span>
-                <p className="text-sm text-[var(--text-secondary)]">
+              <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
+                <Icon name="mail" size={20} className="text-[var(--text-secondary)]" />
+                <p className="text-body text-[var(--text-secondary)]">
                   Use an email you can actually check — we’ll send a 6-digit code there to confirm it’s you, and you’ll need it to sign back in later.
                 </p>
               </div>
@@ -700,44 +709,28 @@ export function Signup() {
                 error={lastNameError ?? undefined}
               />
 
-              <div>
-                <label className="block text-sm font-medium text-[var(--text-primary)] mb-2">Avatar</label>
-
-                {/* Compact-by-default (Form & Flow Standard): the user who
-                    doesn't care gets the default icon and scrolls straight
-                    past; tapping expands the full picker. */}
-                <button
-                  type="button"
-                  onClick={() => setAvatarExpanded((v) => !v)}
-                  disabled={loading}
-                  aria-expanded={avatarExpanded}
-                  className="w-full flex items-center gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 text-left transition-colors hover:brightness-95"
+              <div className="overflow-hidden rounded-card border border-[var(--border-subtle)]">
+                {/* Closed to begin with: somebody who doesn't care gets the default icon and carries on. */}
+                <Disclosure
+                  title={
+                    <span className="flex items-center gap-3">
+                      <Avatar
+                        size="md"
+                        alt="Your avatar"
+                        avatarUrl={avatarTab === 'photo' ? photoPreviewUrl : undefined}
+                        avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
+                        fallback={firstName ? firstName.charAt(0) : undefined}
+                      />
+                      Avatar
+                    </span>
+                  }
+                  meta={avatarExpanded ? 'Choose your avatar' : 'We picked a default. Tap to change it.'}
+                  open={avatarExpanded}
+                  onOpenChange={(open) => {
+                    if (!loading) setAvatarExpanded(open)
+                  }}
                 >
-                  <Avatar
-                    size="md"
-                    alt="Your avatar"
-                    avatarUrl={avatarTab === 'photo' ? photoPreviewUrl : undefined}
-                    avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
-                    fallback={firstName ? firstName.charAt(0) : undefined}
-                  />
-                  <span className="flex-1 text-sm text-[var(--text-secondary)]">
-                    {avatarExpanded ? 'Choose your avatar' : "We picked a default — tap to change"}
-                  </span>
-                  <svg
-                    className={`w-4 h-4 text-[var(--text-muted)] transition-transform shrink-0 ${avatarExpanded ? 'rotate-180' : ''}`}
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth={2}
-                    stroke="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-                  </svg>
-                </button>
-
-                {avatarExpanded && (
-                  <div className="mt-3 space-y-3">
+                  <div className="space-y-3 px-3 pb-3">
                     <SegmentedControl
                       size="sm"
                       fullWidth
@@ -788,17 +781,17 @@ export function Signup() {
                         matches ProfileModal's avatar preview pattern (Photo
                         tab already has its own crop preview above). */}
                     {avatarTab !== 'photo' && (
-                      <div className="flex items-center justify-center gap-3 rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3">
+                      <div className="flex items-center justify-center gap-3 rounded-control bg-[var(--surface-sunken)] p-3">
                         <Avatar size="lg" alt="Preview" avatarData={compactAvatarPreview} />
-                        <span className="text-sm text-[var(--text-muted)]">This is how you'll appear to others</span>
+                        <span className="text-meta text-[var(--text-muted)]">This is how you'll appear to others</span>
                       </div>
                     )}
                   </div>
-                )}
+                </Disclosure>
               </div>
 
               <div className="flex gap-3">
-                <Button type="button" variant="outline" onClick={() => setStep('invitation')} disabled={loading}>
+                <Button type="button" variant="secondary" onClick={() => setStep('invitation')} disabled={loading}>
                   Back
                 </Button>
                 <Button type="submit" variant="primary" fullWidth isLoading={loading}>
@@ -815,21 +808,27 @@ export function Signup() {
           <Card.Content>
             <form onSubmit={handleVerifySignupOtp} className="space-y-4" noValidate>
               {otpError && (
-                <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm space-y-2" role="alert">
-                  <p>{otpError}</p>
-                  {finalizeRetryUserId && (
-                    <Button type="button" variant="outline" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
-                      Try again
-                    </Button>
-                  )}
-                </div>
+                <Banner
+                  tone="danger"
+                  role="alert"
+                  action={
+                    finalizeRetryUserId ? (
+                      <Button variant="secondary" size="sm" onClick={handleRetryFinalize} isLoading={loading}>
+                        Try again
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {otpError}
+                </Banner>
               )}
               {otpNotice && (
-                <p className="text-sm text-[var(--text-secondary)]" role="status">
+                <p className="text-body text-[var(--text-secondary)]" role="status">
                   {otpNotice}
                 </p>
               )}
               <Input
+                id="signup-code"
                 label="6-digit code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -841,42 +840,38 @@ export function Signup() {
                 disabled={loading}
                 autoFocus
               />
-              <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={otpCode.length !== 6}>
+              <Button
+                type="submit"
+                variant="primary"
+                fullWidth
+                isLoading={loading}
+                missing={otpCode.length !== 6 && !finalizeRetryUserId ? { text: 'Enter the 6-digit code.', field: 'signup-code' } : null}
+              >
                 Verify and create my account
               </Button>
-              <div className="space-y-1 text-center text-sm text-[var(--text-secondary)]">
-                <button
-                  type="button"
-                  onClick={handleResendCode}
-                  disabled={loading || resendWait > 0}
-                  className="font-medium text-[var(--text-accent)] hover:underline disabled:opacity-60 disabled:no-underline"
-                >
+              <div className="space-y-2 text-center text-body text-[var(--text-secondary)]">
+                <Button variant="quiet" fullWidth onClick={handleResendCode} disabled={loading || resendWait > 0}>
                   {resendWait > 0 ? `Send the code again (${resendWait}s)` : 'Send the code again'}
-                </button>
+                </Button>
                 <p>No email after a minute? Check your spam folder.</p>
                 <p>
                   If you already have an account,{' '}
-                  <Link to="/login" state={signInState} className="font-medium text-[var(--text-accent)] hover:underline">
+                  <Link to="/login" state={signInState} className="font-medium text-[var(--text-action)] underline">
                     sign in instead
                   </Link>{' '}
                   — your invitation is kept.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setStep('details')}
-                className="w-full text-center text-sm text-[var(--text-secondary)] hover:underline"
-                disabled={loading}
-              >
+              <Button variant="quiet" fullWidth onClick={() => setStep('details')} disabled={loading}>
                 Back
-              </button>
+              </Button>
             </form>
           </Card.Content>
         </Card>
       )}
 
       {step === 'invitation' && (
-        <p className="text-center text-xs text-[var(--text-muted)] mt-6">
+        <p className="text-center text-meta text-[var(--text-muted)]">
           Don’t have an invitation code? Ask the organiser who invited you.
         </p>
       )}

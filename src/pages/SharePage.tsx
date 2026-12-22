@@ -1,6 +1,7 @@
+// one-primary: the filled buttons belong to different steps of the page
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Card, EmptyState, Skeleton, useToast } from '../components/ui'
+import { Banner, Button, Card, DateTile, EmptyState, Icon, Row, Skeleton, useToast } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { useTrips } from '../lib/queries/useTrip'
@@ -147,8 +148,8 @@ export function SharePage() {
     // can land here before auth resolves — a short skeleton is better than
     // a flash of nothing.
     return (
-      <div className="max-w-md mx-auto p-4">
-        <Skeleton variant="card" height={160} />
+      <div className="mx-auto max-w-md p-4">
+        <Skeleton variant="list" lines={3} />
       </div>
     )
   }
@@ -156,118 +157,117 @@ export function SharePage() {
   const link = payload ? sharedLink(payload) : null
 
   return (
-    <div className="max-w-md mx-auto p-4 space-y-4">
-      {/* Reading a shared booking can take a minute: say "Still trying" here too (this page is outside AppShell). */}
-      <OfflineBanner />
-      <h1 className="text-xl font-semibold text-[var(--text-primary)]">Add to a trip</h1>
+    <div className="min-h-screen bg-[var(--surface-page)]">
+      <div className="mx-auto max-w-md space-y-4 p-4">
+        {/* Reading a shared booking can take a minute: say "Still trying" here too (this page is outside AppShell). */}
+        <OfflineBanner />
+        <h1 className="text-title text-[var(--text-primary)]">Add to a trip</h1>
 
-      {(stage === 'loading' || (tripsLoading && stage !== 'empty')) && <Skeleton variant="card" height={160} />}
-
-      {stage === 'empty' && (
-        <EmptyState
-          icon="📤"
-          title="Nothing was shared"
-          description="Share a link, photo, or text into Trips from another app, or use Paste a link or Add expense inside a trip instead."
-          action={
-            <Button variant="secondary" onClick={() => navigate('/')}>
-              Back to your trips
-            </Button>
-          }
-        />
-      )}
-
-      {stage === 'confirm_link' && payload && (
-        <Card>
-          <Card.Content className="space-y-3">
-            <SharePreview payload={payload} />
-            <p className="text-sm text-[var(--text-secondary)]">
-              This came from a link you opened, not from your phone's share menu. Only use it if you trust where the link came from.
-            </p>
-            <div className="flex gap-2">
-              <Button onClick={() => setStage('pick_trip')}>Use this</Button>
-              <Button variant="secondary" onClick={() => navigate('/')}>
-                Not now
-              </Button>
-            </div>
-          </Card.Content>
-        </Card>
-      )}
-
-      {stage === 'pick_trip' && payload && !tripsLoading && (
-        <Card>
-          <Card.Content className="space-y-3">
-            <SharePreview payload={payload} />
-            {eligibleTrips.length === 0 ? (
-              <p className="text-sm text-[var(--text-secondary)]">You aren't on any current trips to add this to.</p>
-            ) : (
-              <>
-                <p className="text-sm text-[var(--text-secondary)]">Which trip is this for? Nothing is sent until you tap one.</p>
-                <div className="space-y-2">
-                  {eligibleTrips.map((trip) => (
-                    <button
-                      key={trip.id}
-                      type="button"
-                      onClick={() => runIngest(trip.id)}
-                      className="w-full text-left rounded-[var(--radius-md)] border border-[var(--border-default)] px-3 py-2.5 hover:border-accent-400 transition-colors"
-                    >
-                      <span className="font-medium text-[var(--text-primary)]">{trip.name}</span>
-                      <span className="block text-xs text-[var(--text-muted)]">{trip.location}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </Card.Content>
-        </Card>
-      )}
-
-      {stage === 'ingesting' && (
-        <Card>
-          <Card.Content>
+        {(stage === 'loading' || (tripsLoading && stage !== 'empty')) && (
+          <Card>
             <Skeleton variant="list" lines={3} />
-            <p className="mt-2 text-sm text-[var(--text-muted)]">Reading what you shared…</p>
-          </Card.Content>
-        </Card>
-      )}
+          </Card>
+        )}
 
-      {stage === 'done' && resultTripId && (
-        <Card>
-          <Card.Content className="space-y-3 text-center py-6">
-            <p className="text-3xl" aria-hidden="true">
-              {shareOutcomeCopy(outcome).icon}
-            </p>
-            <p className="text-sm text-[var(--text-secondary)]">{shareOutcomeCopy(outcome).text}</p>
-            {outcome === 'option' && link && <p className="text-xs text-[var(--text-accent)] break-all">{link}</p>}
-            {outcome === 'option' && link && typeof navigator !== 'undefined' && navigator.clipboard && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  void navigator.clipboard.writeText(link).then(() => showToast({ type: 'success', message: 'Link copied' }))
-                }}
-              >
-                Copy the link
-              </Button>
-            )}
-            <Button onClick={() => navigate(`/${resultTripId}`)}>Open the trip</Button>
-          </Card.Content>
-        </Card>
-      )}
-
-      {stage === 'error' && (
-        <Card>
-          <Card.Content className="space-y-3">
-            <p className="text-sm text-[var(--text-danger)]">{error}</p>
-            <div className="flex gap-2">
-              {payload && (
-                <Button onClick={() => setStage('pick_trip')}>Try again</Button>
-              )}
+        {stage === 'empty' && (
+          <EmptyState
+            icon={<Icon name="share" />}
+            title="Nothing was shared"
+            description="Share a link, photo, or text into Trips from another app, or use Paste a link or Add expense inside a trip instead."
+            action={
               <Button variant="secondary" onClick={() => navigate('/')}>
                 Back to your trips
               </Button>
-            </div>
-          </Card.Content>
-        </Card>
-      )}
+            }
+          />
+        )}
+
+        {stage === 'confirm_link' && payload && (
+          <Card>
+            <Card.Content className="space-y-3">
+              <SharePreview payload={payload} />
+              <p className="text-body text-[var(--text-secondary)]">
+                This came from a link you opened, not from your phone's share menu. Only use it if you trust where the link came from.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setStage('pick_trip')}>Use this</Button>
+                <Button variant="secondary" onClick={() => navigate('/')}>
+                  Not now
+                </Button>
+              </div>
+            </Card.Content>
+          </Card>
+        )}
+
+        {stage === 'pick_trip' && payload && !tripsLoading && (
+          <>
+            <Card>
+              <SharePreview payload={payload} />
+              <p className="mt-3 text-body text-[var(--text-secondary)]">
+                {eligibleTrips.length === 0 ? "You aren't on any current trips to add this to." : 'Which trip is this for? Nothing is sent until you tap one.'}
+              </p>
+            </Card>
+            {eligibleTrips.length > 0 && (
+              <Card noPadding>
+                {eligibleTrips.map((trip) => (
+                  <Row key={trip.id} leading={<DateTile seed={trip.id} date={trip.start_date} />} title={trip.name} meta={trip.location} onClick={() => runIngest(trip.id)} />
+                ))}
+              </Card>
+            )}
+          </>
+        )}
+
+        {stage === 'ingesting' && (
+          <Card>
+            <Card.Content>
+              <Skeleton variant="list" lines={3} />
+              <p role="status" className="mt-3 text-body text-[var(--text-muted)]">
+                Reading what you shared…
+              </p>
+            </Card.Content>
+          </Card>
+        )}
+
+        {stage === 'done' && resultTripId && (
+          <Card>
+            <Card.Content className="space-y-3 text-center">
+              <Icon name={shareOutcomeCopy(outcome).icon} className="mx-auto text-[var(--text-muted)]" />
+              <p className="text-body text-[var(--text-secondary)]">{shareOutcomeCopy(outcome).text}</p>
+              {outcome === 'option' && link && <p className="break-all text-meta text-[var(--text-secondary)]">{link}</p>}
+              <div className="flex flex-wrap justify-center gap-2">
+                {outcome === 'option' && link && typeof navigator !== 'undefined' && navigator.clipboard && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(link).then(() => showToast({ type: 'success', message: 'Link copied' }))
+                    }}
+                  >
+                    Copy the link
+                  </Button>
+                )}
+                <Button onClick={() => navigate(`/${resultTripId}`)}>Open the trip</Button>
+              </div>
+            </Card.Content>
+          </Card>
+        )}
+
+        {stage === 'error' && (
+          <Banner
+            tone="danger"
+            role="alert"
+            action={
+              <div className="flex flex-wrap gap-2">
+                {payload && <Button onClick={() => setStage('pick_trip')}>Try again</Button>}
+                <Button variant="secondary" onClick={() => navigate('/')}>
+                  Back to your trips
+                </Button>
+              </div>
+            }
+          >
+            {error}
+          </Banner>
+        )}
+      </div>
     </div>
   )
 }
@@ -325,13 +325,16 @@ async function autoApplyProposal(
 
 function SharePreview({ payload }: { payload: SharePayload }) {
   return (
-    <div className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] p-3 space-y-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Shared with you</p>
-      {payload.title && <p className="text-sm font-medium text-[var(--text-primary)]">{payload.title}</p>}
-      {payload.text && <p className="text-sm text-[var(--text-secondary)] break-words">{payload.text}</p>}
-      {payload.url && <p className="text-sm text-[var(--text-accent)] break-all">{payload.url}</p>}
+    <div className="space-y-1 rounded-control bg-[var(--surface-sunken)] p-3">
+      <p className="text-meta font-semibold text-[var(--text-muted)]">Shared with you</p>
+      {payload.title && <p className="break-words text-body font-medium text-[var(--text-primary)]">{payload.title}</p>}
+      {payload.text && <p className="break-words text-body text-[var(--text-secondary)]">{payload.text}</p>}
+      {payload.url && <p className="break-all text-body text-[var(--text-secondary)]">{payload.url}</p>}
       {payload.images.length > 0 && (
-        <p className="text-xs text-[var(--text-muted)]">📷 {payload.images.length} image{payload.images.length === 1 ? '' : 's'} shared</p>
+        <p className="flex items-center gap-2 text-meta text-[var(--text-muted)]">
+          <Icon name="image" size={20} />
+          {payload.images.length} image{payload.images.length === 1 ? '' : 's'} shared
+        </p>
       )}
     </div>
   )

@@ -1,0 +1,42 @@
+import type { ReactNode } from 'react'
+import { Badge, DateTile, Row } from '../../../components/ui'
+import { formatDateRange } from '../../../lib/time'
+import { confirmedCountLabel } from '../lib/confirmedLabel'
+import type { TripWithCount } from '../../../lib/queries/useTrip'
+
+interface TripRowProps {
+  trip: TripWithCount
+  /** Left out where an action needs the width. */
+  tile?: boolean
+  /** Somebody else's public trip also says how many are going. */
+  going?: boolean
+  action?: ReactNode
+}
+
+/** A trip as a line in a list: past, archived, hidden and other people's public trips. */
+export function TripRow({ trip, tile = true, going = false, action }: TripRowProps) {
+  return (
+    <Row
+      to={`/${trip.id}`}
+      leading={tile ? <DateTile seed={trip.id} date={trip.start_date} /> : undefined}
+      title={
+        <span role="heading" aria-level={3}>
+          {trip.name}
+        </span>
+      }
+      meta={
+        <>
+          <span className="block">{trip.location}</span>
+          <span className="block">{formatDateRange(trip.start_date, trip.end_date)}</span>
+          {going && <span className="block">{confirmedCountLabel(trip)}</span>}
+          {(trip.attention_count ?? 0) > 0 && (
+            <Badge variant="warning" size="sm">
+              Needs you
+            </Badge>
+          )}
+        </>
+      }
+      action={action}
+    />
+  )
+}

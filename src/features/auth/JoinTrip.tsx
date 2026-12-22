@@ -1,3 +1,4 @@
+// one-primary: "Open the trip", "Join this trip" signed in and "Join this trip" signed out never show together
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -5,14 +6,15 @@ import { callRpc } from '../../lib/callRpc'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
-import { Button, Card, Skeleton } from '../../components/ui'
-import { JoinCover } from '../../components/ui/illustrations'
+import { Banner, Button, Card, DateTile, Skeleton } from '../../components/ui'
 import { formatMoney } from '../../lib/money'
 import { formatDateRange } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
 import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
 import { useRefreshIfStale } from './lib/useRefreshIfStale'
+import { PublicShell } from './PublicShell'
+import { OUTLINED_LINK, PLAIN_LINK } from './linkStyles'
 
 interface InvitationPreview {
   trip_name: string
@@ -63,7 +65,7 @@ async function isOnTrip(tripId: string, userId: string): Promise<boolean> {
 /**
  * PUBLIC trip teaser for invitation links (UX_REDESIGN Part 2 "Invite →
  * join funnel"): /join/:code shows what you're being invited to BEFORE
- * signup — cover with the trip's accent, dates, cost band, who's-in count
+ * signup — the trip's date tile, dates, cost band, who's-in count
  * and the organizer's name — then hands off to /signup with the code
  * pre-filled. Invalid/used/expired codes get a friendly dead-end, never a
  * crash.
@@ -151,137 +153,115 @@ export function JoinTrip() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-        <div className="max-w-md w-full space-y-4">
-          <Skeleton variant="card" height={168} />
-          <Card>
-            <Card.Content className="space-y-3">
-              <Skeleton variant="text" lines={2} />
-              <Skeleton variant="card" height={44} />
-            </Card.Content>
-          </Card>
-        </div>
-      </div>
+      <PublicShell>
+        <Card className="space-y-4">
+          <Skeleton variant="list" lines={2} />
+          <Skeleton variant="card" height={48} />
+        </Card>
+      </PublicShell>
     )
   }
 
   if (!preview) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-        <Card className="max-w-md w-full">
-          <Card.Content className="py-10 text-center space-y-3">
-            <JoinCover className="w-32 h-24 mx-auto text-[var(--text-muted)]" />
-            <h1 className="text-lg font-semibold text-[var(--text-primary)]">This invitation link isn't valid</h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              The code may have expired or already been used. Ask your organiser for a fresh link.
-            </p>
+      <PublicShell>
+        <Card>
+          <Card.Content className="space-y-3 text-center">
+            <h1 className="text-heading text-[var(--text-primary)]">This invitation link isn't valid</h1>
+            <p className="text-body text-[var(--text-secondary)]">The code may have expired or already been used. Ask your organiser for a fresh link.</p>
             {user ? (
               // A member who reopens a link that is now full, expired or switched off is still on the trip.
               <>
-                <p className="text-sm text-[var(--text-secondary)]">If you have already joined, the trip is in your list.</p>
-                <div className="flex justify-center pt-2">
-                  <Link to="/">
-                    <Button variant="secondary">Go to my trips</Button>
-                  </Link>
-                </div>
+                <p className="text-body text-[var(--text-secondary)]">If you have already joined, the trip is in your list.</p>
+                <Button variant="secondary" onClick={() => navigate('/')}>
+                  Go to my trips
+                </Button>
               </>
             ) : (
-              <div className="flex justify-center gap-3 pt-2">
-                <Link to="/login">
-                  <Button variant="secondary">Sign in</Button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Link to="/login" className={OUTLINED_LINK}>
+                  Sign in
                 </Link>
-                <Link to="/signup">
-                  <Button variant="ghost">I have another code</Button>
+                <Link to="/signup" className={PLAIN_LINK}>
+                  I have another code
                 </Link>
               </div>
             )}
           </Card.Content>
         </Card>
-      </div>
+      </PublicShell>
     )
   }
 
   return (
-    <div
-      className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4"
-    >
-      <div className="max-w-md w-full space-y-4">
-        {/* Cover */}
-        <div className="bg-accent-600 text-white px-6 pt-10 pb-8 rounded-[var(--radius-xl)] text-center">
-          <p className="text-white/80 text-sm font-medium uppercase tracking-wide">You're invited</p>
-          <h1 className="text-3xl font-semibold mt-2">{preview.trip_name}</h1>
-          <p className="text-white/90 mt-1">{preview.location}</p>
-          <p className="text-white/80 text-sm mt-3">{formatDateRange(preview.start_date, preview.end_date)}</p>
+    <PublicShell>
+      <div>
+        <p className="text-meta font-semibold text-[var(--text-muted)]">You're invited</p>
+        <div className="mt-2 flex items-start gap-3">
+          <DateTile seed={preview.accent_seed} date={preview.start_date} />
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words text-title text-[var(--text-primary)]">{preview.trip_name}</h1>
+            <p className="break-words text-body text-[var(--text-secondary)]">{preview.location}</p>
+            <p className="text-body text-[var(--text-secondary)]">{formatDateRange(preview.start_date, preview.end_date)}</p>
+          </div>
         </div>
-
-        <Card>
-          <Card.Content className="space-y-3">
-            {preview.organizer_first_name && (
-              <p className="text-sm text-[var(--text-secondary)]">
-                <span className="font-medium text-[var(--text-primary)]">{preview.organizer_first_name}</span> is
-                organizing this trip.
-              </p>
-            )}
-            <div className="flex items-center gap-4 text-sm text-[var(--text-secondary)]">
-              <span>
-                👥{' '}
-                <span className="font-medium text-[var(--text-primary)]">
-                  {preview.confirmed_count} {preview.confirmed_count === 1 ? 'person' : 'people'}
-                </span>{' '}
-                in so far
-              </span>
-              {preview.estimated_cost != null && preview.estimated_cost > 0 && (
-                <span>
-                  💷 ~
-                  <span className="font-medium text-[var(--text-primary)]">
-                    {formatMoney(preview.estimated_cost, preview.cost_currency || 'GBP')}
-                  </span>
-                  /person
-                </span>
-              )}
-            </div>
-
-            {joinError && (
-              <div role="alert" className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
-                {joinError}
-              </div>
-            )}
-
-            {user && membership.isLoading ? (
-              // Not yet known whether they are on the trip: no button to press until it is.
-              <Skeleton variant="card" height={44} />
-            ) : user && membership.data ? (
-              <>
-                <p className="text-center text-sm font-medium text-[var(--text-primary)]">You're already on this trip.</p>
-                <Button fullWidth onClick={() => navigate(`/${tripId}`)}>
-                  Open the trip
-                </Button>
-              </>
-            ) : user ? (
-              <Button fullWidth onClick={handleJoinAsAuthenticated} isLoading={joining}>
-                Join this trip{profile?.first_name ? ` as ${profile.first_name}` : ''}
-              </Button>
-            ) : (
-              <>
-                <Button fullWidth onClick={() => navigate(`/signup?code=${encodeURIComponent(code.toUpperCase())}`)}>
-                  Join this trip
-                </Button>
-                <p className="text-center text-xs text-[var(--text-muted)]">
-                  Already have an account?{' '}
-                  <Link
-                    to="/login"
-                    state={{ from: { pathname: `/join/${code.toUpperCase()}` } }}
-                    className="text-[var(--text-accent)] hover:underline"
-                  >
-                    Sign in
-                  </Link>{' '}
-                  to join with your existing account.
-                </p>
-              </>
-            )}
-          </Card.Content>
-        </Card>
       </div>
-    </div>
+
+      <Card>
+        <Card.Content className="space-y-3">
+          {preview.organizer_first_name && (
+            <p className="break-words text-body text-[var(--text-secondary)]">
+              <span className="font-medium text-[var(--text-primary)]">{preview.organizer_first_name}</span> is organising this trip.
+            </p>
+          )}
+          <p className="text-body text-[var(--text-secondary)]">
+            <span className="font-medium text-[var(--text-primary)]">
+              {preview.confirmed_count} {preview.confirmed_count === 1 ? 'person' : 'people'}
+            </span>{' '}
+            in so far
+          </p>
+          {preview.estimated_cost != null && preview.estimated_cost > 0 && (
+            <p className="text-body text-[var(--text-secondary)]">
+              Planned so far: <span className="font-medium tabular-nums text-[var(--text-primary)]">≈{formatMoney(preview.estimated_cost, preview.cost_currency || 'GBP')}</span> a person
+            </p>
+          )}
+
+          {joinError && (
+            <Banner tone="danger" role="alert">
+              {joinError}
+            </Banner>
+          )}
+
+          {user && membership.isLoading ? (
+            // Not yet known whether they are on the trip: no button to press until it is.
+            <Skeleton variant="card" height={48} />
+          ) : user && membership.data ? (
+            <>
+              <p className="text-center text-body font-medium text-[var(--text-primary)]">You're already on this trip.</p>
+              <Button fullWidth onClick={() => navigate(`/${tripId}`)}>
+                Open the trip
+              </Button>
+            </>
+          ) : user ? (
+            <Button fullWidth onClick={handleJoinAsAuthenticated} isLoading={joining}>
+              Join this trip{profile?.first_name ? ` as ${profile.first_name}` : ''}
+            </Button>
+          ) : (
+            <>
+              <Button fullWidth onClick={() => navigate(`/signup?code=${encodeURIComponent(code.toUpperCase())}`)}>
+                Join this trip
+              </Button>
+              <p className="text-center text-meta text-[var(--text-muted)]">
+                Already have an account?{' '}
+                <Link to="/login" state={{ from: { pathname: `/join/${code.toUpperCase()}` } }} className={PLAIN_LINK}>
+                  Sign in
+                </Link>{' '}
+                to join with your existing account.
+              </p>
+            </>
+          )}
+        </Card.Content>
+      </Card>
+    </PublicShell>
   )
 }

@@ -1,29 +1,24 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
-import { Button, Card, EmptyState, Skeleton } from '../../../components/ui'
+import { Banner, Button, Card, EmptyState, Section, Skeleton } from '../../../components/ui'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { TripCard } from './TripCard'
+import { TripRow } from './TripRow'
 import { CreateTripWizard } from './CreateTripWizard'
-import { LandingRedirectPrompt } from './LandingRedirectPrompt'
 import { PutAwayTrips } from './PutAwayTrips'
 import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import { isMyTrip, orderDashboardTrips } from '../lib/landing'
 import { tripToday, useClockKey } from '../../../lib/time'
 
 /**
- * Non-admin "my trips" dashboard with the v2.1 landing rules
- * (UX_REDESIGN.md Part 2):
- * - Fresh app entry with exactly ONE active (non-completed) trip → redirect
- *   straight into it. In-app navigation back to the dashboard never
- *   redirects (only the initial history entry does).
- * - Cards ordered active-with-your-actions → active → upcoming; past trips
- *   collapse behind a toggle.
+ * "Your trips", for somebody who is not the site admin: the next trip first (under way, else the nearest upcoming one)
+ * as the one card with a filled button, then the other current trips, then past trips, always visible. Nothing here
+ * moves the person on by itself.
  */
 export function MemberDashboard() {
   const { user } = useAuth()
-  const { data: trips, isLoading } = useTrips()
+  const { data: trips, isLoading, isError, refetch } = useTrips()
   const [createOpen, setCreateOpen] = useState(false)
-  const [showPast, setShowPast] = useState(false)
 
   // Re-sorts when any listed trip's own date turns (midnight there), not every minute.
   const dayKey = useClockKey(useCallback((nowMs: number) => (trips ?? []).map((t) => tripToday(t, nowMs)).join(), [trips]))
@@ -43,104 +38,88 @@ export function MemberDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trips, user, dayKey])
 
-  // Landing rule (revised): the old instant single-active-trip redirect is
-  // superseded by the countdown prompt below (LandingRedirectPrompt), which
-  // handles the once-per-session guard and announcement sequencing itself.
-
-  // The database counted what waits for this person in the same call that listed the trips.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ordered = useMemo(() => orderDashboardTrips(myTrips, Object.fromEntries(myTrips.map((t) => [t.id, t.attention_count ?? 0]))), [myTrips, dayKey])
+  const ordered = useMemo(() => orderDashboardTrips(myTrips, {}), [myTrips, dayKey])
 
-  if (isLoading) {
-    return (
-      <div className="p-4 space-y-4 max-w-4xl mx-auto">
-        <Skeleton variant="card" height={100} />
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <Skeleton variant="card" height={160} />
-          <Skeleton variant="card" height={160} />
-          <Skeleton variant="card" height={160} />
-        </div>
-      </div>
-    )
-  }
+  const loadFailed = isError && !trips
+  const noTrips = !isLoading && !loadFailed && myTrips.length === 0
+  const putAway = archivedTrips.length > 0 || hiddenTrips.length > 0
+  const [next, ...others] = ordered.active
 
   return (
-    <div className="p-4 space-y-8 max-w-4xl mx-auto">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Your trips</h2>
-          <p className="text-[var(--text-secondary)] mt-1">Where are you headed next?</p>
+    <div className="mx-auto max-w-2xl space-y-6 px-4 pb-8">
+      <div className="space-y-3">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3">
+          <h2 className="text-title text-[var(--text-primary)]">Your trips</h2>
+          {/* With no trips at all the empty state holds the button. */}
+          {!isLoading && !(noTrips && !putAway) && (
+            <Button variant="secondary" size="sm" onClick={() => setCreateOpen(true)}>
+              New trip
+            </Button>
+          )}
         </div>
-        <Button onClick={() => setCreateOpen(true)}>+ New trip</Button>
-      </div>
 
-      <div>
-        {myTrips.length === 0 && (archivedTrips.length > 0 || hiddenTrips.length > 0) ? (
+        {isLoading ? (
+          <div className="space-y-3">
+            <Skeleton variant="card" height={180} />
+            <Card>
+              <Skeleton variant="list" lines={3} />
+            </Card>
+          </div>
+        ) : loadFailed ? (
+          <Banner
+            tone="danger"
+            role="alert"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            }
+          >
+            Couldn't load your trips.
+          </Banner>
+        ) : noTrips && putAway ? (
           <Card>
-            <Card.Content className="py-8">
-              <EmptyState icon="🧳" title="No current trips" description="Your other trips are archived or hidden. Open the list below to see them." />
-            </Card.Content>
+            <EmptyState compact title="No current trips" description="Your other trips are archived or hidden. Open the list below to see them." />
           </Card>
-        ) : myTrips.length === 0 ? (
+        ) : noTrips ? (
           <Card>
-            <Card.Content className="py-12">
-              <EmptyState
-                icon="🧳"
-                title="No trips yet"
-                description="Create your first trip to get started."
-                action={<Button onClick={() => setCreateOpen(true)}>+ New trip</Button>}
-              />
-            </Card.Content>
+            <EmptyState compact title="No trips yet" action={<Button onClick={() => setCreateOpen(true)}>New trip</Button>} />
           </Card>
         ) : (
-          <div className="space-y-6">
-            {ordered.active.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {ordered.active.map((trip) => (
-                  <TripCard key={trip.id} trip={trip} />
-                ))}
-              </div>
-            )}
-
-            {ordered.past.length > 0 && (
-              <div>
-                <button
-                  onClick={() => setShowPast((v) => !v)}
-                  className="flex items-center gap-2 text-sm font-semibold text-[var(--text-muted)] uppercase tracking-wide mb-3"
-                  aria-expanded={showPast}
-                >
-                  <span aria-hidden="true">{showPast ? '▾' : '▸'}</span>
-                  Past trips ({ordered.past.length})
-                </button>
-                {showPast && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {ordered.past.map((trip) => (
-                      <TripCard key={trip.id} trip={trip} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <>
+            {next && <TripCard key={next.id} trip={next} featured />}
+            {others.map((trip) => (
+              <TripCard key={trip.id} trip={trip} />
+            ))}
+          </>
         )}
       </div>
+
+      {ordered.past.length > 0 && (
+        <Section title="Past trips">
+          <Card noPadding>
+            {ordered.past.map((trip) => (
+              <TripRow key={trip.id} trip={trip} />
+            ))}
+          </Card>
+        </Section>
+      )}
 
       <PutAwayTrips title="Archived" trips={archivedTrips} />
       <PutAwayTrips title="Hidden from your list" trips={hiddenTrips} unhide />
 
       {publicTrips.length > 0 && (
-        <div>
-          <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-3">Other public trips</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <Section title="Other public trips">
+          <Card noPadding>
             {publicTrips.map((trip) => (
-              <TripCard key={trip.id} trip={trip} />
+              <TripRow key={trip.id} trip={trip} going />
             ))}
-          </div>
-        </div>
+          </Card>
+        </Section>
       )}
 
       <CreateTripWizard isOpen={createOpen} onClose={() => setCreateOpen(false)} />
-      <LandingRedirectPrompt />
     </div>
   )
 }

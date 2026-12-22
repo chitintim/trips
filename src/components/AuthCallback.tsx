@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
 import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
-import { Button, Spinner } from './ui'
+import { Button, Icon, Skeleton } from './ui'
 
 type Status = 'idle' | 'processing' | 'error'
 
@@ -142,15 +142,13 @@ export function AuthCallback() {
 
   if (status === 'error') {
     return (
-      <div className="fixed inset-0 z-modal bg-[var(--surface-page)] flex items-center justify-center p-4">
-        <div className="text-center max-w-xs space-y-3">
-          <p className="text-3xl">⚠️</p>
-          <p className="text-[var(--text-primary)] font-medium">This link isn't working</p>
-          <p className="text-sm text-[var(--text-secondary)]">
-            It may have expired or already been used. Try signing in again.
-          </p>
+      <div className="fixed inset-0 z-modal flex items-center justify-center bg-[var(--surface-page)] p-4">
+        <div className="max-w-xs space-y-3 text-center">
+          <Icon name="warning" className="mx-auto text-[var(--text-muted)]" />
+          <h1 className="text-heading text-[var(--text-primary)]">This link isn't working</h1>
+          <p className="text-body text-[var(--text-secondary)]">It may have expired or already been used. Try signing in again.</p>
           <Button variant="primary" onClick={() => navigate('/login', { replace: true })}>
-            Go to login
+            Go to sign in
           </Button>
         </div>
       </div>
@@ -158,10 +156,12 @@ export function AuthCallback() {
   }
 
   return (
-    <div className="fixed inset-0 z-modal bg-[var(--surface-page)] flex items-center justify-center">
-      <div className="text-center">
-        <Spinner size="lg" />
-        <p className="text-sm text-[var(--text-secondary)] mt-4">Signing you in…</p>
+    <div className="fixed inset-0 z-modal flex items-center justify-center bg-[var(--surface-page)] p-4">
+      <div className="w-full max-w-xs space-y-4">
+        <p role="status" className="text-center text-body text-[var(--text-secondary)]">
+          Signing you in…
+        </p>
+        <Skeleton variant="list" lines={2} />
       </div>
     </div>
   )

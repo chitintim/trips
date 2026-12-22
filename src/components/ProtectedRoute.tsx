@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
-import { Spinner } from './ui'
+import { Skeleton } from './ui'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -10,13 +10,12 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { user, loading } = useAuth()
   const location = useLocation()
 
-  // Show loading spinner while checking auth
+  // Grey rows while checking the sign-in
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center">
-        <div className="text-center">
-          <Spinner size="lg" />
-          <p className="text-[var(--text-secondary)] mt-4">Loading...</p>
+      <div className="min-h-screen bg-[var(--surface-page)] p-4">
+        <div className="mx-auto max-w-2xl pt-16">
+          <Skeleton variant="list" lines={4} />
         </div>
       </div>
     )

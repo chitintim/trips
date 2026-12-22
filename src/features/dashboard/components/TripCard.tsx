@@ -1,89 +1,75 @@
-import { useNavigate } from 'react-router-dom'
-import { Badge, Card, Deadline } from '../../../components/ui'
-import { replyByEnd } from '../../people/lib/replyBy'
-import { StageRail } from '../../../components/layout'
-import { getTripStatusLabel } from '../../../lib/tripStatus'
+import { Link, useNavigate } from 'react-router-dom'
+import { Badge, Button, Card, DateTile, Icon } from '../../../components/ui'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
-import { effectiveTripStage } from '../../../lib/tripStage'
-import { diffDays, formatDateRange, useTripToday } from '../../../lib/time'
-import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
+import { tripWhen } from '../lib/tripWhen'
+import { formatDateRange, useTripToday } from '../../../lib/time'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 
 interface TripCardProps {
   trip: TripWithCount
+  /** The next trip: the one card with the filled "Open trip" button. */
+  featured?: boolean
 }
 
 /**
- * Dashboard trip card: compact stage rail,
- * countdown, and a "Needs you" badge when something on this trip waits for
- * the current user. The badge comes with the trip list (`my_dashboard`): the
- * card loads nothing of its own, and the exact to-do list is worked out only
- * when the trip is opened.
+ * A current trip on "Your trips": date tile, name, place, dates, how long to go and who is going, and "Needs you" when
+ * something on it waits for this person. The badge comes with the trip list (`my_dashboard`): the card loads nothing of
+ * its own, and the exact to-do list is worked out only when the trip is opened.
  */
-export function TripCard({ trip }: TripCardProps) {
+export function TripCard({ trip, featured = false }: TripCardProps) {
   const navigate = useNavigate()
   const needsYou = (trip.attention_count ?? 0) > 0
-
   // "Today" is the trip's own calendar day (src/lib/time), so the countdown is the same for everyone.
   const today = useTripToday(trip)
-
-  // Stage-driven UI runs on the EFFECTIVE stage (date-upgraded, never
-  // downgraded) — a trip whose dates have started reads as ongoing even if
-  // the organizer hasn't bumped the stored status yet.
-  const stage = effectiveTripStage(trip, today)
-  const isUpcoming = trip.start_date > today
-  const isOngoing = stage === 'trip_ongoing'
-
-  // Countdown chip (UX_REDESIGN.md Part 3 "Countdown: ... dashboard
-  // TripCard chip"): days-to-go for upcoming trips, computed off local
-  // midnight so it doesn't flicker between values within the same day.
-  const daysToGo = isUpcoming ? diffDays(today, trip.start_date) : null
+  const when = tripWhen(trip, today)
+  const badge = needsYou ? (
+    <Badge variant="warning" size="sm">
+      Needs you
+    </Badge>
+  ) : null
+  const count = (
+    <p className="text-body text-[var(--text-secondary)]">
+      {when && <span className="font-semibold text-[var(--text-primary)]">{when} · </span>}
+      {confirmedCountLabel(trip)}
+    </p>
+  )
+  const top = (
+    <div className="flex items-start gap-3">
+      <DateTile seed={trip.id} date={trip.start_date} />
+      <div className="min-w-0 flex-1">
+        <h3 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h3>
+        <p className="break-words text-meta text-[var(--text-muted)]">{trip.location}</p>
+        <p className="text-meta text-[var(--text-muted)]">{formatDateRange(trip.start_date, trip.end_date)}</p>
+      </div>
+      {!featured && <Icon name="forward" size={20} className="self-center text-[var(--text-muted)]" />}
+    </div>
+  )
+  const linkClass = 'block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]'
 
   return (
-    <div>
-      <Card hoverable clickable onClick={() => navigate(`/${trip.id}`)} className="overflow-hidden">
-        <div className="h-2 -mx-6 -mt-6 mb-4 bg-accent-500" />
-        <Card.Content className="space-y-3 pt-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="font-semibold text-[var(--text-primary)] truncate">{trip.name}</h3>
-              <p className="text-sm text-[var(--text-secondary)] truncate">{trip.location}</p>
+    <Card noPadding data-testid="trip-card">
+      {featured ? (
+        <>
+          <Link to={`/${trip.id}`} className={`${linkClass} rounded-card p-4`}>
+            {top}
+          </Link>
+          <div className="space-y-3 px-4 pb-4">
+            {count}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{badge}</span>
+              <Button onClick={() => navigate(`/${trip.id}`)}>Open trip</Button>
             </div>
-            {isArchived(trip) && (
-              <Badge variant="neutral" size="sm">
-                Archived
-              </Badge>
-            )}
-            {needsYou && (
-              <Badge variant="warning" size="sm" dot>
-                Needs you
-              </Badge>
-            )}
           </div>
-
-          <p className="text-sm text-[var(--text-secondary)]">{formatDateRange(trip.start_date, trip.end_date)}</p>
-
-          <StageRail status={stage} compact />
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge variant="neutral" size="sm">
-              {getTripStatusLabel(stage)}
-            </Badge>
-            {isOngoing && (
-              <Badge variant="info" size="sm">
-                Happening now
-              </Badge>
-            )}
-            {daysToGo != null && (
-              <Badge variant="neutral" size="sm">
-                ⏳ {daysToGo === 0 ? 'Today' : `${daysToGo} day${daysToGo === 1 ? '' : 's'} to go`}
-              </Badge>
-            )}
-            {isUpcoming && trip.confirmation_enabled === true && trip.confirmation_deadline && <Deadline date={replyByEnd(trip.confirmation_deadline, trip) ?? trip.confirmation_deadline} kind="deadline" size="sm" />}
-            <span className="text-xs text-[var(--text-muted)]">{confirmedCountLabel(trip)}</span>
+        </>
+      ) : (
+        <Link to={`/${trip.id}`} className={`${linkClass} space-y-3 p-4 hover:bg-[var(--surface-sunken)]`}>
+          {top}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {count}
+            {badge}
           </div>
-        </Card.Content>
-      </Card>
-    </div>
+        </Link>
+      )}
+    </Card>
   )
 }

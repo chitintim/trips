@@ -2,7 +2,7 @@ import { USER_PUBLIC_COLUMNS } from '../lib/queries/userColumns'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { AnyAvatarData, User, Trip } from '../types'
-import { Avatar, Button, Card, Spinner, UserAvatar } from './ui'
+import { Avatar, Button, Card, DateTile, Skeleton, UserAvatar } from './ui'
 import { formatDateRange } from '../lib/time'
 
 interface WelcomeProps {
@@ -75,27 +75,14 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
     return () => clearTimeout(timer)
   }, [tripId])
 
-  // Format display name
-  const getDisplayName = (user: User) => {
-    if (user.first_name) {
-      return user.first_name.length > 12 ? user.first_name.slice(0, 10) + '...' : user.first_name
-    }
-    return user.email.split('@')[0]
-  }
+  const getDisplayName = (user: User) => user.first_name || user.email.split('@')[0]
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] flex items-center justify-center p-4">
-      <div
-        className={`
-          w-full max-w-lg transition-all duration-700 transform
-          ${showContent ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}
-        `}
-      >
-        {/* Main Welcome Card */}
+    <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
+      <div className={`w-full max-w-md transition-opacity duration-300 ${showContent ? 'opacity-100' : 'opacity-0'}`}>
         <Card>
-          <Card.Content className="text-center">
-            {/* Animated Avatar */}
-            <div className="flex justify-center mb-6 animate-bounce-slow">
+          <Card.Content className="space-y-4 text-center">
+            <div className="flex justify-center">
               <Avatar
                 size="2xl"
                 avatarUrl={avatarUrl}
@@ -105,100 +92,50 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
               />
             </div>
 
-            {/* Welcome Message */}
-            <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">
-              Welcome, {firstName}! 🎉
-            </h1>
+            <h1 className="break-words text-title text-[var(--text-primary)]">Welcome, {firstName}</h1>
 
             {loading ? (
-              <div className="py-8">
-                <Spinner size="md" />
-                <p className="text-[var(--text-secondary)] mt-4">Loading your trip details...</p>
+              <div role="status" className="space-y-3">
+                <p className="text-body text-[var(--text-secondary)]">Loading your trip details…</p>
+                <Skeleton variant="list" lines={2} />
               </div>
             ) : trip ? (
               <>
-                <p className="text-[var(--text-secondary)] mb-6">
-                  You're joining friends on
-                </p>
+                <p className="text-body text-[var(--text-secondary)]">You're joining friends on</p>
 
-                {/* Trip Info */}
-                <div className="bg-[var(--surface-accent-soft)] rounded-[var(--radius-lg)] p-4 mb-6">
-                  <h2 className="text-xl font-bold text-[var(--text-primary)] mb-1">
-                    {trip.name}
-                  </h2>
-                  <p className="text-sm text-[var(--text-secondary)]">
-                    📍 {trip.location}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">
-                    {formatDateRange(trip.start_date, trip.end_date)}
-                  </p>
+                <div className="flex items-start gap-3 text-left">
+                  <DateTile seed={trip.id} date={trip.start_date} />
+                  <div className="min-w-0 flex-1">
+                    <h2 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h2>
+                    <p className="break-words text-meta text-[var(--text-muted)]">{trip.location}</p>
+                    <p className="text-meta text-[var(--text-muted)]">{formatDateRange(trip.start_date, trip.end_date)}</p>
+                  </div>
                 </div>
 
-                {/* Participants */}
                 {participants.length > 0 && (
-                  <div className="mb-8">
-                    <p className="text-sm font-medium text-[var(--text-secondary)] mb-3">
-                      You'll be traveling with:
-                    </p>
+                  <div>
+                    <p className="mb-3 text-meta font-medium text-[var(--text-secondary)]">You'll be travelling with:</p>
                     <div className="flex flex-wrap justify-center gap-4">
-                      {participants.slice(0, 5).map((participant) => (
-                        <div
-                          key={participant.user.id}
-                          className="flex flex-col items-center gap-1"
-                        >
+                      {participants.map((participant) => (
+                        <div key={participant.user.id} className="flex max-w-full flex-col items-center gap-1">
                           <UserAvatar avatarData={participant.user} size="sm" alt={getDisplayName(participant.user)} />
-                          <span className="text-xs font-medium text-[var(--text-secondary)]">
-                            {getDisplayName(participant.user)}
-                          </span>
+                          <span className="break-all text-meta text-[var(--text-secondary)]">{getDisplayName(participant.user)}</span>
                         </div>
                       ))}
-                      {participants.length > 5 && (
-                        <div className="flex flex-col items-center gap-1">
-                          <div className="w-12 h-12 rounded-full bg-[var(--surface-sunken)] flex items-center justify-center text-sm font-medium text-[var(--text-secondary)]">
-                            +{participants.length - 5}
-                          </div>
-                          <span className="text-xs font-medium text-[var(--text-secondary)]">
-                            more
-                          </span>
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}
               </>
             ) : (
-              <p className="text-[var(--text-secondary)] mb-8">
-                Your account has been created.
-              </p>
+              <p className="text-body text-[var(--text-secondary)]">Your account has been created.</p>
             )}
 
-            {/* Continue Button */}
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              onClick={onContinue}
-            >
-              Got it! 👍
+            <Button variant="primary" fullWidth onClick={onContinue}>
+              Continue
             </Button>
           </Card.Content>
         </Card>
-
-        {/* Snowflake decoration */}
-        <div className="text-center mt-6 text-4xl animate-pulse opacity-50" aria-hidden="true">
-          ❄️ ❄️ ❄️
-        </div>
       </div>
-
-      <style>{`
-        @keyframes bounce-slow {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-10px); }
-        }
-        .animate-bounce-slow {
-          animation: bounce-slow 2s ease-in-out infinite;
-        }
-      `}</style>
     </div>
   )
 }

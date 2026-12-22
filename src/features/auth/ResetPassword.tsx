@@ -1,7 +1,8 @@
+// one-primary: the expired-link screen and the form never show together
 import { useState, useEffect, FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
-import { Button, Input, Card, Spinner } from '../../components/ui'
+import { Banner, Button, Input, Card, Skeleton } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validatePassword } from './lib/validation'
 import { resetHashKind, resetLinkView, type ResetHashKind } from './lib/resetLinkState'
@@ -101,8 +102,8 @@ export function ResetPassword() {
     return (
       <AuthLayout title="This link has expired">
         <Card>
-          <Card.Content className="text-center py-8 space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">This link has expired. Request a new one.</p>
+          <Card.Content className="space-y-4">
+            <p className="text-body text-[var(--text-secondary)]">This link has expired. Request a new one.</p>
             <Button fullWidth onClick={() => navigate('/forgot-password')}>
               Request a new link
             </Button>
@@ -114,13 +115,11 @@ export function ResetPassword() {
 
   if (view === 'checking') {
     return (
-      <AuthLayout title="Validating link...">
+      <AuthLayout title="Checking your link">
         <Card>
-          <Card.Content className="text-center py-10">
-            <Spinner size="lg" />
-            <p className="text-sm text-[var(--text-secondary)] mt-4">
-              Please wait while we verify your reset link.
-            </p>
+          <Card.Content className="space-y-4">
+            <p className="text-body text-[var(--text-secondary)]">Please wait while we verify your reset link.</p>
+            <Skeleton variant="list" lines={2} />
           </Card.Content>
         </Card>
       </AuthLayout>
@@ -131,9 +130,10 @@ export function ResetPassword() {
     return (
       <AuthLayout title="Password updated">
         <Card>
-          <Card.Content className="text-center py-10">
-            <div className="text-5xl mb-4">✅</div>
-            <p className="text-[var(--text-secondary)]">Redirecting you to your trips...</p>
+          <Card.Content>
+            <p role="status" className="text-body text-[var(--text-secondary)]">
+              Taking you to your trips…
+            </p>
           </Card.Content>
         </Card>
       </AuthLayout>
@@ -146,9 +146,9 @@ export function ResetPassword() {
         <Card.Content>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {error && (
-              <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
+              <Banner tone="danger" role="alert">
                 {error}
-              </div>
+              </Banner>
             )}
             <Input
               label="New password"

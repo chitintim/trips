@@ -51,10 +51,13 @@ test('when the token cannot be renewed, what was typed is kept and the page says
 })
 
 test('sign out clears the session and lands on the login page', async ({ page, mock }) => {
+  // Sign out moved from the trip menu into Profile.
+  test.fixme(process.env.REDESIGN !== '1', 'needs D1 and D11')
   await signIn(page, mock)
   await page.goto(T)
   await tab(page, 'Money').click()
-  await openTripMenuItem(page, 'Sign out')
+  await openTripMenuItem(page, 'Profile')
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible()

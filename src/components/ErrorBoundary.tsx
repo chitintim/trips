@@ -1,6 +1,6 @@
+// one-primary: the two failure cards never show together
 import { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react'
-import { Button, Card, EmptyState } from './ui'
-import { ErrorState } from './ui/illustrations'
+import { Button, Card, EmptyState, Icon } from './ui'
 import { reportError } from '../lib/reportError'
 import { friendlyError } from '../lib/errors/friendlyError'
 import { isSiteReachable } from '../lib/chunkRecovery'
@@ -82,9 +82,9 @@ function ChunkErrorCard() {
 
   return (
     <Card className="max-w-lg mx-auto">
-      <Card.Content className="py-10">
+      <Card.Content>
         <EmptyState
-          icon={<ErrorState className="w-24 h-24 text-danger-500" />}
+          icon={<Icon name="error" />}
           title={offline ? "You're offline" : "A new version of Trips was deployed"}
           description={offline ? "This screen hasn't been downloaded yet. It will load when you're back online." : 'Reload the page to pick up the update.'}
           action={
@@ -144,9 +144,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         : friendly.message
     return (
       <Card className="max-w-lg mx-auto">
-        <Card.Content className="py-10">
+        <Card.Content>
           <EmptyState
-            icon={<ErrorState className="w-24 h-24 text-danger-500" />}
+            icon={<Icon name="error" />}
             title={`Couldn't show ${label}`}
             description={description}
             action={

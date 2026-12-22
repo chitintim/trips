@@ -1,4 +1,5 @@
 import { ReactNode } from 'react'
+import { PublicShell } from './PublicShell'
 
 interface AuthLayoutProps {
   title: string
@@ -6,28 +7,15 @@ interface AuthLayoutProps {
   children: ReactNode
 }
 
-/**
- * Shared shell for every auth screen (login, signup, forgot/reset password).
- * Mobile-first, warm-neutral, single accent — matches the v2 design
- * language (src/index.css tokens) rather than the legacy sky/orange
- * gradient.
- */
+/** Shared shell for every auth screen (sign in, sign up, forgot and reset password): the bar, the headline, the form. */
 export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div
-            className="inline-flex items-center justify-center w-14 h-14 rounded-[var(--radius-lg)] bg-accent-600 text-2xl mb-4"
-            aria-hidden="true"
-          >
-            🧳
-          </div>
-          <h1 className="text-2xl font-semibold text-[var(--text-primary)]">{title}</h1>
-          {subtitle && <p className="text-sm text-[var(--text-secondary)] mt-1.5">{subtitle}</p>}
-        </div>
-        {children}
+    <PublicShell>
+      <div>
+        <h1 className="break-words text-title text-[var(--text-primary)]">{title}</h1>
+        {subtitle && <p className="mt-1 break-words text-body text-[var(--text-secondary)]">{subtitle}</p>}
       </div>
-    </div>
+      {children}
+    </PublicShell>
   )
 }

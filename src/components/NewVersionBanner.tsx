@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Banner, Button } from './ui'
 import { useSheetOpen } from './ui/Modal/useSheetOpen'
 import { applyUpdateAndReload, checkForServiceWorkerUpdate } from '../lib/appUpdate'
 import { APP_BUILD, createVersionWatcher, fetchDeployedBuild } from '../lib/appVersion'
@@ -41,17 +42,18 @@ export function NewVersionBanner() {
 
   if (!visible || sheetOpen) return null
   return (
-    <div
-      role="status"
-      className="fixed top-2 left-4 right-4 md:left-auto md:right-4 md:w-96 z-toast flex items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-raised)] pl-4 pr-1 text-sm text-[var(--text-primary)] shadow-lg"
-    >
-      <span>A new version is available.</span>
-      <button type="button" onClick={() => void applyUpdateAndReload()} className="min-h-11 rounded-[var(--radius-md)] px-3 font-semibold text-accent-700 dark:text-accent-400">
-        Reload
-      </button>
-      <button type="button" onClick={() => setVisible(false)} aria-label="Dismiss" className="min-h-11 min-w-11 text-[var(--text-muted)]">
-        ✕
-      </button>
+    <div className="fixed left-4 right-4 top-[calc(env(safe-area-inset-top)+8px)] z-toast rounded-card shadow-float md:left-auto md:w-96">
+      <Banner
+        role="status"
+        action={
+          <Button variant="secondary" size="sm" onClick={() => void applyUpdateAndReload()}>
+            Reload
+          </Button>
+        }
+        onDismiss={() => setVisible(false)}
+      >
+        A new version is available.
+      </Banner>
     </div>
   )
 }

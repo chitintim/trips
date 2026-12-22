@@ -1,13 +1,11 @@
-import { useState } from 'react'
-import { Button, useToast } from '../../../components/ui'
+import { Button, Card, Disclosure, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 import { useSetTripHidden } from '../../trip-lifecycle/lib/useTripLifecycle'
-import { TripCard } from './TripCard'
+import { TripRow } from './TripRow'
 
 /** A closed section of the list for trips that are out of the way: "Archived", or the ones a person hid (which they can bring back). */
 export function PutAwayTrips({ title, trips, unhide = false }: { title: string; trips: TripWithCount[]; unhide?: boolean }) {
-  const [open, setOpen] = useState(false)
   const { showToast } = useToast()
   const setHidden = useSetTripHidden()
   if (trips.length === 0) return null
@@ -22,30 +20,25 @@ export function PutAwayTrips({ title, trips, unhide = false }: { title: string; 
   }
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="mb-3 flex min-h-11 items-center gap-2 text-sm font-semibold uppercase tracking-wide text-[var(--text-muted)]"
-        aria-expanded={open}
-      >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-        {title} ({trips.length})
-      </button>
-      {open && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <Card noPadding>
+      <Disclosure title={`${title} (${trips.length})`}>
+        <div className="border-t border-[var(--border-subtle)]">
           {trips.map((trip) => (
-            <div key={trip.id} className="space-y-2">
-              <TripCard trip={trip} />
-              {unhide && (
-                <Button variant="secondary" size="sm" onClick={() => show(trip.id)} isLoading={setHidden.isPending && setHidden.variables?.tripId === trip.id}>
-                  Show again
-                </Button>
-              )}
-            </div>
+            <TripRow
+              key={trip.id}
+              trip={trip}
+              tile={!unhide}
+              action={
+                unhide ? (
+                  <Button variant="quiet" size="sm" onClick={() => show(trip.id)} isLoading={setHidden.isPending && setHidden.variables?.tripId === trip.id}>
+                    Show again
+                  </Button>
+                ) : undefined
+              }
+            />
           ))}
         </div>
-      )}
-    </div>
+      </Disclosure>
+    </Card>
   )
 }

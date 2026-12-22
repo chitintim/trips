@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Input, Modal } from '../../components/ui'
+import { OUTLINED_LINK } from '../../components/ui/Button/linkStyles'
 import { deviceZone, formatDeadline } from '../../lib/time'
 import { createCalendarLink, googleCalendarUrl, listCalendarLinks, revokeCalendarLink, webcalUrl } from './links'
 
 const KEY = ['calendar-links'] as const
-const linkClass =
-  'inline-flex min-h-12 items-center justify-center rounded-control border border-[var(--border-control)] px-4 text-body font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]'
 
 /**
  * One private calendar link: for a trip (`tripId`), or for all my trips (null). The database keeps only a fingerprint of the link, so its address can be shown
@@ -84,8 +83,8 @@ export function CalendarLinkPanel({
         <div className="space-y-3">
           <Input label="Your private link" readOnly value={shown.url} onFocus={(e) => e.currentTarget.select()} />
           <div className="flex flex-wrap gap-2">
-            <a className={linkClass} href={webcalUrl(shown.url)}>Add to Apple Calendar</a>
-            <a className={linkClass} href={googleCalendarUrl(shown.url)} target="_blank" rel="noopener noreferrer">Add to Google Calendar</a>
+            <a className={OUTLINED_LINK} href={webcalUrl(shown.url)}>Add to Apple Calendar</a>
+            <a className={OUTLINED_LINK} href={googleCalendarUrl(shown.url)} target="_blank" rel="noopener noreferrer">Add to Google Calendar</a>
             <Button type="button" variant="secondary" onClick={copy}>Copy link</Button>
           </div>
           <p>Add it now or keep a copy: for your safety the link can't be shown again.</p>

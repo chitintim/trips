@@ -9,6 +9,7 @@ import { CopyButton } from './CopyButton'
 import { amountText, paymentReference, payOptions, unusableProviders, type PayOption } from './providers'
 import type { Payee } from './usePayees'
 import { handleChangeLine, TRUST_LINE } from './changeLine'
+import { OUTLINED_LINK } from '../../../../components/ui/Button/linkStyles'
 
 export interface PayOptionsProps {
   payee: Payee
@@ -25,8 +26,7 @@ export interface PayOptionsProps {
 }
 
 /** A link drawn as an outlined button. */
-const LINK_CLASS =
-  'inline-flex min-h-11 w-full items-center justify-center rounded-control border border-[var(--border-control)] px-3 py-2 text-center text-body font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]'
+const LINK_CLASS = `${OUTLINED_LINK} w-full`
 
 const COPY_LABEL: Record<string, string> = { wise: 'Copy Wise email', fps: 'Copy FPS ID', uk_bank: 'Copy bank details' }
 

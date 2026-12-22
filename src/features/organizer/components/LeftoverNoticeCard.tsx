@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Banner } from '../../../components/ui'
+import { OUTLINED_LINK } from '../../../components/ui/Button/linkStyles'
 import { useLeftoverNotices } from '../lib/useLeftoverNotices'
 
 export interface LeftoverNoticeCardProps {
@@ -21,7 +22,7 @@ export function LeftoverNoticeCard({ tripId }: LeftoverNoticeCardProps) {
           action={
             <Link
               to={`/${tripId}?open=claim:${n.expenseId}`}
-              className="inline-flex min-h-11 items-center rounded-control border border-[var(--border-control)] px-3 text-body font-semibold text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]"
+              className={OUTLINED_LINK}
             >
               That&apos;s wrong
             </Link>

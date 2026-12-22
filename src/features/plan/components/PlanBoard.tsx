@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, EmptyState, useToast } from '../../../components/ui'
@@ -187,7 +188,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem }: Plan
   // "Your travel isn't on the plan yet": a coming viewer with no main arrival or departure.
   const iAmComing = !!user && (participants ?? []).some((p) => p.user_id === user.id) && !isViewerOut(user.id, participants ?? [])
   const myTravel = getMyTravelEvents(events || [], user?.id)
-  const showTravelRow = iAmComing && !!events && !isTripFinished(trip) && !myTravel.arrival && !myTravel.departure
+  const showTravelRow = !tripWriteState(trip).readOnly && iAmComing && !!events && !isTripFinished(trip) && !myTravel.arrival && !myTravel.departure
 
   const materializedKeys = useMemo(() => materializedDerivedKeys(events || []), [events])
 

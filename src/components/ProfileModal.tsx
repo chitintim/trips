@@ -203,7 +203,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="Edit profile">
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form id="profile-form" onSubmit={handleSubmit} className="space-y-6">
         {error && (
           <div className="bg-[var(--surface-danger-soft)] border border-[var(--border-danger-soft)] text-[var(--text-danger-on-soft)] rounded-[var(--radius-md)] p-3 text-sm">
             {error}
@@ -406,9 +406,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         </div>
 
         <HomeScreenHelp />
+      </form>
 
+      <div className="mt-6 space-y-6">
+        <ProfileSettings userId={user.id} />
+        <MyDataSection userId={user.id} />
         {/* Buttons */}
-        <div className="flex gap-3 justify-end pt-4">
+        <div className="flex gap-3 justify-end border-t border-[var(--border-subtle)] pt-4">
           <Button
             type="button"
             variant="outline"
@@ -419,17 +423,13 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           </Button>
           <Button
             type="submit"
+            form="profile-form"
             variant="primary"
             isLoading={loading}
           >
             Save changes
           </Button>
         </div>
-      </form>
-
-      <div className="mt-6 space-y-6">
-        <ProfileSettings userId={user.id} />
-        <MyDataSection userId={user.id} />
       </div>
 
       <PaymentDetailsSheet isOpen={paymentOpen} onClose={() => setPaymentOpen(false)} />

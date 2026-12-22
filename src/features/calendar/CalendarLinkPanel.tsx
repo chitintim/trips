@@ -11,12 +11,13 @@ const linkClass = 'inline-flex min-h-11 items-center justify-center rounded-[var
  * One private calendar link: for a trip (`tripId`), or for all my trips (null). The database keeps only a fingerprint of the link, so its address can be shown
  * once, when it is made.
  */
-export function CalendarLinkPanel({ tripId }: { tripId: string | null }) {
+export function CalendarLinkPanel({ tripId, readOnly = false }: { tripId: string | null; readOnly?: boolean }) {
   const queryClient = useQueryClient()
   const links = useQuery({ queryKey: KEY, queryFn: listCalendarLinks })
   const [made, setMade] = useState<{ id: string; url: string } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [confirmOff, setConfirmOff] = useState(false)
+  const [confirmNew, setConfirmNew] = useState(false)
 
   const current = links.data?.find((l) => l.trip_id === tripId)
   const shown = made && (!links.data || current?.id === made.id) ? made : null
@@ -34,6 +35,7 @@ export function CalendarLinkPanel({ tripId }: { tripId: string | null }) {
   }
   const make = () => run(async () => {
     setConfirmOff(false)
+    setConfirmNew(false)
     setMade(await createCalendarLink(tripId))
   })
   const off = () => run(async () => {
@@ -85,15 +87,23 @@ export function CalendarLinkPanel({ tripId }: { tripId: string | null }) {
         </p>
       )}
 
-      {links.isSuccess && !current && !shown && <Button onClick={make}>Make my calendar link</Button>}
+      {links.isSuccess && !current && !shown && !readOnly && <Button onClick={make}>Make my calendar link</Button>}
+      {links.isSuccess && !current && readOnly && <p className="text-[var(--text-primary)]">This trip is archived, so a new link can’t be made.</p>}
 
-      {current && !confirmOff && (
+      {current && !confirmOff && !confirmNew && (
         <div className="flex flex-wrap gap-2">
-          {!shown && <Button size="sm" variant="secondary" onClick={make}>Make a new link</Button>}
+          {!shown && !readOnly && <Button size="sm" variant="secondary" onClick={() => setConfirmNew(true)}>Make a new link</Button>}
           <Button size="sm" variant="ghost" onClick={() => setConfirmOff(true)}>Turn this link off</Button>
         </div>
       )}
-      {current && !shown && <p>A new link turns the old one off, so a calendar using the old one stops updating.</p>}
+      {current && !shown && !readOnly && !confirmNew && <p>A new link turns the old one off, so a calendar using the old one stops updating.</p>}
+      {current && !shown && confirmNew && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[var(--text-primary)]">Make a new link? The old one is turned off.</span>
+          <Button size="sm" variant="danger" onClick={make}>Make new link</Button>
+          <Button size="sm" variant="secondary" onClick={() => setConfirmNew(false)}>Keep the old one</Button>
+        </div>
+      )}
       {current && confirmOff && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[var(--text-primary)]">Turn it off? Calendars using it stop updating.</span>
@@ -110,10 +120,10 @@ export function CalendarLinkPanel({ tripId }: { tripId: string | null }) {
   )
 }
 
-export function CalendarLinkSheet({ tripId, isOpen, onClose }: { tripId: string | null; isOpen: boolean; onClose: () => void }) {
+export function CalendarLinkSheet({ tripId, isOpen, onClose, readOnly }: { tripId: string | null; isOpen: boolean; onClose: () => void; readOnly?: boolean }) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add to your calendar">
-      {isOpen && <CalendarLinkPanel tripId={tripId} />}
+      {isOpen && <CalendarLinkPanel tripId={tripId} readOnly={readOnly} />}
     </Modal>
   )
 }

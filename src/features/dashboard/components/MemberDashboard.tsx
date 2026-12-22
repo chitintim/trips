@@ -75,7 +75,13 @@ export function MemberDashboard() {
       </div>
 
       <div>
-        {myTrips.length === 0 ? (
+        {myTrips.length === 0 && (archivedTrips.length > 0 || hiddenTrips.length > 0) ? (
+          <Card>
+            <Card.Content className="py-8">
+              <EmptyState icon="🧳" title="No current trips" description="Your other trips are archived or hidden. Open the list below to see them." />
+            </Card.Content>
+          </Card>
+        ) : myTrips.length === 0 ? (
           <Card>
             <Card.Content className="py-12">
               <EmptyState

@@ -52,7 +52,7 @@ import {
 import { paymentNoticeBySettlement, paymentNoticeLines } from './paymentNoticeStatus'
 import { OnBehalfMenu } from './OnBehalfMenu'
 import { DisputeActions } from './DisputeActions'
-import { DISPUTED_PAYMENT_PAUSE, disputedPayments, disputeSupported, disputeView, reAsksUsed } from './paymentDispute'
+import { DISPUTED_PAYMENT_PAUSE, disputedPayments, archivedDisputeView, disputeSupported, disputeView, reAsksUsed } from './paymentDispute'
 import { SettleAllDialog } from './SettleAllDialog'
 import { UnclaimedReceiptsNotice } from './UnclaimedReceiptsNotice'
 import { FreezeUnclaimedDialog, type ReceiptCandidate } from './FreezeUnclaimedDialog'
@@ -65,7 +65,7 @@ import { RecordPaymentButton } from './RecordPaymentButton'
 import { RemoveRecordedPaymentButton } from './RemoveRecordedPaymentButton'
 import { StatementButton } from './statement/StatementSheet'
 import { isRecordedByHand } from '../../../lib/queries/useRecordPayment'
-import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { PayOptions } from './pay/PayOptions'
 import { handleChangeLine } from './pay/changeLine'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
@@ -196,7 +196,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const isFrozen = !!trip.settlement_snapshot
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
-  const archived = isArchived(trip)
+  const { archived, moneyLocked } = tripWriteState(trip)
 
   // Receipts with items nobody has claimed: counted as the payer's own share until shared (balances.ts), and the
   // server refuses to freeze over them (the share/assign function is live), so the freeze opens a dialog first.
@@ -548,9 +548,11 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">Settle up</h2>
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setPaymentDetailsOpen(true)}>
-            My payment details
-          </Button>
+          {!archived && (
+            <Button variant="secondary" size="sm" onClick={() => setPaymentDetailsOpen(true)}>
+              My payment details
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={handleExportCsv}>
             Export CSV
           </Button>
@@ -559,7 +561,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       {/* Record a payment any time (before or without a freeze) and the per-person statement: real 44 px buttons, not text links. */}
       <div className="flex flex-wrap gap-2">
-        {!archived && <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />}
+        {!moneyLocked && <RecordPaymentButton tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} variant="primary" />}
         {user && <StatementButton trip={trip} userId={user.id} label="My statement" />}
       </div>
 
@@ -588,12 +590,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               <Button variant="ghost" size="sm" onClick={handleUnfreeze} disabled={isUnfreezing || freezeBlockedByDuplicates || freezeBlockedByDisputes} isLoading={isUnfreezing}>
                 Unfreeze
               </Button>
-            ) : (
+            ) : archived ? null : (
               <span className="text-xs text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>
             )}
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
-            Expense edits are blocked while frozen. Unfreezing is audit-logged to the activity feed.
+            {archived ? 'These are the payments listed when balances were frozen.' : 'Expense edits are blocked while frozen. Unfreezing is audit-logged to the activity feed.'}
           </p>
           {canManageTrip && freezeBlockedByDuplicates && (
             <p className="text-xs text-[var(--text-muted)]" role="status">
@@ -629,7 +631,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             </div>
           )}
         </Card>
-      ) : (
+      ) : archived ? null : (
         <Card noPadding className="p-4 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-[var(--text-primary)]">Minimize payments</span>
@@ -711,7 +713,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             {t.from === user?.id && payPanel(t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, true)}
             </div>
           ))}
-          <p className="text-xs text-[var(--text-muted)] pt-1">Freeze balances to turn these into trackable payments.</p>
+          {!archived && <p className="text-xs text-[var(--text-muted)] pt-1">Freeze balances to turn these into trackable payments.</p>}
         </Card>
       )}
 
@@ -760,7 +762,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           // payment-details line's placement.
           let caption: string | null = null
           if (s.status === 'suggested') {
-            caption = isMePaying ? "Still owed — mark it paid once you've sent the money." : isMeReceiving ? `Waiting for ${fromName} to pay.` : null
+            caption = archived ? null : isMePaying ? "Still owed — mark it paid once you've sent the money." : isMeReceiving ? `Waiting for ${fromName} to pay.` : null
           } else if (s.status === 'marked_paid') {
             caption = isMePaying
               ? `You marked this paid on ${paidDate}${s.payment_method ? ` via ${s.payment_method}` : ''} — waiting for ${toName} to confirm.`
@@ -786,7 +788,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   {SETTLEMENT_STATUS_LABELS[s.status] ?? s.status}
                 </Badge>
 
-                {isMePaying && s.status === 'suggested' && (
+                {!archived && isMePaying && s.status === 'suggested' && (
                   <Button variant="secondary" size="sm" onClick={() => setMarkPaidTargetId(s.id)}>
                     Mark paid
                   </Button>
@@ -840,9 +842,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                 caption && <p className="text-xs text-[var(--text-muted)] pl-9 pt-0.5">{caption}</p>
               )}
 
-              <DisputeActions tripId={trip.id} settlementId={s.id} payerName={fromName} receiverName={toName} view={dView} recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'} recordedByHand={isRecordedByHand(s)} />
+              <DisputeActions tripId={trip.id} settlementId={s.id} payerName={fromName} receiverName={toName} view={archived ? archivedDisputeView(dView, isRecordedByHand(s)) : dView} recordedOnBehalf={s.status === 'marked_paid' && rec?.toStatus === 'marked_paid'} recordedByHand={isRecordedByHand(s)} />
 
-              {isRecordedByHand(s) && s.status === 'confirmed' && !isFrozen && (s.created_by === user?.id || canManageTrip) && (
+              {isRecordedByHand(s) && s.status === 'confirmed' && !moneyLocked && (s.created_by === user?.id || canManageTrip) && (
                 <RemoveRecordedPaymentButton tripId={trip.id} settlementId={s.id} receiverName={toName} />
               )}
 
@@ -902,7 +904,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </Card>
       )}
 
-      {carryoverCandidates.length > 0 && (
+      {!moneyLocked && carryoverCandidates.length > 0 && (
         <Card noPadding className="p-4 space-y-3">
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">Unsettled from other trips</h3>
           <p className="text-xs text-[var(--text-muted)]">

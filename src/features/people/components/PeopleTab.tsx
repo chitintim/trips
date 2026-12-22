@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { rsvpButtonLabel } from '../lib/rsvpButtonLabel'
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
@@ -79,6 +80,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   // One rule for "can run this trip" (organiser / creator / site admin).
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
   const confirmationEnabled = isConfirmationEnabled(trip)
+  const readOnly = !!tripWriteState(trip).readOnly
   const standings = useRsvpStandings(trip, participants)
   const myStanding = user?.id ? (standings.get(user.id) ?? null) : null
   const openStatus = (p: ParticipantWithUser, answer?: RsvpAnswer) => {
@@ -179,11 +181,11 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
               </div>
             )}
 
-            {myParticipant && myStanding && (
+            {!readOnly && myParticipant && myStanding && (
               <RsvpStandingNotice standing={myStanding} tripName={trip.name} onAnswer={(a) => openStatus(myParticipant, a)} />
             )}
 
-            {myParticipant && !(myStanding && standingReplacesAnswerButton(myStanding)) && (
+            {!readOnly && myParticipant && !(myStanding && standingReplacesAnswerButton(myStanding)) && (
               <Button fullWidth onClick={() => openStatus(myParticipant)}>
                 {rsvpButtonLabel(myParticipant.confirmation_status)}
               </Button>
@@ -213,7 +215,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         )
       )}
 
-      {myParticipant && <ReminderEmailsCard tripId={tripId} me={myParticipant as unknown as ReminderRow} />}
+      {myParticipant && !readOnly && <ReminderEmailsCard tripId={tripId} me={myParticipant as unknown as ReminderRow} />}
 
       {/* Travel details (UX_REDESIGN Part 2 "People additions"): self-service
           arrival/departure — the events land on the Plan board automatically. */}
@@ -258,13 +260,15 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                   </div>
                 ) : (
                   <p className="text-sm text-[var(--text-muted)] mt-1">
-                    When do you arrive and leave? It helps with pickups and fair cost splits.
+                    {readOnly ? 'No travel was added.' : 'When do you arrive and leave? It helps with pickups and fair cost splits.'}
                   </p>
                 )}
               </div>
-              <Button variant="outline" size="sm" onClick={onOpenTravel}>
-                {hasAnyTravel ? 'Edit' : 'Add'}
-              </Button>
+              {!readOnly && (
+                <Button variant="outline" size="sm" onClick={onOpenTravel}>
+                  {hasAnyTravel ? 'Edit' : 'Add'}
+                </Button>
+              )}
             </div>
           </Card.Content>
         </Card>
@@ -285,7 +289,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
                 currentUserId={user?.id}
                 standings={isOrganizer ? standings : undefined}
                 groupByStatus
-                onSelect={(p) => {
+                onSelect={readOnly ? undefined : (p) => {
                   // Only the current user can edit their own status --
                   // ParticipantList only renders a self row as a tappable
                   // button (grouped view) or nothing at all (flat view when
@@ -316,7 +320,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           participants={participants || []}
           currentUserId={user?.id}
           groupByStatus={false}
-          onSelect={(p) => openStatus(p)}
+          onSelect={readOnly ? undefined : (p) => openStatus(p)}
           canManage={isOrganizer}
           onManage={(p) => setManageParticipant(p)}
         />

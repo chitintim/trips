@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useTripToday } from '../../../lib/time'
 import { useMemo } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
@@ -50,6 +51,8 @@ export function useTodoGroups(tripId: string) {
     views,
     groups,
     finished,
+    /** Read-only for everyone: the sheet shows the list but changes nothing. */
+    archived: !!tripWriteState(trip).readOnly,
     isParticipant,
     today,
     isLoading: actionsLoading || checklistsLoading,

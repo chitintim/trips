@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Button, EmptyState, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { ErrorState } from '../../../components/ui/illustrations'
@@ -114,6 +115,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
 
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
   const tripFinished = isTripFinished(trip)
+  const readOnly = !!tripWriteState(trip).readOnly
   const headcount = useMemo(() => inScopeHeadcount(participants || [], isConfirmationEnabled(trip)), [participants, trip])
 
   const handleCreateStarterQuestions = async () => {
@@ -201,8 +203,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           list={questionList}
           canManage={isOrganizer}
           highlight={focus?.kind === 'question' ? { id: focus.id, nonce: focus.nonce } : null}
-          onAsk={tripFinished ? undefined : () => openAddSheet(true)}
-          onCreateStarters={tripFinished ? undefined : handleCreateStarterQuestions}
+          onAsk={tripFinished || readOnly ? undefined : () => openAddSheet(true)}
+          onCreateStarters={tripFinished || readOnly ? undefined : handleCreateStarterQuestions}
           creatingStarters={creatingStarters}
           starterTitles={STARTER_QUESTIONS.map((q) => q.title)}
         />

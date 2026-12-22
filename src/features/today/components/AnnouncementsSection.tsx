@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Button, EmptyState, Modal, Skeleton, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
@@ -25,6 +26,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
   const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
   const deleteNote = useDeleteNote(trip.id)
 
+  const readOnly = !!tripWriteState(trip).readOnly
   const [composerOpen, setComposerOpen] = useState(false)
   // Focus goes back to whichever button opened the composer. Done here: the sheet's own record of it is lost when the page behind turns inert.
   const openerRef = useRef<HTMLElement | null>(null)
@@ -75,10 +77,12 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
     <section aria-label="Announcements" className="space-y-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-[var(--text-muted)] uppercase tracking-wide">Announcements</h2>
-        {/* Stays in place behind the composer sheet, so focus has somewhere to come back to. */}
-        <Button size="sm" variant="ghost" onClick={openComposer}>
-          + Post
-        </Button>
+        {!readOnly && (
+          // Stays in place behind the composer sheet, so focus has somewhere to come back to.
+          <Button size="sm" variant="ghost" onClick={openComposer}>
+            + Post
+          </Button>
+        )}
       </div>
 
       {composerOpen && (
@@ -109,9 +113,11 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
       ) : sorted.length === 0 ? (
         <p className="text-sm text-[var(--text-muted)]">
           Nothing posted yet.{' '}
-          <button className="text-[var(--text-accent)] hover:underline" onClick={openComposer}>
-            Share an update with the group →
-          </button>
+          {!readOnly && (
+            <button className="text-[var(--text-accent)] hover:underline" onClick={openComposer}>
+              Share an update with the group →
+            </button>
+          )}
         </p>
       ) : (
         <div className="space-y-2">
@@ -119,7 +125,7 @@ export function AnnouncementsSection({ trip, isOrganizer, collapseOld = false }:
             <NoteCard
               key={note.id}
               note={note}
-              canDelete={user?.id === note.user_id || isOrganizer}
+              canDelete={!readOnly && (user?.id === note.user_id || isOrganizer)}
               onDelete={setPendingDelete}
             />
           ))}

@@ -1,3 +1,4 @@
+import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, EmptyState, ProgressBar, Skeleton, StatCard, UserAvatar, useToast } from '../../../components/ui'
 import { RetroHeader } from '../../../components/ui/illustrations'
@@ -183,6 +184,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       </div>
 
       {/* ---- AI recap ---------------------------------------------------- */}
+      {(recap || !tripWriteState(trip).readOnly) && (
       <Card variant="flat">
         <Card.Content>
           {recap ? (
@@ -198,6 +200,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
           {recapNote && <p className="mt-2 text-xs text-[var(--text-muted)]">{recapNote}</p>}
         </Card.Content>
       </Card>
+      )}
 
       {/* ---- Trip in numbers --------------------------------------------- */}
       {stats.expenseCount === 0 ? (

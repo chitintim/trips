@@ -110,3 +110,11 @@ export function disputeView(
   actions.push('retract')
   return { statusLine, actions, helpText }
 }
+
+/**
+ * On an archived trip the database still takes "it hasn't arrived" and "I haven't paid yet" on a payment already marked as paid, but sends no
+ * emails (no "ask again") and deletes nothing (a payment recorded by hand stays).
+ */
+export function archivedDisputeView(view: DisputeView, recordedByHand: boolean): DisputeView {
+  return { ...view, helpText: null, actions: view.actions.filter((a) => a !== 'ask_again' && !(a === 'retract' && recordedByHand)) }
+}

@@ -19,7 +19,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
     setBusy(true)
     setFailure(null)
     const result = await requestDeletion({ action: 'delete_me' })
-    if (result.ok) {
+    if (result.ok || result.signedOut) {
       await onDeleted()
       return
     }

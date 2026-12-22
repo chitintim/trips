@@ -82,7 +82,7 @@ export function ProfileSettings({ userId }: { userId: string }) {
           <ul className="space-y-2">
             {trips.data.map((t) => (
               <li key={t.trip_id}>
-                <label className="flex cursor-pointer items-center gap-3 text-sm text-[var(--text-primary)]">
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-[var(--text-primary)]">
                   <input
                     type="checkbox"
                     className="h-5 w-5 accent-accent-600"

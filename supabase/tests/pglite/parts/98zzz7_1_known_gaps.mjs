@@ -194,4 +194,12 @@
     eq('gaps: migration, rehearsal and rollback set lock_timeout and statement_timeout', ['supabase/migrations/20261223090000_known_gaps.sql', 'supabase/rehearsal/20261223090000_known_gaps_rehearsal.sql', 'supabase/rehearsal/20261223090000_known_gaps_rollback.sql']
       .filter(f => !/SET LOCAL lock_timeout = '\d+s';/.test(head(f)) || !/SET LOCAL statement_timeout = '\d+s';/.test(head(f))), [])
   }
+
+  // ---- the older file that created decide_question refuses to run over this one (it would put the old body back)
+  let again = null
+  await jwt(null)
+  await db.exec(`DO $$ BEGIN IF to_regprocedure('public.auto_decide_question(uuid)') IS NULL THEN CREATE FUNCTION public.auto_decide_question(p uuid) RETURNS jsonb LANGUAGE sql AS 'select null::jsonb'; REVOKE ALL ON FUNCTION public.auto_decide_question(uuid) FROM PUBLIC, anon, authenticated; END IF; END $$;`)
+  try { await db.exec('BEGIN; ' + fs.readFileSync(M + '20261222110000_questions_one_scope_rule.sql', 'utf8') + ' COMMIT;') } catch (e) { again = e.message }
+  try { await db.exec('ROLLBACK') } catch {}
+  ok('re-running 20261222110000 after known_gaps is refused', !!again && again.includes('has since replaced decide_question'), again)
 }

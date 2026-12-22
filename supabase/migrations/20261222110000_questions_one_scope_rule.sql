@@ -35,6 +35,10 @@ BEGIN
      OR to_regprocedure('public.decide_question(uuid,uuid,jsonb,jsonb)') IS NULL THEN
     RAISE EXCEPTION 'questions scope migration: question_vote_tally / auto_decide_question / decide_question are missing (apply 20261118090000_decide_and_book.sql first)';
   END IF;
+  -- a later migration replaced decide_question: running this file again would silently put the older body back
+  IF position('known_gaps' in (SELECT p.prosrc FROM pg_proc p WHERE p.oid = 'public.decide_question(uuid,uuid,jsonb,jsonb)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION 'questions scope migration: 20261223090000_known_gaps has since replaced decide_question; do not run this older file again (run the newer one if decide_question needs repairing)';
+  END IF;
   SELECT string_agg(x.t || '.' || x.c, ', ') INTO v_missing FROM (VALUES
       ('option_votes', 'option_id', 'uuid'), ('option_votes', 'user_id', 'uuid'), ('option_votes', 'rank', 'integer'),
       ('options', 'section_id', 'uuid'), ('options', 'status', 'USER-DEFINED'),

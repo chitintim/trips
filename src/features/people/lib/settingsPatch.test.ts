@@ -34,3 +34,9 @@ describe('waitlistOnTrackingOffQuestion', () => {
     expect(waitlistOnTrackingOffQuestion(3)).toBe('Move 3 people on the waitlist to "No reply yet"?')
   })
 })
+
+describe('the confirmation message is optional', () => {
+  it('an emptied message is cleared on the trip', () => {
+    expect(confirmationSettingsPatch({ ...base, confirmationMessage: '  ' }).confirmation_message).toBeNull()
+  })
+})

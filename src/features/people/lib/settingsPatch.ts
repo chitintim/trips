@@ -21,7 +21,7 @@ export function confirmationSettingsPatch(v: SettingsPatchInput): Record<string,
   if (!v.confirmationEnabled) return { confirmation_enabled: false, ...cost }
   return {
     confirmation_enabled: true,
-    confirmation_message: v.confirmationMessage.trim(),
+    confirmation_message: v.confirmationMessage.trim() || null,
     ...cost,
     full_cost_link: v.fullCostLink.trim() ? v.fullCostLink.trim() : null,
     capacity_limit: v.capacityLimit ? parseInt(v.capacityLimit, 10) : null,

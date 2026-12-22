@@ -23,7 +23,7 @@ import { type EmailSender, getEmailSender } from '../_shared/emailSender.ts'
 import { appBaseUrl } from '../_shared/appUrl.ts'
 import { serviceClient } from '../_shared/supabaseClients.ts'
 import { tripToday } from '../_shared/time/tripToday.ts'
-import { unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
+import { functionsBaseUrl, unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
 import { loadEngineConfig, loadParticipants, loadTrips } from './loaders.ts'
 import { autoDecidePass } from './runAutoDecide.ts'
 import { runReceipts } from './runReceipts.ts'
@@ -80,6 +80,8 @@ export interface RunResult {
   /** Top-level so the heartbeat (which keeps only plain values) records it for the admin Health tab. */
   scanned_trips: number
   email_channel_available: boolean
+  /** False when UNSUBSCRIBE_SECRET or SUPABASE_URL is missing: reminder emails then go without their stop links and header. Shown on Health. */
+  unsubscribe_links_available: boolean
   planned: PlannedEmail[]
 }
 
@@ -90,7 +92,7 @@ function resolveOptions(deps: HandlerDeps, mode: EngineMode, digestHour: number)
     appBaseUrl: appBaseUrl(),
     paceMs: DEFAULT_PACE_MS,
     unsubscribeSecret: unsubscribeSecret(),
-    functionsBaseUrl: null,
+    functionsBaseUrl: functionsBaseUrl(),
     ...deps.options,
   }
 }
@@ -108,6 +110,8 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
   }
 
   const planned: PlannedEmail[] = []
+  const unsubscribeLinks = !!opts.unsubscribeSecret && !!opts.functionsBaseUrl
+  if (!unsubscribeLinks) console.warn(`[auto-chase] no unsubscribe links: ${opts.unsubscribeSecret ? 'SUPABASE_URL' : 'UNSUBSCRIBE_SECRET'} is missing or too short`)
   const runStarted = Date.now()
   try {
     if (mode !== 'dry_run') await giveUpOldAttempts(db, now)
@@ -147,6 +151,7 @@ export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = 
       emails_sent: (reminders.counts.emails_sent ?? 0) + (waitlist.counts.offer_emails_sent ?? 0),
       scanned_trips: reminders.scanned_trips,
       email_channel_available: sender.available,
+      unsubscribe_links_available: unsubscribeLinks,
       planned,
     }
     await writeRunLog(db, { mode, ok: true, counts: summaryCounts(result), plan: mode === 'live' ? null : planned, error: null }, now)

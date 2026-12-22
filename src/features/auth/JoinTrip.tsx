@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { callRpc } from '../../lib/callRpc'
+import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
 import { Button, Card, Skeleton } from '../../components/ui'
@@ -46,6 +47,19 @@ async function fetchInvitationPreview(code: string): Promise<InvitationPreview |
 }
 
 /**
+ * Is this signed-in person already on the trip? The preview's accent_seed is the trip's id, and a person can only read
+ * participant rows of trips they are on. Any failure counts as "no": the join button is safe to press either way.
+ */
+async function isOnTrip(tripId: string, userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.from('trip_participants').select('user_id').eq('trip_id', tripId).eq('user_id', userId).eq('active', true).limit(1)
+    return !error && Array.isArray(data) && data.length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
  * PUBLIC trip teaser for invitation links (UX_REDESIGN Part 2 "Invite →
  * join funnel"): /join/:code shows what you're being invited to BEFORE
  * signup — cover with the trip's accent, dates, cost band, who's-in count
@@ -74,6 +88,14 @@ export function JoinTrip() {
     enabled: code.length > 0,
     retry: false,
     staleTime: 60_000,
+  })
+
+  const tripId = preview?.accent_seed
+  const membership = useQuery({
+    queryKey: ['invitationMembership', tripId, user?.id],
+    queryFn: () => isOnTrip(tripId!, user!.id),
+    enabled: !!tripId && !!user,
+    retry: false,
   })
 
   /**
@@ -207,7 +229,17 @@ export function JoinTrip() {
               </div>
             )}
 
-            {user ? (
+            {user && membership.isLoading ? (
+              // Not yet known whether they are on the trip: no button to press until it is.
+              <Skeleton variant="card" height={44} />
+            ) : user && membership.data ? (
+              <>
+                <p className="text-center text-sm font-medium text-[var(--text-primary)]">You're already on this trip.</p>
+                <Button fullWidth onClick={() => navigate(`/${tripId}`)}>
+                  Open the trip
+                </Button>
+              </>
+            ) : user ? (
               <Button fullWidth onClick={handleJoinAsAuthenticated} isLoading={joining}>
                 Join this trip{profile?.first_name ? ` as ${profile.first_name}` : ''}
               </Button>

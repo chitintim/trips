@@ -1,21 +1,25 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Tables, TablesInsert } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 
 export type ActivityFeedEntry = Tables<'activity_feed'>
 
-/** Lightweight per-trip activity feed ("Alex claimed 3 items", "Poll closed — X wins"). */
-export function useActivityFeed(tripId: string | undefined) {
+export const ACTIVITY_PAGE = 100
+
+/** Lightweight per-trip activity feed ("Alex claimed 3 items", "Poll closed — X wins"): the newest `limit` entries. */
+export function useActivityFeed(tripId: string | undefined, limit: number = ACTIVITY_PAGE) {
   return useQuery({
-    queryKey: queryKeys.activityFeed(tripId || ''),
+    // the limit comes after the shared key, so invalidating the trip's feed still reaches every page size
+    queryKey: [...queryKeys.activityFeed(tripId || ''), limit],
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<ActivityFeedEntry[]> => {
       const { data, error } = await supabase
         .from('activity_feed')
         .select('*')
         .eq('trip_id', tripId as string)
         .order('created_at', { ascending: false })
-        .limit(100)
+        .limit(limit)
       if (error) throw error
       return data || []
     },

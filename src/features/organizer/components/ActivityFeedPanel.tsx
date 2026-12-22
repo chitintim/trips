@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { formatRelative } from '../../../lib/time'
-import { EmptyState, Skeleton, UserAvatar } from '../../../components/ui'
-import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
+import { Button, EmptyState, Skeleton, UserAvatar } from '../../../components/ui'
+import { ACTIVITY_PAGE, useActivityFeed } from '../../../lib/queries/useActivityFeed'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { renderActivity } from '../lib/activity'
 
@@ -14,7 +14,8 @@ export interface ActivityFeedPanelProps {
  * "Alex claimed 3 items", "Poll 'Saturday dinner' closed".
  */
 export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
-  const { data: entries, isLoading } = useActivityFeed(tripId)
+  const [limit, setLimit] = useState(ACTIVITY_PAGE)
+  const { data: entries, isLoading, isFetching } = useActivityFeed(tripId, limit)
   const { data: participants } = useParticipants(tripId)
 
   const usersById = useMemo(() => {
@@ -43,6 +44,7 @@ export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
   }
 
   return (
+    <div>
     <ul className="divide-y divide-[var(--border-subtle)]">
       {entries.map((entry) => {
         const actor = entry.actor ? usersById.get(entry.actor) : undefined
@@ -72,5 +74,13 @@ export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
         )
       })}
     </ul>
+    {entries.length >= limit && (
+      <div className="flex justify-center">
+        <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + ACTIVITY_PAGE)} isLoading={isFetching}>
+          Show more
+        </Button>
+      </div>
+    )}
+    </div>
   )
 }

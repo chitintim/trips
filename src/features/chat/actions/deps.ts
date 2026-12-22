@@ -5,7 +5,7 @@ import { suggestOption } from '../../../lib/queries/useSuggestions'
 import { createExpenseWithSplits, saveMyReceiptClaims } from '../../../lib/queries/useExpenses'
 import { replyToReceipt } from '../../../lib/queries/useReceiptTable'
 import { saveConfirmation } from '../../../lib/queries/useConfirmations'
-import { recordPaymentAndNotify, removeRecordedPayment } from '../../../lib/queries/useRecordPayment'
+import { readPaymentsNow, recordPaymentAndNotify, removeRecordedPayment } from '../../../lib/queries/useRecordPayment'
 import { confirmReceivedPayment } from '../../../lib/queries/useSettlements'
 import { updateTodo } from '../../../lib/queries/useActions'
 import { updateChecklistItem } from '../../../lib/queries/useChecklists'
@@ -38,6 +38,7 @@ export interface ChatDeps {
   recordPayment: typeof recordPaymentAndNotify
   removeRecordedPayment: typeof removeRecordedPayment
   confirmPayment: typeof confirmReceivedPayment
+  readPayments: typeof readPaymentsNow
   updateTodo: typeof updateTodo
   updateChecklistItem: typeof updateChecklistItem
   /** Undo of "add a to-do": remove the row I just created (RLS: creator / organiser). No shared function exists for it yet. */
@@ -66,6 +67,7 @@ export const defaultDeps: ChatDeps = {
   recordPayment: recordPaymentAndNotify,
   removeRecordedPayment,
   confirmPayment: confirmReceivedPayment,
+  readPayments: readPaymentsNow,
   updateTodo,
   updateChecklistItem,
   async deleteTodo(tripId, id) {

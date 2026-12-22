@@ -4,6 +4,7 @@
  */
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoneyMinor } from '../lib/formatMoney'
+import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 
 export type PaymentDirection = 'i_paid' | 'they_paid'
 
@@ -71,11 +72,18 @@ export function overDebtWarning(figuresOwesMinor: number, currency: string, dire
 /** The question's first line. `mine` = the record on file is the viewer's own. */
 export const duplicateTitle = (name: string, mine: boolean) => `${mine ? 'You' : name} already recorded this payment`
 
+/** The payment asked about was removed while the question was open. */
+export const GONE_TITLE = 'That earlier payment has since been removed'
+export const GONE_LINE = 'So nothing has been saved. Record it now?'
+
 /** Where that payment stands. `receiverName` is null when the viewer is the one receiving it. */
 export function duplicateStatusLine(status: string, receiverName: string | null): string {
   if (status === 'confirmed') return 'It is confirmed and counted in the balances.'
   return receiverName === null ? 'It is waiting for you to confirm it. “It’s the same one” confirms it.' : `It is waiting for ${receiverName} to confirm it.`
 }
+
+export const DELETED_REFUSAL = 'That person has deleted their account, so this can’t be recorded for them.'
+export const PAYMENT_CHECK_FAILED = 'Couldn’t check that payment. Check your connection and try again.'
 
 /** A refusal in plain words (by the database's hint). Never a raw message. */
 export function recordPaymentErrorMessage(err: unknown): string {
@@ -91,6 +99,10 @@ export function recordPaymentErrorMessage(err: unknown): string {
       return "That amount doesn't work for this currency. Check the decimals."
     case 'date':
       return "That day hasn't happened yet."
+    case 'archived':
+      return ARCHIVED_REFUSAL
+    case 'account_deleted':
+      return DELETED_REFUSAL
     case 'client_id_taken':
       return "Couldn't record that payment. Close this and try again."
     case 'reload':

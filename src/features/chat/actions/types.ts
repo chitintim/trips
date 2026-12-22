@@ -10,13 +10,15 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { ClaimResponseRow } from '../../../lib/queries/useClaimResponses'
 import type { ChatDeps } from './deps'
-import type { PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
+import type { AskedDuplicate } from '../../../lib/queries/useRecordPayment'
 
 /** One person on the trip as the cards need them. */
 export interface LivePerson {
   user_id: string
   name: string
   active: boolean
+  /** The account has been deleted. */
+  deleted?: boolean
   confirmation_status: string | null
 }
 
@@ -99,7 +101,8 @@ export interface ExecOutcome {
   doneText: string
 }
 
-export type DuplicateChoice = 'same' | 'anyway'
+/** `record`: the payment asked about has been removed, so record this one after all. */
+export type DuplicateChoice = 'same' | 'anyway' | 'record'
 
 export interface ActionModule {
   /** Cheap shape check of `params`. A card whose params fail it shows no Confirm. */
@@ -116,7 +119,11 @@ export interface ActionModule {
   /** Reverse a finished action from its stored `result`. Absent = no Undo for this kind. */
   undo?(action: ChatActionEnvelope, ctx: ExecCtx): Promise<void>
   /** After `execute` refused because the thing seems to be on record already (nothing written): the person's answer. */
-  resolveDuplicate?(action: ChatActionEnvelope, ctx: ExecCtx, choice: DuplicateChoice, existing: PossibleDuplicate): Promise<ExecOutcome>
+  resolveDuplicate?(action: ChatActionEnvelope, ctx: ExecCtx, choice: DuplicateChoice, existing: AskedDuplicate): Promise<ExecOutcome>
+  /** "It went through" on a card that never finished: what is really on record (the result to store), or throws why it cannot be closed as done. */
+  wentThrough?(action: ChatActionEnvelope, ctx: ExecCtx): Promise<Record<string, unknown>>
+  /** `recheck` is run once more after the action has started, with the server's time: the device's clock may be wrong. */
+  recheckOnServerTime?: boolean
   /** Offer Undo on a reviewed card too (the underlying screen can take the change back). */
   undoInReview?: boolean
   /** Refresh what the write changes. */

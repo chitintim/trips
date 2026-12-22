@@ -14,6 +14,7 @@ import { callRpc, isMissingRpc, rpcError, type RpcError } from './useExpenses'
 import { queryKeys } from './queryKeys'
 import { notifyPaymentEventAndRefresh } from './notifyPaymentEvent'
 import type { Settlement } from './useSettlements'
+import { fetchSettlements } from './readSettlements'
 
 /** What record_payment answers. `replayed` = this exact request had been recorded already (a double tap or a retry): nothing new was written. */
 export interface RecordPaymentResult {
@@ -34,6 +35,19 @@ export interface PossibleDuplicate {
   recorded_by: string | null
   recorded_by_name: string
   recorded_at: string
+}
+
+/** A question still open. `gone`: the payment it was about has since been removed. `over`: the person has been told it is more than is owed. */
+export type AskedDuplicate = PossibleDuplicate & { gone?: boolean; over?: boolean }
+
+/** Recorded and counting (or waiting to): a removed or taken-back payment is not. */
+export const isOnRecord = (s: Pick<Settlement, 'status'>) => s.status === 'marked_paid' || s.status === 'confirmed'
+
+/** The trip's payments as the server has them now (never the cache): asked before anyone is told a payment is already there. Throws when it cannot be read. */
+export async function readPaymentsNow(queryClient: ReturnType<typeof useQueryClient>, tripId: string): Promise<Settlement[]> {
+  const rows = await fetchSettlements(tripId)
+  queryClient.setQueryData(queryKeys.settlements(tripId), rows)
+  return rows
 }
 
 export function duplicateOf(err: unknown): PossibleDuplicate | null {

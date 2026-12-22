@@ -48,7 +48,7 @@ export function buildLive(i: Inputs): LiveData {
     tripZone: tripZone(i.trip),
     canManage: i.canManage,
     todoWho: i.todoWho,
-    roster: (i.participants ?? []).map((p) => ({ user_id: p.user_id, name: fullName(p), active: p.active !== false && !isDeletedMember(p), confirmation_status: p.confirmation_status ?? null })),
+    roster: (i.participants ?? []).map((p) => ({ user_id: p.user_id, name: fullName(p), active: p.active !== false && !isDeletedMember(p), confirmation_status: p.confirmation_status ?? null, ...(isDeletedMember(p) ? { deleted: true } : {}) })),
     sections: i.sections ?? [],
     votes: i.votes ?? [],
     passes: i.passes,

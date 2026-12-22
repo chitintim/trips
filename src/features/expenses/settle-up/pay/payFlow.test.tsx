@@ -126,6 +126,58 @@ describe('the return question', () => {
     expect(supabaseMock.rpc.mock.calls[0]).toEqual(['record_payment', expect.objectContaining({ p_trip_id: 't1', p_to_user: 'sam', p_amount: 52, p_method: 'PayPal', p_client_id: 'c1', p_from_user: null })])
   })
 
+  const refusal = { data: null, error: { message: 'x', code: 'P0001', hint: 'possible_duplicate', details: JSON.stringify({ id: 'other', status: 'marked_paid', recorded_by: 'me', recorded_by_name: 'Ada', recorded_at: '2026-12-22T10:00:00Z' }) } }
+  const onServer = (...rows: Record<string, unknown>[]) =>
+    supabaseMock.from.mockImplementation(() => {
+      const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: rows, error: null }) }
+      return q
+    })
+  const calls = () => supabaseMock.rpc.mock.calls.map((c) => c[1] as Record<string, unknown>)
+  const askedTwice = async () => {
+    ui()
+    fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))
+    comeBack()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, mark as paid' }))
+    await screen.findByText('You already recorded this payment')
+  }
+
+  it('already on record: "the same one" sends nothing more', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce(refusal)
+    onServer({ id: 'other', status: 'marked_paid' })
+    await askedTwice()
+    fireEvent.click(screen.getByRole('button', { name: 'It’s the same one' }))
+    await waitFor(() => expect(question()).toBeNull())
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(1)
+    expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('already on record: "Record anyway" sends a new id without asking, and the same one on retry', async () => {
+    supabaseMock.rpc
+      .mockResolvedValueOnce(refusal)
+      .mockResolvedValueOnce({ data: null, error: { message: 'Failed to fetch' } })
+      .mockResolvedValueOnce({ data: { id: 'n1', status: 'marked_paid', replayed: true }, error: null })
+    await askedTwice()
+    fireEvent.click(screen.getByRole('button', { name: 'Record anyway' }))
+    await screen.findByText(/Couldn't record the payment/)
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, mark as paid' }))
+    await waitFor(() => expect(question()).toBeNull())
+    expect(calls()[0]).toMatchObject({ p_client_id: 'c1', p_ask_duplicate: true })
+    expect(calls()[1].p_client_id).not.toBe('c1')
+    expect(calls()[1].p_ask_duplicate).toBe(false)
+    expect(calls()[2]).toMatchObject({ p_client_id: calls()[1].p_client_id, p_ask_duplicate: false })
+  })
+
+  it('already on record but removed since: "the same one" says so, and "Record it" records it', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce({ data: { id: 'n1', status: 'marked_paid', replayed: false }, error: null })
+    onServer()
+    await askedTwice()
+    fireEvent.click(screen.getByRole('button', { name: 'It’s the same one' }))
+    expect(await screen.findByText('That earlier payment has since been removed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Record it' }))
+    await waitFor(() => expect(question()).toBeNull())
+    expect(calls()[1]).toMatchObject({ p_client_id: 'c1', p_ask_duplicate: true })
+  })
+
   it('"Yes" on a frozen payment uses the mark-paid flow', () => {
     ui(payee, 's1')
     fireEvent.click(screen.getByRole('link', { name: 'Pay with Monzo' }))

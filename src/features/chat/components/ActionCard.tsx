@@ -6,11 +6,13 @@ import type { ExecCtx, LiveData } from '../actions/types'
 import { ACTIONS_OFF_MESSAGE, type ChatRpc } from '../lib/chatApi'
 import { canUndo, cardPhase, confirmAction, dismissAction, outcomeLine, resolveDuplicate, resolveStuck, stuckMessage, undoAction, wasUndone, INVALID_MESSAGE, type ConfirmOutcome } from '../lib/confirmFlow'
 import type { DuplicateChoice } from '../actions/types'
-import type { PossibleDuplicate } from '../../../lib/queries/useRecordPayment'
+import type { AskedDuplicate } from '../../../lib/queries/useRecordPayment'
 import { DuplicatePaymentQuestion } from '../../expenses/settle-up/DuplicatePaymentQuestion'
 import type { ChatActionEnvelope } from '../lib/payload'
 import { ActionCardView } from './ActionCardView'
 import { personName } from '../actions/common'
+import { NOT_ON_RECORD } from '../actions/recordPayment'
+import { PAYMENT_CHECK_FAILED } from '../../expenses/settle-up/recordPaymentLogic'
 
 const UNDONE_KEY = 'trips-chat-undone'
 
@@ -33,14 +35,14 @@ function rememberUndone(id: string): void {
 
 // The open "already recorded" questions, kept on the device so that closing the chat does not lose one. Nothing is written while one is open.
 const ASKING_KEY = 'trips-chat-asking'
-function readAsking(): Record<string, PossibleDuplicate> {
+function readAsking(): Record<string, AskedDuplicate> {
   try {
-    return JSON.parse(localStorage.getItem(ASKING_KEY) ?? '{}') as Record<string, PossibleDuplicate>
+    return JSON.parse(localStorage.getItem(ASKING_KEY) ?? '{}') as Record<string, AskedDuplicate>
   } catch {
     return {}
   }
 }
-function rememberAsking(id: string, existing: PossibleDuplicate | null): void {
+function rememberAsking(id: string, existing: AskedDuplicate | null): void {
   try {
     const all = readAsking()
     if (existing) all[id] = existing
@@ -79,9 +81,9 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
   const [blocked, setBlocked] = useState<string | null>(null)
   const [offHere, setOffHere] = useState(false)
   const undone = undoneHere || wasUndone(action)
-  const [asking, setAsking] = useState<PossibleDuplicate | null>(() => readAsking()[action.id] ?? null)
+  const [asking, setAsking] = useState<AskedDuplicate | null>(() => readAsking()[action.id] ?? null)
   const [askError, setAskError] = useState<string | null>(null)
-  const ask = (existing: PossibleDuplicate | null, error: string | null = null) => {
+  const ask = (existing: AskedDuplicate | null, error: string | null = null) => {
     rememberAsking(action.id, existing)
     setAsking(existing)
     setAskError(error)
@@ -168,6 +170,23 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
     }
   }
 
+  // "Not now" once the other payment has been removed: close the card with nothing written
+  const onLeaveUnrecorded = async () => {
+    if (tapped.current) return
+    tapped.current = true
+    setRunning(true)
+    const note = 'Nothing was recorded.'
+    try {
+      const r = await runtime.rpc.finish(action.id, false, null, note)
+      ask(null)
+      runtime.onUpdate(r.action ?? patch('failed', { error: note }))
+    } catch {
+      setAskError("That didn't save. Please try again.")
+    }
+    tapped.current = false
+    setRunning(false)
+  }
+
   // only while the action is still open (another device may have closed it)
   const question =
     asking && (action.status === 'proposed' || action.status === 'executing') ? (
@@ -178,7 +197,8 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
         busy={running}
         error={askError}
         onSame={() => void onAnswer('same')}
-        onAnyway={() => void onAnswer('anyway')}
+        onAnyway={() => void onAnswer(asking.gone ? 'record' : 'anyway')}
+        onNotNow={() => void onLeaveUnrecorded()}
       />
     ) : undefined
 
@@ -206,11 +226,14 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
 
   const onStuckAnswer = async (wentThrough: boolean) => {
     setRunning(true)
+    setMessage(null)
     try {
-      const updated = await resolveStuck(action, wentThrough, runtime.rpc)
+      const updated = await resolveStuck(action, wentThrough, runtime.rpc, runtime.makeCtx())
       runtime.onUpdate(updated ?? patch(wentThrough ? 'done' : 'failed', wentThrough ? { finished_at: new Date().toISOString() } : { error: stuckMessage(action.kind) }))
-    } catch {
-      setBlocked("That didn't save. Please try again.")
+    } catch (err) {
+      // why it cannot be closed as done, or that the answer did not save
+      const why = err instanceof Error && (err.message === NOT_ON_RECORD || err.message === PAYMENT_CHECK_FAILED) ? err.message : null
+      setMessage(why ?? "That didn't save. Please try again.")
     }
     setRunning(false)
   }
@@ -240,7 +263,7 @@ export function ActionCard({ action, live, runtime }: { action: ChatActionEnvelo
       view={view}
       tier={action.requires === 'tap' ? 'tap' : 'review'}
       phase={phase}
-      message={phase === 'stale' ? stale : phase === 'actions_off' ? ACTIONS_OFF_MESSAGE : phase === 'blocked' ? blocked : phase === 'stuck' ? stuckMessage(action.kind) : message ?? action.error}
+      message={phase === 'stale' ? stale : phase === 'actions_off' ? ACTIONS_OFF_MESSAGE : phase === 'blocked' ? blocked : phase === 'stuck' ? message ?? stuckMessage(action.kind) : message ?? action.error}
       doneText={doneText ?? outcomeLine(action)}
       invalid={invalid}
       showUndo={canUndo(action, nowMs, live)}

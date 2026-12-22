@@ -17,6 +17,8 @@ const refuse = (mock: MockBackend) =>
 
 async function record(page: Page, mock: MockBackend, theyPaid = false) {
   await signIn(page, mock, 'participant')
+  // the payment on file, as the server holds it (read again before "the same one" says it is there)
+  mock.db.settlements.push({ id: EXISTING, trip_id: ID.tripPlan, from_user_id: theyPaid ? ID.olive : ID.pat, to_user_id: theyPaid ? ID.pat : ID.olive, amount: 5, currency: 'GBP', status: 'marked_paid', notes: null, payment_method: 'Cash', recorded_adhoc: true, receipt_disputed_at: null, last_retracted_at: null, settled_at: null, created_at: new Date().toISOString(), created_by: ID.olive })
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: /Record a payment/ }).click()
   const sheet = page.getByRole('dialog')

@@ -103,7 +103,6 @@ export interface AnthropicToolDef {
 export interface JsonSchemaFormat {
   type: 'json_schema'
   schema: Record<string, unknown>
-  name?: string
 }
 
 /** Transport controls; never part of the request body. */

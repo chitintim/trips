@@ -14,7 +14,7 @@
  * describes the shape of the drafted batch, not execution privileges.
  */
 import { z } from 'npm:zod@3'
-import { UuidSchema, DateOnlySchema } from './common.ts'
+import { UuidSchema, DateOnlySchema, isRecord } from './common.ts'
 
 /** Caller-supplied key so re-applying the same proposal batch is a no-op. */
 const IdempotencyKeySchema = z.string().min(1).max(128)
@@ -206,192 +206,100 @@ export const AiProposalStatusSchema = z.enum(['pending', 'approved', 'rejected',
 export type AiProposalStatus = z.infer<typeof AiProposalStatusSchema>
 
 /**
- * Hand-written JSON Schema mirror for Claude structured outputs -- one
- * action, discriminated on `type` via `oneOf`. IMPORTANT (learned in prod,
- * parse-receipt outage): Claude's structured-output schemas REJECT
- * `minimum`/`maximum`/`exclusiveMinimum`/`exclusiveMaximum`/`multipleOf` on
- * numbers/integers, and this codebase's convention is to keep these
- * hand-written mirrors to enums/required/types/properties only across the
- * board (no minLength/maxLength/minItems/maxItems either) -- the Zod
- * schemas above keep their .min()/.max()/.length() constraints, enforced
- * on the parsed result, never inside the schema handed to the model.
+ * Hand-written JSON Schema for Claude structured outputs: one action, one `anyOf` branch per `type` (the API
+ * rejects `oneOf`). This is the WIRE shape (see fromWireAction): a text field that does not apply, or that an
+ * update leaves alone, is ""; only numbers, choices and the metadata patch may be left out. The API also rejects
+ * numeric and length limits and open objects, so those stay in the Zod schemas above, enforced on the answer.
  */
+const TEXT = { type: 'string' } as const
+const NUMBER = { type: 'number' } as const
+
+const choice = (values: readonly string[]) => ({ type: 'string', enum: values }) as const
+
+function closed(required: Record<string, object>, optional: Record<string, object> = {}) {
+  return { type: 'object', additionalProperties: false, required: Object.keys(required), properties: { ...required, ...optional } } as const
+}
+
+/** One action: `type` and `idempotency_key` first, then `required`; `optional` last. */
+function action(type: ProposedAction['type'], required: Record<string, object>, optional: Record<string, object> = {}) {
+  return closed({ type: { type: 'string', const: type }, idempotency_key: TEXT, ...required }, optional)
+}
+
+const EVENT_CATEGORIES = ['flight', 'accommodation', 'transport', 'activity', 'dining', 'transfer', 'meeting_point', 'free_time', 'other'] as const
+const PRICE_TYPES = ['per_person_fixed', 'total_split', 'per_person_tiered'] as const
+const RATES = { per_day: NUMBER, flat: NUMBER }
+
+/** The only option metadata the model is asked to write (an object with unlisted keys could only ever come back empty). */
+const OPTION_PATCH = closed(
+  { proposed_date: TEXT, proposed_start_time: TEXT },
+  { pricing: closed({}, { ...RATES, variants: { type: 'array', items: closed({ label: TEXT }, RATES) } }) },
+)
+const SECTION_PATCH = closed({ decision_shape: choice(['vote', 'personal']) })
+
 export const ProposedActionJsonSchema = {
-  oneOf: [
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'trip_id', 'title', 'event_date'],
-      properties: {
-        type: { const: 'create_event' },
-        idempotency_key: { type: 'string' },
-        trip_id: { type: 'string' },
-        title: { type: 'string' },
-        event_date: { type: 'string' },
-        start_time: { type: ['string', 'null'] },
-        end_time: { type: ['string', 'null'] },
-        all_day: { type: 'boolean' },
-        category: {
-          type: 'string',
-          enum: ['flight', 'accommodation', 'transport', 'activity', 'dining', 'transfer', 'meeting_point', 'free_time', 'other'],
-        },
-        location: { type: ['string', 'null'] },
-        description: { type: ['string', 'null'] },
+  anyOf: [
+    action(
+      'create_event',
+      { trip_id: TEXT, title: TEXT, event_date: TEXT, start_time: TEXT, end_time: TEXT, location: TEXT, description: TEXT },
+      { all_day: { type: 'boolean' }, category: choice(EVENT_CATEGORIES) },
+    ),
+    action('create_option', { section_id: TEXT, title: TEXT, description: TEXT, currency: TEXT }, { price: NUMBER, price_type: choice(PRICE_TYPES) }),
+    action(
+      'create_booking_draft',
+      { trip_id: TEXT, option_id: TEXT, title: TEXT, vendor: TEXT, confirmation_ref: TEXT, currency: TEXT, booking_date: TEXT, cancellation_deadline: TEXT },
+      { amount: NUMBER },
+    ),
+    action(
+      'create_expense_draft',
+      { trip_id: TEXT, description: TEXT, amount: NUMBER, currency: TEXT, paid_by: TEXT, payment_date: TEXT, participant_ids: { type: 'array', items: TEXT } },
+      { category: choice(['accommodation', 'transport', 'food', 'activities', 'equipment', 'other']) },
+    ),
+    action('update_event', { event_id: TEXT, title: TEXT, event_date: TEXT, start_time: TEXT, end_time: TEXT, location: TEXT, description: TEXT }),
+    action('update_option', { option_id: TEXT, title: TEXT, description: TEXT, currency: TEXT }, { price: NUMBER, metadata_patch: OPTION_PATCH }),
+    action(
+      'create_section',
+      {
+        trip_id: TEXT,
+        title: TEXT,
+        section_type: choice(['accommodation', 'flights', 'transport', 'equipment', 'insurance', 'activities', 'lessons']),
+        decision_shape: choice(['vote', 'personal']),
+        vote_deadline: TEXT,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'section_id', 'title'],
-      properties: {
-        type: { const: 'create_option' },
-        idempotency_key: { type: 'string' },
-        section_id: { type: 'string' },
-        title: { type: 'string' },
-        description: { type: ['string', 'null'] },
-        price: { type: ['number', 'null'] },
-        currency: { type: ['string', 'null'] },
-        price_type: { type: 'string', enum: ['per_person_fixed', 'total_split', 'per_person_tiered'] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'trip_id', 'title'],
-      properties: {
-        type: { const: 'create_booking_draft' },
-        idempotency_key: { type: 'string' },
-        trip_id: { type: 'string' },
-        option_id: { type: ['string', 'null'] },
-        title: { type: 'string' },
-        vendor: { type: ['string', 'null'] },
-        confirmation_ref: { type: ['string', 'null'] },
-        amount: { type: ['number', 'null'] },
-        currency: { type: ['string', 'null'] },
-        booking_date: { type: ['string', 'null'] },
-        cancellation_deadline: { type: ['string', 'null'] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'trip_id', 'description', 'amount', 'currency'],
-      properties: {
-        type: { const: 'create_expense_draft' },
-        idempotency_key: { type: 'string' },
-        trip_id: { type: 'string' },
-        description: { type: 'string' },
-        amount: { type: 'number' },
-        currency: { type: 'string' },
-        paid_by: { type: ['string', 'null'] },
-        payment_date: { type: 'string' },
-        category: { type: 'string', enum: ['accommodation', 'transport', 'food', 'activities', 'equipment', 'other'] },
-        participant_ids: { type: 'array', items: { type: 'string' } },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'event_id'],
-      properties: {
-        type: { const: 'update_event' },
-        idempotency_key: { type: 'string' },
-        event_id: { type: 'string' },
-        title: { type: 'string' },
-        event_date: { type: 'string' },
-        start_time: { type: ['string', 'null'] },
-        end_time: { type: ['string', 'null'] },
-        location: { type: ['string', 'null'] },
-        description: { type: ['string', 'null'] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'option_id'],
-      properties: {
-        type: { const: 'update_option' },
-        idempotency_key: { type: 'string' },
-        option_id: { type: 'string' },
-        title: { type: 'string' },
-        description: { type: ['string', 'null'] },
-        price: { type: ['number', 'null'] },
-        currency: { type: ['string', 'null'] },
-        metadata_patch: { type: 'object' },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'trip_id', 'title', 'section_type', 'decision_shape'],
-      properties: {
-        type: { const: 'create_section' },
-        idempotency_key: { type: 'string' },
-        trip_id: { type: 'string' },
-        title: { type: 'string' },
-        section_type: {
-          type: 'string',
-          enum: ['accommodation', 'flights', 'transport', 'equipment', 'insurance', 'activities', 'lessons'],
-        },
-        decision_shape: { type: 'string', enum: ['vote', 'personal'] },
-        vote_deadline: { type: ['string', 'null'] },
-        voting_method: { type: 'string', enum: ['single', 'approval', 'ranked'] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'section_id'],
-      properties: {
-        type: { const: 'update_section' },
-        idempotency_key: { type: 'string' },
-        section_id: { type: 'string' },
-        title: { type: 'string' },
-        description: { type: ['string', 'null'] },
-        metadata_patch: { type: 'object' },
-        vote_deadline: { type: ['string', 'null'] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'option_id', 'to_section_id'],
-      properties: {
-        type: { const: 'move_option' },
-        idempotency_key: { type: 'string' },
-        option_id: { type: 'string' },
-        to_section_id: { type: 'string' },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'idempotency_key', 'entity_type', 'entity_id'],
-      properties: {
-        type: { const: 'delete_request' },
-        idempotency_key: { type: 'string' },
-        entity_type: { type: 'string', enum: ['event', 'option', 'booking', 'expense', 'checklist_item'] },
-        entity_id: { type: 'string' },
-        reason: { type: ['string', 'null'] },
-      },
-    },
+      { voting_method: choice(['single', 'approval', 'ranked']) },
+    ),
+    action('update_section', { section_id: TEXT, title: TEXT, description: TEXT, vote_deadline: TEXT }, { metadata_patch: SECTION_PATCH }),
+    action('move_option', { option_id: TEXT, to_section_id: TEXT }),
+    action('delete_request', { entity_type: choice(['event', 'option', 'booking', 'expense', 'checklist_item']), entity_id: TEXT, reason: TEXT }),
   ],
 } as const
 
-/** Hand-written JSON Schema mirror for Claude structured outputs (a whole Proposal: trip_id + source_text + up to 20 actions). */
-export const ProposalJsonSchema = {
-  name: 'Proposal',
+/** What reorganize-plan asks the model for: the actions only (trip_id and source_text are the server's). */
+export const ReorganizeActionsJsonSchema = {
+  name: 'ReorganizePlanActions',
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['trip_id', 'actions'],
-    properties: {
-      trip_id: { type: 'string' },
-      source_text: { type: ['string', 'null'] },
-      actions: {
-        type: 'array',
-        items: ProposedActionJsonSchema,
-      },
-    },
+    required: ['actions'],
+    properties: { actions: { type: 'array', items: ProposedActionJsonSchema } },
   },
 } as const
+
+/** Removes "", empty lists and objects left empty by that, all the way down. */
+function compact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compact)
+  if (!isRecord(value)) return value
+  const out: Record<string, unknown> = {}
+  for (const [k, raw] of Object.entries(value)) {
+    const v = compact(raw)
+    if (typeof v === 'string' && v.trim() === '') continue
+    if (Array.isArray(v) && v.length === 0) continue
+    if (isRecord(v) && Object.keys(v).length === 0) continue
+    out[k] = v
+  }
+  return out
+}
+
+/** One action of the model's JSON (wire shape) as the input of ProposedActionSchema. Validates nothing itself. */
+export function fromWireAction(raw: unknown): unknown {
+  return compact(raw)
+}

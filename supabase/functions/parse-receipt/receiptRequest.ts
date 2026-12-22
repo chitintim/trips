@@ -33,8 +33,9 @@ CORE PRINCIPLES
 8. Record your confidence (0-1) for uncertain fields in the \`confidence\` array, and use \`notes\` for anything unusual you noticed.
 9. Do NOT perform any arithmetic reconciliation yourself, and do NOT adjust any number you read from the receipt to make totals match -- report exactly what is printed, even if it looks internally inconsistent. A separate verification pass handles reconciliation.
 10. The currency must be a 3-letter ISO 4217 code inferred from symbols/context (¥ + Japanese text -> JPY, € -> EUR, £ -> GBP, $ + US context -> USD, etc).
-11. \`receipt_date\` must be YYYY-MM-DD, or null if no date is visible.
-12. If the receipt is a PDF (e.g. an emailed invoice), read it the same way as an image.
+11. \`receipt_date\` must be YYYY-MM-DD, or an empty string if no date is visible.
+12. For any text the receipt does not show (vendor address, an English name, a note), write an empty string; for a number it does not show (a tip, a service charge, a rounding adjustment, a percentage), leave the property out. \`subtotal\` is null when none is printed. Never write 0 or a guess instead.
+13. If the receipt is a PDF (e.g. an emailed invoice), read it the same way as an image.
 
 Return ONLY the structured ReceiptParseResult -- no prose commentary outside the schema.`
 

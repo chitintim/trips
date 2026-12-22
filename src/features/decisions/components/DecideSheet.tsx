@@ -217,7 +217,8 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
                   </span>
                 </button>
                 {voters.length > 0 && (
-                  <div className="flex px-3 pb-3 pl-10">
+                  /* The space around the avatars still picks the option; the avatars themselves only open the list. */
+                  <div className="flex px-3 pb-3 pl-10" onClick={(e) => e.target === e.currentTarget && setPickId(option.id)}>
                     <SelectionAvatars
                       selections={voters.map((v) => ({
                         id: v.id,

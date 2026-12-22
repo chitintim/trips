@@ -218,7 +218,8 @@ describe('who has said they paid: the verb agrees', () => {
   it('the same person twice still says', () => expect(waiting(['a', 'a'])).toBe("Sam says they've paid you, confirm receipt"))
   it('several people say', () => expect(waiting(['a', 'b'])).toBe("2 people say they've paid you, confirm receipt"))
   it('several people who have not received say', () => {
-    const v = run([expense('e1', 300, 'a')], [{ ...settlement('s1', 'me', 'a', 20, 'marked_paid'), disputed_at: '2027-01-03' } as unknown as Settlement])
-    expect(v.note ?? '').not.toMatch(/Sam say /)
+    const disputed = (id: string, to: string) => ({ ...settlement(id, 'me', to, 20, 'marked_paid'), receipt_disputed_at: '2027-01-03' }) as unknown as Settlement
+    const v = run([expense('e1', 300, 'a')], [disputed('s1', 'a'), disputed('s2', 'b')])
+    expect(v.note).toContain("Sam and Raine say £40.00 hasn't arrived")
   })
 })

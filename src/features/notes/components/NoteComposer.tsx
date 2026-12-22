@@ -5,6 +5,15 @@ import { useCreateNote } from '../../../lib/queries/useNotes'
 import { NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
 import type { NoteType } from '../../../types'
 
+/** The sheet's title for the chosen type. Inside a trip these are all notes; "announcement" is only the site-wide one (docs/GLOSSARY.md). */
+const SHEET_TITLE: Record<NoteType, string> = {
+  announcement: 'New note',
+  note: 'New note',
+  reminder: 'New reminder',
+  question: 'New discussion',
+  info: 'New note',
+}
+
 interface NoteFormValues {
   noteType: NoteType
   content: string
@@ -39,7 +48,10 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const trimmedLength = values.content.trim().length
   const canPost = trimmedLength > 0 && trimmedLength <= NOTE_CONTENT_MAX_LENGTH
 
-  const handleCancel = () => confirmClose(() => onCancel?.())
+  // While a post is in flight it cannot be called back, so nothing closes the sheet: "Discard" would still post it.
+  const handleCancel = () => {
+    if (!createNote.isPending) confirmClose(() => onCancel?.())
+  }
 
   const handleSubmit = async () => {
     if (!user || !canPost) return
@@ -60,7 +72,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   // A sheet, not an inline card: its buttons stay pinned above the phone's bottom bar and keyboard.
   return (
     <>
-      <Modal isOpen onClose={handleCancel} title={defaultType === 'announcement' ? 'New announcement' : 'New note'}>
+      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
         <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} submitDisabled={!canPost} onCancel={handleCancel}>
           <div>
             <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Type</span>

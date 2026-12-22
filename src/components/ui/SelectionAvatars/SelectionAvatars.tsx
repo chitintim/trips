@@ -96,6 +96,7 @@ export function SelectionAvatars({
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
   const popoverRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
 
   const visibleSelections = selections.slice(0, maxAvatars)
   const overflowCount = Math.max(0, selections.length - maxAvatars)
@@ -154,6 +155,17 @@ export function SelectionAvatars({
     }
   }, [showPopover])
 
+  // The pop-up is at the end of the page, out of Tab's reach: focus moves to its Close button once it is placed.
+  const placed = showPopover && popoverStyle.visibility !== 'hidden'
+  useEffect(() => {
+    if (placed) closeRef.current?.focus({ preventScroll: true })
+  }, [placed])
+
+  const closeAndReturn = () => {
+    setShowPopover(false)
+    buttonRef.current?.focus({ preventScroll: true })
+  }
+
   // Close on a tap outside, or on Escape. Escape is taken in the capture phase so it closes this and not the sheet underneath.
   useEffect(() => {
     if (!showPopover) return
@@ -162,7 +174,8 @@ export function SelectionAvatars({
       if (!popoverRef.current?.contains(target) && !buttonRef.current?.contains(target)) setShowPopover(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      // Close is the only thing to Tab to, so Tab leaves the pop-up the same way Escape does.
+      if (event.key !== 'Escape' && event.key !== 'Tab') return
       event.preventDefault()
       event.stopPropagation()
       setShowPopover(false)
@@ -178,7 +191,7 @@ export function SelectionAvatars({
 
   // Format timestamp
   const formatTimestamp = (timestamp?: string) => {
-    if (!timestamp) return 'Unknown'
+    if (!timestamp) return null
 
     const date = new Date(timestamp)
     const now = new Date()
@@ -271,7 +284,9 @@ export function SelectionAvatars({
               Who {entityLabel} ({selections.length})
             </h3>
             <button
-              onClick={() => setShowPopover(false)}
+              ref={closeRef}
+              type="button"
+              onClick={closeAndReturn}
               className="text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors p-1"
               aria-label="Close"
             >
@@ -298,9 +313,11 @@ export function SelectionAvatars({
                       <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                         {displayName}
                       </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {formatTimestamp(selection.selected_at)}
-                      </div>
+                      {selection.selected_at && (
+                        <div className="text-xs text-[var(--text-muted)]">
+                          {formatTimestamp(selection.selected_at)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

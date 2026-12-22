@@ -20,7 +20,7 @@ import { callerClient, isTripOrganizer, requireUser, requireTripParticipant, ser
 import { consumeRateLimit, RATE_LIMITS, refundRateLimitToken } from '../_shared/rateLimit.ts'
 import { appBaseUrl, nudgeDeepLink, sanitizeNudgeMessage } from '../_shared/appUrl.ts'
 import { createMessage, extractText } from '../_shared/anthropic.ts'
-import { AiCallError, codedErrorResponse } from '../_shared/aiError.ts'
+import { codedErrorResponse } from '../_shared/aiError.ts'
 import { AI_ESTIMATE_USD, logAiUsage, logBilledFailure, withAiBudget } from '../_shared/usage.ts'
 import { supabaseNudgeReader, verifyNudge } from './facts.ts'
 import { NudgeDraftRequestSchema } from '../_shared/contracts/nudgeDraft.ts'

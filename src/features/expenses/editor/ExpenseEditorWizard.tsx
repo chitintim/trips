@@ -25,7 +25,7 @@ import { newExpenseClientId } from './clientId'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
+import { useFormDraft, useUnsavedChangesGuard, clearDraft as clearStoredDraft } from '../../../lib/forms'
 import { findDuplicateCandidates } from '../lib/duplicateDetection'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
@@ -39,7 +39,7 @@ import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajo
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, seedParticipantIds, participantSelectionChanged, withDefaultPayer, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { emptyItemizedDraft, fromReceiptParseResult, fromExpenseLineItems, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -69,6 +69,8 @@ export interface ExpenseEditorWizardProps {
   trip: Trip
   participants: ParticipantWithUser[]
   allExpenses: ExpenseWithDetails[]
+  /** The signed-in person, from the caller (already loaded there): an unsaved new expense is stored under their id, so nobody else is offered it. */
+  draftOwnerId: string | undefined
   /** Present -> edit mode, seeded from this record. Absent -> fresh create. */
   editingExpense?: ExpenseWithDetails | null
   /** Pre-attached receipt (from quick capture's "refine later" hand-off). */
@@ -92,6 +94,7 @@ export function ExpenseEditorWizard({
   trip,
   participants,
   allExpenses,
+  draftOwnerId,
   editingExpense = null,
   initialReceiptPath = null,
   initialParsedReceipt = null,
@@ -122,7 +125,14 @@ export function ExpenseEditorWizard({
   ) : null
 
   const isEditMode = !!editingExpense
-  const draftKey = `expense-draft:${trip.id}:${editingExpense?.id ?? 'new'}`
+  const draftKey = `expense-draft:${draftOwnerId ?? 'anon'}:${trip.id}:${editingExpense?.id ?? 'new'}`
+  const itemizedDraftKey = `${draftKey}:itemized`
+  /** Opened from a scan (or with the photo of a failed one): what the person just produced wins over anything stored. */
+  const hasScanData = !!(initialReceiptPath || initialParsedData || initialParsedReceipt)
+  // Items left over from an earlier receipt must not turn up under this one. Once, before the itemised screen can read them.
+  useState(() => {
+    if (isOpen && !isEditMode && hasScanData) clearStoredDraft(itemizedDraftKey)
+  })
 
   // Itemized-ness of the RECORD being edited (constant for this editing
   // session, independent of whatever the user does with the split-mode
@@ -158,18 +168,23 @@ export function ExpenseEditorWizard({
     []
   )
 
-  // Draft persistence only makes sense for fresh creates (edit mode always
-  // seeds from the record -- Form & Flow Standard point 2's "edit-modals
-  // always seed from the record", not from a stale autosave). `enabled:
-  // !isEditMode` disables both restore-on-mount and debounced writes for
-  // edit mode, so a stale sessionStorage draft from a different (or the
-  // same) expense can never leak into the form.
+  // Draft persistence only makes sense for an OPEN fresh create. Edit mode always
+  // seeds from the record (Form & Flow Standard point 2). A closed editor
+  // (MoneySpace keeps one mounted) neither reads nor writes: its blank form
+  // used to overwrite the next scan's pre-fill. A scan is saved as it is
+  // typed over, but never replaced by an older stored draft.
   const seededInitialValue = initialReceiptPath ? { ...initialValue, receiptPath: initialReceiptPath } : initialValue
   const {
     values: draft,
     setValues: setDraft,
     clearDraft,
-  } = useFormDraft<ExpenseWizardDraft>(draftKey, seededInitialValue, { enabled: !isEditMode })
+    isRestored,
+  } = useFormDraft<ExpenseWizardDraft>(draftKey, seededInitialValue, {
+    enabled: isOpen && !isEditMode,
+    restore: !hasScanData,
+    shouldPersist: hasDraftContent,
+  })
+  const [showRestored, setShowRestored] = useState(isRestored)
 
   // The signed-in user can arrive after the first render (the draft is seeded once): default the payer to them, never over a choice.
   useEffect(() => {
@@ -187,7 +202,7 @@ export function ExpenseEditorWizard({
   // no per-participant inputs for that mode).
   const [showItemized, setShowItemized] = useState(() => initialValue.splitMode === 'itemized')
   // A scan pre-fills the form, so closing it is already a discard (and costs the scan).
-  const [isDirty, setIsDirty] = useState(() => startsDirty({ parsedData: initialParsedData, parsedReceipt: initialParsedReceipt, receiptPath: initialReceiptPath }))
+  const [isDirty, setIsDirty] = useState(() => isRestored || startsDirty({ parsedData: initialParsedData, parsedReceipt: initialParsedReceipt, receiptPath: initialReceiptPath }))
   const [isSaving, setIsSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -210,9 +225,20 @@ export function ExpenseEditorWizard({
 
   const handleClosed = () => {
     clearDraft()
+    if (!isEditMode) clearStoredDraft(itemizedDraftKey)
     setIsDirty(false)
     setShowItemized(false)
     onClose()
+  }
+
+  /** "Discard" on a restored draft: back to a blank form, staying open. */
+  const discardRestored = () => {
+    clearDraft()
+    clearStoredDraft(itemizedDraftKey)
+    setDraft(withDefaultPayer(initialValue, user?.id))
+    setReceiptFile(null)
+    setIsDirty(false)
+    setShowRestored(false)
   }
 
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !isSaving)
@@ -687,7 +713,7 @@ export function ExpenseEditorWizard({
           // Audit #3c: sessionStorage draft persistence, disabled in edit
           // mode so re-editing an already-itemized expense always seeds
           // from the saved line items (Form & Flow Standard point 2).
-          draftKey={`${draftKey}:itemized`}
+          draftKey={itemizedDraftKey}
           draftEnabled={!isEditMode}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
@@ -728,9 +754,18 @@ export function ExpenseEditorWizard({
       )}
     </div>
   ) : undefined
+  const restoredSlot = showRestored ? (
+    <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-3 py-2 text-sm text-[var(--text-secondary)]" role="status">
+      <span>Restored your unsaved expense</span>
+      <Button type="button" variant="ghost" size="sm" onClick={discardRestored}>
+        Discard
+      </Button>
+    </div>
+  ) : null
   const topSlot =
-    staleNoticeEl || choiceSlot ? (
+    staleNoticeEl || choiceSlot || restoredSlot ? (
       <div className="space-y-3">
+        {restoredSlot}
         {staleNoticeEl}
         {choiceSlot}
       </div>

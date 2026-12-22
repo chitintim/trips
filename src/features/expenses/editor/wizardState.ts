@@ -70,6 +70,11 @@ export function emptyWizardDraft(defaults: {
   }
 }
 
+/** Only a form with something typed or attached is worth keeping: an untouched one is never stored, so it can never be "restored" over anything. */
+export function hasDraftContent(draft: ExpenseWizardDraft): boolean {
+  return !!(draft.amount.trim() || draft.description.trim() || draft.vendorName.trim() || draft.receiptPath)
+}
+
 /** A new expense's payer is the signed-in user; if they were not known when the draft was made, fill it in later but never over a choice. */
 export function withDefaultPayer(draft: ExpenseWizardDraft, userId: string | undefined): ExpenseWizardDraft {
   return draft.paidBy || !userId ? draft : { ...draft, paidBy: userId }

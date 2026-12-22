@@ -198,6 +198,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         trip={trip}
         participants={participants}
         allExpenses={expenses}
+        draftOwnerId={user?.id}
         editingExpense={editingExpense}
       />
 

@@ -65,6 +65,7 @@ const FILE_PAIRS = [
     '../../../lib/queries/useSettlements': './balanceTypes',
   }],
   ['src/lib/tripWindow.ts', 'supabase/functions/_shared/tripWindow.ts', 'tripWindow', {}],
+  ['src/features/organizer/lib/chaseSettings.ts', 'supabase/functions/_shared/chaseSettings.ts', 'chaseSettings', { '../../../types/database.types': './todos/deps/json' }],
   ['src/lib/ideasBucket.ts', 'supabase/functions/_shared/ideasBucket.ts', 'ideas', {}],
   ['src/lib/todos/types.ts', 'supabase/functions/_shared/todos/types.ts', 'todos', {
     '../../types/database.types': './deps/json',

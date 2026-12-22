@@ -22,6 +22,13 @@ Deno.test('isTripOpenForReminders: completed and past-end trips are skipped', ()
   assertEquals(isTripOpenForReminders({ status: 'booking_details', end_date: null }, now), true)
 })
 
+Deno.test('isTripOpenForReminders: the end day lasts until the last minute of that day on the TRIP\'s clock', () => {
+  const t = { status: 'trip_ongoing', end_date: '2026-11-16', time_zone: 'Asia/Hong_Kong' }
+  assertEquals(isTripOpenForReminders(t, new Date('2026-11-16T15:30:00Z')), true) // 23:30 in Hong Kong, still the last day
+  assertEquals(isTripOpenForReminders(t, new Date('2026-11-16T16:30:00Z')), false) // 00:30 the next day in Hong Kong
+  assertEquals(isTripOpenForReminders({ ...t, time_zone: null }, new Date('2026-11-16T16:30:00Z')), true) // London: 16:30 on the last day
+})
+
 Deno.test('isSectionClosed', () => {
   assertEquals(isSectionClosed({ status: 'completed' }), true)
   assertEquals(isSectionClosed({ status: 'in_progress' }), false)
@@ -32,6 +39,9 @@ Deno.test('joinedAfterDueDate: only people who joined after the due day ended', 
   assertEquals(joinedAfterDueDate('2026-11-11T00:00:00Z', '2026-11-10'), true)
   assertEquals(joinedAfterDueDate('2026-10-01T00:00:00Z', '2026-11-10'), false)
   assertEquals(joinedAfterDueDate(null, '2026-11-10'), false)
+  // the due day ends at midnight on the trip's clock: 17:00 UTC on the 10th is already the 11th in Hong Kong
+  assertEquals(joinedAfterDueDate('2026-11-10T17:00:00Z', '2026-11-10', 'Asia/Hong_Kong'), true)
+  assertEquals(joinedAfterDueDate('2026-11-10T17:00:00Z', '2026-11-10', 'Europe/London'), false)
 })
 
 Deno.test('chaseScopes: money reminders stay on for finished trips; planning chases stop', () => {

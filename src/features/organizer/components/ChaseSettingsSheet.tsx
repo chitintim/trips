@@ -10,6 +10,7 @@ import type { Json } from '../../../types/database.types'
 
 interface ChaseFormValues {
   enabled: boolean
+  paused: boolean
   actionReminders: boolean
   autoDecide: boolean
   delayHours: string
@@ -23,6 +24,7 @@ interface ChaseFormValues {
 function fromSettings(s: ChaseSettings, aiAutonomy: AiAutonomy): ChaseFormValues {
   return {
     enabled: s.enabled,
+    paused: s.paused,
     actionReminders: s.action_reminders,
     autoDecide: s.auto_decide,
     delayHours: String(s.delay_hours),
@@ -89,6 +91,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
     }
     const settings: ChaseSettings = {
       enabled: values.enabled,
+      paused: values.paused,
       action_reminders: values.actionReminders,
       auto_decide: values.autoDecide,
       delay_hours: delay,
@@ -112,11 +115,11 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           ai_autonomy: values.aiAutonomy,
         } as Json,
       })
-      logActivity({ verb: 'chase_settings_updated', metadata: { enabled: settings.enabled, ai_autonomy: values.aiAutonomy } })
+      logActivity({ verb: 'chase_settings_updated', metadata: { enabled: settings.enabled, paused: settings.paused, ai_autonomy: values.aiAutonomy } })
       showToast({
         type: 'success',
-        message: settings.enabled ? 'Auto-chase enabled' : 'Auto-chase settings saved',
-        description: settings.enabled ? 'Laggards get one bundled email per day, max.' : undefined,
+        message: settings.paused ? 'Reminders paused' : settings.enabled ? 'Reminders are on' : 'Reminder settings saved',
+        description: settings.enabled && !settings.paused ? 'Each person gets one email a day, at about 8 am on their own clock.' : undefined,
       })
       clearDraft()
       onClose()
@@ -126,8 +129,25 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Auto-chase settings">
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" title="Reminder settings">
       <div className="space-y-5">
+        <label className="flex items-start gap-3 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border-default)] p-3">
+          <input
+            type="checkbox"
+            checked={values.paused}
+            onChange={(e) => updateField('paused', e.target.checked)}
+            className="mt-1 w-5 h-5 accent-accent-600"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Pause every reminder email for this trip</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Stops the daily email, the to-do deadline reminders and the receipt deadline reminders, whatever the settings below say.
+              Still sent: receipts you send to the table, payment emails, the result of a receipt, and an offer of a place from the waitlist,
+              because each of those answers something a person just did.
+            </span>
+          </span>
+        </label>
+
         <label className="flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
@@ -136,11 +156,12 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
             className="mt-1 w-5 h-5 accent-accent-600"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">Enable auto-chase for this trip</span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">Remind people by email</span>
             <span className="block text-xs text-[var(--text-muted)] mt-0.5">
-              A daily job emails each laggard a deep link to their exact to-do — unanswered questions, unclaimed items,
-              unanswered "Are you coming?", unpaid payments. Off by default; nobody is emailed about these until you turn it on.
-              This does not cover to-do deadline reminders — see below, those run separately and are on by default.
+              Each person gets at most one email a day, at about 8 am on their own clock, with a link to exactly what they still owe:
+              unanswered questions, unclaimed receipt items, &quot;Are you coming?&quot;, unpaid payments and trip countdown nudges.
+              On for new trips. People can switch these emails off themselves in their profile or from the link in the email.
+              To-do deadline reminders are separate, see below.
             </span>
           </span>
         </label>
@@ -153,11 +174,11 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
             className="mt-1 w-5 h-5 accent-accent-600"
           />
           <span>
-            <span className="block text-sm font-medium text-[var(--text-primary)]">To-do deadline reminders (on by default)</span>
+            <span className="block text-sm font-medium text-[var(--text-primary)]">To-do deadline reminders</span>
             <span className="block text-xs text-[var(--text-muted)] mt-0.5">
-              Any to-do with a deadline already emails whoever it's assigned to (or the whole group) — 7 days
-              before, 1 day before, and once overdue. This runs for every trip regardless of the toggle above,
-              because giving a to-do a deadline is itself the opt-in. Turn this off to silence those emails too.
+              Any to-do with a deadline emails whoever it is assigned to (or the whole group) 7 days before, 1 day before, and once
+              it is overdue. These go out even if &quot;Remind people by email&quot; is off, because giving a to-do a deadline is itself the
+              request for a reminder. Turn this off to silence them.
             </span>
           </span>
         </label>
@@ -208,8 +229,14 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
               onChange={(e) => updateField('quietEnabled', e.target.checked)}
               className="w-5 h-5 accent-accent-600"
             />
-            <span className="text-sm font-medium text-[var(--text-primary)]">Quiet hours (no emails)</span>
+            <span className="text-sm font-medium text-[var(--text-primary)]">Quiet hours (no reminder emails)</span>
           </label>
+          {values.quietEnabled && (
+            <p className="pl-8 text-xs text-[var(--text-muted)]">
+              These hours are on your friends&apos; local time: someone in Hong Kong is not emailed at 3 am just because it is
+              evening in London.
+            </p>
+          )}
           {values.quietEnabled && (
             <div className="grid grid-cols-2 gap-3 pl-8">
               <Select
@@ -229,9 +256,8 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
         </div>
 
         <p className="rounded-[var(--radius-md)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-muted)]">
-          ✉️ Emails go out only if the email channel (Brevo) is configured on the server. If it isn't, auto-chase
-          still runs and queues WhatsApp-ready drafts on this board instead — and people who opted out of emails are
-          never contacted.
+          Emails only go out once email is set up on the server. People who turned reminder emails off are never emailed. You can see
+          what was sent, and what was not, in the Emails tab.
         </p>
 
         <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">

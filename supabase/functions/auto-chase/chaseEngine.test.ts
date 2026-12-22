@@ -272,13 +272,18 @@ Deno.test('rsvp chase (c): open people are still chased when places are free', (
   assert(!st.get('g1')!.chaseable)
 })
 
-Deno.test('rsvp chase (c): the window runs to the end of the deadline day (UTC)', () => {
+Deno.test('rsvp chase (c): the window runs to the end of the deadline day on the trip\'s clock', () => {
   const d = '2026-11-18T09:00:00Z'
   assert(withinRsvpChaseWindow(d, new Date('2026-11-18T23:00:00Z'))) // same day, hours after the stored time
   assert(!withinRsvpChaseWindow(d, new Date('2026-11-19T00:00:00Z'))) // next day
   assert(withinRsvpChaseWindow(d, new Date('2026-11-16T00:01:00Z'))) // just under 72h before the end
   assert(!withinRsvpChaseWindow(d, new Date('2026-11-15T23:00:00Z'))) // 72h+ before the end
   assert(withinRsvpChaseWindow('2026-11-18', new Date('2026-11-18T23:00:00Z'))) // date-only value
+  // Hong Kong: the 18th ends at 16:00 UTC, so 17:00 UTC on the 18th is already too late there but not in London
+  const hk = 'Asia/Hong_Kong'
+  assert(withinRsvpChaseWindow('2026-11-18T00:00:00Z', new Date('2026-11-18T15:00:00Z'), hk))
+  assert(!withinRsvpChaseWindow('2026-11-18T00:00:00Z', new Date('2026-11-18T17:00:00Z'), hk))
+  assert(withinRsvpChaseWindow('2026-11-18T00:00:00Z', new Date('2026-11-18T17:00:00Z'), 'Europe/London'))
 })
 
 Deno.test('rsvp chase (d): a stated date that arrived is not chased after the deadline or when full', () => {

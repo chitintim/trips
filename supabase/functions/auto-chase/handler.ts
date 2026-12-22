@@ -1,0 +1,198 @@
+// auto-chase: the hourly reminder job. Called by pg_cron (and by an operator with the service key). Runs with the SERVICE ROLE: it scans open loops across
+// trips and writes the notifications log; it never writes trip data except the things the job has always done by itself (moving a trip's stage when its
+// dates say so, deciding a question at its deadline, applying a receipt's claim deadline, writing a waitlist offer).
+//
+// ONE RUN, in this order (each step is fail-soft: a step that fails is logged and the next one still runs):
+//   0. mode          reminder_engine_config.mode: 'off' (do nothing), 'dry_run' (the default: everything below, but NO email, NO claim rows, NO waitlist
+//                    writes; what WOULD be sent is returned and logged), 'live'. A request body {"dry_run": true} forces a dry run.
+//   1. what moves by itself   stage sync, auto-decide (state only; the "we have an answer" email is announced later by the daily email)
+//   2. waitlist      clear expired offers, offer a free place to the next person, email every live offer that has no email yet (own email, not held for 08:00)
+//   3. reminders     collect every open loop, apply caps, mutes, opt-outs, quiet hours; send each person's ONE email for the day when it is due on THEIR clock
+//   4. receipts      receipt deadline reminders, apply passed deadlines, recoverable result notices
+//   5. log           one reminder_run_log row (counts, and in a dry run the plan), and old log rows are deleted
+// Hourly cadence, idempotent: every email is claimed in `notifications` before it is sent (send.ts), so overlapping or repeated runs cannot double-send.
+// docs/REMINDERS.md and schedule.ts describe every reminder: trigger, recipient, timing, de-dup key, cap, switches.
+//
+// Test entrypoint: POST {"test_digest": {"trip_id", "user_id", "to_email"}} (testDigest.ts).
+import { handleCorsPreflight } from '../_shared/cors.ts'
+import { errorResponse, jsonResponse, UnauthorizedError } from '../_shared/errors.ts'
+import { type EmailSender, getEmailSender } from '../_shared/emailSender.ts'
+import { appBaseUrl } from '../_shared/appUrl.ts'
+import { serviceClient } from '../_shared/supabaseClients.ts'
+import { unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
+import { loadEngineConfig, loadParticipants, loadTrips } from './loaders.ts'
+import { autoDecidePass } from './runAutoDecide.ts'
+import { runReceipts } from './runReceipts.ts'
+import { runReminders } from './runReminders.ts'
+import { runStageSync } from './runStageSync.ts'
+import { runWaitlist } from './runWaitlist.ts'
+import { giveUpOldAttempts } from './send.ts'
+import { handleTestDigest } from './testDigest.ts'
+import type { Db, EngineMode, PlannedEmail, RunOptions } from './types.ts'
+
+export const LOG_KEEP_DAYS = 30
+/** Resend allows two requests a second by default: stay under it. */
+export const DEFAULT_PACE_MS = 600
+
+export interface HandlerDeps {
+  db: Db
+  sender: EmailSender
+  now: () => Date
+  /** The service-role key, for the "operator" credential. */
+  serviceRoleKey: string | null
+  options: Partial<RunOptions>
+}
+
+export function productionDeps(): HandlerDeps {
+  return {
+    db: serviceClient(),
+    sender: getEmailSender(),
+    now: () => new Date(),
+    serviceRoleKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? null,
+    options: {},
+  }
+}
+
+/** Compare two secrets without leaking, through timing, how much of one matched. */
+export function safeEqual(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a)
+  const y = new TextEncoder().encode(b)
+  let diff = x.length ^ y.length
+  const n = Math.max(x.length, y.length)
+  for (let i = 0; i < n; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0)
+  return diff === 0
+}
+
+/** Cron / service role only: the service key as the bearer, or the x-cron-secret header matching app_secrets.auto_chase_cron_secret. */
+export async function authorise(req: Request, deps: HandlerDeps): Promise<void> {
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (token && deps.serviceRoleKey && safeEqual(token, deps.serviceRoleKey)) return
+  const cronSecret = req.headers.get('x-cron-secret')
+  if (cronSecret) {
+    const { data } = await deps.db.from('app_secrets').select('value').eq('name', 'auto_chase_cron_secret').maybeSingle()
+    if (data?.value && safeEqual(String(data.value), cronSecret)) return
+  }
+  throw new UnauthorizedError('auto-chase is cron/service-role only')
+}
+
+export interface RunResult {
+  success: true
+  mode: EngineMode
+  mode_source: 'database' | 'default' | 'request'
+  stages_moved: unknown[]
+  auto_decide: unknown
+  waitlist: Record<string, number>
+  waitlist_offers: unknown[]
+  reminders: Record<string, number>
+  escalations: unknown[]
+  receipt_passes: unknown
+  emails_sent: number
+  email_channel_available: boolean
+  planned: PlannedEmail[]
+}
+
+function resolveOptions(deps: HandlerDeps, mode: EngineMode, digestHour: number): RunOptions {
+  return {
+    mode,
+    digestHour,
+    appBaseUrl: appBaseUrl(),
+    paceMs: DEFAULT_PACE_MS,
+    unsubscribeSecret: unsubscribeSecret(),
+    functionsBaseUrl: null,
+    ...deps.options,
+  }
+}
+
+export async function runAll(deps: HandlerDeps, body: Record<string, unknown> = {}): Promise<RunResult | { success: true; mode: 'off' }> {
+  const { db, sender } = deps
+  const now = deps.now()
+  const config = await loadEngineConfig(db)
+  const forcedDry = body.dry_run === true
+  const mode: EngineMode = forcedDry && config.mode !== 'off' ? 'dry_run' : config.mode
+  const opts = resolveOptions(deps, mode, config.digestHour)
+  if (mode === 'off') {
+    console.log('[auto-chase] mode is off: nothing to do')
+    return { success: true, mode: 'off' }
+  }
+
+  const planned: PlannedEmail[] = []
+  const runStarted = Date.now()
+  try {
+    if (mode === 'live') await giveUpOldAttempts(db, now)
+
+    const trips = await loadTrips(db, now)
+    // 1. what moves by itself
+    const stagesMoved = await runStageSync(db, now, trips)
+    for (const m of stagesMoved) { const t = trips.find((x) => x.id === m.trip_id); if (t) t.status = m.to }
+    const autoDecide = await autoDecidePass(db, now, trips)
+
+    const participants = await loadParticipants(db, trips.map((t) => t.id))
+
+    // 2. waitlist
+    const waitlist = await runWaitlist(db, sender, now, opts, { trips, participants })
+    planned.push(...waitlist.planned)
+
+    // 3. reminders
+    const reminders = await runReminders(db, sender, now, opts, { trips, participants })
+    planned.push(...reminders.planned)
+
+    // 4. receipts
+    const receipts = await runReceipts(db, sender, now, opts)
+
+    const result: RunResult = {
+      success: true,
+      mode,
+      mode_source: forcedDry ? 'request' : config.fromDatabase ? 'database' : 'default',
+      stages_moved: stagesMoved,
+      auto_decide: autoDecide,
+      waitlist: waitlist.counts,
+      waitlist_offers: waitlist.offers,
+      reminders: { ...reminders.counts, scanned_trips: reminders.scanned_trips, failed_trips: reminders.failed_trips },
+      escalations: reminders.escalations,
+      receipt_passes: receipts,
+      emails_sent: (reminders.counts.emails_sent ?? 0) + (waitlist.counts.offer_emails_sent ?? 0),
+      email_channel_available: sender.available,
+      planned,
+    }
+    await writeRunLog(db, { mode, ok: true, counts: summaryCounts(result), plan: mode === 'dry_run' ? planned : null, error: null }, now)
+    console.log('[auto-chase] run done', JSON.stringify({ mode, ms: Date.now() - runStarted, ...summaryCounts(result) }))
+    return result
+  } catch (e) {
+    const message = (e instanceof Error ? e.message : String(e)).replace(/[^\s<>"',;]+@[^\s<>"',;]+/g, '[address]').slice(0, 300)
+    await writeRunLog(db, { mode, ok: false, counts: {}, plan: null, error: message }, now)
+    throw e
+  }
+}
+
+/** The numbers worth keeping per run (no names, no addresses). */
+export function summaryCounts(r: RunResult): Record<string, unknown> {
+  return { emails_sent: r.emails_sent, reminders: r.reminders, waitlist: r.waitlist, stages_moved: r.stages_moved.length, escalations: r.escalations.length, planned: r.planned.length }
+}
+
+async function writeRunLog(db: Db, row: { mode: string; ok: boolean; counts: unknown; plan: unknown; error: string | null }, now: Date): Promise<void> {
+  try {
+    const { error } = await db.from('reminder_run_log').insert({ mode: row.mode, ok: row.ok, counts: row.counts, plan: row.plan, error: row.error })
+    if (error) { console.warn('[auto-chase] run log not written:', error.code ?? ''); return }
+    const cutoff = new Date(now.getTime() - LOG_KEEP_DAYS * 24 * 3600_000).toISOString()
+    await db.from('reminder_run_log').delete().lt('run_at', cutoff)
+  } catch {
+    /* the log is a convenience: never fail a run because of it */
+  }
+}
+
+export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Response> {
+  const preflight = handleCorsPreflight(req)
+  if (preflight) return preflight
+  try {
+    await authorise(req, deps)
+    let body: Record<string, unknown> = {}
+    try { body = await req.json() } catch { body = {} }
+    if (body && typeof body === 'object' && body.test_digest) {
+      const config = await loadEngineConfig(deps.db)
+      return await handleTestDigest(deps.db, deps.sender, deps.now(), resolveOptions(deps, config.mode, config.digestHour), body.test_digest as { trip_id?: string; user_id?: string; to_email?: string })
+    }
+    return jsonResponse(await runAll(deps, body && typeof body === 'object' ? body : {}))
+  } catch (error) {
+    return errorResponse(error)
+  }
+}

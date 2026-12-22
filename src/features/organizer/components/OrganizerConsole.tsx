@@ -8,6 +8,7 @@ import { BookingsTracker } from './BookingsTracker'
 import { ActivityFeedPanel } from './ActivityFeedPanel'
 import { EmailsPanel } from './EmailsPanel'
 import { ChaseSettingsSheet } from './ChaseSettingsSheet'
+import { RemindersOffCard } from './RemindersOffCard'
 import { parseChaseSettings } from '../lib/chaseSettings'
 
 export interface OrganizerConsoleProps {
@@ -98,13 +99,15 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
             ]}
           />
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setChaseOpen(true)} title="Auto-chase settings" className="shrink-0">
-          ⚙️ Chase{' '}
-          <span className={chase.enabled ? 'text-success-600 font-medium' : 'text-[var(--text-muted)]'}>
-            {chase.enabled ? 'on' : 'off'}
+        <Button variant="ghost" size="sm" onClick={() => setChaseOpen(true)} title="Reminder settings" className="shrink-0">
+          ⚙️ Reminders{' '}
+          <span className={chase.enabled && !chase.paused ? 'text-success-600 font-medium' : 'text-[var(--text-muted)]'}>
+            {chase.paused ? 'paused' : chase.enabled ? 'on' : 'off'}
           </span>
         </Button>
       </div>
+
+      <RemindersOffCard trip={trip} />
 
       {view === 'waiting' && <WaitingOnBoard trip={trip} />}
       {view === 'bookings' && <BookingsTracker trip={trip} />}

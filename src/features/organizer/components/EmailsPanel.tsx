@@ -1,49 +1,37 @@
 import { useMemo, useState } from 'react'
-import { formatDistanceToNow } from 'date-fns'
-import { EmptyState, Select, Skeleton, UserAvatar } from '../../../components/ui'
-import { useNotifications } from '../../../lib/queries/useNotifications'
-import { useParticipants } from '../../../lib/queries/useTrip'
-import { useActions } from '../../../lib/queries/useActions'
+import { Badge, Button, EmptyState, Select, Skeleton, UserAvatar } from '../../../components/ui'
+import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
+import { formatDateTime, zoneTimeLabel } from '../../../lib/time'
+import { zoneOfTrip } from '../lib/tripClock'
 import { describeNotificationKind } from '../lib/activity'
+import { DAILY_LOCK_KIND, emailLogStatus } from '../lib/emailLog'
+import { EMAIL_LOG_PAGE, useEmailLog } from '../lib/useEmailLog'
 
 export interface EmailsPanelProps {
   tripId: string
 }
 
 /**
- * Organizer "Emails" panel: every email the app has actually sent about
- * this trip (recipient, what it was about, when), newest first.
+ * Organiser "Emails" panel: what was sent about this trip, to whom, and whether it went. Newest first.
  *
- * Source: the `notifications` table, written by the auto-chase edge
- * function (the ONLY sender of trip-related email in this codebase as of
- * 2026-07 — nudge-draft only drafts WhatsApp text, and invitations/signup
- * go through Supabase Auth's own emails, which are account-level rather
- * than "about this trip" and aren't logged here). auto-chase logs one row
- * per reminder it decides to send, with `channel` recording whether the
- * email actually went out ('email') or was skipped (no provider configured,
- * the recipient opted out, or the send failed — 'skipped'). We only show
- * `channel === 'email'` rows here, since a 'skipped' row is precisely a
- * case where NO email was sent — showing it would overclaim.
- *
- * Entity titles: `notifications` doesn't store a description, only
- * entity_type/entity_id. We resolve titles for entity_type 'trip_action'
- * (the dominant real-world case — the 7d/1d/overdue action-deadline
- * ladder) via the already-standard useActions() cache; other entity types
- * (expense/settlement/booking/planning_section, only reachable via opt-in
- * chase settings) render with their kind label but no quoted title rather
- * than adding several more per-panel fetches for a rarer path.
+ * Source: the `notifications` table, written by the reminder engine (auto-chase) and by the payment and receipt notice functions. Each row
+ * says what the email was about (`title`, saved when it was sent), and carries a status: sent, will retry, not sent (with the plain reason), or
+ * sending. The per-person daily lock rows (kind 'digest') are bookkeeping and are not listed.
+ * Times are shown on the trip's own clock, with its name.
  */
 export function EmailsPanel({ tripId }: EmailsPanelProps) {
-  const { data: notifications, isLoading: notificationsLoading } = useNotifications(tripId)
-  const { data: participants, isLoading: participantsLoading } = useParticipants(tripId)
-  const { data: actions, isLoading: actionsLoading } = useActions(tripId)
+  const [limit, setLimit] = useState(EMAIL_LOG_PAGE)
+  const { data: trip } = useTrip(tripId)
+  const { data: rows, isLoading: rowsLoading, isFetching } = useEmailLog(tripId, limit)
+  const { data: participants, isLoading: participantsLoading } = useAllParticipants(tripId)
   const [kindFilter, setKindFilter] = useState<string>('all')
+  const [onlyNotSent, setOnlyNotSent] = useState(false)
 
   const usersById = useMemo(() => {
     const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
     for (const p of participants ?? []) {
       map.set(p.user_id, {
-        name: p.user?.full_name || p.user?.email || 'Someone',
+        name: p.user?.full_name || p.user?.email || 'A former member',
         avatar_url: p.user?.avatar_url ?? null,
         avatar_data: p.user?.avatar_data ?? null,
       })
@@ -51,36 +39,29 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
     return map
   }, [participants])
 
-  const actionTitleById = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const a of actions ?? []) map.set(a.id, a.title)
-    return map
-  }, [actions])
-
-  // Only rows that represent an email that actually went out — 'skipped'
-  // rows are reminders auto-chase decided NOT to email (see file header).
-  const emailsSent = useMemo(() => (notifications ?? []).filter((n) => n.channel === 'email'), [notifications])
+  const listed = useMemo(() => (rows ?? []).filter((n) => n.kind !== DAILY_LOCK_KIND), [rows])
+  const visible = useMemo(() => (onlyNotSent ? listed.filter((n) => emailLogStatus(n).notSent) : listed), [listed, onlyNotSent])
+  const notSentCount = useMemo(() => listed.filter((n) => emailLogStatus(n).notSent).length, [listed])
 
   const kindOptions = useMemo(() => {
-    const seen = [...new Set(emailsSent.map((n) => n.kind))].sort()
+    const seen = [...new Set(visible.map((n) => n.kind))].sort()
     return [
-      { value: 'all', label: `All kinds (${emailsSent.length})` },
+      { value: 'all', label: `All kinds (${visible.length})` },
       ...seen.map((kind) => ({ value: kind, label: describeNotificationKind(kind).label })),
     ]
-  }, [emailsSent])
+  }, [visible])
 
-  const filtered = kindFilter === 'all' ? emailsSent : emailsSent.filter((n) => n.kind === kindFilter)
+  const filtered = kindFilter === 'all' ? visible : visible.filter((n) => n.kind === kindFilter)
+  const zone = zoneOfTrip(trip)
 
-  const isLoading = notificationsLoading || participantsLoading || actionsLoading
+  if (rowsLoading || participantsLoading) return <Skeleton variant="list" lines={5} />
 
-  if (isLoading) return <Skeleton variant="list" lines={5} />
-
-  if (emailsSent.length === 0) {
+  if (listed.length === 0) {
     return (
       <EmptyState
         icon="📭"
-        title="No emails logged yet"
-        description="Automated reminder emails sent by the trip's chase engine will show up here as they go out."
+        title="No emails yet"
+        description="Reminder emails for this trip will be listed here as they go out, with whether each one was sent."
         compact
       />
     )
@@ -89,20 +70,26 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
   return (
     <div className="space-y-3">
       <p className="text-xs text-[var(--text-muted)]">
-        Emails we&apos;ve logged — automated reminders sent by the trip&apos;s chase engine. This isn&apos;t
-        necessarily every email ever sent about the trip, only the ones the sender recorded.
+        The reminder emails for this trip, newest first. Times are on the trip&apos;s clock ({zoneTimeLabel(zone)}).
       </p>
 
-      {kindOptions.length > 2 && (
-        <Select
-          size="sm"
-          fullWidth={false}
-          value={kindFilter}
-          onChange={(e) => setKindFilter(e.target.value)}
-          options={kindOptions}
-          aria-label="Filter by email type"
-        />
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {kindOptions.length > 2 && (
+          <Select
+            size="sm"
+            fullWidth={false}
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value)}
+            options={kindOptions}
+            aria-label="Filter by email type"
+          />
+        )}
+        {notSentCount > 0 && (
+          <Button size="sm" variant={onlyNotSent ? 'primary' : 'secondary'} onClick={() => setOnlyNotSent((v) => !v)} aria-pressed={onlyNotSent}>
+            Not sent ({notSentCount})
+          </Button>
+        )}
+      </div>
 
       {filtered.length === 0 ? (
         <EmptyState icon="🔍" title="No emails match this filter" compact />
@@ -111,41 +98,41 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
           {filtered.map((n) => {
             const recipient = usersById.get(n.user_id)
             const { icon, label } = describeNotificationKind(n.kind)
-            // The log stores only the action's id, so a reminder for an action
-            // that has since been deleted would otherwise render with a blank
-            // subject -- say so instead.
-            const entityTitle =
-              n.entity_type === 'trip_action' && n.entity_id
-                ? (actionTitleById.get(n.entity_id) ?? '(to-do since deleted)')
-                : undefined
+            const status = emailLogStatus(n)
             return (
               <li key={n.id} className="flex items-start gap-3 py-2.5">
                 {recipient ? (
                   <UserAvatar avatarData={recipient} size="sm" />
                 ) : (
-                  <span
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-sm"
-                    aria-hidden="true"
-                  >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-sm" aria-hidden="true">
                     {icon}
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-[var(--text-primary)]">
-                    <span className="mr-1" aria-hidden="true">
-                      {icon}
-                    </span>
-                    <span className="font-medium">{recipient?.name ?? 'Someone'}</span> — {label}
-                    {entityTitle && <> — &quot;{entityTitle}&quot;</>}
+                  <p className="break-words text-sm text-[var(--text-primary)]">
+                    <span className="font-medium">{recipient?.name ?? 'A former member'}</span> — {label}
+                    {n.title && <> — &quot;{n.title}&quot;</>}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
-                    {formatDistanceToNow(new Date(n.sent_at), { addSuffix: true })}
+                    {formatDateTime(n.sent_at, zone)}
+                    {status.reason && <> · {status.reason}</>}
                   </p>
                 </div>
+                <Badge variant={status.tone} size="sm">
+                  {status.label}
+                </Badge>
               </li>
             )
           })}
         </ul>
+      )}
+
+      {(rows?.length ?? 0) >= limit && (
+        <div className="flex justify-center">
+          <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + EMAIL_LOG_PAGE)} isLoading={isFetching}>
+            Show more
+          </Button>
+        </div>
       )}
     </div>
   )

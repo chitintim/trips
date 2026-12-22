@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1'
-import { invitationProblem, isBadEmailError, isEmailExistsError, normaliseCode, parseRequest, type InvitationRow } from './logic.ts'
+import { invitationProblem, isBadEmailError, isEmailExistsError, isMultiUse, normaliseCode, parseRequest, type InvitationRow } from './logic.ts'
 
 const NOW = new Date('2026-12-22T10:00:00Z')
 const row = (o: Partial<InvitationRow> = {}): InvitationRow => ({ id: 'i1', trip_id: 't1', max_uses: null, current_uses: 0, expires_at: '2026-12-29T00:00:00Z', used_by: null, status: 'active', ...o })

@@ -216,7 +216,7 @@ const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
   unvoted_poll: { icon: '❓', label: 'Question not answered' },
   pending_rsvp: { icon: '📝', label: 'Are you coming? reminder' },
   conditional_date_arrived: { icon: '⏳', label: 'Not sure: follow-up' },
-  waitlist_offer: { icon: '🎟️', label: 'Waitlist spot offered' },
+  waitlist_offer: { icon: '🎟️', label: 'A place was offered from the waitlist' },
   unpaid_settlement: { icon: '💸', label: 'Payment reminder' },
   unconfirmed_settlement: { icon: '🤝', label: 'Payment confirmation reminder' },
   payment_paid_notice: { icon: '💸', label: 'Payment received? (sent right away)' },
@@ -227,6 +227,11 @@ const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
   t30_no_transport: { icon: '✈️', label: 'No transport booked yet' },
   t14_missing_arrival: { icon: '🛬', label: 'Missing arrival details' },
   t1_checkin: { icon: '🛫', label: 'Flight check-in reminder' },
+  decision: { icon: '✅', label: 'We have an answer' },
+  digest: { icon: '📧', label: 'Daily email' },
+  receipt_table: { icon: '🧾', label: 'Receipt sent to the table' },
+  receipt_reminder: { icon: '⏰', label: 'Receipt deadline reminder' },
+  receipt_result: { icon: '🧾', label: 'Receipt result (leftovers)' },
 }
 
 /**

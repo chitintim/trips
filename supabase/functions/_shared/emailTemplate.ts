@@ -60,6 +60,8 @@ export interface DigestTripSection {
   decisions?: DigestDecision[]
   /** `${tripLink}?open=todos` -- rendered as the "See all your to-dos" footer link when set. */
   todosLink?: string
+  /** One-click "stop emails from this trip" page. Rendered as a small link under the trip's list when set. */
+  muteUrl?: string | null
 }
 
 export interface DigestDecision {
@@ -77,10 +79,21 @@ export const DECISIONS_HEADING = 'We have an answer'
 /** Link text for the per-trip "all my to-dos" footer (same words as the app's EMAIL_TODOS_FOOTER). */
 export const TODOS_FOOTER_LABEL = 'See all your to-dos'
 
+/** Links in the footer of a reminder email. Both optional: without an unsubscribe link the footer points at the profile setting only. */
+export interface EmailFooterLinks {
+  /** One-click "stop all reminder emails" page (email-unsubscribe). null/absent when the server has no UNSUBSCRIBE_SECRET. */
+  unsubscribeUrl?: string | null
+  /** Where the person can change the setting themselves (their profile in the app). */
+  profileUrl?: string | null
+}
+
 export interface DigestEmailInput {
   greetingName: string
   sections: DigestTripSection[]
   appUrl: string
+  footer?: EmailFooterLinks
+  /** Shown once under the greeting, e.g. "Times are shown in UK time." */
+  zoneNote?: string
 }
 
 export interface RenderedEmail {
@@ -144,8 +157,26 @@ export function renderBrandedEmail(opts: {
   footerLine: string
   /** Trusted HTML rendered directly under the button (a secondary link, a one-line note). Escape user data first. */
   afterCtaHtml?: string
+  /** Footer links (stop-all and profile). Without them the footer keeps its plain "profile settings" line. */
+  footer?: EmailFooterLinks
 }): string {
-  return `
+  const links = opts.footer ?? {}
+  const linkStyle = `color:${COLORS.muted};text-decoration:underline;`
+  const footerActions = [
+    links.unsubscribeUrl ? `<a href="${escapeHtml(links.unsubscribeUrl)}" style="${linkStyle}">${UNSUBSCRIBE_LABEL}</a>` : '',
+    links.profileUrl ? `<a href="${escapeHtml(links.profileUrl)}" style="${linkStyle}">${PROFILE_LABEL}</a>` : '',
+  ].filter(Boolean)
+  const footerTail = footerActions.length > 0 ? footerActions.join(' &middot; ') : 'You can turn these emails off in your profile settings.'
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${escapeHtml(BRAND_NAME)}</title>
+</head>
+<body style="margin:0;padding:0;background:${COLORS.bg};">
   <div style="margin:0;padding:24px 12px;background:${COLORS.bg};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
     <div style="max-width:560px;margin:0 auto;">
       <div style="padding:14px 20px;background:${COLORS.brand};border-radius:12px 12px 0 0;">
@@ -158,10 +189,32 @@ export function renderBrandedEmail(opts: {
         </div>${opts.afterCtaHtml ? `\n        ${opts.afterCtaHtml}` : ''}
       </div>
       <div style="padding:16px 20px;text-align:center;">
-        <p style="margin:0;font-size:12px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(opts.footerLine)}<br>You can turn these emails off in your profile settings.</p>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(opts.footerLine)}<br>${footerTail}</p>
       </div>
     </div>
-  </div>`
+  </div>
+</body>
+</html>`
+}
+
+export const UNSUBSCRIBE_LABEL = 'Stop all reminder emails'
+export const PROFILE_LABEL = 'Change this in your profile'
+export const MUTE_TRIP_LABEL = 'Stop emails from this trip'
+
+/** The plain-text footer lines matching renderBrandedEmail's footer. */
+function footerText(footerLine: string, links: EmailFooterLinks | undefined): string {
+  const lines = [footerLine]
+  if (links?.unsubscribeUrl) lines.push(`${UNSUBSCRIBE_LABEL}: ${links.unsubscribeUrl}`)
+  if (links?.profileUrl) lines.push(`${PROFILE_LABEL}: ${links.profileUrl}`)
+  if (!links?.unsubscribeUrl && !links?.profileUrl) lines.push('You can turn these emails off in your profile settings.')
+  return lines.join('\n')
+}
+
+/** One line, no control characters: for subjects and names that end up in headers. */
+function oneLine(s: string): string {
+  // deno-lint-ignore no-control-regex
+  // eslint-disable-next-line no-control-regex
+  return s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s{2,}/g, ' ').trim()
 }
 
 /**
@@ -239,31 +292,37 @@ export function renderDigestEmail(rawInput: DigestEmailInput): RenderedEmail {
       const todosFooter = s.todosLink && s.actionRows.length + s.otherLines.length > 0
         ? `<p style="margin:4px 0 8px;font-size:13px;"><a href="${escapeHtml(s.todosLink)}" style="color:${COLORS.brand};">${TODOS_FOOTER_LABEL}</a></p>`
         : ''
+      const mute = s.muteUrl
+        ? `<p style="margin:0 0 8px;font-size:12px;"><a href="${escapeHtml(s.muteUrl)}" style="color:${COLORS.muted};text-decoration:underline;">${MUTE_TRIP_LABEL}</a></p>`
+        : ''
       return `
       <h2 style="margin:20px 0 8px;font-size:17px;color:${COLORS.ink};">${escapeHtml(s.tripName)}</h2>
       ${s.actionRows.length > 0 ? renderActionsTable(s.actionRows) : ''}
       ${others}
       ${decisions}
-      ${todosFooter}`
+      ${todosFooter}
+      ${mute}`
     })
     .join('')
 
   const bodyHtml = `
     <p style="margin:0 0 4px;font-size:15px;color:${COLORS.ink};">Hi ${escapeHtml(input.greetingName)},</p>
     <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:${COLORS.muted};">${todoCount > 0 ? 'A few to-dos are waiting on you:' : 'Good news from your trips:'}</p>
+    ${input.zoneNote ? `<p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:${COLORS.muted};">${escapeHtml(input.zoneNote)}</p>` : ''}
     ${sectionsHtml}`
 
   const tripNames = input.sections.map((s) => s.tripName)
   const footerLine =
     tripNames.length === 1
-      ? `You're receiving this because you're on the trip ${tripNames[0]}.`
-      : `You're receiving this because you're on these trips: ${tripNames.join(', ')}.`
+      ? `You're receiving this because you're on the trip ${oneLine(tripNames[0])} and reminders are on for it.`
+      : `You're receiving this because you're on these trips and reminders are on for them: ${tripNames.map(oneLine).join(', ')}.`
 
   const html = renderBrandedEmail({
     bodyHtml,
     ctaLabel: `Open ${BRAND_NAME}`,
     ctaUrl: input.appUrl,
     footerLine,
+    footer: input.footer,
   })
 
   // Plain-text mirror for clients that prefer it.
@@ -278,10 +337,33 @@ export function renderDigestEmail(rawInput: DigestEmailInput): RenderedEmail {
         `  • ${d.headline}${d.details.map((x) => `\n    ${x}`).join('')}\n    ${d.link}`,
       ])
       const footer = s.todosLink && s.actionRows.length + s.otherLines.length > 0 ? [`  ${TODOS_FOOTER_LABEL}: ${s.todosLink}`] : []
-      return `${s.tripName}\n${[...actionLines, ...otherLines, ...decisionLines, ...footer].join('\n')}`
+      const mute = s.muteUrl ? [`  ${MUTE_TRIP_LABEL}: ${s.muteUrl}`] : []
+      return `${s.tripName}\n${[...actionLines, ...otherLines, ...decisionLines, ...footer, ...mute].join('\n')}`
     })
     .join('\n\n')
-  const text = `Hi ${input.greetingName},\n\n${todoCount > 0 ? 'A few to-dos are waiting on you:' : 'Good news from your trips:'}\n\n${textSections}\n\nOpen ${BRAND_NAME}: ${input.appUrl}\n\n${footerLine}\nYou can turn these emails off in your profile settings.`
+  const text = `Hi ${input.greetingName},\n\n${todoCount > 0 ? 'A few to-dos are waiting on you:' : 'Good news from your trips:'}\n${input.zoneNote ? `${input.zoneNote}\n` : ''}\n${textSections}\n\nOpen ${BRAND_NAME}: ${input.appUrl}\n\n${footerText(footerLine, input.footer)}`
 
-  return { subject: digestSubject(input), html, text, itemCount }
+  return { subject: oneLine(digestSubject(input)), html, text, itemCount }
+}
+
+export interface WaitlistOfferEmailInput {
+  greetingName: string
+  tripName: string
+  /** When the offer ends, already in the person's own words and zone, e.g. "Fri 12 Dec, 17:00 (HK time)". */
+  expiresLabel: string
+  openUrl: string
+  footer?: EmailFooterLinks
+}
+
+/** "A place has opened up": the one transactional email a waitlist offer sends. */
+export function renderWaitlistOfferEmail(input: WaitlistOfferEmailInput): { subject: string; html: string; text: string } {
+  const trip = oneLine(input.tripName)
+  const bodyHtml = `
+    <p style="margin:0 0 12px;font-size:15px;color:${COLORS.ink};">Hi ${escapeHtml(input.greetingName)},</p>
+    <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${COLORS.ink};font-weight:600;">A place has opened up on ${escapeHtml(trip)}.</p>
+    <p style="margin:0;font-size:14px;line-height:1.6;color:${COLORS.muted};">It is yours until ${escapeHtml(input.expiresLabel)}. After that it passes to the next person on the waitlist.</p>`
+  const footerLine = `You're receiving this because you're on the waitlist for ${trip}.`
+  const html = renderBrandedEmail({ bodyHtml, ctaLabel: 'Open the trip', ctaUrl: input.openUrl, footerLine, footer: input.footer })
+  const text = `Hi ${input.greetingName},\n\nA place has opened up on ${trip}.\n\nIt is yours until ${input.expiresLabel}. After that it passes to the next person on the waitlist.\n\nOpen the trip: ${input.openUrl}\n\n${footerText(footerLine, input.footer)}`
+  return { subject: oneLine(`A place has opened up on ${trip}`), html, text }
 }

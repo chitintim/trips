@@ -6,6 +6,8 @@
 // (default true). Neither pass touches a receipt whose claims_sent_at is null (old receipts are never
 // reminded or auto-applied) or a trip whose balances are frozen.
 
+import { remindersPaused } from '../_shared/chaseSettings.ts'
+
 export const HOUR_MS = 3600_000
 /** A reminder goes out when the deadline is within this many hours. */
 export const REMINDER_WINDOW_HOURS = 24
@@ -43,6 +45,7 @@ export function selectReminderCandidates(rows: ReadonlyArray<ReceiptRow>, now: D
   return rows.filter((r) => {
     if (!isOpenSentReceipt(r)) return false
     if (r.trips!.receipt_notices_enabled === false) return false
+    if (remindersPaused(r.trips!.chase_settings)) return false // the trip's "pause every reminder" switch also stops the reminder before a claim deadline
     const t = new Date(r.claim_deadline!).getTime()
     return t > now.getTime() && t <= now.getTime() + REMINDER_WINDOW_HOURS * HOUR_MS
   })

@@ -11,7 +11,7 @@ import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { ConfirmDiscardSheet } from '../../../components/ui'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { isDecidedOption } from '../lib/resolveDecision'
+import { resolveDecidedOptionId } from '../lib/closeDecision'
 import { optionPickerIds } from '../lib/optionDelete'
 import { DeleteOptionConfirm } from './DeleteOptionConfirm'
 import { readOptionPricing } from '../lib/decisionShapes'
@@ -270,7 +270,7 @@ export function OptionEditorSheet({ isOpen, onClose, tripId, sectionId, option, 
     if (!option) return
     // Deleting a closed question's decided option would silently promote the runner-up.
     const parent = (sections || []).find((s) => s.id === sectionId)
-    if (parent && isDecidedOption(parent, votes || [], option.id)) {
+    if (parent && resolveDecidedOptionId(parent, votes || [], participants) === option.id) {
       showToast({ type: 'error', message: 'This option is the answer', description: 'Reopen the question first, then delete the option.' })
       return
     }

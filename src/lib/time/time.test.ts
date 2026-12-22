@@ -13,6 +13,7 @@ import {
   DEFAULT_TRIP_ZONE, deviceZone, endOfDayInZone, formatOffset, fromZonedInput, isValidZone, sameClock, startOfDayInZone, toInstant, toZonedInput,
   todayInZone, wallClock, wallTimeToInstant, zoneName, zoneOffsetMinutes, zoneParts, zoneTimeLabel,
 } from './zones'
+import { CLOCK_STYLE, clockText } from './format'
 import { todayLocal, tripToday, tripWallClock, tripZone } from './tripToday'
 import { isReplyByClosed, replyByDate, replyByEndsAt, replyByInstant } from './replyBy'
 import {
@@ -255,5 +256,13 @@ describe('format: one set of words, en-GB', () => {
     expect(formatInstantTime('2026-12-12T17:00:00Z', 'Asia/Hong_Kong')).toBe('01:00')
     expect(formatDateTime('2026-12-12T17:00:00Z', 'Europe/London')).toBe('12 Dec 2026, 17:00')
     expect(formatDateTime('2026-09-12T17:00:00Z', 'Europe/London')).toBe('12 Sep 2026, 18:00')
+  })
+})
+
+describe('the clock switch', () => {
+  it('writes every time in one style, chosen in one place', () => {
+    expect(CLOCK_STYLE).toBe('24h')
+    expect([clockText(0, 5), clockText(9, 0), clockText(17, 30)]).toEqual(['00:05', '09:00', '17:30'])
+    expect([clockText(0, 5, '12h'), clockText(9, 0, '12h'), clockText(12, 0, '12h'), clockText(17, 30, '12h')]).toEqual(['12:05 am', '9:00 am', '12:00 pm', '5:30 pm'])
   })
 })

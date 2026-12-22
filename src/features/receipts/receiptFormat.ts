@@ -1,4 +1,4 @@
-import { formatDay } from '../../lib/time/format'
+import { formatDay, formatTime } from '../../lib/time/format'
 import { addDays } from '../../lib/time/ymd'
 import { deviceZone, fromZonedInput, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
 /**
@@ -10,7 +10,7 @@ import { deviceZone, fromZonedInput, todayInZone, wallClock, wallTimeToInstant }
 
 function parts(date: Date, timeZone: string | undefined): { day: string; time: string } {
   const at = wallClock(date, timeZone ?? deviceZone())
-  return { day: formatDay(at.date), time: at.time }
+  return { day: formatDay(at.date), time: formatTime(at.time) }
 }
 
 /**

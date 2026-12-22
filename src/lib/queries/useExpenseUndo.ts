@@ -30,7 +30,7 @@ export function restoreRefusalMessage(err: unknown): string {
     case 'too_old':
       return "This receipt was deleted before undo existed, so its items weren't kept and it can't be put back."
     case 'person_gone':
-      return 'Someone on this expense is no longer on the app, so it cannot be put back.'
+      return 'Someone on this expense is no longer on the trip, so it cannot be put back.'
     case 'nothing_to_restore':
       return 'There is nothing to put back for this expense.'
     case 'reload':

@@ -12,6 +12,20 @@ const DAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 /** Shown instead of a date or time that is missing or invalid. Callers that want nothing there can test for null first. */
 export const NO_DATE = ''
 
+/**
+ * THE CLOCK SWITCH. How every time people read is written, in the app and in emails: '24h' gives "17:00", '12h' gives "5:00 pm".
+ * To change it, change this one value here and in the twin file (scripts/check-contract-drift.mjs fails until both match).
+ * Stored values, form inputs and arithmetic always stay 24-hour.
+ */
+export const CLOCK_STYLE: '24h' | '12h' = '24h'
+
+/** An hour and a minute as people read them. Every formatter below that shows a time goes through this. */
+export function clockText(h: number, mi: number, style: '24h' | '12h' = CLOCK_STYLE): string {
+  const mm = String(mi).padStart(2, '0')
+  if (style === '24h') return `${String(h).padStart(2, '0')}:${mm}`
+  return `${h % 12 === 0 ? 12 : h % 12}:${mm} ${h < 12 ? 'am' : 'pm'}`
+}
+
 /** "5 Jan 2026" */
 export function formatDate(date: string | null | undefined): string {
   const p = parseYmd(date)
@@ -73,10 +87,10 @@ export function formatDateRange(start: string | null | undefined, end: string | 
   return `${formatDate(start)} – ${formatDate(end)}`
 }
 
-/** A stored `time` ("09:00" or "09:00:00") as "09:00" (24-hour, as written). '' if it is not a time. */
+/** A stored `time` ("09:00" or "09:00:00") as "09:00" (CLOCK_STYLE; no zone conversion). '' if it is not a time. */
 export function formatTime(time: string | null | undefined): string {
   const t = parseTime(time)
-  return t ? `${String(t.h).padStart(2, '0')}:${String(t.mi).padStart(2, '0')}` : NO_DATE
+  return t ? clockText(t.h, t.mi) : NO_DATE
 }
 
 /** "09:00–11:30"; one end missing gives the other; both missing gives ''. */
@@ -93,7 +107,7 @@ export function formatTimeRange(start: string | null | undefined, end: string | 
 export function formatPlanTime(time: string | null | undefined, date: string, tripTz: string, viewerTz: string = deviceZone()): string {
   const t = formatTime(time)
   if (!t) return NO_DATE
-  const at = wallTimeToInstant(date, t, tripTz)
+  const at = wallTimeToInstant(date, time as string, tripTz)
   if (!at) return t
   return sameClock(at, tripTz, viewerTz) ? t : `${t} ${zoneTimeLabel(tripTz)}`
 }
@@ -113,7 +127,7 @@ export function formatDeadline(
   const nowAt = toInstant(opts.now ?? new Date()) ?? dt
   const sameYear = parseYmd(todayInZone(nowAt, tripTz))?.y === parseYmd(w.date)?.y
   const label = opts.always || !sameClock(dt, tripTz, opts.viewerTz ?? deviceZone()) ? ` (${zoneTimeLabel(tripTz)})` : ''
-  return `${formatDay(w.date, { year: !sameYear })}, ${w.time}${label}`
+  return `${formatDay(w.date, { year: !sameYear })}, ${formatTime(w.time)}${label}`
 }
 
 /** An instant as a date only on the trip's calendar: "Fri 12 Dec" (the day a deadline falls on). */
@@ -154,7 +168,7 @@ export function formatRelative(instant: InstantInput | null | undefined, now: In
 /** "17:00" for an instant on the clock of `tz`. */
 export function formatInstantTime(instant: InstantInput | null | undefined, tz: string): string {
   const dt = toInstant(instant)
-  return dt ? wallClock(dt, tz).time : NO_DATE
+  return dt ? formatTime(wallClock(dt, tz).time) : NO_DATE
 }
 
 /** "12 Dec 2026, 17:00" for an instant on the clock of `tz` (for lists: created, updated). Add the zone name only if the caller needs it. */
@@ -162,5 +176,5 @@ export function formatDateTime(instant: InstantInput | null | undefined, tz: str
   const dt = toInstant(instant)
   if (!dt) return NO_DATE
   const p = zoneParts(dt, tz)
-  return `${p.d} ${MONTHS_SHORT[p.m - 1]} ${p.y}, ${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`
+  return `${p.d} ${MONTHS_SHORT[p.m - 1]} ${p.y}, ${clockText(p.h, p.mi)}`
 }

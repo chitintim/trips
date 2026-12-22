@@ -2,6 +2,7 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
 import { legsFromEvents, ownTravelRowIds, travelSaveErrorMessage, validateTravelLegs, type TravelLegInput } from '../../people/lib/myTravel'
 import type { SetTravelParams } from '../lib/payload'
 import type { ActionModule } from './types'
+import { formatTime } from '../../../lib/time/format'
 import { FINISHED_CARD_MESSAGE, formatDay, isDay, isNonEmptyStr, isObj, isStrOrNull } from './common'
 
 export const TRAVEL_CHANGED_MESSAGE = 'Your travel has changed since. Open your travel to check.'
@@ -119,7 +120,7 @@ export const setTravelModule: ActionModule = {
     const pv = action.preview
     const replacing = !!params.replaces_event_id
     const journey = journeyLabel(params, pv)
-    const when = label(pv, 'when_label') ?? `${formatDay(params.date)}${params.time ? ` ${params.time} local` : ''}`
+    const when = label(pv, 'when_label') ?? `${formatDay(params.date)}${params.time ? ` ${formatTime(params.time)} local` : ''}`
     const otherEnd = label(pv, 'other_end_label')
     const ref = label(pv, 'ref') ?? clean(params.flight_ref)
     const airport = label(pv, 'airport') ?? clean(params.airport_code)

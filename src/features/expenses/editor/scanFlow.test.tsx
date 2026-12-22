@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+/** The receipt scan through the real form: what a scan brings goes when the receipt goes, and the items' currency is what is saved. */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderWithProviders } from '../../../test/renderWithProviders'
+import { ToastProvider } from '../../../components/ui'
+import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
+import { parseReceipt, type ParsedReceiptData } from '../../../lib/receiptParsing'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import type { Trip } from '../../../types'
+
+const writes = vi.hoisted(() => ({ itemised: vi.fn(async () => ({ id: 'e9', code: 'c', description: 'x' })), plain: vi.fn(async () => ({ id: 'e9', description: 'x' })) }))
+vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
+vi.mock('../../../hooks/useAuth', () => {
+  const user = { id: 'u1' }
+  return { useAuth: () => ({ user }) }
+})
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ isTripOrganizer: false, isSiteAdmin: false }) }))
+vi.mock('../../../lib/queries/useTimeline', () => ({ useTimeline: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useExpenses', () => {
+  const mutation = () => ({ mutateAsync: vi.fn(), isPending: false })
+  return {
+    createExpenseWithSplits: writes.plain,
+    invalidateAfterCreateExpense: vi.fn(),
+    refreshAfterCreateExpenseError: vi.fn(),
+    useUpdateExpense: mutation,
+    useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised, isPending: false }),
+    useConvertFromItemizedExpense: mutation,
+    useDeleteExpense: mutation,
+  }
+})
+vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: vi.fn() }), previewReitemizeExpense: vi.fn() }))
+vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: vi.fn() }) }))
+vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
+vi.mock('../../../lib/fx/resolveExpenseFxFields', async (original) => ({
+  ...(await original<typeof import('../../../lib/fx/resolveExpenseFxFields')>()),
+  resolveExpenseFxFields: vi.fn(async () => ({ fx_rate: 1, fx_rate_date: '2026-03-02', base_currency_amount: 1, rate_source: 'auto', lookupFailed: false })),
+}))
+vi.mock('../../../lib/receiptUpload', async (original) => ({
+  ...(await original<typeof import('../../../lib/receiptUpload')>()),
+  uploadReceipt: vi.fn(async () => ({ path: 'u1/scan.pdf' })),
+  getReceiptUrl: vi.fn(async () => 'blob:receipt'),
+}))
+vi.mock('../../../lib/receiptParsing', async (original) => ({ ...(await original<typeof import('../../../lib/receiptParsing')>()), parseReceipt: vi.fn() }))
+
+const receipt = {
+  vendor_name: 'Izakaya Hana', currency: 'JPY', total: 2000, subtotal: 2000, tip: null, rounding_adjustment: null, tax: [], discounts: [], service_charge: null,
+  line_items: [{ name_original: 'Ramen', name_english: null, quantity: 1, unit_price: 2000, line_total: 2000, discounts: [], printed_field: 'both' }],
+}
+const scan = (patch: Partial<ParsedReceiptData> = {}) =>
+  ({ vendor_name: 'Izakaya Hana', total: 2000, currency: 'JPY', receipt_date: '2026-03-02', expense_category: 'food', v2: { receipt, reconciliation: { reconciled: true } }, ...patch }) as unknown as ParsedReceiptData
+
+const trip = { id: 't1', base_currency: 'GBP', start_date: '2026-03-01', end_date: '2026-03-10' } as unknown as Trip
+const participants = [{ user_id: 'u1', user: { id: 'u1', full_name: 'Alex' } }] as unknown as ParticipantWithUser[]
+function memoryStorage(): Storage {
+  const m = new Map<string, string>()
+  return {
+    get length() { return m.size },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => void m.set(k, String(v)),
+    removeItem: (k) => void m.delete(k),
+    clear: () => m.clear(),
+  }
+}
+const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(400)))
+const open = () => renderWithProviders(<ToastProvider><QuickCaptureSheet isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[]} /></ToastProvider>)
+const click = async (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name }))
+  await settle()
+}
+const pdf = () => new File(['%PDF'], 'r.pdf', { type: 'application/pdf' })
+async function scanNow(result: ParsedReceiptData | Error) {
+  const read = vi.mocked(parseReceipt)
+  if (result instanceof Error) read.mockRejectedValueOnce(result)
+  else read.mockResolvedValueOnce(result)
+  fireEvent.click(screen.getByText('Scan or attach a receipt'))
+  fireEvent.change(document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1], { target: { files: [pdf()] } })
+  await settle()
+}
+const amountBox = () => screen.getByRole('textbox', { name: /^amount/i }) as HTMLInputElement
+const what = () => screen.getByLabelText(/what was it for/i) as HTMLInputElement
+const type = async (el: HTMLElement, value: string) => {
+  fireEvent.change(el, { target: { value } })
+  await settle()
+}
+async function chooseCurrency(code: string) {
+  await click(/^Currency: /)
+  await type(screen.getByRole('textbox', { name: 'Search currency' }), code)
+  const found = screen.getAllByRole('button', { name: new RegExp(`^${code}`) })
+  fireEvent.click(found[found.length - 1])
+  await settle()
+}
+const itemiseButtons = () => screen.queryAllByRole('button', { name: /Itemise · \d+ items? read/ })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  sessionStorage.clear()
+  vi.stubGlobal('localStorage', memoryStorage())
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+  writes.itemised.mockClear()
+  writes.plain.mockClear()
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('forgetting a scan (N1)', () => {
+  const scanned = async () => {
+    open()
+    await settle()
+    await type(amountBox(), '20')
+    await scanNow(scan())
+    expect(itemiseButtons()).toHaveLength(1)
+  }
+
+  it('Remove takes the items with it', async () => {
+    await scanned()
+    await click('Remove receipt')
+    expect(itemiseButtons()).toHaveLength(0)
+    expect(amountBox().value).toBe('20')
+  })
+
+  it('Replace takes the items with it, before the new photo is uploaded', async () => {
+    await scanned()
+    fireEvent.change(screen.getByLabelText('Receipt', { selector: 'input' }), { target: { files: [pdf()] } })
+    await settle()
+    expect(itemiseButtons()).toHaveLength(0)
+  })
+
+  it('a second scan that fails leaves no items behind', async () => {
+    await scanned()
+    await click('Remove receipt')
+    await scanNow(new Error('no'))
+    await click('Enter it yourself instead')
+    expect(itemiseButtons()).toHaveLength(0)
+  })
+
+  it('after Remove, itemising by hand starts blank in the form’s currency', async () => {
+    await scanned()
+    await click('Remove receipt')
+    await click(/^Split equally/)
+    await click('Itemised')
+    expect(screen.queryByDisplayValue('Ramen')).toBeNull()
+    expect(document.body.textContent).not.toContain('¥')
+  })
+})
+
+describe('the currency of the items (N11)', () => {
+  const save = () => screen.getByRole('button', { name: 'Save, then who had what' })
+  async function changedToPounds() {
+    open()
+    await settle()
+    await scanNow(scan())
+    await chooseCurrency('GBP')
+    await click(/Itemise · 1 item read/)
+  }
+
+  it('asks, and saves nothing until one is chosen', async () => {
+    await changedToPounds()
+    expect(screen.getByText(/This receipt was read in JPY, but the expense is in GBP\./)).toBeTruthy()
+    fireEvent.click(save())
+    await settle()
+    expect(writes.itemised).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['JPY, as on the receipt', 'JPY'],
+    ['GBP', 'GBP'],
+  ])('"%s" saves what the screen shows', async (choice, currency) => {
+    await changedToPounds()
+    await click(choice)
+    expect(within(screen.getByRole('dialog')).queryByText(/Which is right/)).toBeNull()
+    expect(screen.getByRole('dialog').textContent).toContain(currency === 'JPY' ? '¥2,000' : '£2,000.00')
+    fireEvent.click(save())
+    await settle()
+    expect(writes.itemised).toHaveBeenCalledTimes(1)
+    expect((writes.itemised.mock.calls[0] as unknown as [{ expense: object }])[0].expense).toMatchObject({ amount: 2000, currency })
+  })
+})

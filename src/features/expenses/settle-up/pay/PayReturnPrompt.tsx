@@ -5,7 +5,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, useToast } from '../../../../components/ui'
 import { useSettlements, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
-import { overDebtFigures, useRecordPayment } from '../../../../lib/queries/useRecordPayment'
+import { useQueryClient } from '@tanstack/react-query'
+import { duplicateOf, notifyRecordedPayment, overDebtFigures, useRecordPayment, useRemoveRecordedPayment, type RecordPaymentResult } from '../../../../lib/queries/useRecordPayment'
+import { DuplicatePaymentQuestion } from '../DuplicatePaymentQuestion'
 import { useTripActivityLog } from '../../../organizer/lib/activity'
 import { fromMinorUnits, toMinorUnits } from '../../../../lib/money/minorUnits'
 import { formatMoneyMinor } from '../../lib/formatMoney'
@@ -27,6 +29,9 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
   const [warning, setWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
+  const [duplicate, setDuplicate] = useState<{ who: string; saved: RecordPaymentResult | null } | null>(null)
+  const remove = useRemoveRecordedPayment(tripId)
+  const queryClient = useQueryClient()
 
   const row = settlementId ? settlements?.find((s) => s.id === settlementId) : undefined
   // Marked from elsewhere, removed, or its amount changed by a new freeze: the question is out of date.
@@ -44,6 +49,8 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
   }
   const failed = (err: unknown) => {
     busy.current = false
+    const other = duplicateOf(err)
+    if (other) return setDuplicate({ who: other.recorded_by_name, saved: null })
     const figures = overDebtFigures(err)
     if (figures) setWarning(overDebtWarning(figures.owesMinor, currency, 'i_paid', toName))
     else setError(recordPaymentErrorMessage(err))
@@ -70,12 +77,36 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
     } else {
       record.mutate(
         { toUserId: pending.toUserId, amountMajor: fromMinorUnits(amountMinor, currency), note: null, method, clientId: pending.clientId, confirmOver },
-        { onSuccess: done, onError: failed }
+        {
+          onSuccess: (res) => {
+            if (!res.possible_duplicate || confirmOver) return done()
+            busy.current = false
+            setDuplicate({ who: res.possible_duplicate.recorded_by_name, saved: res })
+          },
+          onError: failed,
+        }
       )
     }
   }
 
   const working = updateStatus.isPending || record.isPending
+  const sameOne = () => {
+    const finish = () => {
+      clearPayment()
+      showToast({ type: 'success', message: 'Kept as one payment' })
+      onDone?.()
+    }
+    if (!duplicate?.saved) return finish()
+    remove.mutate(duplicate.saved.id, { onSuccess: finish, onError: () => setError('Couldn’t take yours off. Remove it on Settle up, or try again.') })
+  }
+  const anyway = () => {
+    if (!duplicate?.saved) {
+      setDuplicate(null)
+      return yes(true)
+    }
+    notifyRecordedPayment(queryClient, tripId, duplicate.saved)
+    done()
+  }
   return (
     <Card noPadding className="p-4 space-y-2" role="region" aria-label="Did you pay?">
       <p className="text-sm font-semibold text-[var(--text-primary)]">
@@ -92,7 +123,8 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
           {error}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      {duplicate && <DuplicatePaymentQuestion who={duplicate.who} busy={working || remove.isPending} onSame={sameOne} onAnyway={anyway} />}
+      <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2'}>
         <Button type="button" variant="primary" size="sm" isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
           {warning ? 'Record it anyway' : 'Yes, mark as paid'}
         </Button>

@@ -25,6 +25,25 @@ export interface RecordPaymentResult {
   replayed: boolean
   /** What the payer owed (minor units) just before this payment; null on a replay. */
   owes_minor: number | null
+  /** The same payment (payer, receiver, amount) recorded by SOMEBODY ELSE in the last 10 minutes. This one was recorded too; the person is asked. */
+  possible_duplicate?: PossibleDuplicate | null
+}
+
+export interface PossibleDuplicate {
+  id: string
+  recorded_by: string
+  recorded_by_name: string
+}
+
+/** The other person's record, from an answer's `possible_duplicate` or an 'over_debt' refusal's detail (where nothing was written). */
+export function duplicateOf(err: unknown): PossibleDuplicate | null {
+  const e = err as { hint?: string; details?: string } | null
+  if (!e || e.hint !== 'over_debt') return null
+  try {
+    return (JSON.parse(e.details ?? '{}') as { possible_duplicate?: PossibleDuplicate | null }).possible_duplicate ?? null
+  } catch {
+    return null
+  }
 }
 
 export interface RecordPaymentArgs {
@@ -105,11 +124,19 @@ export function invalidateAfterPaymentChange(queryClient: ReturnType<typeof useQ
   queryClient.invalidateQueries({ queryKey: queryKeys.actions(tripId) })
 }
 
-/** Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant. */
-export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true): Promise<RecordPaymentResult> {
+/** Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends. */
+export function notifyRecordedPayment(queryClient: ReturnType<typeof useQueryClient>, tripId: string, res: RecordPaymentResult): void {
+  if (res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, tripId, res.id, 'paid')
+}
+
+/**
+ * Record it, then ask the receiver to confirm: the sheet's write, also made by the trip assistant.
+ * `askAboutDuplicate`: a screen that asks "is it the same one?" holds the email until the person says to keep it (not when they already insisted).
+ */
+export async function recordPaymentAndNotify(queryClient: ReturnType<typeof useQueryClient>, args: RecordPaymentArgs, notifyReceiver = true, askAboutDuplicate = false): Promise<RecordPaymentResult> {
   const res = await recordPayment(args)
-  // Only a payer's record, and only the first time it is saved: the same event the Mark paid sheet sends.
-  if (notifyReceiver && res.status === 'marked_paid' && !res.replayed) void notifyPaymentEventAndRefresh(queryClient, args.tripId, res.id, 'paid')
+  const held = askAboutDuplicate && !!res.possible_duplicate && !args.confirmOver
+  if (notifyReceiver && !held) notifyRecordedPayment(queryClient, args.tripId, res)
   return res
 }
 
@@ -117,7 +144,7 @@ export function useRecordPayment(tripId: string, opts: { notifyReceiver?: boolea
   const queryClient = useQueryClient()
   const notifyReceiver = opts.notifyReceiver ?? true
   return useMutation({
-    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver),
+    mutationFn: (args: Omit<RecordPaymentArgs, 'tripId'>) => recordPaymentAndNotify(queryClient, { ...args, tripId }, notifyReceiver, true),
     onSettled: () => invalidateAfterPaymentChange(queryClient, tripId),
   })
 }

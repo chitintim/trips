@@ -117,7 +117,8 @@ export const recordPaymentModule: ActionModule = {
     }
     // replayed: the database already had this payment (the other card for it got there first), so nothing was written now.
     if (res.replayed) return { result: { settlement_id: res.id, status: res.status, replayed: true }, doneText: ALREADY_RECORDED }
-    return { result: { settlement_id: res.id, status: res.status }, doneText: 'Payment recorded.' }
+    const other = res.possible_duplicate?.recorded_by_name
+    return { result: { settlement_id: res.id, status: res.status }, doneText: other ? `Payment recorded. ${other} already recorded this payment: if it is the same one, undo this one.` : 'Payment recorded.' }
   },
 
   undoBlocked(action, live) {

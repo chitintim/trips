@@ -3,7 +3,9 @@ import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscar
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
-import { useRecordPayment, overDebtFigures } from '../../../lib/queries/useRecordPayment'
+import { useRecordPayment, useRemoveRecordedPayment, overDebtFigures, duplicateOf, notifyRecordedPayment, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
+import { useQueryClient } from '@tanstack/react-query'
+import { DuplicatePaymentQuestion } from './DuplicatePaymentQuestion'
 import { newExpenseClientId } from '../editor/clientId'
 import { todayLocal } from '../../../lib/localDate'
 import {
@@ -54,6 +56,10 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const [clientId, setClientId] = useState(() => newExpenseClientId())
   const [warning, setWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // the other person recorded this payment too: `saved` is mine if it was written (null when the database refused it as more than is owed)
+  const [duplicate, setDuplicate] = useState<{ who: string; saved: RecordPaymentResult | null } | null>(null)
+  const remove = useRemoveRecordedPayment(tripId)
+  const queryClient = useQueryClient()
   // set synchronously so a double tap cannot start two saves before React re-renders the disabled button
   const submitting = useRef(false)
   const wasOpen = useRef(isOpen)
@@ -66,6 +72,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       setClientId(newExpenseClientId())
       setWarning(null)
       setError(null)
+      setDuplicate(null)
       submitting.current = false
     }
     wasOpen.current = isOpen
@@ -73,7 +80,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   const isDirty = form.amountText !== '' || form.note !== '' || form.otherUserId !== initial.current.otherUserId
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
-  const handleClose = () => confirmClose(onClose)
+  // closing on the question keeps what was saved, so the receiver is still asked to confirm it
+  const handleClose = () => (duplicate?.saved ? keep(duplicate.saved) : confirmClose(onClose))
 
   const { data: payees } = usePayees(isOpen && !frozen && form.direction === 'i_paid' && form.otherUserId ? [form.otherUserId] : [])
 
@@ -85,7 +93,10 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const patch = (p: Partial<RecordPaymentForm>) => {
     setForm((f) => ({ ...f, ...p }))
     // a changed figure is a new question: the "more than you owe" warning belongs to the old one
-    if ('amountText' in p || 'otherUserId' in p || 'direction' in p) setWarning(null)
+    if ('amountText' in p || 'otherUserId' in p || 'direction' in p) {
+      setWarning(null)
+      setDuplicate(null)
+    }
     setError(null)
   }
 
@@ -109,18 +120,45 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       },
       {
         onSuccess: (res) => {
-          clearPayment()
-          showToast({ type: 'success', ...recordedToast(res.status, form.direction, name, res.replayed) })
-          onClose()
+          if (res.possible_duplicate && !confirmOver) {
+            submitting.current = false
+            setDuplicate({ who: res.possible_duplicate.recorded_by_name, saved: res })
+            return
+          }
+          recorded(res)
         },
         onError: (err) => {
           submitting.current = false
+          const other = duplicateOf(err)
+          if (other) {
+            setDuplicate({ who: other.recorded_by_name, saved: null })
+            return
+          }
           const figures = overDebtFigures(err)
           if (figures) setWarning(overDebtWarning(figures.owesMinor, baseCurrency, form.direction, name))
           else setError(recordPaymentErrorMessage(err))
         },
       }
     )
+  }
+
+  const recorded = (res: RecordPaymentResult) => {
+    clearPayment()
+    showToast({ type: 'success', ...recordedToast(res.status, form.direction, name, res.replayed) })
+    onClose()
+  }
+  const keep = (saved: RecordPaymentResult) => {
+    notifyRecordedPayment(queryClient, tripId, saved)
+    recorded(saved)
+  }
+  const sameOne = () => {
+    const done = () => {
+      clearPayment()
+      showToast({ type: 'success', message: 'Kept as one payment' })
+      onClose()
+    }
+    if (!duplicate?.saved) return done()
+    remove.mutate(duplicate.saved.id, { onSuccess: done, onError: () => setError('Couldn’t take yours off. Remove it on Settle up, or try again.') })
   }
 
   const showQuietAmountError = !check.ok && check.field === 'amount' && !check.quiet
@@ -213,7 +251,14 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             </p>
           )}
 
-          {warning ? (
+          {duplicate ? (
+            <DuplicatePaymentQuestion
+              who={duplicate.who}
+              busy={record.isPending || remove.isPending}
+              onSame={sameOne}
+              onAnyway={() => (duplicate.saved ? keep(duplicate.saved) : (setDuplicate(null), save(true)))}
+            />
+          ) : warning ? (
             <div className="space-y-2">
               <Button type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending} disabled={record.isPending}>
                 Record it anyway

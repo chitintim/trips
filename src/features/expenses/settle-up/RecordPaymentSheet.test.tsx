@@ -99,3 +99,53 @@ describe('RecordPaymentSheet', () => {
     expect(screen.queryByLabelText('Amount (GBP)')).toBeNull()
   })
 })
+
+describe('RecordPaymentSheet: the other person recorded it too', () => {
+  const theirs = { id: 'other', recorded_by: 'sam', recorded_by_name: 'Sam Jones' }
+  const mine = { id: 's9', status: 'marked_paid', amount: 8, from_user_id: 'me', to_user_id: 'sam', replayed: false, owes_minor: 4000, possible_duplicate: theirs }
+  const record = () => {
+    fireEvent.change(screen.getByLabelText('Who did you pay?'), { target: { value: 'sam' } })
+    fireEvent.change(screen.getByLabelText('Amount (GBP)'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Record that I paid Sam £8.00' }))
+  }
+  const rpcNames = () => supabaseMock.rpc.mock.calls.map((c) => c[0])
+
+  it('"It’s the same one" takes mine off again and sends no email', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce({ data: mine, error: null }).mockResolvedValueOnce({ data: { removed: true, already: false }, error: null })
+    const onClose = vi.fn()
+    ui(false, onClose)
+    record()
+    expect(await screen.findByText('Sam Jones already recorded this payment.')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'It’s the same one' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(rpcNames()).toEqual(['record_payment', 'delete_recorded_payment'])
+    expect(supabaseMock.rpc.mock.calls[1][1]).toEqual({ p_settlement_id: 's9' })
+    expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('"Record anyway" keeps both and then asks the receiver', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce({ data: mine, error: null })
+    const onClose = vi.fn()
+    ui(false, onClose)
+    record()
+    await screen.findByText('Sam Jones already recorded this payment.')
+    expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Record anyway' }))
+    await waitFor(() => expect(supabaseMock.functions.invoke).toHaveBeenCalledTimes(1))
+    expect(onClose).toHaveBeenCalled()
+    expect(rpcNames()).toEqual(['record_payment'])
+  })
+
+  it('refused as more than is owed: "It’s the same one" writes nothing, "Record anyway" insists', async () => {
+    const refusal = { data: null, error: { message: 'x', code: 'P0001', hint: 'over_debt', details: JSON.stringify({ owes_minor: 0, amount_minor: 800, possible_duplicate: theirs }) } }
+    supabaseMock.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce({ data: mine, error: null })
+    ui()
+    record()
+    await screen.findByText('Sam Jones already recorded this payment.')
+    fireEvent.click(screen.getByRole('button', { name: 'Record anyway' }))
+    await waitFor(() => expect(supabaseMock.rpc).toHaveBeenCalledTimes(2))
+    expect(supabaseMock.rpc.mock.calls[1][1]).toMatchObject({ p_confirm_over: true })
+    expect((supabaseMock.rpc.mock.calls[1][1] as { p_client_id: string }).p_client_id).toBe((supabaseMock.rpc.mock.calls[0][1] as { p_client_id: string }).p_client_id)
+  })
+})

@@ -3,7 +3,7 @@ import { friendlyMessage } from '../lib/errors/friendlyError'
 import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { dashboardCapacityLabel } from '../lib/capacityText'
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
@@ -13,10 +13,12 @@ import { appPath } from '../lib/appPath'
 import { searchAndPage } from '../features/dashboard/lib/adminPaging'
 import { bucketAndSortTrips, invitationDisplayStatus, type InvitationDisplayStatus } from '../features/dashboard/lib/adminConsole'
 import {
+  ActionRow,
   Badge,
   Button,
   Card,
   ConfirmDiscardSheet,
+  DataList,
   EmptyState,
   Icon,
   Input,
@@ -82,14 +84,14 @@ export function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)]">
+    <div className="group/page min-h-screen bg-[var(--surface-page)]">
       {/* Header */}
       <header
         className={`sticky top-0 z-sticky border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
           scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
         }`}
       >
-        <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-2xl'}`}>
+        <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-[44rem] lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]'}`}>
           <div className="flex items-baseline gap-2">
             <h1 className="text-body font-semibold text-[var(--text-primary)]">Trips</h1>
             {isAdmin && <span className="text-meta text-[var(--text-muted)]">Admin</span>}
@@ -170,7 +172,6 @@ function formatDate(date: string): string {
 // ---------------------------------------------------------------------------
 
 function AdminTripsTab() {
-  const navigate = useNavigate()
   const { data: trips, isLoading } = useTrips()
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null)
@@ -222,93 +223,88 @@ function AdminTripsTab() {
           </Card.Content>
         </Card>
       ) : (
-        <Card noPadding>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
-                <tr>
-                  {['Trip', 'Stage', 'Dates', 'Going', ''].map((h, i) => (
-                    <th
-                      key={i}
-                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {buckets.ordered.map((trip) => {
-                  const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
-                  return (
-                    <tr
-                      key={trip.id}
-                      className="cursor-pointer transition-colors hover:bg-[var(--surface-sunken)]"
-                      onClick={() => navigate(`/${trip.id}`)}
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-[var(--text-primary)]">{trip.name}</p>
-                        <p className="text-meta text-[var(--text-muted)]">{trip.location}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          <Badge variant={getTripStatusBadgeVariant(trip.status)} size="sm">
-                            {getTripStatusLabel(trip.status)}
-                          </Badge>
-                          {isArchived(trip) && (
-                            <Badge variant="neutral" size="sm">
-                              Archived
-                            </Badge>
-                          )}
-                          {timing && (
-                            <Badge variant={timing.variant} size="sm">
-                              {timing.label}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                        {formatDate(trip.start_date)} – {formatDate(trip.end_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                        {isConfirmationEnabled(trip)
-                          ? dashboardCapacityLabel(trip.confirmed_count, trip.capacity_limit)
-                          : '—'}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                        <Button
-                          variant="quiet"
-                          size="sm"
-                          disabled={isArchived(trip)}
-                          title={isArchived(trip) ? 'Archived: unarchive the trip to edit it' : undefined}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setEditingTrip(trip)
-                            setCreateModalOpen(true)
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="danger-quiet"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setDeletingTrip(trip)
-                          }}
-                        >
-                          Delete trip
-                        </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <DataList
+          label="Trips"
+          rows={buckets.ordered}
+          rowKey={(trip) => trip.id}
+          columns={[
+            {
+              key: 'trip',
+              header: 'Trip',
+              phone: 'title',
+              cell: (trip) => (
+                <>
+                  <Link to={`/${trip.id}`} className="inline-flex min-h-11 min-w-11 items-center font-medium text-[var(--text-action)] underline focus-visible:outline-2 focus-visible:outline-[var(--action)]">
+                    {trip.name}
+                  </Link>
+                  <span className="block text-meta font-normal text-[var(--text-muted)]">{trip.location}</span>
+                </>
+              ),
+            },
+            {
+              key: 'stage',
+              header: 'Stage',
+              cell: (trip) => {
+                const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
+                return (
+                  <span className="inline-flex flex-wrap gap-1">
+                    <Badge variant={getTripStatusBadgeVariant(trip.status)} size="sm">
+                      {getTripStatusLabel(trip.status)}
+                    </Badge>
+                    {isArchived(trip) && (
+                      <Badge variant="neutral" size="sm">
+                        Archived
+                      </Badge>
+                    )}
+                    {timing && (
+                      <Badge variant={timing.variant} size="sm">
+                        {timing.label}
+                      </Badge>
+                    )}
+                  </span>
+                )
+              },
+            },
+            {
+              key: 'dates',
+              header: 'Dates',
+              cell: (trip) => (
+                <>
+                  <span className="whitespace-nowrap">{formatDate(trip.start_date)} –</span> <span className="whitespace-nowrap">{formatDate(trip.end_date)}</span>
+                </>
+              ),
+            },
+            {
+              key: 'going',
+              header: 'Going',
+              numeric: true,
+              cell: (trip) => (isConfirmationEnabled(trip) ? dashboardCapacityLabel(trip.confirmed_count, trip.capacity_limit) : '—'),
+            },
+          ]}
+          actions={(trip) => (
+            <ActionRow
+              className="md:flex-nowrap md:justify-end"
+              danger={
+                <Button variant="danger-quiet" size="sm" className="whitespace-nowrap" onClick={() => setDeletingTrip(trip)}>
+                  Delete trip
+                </Button>
+              }
+            >
+              <Button
+                variant="quiet"
+                size="sm"
+                disabled={isArchived(trip)}
+                title={isArchived(trip) ? 'Archived: unarchive the trip to edit it' : undefined}
+                onClick={() => {
+                  setEditingTrip(trip)
+                  setCreateModalOpen(true)
+                }}
+              >
+                Edit
+              </Button>
+            </ActionRow>
+          )}
+        />
       )}
 
       {deletingTrip && (
@@ -431,67 +427,57 @@ function AdminUsersTab() {
             setPage(1)
           }}
         />
-        <Card noPadding>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
-                <tr>
-                  {['User', 'Role', 'Trips', 'Joined', ''].map((h, i) => (
-                    <th
-                      key={i}
-                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {found.rows.map((u) => (
-                  <tr key={u.id} className="transition-colors hover:bg-[var(--surface-sunken)]">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <UserAvatar avatarData={u} size="sm" />
-                        <div className="min-w-0">
-                          <p className="break-words font-medium text-[var(--text-primary)]">{u.full_name || 'Unnamed user'}</p>
-                          <p className="break-all text-meta text-[var(--text-muted)]">{u.email}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <Badge variant={u.role === 'admin' ? 'info' : 'neutral'} size="sm">
-                        {u.role}
-                      </Badge>
-                      {(u as { is_test?: boolean }).is_test && (
-                        <Badge variant="warning" size="sm" className="ml-1">
-                          Test
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                      {tripCounts?.get(u.id) ?? 0}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                      {formatDate(u.created_at)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                      <Button variant="quiet" size="sm" onClick={() => setSelectedUser(u)}>
-                        View trips
-                      </Button>
-                      {u.role !== 'admin' && (
-                        <Button variant="quiet" size="sm" onClick={() => toggleTest(u)} isLoading={setTest.isPending && setTest.variables?.userId === u.id}>
-                          {(u as { is_test?: boolean }).is_test ? 'Not a test account' : 'Mark as test'}
-                        </Button>
-                      )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <DataList
+          label="Users"
+          rows={found.rows}
+          rowKey={(u) => u.id}
+          columns={[
+            {
+              key: 'user',
+              header: 'User',
+              phone: 'title',
+              cell: (u) => (
+                <div className="flex items-center gap-3">
+                  <UserAvatar avatarData={u} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-medium">{u.full_name || 'Unnamed user'}</p>
+                    <p className="break-all text-meta font-normal text-[var(--text-muted)]">{u.email}</p>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'role',
+              header: 'Role',
+              cell: (u) => (
+                <span className="inline-flex flex-wrap gap-1">
+                  <Badge variant={u.role === 'admin' ? 'info' : 'neutral'} size="sm">
+                    {u.role}
+                  </Badge>
+                  {(u as { is_test?: boolean }).is_test && (
+                    <Badge variant="warning" size="sm">
+                      Test
+                    </Badge>
+                  )}
+                </span>
+              ),
+            },
+            { key: 'trips', header: 'Trips', numeric: true, cell: (u) => tripCounts?.get(u.id) ?? 0 },
+            { key: 'joined', header: 'Joined', cell: (u) => <span className="whitespace-nowrap">{formatDate(u.created_at)}</span> },
+          ]}
+          actions={(u) => (
+            <ActionRow className="md:justify-end">
+              <Button variant="quiet" size="sm" onClick={() => setSelectedUser(u)}>
+                View trips
+              </Button>
+              {u.role !== 'admin' && (
+                <Button variant="quiet" size="sm" onClick={() => toggleTest(u)} isLoading={setTest.isPending && setTest.variables?.userId === u.id}>
+                  {(u as { is_test?: boolean }).is_test ? 'Not a test account' : 'Mark as test'}
+                </Button>
+              )}
+            </ActionRow>
+          )}
+        />
         <AdminPager found={found} noun="users" onPage={setPage} />
         </>
       )}
@@ -621,82 +607,71 @@ function AdminInvitationsTab() {
             setPage(1)
           }}
         />
-        <Card noPadding>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
-                <tr>
-                  {['Code', 'Status', 'Account', 'Expires', 'Created', ''].map((h, i) => (
-                    <th
-                      key={i}
-                      className="px-4 py-3 text-left text-meta font-semibold text-[var(--text-muted)]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {found.rows.map((invitation) => {
-                  const status = invitationStatus(invitation)
-                  const badge = INVITATION_BADGE[status]
-                  return (
-                    <tr key={invitation.invitation_id} className="transition-colors hover:bg-[var(--surface-sunken)]">
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-body text-[var(--text-primary)]">
-                        {invitation.code}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Badge variant={badge.variant} size="sm">
-                          {badge.label}
+        <DataList
+          label="Invitations"
+          rows={found.rows}
+          rowKey={(invitation) => invitation.invitation_id}
+          columns={[
+            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="font-mono">{invitation.code}</span> },
+            {
+              key: 'status',
+              header: 'Status',
+              cell: (invitation) => {
+                const badge = INVITATION_BADGE[invitationStatus(invitation)]
+                return (
+                  <Badge variant={badge.variant} size="sm">
+                    {badge.label}
+                  </Badge>
+                )
+              },
+            },
+            {
+              key: 'account',
+              header: 'Account',
+              cell: (invitation) =>
+                invitation.account_user_id ? (
+                  <div className="min-w-0 space-y-1">
+                    <p className="break-words font-medium">{invitation.account_full_name || 'Unnamed user'}</p>
+                    <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
+                    <div className="flex flex-wrap justify-end gap-1 md:justify-start">
+                      {accountStatusBadges(invitation).map((b) => (
+                        <Badge key={b.label} variant={b.variant} size="sm">
+                          {b.label}
                         </Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        {invitation.account_user_id ? (
-                          <div className="min-w-0 space-y-1">
-                            <p className="break-words font-medium text-[var(--text-primary)]">
-                              {invitation.account_full_name || 'Unnamed user'}
-                            </p>
-                            <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
-                            <div className="flex flex-wrap gap-1">
-                              {accountStatusBadges(invitation).map((b) => (
-                                <Badge key={b.label} variant={b.variant} size="sm">
-                                  {b.label}
-                                </Badge>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-meta text-[var(--text-muted)]">No account yet</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                        {invitation.expires_at ? formatDate(invitation.expires_at) : 'Never'}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-body text-[var(--text-secondary)]">
-                        {formatDate(invitation.invitation_created_at)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {invitation.account_user_id && (
-                            <Button variant="quiet" size="sm" onClick={() => setManagingUserId(invitation.account_user_id)}>
-                              Manage account
-                            </Button>
-                          )}
-                          <Button variant="quiet" size="sm" onClick={() => copyLink(invitation.code)}>
-                            Copy link
-                          </Button>
-                          <Button variant="danger-quiet" size="sm" onClick={() => setPendingDelete(invitation)}>
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-meta text-[var(--text-muted)]">No account yet</span>
+                ),
+            },
+            {
+              key: 'expires',
+              header: 'Expires',
+              cell: (invitation) => <span className="lg:whitespace-nowrap">{invitation.expires_at ? formatDate(invitation.expires_at) : 'Never'}</span>,
+            },
+            { key: 'created', header: 'Created', cell: (invitation) => <span className="lg:whitespace-nowrap">{formatDate(invitation.invitation_created_at)}</span> },
+          ]}
+          actions={(invitation) => (
+            <ActionRow
+              className="md:justify-end"
+              danger={
+                <Button variant="danger-quiet" size="sm" onClick={() => setPendingDelete(invitation)}>
+                  Delete
+                </Button>
+              }
+            >
+              {invitation.account_user_id && (
+                <Button variant="quiet" size="sm" onClick={() => setManagingUserId(invitation.account_user_id)}>
+                  Manage account
+                </Button>
+              )}
+              <Button variant="quiet" size="sm" onClick={() => copyLink(invitation.code)}>
+                Copy link
+              </Button>
+            </ActionRow>
+          )}
+        />
         <AdminPager found={found} noun="invitations" onPage={setPage} />
         </>
       )}

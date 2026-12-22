@@ -45,9 +45,15 @@ export function MemberDashboard() {
   const noTrips = !isLoading && !loadFailed && myTrips.length === 0
   const putAway = archivedTrips.length > 0 || hiddenTrips.length > 0
   const [next, ...others] = ordered.active
+  // From 1024px the trips that are over or out of the way get a column of their own, when there is something for both columns.
+  const hasAside = ordered.past.length > 0 || putAway || publicTrips.length > 0
+  const twoColumns = !isLoading && !loadFailed && hasAside && (ordered.active.length > 0 || noTrips)
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-4 pb-8">
+    <div
+      data-two-columns={twoColumns ? '' : undefined}
+      className={`mx-auto max-w-[44rem] space-y-6 px-4 pb-8 ${twoColumns ? 'lg:grid lg:max-w-[65.5rem] lg:grid-cols-[minmax(0,42rem)_20rem] lg:items-start lg:gap-6 lg:space-y-0' : ''}`}
+    >
       <div className="space-y-3">
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-3">
           <h2 className="text-title text-[var(--text-primary)]">Your trips</h2>
@@ -84,7 +90,7 @@ export function MemberDashboard() {
           </Card>
         ) : noTrips ? (
           <Card>
-            <EmptyState compact title="No trips yet" action={<Button onClick={() => setCreateOpen(true)}>New trip</Button>} />
+            <EmptyState compact title="No trips yet" description="Start one, then invite your friends." action={<Button onClick={() => setCreateOpen(true)}>New trip</Button>} />
           </Card>
         ) : (
           <>
@@ -96,27 +102,31 @@ export function MemberDashboard() {
         )}
       </div>
 
-      {ordered.past.length > 0 && (
-        <Section title="Past trips">
-          <Card noPadding>
-            {ordered.past.map((trip) => (
-              <TripRow key={trip.id} trip={trip} />
-            ))}
-          </Card>
-        </Section>
-      )}
+      {hasAside && (
+        <div className="space-y-6">
+        {ordered.past.length > 0 && (
+          <Section title="Past trips">
+            <Card noPadding>
+              {ordered.past.map((trip) => (
+                <TripRow key={trip.id} trip={trip} />
+              ))}
+            </Card>
+          </Section>
+        )}
 
-      <PutAwayTrips title="Archived" trips={archivedTrips} />
-      <PutAwayTrips title="Hidden from your list" trips={hiddenTrips} unhide />
+        <PutAwayTrips title="Archived" trips={archivedTrips} />
+        <PutAwayTrips title="Hidden from your list" trips={hiddenTrips} unhide />
 
-      {publicTrips.length > 0 && (
-        <Section title="Other public trips">
-          <Card noPadding>
-            {publicTrips.map((trip) => (
-              <TripRow key={trip.id} trip={trip} going />
-            ))}
-          </Card>
-        </Section>
+        {publicTrips.length > 0 && (
+          <Section title="Other public trips">
+            <Card noPadding>
+              {publicTrips.map((trip) => (
+                <TripRow key={trip.id} trip={trip} going />
+              ))}
+            </Card>
+          </Section>
+        )}
+        </div>
       )}
 
       <CreateTripWizard isOpen={createOpen} onClose={() => setCreateOpen(false)} />

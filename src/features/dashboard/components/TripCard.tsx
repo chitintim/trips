@@ -27,11 +27,15 @@ export function TripCard({ trip, featured = false }: TripCardProps) {
       Needs you
     </Badge>
   ) : null
-  const count = (
-    <p className="text-body text-[var(--text-secondary)]">
-      {when && <span className="font-semibold text-[var(--text-primary)]">{when} · </span>}
-      {confirmedCountLabel(trip)}
-    </p>
+  // "Needs you" is always the first thing on this line, on every card.
+  const status = (
+    <div className="flex flex-wrap items-center gap-2" data-testid="trip-status">
+      {badge}
+      <p className="text-body text-[var(--text-secondary)]">
+        {when && <span className="font-semibold text-[var(--text-primary)]">{when} · </span>}
+        {confirmedCountLabel(trip)}
+      </p>
+    </div>
   )
   const top = (
     <div className="flex items-start gap-3">
@@ -54,20 +58,16 @@ export function TripCard({ trip, featured = false }: TripCardProps) {
             {top}
           </Link>
           <div className="space-y-3 px-4 pb-4">
-            {count}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>{badge}</span>
-              <Button onClick={() => navigate(`/${trip.id}`)}>Open trip</Button>
-            </div>
+            {status}
+            <Button fullWidth onClick={() => navigate(`/${trip.id}`)}>
+              Open trip
+            </Button>
           </div>
         </>
       ) : (
         <Link to={`/${trip.id}`} className={`${linkClass} space-y-3 p-4 hover:bg-[var(--surface-sunken)]`}>
           {top}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {count}
-            {badge}
-          </div>
+          {status}
         </Link>
       )}
     </Card>

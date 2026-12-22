@@ -43,6 +43,7 @@ import {
   type OpenTarget,
   type SpaceId,
 } from './tripDeepLinks'
+import { tripDetailSubline } from './tripDetailSubline'
 
 import { todayTabConfig } from '../features/today'
 import { planTabConfig, AddToPlanSheet, AnswerFlow } from '../features/plan'
@@ -235,6 +236,18 @@ function TripDetailScreen() {
   const [addOpen, setAddOpen] = useState(false)
   const [newTodoOpen, setNewTodoOpen] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
+  // The note sheet's field takes focus before the sheet notes who opened it, so closing it would land on the page: give it back to Add.
+  const noteWasOpen = useRef(false)
+  useEffect(() => {
+    if (noteOpen) {
+      noteWasOpen.current = true
+      return
+    }
+    if (!noteWasOpen.current) return
+    noteWasOpen.current = false
+    const add = [...document.querySelectorAll<HTMLElement>('[data-add]')].find((el) => el.getClientRects().length > 0)
+    add?.focus({ preventScroll: true })
+  }, [noteOpen])
   const [profileOpen, setProfileOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [headerRef, headerHeight] = useElementHeight()
@@ -642,6 +655,7 @@ function TripDetailScreen() {
         <TripHeader
           ref={headerRef}
           name={trip.name}
+          subline={activeSpace === 'today' ? undefined : tripDetailSubline(trip, today)}
           onBack={leaveTrip}
           onAsk={chatOn && !archived ? () => setChatOpen(true) : undefined}
           menuOpen={menuOpen}
@@ -667,7 +681,7 @@ function TripDetailScreen() {
         )}
 
         {/* Space content, one error boundary per space. `relative`: in-content sticky elements stay under the chrome. */}
-        <div className={`relative mx-auto px-4 py-6 ${activeSpace === 'money' ? 'md:max-w-[67rem]' : 'md:max-w-[44rem]'}`}>
+        <div className="relative mx-auto px-4 py-6 md:max-w-[44rem]">
         {activeSpace === 'today' && (
             <ErrorBoundary label="Today">
               <todayTabConfig.Component

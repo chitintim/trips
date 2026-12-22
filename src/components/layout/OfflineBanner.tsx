@@ -33,7 +33,7 @@ export function OfflineBanner() {
   return (
     <div role="status" className="flex items-center gap-3 bg-[var(--surface-warn-soft)] px-4 py-2 text-meta text-[var(--text-warn)]">
       <Icon name={isOffline ? 'offline' : 'warning'} size={20} />
-      <span className="flex-1">{text}</span>
+      <span className="flex-1 text-pretty">{text}</span>
       {showSignIn && (
         <a
           href={appPath('login')}

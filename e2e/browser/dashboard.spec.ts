@@ -121,6 +121,7 @@ test('no trips: one sentence and one filled button, which opens the wizard with 
   list(mock, [])
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'No trips yet' })).toBeVisible()
+  await expect(page.getByText('Start one, then invite your friends.')).toBeVisible()
   expect(await filled(page)).toEqual(['New trip'])
   await page.getByRole('button', { name: 'New trip' }).click()
   const sheet = page.getByRole('dialog', { name: 'Create a new trip' })
@@ -128,6 +129,59 @@ test('no trips: one sentence and one filled button, which opens the wizard with 
   await sheet.getByRole('button', { name: 'Next' }).click()
   await expect(sheet.getByRole('alert')).toHaveText('Give the trip a name and say where it is.')
   await expect(sheet.getByLabel(/^Trip name/)).toBeFocused()
+})
+
+test('"Needs you" is first on the status line of every card and row, and "Open trip" has its own line', async ({ page, mock }) => {
+  await signIn(page, mock, 'participant')
+  list(mock, [row('Next', 16, 1, {}, 1), row('Later', 40, 2, {}, 1), row('Gone', -100, 3, {}, 1)])
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Gone' })).toBeVisible()
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    const lines = page.getByTestId('trip-status')
+    await expect(lines).toHaveCount(3)
+    for (const line of await lines.all()) expect((await line.textContent())!.startsWith('Needs you')).toBe(true)
+    const open = page.getByRole('button', { name: 'Open trip' })
+    const [button, card] = [(await open.boundingBox())!, (await page.getByTestId('trip-card').first().boundingBox())!]
+    expect(button.width).toBeGreaterThan(card.width - 36)
+    expect(button.y).toBeGreaterThan((await lines.first().boundingBox())!.y + 10)
+  }
+  await expectTidy(page)
+})
+
+test('from 1024px: two columns when there is something for the second one, else one', async ({ page, mock, isMobile }) => {
+  test.skip(!!isMobile, 'desktop widths')
+  await signIn(page, mock, 'participant')
+  const at = async (name: string) => (await page.getByRole('heading', { name, exact: true }).boundingBox())!
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+  list(mock, [row('Next', 16, 1), row('Gone', -100, 2)])
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Gone' })).toBeVisible()
+  const card = (await page.getByTestId('trip-card').boundingBox())!
+  const past = (await page.locator('section', { has: page.getByRole('heading', { name: 'Past trips' }) }).boundingBox())!
+  expect(card.width).toBe(672)
+  expect(past.width).toBe(320)
+  expect(past.x - (card.x + card.width)).toBe(24)
+  // The header's words and picture line up with the outer edges of the columns.
+  expect((await at('Trips')).x).toBe(card.x)
+  const profile = (await page.getByRole('button', { name: 'Profile' }).boundingBox())!
+  expect(Math.abs(profile.x + profile.width - 8 - (past.x + past.width))).toBeLessThanOrEqual(1)
+  expect(await filled(page)).toEqual(['Open trip'])
+
+  await page.setViewportSize({ width: 1024, height: 800 })
+  expect(await sideways()).toBeLessThanOrEqual(0)
+  expect((await at('Past trips')).x).toBeGreaterThan((await at('Next')).x + 300)
+
+  mock.overrides.length = 0
+  list(mock, [row('Next', 16, 1)])
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+  const only = (await page.getByTestId('trip-card').boundingBox())!
+  expect(only.width).toBe(672)
+  expect(only.x).toBe((1280 - 672) / 2)
+  await expect(page.locator('[data-two-columns]')).toHaveCount(0)
 })
 
 test('only past trips: nothing filled, the list is there', async ({ page, mock }) => {
@@ -234,4 +288,64 @@ test('the create-trip wizard at 320px: one filled button on every step, 44px tar
   await sheet.getByRole('button', { name: 'Next' }).click()
   await expect(sheet.getByRole('button', { name: 'Create trip' })).toBeVisible()
   await tidy()
+})
+
+test('admin Trips, Users and Invitations: rows on a phone, a table from 768px, nothing wider than the page', async ({ page, mock }) => {
+  await signIn(page, mock)
+  mock.db.users[1].full_name = 'Alexandria Konstantinopoulou-Featherstonehaugh'
+  mock.db.users[1].email = 'alexandria.konstantinopoulou.featherstonehaugh@subdomain.example.com'
+  mock.override({
+    match: (target) => target === 'rpc/get_invitation_admin_details',
+    body: [
+      {
+        invitation_id: 'inv-1', code: 'ABCD1234', trip_id: ID.tripPlan, expires_at: null, invitation_created_at: '2026-01-01T00:00:00Z', used_at: '2026-01-02T00:00:00Z',
+        account_user_id: ID.pat, account_full_name: mock.db.users[1].full_name, account_email: mock.db.users[1].email,
+        account_created_at: '2026-01-02T00:00:00Z', account_email_confirmed_at: null, account_last_sign_in_at: null,
+      },
+    ],
+  })
+  await page.goto('/')
+  const wider = () =>
+    page.evaluate(() => ({
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      inside: [...document.querySelectorAll('main ul[aria-label] *, main table *')].filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > window.innerWidth + 0.5).length,
+    }))
+  for (const name of ['Trips', 'Users', 'Invitations']) {
+    await page.getByRole('tab', { name, exact: true }).click()
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      for (const width of [390, 320, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 })
+        const rows = page.getByRole('list', { name })
+        const table = page.getByRole('table', { name })
+        await expect(width < 768 ? rows : table).toBeVisible()
+        await expect(width < 768 ? table : rows).toBeHidden()
+        expect(await wider(), `${name} at ${width}`).toEqual({ page: 0, inside: 0 })
+        expect(await small(page), `${name}: targets under 44px at ${width}px`).toEqual([])
+        if (name !== 'Trips') continue
+        const shown = width < 768 ? rows : table
+        const edit = (await shown.getByRole('button', { name: 'Edit', exact: true }).first().boundingBox())!
+        const remove = (await shown.getByRole('button', { name: 'Delete trip' }).first().boundingBox())!
+        const apart = Math.abs(remove.y - edit.y) < edit.height ? remove.x - (edit.x + edit.width) : remove.y - (edit.y + edit.height)
+        expect(apart, `Edit to Delete trip at ${width}`).toBeGreaterThanOrEqual(24)
+      }
+    }
+  }
+  // The name is the way into a trip.
+  await page.getByRole('tab', { name: 'Trips', exact: true }).click()
+  await page.getByRole('link', { name: 'Alpine Planning' }).click()
+  await expect.poll(() => address(page)).toBe(`/${ID.tripPlan}`)
+})
+
+test('a sign-in link in a sentence is part of the sentence', async ({ page }) => {
+  for (const [path, words] of [['/join/ABCD1234', 'Already have an account?'], ['/signup', 'Already have an account?'], ['/forgot-password', 'Remember your password?']] as const) {
+    await page.goto(path)
+    const sentence = page.locator('p', { hasText: words })
+    const link = sentence.getByRole('link', { name: 'Sign in' })
+    await expect(link).toBeVisible()
+    expect((await link.boundingBox())!.height, path).toBeLessThan(30)
+  }
+  await page.goto('/signup')
+  await expect(page.getByText('Capital or small letters both work.')).toBeVisible()
+  await expect(page.getByPlaceholder('e.g. ABCD1234')).toBeVisible()
 })

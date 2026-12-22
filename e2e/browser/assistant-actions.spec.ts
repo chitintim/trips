@@ -179,3 +179,40 @@ test('an expired card says so and offers no Confirm', async ({ page, mock }) => 
   await expect(card.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
   expect(dataWrites(mock)).toEqual([])
 })
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [320, 'dark'],
+  [390, 'dark'],
+  [320, 'light'],
+] as const) {
+  test(`a failed to-do card at ${width}px ${scheme}: "Ask again" fills the message box and sends nothing`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.emulateMedia({ colorScheme: scheme })
+    const params = { title: 'Bring some yen in cash', notes: null, mode: 'everyone', person_id: null, before_trip: true, due_date: null, section_id: null }
+    const card = await propose(page, mock, { kind: 'add_todo', params, basis: {}, status: 'failed', error: 'It couldn’t be added. Try again.' } as Proposal)
+    await expect(card).toHaveAttribute('data-phase', 'failed')
+    await expect(card).toContainText('It couldn’t be added.')
+    await expect(card).not.toContainText(/try again/i)
+    const again = card.getByRole('button', { name: 'Ask again' })
+    await expect(card.getByRole('button')).toHaveCount(1)
+    expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await expect(again).toHaveCSS('border-top-width', '1px')
+    const before = mock.writes.length
+    await again.click()
+    await expect(page.getByPlaceholder('Ask about the trip…')).toHaveValue(/^Please check this again and suggest it fresh: Add to-do "Bring some yen in cash" for everyone$/)
+    expect(mock.writes.length).toBe(before)
+    expect(dataWrites(mock)).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+
+}
+
+test('the to-do card says who it is for in its title, once', async ({ page, mock }) => {
+  const params = { title: 'Bring some yen in cash', notes: 'Small notes', mode: 'everyone', person_id: null, before_trip: false, due_date: new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10), section_id: null }
+  const card = await propose(page, mock, { kind: 'add_todo', params, basis: {} })
+  await expect(card.getByText('Add a to-do for everyone', { exact: true })).toBeVisible()
+  await expect(card.locator('dt')).toHaveText(['To-do', 'Due', 'Reminders', 'Notes'])
+  expect((await card.innerText()).match(/Bring some yen/g)).toHaveLength(1)
+  await confirmOnce(page, mock, 'Add to-do', 'POST rest/trip_actions')
+})

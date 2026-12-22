@@ -38,6 +38,17 @@ const TERMINAL_TEXT: Partial<Record<CardPhase | 'asking', string>> = {
   working_elsewhere: 'This is already being added (maybe on another device).',
 }
 
+/** A failed card cannot be run again, so whatever wording it was given ("Try again", "and try again") loses that advice. */
+function withoutRetryWords(message: string | null): string {
+  const kept = (message ?? '')
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => !/^(please\s+)?try again\b/i.test(s))
+    .map((s) => s.replace(/(,|,? and|,? then)\s+(please\s+)?try again\b[^.!?]*/i, ''))
+    .join(' ')
+    .trim()
+  return kept || "That didn't go through."
+}
+
 const WARN = 'mt-2 rounded-control bg-[var(--surface-warn-soft)] px-3 py-2 text-body text-[var(--text-warn)]'
 
 /**
@@ -51,6 +62,7 @@ export function ActionCardView(props: ActionCardViewProps) {
   const live = p.phase === 'proposed' || p.phase === 'running' || p.phase === 'stale' || p.phase === 'blocked' || p.phase === 'actions_off'
   const canConfirm = (p.phase === 'proposed' || p.phase === 'blocked') && !p.invalid
   const review = p.tier === 'review'
+  const titleIsHeading = review && p.view.titleSaysIt
   const terminal = TERMINAL_TEXT[p.phase]
 
   if (p.phase === 'done' || terminal) {
@@ -78,13 +90,13 @@ export function ActionCardView(props: ActionCardViewProps) {
       data-tier={p.tier}
     >
       {review && (
-        <p className="flex items-center gap-2 text-meta font-semibold text-[var(--text-muted)]">
+        <p className={`flex items-center gap-2 break-words font-semibold ${titleIsHeading ? 'text-body text-[var(--text-primary)]' : 'text-meta text-[var(--text-muted)]'}`}>
           {p.view.icon && <Icon name={p.view.icon} size={20} />}
-          {p.view.title}
+          <span className="min-w-0">{p.view.title}</span>
         </p>
       )}
       {/* A stuck card must not read as an offer to do it again: its title and facts say what it was. */}
-      {!(review && p.phase === 'stuck') && (
+      {!(review && p.phase === 'stuck') && !titleIsHeading && (
         <p className="flex items-start gap-2 break-words text-body font-semibold text-[var(--text-primary)]">
           {!review && p.view.icon && <Icon name={p.view.icon} />}
           <span className="min-w-0 flex-1">{p.view.line}</span>
@@ -142,8 +154,16 @@ export function ActionCardView(props: ActionCardViewProps) {
       )}
       {p.phase === 'failed' && (
         <p role="alert" className="mt-2 text-body text-[var(--text-danger)]">
-          {p.message ?? "That didn't go through."}
+          {withoutRetryWords(p.message)}
         </p>
+      )}
+      {!p.readOnlyReason && p.phase === 'failed' && p.onAskAgain && (
+        // A failed action is never run twice: this puts the request back in the message box for the person to send.
+        <div className="mt-3 flex justify-end">
+          <Button size="md" variant="secondary" onClick={p.onAskAgain}>
+            Ask again
+          </Button>
+        </div>
       )}
       {p.invalid && live && <p className="mt-2 text-body text-[var(--text-muted)]">I can't show this suggestion properly, so it can't be run from here.</p>}
       {p.phase === 'stuck' && (

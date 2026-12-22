@@ -93,3 +93,29 @@ for (const width of [390, 320] as const) {
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(8)
   })
 }
+
+for (const [width, scheme] of [
+  [390, 'light'],
+  [390, 'dark'],
+  [320, 'light'],
+  [320, 'dark'],
+] as const) {
+  test(`at ${width}px ${scheme}, "Turn this link off" stands apart, last in the sheet`, async ({ page, mock }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn(page, mock, 'participant')
+    mock.override({ match: (t) => t === 'rpc/calendar_links_list', status: 200, body: [{ id: 'link-1', trip_id: ID.tripPlan, created_at: new Date().toISOString(), last_fetched_at: null }] })
+    await page.goto(`/${ID.tripPlan}`)
+    await openTripMenuItem(page, /Add to your calendar/)
+    const sheet = page.getByRole('dialog', { name: 'Add to your calendar' })
+    const make = sheet.getByRole('button', { name: 'Make a new link' })
+    const off = sheet.getByRole('button', { name: 'Turn this link off' })
+    await expect(off).toBeInViewport({ ratio: 1 })
+    await page.waitForTimeout(500) // the sheet has slid in
+    const [a, b] = [(await make.boundingBox())!, (await off.boundingBox())!]
+    expect(b.y - (a.y + a.height), 'space above the red button').toBeGreaterThanOrEqual(24)
+    expect(Math.min(a.height, b.height)).toBeGreaterThanOrEqual(44)
+    expect(await sheet.getByRole('button').last().textContent()).toBe('Turn this link off')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+}

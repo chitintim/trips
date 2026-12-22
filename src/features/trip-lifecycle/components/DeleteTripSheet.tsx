@@ -59,7 +59,7 @@ export function DeleteTripSheet({ tripId, tripName, onClose, onDeleted, onArchiv
           {refusal ?? friendlyMessage(check.error)}
         </p>
       ) : (
-        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" pending={del.isPending} missing={nameMatches(typed, tripName) ? null : { text: "Type the trip's name to confirm.", field: 'delete-trip-name' }}>
+        <SheetForm onSubmit={run} submitLabel="Delete for ever" submitVariant="danger" onCancel={onClose} pending={del.isPending} missing={nameMatches(typed, tripName) ? null : { text: "Type the trip's name to confirm.", field: 'delete-trip-name' }}>
           <Banner tone="danger">
             <p>
               This removes {tripName} for everyone: its people, plan, questions, bookings, to-dos, messages, expenses, payments and receipt files. It can’t be undone.

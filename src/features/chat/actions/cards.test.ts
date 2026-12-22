@@ -50,7 +50,7 @@ describe('cards are built from the structured action and live data only', () => 
     const t = render(withProse(envelope('add_todo', todoParams())))
     expect(t).toContain('Add a to-do')
     expect(t).toContain('Book the ferry')
-    expect(t).toContain('For Sam')
+    expect(t).toContain('Add a to-do for Sam')
     expect(t).toContain('Sat 21 Nov')
     expect(t).toMatch(/Sam gets a reminder email/)
     expect(t).not.toContain('MODEL PROSE')
@@ -58,8 +58,8 @@ describe('cards are built from the structured action and live data only', () => 
     expect(t).toContain('Not now')
   })
   it('add_to-do for everyone/anyone says so; for me it is a compact tap card', () => {
-    expect(render(envelope('add_todo', todoParams({ mode: 'everyone', person_id: null })))).toContain('For Everyone')
-    expect(render(envelope('add_todo', todoParams({ mode: 'anyone', person_id: null })))).toContain('Anyone')
+    expect(render(envelope('add_todo', todoParams({ mode: 'everyone', person_id: null })))).toContain('Add a to-do for everyone')
+    expect(render(envelope('add_todo', todoParams({ mode: 'anyone', person_id: null })))).toContain('Add a to-do for anyone to take')
     const me = render(envelope('add_todo', todoParams({ person_id: ME }), { requires: 'tap' }))
     expect(me).toContain('Add to-do "Book the ferry"')
     expect(me).not.toContain('For You') // compact row, no fact table

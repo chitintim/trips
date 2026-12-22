@@ -1,5 +1,5 @@
 import { useState, FormEvent } from 'react'
-import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
+import { Modal, SheetDone, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
 import { HomeScreenHelp } from './HomeScreenHelp'
 import { AvatarIconPicker } from './AvatarIconPicker'
@@ -169,7 +169,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           {success && <Banner tone="success" role="status">Profile updated</Banner>}
 
           {showRefreshHint && (
-            <Banner onDismiss={dismissHint}>Give your avatar a refresh — try a photo or one of our new travel icons.</Banner>
+            <Banner onDismiss={dismissHint}>Add a photo or pick a travel icon.</Banner>
           )}
 
           {pictureOpen ? (
@@ -245,6 +245,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       {sheet === 'emails' && (
         <Modal isOpen onClose={closeSheet} title="Emails and reminders">
           <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? true} onChanged={onUpdate} />
+          <SheetDone onDone={closeSheet} />
         </Modal>
       )}
       <PaymentDetailsSheet isOpen={sheet === 'payment'} onClose={closeSheet} />

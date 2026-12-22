@@ -75,7 +75,7 @@ describe('B1: who a card says paid', () => {
   })
   it('names assignees by the same helper', () => {
     const live = liveFixture({ roster: roster([ME, 'Tim'], [SAM, 'You']), now: NOW })
-    expect(moduleFor('add_todo')!.view(envelope('add_todo', todoParams()), live).rows.find((r) => r.label === 'For')?.value).toBe('You (not you)')
+    expect(moduleFor('add_todo')!.view(envelope('add_todo', todoParams()), live).title).toBe('Add a to-do for You (not you)')
   })
 })
 

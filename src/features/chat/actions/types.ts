@@ -72,6 +72,8 @@ export interface CardRow {
 export interface CardView {
   icon?: IconName
   title: string
+  /** The title and rows say the whole change: the review card draws the title as its heading and leaves `line` to the finished card. */
+  titleSaysIt?: boolean
   rows: CardRow[]
   /** One-line summary for the compact tap card. */
   line: string

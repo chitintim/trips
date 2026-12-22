@@ -10,6 +10,8 @@ const NEW_LINK_WARNING = 'A new link turns the old one off, so a calendar using 
 // While loading, the likely words and buttons take their room unseen. CSS draws them, so they are not in the page's text a second time.
 const UNSEEN_WORDS = 'before:content-[attr(data-words)]'
 const BUTTON_ROOM = 'flex min-h-12 items-center px-4 py-3 text-body font-semibold'
+// One button to a line, 24px apart.
+const LINK_BUTTONS = 'flex flex-col items-center gap-6'
 
 /**
  * One private calendar link: for a trip (`tripId`), or for all my trips (null). The database keeps only a fingerprint of the link, so its address can be shown
@@ -135,7 +137,7 @@ export function CalendarLinkPanel({
   if (links.isPending) {
     footer = (
       <div className="relative">
-        <div aria-hidden="true" className="invisible flex flex-wrap justify-center gap-2">
+        <div aria-hidden="true" className={`invisible ${LINK_BUTTONS}`}>
           {!readOnly && <span className={`${BUTTON_ROOM} border ${UNSEEN_WORDS}`} data-words="Make a new link" />}
           <span className={`${BUTTON_ROOM} ${UNSEEN_WORDS}`} data-words="Turn this link off" />
         </div>
@@ -164,7 +166,8 @@ export function CalendarLinkPanel({
     )
   } else if (current) {
     footer = (
-      <div className="flex flex-wrap justify-center gap-3">
+      // Turning the link off is last and well apart, so it is not tapped by mistake for making a new one.
+      <div className={LINK_BUTTONS}>
         {!shown && !readOnly && <Button type="button" variant="secondary" onClick={() => setConfirmNew(true)}>Make a new link</Button>}
         <Button type="button" variant="danger-quiet" onClick={() => setConfirmOff(true)}>Turn this link off</Button>
       </div>

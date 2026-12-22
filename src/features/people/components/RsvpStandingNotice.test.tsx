@@ -26,7 +26,7 @@ describe('RsvpStandingNotice', () => {
     const s = standingFor('interested', ['confirmed', 'confirmed'])
     const html = render(s)
     expect(standingReplacesAnswerButton(s)).toBe(true)
-    expect(html).toContain("Japow is full. You&#x27;re down as not sure, so there&#x27;s nothing you need to do.")
+    expect(html).toContain("Japow is full. You&#x27;re down as not sure.")
     expect(html).toContain('I&#x27;d still like to come')
     expect(html).toContain('I&#x27;m out')
   })

@@ -209,3 +209,17 @@ describe('visiblePairRows (frozen, all square)', () => {
     expect(visiblePairRows(position.perPerson, { frozen: true, square: false, toleranceMinor: 0 })).toEqual(position.perPerson)
   })
 })
+
+describe('who has said they paid: the verb agrees', () => {
+  const waiting = (from: string[]) =>
+    run([expense('e1', 300, 'me')], from.map((f, i) => settlement(`s${i}`, f, 'me', 50, 'marked_paid'))).rows.find((r) => r.key === 'received-waiting')?.label
+
+  it('one person says', () => expect(waiting(['a'])).toBe("Sam says they've paid you, confirm receipt"))
+  it('the same person twice still says', () => expect(waiting(['a', 'a'])).toBe("Sam says they've paid you, confirm receipt"))
+  it('several people say', () => expect(waiting(['a', 'b'])).toBe("2 people say they've paid you, confirm receipt"))
+  it('several people who have not received say', () => {
+    const disputed = (id: string, to: string) => ({ ...settlement(id, 'me', to, 20, 'marked_paid'), receipt_disputed_at: '2027-01-03' }) as unknown as Settlement
+    const v = run([expense('e1', 300, 'a')], [disputed('s1', 'a'), disputed('s2', 'b')])
+    expect(v.note).toContain("Sam and Raine say £40.00 hasn't arrived")
+  })
+})

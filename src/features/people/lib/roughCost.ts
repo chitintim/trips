@@ -31,7 +31,7 @@ export function formatRoughEstimate(
 export interface RsvpCostLine {
   /** 'your_cost' = computed from real option prices; 'organizer' = the organizer's rough figure. */
   source: 'your_cost' | 'organizer'
-  /** Bold lead-in, e.g. "Your cost so far:". */
+  /** Bold lead-in, e.g. "Planned cost:". */
   label: string
   /** The figure, e.g. "≈£400 – £580" or "≈£500 per person". */
   figure: string
@@ -50,7 +50,7 @@ export function buildRsvpCostLine(
 ): RsvpCostLine | null {
   const text = yourCostText?.trim()
   if (text) {
-    return { source: 'your_cost', label: 'Your cost so far:', figure: text, note: '(an estimate from the options in the plan, not a final price).' }
+    return { source: 'your_cost', label: 'Planned cost:', figure: text, note: '(an estimate from the options in the plan, not a final price).' }
   }
   const amount = trip?.estimated_accommodation_cost
   if (amount != null && Number.isFinite(amount) && amount > 0) {

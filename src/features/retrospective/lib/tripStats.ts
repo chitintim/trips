@@ -1,3 +1,4 @@
+import { countOf } from '../../../lib/plural'
 import { formatMoneyMinor } from '../../../lib/money'
 import { expenseLedgerLines } from '../../expenses/lib/balances'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -135,7 +136,7 @@ export function buildSummaryText(
   namesById: Map<string, string>
 ): string {
   const lines: string[] = [`${tripName} — trip in numbers`, '']
-  lines.push(`💷 Total spent: ${formatMinor(stats.totalMinor, stats.baseCurrency)} across ${stats.expenseCount} expenses`)
+  lines.push(`💷 Total spent: ${formatMinor(stats.totalMinor, stats.baseCurrency)} across ${countOf(stats.expenseCount, 'expense')}`)
   if (stats.byCategory.length > 0) {
     lines.push('')
     lines.push('By category:')

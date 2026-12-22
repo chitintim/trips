@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Button, EmptyState, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { ErrorState } from '../../../components/ui/illustrations'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
@@ -8,6 +8,7 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { useCreateSection } from '../../../lib/queries/usePlanning'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
+import { useElementHeight } from '../../../lib/useElementHeight'
 import { usePlanItems } from '../lib/usePlanItems'
 import type { PlanItem } from '../lib/planItems'
 import { itemRef, resolveSelectedItem, type PlanItemRef } from '../lib/selectedItem'
@@ -94,6 +95,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   // Deep link -> item: open its sheet once the plan has loaded. A question
   // target needs the Questions lens, where its card lives (QuestionsView highlights it).
   const [handledNonce, setHandledNonce] = useState(0)
+  const [lensBarRef, lensBarHeight] = useElementHeight()
   useEffect(() => {
     if (!focus || isLoading || focus.nonce === handledNonce) return
     setHandledNonce(focus.nonce)
@@ -175,8 +177,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const banner = daysBannerText(needsAnswer)
 
   return (
-    <div className="relative space-y-4 p-4 max-w-3xl mx-auto">
-      <div className="sticky top-[var(--header-h,0px)] z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)]/95 backdrop-blur-sm flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+    <div className="relative space-y-4 p-4 max-w-3xl mx-auto" style={{ '--subheader-h': `${lensBarHeight}px` } as CSSProperties}>
+      <div ref={lensBarRef} data-plan-lens-bar className="sticky top-[var(--header-h,0px)] z-30 -mx-4 px-4 pb-2 bg-[var(--surface-page)] flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <SegmentedControl
           value={lens}
           onChange={(v) => setLens(v)}

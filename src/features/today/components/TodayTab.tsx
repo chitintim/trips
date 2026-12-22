@@ -4,6 +4,8 @@ import { useBriefData, BriefCover, OrganizerMessageCard, WhosInRow } from '../..
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { StatusModal } from '../../people'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
+import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
+import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
 import { areYouComing } from '../lib/areYouComing'
 import { AreYouComingCard } from './AreYouComingCard'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
@@ -223,6 +225,21 @@ export function TodayTab({
             setRsvpOpen(true)
           }}
         />
+      )}
+      {/* The Who's coming stages say this in their capacity card; every other stage has no card for it, so say it here. */}
+      {myStanding && standingReplacesAnswerButton(myStanding) && effectiveStage !== 'gathering_interest' && effectiveStage !== 'confirming_participants' && (
+        <Card data-testid="rsvp-standing-card">
+          <Card.Content>
+            <RsvpStandingNotice
+              standing={myStanding}
+              tripName={trip.name}
+              onAnswer={(answer) => {
+                setRsvpPreset(answer)
+                setRsvpOpen(true)
+              }}
+            />
+          </Card.Content>
+        </Card>
       )}
       <LeftoverNoticeCard tripId={trip.id} />
       {layout}

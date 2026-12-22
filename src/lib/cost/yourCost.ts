@@ -75,6 +75,7 @@ import type { InScopeHeadcount } from '../../features/people/lib/inScopePeople'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Json } from '../../types/database.types'
 import type { TripStatus } from '../../types'
+import type { ViewerReply } from '../../features/people/lib/viewerReply'
 
 // ---------------------------------------------------------------------------
 // Metadata conventions
@@ -204,8 +205,8 @@ export interface YourCostInput {
   organizerName?: string | null
   /** trips.confirmation_enabled. Decides "going" vs "invited" in every headcount label. */
   confirmationEnabled?: boolean
-  /** Whether the viewer is in scope (going / not declined). `false` + no expense of theirs: the card says so instead of estimating. Default true. */
-  viewerInScope?: boolean
+  /** The viewer's own reply (features/people/lib/viewerReply). Only 'out' is ever told they are not going. */
+  viewerReply?: ViewerReply | null
   now?: Date | string
 }
 
@@ -304,8 +305,10 @@ export interface YourCostModel {
   note: string | null
   /** The viewer's share of each real expense (base currency, > 0), biggest first. Powers the "what's in it" list on a finished trip. */
   expenseShares: Array<{ id: string; title: string; share: number }>
-  /** 'no_costs': finished trip and the viewer is on no expense. 'not_going': the viewer is not in scope. */
+  /** 'no_costs': finished trip and the viewer is on no expense. 'not_going': the viewer declined, cancelled or was removed. */
   emptyReason: 'no_costs' | 'not_going' | null
+  /** Passed through for the card's wording when nothing is priced. */
+  viewerReply?: ViewerReply | null
   isEmpty: boolean
 }
 
@@ -907,7 +910,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
   const emptyReason: YourCostModel['emptyReason'] =
     share != null || !userId || hasCosts
       ? null
-      : input.viewerInScope === false
+      : input.viewerReply === 'out'
         ? 'not_going'
         : finished
           ? 'no_costs'
@@ -941,6 +944,7 @@ export function buildYourCost(input: YourCostInput): YourCostModel {
     headcountNoun: countNoun(hc.isEstimate, confirmationEnabled),
     note,
     emptyReason,
+    viewerReply: input.viewerReply ?? null,
     isEmpty: !hasCosts && share == null,
   }
 }

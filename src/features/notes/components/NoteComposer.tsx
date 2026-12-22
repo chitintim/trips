@@ -1,9 +1,18 @@
-import { Card, Button, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, SheetForm, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useCreateNote } from '../../../lib/queries/useNotes'
 import { NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
 import type { NoteType } from '../../../types'
+
+/** The sheet's title for the chosen type. Inside a trip these are all notes; "announcement" is only the site-wide one (docs/GLOSSARY.md). */
+const SHEET_TITLE: Record<NoteType, string> = {
+  announcement: 'New note',
+  note: 'New note',
+  reminder: 'New reminder',
+  question: 'New discussion',
+  info: 'New note',
+}
 
 interface NoteFormValues {
   noteType: NoteType
@@ -12,7 +21,7 @@ interface NoteFormValues {
 
 export interface NoteComposerProps {
   tripId: string
-  /** Rendered inline; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
+  /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "+ Add note" toggle). */
   onPosted?: () => void
   onCancel?: () => void
   /** Type pre-selected on open, e.g. "announcement" when launched from the Announcements section's "+ Post". Defaults to "note". */
@@ -39,7 +48,10 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const trimmedLength = values.content.trim().length
   const canPost = trimmedLength > 0 && trimmedLength <= NOTE_CONTENT_MAX_LENGTH
 
-  const handleCancel = () => confirmClose(() => onCancel?.())
+  // While a post is in flight it cannot be called back, so nothing closes the sheet: "Discard" would still post it.
+  const handleCancel = () => {
+    if (!createNote.isPending) confirmClose(() => onCancel?.())
+  }
 
   const handleSubmit = async () => {
     if (!user || !canPost) return
@@ -57,10 +69,11 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
     }
   }
 
+  // A sheet, not an inline card: its buttons stay pinned above the phone's bottom bar and keyboard.
   return (
-    <Card variant="flat">
-      <Card.Content>
-        <div className="space-y-3">
+    <>
+      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
+        <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} submitDisabled={!canPost} onCancel={handleCancel}>
           <div>
             <span className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]">Type</span>
             <div className="flex flex-wrap gap-1.5">
@@ -82,17 +95,8 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             showCount
             autoFocus
           />
-
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={handleCancel} disabled={createNote.isPending}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={handleSubmit} isLoading={createNote.isPending} disabled={!canPost}>
-              Post
-            </Button>
-          </div>
-        </div>
-      </Card.Content>
+        </SheetForm>
+      </Modal>
 
       <ConfirmDiscardSheet
         isOpen={guardProps.showConfirm}
@@ -102,6 +106,6 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
           guardProps.onDiscard()
         }}
       />
-    </Card>
+    </>
   )
 }

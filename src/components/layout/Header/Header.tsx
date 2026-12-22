@@ -52,7 +52,7 @@ export const Header = forwardRef<HTMLElement, HeaderProps>(
   ) => {
     const baseStyles = `
       w-full
-      bg-[var(--surface-raised)]/90 backdrop-blur-sm
+      bg-[var(--surface-raised)]
       border-b border-[var(--border-subtle)]
       ${sticky ? 'sticky top-0 z-sticky' : ''}
     `

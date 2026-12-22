@@ -1,3 +1,4 @@
+import { countOf } from '../../../lib/plural'
 import { supabase } from '../../../lib/supabase'
 import { largestRemainderDistribute, toMinorUnits, fromMinorUnits, formatMoney } from '../../../lib/money'
 import { resolveExpenseFxFields, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
@@ -112,7 +113,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
       return {
         icon: '💰',
         title: 'Add expense',
-        summary: `"${action.description}" — ${formatMoney(action.amount, action.currency, { mode: 'exact' })}${action.participant_ids?.length ? ` · ${action.participant_ids.length} people` : ''}`,
+        summary: `"${action.description}" — ${formatMoney(action.amount, action.currency, { mode: 'exact' })}${action.participant_ids?.length ? ` · ${countOf(action.participant_ids.length, 'person', 'people')}` : ''}`,
         target: 'Expenses',
         isDelete: false,
       }

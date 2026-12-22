@@ -9,7 +9,8 @@ import { useBookings } from './useBookings'
 import { useExpenses } from './useExpenses'
 import { getFXRate, type Currency } from '../currency'
 import { buildYourCost, readEventCost, yourCostHeadline, type YourCostModel } from '../cost/yourCost'
-import { inScopeHeadcount, inScopeUserIds } from '../../features/people/lib/inScopePeople'
+import { inScopeHeadcount } from '../../features/people/lib/inScopePeople'
+import { viewerReply } from '../../features/people/lib/viewerReply'
 import { isConfirmationEnabled } from '../tripStatus'
 import type { Trip } from '../../types'
 
@@ -89,7 +90,7 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
       fxRates,
       organizerName,
       confirmationEnabled: isConfirmationEnabled(trip),
-      viewerInScope: user?.id ? inScopeUserIds(participants, isConfirmationEnabled(trip)).includes(user.id) : true,
+      viewerReply: viewerReply(trip, participants, user?.id),
     })
   }, [sections, votes, events, bookings, money, participants, headcount, fxRates, trip, base, user?.id, organizerName])
 

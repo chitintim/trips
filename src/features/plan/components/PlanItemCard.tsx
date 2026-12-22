@@ -234,7 +234,7 @@ export function PlanItemCard({
               legacy picks and any personal-order/decided option that
               carries `selections`, shown regardless of stage. */}
           {item.selections.length > 0 && (
-            <div className="mt-1.5 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="mt-1.5 flex items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <SelectionAvatars selections={toAvatarSelections(item.selections)} maxAvatars={4} size="sm" />
               <span className="text-xs text-[var(--text-muted)]">{formatChosenBy(item.selections)}</span>
             </div>

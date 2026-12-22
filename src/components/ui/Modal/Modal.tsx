@@ -37,6 +37,12 @@ export interface ModalProps extends HTMLAttributes<HTMLDivElement> {
   showCloseButton?: boolean
 
   /**
+   * Grey out the close button (X), for example while a save is in flight. Escape, Back, swipe and backdrop still call
+   * `onClose`, so the caller must ignore it there too.
+   */
+  closeDisabled?: boolean
+
+  /**
    * Close modal when clicking backdrop
    */
   closeOnBackdropClick?: boolean
@@ -136,6 +142,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       title,
       size = 'md',
       showCloseButton = true,
+      closeDisabled = false,
       closeOnBackdropClick = true,
       closeOnEscape = true,
       historyKey,
@@ -320,7 +327,8 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
                   <button
                     type="button"
                     onClick={onClose}
-                    className="ml-auto -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
+                    disabled={closeDisabled}
+                    className="disabled:opacity-40 disabled:cursor-not-allowed ml-auto -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-sunken)] transition-colors"
                     aria-label="Close"
                   >
                     <svg

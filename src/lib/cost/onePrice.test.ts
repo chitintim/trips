@@ -92,7 +92,7 @@ describe('item 2: Your cost when the viewer is not on the expense', () => {
   })
 
   it('a viewer who is not going is told so', () => {
-    const model = buildYourCost({ ...base, trip: FINISHED, userId: ME, viewerInScope: false, sections: [open()], expenses: [] })
+    const model = buildYourCost({ ...base, trip: FINISHED, userId: ME, viewerReply: 'out', sections: [open()], expenses: [] })
     expect(buildYourCostView(model).empty?.title).toBe("You're not going on this trip")
   })
 })

@@ -13,6 +13,8 @@ export interface BookingFormFields {
   amount: string
   currency: string
   bookingDate: string
+  /** Optional last day (check-out or return), YYYY-MM-DD. */
+  endDate: string
   cancellationDeadline: string
   refundable: boolean
   status: string
@@ -21,16 +23,26 @@ export interface BookingFormFields {
   placeId: string | null
 }
 
+/** Why the end date cannot be saved, or null when it is fine. The database applies the same rule. */
+export function endDateProblem(bookingDate: string, endDate: string): string | null {
+  if (!endDate) return null
+  if (!bookingDate) return 'Add the date of stay or travel before the end date, or clear the end date.'
+  return endDate < bookingDate ? 'The end date must be on or after the date of stay or travel.' : null
+}
+
 /**
  * The booking row's columns. `cancellationDeadline` is a datetime-local value read on the TRIP's clock (rule 3 of docs/TIME.md). On an edit it is sent only when
  * the person changed it (`seedDeadline` is what the field showed when the sheet opened): saving the sheet no longer moves the deadline by the viewer's UTC offset.
+ * `end_date` is sent only when the person set or changed it (null when cleared), so saving still works against a database without that column.
  */
 export function buildBookingColumns(
   values: BookingFormFields,
-  opts: { baseCurrency: string; tripZone: string; tripId?: string; editing: boolean; seedDeadline: string }
+  opts: { baseCurrency: string; tripZone: string; tripId?: string; editing: boolean; seedDeadline: string; seedEndDate?: string }
 ): Record<string, unknown> {
   const amount = values.amount.trim() === '' ? null : Number(values.amount)
   const deadlineChanged = !opts.editing || values.cancellationDeadline !== opts.seedDeadline
+  const endDate = values.endDate ?? '' // a draft saved before this field existed has none
+  const endDateChanged = endDate !== (opts.editing ? (opts.seedEndDate ?? '') : '')
   return {
     ...(opts.editing ? {} : { trip_id: opts.tripId }),
     title: values.title.trim(),
@@ -39,6 +51,7 @@ export function buildBookingColumns(
     amount,
     currency: values.currency || opts.baseCurrency,
     booking_date: values.bookingDate || null,
+    ...(endDateChanged ? { end_date: endDate || null } : {}),
     ...(deadlineChanged ? { cancellation_deadline: values.cancellationDeadline ? fromZonedInput(values.cancellationDeadline, opts.tripZone) : null } : {}),
     refundable: values.refundable,
     status: values.status,

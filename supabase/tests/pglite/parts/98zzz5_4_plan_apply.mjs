@@ -154,6 +154,22 @@
     await db.query(`delete from bookings where trip_id=$1`, [TP])
   }
 
+  // ---- save_booking with end_date
+  {
+    const bk = '95000000-0000-0000-0000-0000000000b1', bad = '95000000-0000-0000-0000-0000000000b2'
+    const save = (booking, id, stamp = null) => call(ORG, `select save_booking($1::jsonb, null, null, $2::uuid, $3::timestamptz) j`, [JSON.stringify(booking), id, stamp])
+    const endOf = async () => (await q1p(`select end_date::text e from bookings where id=$1`, [bk])).e
+    const made = await save({ trip_id: TP, title: 'Hotel', booking_date: '2027-01-11', end_date: '2027-01-13' }, bk)
+    eq('save_booking: end_date is saved on create', [made.e?.message, await endOf()], [undefined, '2027-01-13'])
+    const kept = await save({ title: 'Hotel, renamed' }, bk, made.r?.j.updated_at)
+    eq('save_booking: an edit that does not mention end_date keeps it', [kept.e?.message, await endOf()], [undefined, '2027-01-13'])
+    const cleared = await save({ end_date: null }, bk, kept.r?.j.updated_at)
+    eq('save_booking: end_date null clears it', [cleared.e?.message, await endOf()], [undefined, null])
+    await fails('save_booking: an end_date before booking_date is refused', ORG, `select save_booking($1::jsonb, null, null, $2::uuid) j`,
+      [JSON.stringify({ trip_id: TP, title: 'Hotel', booking_date: '2027-01-12', end_date: '2027-01-11' }), bad], { code: '22023', hint: 'bad_booking' })
+    await db.query(`delete from bookings where trip_id=$1`, [TP])
+  }
+
   // ---- shape and grants
   eq('functions: the three RPCs are security definer, volatile, pinned search_path',
     await qap(`select proname n, prosecdef d, provolatile v, proconfig::text c from pg_proc where pronamespace='public'::regnamespace and proname in ('claim_proposal_action','release_proposal_action','record_proposal_created') order by 1`),

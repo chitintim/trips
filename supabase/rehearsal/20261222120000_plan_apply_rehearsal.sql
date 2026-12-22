@@ -106,6 +106,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ai_proposals' AND column_name = 'applied_keys' AND data_type <> 'jsonb') THEN
     RAISE EXCEPTION 'plan apply migration: ai_proposals.applied_keys already exists with another type';
   END IF;
+  IF to_regprocedure('public.save_booking(jsonb,jsonb,jsonb,uuid,timestamptz,jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'plan apply migration: save_booking is missing; apply 20261222090000_atomic_creates.sql first';
+  END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bookings' AND column_name = 'end_date' AND data_type <> 'date') THEN
     RAISE EXCEPTION 'plan apply migration: bookings.end_date already exists with another type';
   END IF;
@@ -253,6 +256,215 @@ COMMENT ON FUNCTION public.record_proposal_created(uuid, text, uuid) IS 'Stores 
 COMMENT ON FUNCTION public._assert_proposal_editor(uuid) IS 'Internal: locks the proposal and checks the caller may review it (creator, trip organiser or site admin). Returns the trip id.';
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- save_booking (from 20261222090000_atomic_creates.sql, which must be applied first): the same function, now also saving end_date
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.save_booking(p_booking jsonb, p_event jsonb, p_expense jsonb, p_client_id uuid, p_expected_updated_at timestamptz DEFAULT NULL, p_options jsonb DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_allowed constant text[] := ARRAY['trip_id', 'option_id', 'title', 'vendor', 'confirmation_ref', 'amount', 'currency', 'booking_date', 'end_date', 'cancellation_deadline', 'refundable', 'status', 'document_url', 'notes', 'place_id'];
+  v_event_allowed constant text[] := ARRAY['id', 'title', 'event_date', 'start_time', 'end_time', 'all_day', 'description', 'category', 'location', 'participant_ids', 'metadata', 'sort_order', 'place_id'];
+  v_unknown text;
+  v_old public.bookings%ROWTYPE;
+  v_new public.bookings%ROWTYPE;
+  v_ev public.trip_timeline_events%ROWTYPE;
+  v_exists boolean;
+  v_trip uuid;
+  v_event_id uuid;
+  v_expense_id uuid;
+  v_exp_res jsonb;
+  v_exp_body jsonb;
+  v_n integer;
+  v_remove_exp boolean := false;
+  v_remove_ev boolean := false;
+  v_old_exp uuid;
+  v_old_ev uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to save a booking.' USING ERRCODE = '42501', HINT = 'not_signed_in';
+  END IF;
+  IF p_client_id IS NULL THEN
+    RAISE EXCEPTION 'This booking has no id. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF p_booking IS NULL OR jsonb_typeof(p_booking) <> 'object' THEN
+    RAISE EXCEPTION 'That booking could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF (p_event IS NOT NULL AND jsonb_typeof(p_event) NOT IN ('object', 'null')) OR (p_expense IS NOT NULL AND jsonb_typeof(p_expense) NOT IN ('object', 'null'))
+     OR (p_options IS NOT NULL AND jsonb_typeof(p_options) NOT IN ('object', 'null')) THEN
+    RAISE EXCEPTION 'That booking could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF jsonb_typeof(p_event) = 'null' THEN p_event := NULL; END IF;
+  IF jsonb_typeof(p_expense) = 'null' THEN p_expense := NULL; END IF;
+  IF jsonb_typeof(p_options) = 'null' THEN p_options := NULL; END IF;
+  SELECT k INTO v_unknown FROM jsonb_object_keys(p_booking) AS k WHERE k <> ALL (v_allowed) LIMIT 1;
+  IF v_unknown IS NULL AND p_event IS NOT NULL THEN
+    SELECT k INTO v_unknown FROM jsonb_object_keys(p_event) AS k WHERE k <> ALL (v_event_allowed) LIMIT 1;
+  END IF;
+  IF v_unknown IS NULL AND p_expense IS NOT NULL THEN
+    SELECT k INTO v_unknown FROM jsonb_object_keys(p_expense) AS k WHERE k NOT IN ('id', 'expense', 'splits') LIMIT 1;
+  END IF;
+  IF v_unknown IS NOT NULL THEN
+    RAISE EXCEPTION 'That booking has a field this version cannot save (%). Reload the page and try again.', v_unknown USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF p_expense IS NOT NULL AND (NOT (p_expense ? 'id') OR jsonb_typeof(p_expense -> 'expense') <> 'object') THEN
+    RAISE EXCEPTION 'The expense for this booking could not be read. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF p_options IS NOT NULL THEN
+    v_remove_exp := coalesce((p_options ->> 'remove_expense')::boolean, false);
+    v_remove_ev := coalesce((p_options ->> 'remove_event')::boolean, false);
+  END IF;
+
+  SELECT * INTO v_old FROM public.bookings b WHERE b.id = p_client_id;
+  v_exists := FOUND;
+
+  -- replay of a create
+  IF v_exists AND p_expected_updated_at IS NULL THEN
+    IF v_old.booked_by = v_uid AND (NOT (p_booking ? 'trip_id') OR (p_booking ->> 'trip_id') = v_old.trip_id::text) AND public._can_manage_trip(v_old.trip_id, v_uid) THEN
+      RETURN jsonb_build_object('id', v_old.id, 'created', false, 'replayed', true, 'expense_id', v_old.expense_id, 'timeline_event_id', v_old.timeline_event_id, 'updated_at', v_old.updated_at);
+    END IF;
+    RAISE EXCEPTION 'That booking already exists. Reload the page to see it.' USING ERRCODE = 'P0001', HINT = 'exists';
+  END IF;
+
+  IF v_exists THEN
+    -- ---- EDIT
+    SELECT * INTO v_old FROM public.bookings b WHERE b.id = p_client_id FOR UPDATE;
+    v_trip := v_old.trip_id;
+    IF p_booking ? 'trip_id' AND (p_booking ->> 'trip_id') IS DISTINCT FROM v_trip::text THEN
+      RAISE EXCEPTION 'A booking cannot be moved to another trip.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END IF;
+    IF NOT public._can_manage_trip(v_trip, v_uid) THEN
+      RAISE EXCEPTION 'Only an organiser can change a booking.' USING ERRCODE = '42501', HINT = 'not_organizer';
+    END IF;
+    IF v_old.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+      -- the same edit sent twice: the expense it was making is already linked, so this is a replay and not a clash
+      IF p_expense IS NOT NULL AND v_old.expense_id IS NOT NULL AND (p_expense ->> 'id') = v_old.expense_id::text THEN
+        RETURN jsonb_build_object('id', v_old.id, 'created', false, 'replayed', true, 'expense_id', v_old.expense_id, 'timeline_event_id', v_old.timeline_event_id, 'updated_at', v_old.updated_at);
+      END IF;
+      RAISE EXCEPTION 'Someone else changed this booking while you were editing it. Reload it and make your change again.' USING ERRCODE = 'P0001', HINT = 'stale';
+    END IF;
+    BEGIN
+      v_new := jsonb_populate_record(v_old, p_booking - 'trip_id');
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'Something in that booking could not be read (a date, a number or a yes / no). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END;
+    v_new.id := v_old.id; v_new.trip_id := v_old.trip_id; v_new.booked_by := v_old.booked_by; v_new.expense_id := v_old.expense_id; v_new.timeline_event_id := v_old.timeline_event_id;
+  ELSE
+    -- ---- CREATE
+    BEGIN
+      v_trip := (p_booking ->> 'trip_id')::uuid;
+      v_new := jsonb_populate_record(NULL::public.bookings, p_booking);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'Something in that booking could not be read (a date, a number or a yes / no). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END;
+    IF v_trip IS NULL THEN
+      RAISE EXCEPTION 'That booking is not linked to a trip. Reload the page and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END IF;
+    IF NOT public._can_manage_trip(v_trip, v_uid) THEN
+      RAISE EXCEPTION 'Only an organiser can add a booking.' USING ERRCODE = '42501', HINT = 'not_organizer';
+    END IF;
+    v_new.id := p_client_id; v_new.trip_id := v_trip; v_new.booked_by := v_uid; v_new.status := coalesce(v_new.status, 'reserved'); v_new.expense_id := NULL; v_new.timeline_event_id := NULL;
+  END IF;
+
+  -- ---- values
+  v_new.title := btrim(v_new.title);
+  IF v_new.title IS NULL OR v_new.title = '' OR char_length(v_new.title) > 200 THEN
+    RAISE EXCEPTION 'Say what was booked, in 200 characters or fewer.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF v_new.amount IS NOT NULL AND (v_new.amount < 0 OR v_new.amount >= 1000000000) THEN
+    RAISE EXCEPTION 'The amount must be 0 or more and under 1,000,000,000.' USING ERRCODE = '22023', HINT = 'bad_amount';
+  END IF;
+  IF v_new.end_date IS NOT NULL AND (v_new.booking_date IS NULL OR v_new.end_date < v_new.booking_date) THEN
+    RAISE EXCEPTION 'The end date must be on or after the date of the stay or travel.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF v_new.currency IS NOT NULL AND v_new.currency !~ '^[A-Z]{3}$' THEN
+    RAISE EXCEPTION 'The currency must be a three-letter code such as GBP.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+  IF v_new.status NOT IN ('reserved', 'paid', 'cancelled') THEN
+    RAISE EXCEPTION 'That booking status is not one we know.' USING ERRCODE = '22023', HINT = 'bad_booking';
+  END IF;
+
+  -- ---- write the booking
+  IF NOT v_exists THEN
+    INSERT INTO public.bookings (id, trip_id, option_id, title, vendor, confirmation_ref, booked_by, amount, currency, booking_date, end_date, cancellation_deadline, refundable, status, document_url, place_id, notes)
+    VALUES (v_new.id, v_new.trip_id, v_new.option_id, v_new.title, v_new.vendor, v_new.confirmation_ref, v_uid, v_new.amount, v_new.currency, v_new.booking_date, v_new.end_date, v_new.cancellation_deadline,
+            coalesce(v_new.refundable, false), v_new.status, v_new.document_url, v_new.place_id, v_new.notes)
+    ON CONFLICT (id) DO NOTHING;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF v_n = 0 THEN
+      SELECT * INTO v_old FROM public.bookings b WHERE b.id = p_client_id;
+      IF FOUND AND v_old.booked_by = v_uid AND v_old.trip_id = v_trip THEN
+        RETURN jsonb_build_object('id', v_old.id, 'created', false, 'replayed', true, 'expense_id', v_old.expense_id, 'timeline_event_id', v_old.timeline_event_id, 'updated_at', v_old.updated_at);
+      END IF;
+      RAISE EXCEPTION 'That booking already exists. Reload the page to see it.' USING ERRCODE = 'P0001', HINT = 'exists';
+    END IF;
+  ELSE
+    UPDATE public.bookings b SET
+      option_id = v_new.option_id, title = v_new.title, vendor = v_new.vendor, confirmation_ref = v_new.confirmation_ref, amount = v_new.amount, currency = v_new.currency,
+      booking_date = v_new.booking_date, end_date = v_new.end_date, cancellation_deadline = v_new.cancellation_deadline, refundable = v_new.refundable, status = v_new.status, document_url = v_new.document_url,
+      place_id = v_new.place_id, notes = v_new.notes, updated_at = now()
+    WHERE b.id = v_old.id;
+  END IF;
+
+  v_old_exp := CASE WHEN v_exists THEN v_old.expense_id ELSE NULL END;
+  v_old_ev := CASE WHEN v_exists THEN v_old.timeline_event_id ELSE NULL END;
+
+  -- ---- cancelling: remove what the organiser chose to remove (the links clear themselves: ON DELETE SET NULL)
+  IF v_remove_exp AND v_old_exp IS NOT NULL THEN
+    IF public._trip_frozen_for_write(v_trip) THEN
+      RAISE EXCEPTION 'Balances are frozen while people settle up, so expenses can''t be added or changed. An organizer can unfreeze them in Settle up.' USING ERRCODE = 'P0001', HINT = 'frozen';
+    END IF;
+    DELETE FROM public.expenses e WHERE e.id = v_old_exp AND e.trip_id = v_trip;
+    v_old_exp := NULL;
+  END IF;
+  IF v_remove_ev AND v_old_ev IS NOT NULL THEN
+    DELETE FROM public.trip_timeline_events t WHERE t.id = v_old_ev AND t.trip_id = v_trip;
+    v_old_ev := NULL;
+  END IF;
+
+  -- ---- the plan event
+  v_event_id := v_old_ev;
+  IF p_event IS NOT NULL AND v_old_ev IS NULL THEN
+    BEGIN
+      v_ev := jsonb_populate_record(NULL::public.trip_timeline_events, p_event - 'id');
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'Something in the plan entry for this booking could not be read (a date or a time). Check it and try again.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END;
+    IF v_ev.event_date IS NULL OR v_ev.title IS NULL OR btrim(v_ev.title) = '' THEN
+      RAISE EXCEPTION 'The plan entry for this booking needs a title and a day.' USING ERRCODE = '22023', HINT = 'bad_booking';
+    END IF;
+    v_event_id := coalesce((p_event ->> 'id')::uuid, gen_random_uuid());
+    INSERT INTO public.trip_timeline_events (id, trip_id, event_date, start_time, end_time, all_day, title, description, category, location, participant_ids, metadata, sort_order, created_by, place_id)
+    VALUES (v_event_id, v_trip, v_ev.event_date, v_ev.start_time, v_ev.end_time, v_ev.all_day, btrim(v_ev.title), v_ev.description, coalesce(v_ev.category, 'other'::public.timeline_event_category),
+            v_ev.location, v_ev.participant_ids, coalesce(v_ev.metadata, '{}'::jsonb), coalesce(v_ev.sort_order, 0), v_uid, v_ev.place_id)
+    ON CONFLICT (id) DO NOTHING;
+  END IF;
+
+  -- ---- the expense, through the same function the expense editor uses (frozen trip, split sum, payer and member rules all apply; any refusal rolls the whole booking back)
+  v_expense_id := v_old_exp;
+  IF p_expense IS NOT NULL AND v_old_exp IS NULL THEN
+    v_expense_id := (p_expense ->> 'id')::uuid;
+    v_exp_body := (p_expense -> 'expense') || jsonb_build_object('trip_id', v_trip, 'booking_id', v_new.id);
+    v_exp_res := public.save_expense(v_exp_body, CASE WHEN jsonb_typeof(p_expense -> 'splits') = 'array' THEN p_expense -> 'splits' ELSE NULL END, v_expense_id, NULL);
+  END IF;
+
+  -- ---- the back-links
+  IF v_event_id IS DISTINCT FROM v_old_ev OR v_expense_id IS DISTINCT FROM v_old_exp THEN
+    UPDATE public.bookings b SET timeline_event_id = v_event_id, expense_id = v_expense_id, updated_at = now() WHERE b.id = v_new.id;
+  END IF;
+
+  SELECT b.updated_at INTO v_new.updated_at FROM public.bookings b WHERE b.id = v_new.id;
+  RETURN jsonb_build_object('id', v_new.id, 'created', NOT v_exists, 'replayed', false, 'expense_id', v_expense_id, 'timeline_event_id', v_event_id, 'updated_at', v_new.updated_at);
+END
+$$;
+REVOKE ALL ON FUNCTION public.save_booking(jsonb, jsonb, jsonb, uuid, timestamptz, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_booking(jsonb, jsonb, jsonb, uuid, timestamptz, jsonb) TO authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.claim_proposal_action(uuid, text) FROM PUBLIC, anon;
@@ -275,6 +487,7 @@ NOTIFY pgrst, 'reload schema';
 --   DROP FUNCTION IF EXISTS public._assert_proposal_editor(uuid);
 --   DROP INDEX IF EXISTS public.trip_timeline_events_source_option_uidx;
 --   ALTER TABLE public.ai_proposals DROP COLUMN IF EXISTS applied_keys;      -- loses the applied-state of proposals
+--   re-run the save_booking statement of 20261222090000_atomic_creates.sql (it no longer names end_date), THEN:
 --   ALTER TABLE public.bookings DROP COLUMN IF EXISTS end_date;              -- loses any check-out dates entered
 -- ---------------------------------------------------------------------------------------------------------------------
 -- ===== END MIGRATION =====

@@ -10,7 +10,7 @@ import { saveBooking } from '../../../lib/queries/atomicSaves'
 import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { resolveExpenseFxFields, FX_LOOKUP_MESSAGE } from '../../../lib/fx/resolveExpenseFxFields'
 import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/time'
-import { buildBookingColumns, buildBookingEvent, buildLinkedExpense } from '../lib/bookingSave'
+import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBlockedMessage, cancelStepNeeded, newBookingWantsExpense } from '../lib/bookingFrozen'
@@ -31,6 +31,7 @@ interface BookingFormValues {
   amount: string
   currency: string
   bookingDate: string
+  endDate: string
   cancellationDeadline: string
   refundable: boolean
   status: string
@@ -50,6 +51,7 @@ const EMPTY = (baseCurrency: string): BookingFormValues => ({
   amount: '',
   currency: baseCurrency,
   bookingDate: '',
+  endDate: '',
   cancellationDeadline: '',
   refundable: false,
   status: 'reserved',
@@ -70,6 +72,8 @@ function fromBooking(booking: Booking | null, baseCurrency: string, tz: string):
     amount: booking.amount != null ? String(booking.amount) : '',
     currency: booking.currency ?? baseCurrency,
     bookingDate: booking.booking_date ?? '',
+    // the generated types do not list bookings.end_date until they are regenerated
+    endDate: (booking as Booking & { end_date?: string | null }).end_date ?? '',
     // shown on the trip's clock, the same clock it is saved on (it used to show the UTC time and save it back as local, moving it on every save)
     cancellationDeadline: toZonedInput(booking.cancellation_deadline, tz),
     refundable: booking.refundable ?? false,
@@ -221,8 +225,13 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       showToast({ type: 'error', message: 'Amount must be a number' })
       return
     }
+    const dateProblem = endDateProblem(values.bookingDate, values.endDate ?? '')
+    if (dateProblem) {
+      showToast({ type: 'error', message: dateProblem })
+      return
+    }
 
-    const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline })
+    const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate })
     const title = values.title.trim()
     const vendor = values.vendor.trim() || null
     const currency = values.currency || baseCurrency
@@ -375,13 +384,21 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             helperText={values.bookingDate ? dateNote(values.bookingDate, trip.start_date, trip.end_date)?.text : undefined}
           />
           <Input
-            label="Free cancellation until"
-            type="datetime-local"
-            helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
-            value={values.cancellationDeadline}
-            onChange={(e) => updateField('cancellationDeadline', e.target.value)}
+            label="End date (optional)"
+            type="date"
+            min={values.bookingDate || undefined}
+            value={values.endDate ?? ''}
+            onChange={(e) => updateField('endDate', e.target.value)}
+            helperText="Check-out or return day"
           />
         </div>
+        <Input
+          label="Free cancellation until"
+          type="datetime-local"
+          helperText={`On the trip's clock (${zoneTimeLabel(tz)})`}
+          value={values.cancellationDeadline}
+          onChange={(e) => updateField('cancellationDeadline', e.target.value)}
+        />
         <div className="grid grid-cols-2 gap-3 items-end">
           <Select
             label="Status"

@@ -6,6 +6,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useVotes } from '../../../lib/queries/usePlanning'
 import { useDecideQuestion } from '../../../lib/queries/useDecide'
 import { isOwnChoice } from '../../../lib/answers/answers'
+import { inScopeVotes } from '../lib/autoDecide'
 import { tallyVotes, votingInstruction, type VotingMethod } from '../lib/voting'
 import { resolveTieInfo } from '../lib/closeDecision'
 import { participantName } from '../lib/everyonesAnswers'
@@ -60,10 +61,12 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
   const own = isOwnChoice(section)
   const method = (section.voting_method as VotingMethod) || 'single'
   const activeOptions = useMemo(() => section.options.filter((o) => o.status !== 'cancelled'), [section.options])
+  // Only people who still count (not declined, cancelled or gone): the same rule as the card and the daily job.
   const sectionVotes = useMemo(() => {
     const ids = new Set(activeOptions.map((o) => o.id))
-    return (votesData ?? []).filter((v) => ids.has(v.option_id)) as OptionVoteWithUser[]
-  }, [votesData, activeOptions])
+    const onSection = (votesData ?? []).filter((v) => ids.has(v.option_id)) as OptionVoteWithUser[]
+    return participantsData ? inScopeVotes(onSection, participantsData) : onSection
+  }, [votesData, activeOptions, participantsData])
 
   const tallies = useMemo(() => new Map(tallyVotes(activeOptions.map((o) => o.id), sectionVotes, method).map((t) => [t.optionId, t])), [activeOptions, sectionVotes, method])
   const votersByOption = useMemo(() => {

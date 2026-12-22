@@ -13,7 +13,7 @@
  *   2. TALLY: highest score under the question's voting method (cancelled
  *      options excluded). Zero votes = no winner.
  *   3. TIE RULE (deterministic, documented):
- *        a. ranked polls: more first-choice (rank 1) votes wins;
+ *        a. ranked polls: more first choices (each voter's top live choice) wins;
  *        b. candidates that all carry `metadata.date_range` (the trip-dates
  *           poll): earliest start date wins, then earliest end date;
  *        c. lowest `order_index`, then earliest `created_at`, then option id
@@ -134,10 +134,7 @@ export function resolveWinner(
   const tiedOptionIds = candidates
 
   if (candidates.length > 1 && method === 'ranked') {
-    const firstPlace = new Map<string, number>(candidates.map((id) => [id, 0]))
-    for (const v of sectionVotes) {
-      if (v.rank === 1 && firstPlace.has(v.option_id)) firstPlace.set(v.option_id, firstPlace.get(v.option_id)! + 1)
-    }
+    const firstPlace = new Map<string, number>(tallies.filter((t) => candidates.includes(t.optionId)).map((t) => [t.optionId, t.firstPlaces]))
     const bestFirst = Math.max(...firstPlace.values())
     candidates = candidates.filter((id) => firstPlace.get(id) === bestFirst)
   }

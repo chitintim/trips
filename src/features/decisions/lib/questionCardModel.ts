@@ -26,10 +26,13 @@ import {
 } from '../../../lib/answers/answers'
 import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 import type { TripStatus } from '../../../lib/tripStatus'
-import { closesLabel } from '../../../lib/todos/copy'
+import { formatDeadline, tripZone } from '../../../lib/time'
+import { parseChaseSettings } from '../../organizer/lib/chaseSettings'
+import type { Json } from '../../../types/database.types'
 import { resolveWinner } from './resolveDecision'
+import { answersNeeded, inScopeVotes } from './autoDecide'
 import { CLOSED_NO_DECISION, SHAPE_LABEL, INSTRUCTION } from './answerCopy'
-import { answerMode, isViewerOut, liveOptions, type ModelPass, type ModelSection, type ModelVote } from './answerModel'
+import { answerMode, isDateQuestion, isViewerOut, liveOptions, type ModelPass, type ModelSection, type ModelVote } from './answerModel'
 
 export const CARD_CHIP = {
   needsAnswer: 'Needs your answer',
@@ -54,6 +57,8 @@ export interface StripStep {
 
 export interface CardSection extends ModelSection {
   title: string
+  /** planning_sections.quorum: answers needed before the job may decide it. */
+  quorum?: number | null
 }
 
 export interface CardInput {
@@ -63,7 +68,7 @@ export interface CardInput {
   /** `undefined` when the passes query is unavailable: answers are then read from votes + selections only. */
   passes: ReadonlyArray<ModelPass> | undefined
   participants: ReadonlyArray<InScopeCandidate>
-  trip: { status: TripStatus; start_date: string; end_date: string }
+  trip: { status: TripStatus; start_date: string; end_date: string; time_zone?: string | null; chase_settings?: Json | null }
   /** Option ids with a live (non-cancelled) `bookings` row. Legacy `option.status === 'booked'` is read from the options. */
   bookedOptionIds?: ReadonlySet<string>
   now?: Date
@@ -81,10 +86,15 @@ export interface QuestionCardModel {
   /** "Closed — no decision recorded" or null. */
   closedNote: string | null
   shape: 'group' | 'own'
-  /** ["Group choice", "Pick one", "4 of 9 answered", "closes Fri 21 Nov"] joined with " · ". */
+  /** ["Group choice", "Pick one", "4 of 9 answered", "answer by Fri 21 Nov, 17:00"] joined with " · ". */
   subtitle: string
   counts: { answered: number; total: number; label: string }
   deadline: { iso: string; label: string; passed: boolean } | null
+  /**
+   * "Decides automatically on Fri 12 Dec, 17:00 if there's a clear leader and at least 4 people have answered." Only on an open
+   * group choice whose answer-by time is still ahead, on a trip where the daily job is on; null otherwise.
+   */
+  autoDecideNote: string | null
   /** Lifecycle strip; null when it would be noise (open own choice? no: shown for all non-closed). */
   strip: StripStep[] | null
   /** The winning option on Decided / Booked cards (group choices only). */
@@ -124,7 +134,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     // A booked option wins over the tally when the question was never stamped (display rule, proposal 2.3).
     const winner = resolveWinner(
       { status: 'completed', metadata: section.metadata ?? null, voting_method: section.voting_method ?? null, options: live.map((o) => ({ id: o.id, status: o.status ?? 'available', order_index: o.order_index, created_at: o.created_at, metadata: o.metadata })) },
-      votes as never,
+      inScopeVotes(votes, participants) as never,
       { honourStampWhenOpen: true }
     )
     const stamped = winner.source === 'stamp'
@@ -156,9 +166,21 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
   }
 
   // ---- deadline ----------------------------------------------------------
+  // "Answer by", not "closes": answers are still accepted after it (nothing closes at the deadline).
+  const zone = tripZone(trip)
+  const deadlinePassed = !!section.vote_deadline && new Date(section.vote_deadline).getTime() < now.getTime()
   const deadline =
     stage === 'open' && section.vote_deadline
-      ? { iso: section.vote_deadline, label: closesLabel(section.vote_deadline, now), passed: new Date(section.vote_deadline).getTime() < now.getTime() }
+      ? { iso: section.vote_deadline, label: deadlinePassed ? 'answer-by time has passed' : `answer by ${formatDeadline(section.vote_deadline, zone, { now })}`, passed: deadlinePassed }
+      : null
+
+  const autoOn = (() => {
+    const c = parseChaseSettings(trip.chase_settings ?? null)
+    return c.enabled && c.auto_decide
+  })()
+  const autoDecideNote =
+    stage === 'open' && !own && !isIdeasBucket(section) && !isDateQuestion(section) && section.vote_deadline && !deadlinePassed && autoOn
+      ? `Decides automatically on ${formatDeadline(section.vote_deadline, zone, { now })} if there's a clear leader and at least ${answersNeeded(section.quorum, counts.total)} ${answersNeeded(section.quorum, counts.total) === 1 ? 'person has' : 'people have'} answered.`
       : null
 
   const subtitleParts: string[] = [SHAPE_LABEL[shape]]
@@ -193,6 +215,7 @@ export function buildQuestionCardModel(input: CardInput): QuestionCardModel {
     subtitle: subtitleParts.join(' · '),
     counts: { answered: counts.answered, total: counts.total, label: hideCount ? '' : countLabel(shape, counts.answered, counts.total) },
     deadline,
+    autoDecideNote,
     strip,
     decided,
     ownClosedLabel: own && stage !== 'open' && stage !== 'closed' ? 'Answers closed' : null,

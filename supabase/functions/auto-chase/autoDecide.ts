@@ -11,6 +11,7 @@ import type { Json } from '../_shared/todos/deps/json.ts'
 import { isAutoDecideOff, parseChaseSettings } from './chaseSettings.ts'
 import { isIdeasBucket } from '../_shared/ideasBucket.ts'
 import { isTripOpenForReminders } from './chaseScope.ts'
+import { inScopeUserIds } from '../_shared/decisions/autoDecide.ts'
 
 const HOUR_MS = 3600_000
 
@@ -318,8 +319,17 @@ export function buildDecisionAnnouncement(
 }
 
 /**
+ * Who was asked: the people who count in a question (on the roster, active, not declined or cancelled).
+ * The ONE rule, shared with the tallies and `auto_decide_question` (_shared/decisions/autoDecide.ts).
+ */
+export function decisionAskedUserIds(participants: ReadonlyArray<{ user_id: string; active?: boolean | null; confirmation_status?: string | null }>): string[] {
+  const ok = inScopeUserIds(participants)
+  return participants.map((p) => p.user_id).filter((u) => ok.has(u))
+}
+
+/**
  * Who receives the announcement: the people who were asked (the caller passes
- * the active, not-out participants), minus whoever made the decision. Pure.
+ * the active, not-out participants; `decisionAskedUserIds` is that rule), minus whoever made the decision. Pure.
  */
 export function decisionRecipients(askedUserIds: string[], actor: string | null): string[] {
   return askedUserIds.filter((u) => u !== actor)

@@ -10,6 +10,8 @@ import { AnswerControl } from './AnswerControl'
 import { EveryonesAnswers } from './EveryonesAnswers'
 import { useOptionPrice } from '../lib/useOptionPrice'
 import { useQuestionAnswers } from '../lib/useQuestionAnswers'
+import { bookingNoteText } from '../lib/bookingNote'
+import { useActions } from '../../../lib/queries/useActions'
 import { canSuggestOption } from '../lib/suggestOption'
 import { SuggestOptionRow } from './SuggestionMeta'
 import { CHANGE_ANY_TIME, NO_OPTIONS_NOTE, NO_OPTIONS_ORGANIZER_NOTE } from '../lib/answerCopy'
@@ -36,7 +38,7 @@ export interface QuestionCardProps {
   bookedOptionIds?: ReadonlySet<string>
   /** Booked state detail line, e.g. "🧾 Booked · £1,989.60 paid by Chloe · ref HMX42". */
   bookedSummary?: ReactNode
-  /** Decided state sub-line for participants: "Tim is booking this". */
+  /** Decided state sub-line for participants. Defaults to "Tim is booking this", read from the question's follow-up to-do. */
   bookingNote?: ReactNode
   /** Extra content under the card body (Phase 4: "Mark booked" and the like belong in Manage, not here). */
   footer?: ReactNode
@@ -104,6 +106,8 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
   const suggestionsAvailable = useSuggestionsAvailable()
   const { canManageTrip } = useTripPermissions(trip)
   const { data: participants } = useParticipants(trip.id)
+  const { data: actions } = useActions(trip.id)
+  const computedBookingNote = card.stage === 'decided' ? bookingNoteText({ sectionMetadata: section.metadata, actions, participants, viewerId: viewer.userId }) : null
   // Organizers add options through Manage; everyone else who is coming can suggest one.
   const canSuggest = canSuggestOption({
     rpcAvailable: suggestionsAvailable,
@@ -150,6 +154,7 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
           </div>
         </div>
         <p className={`text-xs ${card.deadline?.passed ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'}`}>{card.subtitle}</p>
+        {card.autoDecideNote && <p className="text-xs text-[var(--text-muted)]">{card.autoDecideNote}</p>}
         {card.closedNote && <p className="text-sm text-[var(--text-secondary)]">{card.closedNote}</p>}
       </header>
 
@@ -201,7 +206,7 @@ export function QuestionCard({ trip, section, onManage, renderPrice, defaultExpa
               card.ownClosedLabel && <p className="text-sm font-medium text-[var(--text-primary)]">{card.ownClosedLabel}</p>
             )}
             {card.stage === 'booked' && bookedSummary && <div className="text-sm text-[var(--text-secondary)]">{bookedSummary}</div>}
-            {card.stage === 'decided' && bookingNote && <p className="text-sm text-[var(--text-secondary)]">{bookingNote}</p>}
+            {card.stage === 'decided' && (bookingNote ?? computedBookingNote) && <p className="text-sm text-[var(--text-secondary)]">{bookingNote ?? computedBookingNote}</p>}
             {control.mySummary && <p className="text-xs text-[var(--text-muted)]">{control.mySummary}</p>}
             <Button variant="ghost" size="sm" aria-expanded={showAll} aria-controls={bodyId} onClick={() => setShowAll((v) => !v)}>
               {showAll ? 'Hide options and answers ▴' : 'See all options and answers ▾'}

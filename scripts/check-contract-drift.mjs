@@ -92,6 +92,14 @@ const FILE_PAIRS = [
   }],
   ['src/features/decisions/lib/voting.ts', `${D}/voting.ts`, 'todos-deps', { '../../../lib/queries/usePlanning': './planningTypes' }],
   ['src/features/decisions/lib/resolveDecision.ts', `${D}/resolveDecision.ts`, 'todos-deps', { '../../../types/database.types': './json' }],
+  // W3-A: the one "who counts in a question" rule and the auto-decide specification
+  ['src/features/decisions/lib/autoDecide.ts', 'supabase/functions/_shared/decisions/autoDecide.ts', 'decisions', {
+    '../../../types/database.types': '../todos/deps/json',
+    './resolveDecision': '../todos/deps/resolveDecision',
+    '../../../lib/ideasBucket': '../ideasBucket',
+    '../../../lib/answers/answers': '../answers/answers',
+    '../../people/lib/inScopePeople': '../todos/deps/inScopePeople',
+  }],
   ['src/features/people/lib/travelDetails.ts', `${D}/travelDetails.ts`, 'todos-deps', {
     '../../../types': './timelineEvent',
     '../../../types/database.types': './json',

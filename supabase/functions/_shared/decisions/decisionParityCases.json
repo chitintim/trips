@@ -1,0 +1,1681 @@
+{
+ "_comment": "The ONE corpus for \"who counts in a question\". Read by vitest (src/features/decisions/lib/decisionParity.test.ts), Deno (supabase/functions/_shared/decisions/decisionParity.test.ts) and pglite (parts/96a_decide.mjs, against question_vote_tally and auto_decide_question). Hand-written expectations: a person missing from `people` has left the trip. `scores: null` = not compared (a ranked vote without a rank). leaders = every option sharing the top score (all of them when nobody answered). autoDecide = what the scheduled job does when the deadline has passed and chase is on.",
+ "cases": [
+  {
+   "name": "clear leader, everyone in scope",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 3,
+    "answered": 3,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 2,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "BUG-PLAN-07: a declined voter would make the raw count a tie; in scope Osaka leads",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "declined",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 5,
+    "answered": 5,
+    "needed": 3,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 3,
+     "cccccccc-0000-4000-8000-000000000002": 2
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "a cancelled voter, a removed voter and a voter who left are all out",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "cancelled",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "confirmed",
+     "active": false
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 1,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 0,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000002"
+    }
+   }
+  },
+  {
+   "name": "only out-of-scope people voted: nothing to decide",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "declined",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "cancelled",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 1,
+    "answered": 0,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 0,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "skipped": "no_answers"
+    }
+   }
+  },
+  {
+   "name": "a tie among people in scope is left to an organiser",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000001",
+      "cccccccc-0000-4000-8000-000000000002"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a declined voter does not break a tie either",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "declined",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000001",
+      "cccccccc-0000-4000-8000-000000000002"
+     ]
+    }
+   }
+  },
+  {
+   "name": "pending, interested, conditional and waitlisted people all count",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "interested",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "conditional",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "waitlist",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "confirmed",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 5,
+    "answered": 5,
+    "needed": 3,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 3,
+     "cccccccc-0000-4000-8000-000000000002": 2
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "a person with no status yet counts",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": null,
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 1,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 0,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000002"
+    }
+   }
+  },
+  {
+   "name": "choose any: three people pick",
+   "method": "approval",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000003",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000003",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 3,
+    "answered": 3,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 3,
+     "cccccccc-0000-4000-8000-000000000003": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000002"
+    }
+   }
+  },
+  {
+   "name": "choose any: a declined person approves everything",
+   "method": "approval",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "declined",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000001",
+      "cccccccc-0000-4000-8000-000000000002"
+     ]
+    }
+   }
+  },
+  {
+   "name": "ranked: Borda by position",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000003",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000003",
+     "rank": 3
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    }
+   ],
+   "expect": {
+    "inScope": 3,
+    "answered": 3,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 5,
+     "cccccccc-0000-4000-8000-000000000002": 4,
+     "cccccccc-0000-4000-8000-000000000003": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "ranked: a declined voter cannot change the order",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "declined",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "cancelled",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 4,
+     "cccccccc-0000-4000-8000-000000000002": 2
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "ranked: a gap left by a cancelled option changes nothing (ranks are an order)",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "cancelled"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000003",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000003",
+     "rank": 3
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000003",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000002": 3,
+     "cccccccc-0000-4000-8000-000000000003": 3
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002",
+     "cccccccc-0000-4000-8000-000000000003"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000002",
+      "cccccccc-0000-4000-8000-000000000003"
+     ]
+    }
+   }
+  },
+  {
+   "name": "ranked: partial rankings score by each voter's own count",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000003",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000003",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    }
+   ],
+   "expect": {
+    "inScope": 3,
+    "answered": 3,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 3,
+     "cccccccc-0000-4000-8000-000000000003": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000002"
+    }
+   }
+  },
+  {
+   "name": "ranked: equal score is a tie for the job even if first choices differ",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 2
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": 2
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 3,
+     "cccccccc-0000-4000-8000-000000000002": 3
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "tied": [
+      "cccccccc-0000-4000-8000-000000000001",
+      "cccccccc-0000-4000-8000-000000000002"
+     ]
+    }
+   }
+  },
+  {
+   "name": "ranked: a vote saved without a rank stops the job (scores not compared)",
+   "method": "ranked",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": 1
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 2,
+    "needed": 1,
+    "scores": null,
+    "leaders": null,
+    "autoDecide": {
+     "skipped": "ranked_null_rank"
+    }
+   }
+  },
+  {
+   "name": "votes on a cancelled option do not count, nor do their voters toward the quorum",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "cancelled"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000003",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "answered": 1,
+    "needed": 2,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000002": 1,
+     "cccccccc-0000-4000-8000-000000000003": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "skipped": "not_enough_answers"
+    }
+   }
+  },
+  {
+   "name": "half of nine is five",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000007",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000008",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000009",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 9,
+    "answered": 1,
+    "needed": 5,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "skipped": "not_enough_answers"
+    }
+   }
+  },
+  {
+   "name": "half of nine rounded up is enough",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000007",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000008",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000009",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 9,
+    "answered": 5,
+    "needed": 5,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 4,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "an explicit quorum of 3 is not met by 2 answers",
+   "method": "single",
+   "quorum": 3,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 4,
+    "answered": 2,
+    "needed": 3,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 2,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "skipped": "not_enough_answers"
+    }
+   }
+  },
+  {
+   "name": "an explicit quorum of 1 overrides the half rule",
+   "method": "single",
+   "quorum": 1,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000007",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000008",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000009",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000002",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 9,
+    "answered": 1,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 0,
+     "cccccccc-0000-4000-8000-000000000002": 1
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000002"
+    }
+   }
+  },
+  {
+   "name": "the half rule counts only people in scope",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000003",
+     "status": "declined",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000004",
+     "status": "declined",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000005",
+     "status": "cancelled",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000006",
+     "status": "cancelled",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "option": "cccccccc-0000-4000-8000-000000000001",
+     "rank": null
+    }
+   ],
+   "expect": {
+    "inScope": 2,
+    "answered": 1,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 1,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001"
+    ],
+    "autoDecide": {
+     "decided": "cccccccc-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "name": "nobody answered",
+   "method": "single",
+   "quorum": null,
+   "people": [
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000001",
+     "status": "pending",
+     "active": true
+    },
+    {
+     "user": "bbbbbbbb-0000-4000-8000-000000000002",
+     "status": "pending",
+     "active": true
+    }
+   ],
+   "options": [
+    {
+     "id": "cccccccc-0000-4000-8000-000000000001",
+     "status": "available"
+    },
+    {
+     "id": "cccccccc-0000-4000-8000-000000000002",
+     "status": "available"
+    }
+   ],
+   "votes": [],
+   "expect": {
+    "inScope": 2,
+    "answered": 0,
+    "needed": 1,
+    "scores": {
+     "cccccccc-0000-4000-8000-000000000001": 0,
+     "cccccccc-0000-4000-8000-000000000002": 0
+    },
+    "leaders": [
+     "cccccccc-0000-4000-8000-000000000001",
+     "cccccccc-0000-4000-8000-000000000002"
+    ],
+    "autoDecide": {
+     "skipped": "no_answers"
+    }
+   }
+  }
+ ]
+}

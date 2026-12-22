@@ -48,21 +48,47 @@ describe('tallyVotes', () => {
 
   it('returns zero score for options with no votes', () => {
     const tallies = tallyVotes(['x'], [], 'single')
-    expect(tallies).toEqual([{ optionId: 'x', score: 0, voterIds: [] }])
+    expect(tallies).toEqual([{ optionId: 'x', score: 0, voterIds: [], firstPlaces: 0 }])
+  })
+})
+
+describe('ranked tally: ranks are an order, not values (PLN-16 d)', () => {
+  it('a gap left by a removed option changes nothing', () => {
+    // Voter 1 ranked w=1 (now removed, so not in the option list), x=2, y=3: x and y are now their 1st and 2nd.
+    const gap = [vote({ option_id: 'w', user_id: '1', rank: 1 }), vote({ option_id: 'x', user_id: '1', rank: 2 }), vote({ option_id: 'y', user_id: '1', rank: 3 })]
+    const dense = [vote({ option_id: 'x', user_id: '1', rank: 1 }), vote({ option_id: 'y', user_id: '1', rank: 2 })]
+    const score = (votes: OptionVote[]) => Object.fromEntries(tallyVotes(['x', 'y'], votes, 'ranked').map((t) => [t.optionId, t.score]))
+    expect(score(gap)).toEqual({ x: 2, y: 1 })
+    expect(score(gap)).toEqual(score(dense))
+  })
+
+  it('counts first places by each voter\'s top live choice', () => {
+    const votes = [
+      vote({ option_id: 'w', user_id: '1', rank: 1 }),
+      vote({ option_id: 'x', user_id: '1', rank: 2 }),
+      vote({ option_id: 'y', user_id: '2', rank: 1 }),
+      vote({ option_id: 'x', user_id: '2', rank: 2 }),
+    ]
+    const t = Object.fromEntries(tallyVotes(['x', 'y'], votes, 'ranked').map((r) => [r.optionId, r.firstPlaces]))
+    expect(t).toEqual({ x: 1, y: 1 })
+  })
+
+  it('single and choose-any questions have no first places', () => {
+    expect(tallyVotes(['x'], [vote({ option_id: 'x', user_id: '1' })], 'single')[0].firstPlaces).toBe(0)
   })
 })
 
 describe('getWinner', () => {
   it('returns the highest-scoring option', () => {
     const winner = getWinner([
-      { optionId: 'x', score: 2, voterIds: [] },
-      { optionId: 'y', score: 5, voterIds: [] },
+      { optionId: 'x', score: 2, voterIds: [], firstPlaces: 0 },
+      { optionId: 'y', score: 5, voterIds: [], firstPlaces: 0 },
     ])
     expect(winner?.optionId).toBe('y')
   })
 
   it('returns null when every option has zero votes', () => {
-    expect(getWinner([{ optionId: 'x', score: 0, voterIds: [] }])).toBeNull()
+    expect(getWinner([{ optionId: 'x', score: 0, voterIds: [], firstPlaces: 0 }])).toBeNull()
   })
 
   it('returns null for an empty tally list', () => {

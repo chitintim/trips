@@ -140,6 +140,22 @@ Deno.test('visible results (hide_votes_until_close off): everyone sees who chose
   assertEquals(c.not_answered_yet, ['Tim'])
 })
 
+Deno.test('who counts: a declined person and a person who left do not sway the leader or the picks (BUG-PLAN-07)', async () => {
+  const db = baseDb()
+  // Raw votes would be Nando's 2, Dishoom 2 (a tie); in scope Nando's leads 2 to 0.
+  db.tables.option_votes.push(
+    { id: 'aaaaaaaa-0000-4000-8000-0000000009f1', option_id: IDS.dishoom, user_id: IDS.ben, rank: null, created_at: '2026-11-02T00:00:00Z' },
+    { id: 'aaaaaaaa-0000-4000-8000-0000000009f2', option_id: IDS.dishoom, user_id: 'aaaaaaaa-0000-4000-8000-0000000009aa', rank: null, created_at: '2026-11-02T00:00:00Z' }
+  )
+  const c = content(await call('get_question', { question_id: IDS.dinner }, makeCtx(db, 'ana')))
+  assertStringIncludes(c.leading, "Nando's")
+  assertStringIncludes(c.leading, 'Leading:')
+  assertStringIncludes(c.leading, '(2)')
+  assertEquals(c.options.find((o: Any) => o.id === IDS.dishoom).chosen_count, 0)
+  assertEquals(c.options.find((o: Any) => o.id === IDS.dishoom).chosen_by, [])
+  assertEquals(c.everyones_answers.length, 3) // Tim, Sam, Ana: Ben declined
+})
+
 Deno.test('a decided question reveals the result to everyone, with its status in words', async () => {
   const ctx = makeCtx(baseDb(), 'ana')
   const c = content(await call('get_question', { question_id: IDS.day }, ctx))

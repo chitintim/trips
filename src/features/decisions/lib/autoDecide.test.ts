@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoDecideOutcome, isAutoDecideEnabled, type AutoDecideInput, type AutoDecideOutcome, type AutoDecidePerson } from './autoDecideRule'
+import { autoDecideOutcome, isAutoDecideEnabled, type AutoDecideInput, type AutoDecideOutcome, type AutoDecidePerson } from './autoDecide'
 import { resolveWinner, type ResolverOption, type ResolverVote } from './resolveDecision'
 
 const NOW = new Date('2026-11-18T12:00:00Z')

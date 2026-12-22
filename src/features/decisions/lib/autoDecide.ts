@@ -1,33 +1,38 @@
 /**
- * TypeScript reference of `public.auto_decide_question` (migration
- * 20261118090000_decide_and_book.sql): WHAT the scheduled job decides on its
- * own. It exists so the SQL rule has an executable specification that is
- * checked against the client's one winner rule (resolveDecision.resolveWinner)
- * in autoDecideRule.test.ts. It is not used at runtime.
+ * THE ONE RULE for who counts in a question, and what the scheduled job does with it.
  *
- * The SQL is NARROWER than resolveWinner on purpose:
- *   - it never decides a tie (resolveWinner would apply tie-breaks and flag
- *     `tied`; the job leaves a tie to an organizer), so it needs no tie-break;
+ * WHO COUNTS. A person's answer counts when they are on the trip's roster, active, and have not
+ * declined or cancelled (`isAnswerer`, the same rule as "N of M answered"). Someone who left (no
+ * roster row), was removed (active = false), declined or cancelled counts for nothing: not in the
+ * tallies, not in the "Leading" label, not in the Decide pre-selection and not in the job.
+ * Pending, interested, conditional and waitlisted people DO count: they have not said they are out.
+ *
+ * Every layer implements this rule once and is checked against the SAME cases
+ * (supabase/functions/_shared/decisions/decisionParityCases.json): this file (client, vitest) and
+ * its edge mirror (Deno), and the SQL `question_vote_tally(.., true)` / `auto_decide_question`
+ * (pglite part 96a_decide.mjs). The assistant's read tool imports the edge mirror.
+ *
+ * WHAT THE JOB DECIDES (`public.auto_decide_question`): `autoDecideOutcome` is its executable
+ * specification (the job itself runs in SQL). The SQL is NARROWER than resolveWinner on purpose:
+ *   - it never decides a tie (resolveWinner would apply tie-breaks and flag `tied`; the job leaves a
+ *     tie to an organiser), so it needs no tie-break;
  *   - it never decides when nobody answered;
  *   - ranked questions with a NULL-rank vote are skipped ('ranked_null_rank');
- *   - Own-choice questions, the Ideas bucket, questions that already have a
- *     booked option, date polls, finished trips, questions with no deadline /
- *     a deadline in the future, and trips with chase_settings.auto_decide =
- *     false are skipped;
- *   - only answers from people still in scope (active, not declined or
- *     cancelled) count, and there must be enough of them: the question's own
- *     `quorum` when it has one, otherwise at least half of the people in scope
- *     (rounded up, never fewer than one). Fewer -> 'not_enough_answers'.
- * Whenever it DOES decide, resolveWinner returns the same option with
- * tied = false. The skip order below is the SQL's order (the reason reported
- * is the first rule that applies).
+ *   - Own-choice questions, the Ideas bucket, questions that already have a booked option, date
+ *     polls, finished trips, questions with no deadline / a deadline in the future, and trips with
+ *     chase_settings.auto_decide = false are skipped;
+ *   - there must be enough in-scope answers: the question's own `quorum` when it has one, otherwise
+ *     at least half of the people in scope (rounded up, never fewer than one).
+ * Whenever it DOES decide, resolveWinner (on in-scope votes) returns the same option with tied = false.
  *
- * The tally is written independently of voting.ts (it mirrors the SQL
- * question_vote_tally) so the test compares two implementations.
+ * RANKS ARE AN ORDER, NOT VALUES. A voter's live ranked choices are scored by their position (first
+ * = n points, last = 1), so a gap left by a cancelled option (ranks 1, 3) changes nothing.
  */
 import type { Json } from '../../../types/database.types'
 import type { ResolverOption, ResolverVote } from './resolveDecision'
 import { isIdeasBucket } from '../../../lib/ideasBucket'
+import { isAnswerer } from '../../../lib/answers/answers'
+import type { InScopeCandidate } from '../../people/lib/inScopePeople'
 
 export type AutoDecideSkip =
   | 'already_decided'
@@ -57,9 +62,25 @@ export interface AutoDecidePerson {
   confirmation_status: string | null
 }
 
-/** In scope = active and not declined/cancelled (same as the SQL and answers.isAnswerer). */
-export function isInScope(p: AutoDecidePerson): boolean {
-  return p.active !== false && p.confirmation_status !== 'declined' && p.confirmation_status !== 'cancelled'
+/** In scope = on the roster, active and not declined/cancelled (the one rule; see the file header). */
+export function isInScope(p: InScopeCandidate): boolean {
+  return isAnswerer(p)
+}
+
+/** The people whose answers count. Anyone not on this list (they left, declined, cancelled or were removed) counts for nothing. */
+export function inScopeUserIds(participants: ReadonlyArray<InScopeCandidate>): Set<string> {
+  return new Set(participants.filter(isInScope).map((p) => p.user_id))
+}
+
+/** Keep only the votes of people who count. A voter with no roster row (they left) does not count. */
+export function inScopeVotes<V extends { user_id: string }>(votes: ReadonlyArray<V>, participants: ReadonlyArray<InScopeCandidate>): V[] {
+  const ok = inScopeUserIds(participants)
+  return votes.filter((v) => ok.has(v.user_id))
+}
+
+/** How many answers a question needs before the job may decide it: its own quorum, else half the people in scope (rounded up, at least 1). */
+export function answersNeeded(quorum: number | null | undefined, inScopeCount: number): number {
+  return quorum && quorum > 0 ? quorum : Math.max(1, Math.ceil(inScopeCount / 2))
 }
 
 export interface AutoDecideInput {
@@ -98,8 +119,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
-/** Mirror of question_vote_tally: score per live option, plus the live NULL-rank vote count. */
-export function sqlTally(
+/** Mirror of question_vote_tally: score per live option (ranks by position), plus the live NULL-rank vote count. */
+export function scoreVotes(
   liveOptionIds: string[],
   votes: ResolverVote[],
   method: string | null
@@ -111,11 +132,14 @@ export function sqlTally(
     for (const v of lv) scores.set(v.option_id, (scores.get(v.option_id) ?? 0) + 1)
     return { scores, nullRankVotes: 0 }
   }
-  const maxRank = new Map<string, number>()
-  for (const v of lv) if (v.rank != null) maxRank.set(v.user_id, Math.max(maxRank.get(v.user_id) ?? 0, v.rank))
+  const byVoter = new Map<string, ResolverVote[]>()
   for (const v of lv) {
     if (v.rank == null) continue
-    scores.set(v.option_id, (scores.get(v.option_id) ?? 0) + (maxRank.get(v.user_id)! - v.rank + 1))
+    byVoter.set(v.user_id, [...(byVoter.get(v.user_id) ?? []), v])
+  }
+  for (const list of byVoter.values()) {
+    const ordered = [...list].sort((x, y) => x.rank! - y.rank! || (x.option_id < y.option_id ? -1 : 1))
+    ordered.forEach((v, i) => scores.set(v.option_id, (scores.get(v.option_id) ?? 0) + (ordered.length - i)))
   }
   return { scores, nullRankVotes: lv.filter((v) => v.rank == null).length }
 }
@@ -138,9 +162,8 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
   if (section.title.trim().toLowerCase() === 'trip dates' || live.some(hasDateRange)) return { decided: false, skipped: 'date_poll' }
 
   const inScope = input.participants.filter(isInScope)
-  const inScopeIds = new Set(inScope.map((p) => p.user_id))
-  const votes = input.votes.filter((x) => inScopeIds.has(x.user_id))
-  const { scores, nullRankVotes } = sqlTally(
+  const votes = inScopeVotes(input.votes, input.participants)
+  const { scores, nullRankVotes } = scoreVotes(
     live.map((o) => o.id),
     votes,
     section.voting_method
@@ -151,7 +174,7 @@ export function autoDecideOutcome(input: AutoDecideInput): AutoDecideOutcome {
 
   const liveIds = new Set(live.map((o) => o.id))
   const answered = new Set(votes.filter((x) => liveIds.has(x.option_id)).map((x) => x.user_id)).size
-  const needed = section.quorum && section.quorum > 0 ? section.quorum : Math.max(1, Math.ceil(inScope.length / 2))
+  const needed = answersNeeded(section.quorum, inScope.length)
   if (answered < needed) return { decided: false, skipped: 'not_enough_answers', answered, needed }
 
   const leaders = [...scores.entries()].filter(([, s]) => s === top).map(([id]) => id)

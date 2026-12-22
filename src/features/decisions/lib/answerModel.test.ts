@@ -69,6 +69,14 @@ describe('answerGate', () => {
 })
 
 describe('read model: ranked group choice', () => {
+  it('my ranks are an order over the live options: a removed first choice leaves no gap (1st and 2nd, not 2nd and 3rd)', () => {
+    const removed = { ...rankedStay, options: rankedStay.options.map((o) => (o.id === 'o-airbnb' ? { ...o, status: 'cancelled' } : o)) }
+    const m = control(removed, [vote('v1', 'o-airbnb', 'sam', 1), vote('v2', 'o-granvia', 'sam', 2), vote('v3', 'o-ryokan', 'sam', 3)])
+    expect(m.rows.map((r) => [r.title, r.rank, r.marker])).toEqual([
+      ['Hotel Granvia', 1, '1st'],
+      ['Ryokan Kurashiki', 2, '2nd'],
+    ])
+  })
   const votes = [vote('v1', 'o-granvia', 'sam', 1), vote('v2', 'o-airbnb', 'sam', 2), vote('v3', 'o-airbnb', 'tim', 1)]
   it('shows my ranks as ordinals and a ranking summary', () => {
     const m = control(rankedStay, votes)

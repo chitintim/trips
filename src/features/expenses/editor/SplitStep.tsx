@@ -183,6 +183,7 @@ export function SplitStep({
               <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
               <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
                 {p.user.full_name || p.user.email}
+                {p.active === false && ' (left the trip)'}
                 {draft.splitMode === 'shares' && computed && (
                   <span className="block text-meta font-normal text-[var(--text-secondary)] tabular-nums">{formatMoney(computed.amountMajor, draft.currency)}</span>
                 )}

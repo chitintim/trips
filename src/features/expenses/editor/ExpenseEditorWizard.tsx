@@ -33,8 +33,9 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
-import { asSeen, itemisedPeople, onTrip, leftTheTrip } from './people'
-import { LeftTripNote } from './LeftTripNote'
+import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
+import { receiptChanges, fetchNotThere, conversionWarning } from './saveEffects'
+import { isDeletedMember } from '../../../lib/deletedMember'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -52,7 +53,7 @@ import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, parsedLineCount, scanNotes, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { fromReceiptParseResult, emptyItemizedDraft, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -177,6 +178,7 @@ export function ExpenseEditorWizard({
         editing: editingExpense,
         blank: emptyWizardDraft({ today: todayLocal(), baseCurrency: trip.base_currency, currentUserId: user?.id ?? '', allParticipantIds: defaultTaggedIds }),
         defaultTagged: defaultTaggedIds,
+        active: participants.map((p) => p.user_id),
         parsed: initialParsedData,
         receipt: scannedReceipt,
         receiptPath: initialReceiptPath,
@@ -314,18 +316,62 @@ export function ExpenseEditorWizard({
   // Whether the person changed who was there. If not, an edit leaves the
   // stored list (usually NULL = "the default people") alone.
   const seededParticipantIds = useMemo(
-    () => (editingExpense ? seedParticipantIds(editingExpense, defaultTaggedIds) : []),
+    () => (editingExpense ? savedPeople(editingExpense, defaultTaggedIds, participants.map((p) => p.user_id)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editingExpense?.id]
   )
-  /** Who is on the trip now, against who the form and the record hold. */
-  const roster = participants.map((p) => p.user_id)
-  const onRecord = isEditMode && !wasItemized ? (editingExpense?.splits ?? []).map((s) => s.user_id) : []
-  const seen = asSeen(draft, roster, onRecord)
-  const participantsChanged = isEditMode && participantSelectionChanged(onTrip(draft.participantIds, roster), onTrip(seededParticipantIds, roster))
+  /** Who is on the trip now, and who has left but is on this expense: those are shown, marked, and kept unless unticked. */
+  const active = participants.map((p) => p.user_id)
+  const allowed = allowedPeople(editingExpense, active)
   const { data: everyone = [] } = useAllParticipants(trip.id)
-  const leftNames = (ids: string[]) =>
-    leftTheTrip(ids, roster).map((id) => everyone.find((p) => p.user_id === id)?.user.full_name || 'Someone who was ticked')
+  /** On the expense with no record on the trip at all any more. */
+  const former = everyone.length ? retainedPeople(editingExpense, active).filter((id) => !everyone.some((p) => p.user_id === id)) : []
+  const shownPeople: ParticipantWithUser[] = [
+    ...participants,
+    ...retainedPeople(editingExpense, active).map((id) => {
+      const known = everyone.find((p) => p.user_id === id)
+      return { ...(known ?? ({ user_id: id, user: { id, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
+    }),
+  ]
+  const nameOf = (id: string) => shownPeople.find((p) => p.user_id === id)?.user.full_name || everyone.find((p) => p.user_id === id)?.user.full_name || 'Someone'
+  const seen = asSeen(draft, allowed)
+  const participantsChanged = isEditMode && participantSelectionChanged(onTrip(draft.participantIds, allowed), onTrip(seededParticipantIds, allowed))
+  const hadShares = (editingExpense?.splits ?? []).map((s) => s.user_id)
+  /** A new expense only: somebody ticked who left before it was saved. */
+  const leftOut = leftTheTrip(draft.participantIds, allowed)
+  /** Why the database would refuse the split on the form, said as soon as it is so. */
+  const splitRefusal = draft.splitMode === 'itemized' ? null : refusedPeople({ shares: seen.participantIds, hadShares, active, former, nameOf })
+  /** Who an itemised save names for these ticks. */
+  const itemisedFor = (ticked: string[]) =>
+    itemisedPeople({
+      ticked,
+      allowed,
+      saved: wasItemized && editingExpense ? { seeded: seededParticipantIds, stored: editingExpense.participant_ids ?? null } : null,
+      defaults: editingExpense ? savedPeople({ ...editingExpense, participant_ids: null }, defaultTaggedIds, active) : defaultTaggedIds,
+    })
+  const itemsRefusal = refusedPeople({ named: itemisedFor(onTrip(peopleAtMeal(draft), allowed)), hadShares, active, former, nameOf })
+  const formerTicked = former.filter((id) => (session.screen === 'items' ? peopleAtMeal(draft) : draft.participantIds).includes(id))
+  const peopleNote = (
+    <>
+      {leftOut.length > 0 && (
+        <p role="status" className="text-meta text-[var(--text-secondary)]">
+          {leftOut.map(nameOf).join(' and ')} {leftOut.length === 1 ? 'is' : 'are'} no longer on this trip and {leftOut.length === 1 ? 'is' : 'are'} left out.
+        </p>
+      )}
+      {session.screen === 'form' && splitRefusal && (
+        <p role="alert" className="text-meta text-[var(--text-danger)]">
+          {splitRefusal}
+        </p>
+      )}
+      {formerTicked.length > 0 && (
+        <p role="status" className="text-meta text-[var(--text-secondary)]">
+          Former member is no longer in this trip's records. Unticking them moves their share of anything shared to the others.
+        </p>
+      )}
+    </>
+  )
+  /** A save that moves what other people owe, said before it is made. */
+  const [confirming, setConfirming] = useState<{ text: string; go: () => void } | null>(null)
 
   const duplicates = useMemo(
     () =>
@@ -351,11 +397,11 @@ export function ExpenseEditorWizard({
     }
   }
 
-  const handleSubmit = async () => {
-    await saveGuard.run(submitExpense)
+  const handleSubmit = async (agreed = false) => {
+    await saveGuard.run(() => submitExpense(agreed))
   }
 
-  const submitExpense = async () => {
+  const submitExpense = async (agreed = false) => {
     if (!user) return
     if (question) return showQuestion()
     setIsSaving(true)
@@ -430,7 +476,18 @@ export function ExpenseEditorWizard({
       const splitRows = buildSplitRows(seen, amountMajor, fx.forSplits, trip.base_currency)
       const expensePayload = buildExpensePayload(seen, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
 
+      // A share for somebody who has left can only be kept where they already have one: the database refuses a new one.
+      const refused = refusedPeople({ shares: splitRows.map((r) => r.user_id), hadShares, active, former, nameOf })
+      if (refused) {
+        showToast({ type: 'error', message: "Couldn't save expense", description: refused })
+        return
+      }
       if (path === 'convert') {
+        const warning = conversionWarning(splitRows.filter((r) => r.user_id !== user.id), seen.currency, nameOf, 'to-plain')
+        if (warning && !agreed) {
+          setConfirming({ text: warning, go: () => void handleSubmit(true) })
+          return
+        }
         // The record WAS itemized but the user switched the split mode
         // away from itemized in this session -- convert it back (clean
         // up line items/allocation link, write real expense_splits).
@@ -539,22 +596,37 @@ export function ExpenseEditorWizard({
       if (fx.lookupFailed) throw new FxLookupError()
     }
     // "Who was at this meal?" decides the participants, by name; a saved receipt nothing was changed on keeps its own list.
-    const people = itemisedPeople({
-      ticked: params.participantIds,
-      roster,
-      saved: wasItemized && editingExpense ? { seeded: seededParticipantIds, stored: editingExpense.participant_ids ?? null } : null,
-      defaults: defaultTaggedIds,
-    })
+    const people = itemisedFor(params.participantIds)
+    const refused = refusedPeople({ named: people, hadShares, active, former, nameOf })
+    if (refused) throw new Error(refused)
     return buildItemizedExpensePayload(draft, params, fx, people, receiptUrl)
   }
 
-  /** At Save time on a saved itemised receipt: whose claims would this clear? */
+  /** At Save time on a saved expense: what will this change for other people? */
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
-    if (!editingExpense || !wasItemized || params.currency !== draft.currency) return null
+    if (!editingExpense || !user || params.currency !== draft.currency) return null
+    if (!wasItemized) {
+      // A plain split turned into items: nobody owes anything for it until they say what they had.
+      const warning = conversionWarning((editingExpense.splits ?? []).filter((r) => r.user_id !== user.id), editingExpense.currency, nameOf, 'to-items')
+      return warning ? { userIds: [], detail: warning } : null
+    }
     const expense = await buildItemizedWrite(params, draft.receiptPath)
     const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: params.lineItems })
-    return preview.clearedUserIds.length > 0 || preview.reconfirmUserIds.length > 0
-      ? { userIds: preview.clearedUserIds, reconfirmUserIds: preview.reconfirmUserIds, claimCount: preview.clearedClaims, leftoversCleared: preview.leftoversCleared }
+    const changes = receiptChanges({
+      expense: editingExpense,
+      next: expense,
+      lines: params.lineItems,
+      trip: (everyone.length ? everyone : participants).map((p) => ({ user_id: p.user_id, active: p.active, confirmation_status: p.confirmation_status, deleted: isDeletedMember(p) })),
+      confirmationEnabled: isConfirmationEnabled(trip),
+      notThere: await fetchNotThere(editingExpense.id),
+      me: user.id,
+      nameOf,
+    })
+    // Only what happens to other people is asked about.
+    const userIds = preview.clearedUserIds.filter((id) => id !== user.id)
+    const reconfirmUserIds = preview.reconfirmUserIds.filter((id) => id !== user.id)
+    return userIds.length > 0 || reconfirmUserIds.length > 0 || changes.text
+      ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, detail: changes.text }
       : null
   }
 
@@ -854,25 +926,21 @@ export function ExpenseEditorWizard({
           // in-progress itemized edits get the same discard confirmation.
           onBack={() => (backDiscards({ draft, session }) ? setConfirmingBack(true) : leaveItems())}
           onSave={handleItemizedSave}
-          onPreviewClear={handlePreviewClear}
+          onPreviewClear={isEditMode ? handlePreviewClear : undefined}
+          nameOf={nameOf}
           isSaving={isSaving}
           // Who is unticked is this screen's own, and counts as something to lose.
           participantIds={peopleAtMeal(draft)}
-          leftNote={
-            <LeftTripNote
-              names={leftNames(peopleAtMeal(draft))}
-              then={wasItemized && !participantSelectionChanged(onTrip(peopleAtMeal(draft), roster), onTrip(seededParticipantIds, roster)) ? 'and stays on this receipt as it was saved.' : "and won't be asked."}
-            />
-          }
+          leftNote={peopleNote}
           onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
           // leaving this screen.
           receiptPath={receiptFile ? null : draft.receiptPath}
-          participants={participants}
+          participants={shownPeople}
           existingLineItems={wasItemized ? editingExpense?.line_items : undefined}
           existingCurrency={editingExpense?.currency}
-          headerProblems={[...itemsLimits(draft, items), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
+          headerProblems={[...itemsLimits(draft, items), ...(itemsRefusal ? [itemsRefusal] : []), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
           existingClaims={wasItemized ? editingExpense?.claims : undefined}
           // claimDeadlineSlot: Phase 2 supplies the "Claim by ..." line here.
         />
@@ -1008,16 +1076,11 @@ export function ExpenseEditorWizard({
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
         draft={seen}
-        leftNote={
-          <LeftTripNote
-            names={leftNames(draft.participantIds)}
-            then={!isEditMode ? 'and is left out.' : wasItemized ? 'and stays on this receipt as it was saved.' : onRecord.some((id) => !roster.includes(id)) ? 'and stays in this split.' : 'and is left out.'}
-          />
-        }
+        leftNote={peopleNote}
         onChange={patchDraft}
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}
-        participants={participants}
+        participants={shownPeople}
         baseCurrency={trip.base_currency}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
@@ -1046,7 +1109,7 @@ export function ExpenseEditorWizard({
               expenseId={editingExpense.id}
               currency={editingExpense.currency}
               tripTimeZone={(trip as { time_zone?: string | null }).time_zone}
-              nameOf={(id) => participants.find((p) => p.user_id === id)?.user.full_name || 'someone'}
+              nameOf={nameOf}
             />
           ) : undefined
         }
@@ -1059,6 +1122,27 @@ export function ExpenseEditorWizard({
       />
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+
+      {confirming && (
+        <Modal isOpen onClose={() => setConfirming(null)} title="Change what people owe?" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+          <p className="text-body text-[var(--text-secondary)]">{confirming.text}</p>
+          <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              Keep editing
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const { go } = confirming
+                setConfirming(null)
+                go()
+              }}
+            >
+              Save anyway
+            </Button>
+          </div>
+        </Modal>
+      )}
 
       {showReceiptLightbox && draft.receiptPath && (
         <ReceiptLightbox path={draft.receiptPath} title={draft.description || 'Receipt'} onClose={() => setShowReceiptLightbox(false)} />

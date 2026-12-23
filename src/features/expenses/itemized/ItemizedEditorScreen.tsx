@@ -23,6 +23,8 @@ export interface ClearClaimsPreview {
   claimCount?: number
   all?: boolean
   leftoversCleared?: boolean
+  /** What else changes for other people: who, and by how much. */
+  detail?: string | null
 }
 
 export interface ItemizedSaveParams {
@@ -55,6 +57,8 @@ export interface ItemizedEditorScreenProps {
   /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
   participantIds: string[]
   onParticipants: (ids: string[]) => void
+  /** A person's name, for the dialog: those who have left included. */
+  nameOf?: (userId: string) => string
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
@@ -91,6 +95,7 @@ export function ItemizedEditorScreen({
   participantIds,
   onParticipants,
   leftNote,
+  nameOf: named,
   existingLineItems,
   existingCurrency,
   existingClaims,
@@ -126,8 +131,10 @@ export function ItemizedEditorScreen({
 
   const nameOf = (userId: string) => {
     const p = participants.find((x) => x.user_id === userId)
-    return p?.user.full_name || p?.user.email || 'Someone'
+    return named?.(userId) || p?.user.full_name || p?.user.email || 'Someone'
   }
+  // Whether the dialog is about claims, about people asked to check again, or only about money moving.
+  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.detail || !pendingClear.reconfirmUserIds?.length)
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
@@ -154,13 +161,13 @@ export function ItemizedEditorScreen({
   const handleSaveClick = () =>
     guarded(async () => {
       if (noOneChosen || hasProblems) return
-      if (!hasClaimData) return runSave()
+      if (!hasClaimData && !onPreviewClear) return runSave()
       const params = buildParams()
       if (onPreviewClear) {
         setChecking(true)
         try {
           const preview = await onPreviewClear(params)
-          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0)) {
+          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0 || preview.detail)) {
             setPendingClear(preview)
             return
           }
@@ -303,14 +310,19 @@ export function ItemizedEditorScreen({
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />
       )}
 
-      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? 'Change what people owe?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
         <p className="text-body text-[var(--text-secondary)]">{pendingClear
-            ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
-                all: pendingClear.all,
-                claimCount: pendingClear.claimCount,
-                leftoversCleared: pendingClear.leftoversCleared,
-                reconfirmCount: pendingClear.reconfirmUserIds?.length,
-              })
+            ? [
+                pendingClear.userIds.length > 0 || pendingClear.all || pendingClear.reconfirmUserIds?.length
+                  ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
+                      all: pendingClear.all,
+                      claimCount: pendingClear.claimCount,
+                      leftoversCleared: pendingClear.leftoversCleared,
+                      reconfirmCount: pendingClear.reconfirmUserIds?.length,
+                    })
+                  : '',
+                pendingClear.detail ?? '',
+              ].filter(Boolean).join(' ')
             : ''}</p>
         <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <Button variant="secondary" onClick={() => setPendingClear(null)}>
@@ -323,7 +335,7 @@ export function ItemizedEditorScreen({
               void guarded(runSave)
             }}
           >
-            {pendingClear?.all ? 'Clear all claims and save' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+            {pendingClear?.all ? 'Clear all claims and save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
           </Button>
         </div>
       </Modal>

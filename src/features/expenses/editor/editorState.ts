@@ -19,6 +19,7 @@ import { draftTotalMinor, computeDraftLines, itemsAsk, fromReceiptParseResult, f
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { getCurrencyExponent } from '../../../lib/money'
 import { startsDirty } from './expenseFormLogic'
+import { savedPeople } from './people'
 import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
@@ -104,13 +105,16 @@ export function openingDraft(source: {
   receiptPath: string | null
   /** The form opened at a mealtime, so a new expense starts as food. */
   mealtime?: boolean
+  /** Who is on the trip now: somebody who has left and is on a saved expense is ticked as it opens. */
+  active?: string[]
 }): ExpenseWizardDraft {
-  const { editing, blank, defaultTagged, parsed, receipt, receiptPath, mealtime } = source
+  const { editing, blank, defaultTagged, parsed, receipt, receiptPath, mealtime, active = [] } = source
   if (editing) {
     const money = heldNumber(editing.amount, editing.currency)
     const itemised = editing.line_items.length > 0
     return {
       ...draftFromExpense(editing, defaultTagged),
+      participantIds: savedPeople(editing, defaultTagged, active),
       amount: money.text,
       money,
       figures: itemised ? { currency: editing.currency, total: editing.amount, scanned: false } : undefined,

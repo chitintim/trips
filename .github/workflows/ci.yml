@@ -70,11 +70,11 @@ jobs:
   editor-table:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # A quarter of the starting states each: in one job it would not finish in the time.
+    # A tenth of the starting states each: in one job it would not finish in the time.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,11 +95,11 @@ jobs:
           cache: npm
       - if: steps.changed.outputs.run == 'true'
         run: npm ci
-      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 4)
+      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 10)
         if: steps.changed.outputs.run == 'true'
         run: npm run test:editor-table
         env:
-          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/4
+          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/10
 
   # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
   # "today" or prints a date in the local zone and was only ever run in UTC fails here.
@@ -186,7 +186,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: E2E browser pass (part ${{ matrix.shard }} of 4)
+      - name: E2E browser pass (part ${{ matrix.shard }} of 10)
         run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/4 --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never

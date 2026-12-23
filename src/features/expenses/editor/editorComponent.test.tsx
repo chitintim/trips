@@ -53,6 +53,9 @@ vi.mock('../../../lib/receiptUpload', async (original) => ({
 const line = { name_original: 'Ramen', name_english: null, quantity: 1, unit_price: 2000, line_total: 2000, discounts: [], printed_field: 'both' }
 const receipt = { vendor_name: 'Izakaya Hana', currency: 'JPY', total: 2000, subtotal: 2000, tip: null as number | null, rounding_adjustment: null, tax: [], discounts: [], service_charge: null, line_items: [line] }
 const uploads = vi.hoisted(() => ({ n: 0 }))
+/** Everyone with a record on the trip, those who have left included. */
+const records = vi.hoisted(() => ({ list: [] as unknown[] }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useAllParticipants: () => ({ data: records.list }) }))
 const reading = vi.hoisted(() => ({ next: null as unknown }))
 const scanOf = (patch: Partial<typeof receipt> = {}) => {
   const r = { ...receipt, ...patch }
@@ -150,6 +153,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage())
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
   closed.mockReset()
+  records.list = []
   for (const w of Object.values(writes)) w.mockReset().mockResolvedValue({ id: 'e9', description: 'x', code: 'c', clearedUserIds: [], reconfirmUserIds: [], userIds: [] })
 })
 afterEach(() => {
@@ -263,6 +267,9 @@ describe('what the component saves, path by path', () => {
     await click('Equal')
     expect(screen.getByText('Saving like this removes the 1 item saved on this expense.')).toBeTruthy()
     await submit()
+    // It gives the others a share they did not have: said first.
+    expect(screen.getByText(/This gives each of them a new share: Sam £?¥?1,500/)).toBeTruthy()
+    await click('Save anyway')
     expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000, status: null }, splits: [{ amount: 1500 }, { amount: 1500 }] })
   })
 
@@ -294,7 +301,7 @@ describe('what the component saves, path by path', () => {
     writes.preview.mockResolvedValue({ clearedUserIds: ['u2'], reconfirmUserIds: [], clearedClaims: 1, leftoversCleared: false })
     writes.reitemise.mockResolvedValue({ code: 'c', clearedUserIds: ['u2'], reconfirmUserIds: [] })
     writes.send.mockResolvedValue({ ok: true, sent: 1, failed: 0 })
-    editor({ editingExpense: savedDinner({ claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1 }], claims_sent_at: 'y', claim_deadline: null, claims_closed_at: null }) })
+    editor({ editingExpense: savedDinner({ claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000, leftover_quantity: 0, leftover_amount: 0 }], claims_sent_at: 'y', claim_deadline: null, claims_closed_at: null }) })
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
     await click('Save, then who had what')
     expect(writes.reitemise).not.toHaveBeenCalled()
@@ -573,14 +580,16 @@ describe('fourth review: who is charged', () => {
   const three = [...participants, { user_id: 'u3', user: { id: 'u3', full_name: 'Cy' } }] as unknown as ParticipantWithUser[]
   const items = () => screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement
 
-  it('a saved receipt with only somebody who has left still ticked cannot be saved as everyone', async () => {
+  it('somebody who has left is shown ticked, stays through other ticks, and goes only when unticked', async () => {
     editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u2', 'u3'] }) })
-    await click(/^Alex/)
     await click(/^Sam/)
-    expect(items().disabled).toBe(true)
-    expect(screen.getByText('Choose at least one person.')).toBeTruthy()
-    expect(screen.getByText(/is no longer on this trip and won't be asked\./)).toBeTruthy()
-    expect(writes.reitemise).not.toHaveBeenCalled()
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[0][0].expense.participant_ids).toEqual(['u1', 'u3'])
+    cleanup()
+    editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u2', 'u3'] }) })
+    await click(/left the trip/)
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[1][0].expense.participant_ids).toEqual(['u1', 'u2'])
   })
 
   it('the only person ticked leaves, the form is reloaded: nothing saves', async () => {
@@ -653,5 +662,76 @@ describe('fourth review: who is charged', () => {
     await type(amountBox(), '12.505')
     await pickCurrency('GBP', 'EUR')
     expect(screen.getAllByRole('group', { name: 'Which amount did you mean?' })).toHaveLength(1)
+  })
+})
+
+describe('fifth review: people who have left keep their charge', () => {
+  const sam = (i = 0) => writes.update.mock.calls[i][0]
+  const onlyCy = (patch: Record<string, unknown> = {}) => savedTaxi({ participant_ids: ['u3'], splits: [{ user_id: 'u3', split_type: 'equal', amount: 12 }], ...patch })
+
+  it('the form chip for somebody else leaves them in, and says who they are', async () => {
+    editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u2', 'u3'] }) })
+    await click('Back')
+    await openSplit()
+    await click(/^Sam/)
+    expect(screen.getAllByText(/left the trip/).length).toBeGreaterThan(0)
+    await submit()
+    expect(sam().expense.participant_ids).toEqual(['u1', 'u3'])
+  })
+
+  it('a plain split only with them can still have its title changed, and they keep the share', async () => {
+    editor({ editingExpense: onlyCy() })
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Cab')
+    await submit()
+    expect(sam()).toMatchObject({ splits: [{ user_id: 'u3', amount: 12 }] })
+  })
+
+  it('their share of a plain split is shown', async () => {
+    editor({ editingExpense: savedTaxi({ participant_ids: ['u1', 'u2', 'u3'], splits: ['u1', 'u2', 'u3'].map((user_id) => ({ user_id, split_type: 'equal', amount: 4 })) }) })
+    await openSplit()
+    expect(screen.getAllByText('£4.00')).toHaveLength(3)
+  })
+
+  it('a save that would only reset shared leftovers says whose, and by how much, first', async () => {
+    const share = (user_id: string) => ({ line_item_id: 'l1', user_id, quantity_claimed: 0.5, amount_owed: 1500, leftover_quantity: 0.5, leftover_amount: 1500 })
+    writes.preview.mockResolvedValue({ clearedUserIds: [], reconfirmUserIds: [], clearedClaims: 0, leftoversCleared: true })
+    editor({ editingExpense: savedDinner({ claims: [share('u1'), share('u2')] }) })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
+    await click('Save, then who had what')
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    expect(screen.getByText(/Sam's share of the leftovers will be reset\. What they owe on this: Sam ¥1,500 becomes ¥0\./)).toBeTruthy()
+    await click('Save anyway')
+    expect(writes.reitemise).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('fifth review: what cannot be kept is said', () => {
+  const cy = { user_id: 'u3', active: false, user: { id: 'u3', full_name: 'Cy' } }
+
+  it('somebody with no record on the trip is shown as a former member, and the screen says what unticking does', async () => {
+    records.list = [...participants]
+    editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u3'] }) })
+    expect(screen.getByRole('button', { name: /Former member/ })).toBeTruthy()
+    expect(screen.getByText(/Unticking them moves their share of anything shared to the others\./)).toBeTruthy()
+    await click(/^Sam/)
+    expect(screen.getByText(/Former member is no longer in this trip's records\. Untick them to save\./)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    await click(/Former member/)
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[0][0].expense.participant_ids).toEqual(['u1', 'u2'])
+  })
+
+  it('a receipt with somebody who left cannot become a split that still has them, and says why', async () => {
+    records.list = [...participants, cy]
+    editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u3'] }) })
+    await click('Back')
+    await openSplit()
+    await click('Equal')
+    expect(screen.getByText("Cy has left the trip and can't be put in a new split. Untick them to save.")).toBeTruthy()
+    await submit()
+    expect(writes.convert).not.toHaveBeenCalled()
+    await click(/^Cy \(left the trip\)/)
+    await submit()
+    expect(writes.convert).toHaveBeenCalledTimes(1)
   })
 })

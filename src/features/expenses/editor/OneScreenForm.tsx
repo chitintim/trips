@@ -73,7 +73,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const { errors, canSubmit } = validateForm(draft, touched)
   const lockNote = props.moneyLockedNote ?? props.amountLockedNote
   const payer = participants.find((p) => p.user_id === draft.paidBy)
-  const payerName = draft.paidBy === currentUserId ? 'you' : payer?.user.full_name || payer?.user.email || 'someone else'
+  const payerName = draft.paidBy === currentUserId ? 'you' : `${payer?.user.full_name || payer?.user.email || 'someone else'}${payer?.active === false ? ' (left the trip)' : ''}`
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
 
   const onTitle = (value: string) => {
@@ -203,7 +203,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
           `Paid by ${payerName}`,
           <div role="radiogroup" aria-label="Who paid?" className="flex flex-wrap gap-2">
             {props.moneyLockedNote && <p className="w-full text-meta text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
-            {offerable(participants, [draft.paidBy]).map((p) => (
+            {/* Somebody who has left is not offered as payer; one who already is stays shown. */}
+            {offerable(participants.filter((p) => p.active !== false || p.user_id === draft.paidBy), [draft.paidBy]).map((p) => (
               <button
                 key={p.user_id}
                 type="button"

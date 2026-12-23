@@ -18,3 +18,14 @@ export function useElementHeight(): [(node: HTMLElement | null) => void, number]
   }, [node])
   return [setNode, height]
 }
+
+/** The window's height, kept up to date: what a sticky part is allowed a share of. */
+export function useWindowHeight(): number {
+  const [height, setHeight] = useState(() => (typeof window === 'undefined' ? 0 : window.innerHeight))
+  useLayoutEffect(() => {
+    const measure = () => setHeight(window.innerHeight)
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+  return height
+}

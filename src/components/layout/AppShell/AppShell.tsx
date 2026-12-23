@@ -1,4 +1,4 @@
-import { HTMLAttributes, ReactNode } from 'react'
+import { HTMLAttributes, ReactNode, useRef } from 'react'
 import { BottomNav } from '../BottomNav'
 import { countText, countTone } from '../countBadge'
 import { OfflineBanner } from '../OfflineBanner'
@@ -31,6 +31,8 @@ export interface AppShellProps extends Omit<HTMLAttributes<HTMLDivElement>, 'tit
   onAdd?: () => void
   /** Above the sidebar's tabs on desktop; nowhere on a phone, where the page draws its own header. */
   sidebarHeader?: ReactNode
+  /** The page's own header: above the main part, so "Skip to the content" passes it. */
+  header?: ReactNode
   children: ReactNode
 }
 
@@ -39,8 +41,9 @@ export interface AppShellProps extends Omit<HTMLAttributes<HTMLDivElement>, 'tit
 // ============================================================================
 
 /** The frame of a trip: a bottom bar on a phone, a sidebar from 768px. Pages render inside `children` unchanged. */
-export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, children, className = '', ...props }: AppShellProps) {
+export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, header, children, className = '', ...props }: AppShellProps) {
   const half = Math.ceil(tabs.length / 2)
+  const main = useRef<HTMLElement>(null)
   const item = (tab: AppShellTabItem) => (
     <BottomNav.Item
       key={tab.key}
@@ -56,6 +59,20 @@ export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, child
 
   return (
     <div className={`min-h-screen bg-[var(--surface-page)] md:flex ${className}`.trim()} {...props}>
+      {/* First in the page, seen only when it has the focus. */}
+      <div className="fixed left-2 top-2 z-toast">
+        <a
+          href="#content"
+          onClick={(e) => {
+            e.preventDefault()
+            main.current?.focus()
+          }}
+          className="sr-only focus:not-sr-only focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-control focus:bg-[var(--surface-sheet)] focus:px-4 focus:text-body focus:font-semibold focus:text-[var(--text-action)] focus:shadow-float focus:outline-2 focus:outline-[var(--action)]"
+        >
+          Skip to the content
+        </a>
+      </div>
+
       {/* App chrome: z-sticky so nothing in tab content can stack above it. */}
       <aside className="sticky top-0 z-sticky hidden h-screen shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface-bar)] md:flex md:w-60 md:flex-col lg:w-64">
         {sidebarHeader && <div className="border-b border-[var(--border-subtle)] px-3 py-3">{sidebarHeader}</div>}
@@ -68,7 +85,7 @@ export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, child
 
         {onAdd && (
           <div className="px-3 pb-4">
-            <Button write variant="secondary" fullWidth leftIcon={<Icon name="add" size={20} />} data-add="" aria-haspopup="dialog" onClick={onAdd}>
+            <Button variant="secondary" fullWidth leftIcon={<Icon name="add" size={20} />} data-add="" aria-haspopup="dialog" onClick={onAdd}>
               Add
             </Button>
           </div>
@@ -78,8 +95,9 @@ export function AppShell({ tabs, sidebarExtras = [], onAdd, sidebarHeader, child
       {/* The bar's height is kept free here, so no page needs bottom padding of its own. */}
       <div className="min-w-0 flex-1 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom))] md:pb-0">
         <OfflineBanner />
+        {header}
         {/* The page's one main landmark; also where focus lands when a sheet closes and its opener is gone. */}
-        <main tabIndex={-1} className="outline-none">
+        <main ref={main} id="content" tabIndex={-1} className="outline-none">
           {children}
         </main>
       </div>

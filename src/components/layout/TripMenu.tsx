@@ -4,6 +4,8 @@ export interface TripMenuEntry {
   key: string
   icon: IconName
   label: string
+  /** A second line. */
+  meta?: string
   /** Cannot be undone: drawn in red. */
   danger?: boolean
   /** Runs after the menu has been asked to close. */
@@ -41,6 +43,7 @@ export function TripMenu({ isOpen, onClose, tripName, groups }: TripMenuProps) {
                   key={e.key}
                   leading={<Icon name={e.icon} className={e.danger ? 'text-[var(--text-danger)]' : ''} />}
                   title={e.danger ? <span className="text-[var(--text-danger)]">{e.label}</span> : e.label}
+                  meta={e.meta}
                   onClick={() => {
                     onClose()
                     e.onSelect()

@@ -422,3 +422,18 @@ describe('space in the address', () => {
     expect(stripDeepLinkParams('?tab=money&open=todos')).toBe('')
   })
 })
+
+describe('expense and email links', () => {
+  it('resolve and format', () => {
+    expect(resolveOpenParam('expense:x1')).toEqual({ kind: 'expense', id: 'x1' })
+    expect(resolveOpenParam('emails')).toEqual({ kind: 'emails' })
+    expect(resolveOpenParam('expense:')).toBeNull()
+    expect(formatOpenParam({ kind: 'expense', id: 'x1' })).toBe('expense:x1')
+    expect(formatOpenParam({ kind: 'emails' })).toBe('emails')
+  })
+
+  it('open them without the trip data, too', () => {
+    expect(fallbackDeepLinkPlan({ kind: 'expense', id: 'x1' })).toEqual({ space: 'money', open: { sheet: 'expense', id: 'x1' } })
+    expect(fallbackDeepLinkPlan({ kind: 'emails' })).toEqual({ space: 'today', open: { sheet: 'emails' } })
+  })
+})

@@ -28,7 +28,7 @@ import { useSettlements } from '../lib/queries/useSettlements'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/queries/queryKeys'
 import { effectiveTripStage } from '../lib/tripStage'
-import { useElementHeight } from '../lib/useElementHeight'
+import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
 import {
   planDeepLink,
   deepLinkMustWait,
@@ -42,7 +42,12 @@ import {
   type DeepLinkPlan,
   type OpenTarget,
   type SpaceId,
+  NEEDS_SIGNAL_TOAST,
 } from './tripDeepLinks'
+import { SearchSheet, useSearchShortcut, showNotes, type SearchResult } from '../features/search'
+import { expensePath } from '../lib/share/tripLinks'
+import { useSavedCopyAt, savedCopyAt } from '../lib/offline/savedCopy'
+import { useOnline } from '../lib/useOnline'
 import { tripDetailSubline } from './tripDetailSubline'
 
 import { todayTabConfig } from '../features/today'
@@ -251,6 +256,18 @@ function TripDetailScreen() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [headerRef, headerHeight] = useElementHeight()
+  // Large text can make the header a large part of the window: past a quarter it scrolls away, and nothing sticks under it.
+  const headerSticks = headerHeight <= useWindowHeight() * 0.25
+  const savedAt = useSavedCopyAt()
+  const online = useOnline()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const openSearch = useCallback(() => setSearchOpen(true), [])
+  useSearchShortcut(openSearch)
+  // A note found by search: Today's notes, brought into view (counted, so the same one can be asked for twice).
+  const [notesNonce, setNotesNonce] = useState(0)
+  useEffect(() => {
+    if (notesNonce > 0) return showNotes()
+  }, [notesNonce])
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [travelDetailsOpen, setTravelDetailsOpen] = useState(false)
   const [addToPlanOpen, setAddToPlanOpen] = useState(false)
@@ -264,6 +281,19 @@ function TripDetailScreen() {
     if (!tripId) return
     queryClient.invalidateQueries({ queryKey: queryKeys.tripDetail(tripId) })
     queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
+  }
+
+  // `?profile=emails` opens Profile, which reads the same word to go straight to the email choices.
+  const profileParam = searchParams.get('profile')
+  useEffect(() => {
+    if (profileParam) setProfileOpen(true)
+  }, [profileParam])
+  const closeProfile = () => {
+    setProfileOpen(false)
+    if (!profileParam) return
+    const rest = new URLSearchParams(searchParams)
+    rest.delete('profile')
+    navigate({ pathname: location.pathname, search: rest.toString() }, { replace: true })
   }
 
   // ?tab= deep links (legacy ids included) land on the right space; the
@@ -361,6 +391,14 @@ function TripDetailScreen() {
     }
     // `?open=ask` opens the assistant over the current space instead of switching to Today.
     // A link that lands from the address replaces the entry; a link tapped inside the app (an assistant card) is a step you can Back out of.
+    if (plan.open?.sheet === 'expense') {
+      if (tripId) navigate(expensePath(tripId, plan.open.id), { replace: openFromAddress.current })
+      return
+    }
+    if (plan.open?.sheet === 'emails') {
+      if (tripId) navigate(`${spacePath(tripId, 'today')}?profile=emails`, { replace: openFromAddress.current })
+      return
+    }
     if (plan.open?.sheet !== 'ask') goSpace(plan.space, { replace: openFromAddress.current })
     if (plan.hash && trip) navigate({ pathname: spacePath(trip.id, plan.space), hash: plan.hash }, { replace: true })
     if (plan.toast) showToast({ type: 'info', message: plan.toast })
@@ -427,11 +465,20 @@ function TripDetailScreen() {
     if (!pendingOpen || !deepLinkContext || todosLoading) return
     // ?open=ask waits for the assistant's availability (off => opens nothing; error/missing => opens).
     if (deepLinkMustWait(pendingOpen, { chatLoading })) return
+    const plan = planDeepLink(pendingOpen, deepLinkContext)
+    // A saved copy cannot say that something is gone: wait for fresh data, and without signal say what is needed.
+    if (savedAt !== null && (plan.toast || plan.missing)) {
+      if (online) return
+      setPendingOpen(null)
+      goSpace(plan.space, { replace: openFromAddress.current })
+      showToast({ type: 'info', message: NEEDS_SIGNAL_TOAST })
+      return
+    }
     setPendingOpen(null)
-    applyDeepLinkPlan(planDeepLink(pendingOpen, deepLinkContext))
+    applyDeepLinkPlan(plan)
     // applyDeepLinkPlan only calls state setters, navigate and showToast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, deepLinkContext, todosLoading, chatLoading])
+  }, [pendingOpen, deepLinkContext, todosLoading, chatLoading, savedAt, online])
 
   // The link must never fail silently: if the data errors or never finishes
   // loading (the router above waits for ALL of it), land on Today with a toast.
@@ -439,7 +486,9 @@ function TripDetailScreen() {
     if (!pendingOpen) return
     const fallback = () => {
       setPendingOpen(null)
-      applyDeepLinkPlan(fallbackDeepLinkPlan(pendingOpen))
+      const plan = fallbackDeepLinkPlan(pendingOpen)
+      const noSignal = savedCopyAt() !== null || !navigator.onLine
+      applyDeepLinkPlan(noSignal && plan.toast ? { ...plan, toast: NEEDS_SIGNAL_TOAST } : plan)
     }
     if (todosError) {
       fallback()
@@ -580,24 +629,28 @@ function TripDetailScreen() {
   // Only what an organiser may change is offered on a trip that can be changed.
   const menuGroups: TripMenuEntry[][] = [
     [
-      ...(isOrganizer
-        ? ([
-            { key: 'console', icon: 'tools', label: 'Organiser tools', onSelect: () => openConsole() },
-            ...(archived
-              ? []
-              : ([
-                  { key: 'edit', icon: 'edit', label: 'Edit trip', onSelect: () => setEditModalOpen(true) },
-                  { key: 'replies', icon: 'people', label: 'Reply tracking', onSelect: () => setReplyTrackingOpen(true) },
-                ] satisfies TripMenuEntry[])),
-            ...(!archived && chatAvailability?.canManage
-              ? ([{ key: 'assistant', icon: 'settings', label: 'Assistant settings', onSelect: () => setAssistantSettingsOpen(true) }] satisfies TripMenuEntry[])
-              : []),
-            ...(trip.status === 'trip_completed' ? ([{ key: 'recap', icon: 'flag', label: 'Recap', onSelect: () => setRecapOpen(true) }] satisfies TripMenuEntry[]) : []),
-          ] satisfies TripMenuEntry[])
+      { key: 'search', icon: 'search', label: 'Search this trip', meta: 'Plan, bookings, expenses, people, notes', onSelect: openSearch },
+      ...(isOrganizer && !archived
+        ? ([{ key: 'invite', icon: 'person-add', label: 'Invite someone', onSelect: () => setAddParticipantModalOpen(true) }] satisfies TripMenuEntry[])
         : []),
       { key: 'calendar', icon: 'plan', label: 'Add to your calendar', onSelect: () => setCalendarOpen(true) },
       { key: 'profile', icon: 'person', label: 'Profile', onSelect: () => setProfileOpen(true) },
     ],
+    isOrganizer
+      ? [
+          { key: 'console', icon: 'tools', label: 'Organiser tools', onSelect: () => openConsole() },
+          ...(archived
+            ? []
+            : ([
+                { key: 'edit', icon: 'edit', label: 'Edit trip', onSelect: () => setEditModalOpen(true) },
+                { key: 'replies', icon: 'people', label: 'Replies and places', onSelect: () => setReplyTrackingOpen(true) },
+              ] satisfies TripMenuEntry[])),
+          ...(!archived && chatAvailability?.canManage
+            ? ([{ key: 'assistant', icon: 'settings', label: 'Assistant settings', onSelect: () => setAssistantSettingsOpen(true) }] satisfies TripMenuEntry[])
+            : []),
+          ...(trip.status === 'trip_completed' ? ([{ key: 'recap', icon: 'flag', label: 'Recap', onSelect: () => setRecapOpen(true) }] satisfies TripMenuEntry[]) : []),
+        ]
+      : [],
     lifecycleEntries.map((entry) => ({
       key: entry.key,
       icon: entry.icon,
@@ -631,16 +684,33 @@ function TripDetailScreen() {
   }
 
   const shellTabs: AppShellTabItem[] = SPACE_IDS.map(toShellTab)
-  // Desktop sidebar only: Organiser tools (a sheet, not a space, so never active).
-  const sidebarExtras: AppShellTabItem[] = isOrganizer
-    ? [{ key: 'console', label: 'Organiser tools', icon: <Icon name="tools" />, onClick: () => openConsole() }]
-    : []
+  // Desktop sidebar only: Search, and Organiser tools (sheets, not spaces, so never active).
+  const sidebarExtras: AppShellTabItem[] = [
+    { key: 'search', label: 'Search this trip', icon: <Icon name="search" />, onClick: openSearch },
+    ...(isOrganizer ? [{ key: 'console', label: 'Organiser tools', icon: <Icon name="tools" />, onClick: () => openConsole() }] : []),
+  ]
+
+  const openResult = (result: SearchResult) => {
+    const target = result.target
+    if (!target) return
+    if ('open' in target) {
+      const to = resolveOpenParam(target.open)
+      if (!to) return
+      openFromAddress.current = false
+      setPendingOpen(to)
+    } else if ('expense' in target) navigate(expensePath(trip.id, target.expense))
+    else if (target.space === 'people') goSpace('people')
+    else {
+      goSpace('today')
+      if (target.notes) setNotesNonce((n) => n + 1)
+    }
+  }
 
   const chatContext = activeSpace === 'money' ? (moneyInitialScreen.screen ?? 'expenses') : activeSpace
 
   return (
     // --header-h is set here, not on :root: sheets are portals outside this element, so their sticky rows keep sticking to the sheet's own top.
-    <div style={{ '--header-h': `${headerHeight}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
+    <div style={{ '--header-h': `${headerSticks ? headerHeight : 0}px` } as CSSProperties} className="min-h-screen bg-[var(--surface-page)]">
       <AppShell
         tabs={shellTabs}
         sidebarExtras={sidebarExtras}
@@ -650,18 +720,20 @@ function TripDetailScreen() {
             Back to your trips
           </Button>
         }
+        // No wrapper element round it, so the header can stick for the whole page.
+        header={
+          <TripHeader
+            ref={headerRef}
+            sticky={headerSticks}
+            name={trip.name}
+            subline={activeSpace === 'today' ? undefined : tripDetailSubline(trip, today)}
+            onBack={leaveTrip}
+            onAsk={chatOn && !archived ? () => setChatOpen(true) : undefined}
+            menuOpen={menuOpen}
+            onMenu={() => setMenuOpen(true)}
+          />
+        }
       >
-        {/* No wrapper element, so the header can stick for the whole page. */}
-        <TripHeader
-          ref={headerRef}
-          name={trip.name}
-          subline={activeSpace === 'today' ? undefined : tripDetailSubline(trip, today)}
-          onBack={leaveTrip}
-          onAsk={chatOn && !archived ? () => setChatOpen(true) : undefined}
-          menuOpen={menuOpen}
-          onMenu={() => setMenuOpen(true)}
-        />
-
         {archived && (
           <div className="mx-auto px-4 pt-4 md:max-w-[44rem]">
             <Banner
@@ -850,6 +922,12 @@ function TripDetailScreen() {
         </SheetKeyScope>
       )}
 
+      {searchOpen && (
+        <SheetKeyScope sheetKey="search">
+          <SearchSheet tripId={trip.id} userId={user?.id} today={today} onClose={() => setSearchOpen(false)} onOpen={openResult} />
+        </SheetKeyScope>
+      )}
+
       {/* The bottom bar's Add, and what it opens. */}
       <SheetKeyScope sheetKey="add">
         <AddSheet isOpen={addOpen} onClose={() => setAddOpen(false)} items={addItems} onPick={pickAdd} />
@@ -923,7 +1001,7 @@ function TripDetailScreen() {
       {currentUserRow && (
         <ProfileModal
           isOpen={profileOpen}
-          onClose={() => setProfileOpen(false)}
+          onClose={closeProfile}
           user={currentUserRow}
           onUpdate={() => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(user?.id) })}
         />

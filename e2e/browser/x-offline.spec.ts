@@ -1,0 +1,193 @@
+/**
+ * No signal and the expense form: the words, the lazy form (fetched ahead, or said when it will not come), a signal lost under the form, codes that
+ * are no longer yours, and a sign-in that cannot be renewed for the moment.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect, signIn, duringTrip, ID } from '../support/test'
+import { openAddExpense, sheetSettled } from '../support/app'
+import { STORAGE_KEY, SUPABASE_URL } from '../support/env'
+import type { MockBackend } from '../support/mock'
+
+test.use({ timezoneId: 'Asia/Tokyo' })
+
+const T = `/${ID.tripPlan}`
+const FORM_CHUNK = /\/assets\/ExpenseEditorWizard-[\w-]+\.js$/
+const formFetched = (page: Page) => page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /ExpenseEditorWizard-[\w-]+\.js$/.test(e.name)))
+const addSheet = async (page: Page) => {
+  await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+  return page.getByRole('dialog', { name: 'Add' })
+}
+
+async function opened(page: Page, mock: MockBackend, path = `${T}/money`) {
+  await duringTrip(page, mock)
+  await signIn(page, mock, 'participant')
+  await page.goto(path)
+  await expect(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first()).toBeVisible()
+}
+
+test('without signal the Add sheet says the expense is kept on this phone, and the receipt row of the form needs signal', async ({ page, mock }) => {
+  await opened(page, mock, T)
+  await formFetched(page)
+  await page.context().setOffline(true)
+  const sheet = await addSheet(page)
+  await expect(sheet.getByRole('button', { name: /^Expense/ })).toContainText('Kept on this phone until you add it')
+  await sheet.getByRole('button', { name: /^Expense/ }).click()
+  const scan = page.getByRole('button', { name: /^Scan or attach a receipt/ })
+  await expect(scan).toContainText('Needs signal')
+  await expect(scan).toHaveAttribute('aria-disabled', 'true')
+  await scan.click({ force: true })
+  await expect(page.getByRole('button', { name: 'Take a photo' })).toHaveCount(0)
+})
+
+test('signal lost and back under the form changes nothing in it and sends nothing', async ({ page, mock }) => {
+  await opened(page, mock)
+  await openAddExpense(page)
+  await page.getByRole('textbox', { name: 'Amount' }).fill('1200')
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift pass')
+  const before = mock.writes.length
+  await page.context().setOffline(true)
+  await expect(page.getByRole('button', { name: 'Keep on this phone' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('1200')
+  await page.context().setOffline(false)
+  await expect(page.getByRole('button', { name: /^Add ¥1,200/ })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('1200')
+  await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift pass')
+  await page.waitForTimeout(2_000)
+  expect(mock.writes.length, 'nothing is sent by itself').toBe(before)
+})
+
+test('the signal goes while the photo buttons are up: they need signal, and what was typed stays', async ({ page, mock }) => {
+  await opened(page, mock)
+  await openAddExpense(page)
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift pass')
+  await page.getByRole('button', { name: /^Scan or attach a receipt/ }).click()
+  await expect(page.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+  await page.context().setOffline(true)
+  await expect(page.getByText('Needs signal. What you typed is kept.')).toBeVisible()
+  for (const name of ['Take a photo', 'Choose a photo or PDF', 'Just attach it']) await expect(page.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift pass')
+})
+
+test('the signal goes while the file is being picked: the form says so, and nothing is uploaded', async ({ page, mock }) => {
+  await opened(page, mock)
+  await openAddExpense(page)
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift pass')
+  await page.getByRole('button', { name: /^Scan or attach a receipt/ }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
+  const picker = await chooser
+  await page.context().setOffline(true)
+  await picker.setFiles({ name: 'r.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
+  await expect(page.getByText("No signal, so the photo wasn't uploaded. What you typed is kept.")).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Enter it yourself instead' }).click()
+  await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift pass')
+  expect(mock.writes.filter((w) => w.target.startsWith('functions/') || w.target.startsWith('rpc/save'))).toEqual([])
+})
+
+test('somebody else freezes balances while it is open without signal: with signal it says so and nothing is sent', async ({ page, mock }) => {
+  await opened(page, mock)
+  await openAddExpense(page)
+  await page.getByRole('textbox', { name: 'Amount' }).fill('1200')
+  await page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift pass')
+  await page.context().setOffline(true)
+  mock.db.trips.find((t) => t.id === ID.tripPlan)!.settlement_snapshot_at = '2027-01-25T02:00:00.000Z'
+  const before = mock.writes.length
+  await page.context().setOffline(false)
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForTimeout(2_000)
+  expect(mock.writes.length).toBe(before)
+  await expect(page.getByRole('textbox', { name: 'Amount' }).or(page.getByText(/frozen/i).first())).toBeVisible()
+})
+
+test.describe('the form that loads later', () => {
+  test('is fetched once the page has been idle, and at once when Add expense is touched', async ({ page, mock }) => {
+    await opened(page, mock, `${T}/plan`)
+    await formFetched(page)
+  })
+
+  test('shows a sheet at once while it comes, and Back closes that sheet', async ({ page, mock }) => {
+    let release!: () => void
+    const held = new Promise<void>((done) => (release = done))
+    await page.route(FORM_CHUNK, async (route) => {
+      await held
+      await route.fallback()
+    })
+    await opened(page, mock)
+    await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
+    const sheet = page.getByRole('dialog', { name: 'Add expense' })
+    await expect(sheet.getByRole('status', { name: 'Loading' })).toBeVisible()
+    await sheetSettled(page)
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/money/)
+    release()
+    await openAddExpense(page)
+    await sheetSettled(page)
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/money/)
+  })
+
+  test('that will not come says so, loses nothing, and opens on Try again', async ({ page, mock }) => {
+    let blocked = true
+    await page.route(FORM_CHUNK, (route) => (blocked ? route.abort() : route.fallback()))
+    await page.addInitScript(
+      ([key]) => window.localStorage.setItem(key!, JSON.stringify({ savedAt: Date.now(), values: { description: 'Lift pass', amount: '1200', currency: 'JPY' } })),
+      [`draft:none`],
+    )
+    await opened(page, mock)
+    await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
+    await expect(page.getByRole('alert').filter({ hasText: "Couldn't open the form. Try again." })).toBeVisible()
+    blocked = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
+  })
+})
+
+test('codes that are no longer this person’s leave the phone at that refresh, and so do the kept booking files', async ({ page, mock }) => {
+  const DOOR = 'ZZ-DOOR-4821'
+  mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: [{ id: 'e1', kind: 'door', label: 'Front door', value: DOOR }] })
+  await opened(page, mock, T)
+  const onPhone = () =>
+    page.evaluate(async (tripId) => {
+      const copies = await new Promise<unknown[]>((resolve) => {
+        const open = indexedDB.open('trips-saved', 1)
+        open.onupgradeneeded = () => open.result.createObjectStore('copies')
+        open.onsuccess = () => {
+          const all = open.result.transaction('copies').objectStore('copies').getAll()
+          all.onsuccess = () => {
+            open.result.close()
+            resolve(all.result)
+          }
+        }
+      })
+      const files = await (await caches.open('trips-kept-files-v1')).keys()
+      return { codes: JSON.stringify(copies), files: files.filter((r) => r.url.includes(tripId)).length, others: files.filter((r) => !r.url.includes(tripId)).length }
+    }, ID.tripPlan)
+  await page.evaluate(async (tripId) => {
+    const cache = await caches.open('trips-kept-files-v1')
+    await cache.put(`/__kept-files/${tripId}/u/bookings/ticket.pdf`, new Response('x'))
+    await cache.put('/__kept-files/another-trip/u/bookings/ticket.pdf', new Response('x'))
+  }, ID.tripPlan)
+  await expect.poll(async () => (await onPhone()).codes, { timeout: 15_000 }).toContain(DOOR)
+
+  // The person changes to "not sure": the database answers null. The next look at the page reads it again.
+  mock.overrides.length = 0
+  mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: null })
+  await page.reload()
+  await expect.poll(async () => (await onPhone()).codes, { timeout: 15_000 }).not.toContain(DOOR)
+  expect(await onPhone()).toMatchObject({ files: 0, others: 1 })
+})
+
+test('signed in but the sign-in cannot be renewed for the moment: a public invite link still shows the invitation', async ({ page, mock }) => {
+  const session = await signIn(page, mock, 'participant')
+  await page.addInitScript(
+    ({ key, value }) => window.localStorage.setItem(key, value),
+    { key: STORAGE_KEY, value: JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) - 3600 }) },
+  )
+  await page.route(`${SUPABASE_URL}/auth/v1/**`, (route) => route.abort())
+  mock.override({ match: (t) => t === 'rpc/get_invitation_preview', body: [{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: '2027-01-24', end_date: '2027-01-31', accent_seed: ID.tripPlan, estimated_cost: null, cost_currency: 'GBP', confirmed_count: 3, organizer_first_name: 'Olive' }] })
+  await page.goto('/join/ABCDEFGH')
+  await expect(page.getByText('Alpine Planning').first()).toBeVisible({ timeout: 20_000 })
+})

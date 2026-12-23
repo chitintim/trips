@@ -22,7 +22,9 @@ export type { MoneyPosition, MoneyPositionKind, MoneyPositionPersonRow } from '.
 export { QuickCaptureSheet } from './quick-capture/QuickCaptureSheet'
 export type { QuickCaptureSheetProps } from './quick-capture/QuickCaptureSheet'
 
-// The expense form is not exported here: it is a chunk of its own (editor/LazyExpenseEditor).
+export { ExpenseEditorWizard } from './editor/ExpenseEditorWizard'
+export type { ExpenseEditorWizardProps } from './editor/ExpenseEditorWizard'
+
 export { ClaimPage } from './claims/ClaimPage'
 
 // Balance math, exposed for Today's "you owe / are owed" chip and settle

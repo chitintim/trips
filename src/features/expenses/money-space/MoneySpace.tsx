@@ -199,7 +199,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
       <MoneyFilterChips filters={filters} onChange={setFilters} currentUserId={user?.id} />
 
       {opening && (
-        <p role="status" className="fixed inset-x-0 bottom-24 z-toast mx-auto w-fit rounded-[var(--radius-full)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-4 py-2 text-sm text-[var(--text-secondary)] shadow-lg">
+        <p role="status" className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit rounded-[var(--radius-full)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] px-4 py-2 text-sm text-[var(--text-secondary)] shadow-lg">
           Opening the expense…
         </p>
       )}

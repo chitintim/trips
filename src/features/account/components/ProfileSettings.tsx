@@ -128,7 +128,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
       {!!trips.data?.length && (
         <fieldset>
           <legend className={LABEL_CLASS}>Reminder emails by trip</legend>
-          <ul>
+          <ul className="space-y-2">
             {trips.data.map((t) => (
               <li key={t.trip_id} className="flex items-center gap-3">
                 <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 text-body text-[var(--text-primary)]">

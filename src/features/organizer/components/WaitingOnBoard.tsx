@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { formatRelative } from '../../../lib/time'
@@ -196,15 +197,19 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
         }
         title={name}
         meta={
-          <>
-            {thingsLabel(person.count)}
-            {person.overdueCount > 0 && (
+          <MetaText
+            parts={[
               <>
-                , <span className="text-[var(--text-danger)]">{`${person.overdueCount}\u00a0overdue`}</span>
-              </>
-            )}
-            {after.length > 0 && ` · ${after.join(' · ')}`}
-          </>
+                {thingsLabel(person.count)}
+                {person.overdueCount > 0 && (
+                  <>
+                    , <span className="text-[var(--text-danger)]">{`${person.overdueCount}\u00a0overdue`}</span>
+                  </>
+                )}
+              </>,
+              ...after,
+            ]}
+          />
         }
       >
         {person.todos.map((todo) => {
@@ -302,7 +307,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
           ]}
         />
         {mayAdd && (
-          <Button size="sm" variant={quietNew ? 'secondary' : 'primary'} leftIcon={<Icon name="add" size={20} />} onClick={() => setTodosOpen(true)} className="shrink-0">
+          <Button write size="sm" variant={quietNew ? 'secondary' : 'primary'} leftIcon={<Icon name="add" size={20} />} onClick={() => setTodosOpen(true)} className="shrink-0">
             {NEW_TODO_LABEL}
           </Button>
         )}

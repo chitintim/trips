@@ -1,5 +1,6 @@
 import { HTMLAttributes, ButtonHTMLAttributes, forwardRef, type ReactNode } from 'react'
 import { Icon } from '../../ui'
+import { useOnline } from '../../../lib/useOnline'
 import { countText, countTone } from '../countBadge'
 
 // ============================================================================
@@ -37,7 +38,7 @@ const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(({ children, class
     className={`fixed inset-x-0 bottom-0 z-sticky h-[calc(var(--nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] pb-safe md:hidden ${className}`.trim()}
     {...props}
   >
-    <div className="grid h-full grid-cols-5 gap-2 px-2">{children}</div>
+    <div className="grid h-full grid-cols-5 gap-2 px-2 pt-2">{children}</div>
   </nav>
 ))
 BottomNavRoot.displayName = 'BottomNav'
@@ -51,7 +52,9 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
       aria-current={isActive ? 'page' : undefined}
       {...props}
     >
-      {icon}
+      <span data-nav-icon="" className={`inline-flex h-6 w-9 items-center justify-center rounded-full ${isActive ? 'bg-[var(--action-soft)] text-[var(--text-action)]' : ''}`}>
+        {icon}
+      </span>
       {!!count && (
         <span aria-hidden="true" data-count="" className={`absolute left-[calc(50%+6px)] top-1 h-5 min-w-5 rounded-full px-1 text-center text-label font-semibold leading-5 ${countTone(overdue)}`}>
           {countText(count)}
@@ -64,14 +67,27 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
 BottomNavItem.displayName = 'BottomNav.Item'
 
 /** The middle slot: always "Add", always the same sheet. */
-const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', ...props }, ref) => (
-  <button ref={ref} type="button" data-add="" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-action)] ${className}`.trim()} {...props}>
-    <span aria-hidden="true" className="inline-flex h-6 w-9 items-center justify-center rounded-full bg-[var(--action-soft)]">
-      <Icon name="add" size={20} />
-    </span>
-    <span>Add</span>
-  </button>
-))
+const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', onClick, ...props }, ref) => {
+  const online = useOnline()
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-add=""
+      data-write=""
+      aria-haspopup="dialog"
+      aria-disabled={!online || undefined}
+      onClick={online ? onClick : undefined}
+      className={`${SLOT} font-medium text-[var(--text-secondary)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${className}`.trim()}
+      {...props}
+    >
+      <span aria-hidden="true" data-nav-icon="" className="inline-flex h-6 w-9 items-center justify-center rounded-full border border-[var(--border-control)]">
+        <Icon name="add" size={20} />
+      </span>
+      <span>Add</span>
+    </button>
+  )
+})
 BottomNavAdd.displayName = 'BottomNav.Add'
 
 /** Keeps the bar at five slots when there is nothing to add, so the tabs do not move. */

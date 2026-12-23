@@ -323,7 +323,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
             </div>
 
             {(title || showCloseButton) && (
-              <div className="flex shrink-0 items-center gap-2 pt-2 pb-1 pl-[20px] pr-2">
+              <div data-sheet-header="" className="flex shrink-0 items-center gap-2 pt-2 pb-2 pl-[20px] pr-2">
                 {title && (
                   <h2 id={titleId} ref={titleRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-heading text-[var(--text-primary)] outline-none">
                     {title}

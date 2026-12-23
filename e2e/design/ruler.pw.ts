@@ -49,7 +49,7 @@ test.describe('the ruler', () => {
     expect(data.loadingRows).toBe(0)
 
     expect(withoutExclusions([data])[0].crowdedPairs).toHaveLength(3)
-    expect(exclusions([data])).toContain('targets measured by their visible part: 1 crowded pairs')
+    expect(exclusions([data])).toContain('pairs that cannot both be tapped, or are one compound control: 1 crowded pairs')
   })
 })
 

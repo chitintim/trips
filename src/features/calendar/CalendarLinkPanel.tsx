@@ -127,7 +127,7 @@ export function CalendarLinkPanel({
       {current && !shown && !readOnly && !confirmNew && <p>{NEW_LINK_WARNING}</p>}
 
       {message && <p role="status" className="font-medium text-[var(--text-primary)]">{message}</p>}
-      <p className="text-body">
+      <p className="text-pretty text-body">
         Anyone who has the link can see {what}, so don't share it. Google Calendar can take up to a day to show changes; other calendar apps also check on their own timetable.
       </p>
     </div>
@@ -139,7 +139,9 @@ export function CalendarLinkPanel({
       <div className="relative">
         <div aria-hidden="true" className={`invisible ${LINK_BUTTONS}`}>
           {!readOnly && <span className={`${BUTTON_ROOM} border ${UNSEEN_WORDS}`} data-words="Make a new link" />}
-          <span className={`${BUTTON_ROOM} ${UNSEEN_WORDS}`} data-words="Turn this link off" />
+          <div className="flex w-full justify-center border-t border-transparent pt-4">
+            <span className={`${BUTTON_ROOM} ${UNSEEN_WORDS}`} data-words="Turn this link off" />
+          </div>
         </div>
         <Skeleton variant="card" height="100%" className="absolute inset-0" aria-hidden="true" />
       </div>
@@ -166,10 +168,12 @@ export function CalendarLinkPanel({
     )
   } else if (current) {
     footer = (
-      // Turning the link off is last and well apart, so it is not tapped by mistake for making a new one.
+      // Turning the link off is last, on its own line under a rule, so it is not tapped by mistake for making a new one.
       <div className={LINK_BUTTONS}>
-        {!shown && !readOnly && <Button type="button" variant="secondary" onClick={() => setConfirmNew(true)}>Make a new link</Button>}
-        <Button type="button" variant="danger-quiet" onClick={() => setConfirmOff(true)}>Turn this link off</Button>
+        {!shown && !readOnly && <Button write type="button" variant="secondary" onClick={() => setConfirmNew(true)}>Make a new link</Button>}
+        <div data-destructive="" className="flex w-full justify-center border-t border-[var(--border-subtle)] pt-4">
+          <Button write type="button" variant="danger-quiet" onClick={() => setConfirmOff(true)}>Turn this link off</Button>
+        </div>
       </div>
     )
   } else if (links.isSuccess && !shown && !readOnly) {

@@ -41,7 +41,7 @@ export function ExpenseFeed({ grouped, participantsByUserId, baseCurrency, curre
   const [limit, setLimit] = useState(EXPENSES_PER_PAGE)
 
   if (grouped.length === 0) {
-    return <EmptyState compact title="No expenses yet" description="Add the first one and Trips works out who owes what." action={onAddExpense ? <Button onClick={onAddExpense}>Add expense</Button> : undefined} />
+    return <EmptyState compact title="No expenses yet" description="Add the first one and Trips works out who owes what." action={onAddExpense ? <Button write onClick={onAddExpense}>Add expense</Button> : undefined} />
   }
 
   const { shown, more } = pageFeed(grouped, limit)

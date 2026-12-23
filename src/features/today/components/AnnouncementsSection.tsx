@@ -56,7 +56,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
   // Stays in place behind the composer sheet, so focus has somewhere to come back to.
   const post = !readOnly && (
     <div className="inset-line flex justify-end px-2 py-1">
-      <Button size="sm" variant="quiet" leftIcon={<Icon name="add" size={20} />} onClick={openComposer}>
+      <Button write size="sm" variant="quiet" leftIcon={<Icon name="add" size={20} />} onClick={openComposer}>
         Post a note
       </Button>
     </div>

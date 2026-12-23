@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
@@ -170,8 +171,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
       .join(' · ')
   const travelMeta = hasAnyTravel ? (
     <>
-      {myTravel.arrival && <span className="block">{travelLine('Arrive', myTravel.arrival)}</span>}
-      {myTravel.departure && <span className="block">{travelLine('Leave', myTravel.departure)}</span>}
+      {myTravel.arrival && <span className="block"><MetaText text={travelLine('Arrive', myTravel.arrival)} /></span>}
+      {myTravel.departure && <span className="block"><MetaText text={travelLine('Leave', myTravel.departure)} /></span>}
       {myExtraCount > 0 && (
         <span className="block">
           {myExtraCount} more {myExtraCount === 1 ? 'journey' : 'journeys'}
@@ -204,7 +205,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
             {summary && <span className="block">{summary}</span>}
             {invited && <span className="block">{invited}</span>}
             {replyBy && <span className={`block ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : ''}`}>{replyBy.text}</span>}
-            {alone && <span className="block">Nobody else is on this trip yet.</span>}
+            {alone && <span className="block">Nobody else is on this trip yet.{inviteButton ? ' You send a link; they join the trip and say if they’re coming.' : ''}</span>}
           </p>
         )}
         {inviteButton && (

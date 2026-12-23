@@ -19,10 +19,12 @@ export interface StatementSheetProps {
   forName: string
 }
 
-/** "You are owed £X" / "You owe £X" / "All square". */
-function netWords(netMinor: number, currency: string): string {
+/** "You are owed £X" / "You owe £X" / "All square"; somebody else's statement names them instead of saying "you". */
+function netWords(netMinor: number, currency: string, other: string | null): string {
   if (netMinor === 0) return 'All square'
-  return netMinor > 0 ? `You are owed ${formatMoneyMinor(netMinor, currency)}` : `You owe ${formatMoneyMinor(-netMinor, currency)}`
+  const amount = formatMoneyMinor(Math.abs(netMinor), currency)
+  if (netMinor > 0) return `${other ? `${other} is` : 'You are'} owed ${amount}`
+  return `${other ? `${other} owes` : 'You owe'} ${amount}`
 }
 
 const dayOf = (iso: string) => iso.slice(0, 10)
@@ -53,6 +55,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
 
   const c = trip.base_currency
   const money = (n: number) => formatMoneyMinor(n, c)
+  const { user } = useAuth()
+  const other = user?.id === forUserId ? null : forName
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Statement for ${forName}`} size="lg">
@@ -61,8 +65,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
       ) : (
         <div className="space-y-6">
           <div className="space-y-1">
-            <p className="text-meta text-[var(--text-muted)]">Where {forName} stands</p>
-            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{netWords(statement.headlineNetMinor, c)}</p>
+            <p className="text-meta text-[var(--text-muted)]">Where {other ? `${other} stands` : 'you stand'}</p>
+            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{netWords(statement.headlineNetMinor, c, other)}</p>
           </div>
 
           <section aria-labelledby="stmt-expenses">
@@ -141,7 +145,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
               ))}
               <div className="flex justify-between gap-3 border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]">
                 <dt>Net</dt>
-                <dd className="text-right tabular-nums">{netWords(statement.netMinor, c)}</dd>
+                <dd className="text-right tabular-nums">{netWords(statement.netMinor, c, other)}</dd>
               </div>
             </dl>
           </section>

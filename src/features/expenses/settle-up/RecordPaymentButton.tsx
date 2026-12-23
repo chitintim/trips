@@ -16,7 +16,7 @@ export function RecordPaymentButton({ tripId, baseCurrency, frozen, presetOtherU
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant={variant} size="md" className={className} onClick={() => setOpen(true)}>
+      <Button write variant={variant} size="md" className={className} onClick={() => setOpen(true)}>
         Record a payment
       </Button>
       <RecordPaymentSheet isOpen={open} onClose={() => setOpen(false)} tripId={tripId} baseCurrency={baseCurrency} frozen={frozen} presetOtherUserId={presetOtherUserId} />

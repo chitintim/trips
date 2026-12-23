@@ -203,7 +203,7 @@
     --action: #4cc3b5;
     --action-pressed: #7ad9cc;
     --on-action: #06231f;
-    --action-soft: #17352f;
+    --action-soft: #1d453d;
     --text-action: #74d3c6;
 
     --danger: #f0938a;
@@ -213,7 +213,7 @@
     --text-success: #7fcf98;
     --surface-success-soft: #1b3123;
     --text-warn: #eac072;
-    --surface-warn-soft: #332b1e;
+    --surface-warn-soft: #382b12;
 
     --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
     --disc-mix: 40%;
@@ -243,7 +243,7 @@
   --action: #4cc3b5;
   --action-pressed: #7ad9cc;
   --on-action: #06231f;
-  --action-soft: #17352f;
+  --action-soft: #1d453d;
   --text-action: #74d3c6;
 
   --danger: #f0938a;
@@ -253,7 +253,7 @@
   --text-success: #7fcf98;
   --surface-success-soft: #1b3123;
   --text-warn: #eac072;
-  --surface-warn-soft: #332b1e;
+  --surface-warn-soft: #382b12;
 
   --shadow-float: 0 8px 28px rgb(0 0 0 / 0.55);
   --disc-mix: 40%;
@@ -538,15 +538,17 @@ body {
 /* The map (Leaflet is global CSS, loaded after this file, hence `html`).  */
 /* ------------------------------------------------------------------------
  * In dark mode only the picture tiles are inverted: pins, popups and buttons
- * sit in other panes and keep their own colours.
+ * sit in other panes and keep their own colours. The filter is on each tile, not
+ * on the tile pane: WebKit does not paint a filter on a box whose children are
+ * moved with translate3d, so the pane's filter left the map light on an iPhone.
  * ====================================================================== */
 html .leaflet-container {
   background: var(--surface-sunken);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
+  :root:not(.light) img.leaflet-tile { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
 }
-:root.dark .leaflet-tile-pane {
+:root.dark img.leaflet-tile {
   filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);
 }
 html .leaflet-popup-content-wrapper,

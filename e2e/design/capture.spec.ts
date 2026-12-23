@@ -77,10 +77,23 @@ for (const { screen, set } of JOBS) {
       if (tall > viewport.height) await page.setViewportSize(viewport)
       entries.push({ sheets: seen.sheets, ...(screen.busy ? { loadingAllowed: true } : {}), file, kind, screen: screen.screen, state: screen.state, viewer: screen.viewer, profile, colourScheme: scheme, ...(set ? { tripColours: set } : {}), pixels: pngSize(target), route: screen.url, steps, ...(behind > 0 ? { sheetBehindShowsPx: behind } : {}) })
     }
+    for (const name of screen.reachable ?? []) {
+      const control = page.getByRole('dialog').last().getByRole('button', { name })
+      await control.scrollIntoViewIfNeeded()
+      await expect(control, `${id}: "${name.source}" must be reachable`).toBeInViewport({ ratio: 0.9 })
+      await control.click({ trial: true })
+    }
+    if (screen.reachable) await page.evaluate(scrollSheet, false)
+    // Signing out of the admin screens is in words and on the first screen.
+    if (screen.screen === 'admin') await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport()
     // The numbers come first: the pictures change the address a link shows. The extra colour pictures have none of their own.
     if (!set || TRIP_SET) {
       const data = { ...(await page.evaluate(measure)) } as any
       const buttons = await page.evaluate(filledSweep)
+      if (!screen.busy) {
+        expect(data.navFaults, `${id}: the bottom bar`).toEqual([])
+        expect(data.offlineFaults, `${id}: controls that save, usable offline`).toEqual([])
+      }
       data.filledButtons = judged(buttons)
       data.buttons = buttons
       const behindBars = await page.evaluate(measureEnds)

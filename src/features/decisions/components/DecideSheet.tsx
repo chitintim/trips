@@ -223,7 +223,7 @@ export function DecideSheet({ isOpen, onClose, trip, section, initialOptionId = 
             )
           })}
         </div>
-        <p className="text-meta text-[var(--text-muted)]">Answered as: {votingInstruction(method)}.</p>
+        <p className="text-meta text-[var(--text-muted)]">People were asked to {votingInstruction(method).toLowerCase()}.</p>
 
         <div className="space-y-3">
           <ToggleRow checked={putOnPlan} onChange={(v) => patch({ plan: v })} title="Put it on the plan" hint={optionDate ? 'This option already has a date.' : 'Give the winner a day on the plan.'}>

@@ -32,6 +32,8 @@ export interface Screen {
   db?: 'during'
   /** Do not wait for the network to settle (a request is being held). */
   busy?: boolean
+  /** Controls that may be below a fold but must be there and reachable by scrolling: the capture fails if one is not. */
+  reachable?: RegExp[]
   before?: (ctx: Ctx) => void | Promise<void>
   act?: (ctx: Ctx) => Promise<void>
 }
@@ -703,8 +705,7 @@ export const SCREENS: Screen[] = [
     before: (c) => answer(c, 'rpc/trip_delete_check', { can_delete: true, reason: null, override_available: false, counts: { people: 12, expenses: 0, payments: 0 } }),
     act: async (c) => {
       await openMenu(c, 'Delete trip')
-      // WebKit under load now and then draws the answer of the delete check seconds late (2 in 80, always arrived).
-      await expect(dialog(c.page).getByRole('textbox')).toBeVisible({ timeout: 20_000 })
+      await expect(dialog(c.page).getByRole('textbox')).toBeVisible()
       await idle(c.page)
     },
   },
@@ -885,6 +886,7 @@ export const SCREENS: Screen[] = [
   },
   {
     nn: 124,
+    reachable: [/^It’s the same one$/, /^Record anyway$/],
     screen: 'money',
     state: 'payment-already-recorded',
     viewer: 'participant',
@@ -919,6 +921,7 @@ export const SCREENS: Screen[] = [
   // ----------------------------------------------------------- the screens the first pictures missed
   {
     nn: 126,
+    reachable: [/^Lunch at the summit hut$/, /^Team dinner at Kappa-tei$/],
     screen: 'money',
     state: 'what-you-paid-and-owe',
     viewer: 'participant',

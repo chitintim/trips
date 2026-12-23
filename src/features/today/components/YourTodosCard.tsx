@@ -30,6 +30,8 @@ export interface YourTodosCardProps {
   asking?: boolean
   /** Whether "Answer all" may be the page's one filled button. */
   filled?: boolean
+  /** Whether "Confirm" on a payment said to be made to you may be it (it outranks every other). */
+  confirmFilled?: boolean
   /** Archived: nothing to tick or answer. */
   readOnly?: boolean
   /** A money card on the page already says "All square": "You're all set" is not said as well. On a finished trip that card says the rest too. */
@@ -46,7 +48,7 @@ function aboveNote(hidden: Todo[]): string | null {
  * "Your to-dos": the person's own part of the engine's list (the organiser's jobs are in "Organising"). Questions are one card with one button; up to
  * four other to-dos follow, overdue first; a task is ticked in place, everything else opens its `?open=` link.
  */
-export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = false, filled = false, readOnly = false, saysSquare = false }: YourTodosCardProps) {
+export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = false, filled = false, confirmFilled = false, readOnly = false, saysSquare = false }: YourTodosCardProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { user } = useAuth()
@@ -87,7 +89,10 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
   const hidden = personal.filter((t) => shownAbove.includes(t.kind))
   const listed = personal.filter((t) => !shownAbove.includes(t.kind))
   const answers = readOnly ? [] : listed.filter((t) => t.kind === 'answer')
-  const rows = overdueFirst(listed.filter((t) => !answers.includes(t)))
+  // A payment somebody says they made to you waits on you and nobody else: first, so it is never behind "See all".
+  const ordered = overdueFirst(listed.filter((t) => !answers.includes(t)))
+  const rows = [...ordered.filter((t) => t.kind === 'confirm_payment'), ...ordered.filter((t) => t.kind !== 'confirm_payment')]
+  const firstConfirm = rows.find((t) => t.kind === 'confirm_payment')?.id
   const fading = new Set(ticked.map((t) => t.todo.id))
   const visible = rows.filter((t) => !fading.has(t.id))
   for (const t of ticked) visible.splice(t.index, 0, t.todo)
@@ -130,7 +135,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
                     <p className="text-body font-semibold text-[var(--text-primary)]">{card.title}</p>
                     <p className="break-words text-meta text-[var(--text-muted)]">{card.meta}</p>
                   </div>
-                  <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => open(answers.length > 1 ? DEEP_LINKS.answerAll() : answers[0].link)}>
+                  <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => open(answers.length > 1 ? DEEP_LINKS.answerAll() : answers[0].link)}>
                     {/* The engine's label carries the time and an arrow; the card says the time above. */}
                     {answers.length > 1 ? answerAllLabel(answers.length).split(' · ')[0] : 'Answer'}
                   </Button>
@@ -153,6 +158,17 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
                       control={tickable ? <TickCircle checked={done} disabled={done} onChange={() => tick(todo, index)} label={`Mark done: ${todoTitle(todo)}`} /> : undefined}
                       leading={tickable ? undefined : <Icon name={TODO_ICON[todo.kind]} />}
                       onClick={tickable || readOnly ? undefined : () => open(todo.link)}
+                      action={
+                        todo.kind === 'confirm_payment' && !readOnly ? (
+                          // Opens the payment on Settle up, where it is confirmed (with the warning if expenses have changed since).
+                          <span className="mr-2">
+                            {/* one-primary: only the first, and Today gives way to it */}
+                            <Button write size="sm" variant={confirmFilled && todo.id === firstConfirm ? 'primary' : 'secondary'} onClick={() => open(todo.link)}>
+                              Confirm
+                            </Button>
+                          </span>
+                        ) : undefined
+                      }
                     />
                   )
                 })}

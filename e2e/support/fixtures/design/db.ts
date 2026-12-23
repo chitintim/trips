@@ -709,9 +709,10 @@ function makeBeforeDb(): Db {
     settlements: [
       settlement(D.settleConfirmed, J, P.alex, P.olivia, 400, 'confirmed', 2.2),
       settlement(D.settlePending, J, P.jun, P.olivia, 150, 'marked_paid', 0.6),
-      settlement(uid(520), D.dolomites, P.alex, P.olivia, 512.3, 'confirmed', 285),
-      settlement(uid(521), D.dolomites, P.priya, P.olivia, 498.2, 'confirmed', 284),
-      settlement(uid(522), D.dolomites, P.marcus, P.olivia, 60.4, 'confirmed', 283),
+      // These cover every balance exactly, so the finished trip really is square.
+      settlement(uid(520), D.dolomites, P.alex, P.olivia, 908.1, 'confirmed', 285),
+      settlement(uid(521), D.dolomites, P.priya, P.olivia, 423.8, 'confirmed', 284),
+      settlement(uid(522), D.dolomites, P.priya, P.marcus, 271.9, 'confirmed', 283),
     ],
     settlement_carryovers: [],
     trip_actions,

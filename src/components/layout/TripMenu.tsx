@@ -30,11 +30,12 @@ export function TripMenu({ isOpen, onClose, tripName, groups }: TripMenuProps) {
   ) as unknown as string
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      <div className="-mx-4 space-y-4">
+      <div className="-mx-4 space-y-2">
         {groups
           .filter((g) => g.length > 0)
-          .map((group) => (
-            <div key={group[0].key}>
+          .map((group, i) => (
+            // A rule over each group after the first, so the gap above "Leave trip" reads as a division.
+            <div key={group[0].key} className={i > 0 ? 'border-t border-[var(--border-subtle)] pt-2' : ''}>
               {group.map((e) => (
                 <Row
                   key={e.key}

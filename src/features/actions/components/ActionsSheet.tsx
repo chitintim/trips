@@ -266,7 +266,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   // Questions that wait for the reply count as something to show: Today says they are waiting here.
   const isEmpty = views.length === 0 && heldQuestions.length === 0
   const newButton = (
-    <Button fullWidth leftIcon={<Icon name="add" size={20} />} onClick={() => setForm({ editing: null })}>
+    <Button write fullWidth leftIcon={<Icon name="add" size={20} />} onClick={() => setForm({ editing: null })}>
       {NEW_TODO_LABEL}
     </Button>
   )

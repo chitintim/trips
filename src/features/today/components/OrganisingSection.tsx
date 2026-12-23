@@ -34,7 +34,7 @@ function ConfirmSheet({ title, confirm, pending, onConfirm, onNotNow, onClose, c
       <div className="space-y-4">
         <div className="text-body text-[var(--text-primary)]">{children}</div>
         <div className="space-y-2">
-          <Button fullWidth isLoading={pending} onClick={onConfirm}>
+          <Button write fullWidth isLoading={pending} onClick={onConfirm}>
             {confirm}
           </Button>
           <Button fullWidth variant="quiet" disabled={pending} onClick={onNotNow}>

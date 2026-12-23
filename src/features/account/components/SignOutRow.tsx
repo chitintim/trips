@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Button, Card, Icon, Modal, Row, useToast } from '../../../components/ui'
 import { signOutAndLeave } from '../../../lib/signOut'
 
-/** Profile: the last line. Signing out asks once. */
-export function SignOutRow() {
+/** Profile: the last line. On the admin screens it is a button in the header (`asButton`). Signing out asks once. */
+export function SignOutRow({ asButton = false }: { asButton?: boolean }) {
   const { showToast } = useToast()
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -22,9 +22,15 @@ export function SignOutRow() {
 
   return (
     <>
-      <Card noPadding>
-        <Row leading={<Icon name="leave" />} title="Sign out" chevron={false} aria-haspopup="dialog" onClick={() => setOpen(true)} />
-      </Card>
+      {asButton ? (
+        <Button type="button" variant="quiet" size="sm" data-admin-sign-out="" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          Sign out
+        </Button>
+      ) : (
+        <Card noPadding>
+          <Row leading={<Icon name="leave" />} title="Sign out" chevron={false} aria-haspopup="dialog" onClick={() => setOpen(true)} />
+        </Card>
+      )}
       {open && (
         <Modal
           isOpen

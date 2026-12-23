@@ -67,3 +67,41 @@ describe('Button type', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Button: a disabled or offline button is not drawn like one that is only waiting to be filled in', () => {
+  const missing = { text: 'Add a title.' }
+
+  it('incomplete: the soft look and the line', () => {
+    render(<Button missing={missing}>Save</Button>)
+    expect(screen.getByRole('button').hasAttribute('data-tonal')).toBe(true)
+    expect(screen.getByText('Add a title.')).toBeTruthy()
+  })
+
+  it('disabled: faded, no outline, no line', () => {
+    render(
+      <Button missing={missing} disabled>
+        Save
+      </Button>
+    )
+    const button = screen.getByRole('button')
+    expect(button.hasAttribute('data-tonal')).toBe(false)
+    expect(button.className).toContain('disabled:opacity-50')
+    expect(button.className).not.toContain('border-[var(--action)]')
+    expect(screen.queryByText('Add a title.')).toBeNull()
+  })
+
+  it('offline: a button that saves is faded, says it is unavailable and does nothing', () => {
+    const onClick = vi.fn()
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    render(
+      <Button write onClick={onClick}>
+        Save
+      </Button>
+    )
+    const button = screen.getByRole('button')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button)
+    expect(onClick).not.toHaveBeenCalled()
+    online.mockRestore()
+  })
+})

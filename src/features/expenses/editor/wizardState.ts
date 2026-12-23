@@ -80,6 +80,10 @@ export interface ExpenseWizardDraft {
   removed?: RemovedReceipt
   /** "Who was at this meal?" where it was changed on the items screen (unset: the people the expense is for). */
   atMeal?: string[]
+  /** Whose "Leave them out?" has been answered: it is not asked again. */
+  leftOutAsked?: string[]
+  /** What came back, as typed, while the amount on the form is the saved one less that. */
+  moneyBack?: string
 
   // --- payer step ---
   paidBy: string

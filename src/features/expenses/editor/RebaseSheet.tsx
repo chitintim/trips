@@ -4,7 +4,7 @@
  */
 import { useId } from 'react'
 import { Button, Modal, OptionCard } from '../../../components/ui'
-import type { CardSide, Choices, Rebased } from './rebase'
+import { keptLine, type CardSide, type Choices, type Rebased } from './rebase'
 
 /** Who saved: the first line, and the name as it follows "Saved by". */
 export interface SavedBy {
@@ -67,9 +67,12 @@ export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }:
           <p id={`${ids}-next`} className="text-center text-meta text-[var(--text-secondary)]">
             {open.length === 0 ? 'Then check it and save.' : open.length === 1 ? 'Make the choice above first.' : `${open.length} choices still to make.`}
           </p>
-          <Button type="button" variant="ghost" fullWidth aria-describedby={`${ids}-leave`} onClick={onClose}>
-            Leave my form as it is
+          <Button type="button" variant="ghost" fullWidth aria-describedby={`${ids}-stays ${ids}-leave`} onClick={onClose}>
+            Keep my form as it is
           </Button>
+          <p id={`${ids}-stays`} className="text-center text-meta text-[var(--text-secondary)]">
+            {keptLine(result)}
+          </p>
           <span id={`${ids}-leave`} className="sr-only">
             You will be asked again when you save.
           </span>

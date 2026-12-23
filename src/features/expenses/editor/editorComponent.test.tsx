@@ -1230,7 +1230,7 @@ describe('the four questions, word for word', () => {
   it('12.505, pounds to yen: three exact amounts, and no red line repeating the question', async () => {
     await toYen('12.505')
     expect(titles(ambiguous)).toEqual(['¥12,505', '¥13', '£12.51'])
-    expect(group(ambiguous).textContent).toContain('"12.505" can be read two ways. You typed it in pounds, and this is now in yen.')
+    expect(group(ambiguous).textContent).toContain('"12.505" can be read three ways. You typed it in pounds, and this is now in yen.')
     expect(group(ambiguous).textContent).toContain('If the dot is a decimal point. Rounded from 12.51, because amounts in yen have no decimals.')
     expect(group(ambiguous).textContent).toContain('If the dot is a decimal point. The currency changes back to pounds.')
     expect(screen.queryByText(/^Choose which amount you meant\.$/, { selector: '[role="alert"]' })).toBeNull()
@@ -1331,7 +1331,7 @@ describe('the four questions, word for word', () => {
     expect(radios()[1].querySelector('svg')).not.toBeNull()
     expect(owedRows()).toEqual(['Date was 2 Mar 2026, now 5 Mar 2026'])
     expect(screen.getByText('Then check it and save.')).toBeTruthy()
-    await click('Leave my form as it is')
+    await click('Keep my form as it is')
     expect([writes.update.mock.calls.length, amountBox().value]).toEqual([0, '30'])
   })
 

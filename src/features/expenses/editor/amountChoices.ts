@@ -27,6 +27,9 @@ export interface AmountAsk {
   choices: AmountChoice[]
 }
 
+/** The line over the cards, which counts them. */
+export const readingsSentence = (text: string, cards: number) => `"${text}" can be read ${cards === 3 ? 'three' : 'two'} ways.`
+
 export function amountChoices(input: {
   text: string
   /** The currency the box was typed in. */

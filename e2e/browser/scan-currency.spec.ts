@@ -58,7 +58,7 @@ test('changing the scanned currency asks which was meant and writes nothing unti
   await scanThenChoosePounds(page, mock)
   await expect(dialog(page).getByText('The receipt was read as ¥2,000. You chose pounds.')).toBeVisible()
   await itemise(page).click()
-  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Answer the question above first.' })).toBeVisible()
   await expect(saveItems(page)).toHaveCount(0)
   await dialog(page).getByRole('textbox', { name: 'Amount' }).press('Enter')
   expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
@@ -147,4 +147,10 @@ test('"Use what I typed" leaves the item out, says so, and Undo brings the quest
   await question(page).getByRole('button', { name: /currency changes back to yen/ }).click()
   await itemise(page).click()
   await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
+})
+
+test('while the currency question is unanswered, Itemise is drawn soft and says what to do', async ({ page, mock }) => {
+  await scanThenChoosePounds(page, mock)
+  await expect(itemise(page)).toHaveAttribute('data-tonal', '')
+  await expect(dialog(page).getByText('Answer the question above first.').first()).toBeVisible()
 })

@@ -18,6 +18,8 @@
   const E = await load('itemized/receiptEffects.ts')
   const C = await load('editor/saveCheck.ts')
   const R = await load('editor/rebase.ts')
+  const RP = await load('editor/replay.ts')
+  const WR = await load('editor/editorWrites.ts')
 
   const q = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
   const TRIP = '10000000-0000-0000-0000-0000000ed170'
@@ -583,6 +585,73 @@
     eq('editor: three-way yen, by items: shown in pounds as the ledger counts it', others(shownItems), await owes(itemsTrip))
     // The server's two ways of counting differ by a penny here; the editor shows whichever applies (a note for a later release).
     ok('editor: and the two modes differ by a penny on the server', JSON.stringify(others(shownPlain)) !== JSON.stringify(others(shownItems)), [others(shownPlain), others(shownItems)])
+  }
+
+  // ---- half shares, through the real save --------------------------------------------------------------------------------------------------------
+  {
+    await setActive(CY, true)
+    const draft = { ...BLANK(EVERY.slice(0, 3).map(U)), amount: '100', description: 'half', splitMode: 'shares', splitEntries: [ME, BO, CY].map((n, i) => ({ userId: U(n), value: ['1', '1', '0.5'][i] })) }
+    const none = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+    const splits = PAY.buildSplitRows(draft, 100, none)
+    const out = await call(ME, `select save_expense($1::jsonb,$2::jsonb,gen_random_uuid(),null) j`, [JSON.stringify({ trip_id: TRIP, ...PAY.buildExpensePayload(draft, 100, null, none) }), JSON.stringify(splits)])
+    ok('editor: a split of 1, 1 and a half is saved', !out.e, out.e?.message)
+    eq('editor: with the shares and amounts shown', (await q(`select user_id::text u, amount::float a, shares::float s from expense_splits where expense_id=$1 order by user_id`, [out.r?.j.id])).map(r => [r.u, r.a, r.s]), [[U(ME), 40, 1], [U(BO), 40, 1], [U(CY), 20, 0.5]])
+  }
+
+  // ---- the answer is lost: the same create again, with another amount --------------------------------------------------------------------------
+  {
+    await setActive(CY, true)
+    const id = '33333333-0000-0000-0000-000000004800'
+    const none = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+    const sentFor = amount => {
+      const draft = { ...BLANK(EVERY.slice(0, 3).map(U)), amount: String(amount), description: 'ramen', currency: 'JPY', fxRateOverride: '0.005' }
+      const fx = { fx_rate: 0.005, fx_rate_date: null, base_currency_amount: amount * 0.005, rate_source: 'manual' }
+      return { draft, fx, expense: PAY.buildExpensePayload(draft, amount, null, fx), splits: PAY.buildSplitRows(draft, amount, fx, 'GBP') }
+    }
+    const create = x => call(ME, `select save_expense($1::jsonb,$2::jsonb,$3,null) j`, [JSON.stringify({ trip_id: TRIP, ...x.expense }), JSON.stringify(x.splits), id])
+    const first = sentFor(4800), second = sentFor(5200)
+    const one = await create(first)
+    ok('editor: ¥4,800 is saved', !one.e && one.r.j.replayed === false, one.e?.message)
+    const two = await create(second)
+    eq('editor: the same id with ¥5,200 is only answered "replayed"', [two.e ?? null, two.r.j.replayed], [null, true])
+    let stored = await readExpense(id)
+    eq('editor: and the trip still holds ¥4,800', stored.amount, 4800)
+    eq('editor: which the comparison says', RP.replayDifference(stored, { expense: second.expense, splits: second.splits, manualRate: 0.005 }), ['the amount', 'the split'])
+    eq('editor: and says nothing about what was sent the first time', RP.replayDifference(stored, { expense: first.expense, splits: first.splits, manualRate: 0.005 }), [])
+    // "Change it": the ordinary edit, with the version it read.
+    const change = version => {
+      const w = WR.buildExpenseEditWrite({ kind: 'plain', expenseId: id, draft: second.draft, amountMajor: 5200, receiptUrl: null, fx: { send: second.fx, forSplits: second.fx }, baseCurrency: 'GBP', includeParticipantIds: true, expectedUpdatedAt: version, stored, sharing: true })
+      return call(ME, `select save_expense($1::jsonb,$2::jsonb,$3,$4) j`, [JSON.stringify(w.expense), JSON.stringify(w.splits), id, w.expectedUpdatedAt])
+    }
+    eq('editor: an edit on an old version is refused', (await change('2000-01-01T00:00:00Z')).e?.hint, 'stale')
+    const out = await change(stored.updated_at)
+    ok('editor: "Change it" is accepted', !out.e, out.e?.message)
+    stored = await readExpense(id)
+    eq('editor: and there is one expense, of ¥5,200', [stored.amount, (await q(`select count(*)::int n from expenses where trip_id=$1 and description='ramen'`, [TRIP]))[0].n], [5200, 1])
+
+    // The same for an itemised receipt.
+    const rid = '33333333-0000-0000-0000-000000001234'
+    const receiptFor = total => ({ e: { trip_id: TRIP, paid_by: U(ME), amount: total, currency: 'GBP', description: 'bar', category: 'food', payment_date: '2027-02-01', participant_ids: [U(ME), U(BO)], ai_parsed: true, status: 'unallocated' }, l: [{ line_number: 1, name_original: 'drinks', name_english: null, quantity: 1, unit_price: total, subtotal: total, tax_amount: 0, service_amount: 0, line_discount_amount: null, total_amount: total }] })
+    const itemised = (x, code) => call(ME, `select create_itemised_expense($1::jsonb,$2::jsonb,$3,$4) j`, [JSON.stringify(x.e), JSON.stringify(x.l), code, rid])
+    ok('editor: an itemised receipt is saved', !(await itemised(receiptFor(48), 'replayA1')).e)
+    const again = await itemised(receiptFor(52), 'replayB2')
+    eq('editor: sent again with another total: "replayed", with the first link', [again.r?.j.replayed, again.r?.j.code], [true, 'replayA1'])
+    const held = await readExpense(rid)
+    eq('editor: nothing differs from what was sent the first time', RP.replayDifference(held, { expense: receiptFor(48).e, lines: receiptFor(48).l, manualRate: null }), [])
+    const x = receiptFor(52)
+    eq('editor: and the comparison says what differs', RP.replayDifference(held, { expense: x.e, lines: x.l, manualRate: null }), ['the amount', 'the items'])
+  }
+
+  // ---- kept on the phone, then the trip moves on: the plain refusal -----------------------------------------------------------------------------
+  {
+    const trip = '10000000-0000-0000-0000-0000000ed171'
+    await q(`insert into trips(id, name, location, base_currency, created_by, start_date, end_date) values ($1,'kept','x','GBP',$2,'2027-02-01','2027-02-10')`, [trip, U(ME)])
+    for (const n of [ME, BO]) await q(`insert into trip_participants(trip_id, user_id, role, active) values ($1,$2,$3,true)`, [trip, U(n), n === ME ? 'organizer' : 'participant'])
+    const send = who => call(who, `select save_expense($1::jsonb,$2::jsonb,gen_random_uuid(),null) j`, [JSON.stringify({ trip_id: trip, paid_by: U(who), amount: 10, currency: 'GBP', description: 'kept', category: 'food', payment_date: '2027-02-02' }), JSON.stringify([{ user_id: U(who), amount: 10, split_type: 'equal' }])])
+    await q(`update trip_participants set active=false where trip_id=$1 and user_id=$2`, [trip, U(BO)]).catch(() => {})
+    eq('editor: a kept expense from somebody since removed is refused', (await send(BO)).e?.hint, 'not_member')
+    await q(`update trips set settlement_snapshot = '{}'::jsonb where id = $1`, [trip])
+    eq('editor: and on a frozen trip', (await send(ME)).e?.hint, 'frozen')
   }
 
   await setActive(CY, true)

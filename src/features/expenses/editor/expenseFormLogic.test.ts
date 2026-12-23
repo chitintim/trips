@@ -48,7 +48,7 @@ describe('one-screen form', () => {
   })
 
   it('summaries and toggling', () => {
-    expect(splitSummary(blank())).toBe('Split equally between 9 going')
+    expect(splitSummary(blank())).toBe('Split equally between 9 people')
     expect(dateSummary('2026-11-17', '2026-11-17')).toBe('Today')
     expect(toggleLine(null, 'payer')).toBe('payer')
     expect(toggleLine('payer', 'payer')).toBeNull()

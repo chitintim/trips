@@ -4,6 +4,7 @@ import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defau
 import { formatMoney } from '../lib/formatMoney'
 import { splitGap, draftAmountMajor } from './expenseFormLogic'
 import { splitLocked } from './editorState'
+import { stepShares, sharesShown } from './whoWasThere'
 import { WhichAmount } from './WhichAmount'
 import type { AnswerId, Question } from './readCurrency'
 import { groupedAmount } from '../components/groupedAmount'
@@ -247,19 +248,22 @@ export function SplitStep({
                     aria-label={`Fewer shares for ${p.user.full_name || p.user.email}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
-                      updateEntry(p.user_id, String(Math.max(0, current - 1)))
+                      updateEntry(p.user_id, String(stepShares(current, -1)))
                     }}
                     className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
                   >
                     −
                   </button>
-                  <span className="w-6 text-center text-body tabular-nums">{entryValue(p.user_id) || '1'}</span>
+                  <span className="min-w-6 text-center text-body tabular-nums">
+                    <span aria-hidden="true">{sharesShown(entryValue(p.user_id) || '1').text}</span>
+                    <span className="sr-only">{sharesShown(entryValue(p.user_id) || '1').spoken}</span>
+                  </span>
                   <button
                     type="button"
                     aria-label={`More shares for ${p.user.full_name || p.user.email}`}
                     onClick={() => {
-                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
-                      updateEntry(p.user_id, String(current + 1))
+                      const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 })
+                      updateEntry(p.user_id, String(stepShares(current, 1)))
                     }}
                     className="w-11 h-11 flex items-center justify-center rounded-control border border-[var(--border-control)] text-heading hover:bg-[var(--surface-sunken)]"
                   >
@@ -271,6 +275,8 @@ export function SplitStep({
           )
         })}
       </div>
+
+      {draft.splitMode === 'shares' && <p className="text-meta text-[var(--text-muted)]">Paying for a guest as well? Give yourself 2 shares.</p>}
 
       {validation && !validation.isValid && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">

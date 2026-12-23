@@ -10,6 +10,8 @@ import { NOBODY_CHOSEN } from './people'
 import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
+import { everyoneGoing } from './whoWasThere'
+import { MINUS_ON_NEW, type MoneyBack } from './moneyBack'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
@@ -20,6 +22,8 @@ export interface OneScreenFormProps {
   onChange: (patch: Partial<ExpenseWizardDraft>) => void
   participants: ParticipantWithUser[]
   baseCurrency: string
+  /** A tap changes the currency, as the picker does: the last used and the trip's. */
+  currencyChips?: string[]
   today: string
   isEdit: boolean
   isSaving: boolean
@@ -56,6 +60,21 @@ export interface OneScreenFormProps {
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** A saved expense only: lower it by what came back. `itemised`: its total belongs to the items. */
+  moneyBack?: { itemised: boolean; text: string; result: MoneyBack; onChange: (text: string) => void }
+  /** The rate a saved expense is stored with: shown until its date, currency, amount or rate is changed. */
+  storedRate?: { currency: string; date: string; amount: number; rate: number | null }
+  /** A new plain expense with no signal (or no answer): it can be written down on this phone. */
+  keep?: { offline: boolean; onKeep: () => void; onTryAgain: () => void }
+  /** No signal, and this cannot be kept. */
+  needsSignal?: boolean
+  notKept?: boolean
+  /** The people going: listed first, and what "Everyone going" ticks. */
+  goingIds?: string[]
+  /** A chip naming who the last expense was split between, where that is another set. */
+  lastTime?: { label: string; onUse: () => void } | null
+  /** Somebody ticked who was not there on the day. */
+  awayNote?: { text: string; button: string; onLeaveOut: () => void } | null
   /** False until the trip's people have arrived: nothing saves before that. */
   peopleLoaded?: boolean
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
@@ -75,6 +94,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const formId = useId()
   const [touched, setTouched] = useState({ title: false, amount: false })
   const [open, setOpen] = useState<OpenLine>(null)
+  const [refunding, setRefunding] = useState(false)
   // True once the person picks a category themselves (an existing expense counts as picked). The mealtime default and scan guess do not.
   const [categoryPicked, setCategoryPicked] = useState(isEdit)
 
@@ -98,10 +118,16 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
 
   const full = validateForm(draft, { title: true, amount: true })
+  /** No negative amounts: money back lowers the expense it belongs to. */
+  const minus = !isEdit && /^\s*[-−–]/.test(draft.amount) ? MINUS_ON_NEW : undefined
+  if (minus) errors.amount = full.errors.amount = minus
+  const refused = props.moneyBack?.text && !props.moneyBack.itemised && 'refusal' in props.moneyBack.result ? props.moneyBack.result.refusal : null
   const problem: MissingField | null = props.peopleLoaded === false
     ? { text: NOBODY_CHOSEN }
     : props.blocked
     ? props.blocked
+    : refused
+    ? { text: refused, field: 'expense-money-back' }
     : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }
     : full.errors.title
@@ -149,6 +175,15 @@ export function OneScreenForm(props: OneScreenFormProps) {
         askId={asking ? `${formId}-which` : undefined}
         noAsk={!!props.currencyQuestion}
       />
+      {!lockNote && !!props.currencyChips?.length && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {props.currencyChips.map((code) => (
+            <Chip key={code} aria-label={`Use ${code}`} aria-pressed={undefined} onClick={() => onChange({ currency: code })}>
+              {code}
+            </Chip>
+          ))}
+        </div>
+      )}
       {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
       {!props.currencyQuestion && !isAmbiguous(readHeld(draft.amount, draft.currency)) && (
         <WhichAmount
@@ -161,11 +196,40 @@ export function OneScreenForm(props: OneScreenFormProps) {
         />
       )}
       {props.currencyQuestion}
+      {props.moneyBack &&
+        (!refunding && !props.moneyBack.text ? (
+          <Button type="button" variant="quiet" size="sm" className="-ml-3" onClick={() => setRefunding(true)}>
+            Got some money back?
+          </Button>
+        ) : props.moneyBack.itemised ? (
+          <p role="status" className="text-meta text-[var(--text-secondary)]">
+            Change the item it belongs to.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            <Input
+              id="expense-money-back"
+              label="How much came back?"
+              inputMode="decimal"
+              autoFocus
+              value={props.moneyBack.text}
+              onChange={(e) => props.moneyBack!.onChange(e.target.value)}
+              error={refused ?? undefined}
+              leftAddon={draft.currency}
+            />
+            {'sum' in props.moneyBack.result && (
+              <p role="status" className="text-body tabular-nums text-[var(--text-primary)]">
+                {props.moneyBack.result.sum}
+              </p>
+            )}
+            <p className="text-meta text-[var(--text-muted)]">Use this when the money went back to whoever paid.</p>
+          </div>
+        ))}
       {props.leftNote}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
-        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} />
+        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} stored={props.storedRate} />
       )}
       {splitProblem && open !== 'split' && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">
@@ -206,7 +270,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
       onSubmit={(e) => {
         e.preventDefault()
         setTouched({ title: true, amount: true })
-        if (canSubmit && !isSaving && !props.choice) onSubmit()
+        if (!canSubmit || isSaving || props.choice) return
+        if (props.keep?.offline) props.keep.onKeep()
+        else onSubmit()
       }}
     >
       {props.topSlot}
@@ -219,6 +285,27 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {/* A saved expense reads title first; a new one starts at the amount. */}
       {isEdit ? titleBlock : amountBlock}
       {isEdit ? amountBlock : titleBlock}
+
+      {props.awayNote && (
+        <Banner
+          role="status"
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={props.awayNote.onLeaveOut}>
+              {props.awayNote.button}
+            </Button>
+          }
+        >
+          {props.awayNote.text}
+        </Banner>
+      )}
+      {props.lastTime && (
+        <div>
+          <p className="mb-1 text-meta font-semibold text-[var(--text-secondary)]">Same as last time</p>
+          <Chip aria-label={`Same as last time: ${props.lastTime.label}`} aria-pressed={undefined} onClick={props.lastTime.onUse}>
+            {props.lastTime.label}
+          </Chip>
+        </div>
+      )}
 
       <div className="-mx-4">
         {line(
@@ -257,7 +344,17 @@ export function OneScreenForm(props: OneScreenFormProps) {
           <div className="space-y-4">
             <div>
               <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
-              <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
+              {props.goingIds && (
+                <div className="-mx-3 mb-2 flex flex-wrap">
+                  <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: everyoneGoing(props.goingIds!, draft.participantIds, participants.filter((p) => p.active !== false).map((p) => p.user_id)) })}>
+                    Everyone going
+                  </Button>
+                  <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: [] })}>
+                    Clear
+                  </Button>
+                </div>
+              )}
+              <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} goingIds={props.goingIds} />
               {errors.people && (
                 <p className="text-meta text-[var(--text-danger)] mt-1" role="alert">
                   {errors.people}
@@ -324,7 +421,31 @@ export function OneScreenForm(props: OneScreenFormProps) {
       )}
 
       <SheetFooter>
-        {props.choice ? (
+        {props.notKept && (
+          <p role="alert" className="mb-2 text-center text-body text-[var(--text-danger)]">
+            This phone couldn't keep it. Write it down somewhere else.
+          </p>
+        )}
+        {props.keep ? (
+          // Nothing is queued: it is written down here, and the person adds it when there is signal.
+          <div>
+            {!props.keep.offline && (
+              <p role="status" className="mb-2 text-center text-body font-semibold text-[var(--text-primary)]">
+                No answer. Keep it on this phone?
+              </p>
+            )}
+            <Button type="button" variant="primary" fullWidth missing={problem} onClick={props.keep.onKeep}>
+              Keep on this phone
+            </Button>
+            {props.keep.offline ? (
+              !problem && <p className="-mt-4 text-center text-meta text-[var(--text-muted)]">You can add it to the trip when you have signal.</p>
+            ) : (
+              <Button type="submit" form={formId} variant="secondary" fullWidth write isLoading={isSaving}>
+                Try again
+              </Button>
+            )}
+          </div>
+        ) : props.choice ? (
           // The step's one job is to say how this is split: each way says what happens next, and both end in a saved expense.
           <div role="group" aria-label="How to split this receipt">
             <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
@@ -346,6 +467,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
           </Button>
         )}
+        {props.needsSignal && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
       </SheetFooter>
     </form>
   )

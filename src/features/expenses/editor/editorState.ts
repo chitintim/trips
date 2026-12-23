@@ -20,6 +20,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { getCurrencyExponent } from '../../../lib/money'
 import { startsDirty } from './expenseFormLogic'
 import { savedPeople } from './people'
+import { moneyBack } from './moneyBack'
 import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held, isAmbiguous } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
@@ -58,6 +59,8 @@ export interface EditorSession {
   readDropped: boolean
   /** A saved expense is being edited. */
   editing: boolean
+  /** Opened from an expense kept on this phone: closing loses nothing of it. */
+  kept: boolean
   /** How many items the saved expense has, and how many claims: with any claim they can't be left out or split another way. */
   savedLines: number
   claimed: number
@@ -89,7 +92,7 @@ export function newSession(restored: boolean, scan: ScanData | null, over: Parti
   return {
     changed: new Set(), editedHere: false, restored, showRestored: restored, scan, offer: null, read: null, currencyChosen: false, beforeItemise: null,
     itemiseDismissed: false, splitChosen: false, readOnce: scan !== null, readDropped: false,
-    editing: false, savedLines: 0, claimed: 0, savedRate: null, screen: 'form', atOpen: undefined, picked: null, dirty: restored, discarded: null,
+    editing: false, kept: false, savedLines: 0, claimed: 0, savedRate: null, screen: 'form', atOpen: undefined, picked: null, dirty: restored, discarded: null,
     ...over,
   }
 }
@@ -135,11 +138,13 @@ export function openingSession(source: {
   parsed: ParsedReceiptData | null
   receipt: ReceiptParseResult | null
   receiptPath: string | null
+  kept?: boolean
 }): EditorSession {
-  const { editing, initial, restored, parsed, receipt, receiptPath } = source
+  const { editing, initial, restored, parsed, receipt, receiptPath, kept = false } = source
   const scanned = !editing && (parsed || receipt) ? { parsed, receipt } : null
   return newSession(restored, scanned, {
     editing: !!editing,
+    kept,
     savedLines: editing?.line_items.length ?? 0,
     claimed: editing?.claims.length ?? 0,
     savedRate: editing ? { currency: editing.currency, rate: initial.fxRateOverride } : null,
@@ -155,7 +160,13 @@ export function openingSession(source: {
 export const storedDraft = (draft: ExpenseWizardDraft): ExpenseWizardDraft | null => (hasDraftContent(draft) ? draft : null)
 
 /** Does closing ask first? Anything done in this sitting, and any new expense with something in it, is not thrown away without a yes. */
-export const closeAsks = ({ draft, session }: EditorState): boolean => session.dirty || (!session.editing && hasDraftContent(draft))
+export const closeAsks = ({ draft, session }: EditorState): boolean => session.dirty || (!session.editing && !session.kept && hasDraftContent(draft))
+
+/**
+ * May this be written down on the phone instead of sent? A new plain expense only: not an edit, a scan, a photo or an itemised receipt (those need signal).
+ */
+export const keepable = ({ draft, session }: EditorState): boolean =>
+  !session.editing && !session.scan && !session.picked && !draft.receiptPath && session.screen === 'form' && draft.splitMode !== 'itemized'
 
 /** The items screen's items: the draft's, or a blank one, in the form's currency. */
 export const shownItems = (draft: ExpenseWizardDraft): ItemizedDraft => itemsInCurrency(draft.items ?? emptyItemizedDraft(draft.currency), draft.currency)
@@ -268,6 +279,8 @@ export type EditorEvent =
   /** The person typed, emptied or chose something on the form. */
   | { type: 'rebase'; draft: ExpenseWizardDraft; keepScreen?: boolean; saved: { lines: number; claims: number; rate: { currency: string; rate: string | null }; items: ItemizedDraft | undefined } }
   | { type: 'edit'; patch: Partial<ExpenseWizardDraft> }
+  /** "How much came back?". `from` is the saved amount. */
+  | { type: 'moneyBack'; from: number; text: string }
   /** A scan was read into the open form. `newId` is used when the form was restored and nobody has touched it: its own id may already have been saved. */
   | { type: 'scan'; parsed: ParsedReceiptData; receipt: ReceiptParseResult | null; path: string | null; blank: ExpenseWizardDraft; newId: string }
   /** A photo attached without being read ("Just attach it", or a scan that failed). */
@@ -393,6 +406,10 @@ function run(state: EditorState, event: EditorEvent): Step {
         const figures = f && f.currency === next.currency ? { ...f, kept: held.minor ? held : undefined } : f
         next = { ...next, amount, money: held, figures, removed: typedSince(next.removed) }
       }
+      // A figure typed over, or another currency, is no longer the saved amount less what came back.
+      if (amount !== undefined || currency !== undefined) {
+        next = { ...next, moneyBack: undefined }
+      }
       if (splitEntries !== undefined) {
         next = {
           ...next,
@@ -416,6 +433,12 @@ function run(state: EditorState, event: EditorEvent): Step {
           splitChosen: session.splitChosen || split,
         },
       }
+    }
+    case 'moneyBack': {
+      const back = moneyBack(event.from, event.text, draft.currency)
+      // Exactly the event of typing that figure; refused or emptied, the saved one is back.
+      const next = run(state, { type: 'edit', patch: { amount: 'amount' in back ? back.amount : heldNumber(event.from, draft.currency).text } })
+      return { ...next, draft: { ...next.draft, moneyBack: event.text || undefined } }
     }
     case 'readAs': {
       const box = event.userId ? draft.splitEntries.find((e) => e.userId === event.userId) : undefined
@@ -634,7 +657,7 @@ function run(state: EditorState, event: EditorEvent): Step {
     case 'discard': {
       // The discarded expense stays to hand until the form is closed.
       const kept = { state: { draft, session: { ...session, discarded: null } }, was: 'discarded' as const }
-      return { draft: event.blank, session: newSession(false, null, { editing: session.editing, discarded: kept }) }
+      return { draft: event.blank, session: newSession(false, null, { editing: session.editing, kept: session.kept, discarded: kept }) }
     }
     case 'undoDiscard': {
       const kept = session.discarded

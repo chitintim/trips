@@ -137,18 +137,18 @@ export function primaryButtonLabel(draft: ExpenseWizardDraft, isEdit: boolean): 
 
 export function splitSummary(draft: ExpenseWizardDraft): string {
   const n = draft.participantIds.length
-  const going = `${n} going`
+  const people = `${n} ${n === 1 ? 'person' : 'people'}`
   switch (draft.splitMode) {
     case 'equal':
-      return `Split equally between ${going}`
+      return `Split equally between ${people}`
     case 'custom':
-      return `Split by custom amounts between ${going}`
+      return `Split by custom amounts between ${people}`
     case 'percentage':
-      return `Split by percent between ${going}`
+      return `Split by percent between ${people}`
     case 'shares':
-      return `Split by shares between ${going}`
+      return `Split by shares between ${people}`
     default:
-      return `Itemised between ${going}`
+      return `Itemised between ${people}`
   }
 }
 

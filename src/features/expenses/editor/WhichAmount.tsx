@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { askedOf, type Held } from './heldMoney'
-import { amountChoices, type AmountChoice } from './amountChoices'
+import { amountChoices, readingsSentence, type AmountChoice } from './amountChoices'
 import { currencyWords, type Question } from './readCurrency'
 import { ChoiceCard } from './ChoiceCard'
 
@@ -35,7 +35,7 @@ export function WhichAmount({ text, held, currency, heading = 'Which amount did 
     <div id={at} role="group" aria-label={heading} className="space-y-2">
       <p className="text-body font-semibold text-[var(--text-primary)]">{heading}</p>
       <p className="text-meta text-[var(--text-secondary)]">
-        "{text}" can be read two ways.{asked !== currency && ` You typed it in ${currencyWords(asked)}, and this is now in ${currencyWords(currency)}.`}
+        {readingsSentence(text, ask.choices.length)}{asked !== currency && ` You typed it in ${currencyWords(asked)}, and this is now in ${currencyWords(currency)}.`}
       </p>
       <div className="flex flex-col gap-2">
         {ask.choices.map((c) => (

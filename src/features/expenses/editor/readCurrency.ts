@@ -30,7 +30,7 @@ export function decimalsWords(code: string): string {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** What the button says while the question stands. */
-export const CURRENCY_FIRST = 'Choose the currency first.'
+export const CURRENCY_FIRST = 'Answer the question above first.'
 /** The id of the question's first answer, where a tap on a button that waits for it lands. */
 export const CURRENCY_ANSWER_ID = 'expense-currency-answer'
 export const CLAIMED_ITEMS_MESSAGE = "People have already claimed items on this receipt, so they can't be left out."

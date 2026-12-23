@@ -6,27 +6,33 @@
  * Exhaustive to `DEPTH` events: a state already explored at least as deeply is not explored again (the same state has the same futures, and every rule reads
  * only the state before, the state after and the event), and its sequences are counted.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { toMinorUnits, fromMinorUnits, formatMoneyMinor } from '../../../lib/money'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import {
-  step, hasItems, backDiscards, splitLocked, peopleAtMeal, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
+  step, keepable, hasItems, backDiscards, splitLocked, peopleAtMeal, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
 } from './editorState'
 import { heldOf, isAmbiguous, askedOf, canonicalText, type Held } from './heldMoney'
-import { amountChoices } from './amountChoices'
-import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Question } from './readCurrency'
+import { amountChoices, readingsSentence } from './amountChoices'
+import { currencyQuestion, pendingCurrency, agreement, CURRENCY_FIRST, type AnswerId, type Question } from './readCurrency'
 import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { participantSelectionChanged } from './wizardState'
-import { rebase, changedOnly, moneyKey } from './rebase'
+import { rebase, changedOnly, moneyKey, keptLine } from './rebase'
 import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
+import { openingCurrency, currencyChips } from './opening'
+import { moneyBack, fromNewAmount } from './moneyBack'
+import { replayDifference, type Sent, type StoredExpense } from './replay'
+import { keepExpense, listKept, removeKept, KEPT_LIMIT } from '../lib/keptExpenses'
+import { purgeExpiredDrafts } from '../../../lib/forms/useFormDraft'
+import { everyoneGoing, lastTime, notThereOn, leaveOutPatch, stepShares } from './whoWasThere'
 import {
   adjustmentProblems,
   addLineItem,
@@ -74,6 +80,13 @@ interface World {
   unticked: string[]
   /** Saved or closed: nothing more happens. */
   done: boolean
+  /** What the database holds under this form's id (an answer may have been lost on the way back). */
+  server?: StoredExpense
+  /** Written down on the phone; gone only once the database is known to have it. */
+  kept?: ExpenseWizardDraft
+  /** "This was already added as …" is up: what was just sent. */
+  asked?: StoredExpense
+  frozen?: boolean
 }
 
 const BLANK = (): ExpenseWizardDraft => ({ ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['u1', 'u2'] }), clientId: 'id-0' })
@@ -578,8 +591,9 @@ const EVENTS: Record<string, Apply> = {
   reopen: (w) => {
     if (w.editing || w.done) return null
     const stored = w.stored && (JSON.parse(JSON.stringify(w.stored)) as ExpenseWizardDraft)
-    const draft = stored ?? { ...BLANK(), clientId: `id-${w.ids + 1}` }
-    const session = openingSession({ editing: null, initial: draft, restored: !!stored, parsed: null, receipt: null, receiptPath: null })
+    // A kept expense comes back from the phone where nothing newer was stored for it.
+    const draft = stored ?? (w.kept ? (JSON.parse(JSON.stringify(w.kept)) as ExpenseWizardDraft) : { ...BLANK(), clientId: `id-${w.ids + 1}` })
+    const session = openingSession({ editing: null, initial: draft, restored: !!stored, parsed: null, receipt: null, receiptPath: null, kept: !!w.kept })
     // Who was at the meal is part of the stored form.
     return { ...w, state: { draft, session }, mine: stored && w.mine.atMeal ? { atMeal: w.mine.atMeal } : {}, ids: w.ids + 1 }
   },
@@ -624,10 +638,10 @@ function check(before: World, after: World, name: string) {
     if (after.editing) {
       expect(session.picked, 'a picked file closed away').toBeNull()
       expect(work(draft), 'changes closed away without asking').toBe(work(opened(after.editing)))
-    } else expect(hasDraftContent(draft), 'a draft closed away without asking').toBe(false)
+    } else if (!session.kept) expect(hasDraftContent(draft), 'a draft closed away without asking').toBe(false)
   }
   // A discard can be undone until the form is closed, and what Undo brings back is kept.
-  if (before.state.session.discarded && !['undoDiscard', 'reopen'].includes(name)) expect(session.discarded, 'the discarded expense is gone').not.toBeNull()
+  if (before.state.session.discarded && !['undoDiscard', 'reopen', 'keepOnPhone'].includes(name)) expect(session.discarded, 'the discarded expense is gone').not.toBeNull()
   if (name === 'undoDiscard') {
     expect(closeAsks(after.state), 'closing after Undo asks').toBe(true)
     expect(draft, 'the discarded expense is back').toEqual(before.state.session.discarded!.state.draft)
@@ -648,8 +662,8 @@ function check(before: World, after: World, name: string) {
   if (name.startsWith('choose') || name === 'reopen' || name.startsWith('undoAside') || name === 'useTyped') {
     if (held(was) !== null && draft.amount !== '' && name !== 'reopen') expect(held(draft), 'the number a box holds').toBe(held(was))
   }
-  // A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
+  // A figure already on the form is not turned into another currency except by the person, on screen (their card, when somebody else saved, included).
+  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'chooseByLastChip', 'chooseByTripChip', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen', 'theyChangeMine', 'theyChangeTheirs', 'theyChangeBelow']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && was.amount.trim() !== '' && draft.amount === was.amount) {
@@ -720,6 +734,13 @@ function check(before: World, after: World, name: string) {
     }
   }
 
+  // The sentence over the cards counts them.
+  const box = askedOf(draft.amount, draft.money, draft.currency)
+  if (box && !questionOf(after)) {
+    const ask = amountChoices({ text: draft.amount, from: box.from, to: draft.currency, place: 'amount', after: (read) => questionOf(run(after, { type: 'readAs', text: read })) })
+    if (ask) expect(readingsSentence(draft.amount, ask.choices.length), 'the sentence counts its cards').toBe(`"${draft.amount}" can be read ${ask.choices.length === 3 ? 'three' : 'two'} ways.`)
+  }
+
   // Whatever waits for an answer has one.
   if (pendingCurrency(draft)) expect(questionOf(after)?.answers.length ?? 0, 'a question with no answers').toBeGreaterThan(0)
   // Undo twice is where you started: the same photo and the same items.
@@ -777,7 +798,7 @@ function check(before: World, after: World, name: string) {
 
   // (d) One id per expense: a new one only for a fresh form, or a scan read over a restored form nobody touched.
   if (draft.clientId !== was.clientId) {
-    const fresh = name === 'discard' || name === 'undoDiscard' || (name === 'reopen' && !hasDraftContent(was))
+    const fresh = name === 'discard' || name === 'undoDiscard' || (name === 'reopen' && !hasDraftContent(was) && !before.kept)
     const rescan = name.startsWith('scan') && before.state.session.restored && !before.state.session.editedHere
     expect(fresh || rescan, 'the client id changed').toBe(true)
   }
@@ -795,7 +816,7 @@ const world = (draft = BLANK(), over: Partial<World> = {}, restoredDraft = false
   editing: null, stored: restoredDraft ? draft : null, mine: {}, confirmed: [], scans: 0, ids: 0, roster: ['u1', 'u2'], deleted: [], former: [], unticked: [], done: false, ...over,
 })
 const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
-  const next = EVENTS[n](v)
+  const next = (lost[n] ?? EVENTS[n] ?? ROUND3[n])(v)
   if (!next) throw new Error(`${n} is not offered here`)
   check(v, next, n)
   return next
@@ -891,16 +912,16 @@ const key = (w: World) => {
 
 interface Walk { found: Array<{ sequence: string[]; rule: string }>; seen: Map<string, number> }
 /** How many sequences of at most `depth` events leave this state (each one checked). */
-function walk(start: World, depth: number, path: string[], out: Walk): number {
+function walk(start: World, depth: number, path: string[], out: Walk, events: Record<string, Apply> = EVENTS): number {
   const memo = depth > 1 ? `${depth}:${key(start)}` : ''
   const known = out.seen.get(memo)
   if (known !== undefined) return known
   let count = 0
   const failures = out.found.length
-  for (const name of Object.keys(EVENTS)) {
+  for (const name of Object.keys(events)) {
     let next: World | null
     try {
-      next = EVENTS[name](start)
+      next = events[name](start)
       if (!next) continue
       check(start, next, name)
     } catch (err) {
@@ -908,7 +929,7 @@ function walk(start: World, depth: number, path: string[], out: Walk): number {
       continue
     }
     count++
-    if (depth > 1) count += walk(next, depth - 1, [...path, name], out)
+    if (depth > 1) count += walk(next, depth - 1, [...path, name], out, events)
   }
   if (memo && out.found.length === failures) out.seen.set(memo, count)
   return count
@@ -1535,4 +1556,363 @@ it("a scan's offer is still there after somebody else's change is taken in", () 
   const session = { ...openingSession({ editing: null, initial: start, restored: false, parsed: null, receipt: null, receiptPath: null }), offer: { amount: '12', currency: 'GBP' } as never }
   const next = step({ draft: start, session }, { type: 'rebase', draft: start, keepScreen: true, saved: { lines: 0, claims: 0, rate: { currency: 'GBP', rate: null }, items: undefined } })
   expect(next.session.offer).toEqual(session.offer)
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else changes the saved expense: the receipt photo, and what "Keep my form as it is" keeps
+// ---------------------------------------------------------------------------
+
+describe('the receipt photo and "keep my form": every pair of changes', () => {
+  const base = (receipt: string | null) => ({ ...savedExpense({}), receipt_url: receipt }) as ExpenseWithDetails
+  const PHOTOS = [null, 'a', 'b']
+  const MINE_PHOTO = [null, 'a', 'picked']
+  const EDITS: Array<Partial<ExpenseWizardDraft>> = [{}, { description: 'Ramen' }, { amount: '4000' }, { paymentDate: '2026-02-03' }]
+
+  it('a photo somebody removed or replaced is said in words, both attaching is two cards, and the kept line says what stays', () => {
+    let cases = 0
+    for (const was of [null, 'a']) for (const theirs of PHOTOS) for (const mine of MINE_PHOTO) for (const theirEdit of EDITS) for (const myEdit of EDITS) {
+      const b = opened(base(was))
+      const m = { ...b, ...myEdit, ...(myEdit.amount && { money: undefined }), receiptPath: mine }
+      const t = { ...b, ...theirEdit, ...(theirEdit.amount && { money: undefined }), receiptPath: theirs }
+      const r = rebase(b, m, t, {}, (id) => id)
+      cases++
+      const row = r.rows.find((x) => x.id === 'receiptPath')
+      if (theirs === was) expect(row).toBeUndefined()
+      else if (theirs === null) expect(row?.text).toBe('They removed it.')
+      else if (was !== null) expect(row?.text).toBe('They attached a different one.')
+      else expect(row?.text).toBe('They attached one.')
+      if (theirs && theirs !== was && mine === 'picked') {
+        const c = r.conflicts.find((x) => x.id === 'receiptPath')!
+        expect([c.their.value, c.mine.value]).toEqual(['Use their photo', 'Use my photo'])
+      }
+      const line = keptLine(r)
+      expect(line).toMatch(/ Nothing is saved yet\.$/)
+      if (r.conflicts.length !== 1) expect(line).toBe('What you entered stays. Nothing is saved yet.')
+      else if (r.conflicts[0].id === 'money') expect(line).toBe('Your ¥4,000 split stays. Nothing is saved yet.')
+      else if (r.conflicts[0].id === 'description') expect(line).toBe('Your title "Ramen" stays. Nothing is saved yet.')
+      else expect(line).toMatch(/^(Your .+ stays|What you entered stays)\./)
+    }
+    expect(cases).toBeGreaterThan(200)
+  })
+
+  it('the currency question has one line for the buttons that wait for it', () => {
+    expect(CURRENCY_FIRST).toBe('Answer the question above first.')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The third round's events, in every order with the ones they can meet. A table of their own, so that the main one stays as fast as it was.
+// ---------------------------------------------------------------------------
+
+/** A new expense as the component opens it for somebody whose last one here was in `remembered`. */
+const openedIn = (remembered: string | null, expenses: Array<{ currency: string; created_at: string }> = [], today = '2026-03-01') => {
+  const trip = { base_currency: 'GBP', start_date: '2026-02-27', end_date: '2026-03-05' }
+  return { ...BLANK(), currency: openingCurrency({ remembered, trip, expenses, today }) }
+}
+const chip = (which: 'last' | 'trip'): Apply =>
+  onForm((w) => {
+    if (w.editing) return null
+    const code = which === 'last' ? 'JPY' : 'GBP'
+    return currencyChips(draftOf(w).currency, 'JPY', 'GBP').includes(code) ? choose(code)(w) : null
+  })
+
+/** The last plain expense here: split 1 and ½ between Alex and Sam, or Alex alone. */
+const lastExpense = (ids: string[], shares?: number[]) => [{ paid_by: 'u1', created_at: '1', line_items: [], splits: ids.map((user_id, i) => ({ user_id, split_type: shares ? 'shares' : 'equal', shares: shares?.[i] ?? null })) }] as never
+const sameAsLast = (ids: string[], shares?: number[]): Apply =>
+  onForm((w) => {
+    if (w.editing) return null
+    const again = lastTime(lastExpense(ids, shares), 'u1', w.roster, asSeen(draftOf(w), allowedIn(w)).participantIds)
+    if (!again) return null
+    if (splitLocked(draftOf(w), w.state.session.claimed)) return null
+    const next = run(w, { type: 'edit', patch: again.patch })
+    const got = asSeen(draftOf(next), allowedIn(next)).participantIds
+    expect([...got].sort(), 'same as last time ticks the people it named').toEqual([...again.ids].sort())
+    expect(got.every((id) => w.roster.includes(id)), 'same as last time names somebody who has left').toBe(true)
+    if (shares) expect(draftOf(next).splitMode).toBe('shares')
+    const mine = { ...next.mine }
+    delete mine.atMeal
+    if (shares) delete mine.shares
+    return { ...next, mine, unticked: untickedAfter(w, asSeen(draftOf(w), allowedIn(w)).participantIds, got) }
+  })
+/** Sam flies in after the day on the form. */
+const TRAVEL = [{ id: 't', category: 'flight', event_date: '2026-03-03', participant_ids: ['u2'], metadata: { travel_details: true, direction: 'arrival' }, title: 'Sam arrives', updated_at: '1' }] as never
+const tick = (ids: (w: World) => string[]): Apply =>
+  onForm((w) => {
+    const was = asSeen(draftOf(w), allowedIn(w)).participantIds
+    const next = run(w, { type: 'edit', patch: { participantIds: ids(w) } })
+    const mine = { ...next.mine }
+    delete mine.atMeal
+    return { ...next, mine, unticked: untickedAfter(w, was, asSeen(draftOf(next), allowedIn(next)).participantIds) }
+  })
+const shareStep = (by: 1 | -1): Apply =>
+  onForm((w) => {
+    if (draftOf(w).splitMode !== 'shares') return null
+    const entries = draftOf(w).splitEntries
+    const now = Number(entries.find((e) => e.userId === 'u2')?.value ?? '1')
+    const value = String(stepShares(now, by))
+    const next = run(w, { type: 'edit', patch: { splitEntries: [...entries.filter((e) => e.userId !== 'u2'), { userId: 'u2', value }] } })
+    expect(Number(value) % 0.5, 'shares go in halves').toBe(0)
+    const mine = { ...next.mine }
+    delete mine.shares
+    return { ...next, mine }
+  })
+
+const ROUND3: Record<string, Apply> = {
+  everyoneGoing: onForm((w) => {
+    const before = draftOf(w).participantIds
+    const next = tick((x) => everyoneGoing(x.roster.filter((id) => !x.deleted.includes(id)), draftOf(x).participantIds, x.roster))(w)!
+    for (const id of before.filter((x) => !w.roster.includes(x))) expect(draftOf(next).participantIds, '"Everyone going" unticked somebody who has left').toContain(id)
+    return next
+  }),
+  clearPeople: tick(() => []),
+  sameAsLastAlone: sameAsLast(['u1']),
+  sameAsLastShares: sameAsLast(['u1', 'u2'], [1, 0.5]),
+  leaveSamOut: onForm((w) => {
+    if (w.editing) return null
+    const away = notThereOn(TRAVEL, draftOf(w).paymentDate, asSeen(draftOf(w), allowedIn(w)).participantIds, draftOf(w).leftOutAsked)
+    if (!away) return null
+    const next = tick((x) => leaveOutPatch(draftOf(x), away.userId).participantIds!)(w)!
+    const marked = run(next, { type: 'edit', patch: { leftOutAsked: leaveOutPatch(draftOf(w), away.userId).leftOutAsked } })
+    expect(notThereOn(TRAVEL, draftOf(marked).paymentDate, ['u1', 'u2'], draftOf(marked).leftOutAsked), 'asked again after it was answered').toBeNull()
+    return marked
+  }),
+  fewerShares: shareStep(-1),
+  moreShares: shareStep(1),
+  chooseByLastChip: chip('last'),
+  chooseByTripChip: chip('trip'),
+}
+// ---- written down on the phone, and answers that are lost -------------------------------------------------------------------------------------
+const NO_RATE = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+/** What the component sends for this form, as the database would then hold it. */
+const sentOf = (w: World): Sent => {
+  const seen = asSeen(draftOf(w), allowedIn(w))
+  const amount = draftAmountMajor(draftOf(w))
+  const rate = seen.currency === 'GBP' ? null : Number(seen.fxRateOverride) || null
+  return { expense: buildExpensePayload(seen, amount, draftOf(w).receiptPath, null, { includeParticipantIds: true }), splits: buildSplitRows(seen, amount, NO_RATE), manualRate: rate }
+}
+const storedOf = (sent: Sent): StoredExpense => ({ ...sent.expense, splits: [...sent.splits!], fx_rate: sent.manualRate, rate_source: sent.manualRate ? 'manual' : null })
+/** Everything about an expense that the person can see, in one string: the truth `replayDifference` is held to. */
+const everything = (e: StoredExpense) =>
+  JSON.stringify([Number(e.amount), e.currency, e.payment_date, e.paid_by, e.description, e.category, e.vendor_name ?? null, [...(e.participant_ids ?? [])].sort(), (e.splits ?? []).map((s) => `${s.user_id} ${s.amount} ${s.split_type}`).sort(), !!e.receipt_url, Number(e.fx_rate) || 0])
+const plainNew = (w: World) => !w.done && !w.editing && !w.asked && screenOf(w) === 'form' && keepable(w.state)
+
+const lost: Record<string, Apply> = {
+  keepOnPhone: (w) => {
+    if (!plainNew(w) || pendingCurrency(draftOf(w)) || choiceShown(w.state) || !validateForm(asSeen(draftOf(w), allowedIn(w)), { title: true, amount: true }).canSubmit) return null
+    const kept = JSON.parse(JSON.stringify(asSeen(draftOf(w), allowedIn(w)))) as ExpenseWizardDraft
+    // Closed, and opened again from the row: what comes back is what the screen stated, under the same id.
+    const session = openingSession({ editing: null, initial: kept, restored: false, parsed: null, receipt: null, receiptPath: null, kept: true })
+    expect(closeAsks({ draft: kept, session }), 'closing a kept expense loses nothing').toBe(false)
+    const next: World = { ...w, state: { draft: kept, session }, kept, stored: null, mine: {}, unticked: w.unticked }
+    expect([sentOf(next), kept.clientId], 'what is opened is what was kept').toEqual([sentOf(w), draftOf(w).clientId])
+    return next
+  },
+  /** The database takes it and the answer never arrives. */
+  answerLost: (w) => (!plainNew(w) || w.frozen || !save(w) ? null : { ...w, server: w.server ?? storedOf(sentOf(w)) }),
+  freeze: (w) => (w.done || w.frozen ? null : { ...w, frozen: true }),
+  save: (w) => {
+    // A frozen trip has no form to save from: a kept expense stays where it is.
+    if (w.asked || w.frozen) return null
+    const next = EVENTS.save(w)
+    if (!next || w.editing || screenOf(w) !== 'form') return next
+    const sent = storedOf(sentOf(w))
+    if (!w.server) return { ...next, server: sent, kept: undefined }
+    const differs = replayDifference(w.server, sentOf(w))
+    expect(differs.length === 0, `a repeated create is success only where nothing differs (${differs.join()})`).toBe(everything(w.server) === everything(sent))
+    return differs.length ? { ...w, asked: sent } : { ...next, kept: undefined }
+  },
+  changeIt: (w) => (w.asked && !w.frozen ? { ...w, server: w.asked, asked: undefined, kept: undefined, done: true, stored: null } : null),
+  leaveIt: (w) => (w.asked ? { ...w, asked: undefined, kept: undefined, done: true, stored: null } : null),
+}
+/** After every event: one expense at most, the phone's copy stays until it is known to be saved, and "added" means what the screen stated. */
+function checkKept(before: World, next: World, name: string) {
+  if (before.kept && !next.kept) expect(['save', 'changeIt', 'leaveIt'], 'the phone\'s copy went without a confirmed save').toContain(name)
+  if (before.server && name !== 'changeIt') expect(next.server, 'what is stored changed without being asked').toEqual(before.server)
+  if (next.done && !before.done && (name === 'save' || name === 'changeIt')) {
+    const stated = name === 'save' ? (before.editing || screenOf(before) !== 'form' ? null : storedOf(sentOf(before))) : before.asked!
+    if (stated) expect(everything(next.server!), 'said to be added, and something else is stored').toBe(everything(stated))
+  }
+}
+
+const MET = ['typeAmount', 'typeFraction', 'typeAmbiguous', 'emptyAmount', 'typeTitle', 'chooseEUR', 'splitShares', 'splitCustom', 'typeShares', 'splitEqual', 'tickOnForm', 'scan', 'scanNoCurrency', 'scanNothing', 'itemise', 'back', 'typeItem', 'discard', 'undoDiscard', 'reopen', 'close', 'closeAndDiscard', 'save']
+const roundThreeEvents = (): Record<string, Apply> =>
+  Object.fromEntries(
+    Object.entries({ ...Object.fromEntries(MET.map((n) => [n, EVENTS[n]])), ...ROUND3, ...lost }).map(([name, apply]) => [
+      name,
+      // While the question is up, only its own buttons answer.
+      (w: World) => {
+        if (w.asked && name !== 'changeIt' && name !== 'leaveIt') return null
+        const next = apply(w)
+        if (next) checkKept(w, next, name)
+        return next
+      },
+    ]),
+  )
+
+// ---- money back on a saved expense, and somebody else changing its amount meanwhile ------------------------------------------------------------
+const offersMoneyBack = (w: World) => !!w.editing && !w.frozen && draftOf(w).currency === w.editing.currency && w.editing.line_items.length === 0
+const back = (text: string): Apply =>
+  onForm((w) => {
+    if (!offersMoneyBack(w)) return null
+    const from = Number(w.editing!.amount)
+    const next = run(w, { type: 'moneyBack', from, text })
+    // Exactly what typing the figure does.
+    const result = moneyBack(from, text, w.editing!.currency)
+    const typed = step(w.state, { type: 'edit', patch: { amount: 'amount' in result ? result.amount : String(from) } }).draft
+    expect({ ...draftOf(next), moneyBack: undefined }, 'money back is not the same as typing the figure').toEqual({ ...typed, moneyBack: undefined })
+    const mine = { ...next.mine }
+    delete mine.amount
+    return { ...next, mine }
+  })
+/** Somebody else saves another amount; the person answers the usual question one way. */
+const theyChange = (side: 'mine' | 'theirs', amount: number): Apply =>
+  onForm((w) => {
+    if (!w.editing || w.frozen || w.editing.line_items.length > 0 || Number(w.editing.amount) === amount) return null
+    const stored = { ...w.editing, amount, splits: w.editing.splits.map((x) => ({ ...x, amount: amount / w.editing!.splits.length })) } as ExpenseWithDetails
+    const [base, theirs] = [opened(w.editing), opened(stored)]
+    const merged = rebase(base, fromNewAmount(draftOf(w), base, stored), theirs, { money: side }, (id) => id)
+    const next = run(w, { type: 'rebase', draft: merged.draft, saved: { lines: 0, claims: 0, rate: { currency: stored.currency, rate: theirs.fxRateOverride }, items: theirs.items } })
+    const d = draftOf(next)
+    if (d.moneyBack && 'amount' in moneyBack(amount, d.moneyBack, d.currency)) expect(held(d), 'the sum starts from the new amount').toBe(amount - Number(d.moneyBack))
+    if (side === 'theirs' && draftOf(w).moneyBack) expect([held(d), d.moneyBack], 'their figure, and no sum of mine').toEqual([amount, undefined])
+    const mine = { ...next.mine }
+    delete mine.amount
+    delete mine.currency
+    delete mine.shares
+    return { ...next, editing: stored, mine }
+  })
+const refund: Record<string, Apply> = {
+  backSome: back('40'),
+  backAll: back('3000'),
+  backTooMuch: back('5000'),
+  backNothing: back(''),
+  theyChangeMine: theyChange('mine', 4000),
+  theyChangeTheirs: theyChange('theirs', 4000),
+  theyChangeBelow: theyChange('theirs', 30),
+}
+/** The amount with money back on the form is always the saved one less that: never a sum from an older figure. */
+function checkBack(next: World, name: string) {
+  const d = draftOf(next)
+  if (!next.editing || !d.moneyBack || next.done) return
+  const result = moneyBack(Number(next.editing.amount), d.moneyBack, d.currency)
+  if ('amount' in result) expect(held(d), `the sum and the box disagree after ${name}`).toBe(Number(result.amount))
+}
+const splitSaved = (split_type: 'equal' | 'custom' | 'shares') => {
+  const e = { ...savedExpense({}), splits: [{ user_id: 'u1', split_type, amount: 2000, shares: split_type === 'shares' ? 2 : null }, { user_id: 'u2', split_type, amount: 1000, shares: split_type === 'shares' ? 1 : null }] } as unknown as ExpenseWithDetails
+  return world(opened(e), { editing: e })
+}
+const REFUND_STARTS: Record<string, () => World> = { equal: () => splitSaved('equal'), exact: () => splitSaved('custom'), shares: () => splitSaved('shares'), receipt: () => after(editWorld({ lines: 1 }), 'back') }
+
+describe('money back: equal, exact, shares and a receipt, in yen on a trip in pounds, with freezing and somebody else changing it', () => {
+  const events = (): Record<string, Apply> =>
+    Object.fromEntries(
+      Object.entries({ ...Object.fromEntries(['typeAmount', 'emptyAmount', 'typeTitle', 'chooseGBP', 'chooseJPY', 'splitEqual', 'splitShares', 'splitCustom', 'tickOnForm', 'close', 'closeAndDiscard', 'save'].map((n) => [n, EVENTS[n]])), ...refund, freeze: lost.freeze }).map(([name, apply]) => [
+        name,
+        (w: World) => {
+          if (w.frozen && name === 'save') return null
+          const next = apply(w)
+          if (next) checkBack(next, name)
+          return next
+        },
+      ]),
+    )
+  it.each(Object.keys(REFUND_STARTS))('%s', (start) => {
+    const out: Walk = { found: [], seen: new Map() }
+    const sequences = walk(REFUND_STARTS[start](), DEPTH, [start], out, events())
+    const rules = new Map<string, string>()
+    for (const f of [...out.found].sort((a, b) => a.sequence.length - b.sequence.length)) if (!rules.has(f.rule)) rules.set(f.rule, f.sequence.join(' > '))
+    expect([...rules]).toEqual([])
+    expect(sequences).toBeGreaterThan(50)
+  }, 900_000)
+
+  it('property: money back of x saves what typing the lower amount saves, to the yen and the penny', () => {
+    const rand = random(7)
+    for (let i = 0; i < 2000; i++) {
+      const currency = ['GBP', 'JPY', 'KWD', 'EUR'][i % 4]
+      const places = currency === 'JPY' ? 0 : 2
+      const unit = 10 ** places
+      const from = (2 + Math.floor(rand() * 1_000_000)) / unit
+      const x = (1 + Math.floor(rand() * (from * unit - 1))) / unit
+      const e = { ...savedExpense({}), currency, amount: from, splits: [{ user_id: 'u1', split_type: 'equal', amount: from }] } as unknown as ExpenseWithDetails
+      const w = world(opened(e), { editing: e })
+      const lower = (Math.round((from - x) * unit) / unit).toFixed(places)
+      const byBack = step(w.state, { type: 'moneyBack', from, text: x.toFixed(places) }).draft
+      const byHand = step(w.state, { type: 'edit', patch: { amount: lower } }).draft
+      const fx = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+      const write = (d: ExpenseWizardDraft) => [buildExpensePayload(d, draftAmountMajor(d), null, null), buildSplitRows(d, draftAmountMajor(d), fx)]
+      expect(write(byBack), `${from} ${currency} less ${x}`).toEqual(write(byHand))
+    }
+  })
+})
+
+const ROUND3_STARTS: Record<string, () => World> = {
+  inYen: () => world(openedIn('JPY')),
+  inTripCurrency: () => world(openedIn(null)),
+  newestExpense: () => world(openedIn(null, [{ currency: 'EUR', created_at: '1' }, { currency: 'JPY', created_at: '2' }])),
+  restoredOverRemembered: () => world({ ...openedIn('JPY'), currency: 'GBP', amount: '55.20', description: 'Lift passes' }, {}, true),
+}
+
+describe('the third round: every order of its events', () => {
+  it.each(Object.keys(ROUND3_STARTS))('%s', (start) => {
+    const out: Walk = { found: [], seen: new Map() }
+    const sequences = walk(ROUND3_STARTS[start](), DEPTH, [start], out, roundThreeEvents())
+    const rules = new Map<string, string>()
+    for (const f of [...out.found].sort((a, b) => a.sequence.length - b.sequence.length)) if (!rules.has(f.rule)) rules.set(f.rule, f.sequence.join(' > '))
+    expect([...rules]).toEqual([])
+    expect(sequences).toBeGreaterThan(50)
+  }, 900_000)
+
+  it('clear leaves nobody and nothing saves; same as last time and halves are what the screen states', () => {
+    const none = after(world(), 'typeAmount', 'typeTitle', 'clearPeople')
+    expect(EVENTS.save(none)).toBeNull()
+    expect(ROUND3.sameAsLastAlone(editWorld({}))).toBeNull()
+    const shares = after(world(), 'typeAmount', 'typeTitle', 'clearPeople', 'sameAsLastShares', 'fewerShares')
+    expect(draftOf(shares).splitEntries.find((e) => e.userId === 'u2')?.value).toBe('0.5')
+    expect([stepShares(1, -1), stepShares(2, -1), stepShares(3, -1), stepShares(1.5, 1), stepShares(2, 1)]).toEqual([0.5, 1.5, 2, 2, 3])
+    expect(after(world(), 'typeAmount', 'typeTitle', 'leaveSamOut').state.draft.participantIds).toEqual(['u1'])
+  })
+
+  it('¥4,800 saved and the answer lost, then ¥5,200: asked, and only "Change it" moves what is stored', () => {
+    const w = after(world(), 'typeAmount', 'typeTitle', 'answerLost', 'typeFraction', 'save')
+    expect([w.asked?.amount, w.server?.amount, w.done]).toEqual([12.5, 20, false])
+    expect(after(w, 'changeIt').server?.amount).toBe(12.5)
+    expect(after(w, 'leaveIt').server?.amount).toBe(20)
+    expect(after(world(), 'typeAmount', 'typeTitle', 'answerLost', 'save').done).toBe(true)
+  })
+
+  it('keep, open again, already saved, frozen: one expense, and it stays on the phone until it is known to be in', () => {
+    const w = after(world(), 'typeAmount', 'typeTitle', 'answerLost', 'keepOnPhone')
+    expect(w.kept).toBeTruthy()
+    expect(after(w, 'save').kept).toBeUndefined()
+    const frozen = after(w, 'freeze')
+    expect([lost.save(frozen), frozen.kept?.amount]).toEqual([null, '20'])
+    expect(lost.keepOnPhone(editWorld({}))).toBeNull()
+    expect(lost.keepOnPhone(after(world(), 'scan', 'itemise', 'back'))).toBeNull()
+  })
+
+  it('on the phone: read back, at most twenty, and no sweep of old drafts takes it', () => {
+    const m = new Map<string, string>()
+    const storage = { get length() { return m.size }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
+    vi.stubGlobal('window', { localStorage: storage, dispatchEvent: () => true })
+    const draft = (i: number) => ({ ...BLANK(), clientId: `c${i}`, amount: '1', description: 'x' })
+    for (let i = 0; i < KEPT_LIMIT; i++) expect(keepExpense('u1', 't1', draft(i), i)).toBe(true)
+    expect(keepExpense('u1', 't1', draft(99), 99)).toBe(false)
+    expect(keepExpense('u1', 't1', { ...draft(0), amount: '2' }, 100)).toBe(true)
+    purgeExpiredDrafts(1, Date.now() + 10_000_000)
+    expect(listKept('u1', 't1')).toHaveLength(KEPT_LIMIT)
+    expect([listKept('u2', 't1'), listKept('u1', 't2')]).toEqual([[], []])
+    removeKept('u1', 't1', 'c0')
+    expect(listKept('u1').map((k) => k.clientId)).not.toContain('c0')
+    storage.setItem = () => {}
+    expect(keepExpense('u1', 't1', draft(0))).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('the currency it opens in: last used, else the newest expense while the trip is on, else the trip\'s; a scan and a restored draft win', () => {
+    expect(ROUND3_STARTS.inYen().state.draft.currency).toBe('JPY')
+    expect(ROUND3_STARTS.newestExpense().state.draft.currency).toBe('JPY')
+    expect(openedIn(null, [{ currency: 'JPY', created_at: '2' }], '2026-03-09').currency).toBe('GBP')
+    expect(after(world(openedIn('EUR')), 'scan').state.draft).toMatchObject({ currency: 'JPY', amount: '2000' })
+    expect(after(ROUND3_STARTS.restoredOverRemembered(), 'reopen').state.draft.currency).toBe('GBP')
+  })
 })

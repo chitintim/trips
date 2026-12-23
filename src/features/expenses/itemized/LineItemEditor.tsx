@@ -109,7 +109,7 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
             )
           })}
 
-          {line.printedField === 'ambiguous' && (
+          {line.printedField === 'ambiguous' && !line.byHand && (
             <Badge variant="warning" wrap>Unclear which field was printed. Please check.</Badge>
           )}
         </div>

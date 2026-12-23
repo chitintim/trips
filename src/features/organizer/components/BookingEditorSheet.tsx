@@ -1,8 +1,8 @@
 import { dateNote } from '../../../lib/tripWindow'
 import { offerable } from '../../../lib/deletedMember'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { Modal, Button, Disclosure, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Modal, Button, Disclosure, Icon, Input, SheetForm, TextArea, Select, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUnmarkBooked, useBookings, type Booking } from '../../../lib/queries/useBookings'
@@ -14,6 +14,7 @@ import { toZonedInput, tripZone, todayLocal, zoneTimeLabel } from '../../../lib/
 import { buildBookingColumns, buildBookingEvent, buildLinkedExpense, endDateProblem } from '../lib/bookingSave'
 import { moreThanTwoDecimals } from '../../../lib/money/decimalPlaces'
 import { useParticipants } from '../../../lib/queries/useTrip'
+import { bookingFileOf, useBookingFiles } from '../../../lib/queries/useBookingFile'
 import { describeWriteError, refreshAfterRefusal } from '../../../lib/writeRefusals'
 import { BOOKING_FROZEN_NOTE, BOOKING_FROZEN_NO_EXPENSE_NOTE, bookingExpenseBlockedMessage, cancelStepNeeded, newBookingWantsExpense } from '../lib/bookingFrozen'
 import { useSections } from '../../../lib/queries/usePlanning'
@@ -41,6 +42,10 @@ interface BookingFormValues {
   optionId: string
   placeId: string | null
   placeName: string | null
+  /** Storage path of the ticket or PDF ('' none). Absent on drafts saved before files. */
+  documentPath?: string
+  /** Who paid, for the expense that goes with it ('' = the person saving). */
+  paidBy?: string
   // Linked-creation choices (create mode only)
   createEvent: boolean
   createExpense: boolean
@@ -61,6 +66,8 @@ const EMPTY = (baseCurrency: string): BookingFormValues => ({
   optionId: '',
   placeId: null,
   placeName: null,
+  documentPath: '',
+  paidBy: '',
   createEvent: true,
   createExpense: true,
 })
@@ -84,10 +91,14 @@ function fromBooking(booking: Booking | null, baseCurrency: string, tz: string):
     optionId: booking.option_id ?? '',
     placeId: booking.place_id,
     placeName: null,
+    documentPath: booking.document_url ?? '',
+    paidBy: '',
     createEvent: false,
     createExpense: false,
   }
 }
+
+const FILE_LIMIT = 3 * 1024 * 1024
 
 /** One fresh read of the trip's frozen flag (the sheet's own copy can be older than a freeze that just happened). A failed read counts as not frozen: the database refuses the write anyway. */
 async function tripFrozenNow(tripId: string): Promise<boolean> {
@@ -134,6 +145,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const { data: participants } = useParticipants(tripId)
   const logActivity = useTripActivityLog(tripId)
   const unmarkBooked = useUnmarkBooked(tripId)
+  const files = useBookingFiles(tripId)
+  // A file picked now is uploaded when the booking is saved; a retry reuses what was already uploaded.
+  const [picked, setPicked] = useState<File | null>(null)
+  const [fileProblem, setFileProblem] = useState<string | null>(null)
+  const uploaded = useRef<{ file: File; path: string } | null>(null)
   const { data: allBookings } = useBookings(tripId)
   const { data: sections } = useSections(tripId)
   // Options the booking can be linked to (so the plan card turns "Booked"
@@ -175,13 +191,15 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       setIds({ event: newClientId(), expense: newClientId(), booking: newClientId() })
       setValues(!booking && initialOptionId ? { ...seeded, optionId: initialOptionId } : seeded)
       setPickedPlace(null)
+      setPicked(null)
+      setFileProblem(null)
       setLogExpense(initialLogExpense)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, booking?.id, initialOptionId])
 
   const seed = fromBooking(booking, baseCurrency, tz)
-  const isDirty = JSON.stringify(values) !== JSON.stringify(seed)
+  const isDirty = !!picked || JSON.stringify(values) !== JSON.stringify(seed)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
@@ -197,7 +215,41 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const canLogExpenseOnEdit = isEditing && !booking!.expense_id && canCreateExpense && !isFrozen && values.status !== 'cancelled'
   const cancelling = isEditing && values.status === 'cancelled' && booking!.status !== 'cancelled'
 
-  /** The expense that goes with the booking: paid by you, split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
+  const payers = offerable(participants ?? [])
+  const payerId = values.paidBy && payers.some((p) => p.user_id === values.paidBy) ? values.paidBy : (user?.id ?? '')
+  const payerSelect = (
+    <Select
+      label="Paid by"
+      fullWidth
+      value={payerId}
+      onChange={(e) => updateField('paidBy', e.target.value)}
+      options={payers.map((p) => ({ value: p.user_id, label: p.user_id === user?.id ? 'You' : p.user?.full_name || p.user?.email || 'Someone' }))}
+    />
+  )
+  const attached = bookingFileOf({ document_url: values.documentPath })
+
+  const pickFile = (file: File | undefined) => {
+    if (!file) return
+    if (file.size > FILE_LIMIT) return setFileProblem('That file is over 3 MB. Pick a smaller one.')
+    setFileProblem(null)
+    setPicked(file)
+  }
+  const openFile = async (path: string) => {
+    // the tab is opened inside the tap, or the browser blocks it
+    const tab = window.open('', '_blank')
+    try {
+      const url = await files.open(path)
+      if (tab) {
+        tab.opener = null
+        tab.location.href = url
+      } else window.location.assign(url)
+    } catch {
+      tab?.close()
+      showToast({ type: 'error', message: "Couldn't open the file", description: 'Check your connection and try again.' })
+    }
+  }
+
+  /** The expense that goes with the booking: paid by whoever is picked (you unless changed), split equally among everyone who is in. A foreign-currency booking brings its exchange rate; null when the rate cannot be found. */
   const buildExpense = async (amount: number, currency: string, title: string, vendor: string | null) => {
     // Same in-scope rule as new-expense defaults, cost per person and vote counts.
     const activeIds = inScopePeople(offerable(participants ?? []), trip.confirmation_enabled === true).map((p) => p.user_id)
@@ -212,7 +264,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       date,
       placeId: values.placeId,
       vendor,
-      paidBy: user!.id,
+      paidBy: payerId,
       splitUserIds: activeIds,
       fx: currency === baseCurrency ? null : fx,
     })
@@ -240,7 +292,21 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
   const handleSave = async (followUps?: { removeExpense: boolean; removeEvent: boolean }) => {
     if (!user || missing) return
 
-    const bookingFields = buildBookingColumns(values, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate })
+    let documentPath = values.documentPath ?? ''
+    if (picked && files.available) {
+      setSaving(true)
+      try {
+        if (uploaded.current?.file !== picked) uploaded.current = { file: picked, path: await files.upload(picked) }
+        documentPath = uploaded.current.path
+      } catch {
+        setSaving(false)
+        showToast({ type: 'error', message: 'Nothing was saved', description: "Couldn't add the file. Check your connection and try again." })
+        return
+      }
+      setSaving(false)
+    }
+
+    const bookingFields = buildBookingColumns({ ...values, documentPath }, { baseCurrency, tripZone: tz, tripId, editing: isEditing, seedDeadline: seed.cancellationDeadline, seedEndDate: seed.endDate, seedDocumentPath: seed.documentPath })
     const title = values.title.trim()
     const vendor = values.vendor.trim() || null
     const currency = values.currency || baseCurrency
@@ -349,10 +415,10 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={handleClose} closeDisabled={isSaving} size="lg" title={isEditing ? 'Edit booking' : 'Track a booking'}>
+    <Modal isOpen={isOpen} onClose={handleClose} closeDisabled={isSaving} size="lg" title={isEditing ? 'Edit booking' : 'Add a booking'}>
       <SheetForm
         onSubmit={() => guard.run(() => handleSave())}
-        submitLabel={isEditing ? 'Save booking' : 'Track booking'}
+        submitLabel={isEditing ? 'Save booking' : 'Add booking'}
         pending={isSaving}
         missing={missing}
         autoFocusSingleField={false}
@@ -366,7 +432,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
           autoFocus
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input id="booking-amount" label="Amount paid" type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
+          <Input id="booking-amount" label={values.status === 'paid' ? 'Amount paid' : 'Amount'} type="number" step="any" inputMode="decimal" value={values.amount} onChange={(e) => updateField('amount', e.target.value)} />
           <Input
             label="Currency"
             value={values.currency}
@@ -395,6 +461,52 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             { value: 'cancelled', label: 'Cancelled' },
           ]}
         />
+
+        {files.available && (
+          <div className="space-y-2">
+            {(picked || attached) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 break-all text-body text-[var(--text-primary)]">{picked ? picked.name : attached!.isPdf ? 'PDF attached' : 'Photo attached'}</span>
+                {!picked && (
+                  <Button variant="secondary" size="sm" onClick={() => void openFile(attached!.path)}>
+                    Open
+                  </Button>
+                )}
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  onClick={() => {
+                    if (picked) setPicked(null)
+                    else updateField('documentPath', '')
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>
+            )}
+            {!picked && !attached && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control text-body font-medium text-[var(--action-text)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--action)]">
+                <Icon name="upload" size={20} />
+                <span>Add a ticket or PDF</span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="sr-only"
+                  onChange={(e) => {
+                    pickFile(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+            )}
+            <p className="text-meta text-[var(--text-muted)]">Everyone on the trip can open this. Don&apos;t add passports.</p>
+            {fileProblem && (
+              <p role="alert" className="text-meta text-[var(--text-danger)]">
+                {fileProblem}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="-mx-4 divide-y divide-[var(--border-subtle)]">
           <Disclosure title="Free cancellation" defaultOpen={filled.cancellation}>
@@ -468,10 +580,11 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
             <input type="checkbox" checked={logExpense} onChange={(e) => setLogExpense(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
             <span className="text-body text-[var(--text-primary)]">
               Log this as an expense
-              <span className="block text-meta text-[var(--text-muted)]">Paid by you, split equally among everyone who&apos;s in (editable later).</span>
+              <span className="block text-meta text-[var(--text-muted)]">Split equally among everyone who&apos;s in (editable later).</span>
             </span>
           </label>
         )}
+        {canLogExpenseOnEdit && logExpense && payerSelect}
 
         {!isEditing && (
           <fieldset className="space-y-2">
@@ -503,11 +616,12 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
                   className="h-6 w-6 shrink-0 accent-[var(--action)]"
                 />
                 <span className="text-body text-[var(--text-primary)]">
-                  Expense, paid by you, split equally among everyone who&apos;s in (editable later)
+                  Expense, split equally among everyone who&apos;s in (editable later)
                   {!canCreateExpense && <span className="block text-meta text-[var(--text-muted)]">Enter an amount to enable</span>}
                 </span>
               </label>
             )}
+            {!isFrozen && values.createExpense && canCreateExpense && payerSelect}
           </fieldset>
         )}
       </SheetForm>

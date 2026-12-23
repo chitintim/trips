@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basicsBlockedReason, changedTripColumns, COMMON_ZONES, datesBlockedReason, movesBackwards, stageChoiceFor, STAGE_CHOICES, statusToWrite, zoneOptions } from './tripWizard'
+import { basicsBlockedReason, changedTripColumns, COMMON_ZONES, datesBlockedReason, movesBackwards, stageChoiceFor, STAGE_CHOICES, statusToWrite, zoneOptions, offeredReplyBy, repliesProblem } from './tripWizard'
 import { isValidZone } from '../../../lib/time'
 
 describe('stages', () => {
@@ -84,5 +84,25 @@ describe('changedTripColumns', () => {
     expect(changedTripColumns(trip, { ...same, name: ' Chamonix 2027 ', timeZone: 'Europe/Paris' })).toEqual({ name: 'Chamonix 2027', time_zone: 'Europe/Paris' })
     expect(changedTripColumns(trip, { ...same, status: 'booking_details', isPublic: true })).toEqual({ status: 'booking_details', is_public: true })
     expect(changedTripColumns({ ...trip, time_zone: 'Asia/Tokyo' }, { ...same, timeZone: '' })).toEqual({ time_zone: null })
+  })
+})
+
+describe('replies asked for as a trip is made', () => {
+  it('offers a date two weeks away only for a trip more than six weeks off', () => {
+    expect(offeredReplyBy('2027-01-01', '2027-02-13')).toBe('2027-01-15')
+    expect(offeredReplyBy('2027-01-01', '2027-02-12')).toBeNull()
+    expect(offeredReplyBy('2027-01-01', '')).toBeNull()
+  })
+  it('refuses places below 1 and a reply-by date that has passed', () => {
+    expect(repliesProblem('', '', '2027-01-01')).toBeNull()
+    expect(repliesProblem('8', '2027-01-01', '2027-01-01')).toBeNull()
+    expect(repliesProblem('0', '', '2027-01-01')?.field).toBe('trip-places')
+    expect(repliesProblem('2.5', '', '2027-01-01')?.field).toBe('trip-places')
+    expect(repliesProblem('', '2026-12-31', '2027-01-01')?.field).toBe('trip-reply-by')
+  })
+  it("puts the trip's zone and the phone's first in the zone list, once each", () => {
+    const values = zoneOptions(new Date('2027-01-01T00:00:00Z'), [], ['Asia/Tokyo', 'Europe/Paris', 'Asia/Tokyo']).map((o) => o.value)
+    expect(values.slice(0, 2)).toEqual(['Asia/Tokyo', 'Europe/Paris'])
+    expect(values.filter((v) => v === 'Asia/Tokyo')).toHaveLength(1)
   })
 })

@@ -36,7 +36,7 @@ beforeEach(() => {
 describe('RemindersOffCard', () => {
   it('asks to turn reminders on and merges over the existing settings', async () => {
     renderWithProviders(<RemindersOffCard trip={trip({ chase_settings: { delay_hours: 24 } })} />)
-    expect(screen.getByText('Reminders are off for this trip. Turn on?')).toBeTruthy()
+    expect(screen.getByText('Reminders are off')).toBeTruthy()
     fireEvent.click(screen.getByText('Turn on'))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ chase_settings: { delay_hours: 24, enabled: true, paused: false, auto_decide: false } }))
   })
@@ -45,7 +45,7 @@ describe('RemindersOffCard', () => {
     expect(on.queryByTestId('reminders-off-card')).toBeNull()
     on.unmount()
     renderWithProviders(<RemindersOffCard trip={trip({})} />)
-    fireEvent.click(screen.getByText('Not now'))
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
     expect(screen.queryByTestId('reminders-off-card')).toBeNull()
     expect(localStorage.getItem('reminders-card-dismissed:t1')).toBe('1')
   })

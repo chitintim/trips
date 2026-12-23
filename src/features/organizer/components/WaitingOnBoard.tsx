@@ -1,7 +1,12 @@
 import { MetaText } from '../../../components/ui/MetaText'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { formatRelative } from '../../../lib/time'
+import { formatRelative, todayLocal } from '../../../lib/time'
+import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet/ShareMessageSheet'
+import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
+import { useTripActivityLog } from '../lib/activity'
+import { everybodyMessage, nameList } from '../lib/reminderText'
+import { remindedToday } from '../lib/reminded'
 import { Badge, Button, Card, EmptyState, Icon, Row, Section, SegmentedControl, Skeleton, UserAvatar, formatDeadlineLabel } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -45,6 +50,16 @@ interface NudgeTarget {
   userId: string
   name: string
   blocker: Blocker
+  /** The to-dos the message is about; null: all of theirs. Read again from the live list, so it never asks for what has been done. */
+  todoIds: string[] | null
+}
+
+interface EverybodyTarget {
+  itemId: string
+  userIds: string[]
+  /** userId -> their to-do for it, to say when somebody has done it while the message is open. */
+  todoIds: Record<string, string>
+  message: string
 }
 
 /** "5 things" */
@@ -107,6 +122,9 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
   const [openId, setOpenId] = useState<string | null>(null)
   const [nudge, setNudge] = useState<NudgeTarget | null>(null)
   const [todosOpen, setTodosOpen] = useState(false)
+  const [everybody, setEverybody] = useState<EverybodyTarget | null>(null)
+  const { data: activity } = useActivityFeed(tripId)
+  const logActivity = useTripActivityLog(tripId)
 
   const people = useMemo(() => {
     const map = new Map<string, { name: string; avatarUrl: unknown; avatarData: unknown }>()
@@ -167,8 +185,20 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
   }
 
   const nameOf = (userId: string) => people.get(userId)?.name ?? waitingOn.byPerson.find((p) => p.userId === userId)?.name ?? 'Someone'
-  const startNudge = (userId: string, todo: Todo) => setNudge({ userId, name: nameOf(userId), blocker: todoToBlocker(todo) })
   const canNudge = (userId: string, todo: Todo) => canManageTrip && !isOrganiserOwn(todo) && userId !== user?.id
+  /** A reminder about these to-dos, or (`todos` null) about everything they owe. */
+  const startNudge = (userId: string, todos: Todo[] | null) => {
+    const list = todos ?? (waitingOn.byUser.get(userId) ?? []).filter((t) => canNudge(userId, t))
+    if (list.length === 0) return
+    setNudge({ userId, name: nameOf(userId), blocker: todoToBlocker(list[0]), todoIds: todos ? todos.map((t) => t.id) : null })
+  }
+  const nudgeItems = nudge
+    ? (waitingOn.byUser.get(nudge.userId) ?? []).filter((t) => canNudge(nudge.userId, t) && (!nudge.todoIds || nudge.todoIds.includes(t.id))).map(todoToBlocker)
+    : []
+  const reminders = remindedToday(activity ?? [], todayLocal())
+  const doneSince = everybody
+    ? everybody.userIds.filter((userId) => !waitingOn.byUser.get(userId)?.some((t) => t.id === everybody.todoIds[userId]))
+    : []
   const nothing = waitingOn.byPerson.length === 0
   const tripFinished = isTripFinished(trip)
   const mayAdd = canManageTrip && !tripFinished
@@ -179,7 +209,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
     const reminded = lastReminded.get(person.userId)
     const first = person.todos.find((t) => canNudge(person.userId, t))
     const after = [
-      reminded && showLastReminded(reminded, tripFinished) ? `Last reminded ${formatRelative(reminded).toLowerCase()}` : null,
+      reminders.has(person.userId) ? 'Reminded today' : reminded && showLastReminded(reminded, tripFinished) ? `Last reminded ${formatRelative(reminded).toLowerCase()}` : null,
       escalated.has(person.userId) ? 'needs a personal reminder' : null,
     ].filter(Boolean)
     const name = info?.name ?? person.name
@@ -228,7 +258,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
                   </>
                 ) : undefined
               }
-              onClick={nudgeable ? () => startNudge(person.userId, todo) : undefined}
+              onClick={nudgeable ? () => startNudge(person.userId, [todo]) : undefined}
               chevron={false}
               trailing={nudgeable ? <Icon name="bell" size={20} className="text-[var(--text-muted)]" /> : undefined}
             />
@@ -236,7 +266,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
         })}
         {first && (
           <div className="inset-line px-4 pb-4 pt-3">
-            <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, first)}>
+            <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, null)}>
               Send a reminder
             </Button>
           </div>
@@ -246,6 +276,10 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
   }
 
   const itemRow = (item: WaitingOnItem) => {
+    const asked = item.userIds.filter((userId) => {
+      const todo = waitingOn.byUser.get(userId)?.find((t) => t.id === item.todoIds[userId])
+      return !!todo && canNudge(userId, todo)
+    })
     const progress = progressLabel(item)
     // Who it is still waiting on, by first name. Not for the organisers' own jobs: any one of them can do those.
     const left = item.group === 'organiser' ? null : leftLabel(item.userIds.map((id) => nameOf(id).split(' ')[0]))
@@ -274,12 +308,35 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
               title={name}
               meta={nudgeable ? 'Send a reminder' : undefined}
               label={nudgeable ? `Send a reminder to ${name} about this` : undefined}
-              onClick={nudgeable ? () => startNudge(userId, todo) : undefined}
+              onClick={nudgeable ? () => startNudge(userId, [todo]) : undefined}
               chevron={false}
               trailing={nudgeable ? <Icon name="bell" size={20} className="text-[var(--text-muted)]" /> : undefined}
             />
           )
         })}
+        {asked.length > 1 && (
+          <div className="inset-line px-4 pb-3 pt-3">
+            <Button
+              variant="secondary"
+              fullWidth
+              leftIcon={<Icon name="bell" size={20} />}
+              onClick={() => {
+                const names = asked.map(nameOf)
+                const firsts = names.map((n) => n.split(' ')[0])
+                const shown = new Set(firsts).size === firsts.length ? firsts : names
+                setEverybody({
+                  itemId: item.entityId,
+                  userIds: asked,
+                  todoIds: item.todoIds,
+                  // A payment link is one person's own: everybody gets Settle up.
+                  message: everybodyMessage(shown, item.shortTitle ?? item.title, item.kind === 'pay' ? '?open=settle' : item.link, { tripId }),
+                })
+              }}
+            >
+              One message to everybody
+            </Button>
+          </div>
+        )}
         {item.kind === 'task' && canManageTrip && (
           <div className="px-4 pb-3 pt-1">
             <Button variant="secondary" size="sm" onClick={() => setTodosOpen(true)}>
@@ -343,19 +400,33 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
 
       {nothing && gaps.length === 0 && <EmptyState title={WAITING_ON_EMPTY} compact />}
 
-      {!nothing && <Card noPadding>{view === 'person' ? waitingOn.byPerson.map(personRow) : waitingOn.byItem.map(itemRow)}</Card>}
-
       {notAsking && <p className="text-meta text-[var(--text-muted)]">{notAsking}</p>}
+
+      {!nothing && <Card noPadding>{view === 'person' ? waitingOn.byPerson.map(personRow) : waitingOn.byItem.map(itemRow)}</Card>}
 
       {nudge && (
         <NudgeDraftSheet
-          key={`${nudge.userId}:${nudge.blocker.kind}:${nudge.blocker.entityId ?? ''}`}
           isOpen
           onClose={() => setNudge(null)}
           tripId={tripId}
           targetUserId={nudge.userId}
           targetName={nudge.name}
           blocker={nudge.blocker}
+          blockers={nudgeItems}
+        />
+      )}
+
+      {everybody && (
+        <ShareMessageSheet
+          title="Message everybody"
+          intro={doneSince.length > 0 ? `${nameList(doneSince.map(nameOf))} ${doneSince.length === 1 ? 'has' : 'have'} done it since you opened this.` : undefined}
+          message={everybody.message}
+          onClose={() => setEverybody(null)}
+          onSent={() => {
+            for (const userId of everybody.userIds) {
+              logActivity({ verb: 'nudge_drafted', entity: { type: 'user', id: userId, label: nameOf(userId) }, metadata: { entity_id: everybody.itemId } })
+            }
+          }}
         />
       )}
 

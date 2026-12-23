@@ -21,6 +21,8 @@ export interface BookingFormFields {
   notes: string
   optionId: string
   placeId: string | null
+  /** Storage path of the ticket or PDF, '' for none. */
+  documentPath?: string
 }
 
 /** Why the end date cannot be saved, or null when it is fine. The database applies the same rule. */
@@ -37,12 +39,14 @@ export function endDateProblem(bookingDate: string, endDate: string): string | n
  */
 export function buildBookingColumns(
   values: BookingFormFields,
-  opts: { baseCurrency: string; tripZone: string; tripId?: string; editing: boolean; seedDeadline: string; seedEndDate?: string }
+  opts: { baseCurrency: string; tripZone: string; tripId?: string; editing: boolean; seedDeadline: string; seedEndDate?: string; seedDocumentPath?: string }
 ): Record<string, unknown> {
   const amount = values.amount.trim() === '' ? null : Number(values.amount)
   const deadlineChanged = !opts.editing || values.cancellationDeadline !== opts.seedDeadline
   const endDate = values.endDate ?? '' // a draft saved before this field existed has none
   const endDateChanged = endDate !== (opts.editing ? (opts.seedEndDate ?? '') : '')
+  const documentPath = values.documentPath ?? ''
+  const documentChanged = documentPath !== (opts.editing ? (opts.seedDocumentPath ?? '') : '')
   return {
     ...(opts.editing ? {} : { trip_id: opts.tripId }),
     title: values.title.trim(),
@@ -52,6 +56,7 @@ export function buildBookingColumns(
     currency: values.currency || opts.baseCurrency,
     booking_date: values.bookingDate || null,
     ...(endDateChanged ? { end_date: endDate || null } : {}),
+    ...(documentChanged ? { document_url: documentPath || null } : {}),
     ...(deadlineChanged ? { cancellation_deadline: values.cancellationDeadline ? fromZonedInput(values.cancellationDeadline, opts.tripZone) : null } : {}),
     refundable: values.refundable,
     status: values.status,

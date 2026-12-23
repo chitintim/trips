@@ -9,6 +9,7 @@ import { ActivityFeedPanel } from './ActivityFeedPanel'
 import { EmailsPanel } from './EmailsPanel'
 import { ChaseSettingsSheet } from './ChaseSettingsSheet'
 import { RemindersOffCard } from './RemindersOffCard'
+import { PlanNextTripRow } from './PlanNextTripRow'
 import { parseChaseSettings } from '../lib/chaseSettings'
 import { remindersCardShows } from '../lib/remindersCard'
 
@@ -91,6 +92,8 @@ export function OrganizerConsole({ tripId, initialView = 'waiting' }: OrganizerC
           { value: 'emails', label: 'Emails' },
         ]}
       />
+
+      <PlanNextTripRow trip={trip} />
 
       {view === 'waiting' && (
         <>

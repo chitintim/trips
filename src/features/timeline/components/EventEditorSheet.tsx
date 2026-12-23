@@ -8,7 +8,7 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
 import { dateNote } from '../../../lib/tripWindow'
 import { isMyPlanItem, saveMyPlanItem, myPlanItemErrorMessage } from '../../plan/lib/myPlanItems'
 import { useCreateTimelineEvent, useUpdateTimelineEvent, useDeleteTimelineEvent } from '../../../lib/queries/useTimeline'
-import { useParticipants } from '../../../lib/queries/useTrip'
+import { useAllParticipants, useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { PlacePicker, PlaceChip } from '../../places'
 import { formatMoney } from '../../../lib/money'
@@ -109,6 +109,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const updateEvent = useUpdateTimelineEvent(tripId)
   const deleteEvent = useDeleteTimelineEvent(tripId)
   const { data: participants } = useParticipants(tripId)
+  const { data: everyone } = useAllParticipants(tripId)
   const logActivity = useTripActivityLog(tripId)
 
   // Prefilled creates (companion suggestions) get their own draft key per
@@ -148,6 +149,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy
   const activeParticipants = (participants ?? []).filter((p) => p.active !== false)
   const allSelected = values.participantIds === null
+  // Someone who has left the trip but is on this event stays on it, shown and ticked, unless unticked.
+  const leftPeople = participants
+    ? (event?.participant_ids ?? [])
+        .filter((id) => !activeParticipants.some((p) => p.user_id === id))
+        .map((id) => ({ user_id: id, name: everyone?.find((p) => p.user_id === id)?.user?.full_name || 'Former member' }))
+    : []
   const currencyChoices = Array.from(new Set([values.costCurrency, tripCurrency, 'GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD']))
   const costAmountNumber = Number(values.costAmount)
   const costPreview =
@@ -164,7 +171,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       const current = prev.participantIds ?? activeParticipants.map((p) => p.user_id)
       const next = current.includes(userId) ? current.filter((id) => id !== userId) : [...current, userId]
       // If every active participant ends up selected, collapse back to "everyone" (null).
-      const isEveryone = activeParticipants.every((p) => next.includes(p.user_id))
+      // "Everyone" does not include someone who has left, so keep the list while one of them is on it.
+      const isEveryone = activeParticipants.every((p) => next.includes(p.user_id)) && !leftPeople.some((p) => next.includes(p.user_id))
       return { ...prev, participantIds: isEveryone ? null : next }
     })
   }
@@ -187,7 +195,9 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
     }
 
     // An empty list would be read as "everyone" (the event's cost is split across the whole trip) while no name is ticked.
-    if (!memberMode && values.participantIds?.length === 0) {
+    // One already stored that way is left untouched (its title and time can still be changed).
+    const storedEmpty = event?.participant_ids?.length === 0
+    if (!memberMode && values.participantIds?.length === 0 && !storedEmpty) {
       showToast({ type: 'error', message: "Choose who it's for" })
       return
     }
@@ -237,7 +247,9 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
 
     try {
       if (isEditing) {
-        await updateEvent.mutateAsync({ id: event!.id, update: fields })
+        const untouchedEmpty = storedEmpty && values.participantIds?.length === 0
+        const { participant_ids, ...others } = fields
+        await updateEvent.mutateAsync({ id: event!.id, update: untouchedEmpty ? others : { ...others, participant_ids } })
         logActivity({ verb: 'event_updated', entity: { type: 'timeline_event', id: event!.id, label: fields.title } })
         showToast({ type: 'success', message: 'Event updated' })
       } else {
@@ -421,6 +433,11 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
                 </Chip>
               )
             })}
+            {leftPeople.map((p) => (
+              <Chip key={p.user_id} selected={values.participantIds?.includes(p.user_id) ?? false} onClick={() => toggleParticipant(p.user_id)}>
+                {p.name} (left the trip)
+              </Chip>
+            ))}
           </div>
         </div>
         )}

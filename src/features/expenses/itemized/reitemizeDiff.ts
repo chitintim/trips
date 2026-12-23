@@ -102,7 +102,7 @@ const listNames = (names: string[]) =>
  */
 export function clearedClaimsWarningText(
   names: string[],
-  opts: { all?: boolean; claimCount?: number; leftoversCleared?: boolean; reconfirmCount?: number } = {}
+  opts: { all?: boolean; claimCount?: number; leftoversCleared?: boolean; reconfirmCount?: number; tableResplit?: boolean } = {}
 ): string {
   const n = names.length
   const who = n === 1 ? "1 person's claim" : `${n} people's claims`
@@ -119,6 +119,7 @@ export function clearedClaimsWarningText(
   }
   const r = opts.reconfirmCount ?? 0
   if (r > 0) parts.push(`${r} ${r === 1 ? 'person who said' : 'people who said'} "That's everything" will be asked to check again.`)
-  if (opts.leftoversCleared) parts.push('Shared leftovers are reset too.')
+  if (opts.leftoversCleared) parts.push(parts.length > 0 ? 'Shared leftovers are reset too.' : 'Shared leftovers will be reset, so what people owe will change.')
+  if (opts.tableResplit) parts.push('Items shared by the whole table will be split again between the people ticked.')
   return parts.join(' ')
 }

@@ -23,6 +23,8 @@ export interface ClearClaimsPreview {
   claimCount?: number
   all?: boolean
   leftoversCleared?: boolean
+  /** Items shared by the whole table would be split again (the people or the payer changed). */
+  tableResplit?: boolean
 }
 
 export interface ItemizedSaveParams {
@@ -60,7 +62,7 @@ export interface ItemizedEditorScreenProps {
   draftEnabled?: boolean
   /** Storage path of the source receipt, if any -- lets the user double-check ambiguous fields against the original image without leaving this screen (audit finding #3d). */
   receiptPath?: string | null
-  /** Everyone who can be on the receipt (the trip's active participants). */
+  /** Everyone who can be on the receipt: the trip's active participants, plus (marked inactive) anyone already on it who has left. */
   participants: ParticipantWithUser[]
   /** Who is ticked in "Who was at this meal?" to start with. */
   initialParticipantIds: string[]
@@ -123,7 +125,7 @@ export function ItemizedEditorScreen({
   }
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
-  // Only people the chip row can show count. Someone ticked and since removed from the trip must not keep Save on: an empty list means "everyone" to the
+  // Only people the chip row can show count. Someone ticked whom it cannot show must not keep Save on: an empty list means "everyone" to the
   // database. With the people not loaded yet nobody counts.
   const present = useMemo(() => {
     const known = new Set(participants.map((p) => p.user_id))
@@ -147,6 +149,9 @@ export function ItemizedEditorScreen({
     const p = participants.find((x) => x.user_id === userId)
     return p?.user.full_name || p?.user.email || 'Someone'
   }
+
+  // What the confirm dialog is about: claims, people asked to check again, or only the money moving.
+  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && !pendingClear.reconfirmUserIds?.length
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
@@ -180,7 +185,7 @@ export function ItemizedEditorScreen({
         setChecking(true)
         try {
           const preview = await onPreviewClear(params)
-          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0)) {
+          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0 || preview.leftoversCleared || preview.tableResplit)) {
             setPendingClear(preview)
             return
           }
@@ -325,13 +330,14 @@ export function ItemizedEditorScreen({
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />
       )}
 
-      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? 'Change what people owe?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
         <p className="text-sm text-[var(--text-secondary)]">{pendingClear
             ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
                 all: pendingClear.all,
                 claimCount: pendingClear.claimCount,
                 leftoversCleared: pendingClear.leftoversCleared,
                 reconfirmCount: pendingClear.reconfirmUserIds?.length,
+                tableResplit: pendingClear.tableResplit,
               })
             : ''}</p>
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
@@ -345,7 +351,7 @@ export function ItemizedEditorScreen({
               void guarded(runSave)
             }}
           >
-            {pendingClear?.all ? 'Clear all claims and save' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+            {pendingClear?.all ? 'Clear all claims and save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
           </Button>
         </div>
       </Modal>

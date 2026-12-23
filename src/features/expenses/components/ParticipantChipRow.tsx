@@ -27,6 +27,7 @@ export function ParticipantChipRow({ participants, selectedUserIds, onToggle, di
             icon={<UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />}
           >
             {p.user.full_name || p.user.email}
+            {p.active === false && ' (left the trip)'}
           </Chip>
         )
       })}

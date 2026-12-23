@@ -24,21 +24,23 @@ function removedPersonOnReceipt(mock: MockBackend) {
   mock.db.expenses.find((e) => e.id === ID.expReceipt)!.participant_ids = [ID.gina, ID.olive, ID.pat]
 }
 
-test('a removed person cannot keep Save on with nobody ticked', async ({ page, mock }) => {
+test('unticking everyone, the person who left included, turns Save off', async ({ page, mock }) => {
   removedPersonOnReceipt(mock)
   await openEdit(page, mock, 'Izakaya receipt')
+  await chip(page, 'Gina Going \\(left the trip\\)').click()
   await chip(page, 'Olive Organiser').click()
   await chip(page, 'Pat Participant').click()
   await expect(saveItems(page)).toBeDisabled()
   expect(mock.writesTo('rpc/reitemize_expense')).toHaveLength(0)
 })
 
-test('a removed person is dropped from the saved list', async ({ page, mock }) => {
+test('a person who left the trip is shown and stays on the receipt', async ({ page, mock }) => {
   removedPersonOnReceipt(mock)
   await openEdit(page, mock, 'Izakaya receipt')
+  await expect(chip(page, 'Gina Going \\(left the trip\\)')).toBeVisible()
   await saveItems(page).click()
   await expect.poll(() => savedPeople(mock).length).toBe(1)
-  expect(savedPeople(mock)[0].slice().sort()).toEqual([ID.olive, ID.pat].sort())
+  expect(savedPeople(mock)[0].slice().sort()).toEqual([ID.olive, ID.pat, ID.gina].sort())
 })
 
 test('a plain split among some people, itemised, saves those people and not everyone', async ({ page, mock }) => {

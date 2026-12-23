@@ -125,6 +125,21 @@ const dumpExp = async eid => JSON.stringify([
   await SET(2, SB.id, [{ line_item_id: SB.lines[0], shared_by_all: true }, { line_item_id: SB.lines[1], shared_by_all: true }])
   await REIT(2, SB.id, {}, [LN(SB.lines[0], 'bread', 1, 9, 9.3), LN(SB.lines[1], 'rest!', 1, 21, 21)])
   eq('unchanged line keeps shared_by_all (its claims were re-split on the new total); the changed line is reset and cleared', (await qa(`select name_original n, shared_by_all s, (select count(*)::int from expense_item_claims c where c.line_item_id=li.id) c, (select sum(amount_owed)::float from expense_item_claims c where c.line_item_id=li.id) a from expense_line_items li where expense_id=$1 order by line_number`, [SB.id])).map(r => [r.n, r.s, r.c, r.a]), [['bread', true, 3, 9.3], ['rest!', false, 0, null]])
+  // someone who LEFT the trip stays on the receipt as long as the list the editor sends names them: their share of a table item does not move
+  {
+    const LF = await mkExpense({ payer: 2, amount: 60, desc: 'Somebody left', tagged: [2, 3, 4], lines: [['banquet', 1, 60]] })
+    await SET(2, LF.id, [{ line_item_id: LF.lines[0], shared_by_all: true }])
+    const shares = async () => (await claimRows(LF.id)).map(r => [r.u, r.a])
+    const even = sortU([2, 3, 4]).map(u => [u, 20])
+    eq('left the trip: 20 / 20 / 20 to start', await shares(), even)
+    await db.query(`update trip_participants set active=false where trip_id=$1 and user_id=$2`, [T, U(4)])
+    const keep = await REIT(2, LF.id, { participant_ids: [U(2), U(3), U(4)] }, [LN(LF.lines[0], 'banquet', 1, 60, 60)])
+    ok('left the trip: a save naming them is accepted', !keep.e, keep.e?.message)
+    eq('left the trip: still 20 / 20 / 20', await shares(), even)
+    await REIT(2, LF.id, { participant_ids: [U(2), U(3)] }, [LN(LF.lines[0], 'banquet', 1, 60, 60)])
+    eq('left the trip: only a list without them (an explicit untick) moves their share', await shares(), sortU([2, 3]).map(u => [u, 30]))
+    await db.query(`update trip_participants set active=true where trip_id=$1 and user_id=$2`, [T, U(4)])
+  }
   // currency change: nothing is unchanged
   const CC = await mkExpense({ payer: 2, amount: 20, desc: 'Currency change', tagged: [2, 3], lines: [['a', 1, 20]] })
   await assign(CC, { 0: 3 })

@@ -13,8 +13,8 @@ import type { ExpenseWizardDraft } from './wizardState'
 export const NOBODY_CHOSEN_MESSAGE = 'Choose who was at this meal.'
 
 /**
- * The people to store on an itemised expense: only those still on the trip (`rosterIds`, when given). The database reads an empty list there as
- * EVERYONE on the trip, so one is refused rather than sent.
+ * The people to store on an itemised expense: only those the screen can show (`rosterIds`, when given: the people on the trip, plus anyone already on
+ * the expense who has since left it). The database reads an empty list there as EVERYONE on the trip, so one is refused rather than sent.
  */
 function peopleOnItemised(ids: string[], rosterIds?: readonly string[]): string[] {
   const kept = rosterIds ? ids.filter((id) => rosterIds.includes(id)) : ids

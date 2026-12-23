@@ -58,7 +58,7 @@ test('changing the scanned currency asks which was meant and writes nothing unti
   await scanThenChoosePounds(page, mock)
   await expect(dialog(page).getByText('The receipt was read as ¥2,000. You chose pounds.')).toBeVisible()
   await itemise(page).click()
-  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Answer the question above first.' })).toBeVisible()
   await expect(saveItems(page)).toHaveCount(0)
   await dialog(page).getByRole('textbox', { name: 'Amount' }).press('Enter')
   expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)

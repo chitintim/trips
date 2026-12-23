@@ -16,14 +16,14 @@ import {
   step, hasItems, backDiscards, splitLocked, peopleAtMeal, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
 } from './editorState'
 import { heldOf, isAmbiguous, askedOf, canonicalText, type Held } from './heldMoney'
-import { amountChoices } from './amountChoices'
-import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Question } from './readCurrency'
+import { amountChoices, readingsSentence } from './amountChoices'
+import { currencyQuestion, pendingCurrency, agreement, CURRENCY_FIRST, type AnswerId, type Question } from './readCurrency'
 import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { participantSelectionChanged } from './wizardState'
-import { rebase, changedOnly, moneyKey } from './rebase'
+import { rebase, changedOnly, moneyKey, keptLine } from './rebase'
 import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
@@ -718,6 +718,13 @@ function check(before: World, after: World, name: string) {
       const now = draft.items?.lineItems.find((x) => x.nameOriginal === l.nameOriginal && x.lineTotal === l.lineTotal)
       if (now) expect(now.total?.minor ?? null, `a line was read by ${name}`).toBeNull()
     }
+  }
+
+  // The sentence over the cards counts them.
+  const box = askedOf(draft.amount, draft.money, draft.currency)
+  if (box && !questionOf(after)) {
+    const ask = amountChoices({ text: draft.amount, from: box.from, to: draft.currency, place: 'amount', after: (read) => questionOf(run(after, { type: 'readAs', text: read })) })
+    if (ask) expect(readingsSentence(draft.amount, ask.choices.length), 'the sentence counts its cards').toBe(`"${draft.amount}" can be read ${ask.choices.length === 3 ? 'three' : 'two'} ways.`)
   }
 
   // Whatever waits for an answer has one.
@@ -1535,4 +1542,46 @@ it("a scan's offer is still there after somebody else's change is taken in", () 
   const session = { ...openingSession({ editing: null, initial: start, restored: false, parsed: null, receipt: null, receiptPath: null }), offer: { amount: '12', currency: 'GBP' } as never }
   const next = step({ draft: start, session }, { type: 'rebase', draft: start, keepScreen: true, saved: { lines: 0, claims: 0, rate: { currency: 'GBP', rate: null }, items: undefined } })
   expect(next.session.offer).toEqual(session.offer)
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else changes the saved expense: the receipt photo, and what "Keep my form as it is" keeps
+// ---------------------------------------------------------------------------
+
+describe('the receipt photo and "keep my form": every pair of changes', () => {
+  const base = (receipt: string | null) => ({ ...savedExpense({}), receipt_url: receipt }) as ExpenseWithDetails
+  const PHOTOS = [null, 'a', 'b']
+  const MINE_PHOTO = [null, 'a', 'picked']
+  const EDITS: Array<Partial<ExpenseWizardDraft>> = [{}, { description: 'Ramen' }, { amount: '4000' }, { paymentDate: '2026-02-03' }]
+
+  it('a photo somebody removed or replaced is said in words, both attaching is two cards, and the kept line says what stays', () => {
+    let cases = 0
+    for (const was of [null, 'a']) for (const theirs of PHOTOS) for (const mine of MINE_PHOTO) for (const theirEdit of EDITS) for (const myEdit of EDITS) {
+      const b = opened(base(was))
+      const m = { ...b, ...myEdit, ...(myEdit.amount && { money: undefined }), receiptPath: mine }
+      const t = { ...b, ...theirEdit, ...(theirEdit.amount && { money: undefined }), receiptPath: theirs }
+      const r = rebase(b, m, t, {}, (id) => id)
+      cases++
+      const row = r.rows.find((x) => x.id === 'receiptPath')
+      if (theirs === was) expect(row).toBeUndefined()
+      else if (theirs === null) expect(row?.text).toBe('They removed it.')
+      else if (was !== null) expect(row?.text).toBe('They attached a different one.')
+      else expect(row?.text).toBe('They attached one.')
+      if (theirs && theirs !== was && mine === 'picked') {
+        const c = r.conflicts.find((x) => x.id === 'receiptPath')!
+        expect([c.their.value, c.mine.value]).toEqual(['Use their photo', 'Use my photo'])
+      }
+      const line = keptLine(r)
+      expect(line).toMatch(/ Nothing is saved yet\.$/)
+      if (r.conflicts.length !== 1) expect(line).toBe('What you entered stays. Nothing is saved yet.')
+      else if (r.conflicts[0].id === 'money') expect(line).toBe('Your ¥4,000 split stays. Nothing is saved yet.')
+      else if (r.conflicts[0].id === 'description') expect(line).toBe('Your title "Ramen" stays. Nothing is saved yet.')
+      else expect(line).toMatch(/^(Your .+ stays|What you entered stays)\./)
+    }
+    expect(cases).toBeGreaterThan(200)
+  })
+
+  it('the currency question has one line for the buttons that wait for it', () => {
+    expect(CURRENCY_FIRST).toBe('Answer the question above first.')
+  })
 })

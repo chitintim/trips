@@ -46,6 +46,8 @@ export interface Conflict {
   before?: string
   mine: CardSide
   their: CardSide
+  /** What "Keep my form as it is" keeps, as said: "Your £240.00 split". */
+  kept: string
 }
 /** One thing the other person changed: what to say about it. */
 export interface ChangedRow {
@@ -69,6 +71,12 @@ export interface Rebased {
 }
 
 type NameOf = (id: string) => string
+
+/** The line under "Keep my form as it is": what stays, from the conflict. */
+export function keptLine(result: Pick<Rebased, 'conflicts'>): string {
+  const [only, ...more] = result.conflicts
+  return only && more.length === 0 && only.kept ? `${only.kept} stays. Nothing is saved yet.` : 'What you entered stays. Nothing is saved yet.'
+}
 
 const lineKey = (l: ItemizedLineItemDraft) => json([l.nameOriginal.trim(), Number(l.quantity), l.total?.minor ?? l.lineTotal.trim()])
 const adjustKey = (d: ItemizedDraft) => json([d.adjustments, d.flatTaxMinor ?? 0, d.flatServiceMinor ?? 0, d.roundingMinor ?? 0, d.unreadable ?? null])
@@ -191,6 +199,10 @@ export function rebase(
     card: (d: ExpenseWizardDraft, whose: 'base' | 'mine' | 'theirs') => CardSide
     before?: () => string | undefined
     row?: () => { text: string; lines?: string[] }
+    /** "Your title "Ramen"", from the card of what this person entered. Unset: "What you entered". */
+    kept?: (mine: CardSide) => string
+    /** The sentence for the list of changes, where "was, now" says nothing. */
+    said?: () => string
     apart?: (a: CardSide, b: CardSide) => [CardSide, CardSide]
   }
   let draft: ExpenseWizardDraft = { ...mine }
@@ -200,12 +212,12 @@ export function rebase(
     const [was, me, them] = [key(base), key(mine), key(theirs)]
     if (them === was) return 'mine'
     const [before, now] = [words(base), words(theirs)]
-    changes.push(before === now ? `${label}: changed by them.` : `${label}: was ${before}, now ${now}.`)
+    changes.push(shown.said ? shown.said() : before === now ? `${label}: changed by them.` : `${label}: was ${before}, now ${now}.`)
     rows.push({ id, name: label, ...(shown.row ? shown.row() : { text: wasNow(shown.card(base, 'base').value, shown.card(theirs, 'theirs').value) }) })
     if (me === was || me === them) return 'theirs'
     let [a, b] = [shown.card(mine, 'mine'), shown.card(theirs, 'theirs')]
     if (shown.apart) [a, b] = shown.apart(a, b)
-    conflicts.push({ id, label, yours: words(mine), theirs: words(theirs), thing: shown.thing, before: shown.before ? shown.before() : shown.card(base, 'base').value, mine: a, their: b })
+    conflicts.push({ id, label, yours: words(mine), theirs: words(theirs), thing: shown.thing, before: shown.before ? shown.before() : shown.card(base, 'base').value, mine: a, their: b, kept: shown.kept?.(a) ?? '' })
     return choices[id] ?? 'theirs'
   }
   const take = <K extends keyof ExpenseWizardDraft>(fields: K[]) => {
@@ -214,22 +226,27 @@ export function rebase(
   const field = <K extends keyof ExpenseWizardDraft>(f: K, label: string, words: (d: ExpenseWizardDraft) => string, shown: Shown) => {
     if (side(f, label, (d) => json(typeof d[f] === 'string' ? (d[f] as string).trim() : (d[f] ?? null)), words, shown) === 'theirs') take([f])
   }
-  const plainly = (thing: string, value: (d: ExpenseWizardDraft, whose: 'base' | 'mine' | 'theirs') => string): Shown => ({ thing, card: (d, whose) => ({ value: value(d, whose), lines: [] }) })
+  const plainly = (thing: string, value: (d: ExpenseWizardDraft, whose: 'base' | 'mine' | 'theirs') => string, kept?: (value: string) => string): Shown => ({ thing, card: (d, whose) => ({ value: value(d, whose), lines: [] }), ...(kept && { kept: (card: CardSide) => kept(card.value) }) })
 
-  field('description', 'What it was for', (d) => `"${d.description}"`, plainly('the title', (d) => d.description))
-  field('vendorName', 'Shop or place', (d) => (d.vendorName ? `"${d.vendorName}"` : 'blank'), plainly('the shop or place', (d) => d.vendorName || 'No shop or place'))
-  field('category', 'Category', (d) => categoryLabel(d.category), plainly('the category', (d) => categoryLabel(d.category)))
-  field('paymentDate', 'Date', (d) => d.paymentDate, plainly('the date', (d) => formatDate(d.paymentDate)))
+  field('description', 'What it was for', (d) => `"${d.description}"`, plainly('the title', (d) => d.description, (v) => `Your title "${v}"`))
+  field('vendorName', 'Shop or place', (d) => (d.vendorName ? `"${d.vendorName}"` : 'blank'), plainly('the shop or place', (d) => d.vendorName || 'No shop or place', (v) => `Your shop or place "${v}"`))
+  field('category', 'Category', (d) => categoryLabel(d.category), plainly('the category', (d) => categoryLabel(d.category), (v) => `Your category "${v}"`))
+  field('paymentDate', 'Date', (d) => d.paymentDate, plainly('the date', (d) => formatDate(d.paymentDate), (v) => `Your date, ${v},`))
   field('paidBy', 'Who paid', (d) => nameOf(d.paidBy), {
     thing: 'who paid',
+    kept: (card) => `Your choice of who paid, ${card.value},`,
     card: (d) => ({ value: person(d.paidBy), lines: hasLeft(d.paidBy) ? ['Has left the trip.'] : [] }),
   })
+  /** What they did to the photo, in words: a path says nothing. */
+  const photo = !theirs.receiptPath ? 'removed it' : base.receiptPath ? 'attached a different one' : 'attached one'
   field('receiptPath', 'Receipt photo', (d) => (d.receiptPath ? 'attached' : 'none'), {
-    ...plainly('the receipt photo', (d, whose) => (!d.receiptPath ? 'No photo' : whose === 'mine' ? 'Your photo' : 'Their photo')),
+    ...plainly('the receipt photo', (d, whose) => (!d.receiptPath ? 'No photo' : whose === 'mine' ? 'Use my photo' : 'Use their photo'), (v) => (v === 'No photo' ? '' : 'Your photo')),
     // There are no words for the photo it had before: said only where it had none.
     before: () => (base.receiptPath ? undefined : 'No photo'),
+    row: () => ({ text: `They ${photo}.` }),
+    said: () => `Receipt photo: they ${photo}.`,
   })
-  field('fxRateOverride', 'Exchange rate', (d) => d.fxRateOverride ?? 'automatic', plainly('the exchange rate', (d) => d.fxRateOverride ?? 'Automatic rate'))
+  field('fxRateOverride', 'Exchange rate', (d) => d.fxRateOverride ?? 'automatic', plainly('the exchange rate', (d) => d.fxRateOverride ?? 'Automatic rate', (v) => `Your exchange rate (${v})`))
 
   const byItems = [base, mine, theirs].every((d) => d.splitMode === 'itemized' && d.currency === base.currency)
   if (!byItems) {
@@ -242,6 +259,7 @@ export function rebase(
       thing: 'the amount and split',
       card,
       before: () => moneyTotal(card(base)),
+      kept: (c) => `Your ${moneyTotal(c)} split`,
       row: () => {
         const [was, now] = [card(base), card(theirs)]
         if (json(was) === json(now)) return { text: SAME }
@@ -292,6 +310,7 @@ export function rebase(
       before: a ? lineAmount(a, cur) : undefined,
       mine: b ? { value: `${lineName(b)} ${lineAmount(b, cur)}${c && c.quantity !== b.quantity ? `, quantity ${b.quantity}` : ''}`, lines: [] } : { value: `Leave ${name} out`, lines: [], deleted: true },
       their: c ? { value: `${lineName(c)} ${lineAmount(c, cur)}${b && c.quantity !== b.quantity ? `, quantity ${c.quantity}` : ''}`, lines: [] } : { value: `Leave ${name} out`, lines: [], deleted: true },
+      kept: '',
     })
     return choices[id] === 'mine' ? b : c
   }
@@ -327,6 +346,7 @@ export function rebase(
         before: words(was).split(', ').map(lower).join(', '),
         mine: { value: words(me), lines: [] },
         their: { value: words(them), lines: [] },
+        kept: '',
       })
       if (choices.adjustments !== 'mine') adjust = them
     }

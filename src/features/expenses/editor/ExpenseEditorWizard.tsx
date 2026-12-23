@@ -70,6 +70,9 @@ import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseR
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { Trip } from '../../../types'
 
+/** Stands for a photo picked on the form and not uploaded yet, when the form is compared with what somebody else saved. */
+const PICKED_HERE = 'picked-here'
+
 /** A readable message from whatever was thrown (supabase errors are plain objects, not Errors); a frozen-trip refusal gets its plain wording. */
 const errorText = describeWriteError
 
@@ -425,7 +428,7 @@ export function ExpenseEditorWizard({
     return JSON.stringify([s.screen, moneyKey(d), [...d.participantIds].sort(), [...peopleAtMeal(d)].sort(), lines])
   }
   const merged = theirs && editingExpense
-    ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id), (id) => theirs.stored.people.some((p) => p.user_id === id && p.active === false))
+    ? rebase(draftOf(editingExpense), session.picked ? { ...draft, receiptPath: PICKED_HERE } : draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id), (id) => theirs.stored.people.some((p) => p.user_id === id && p.active === false))
     : null
   /** Who saved it, read as the sheet opens; the sheet never waits for this. */
   const openedAt = useRef(new Date().toISOString())
@@ -444,7 +447,10 @@ export function ExpenseEditorWizard({
   const takeTheirs = () => {
     if (!theirs || !merged || !editingExpense) return
     const keptMine = theirs.choices.money === 'mine' && merged.conflicts.some((c) => c.id === 'money')
-    sitOn({ ...editingExpense, ...theirs.stored.expense }, merged.draft, !merged.theirSplit)
+    // "Use their photo": the one picked here goes. Otherwise the form sits on theirs, and the pick is uploaded over it at Save.
+    const picked = merged.draft.receiptPath === PICKED_HERE
+    if (session.picked && !picked) run({ type: 'removePickedFile' })
+    sitOn({ ...editingExpense, ...theirs.stored.expense }, picked ? { ...merged.draft, receiptPath: theirs.stored.expense.receipt_url } : merged.draft, !merged.theirSplit)
     chosen.current = keptMine ? { base: editingExpense, shape: shapeOf(latest.current) } : null
     setTheirs(null)
   }

@@ -143,7 +143,7 @@ describe('a scanned receipt whose currency is then changed', () => {
     expect(screen.getByText(QUESTION)).toBeTruthy()
     await click(/Itemise · 1 item read/)
     expect(onItemsScreen()).toBe(false)
-    expect(screen.getByRole('alert').textContent).toContain('Choose the currency first.')
+    expect(screen.getByRole('alert').textContent).toContain('Answer the question above first.')
     await submit()
     nothingWritten()
   })

@@ -13,6 +13,7 @@
  *   - Edge functions:  FunctionsHttpError / FunctionsFetchError / FunctionsRelayError, or a body { success:false, error, message, code }
  */
 import { refusalMessage } from '../writeRefusals'
+import { hasUnfinishedWork } from '../unfinishedWork'
 
 export type ErrorKind =
   | 'offline'
@@ -52,6 +53,8 @@ interface Parts {
 }
 
 export const FALLBACK_MESSAGE = "Couldn't do that. Try again, and if it keeps happening, reload the page."
+/** Where something typed is on screen: a reload would throw it away, so nothing says to reload. */
+export const KEPT_ON_SCREEN = 'Try again. What you typed is still here.'
 
 // Anchored: a plain sentence of ours that merely contains "failed to fetch" (say, "Failed to fetch the exchange rate") is not a dropped connection.
 const OFFLINE_RE = /^\s*(typeerror:\s*)?(failed to fetch|load failed|networkerror when attempting to fetch resource\.?|network request failed|network error|fetch failed|failed to send a request to the edge function|err_internet_disconnected|err_network_changed)\s*$/i // copy-ok: matches raw error text
@@ -158,6 +161,7 @@ function ownSentence(p: Parts): string {
 const KIND_BY_CODE: Record<string, ErrorKind> = { '42501': 'forbidden', '22023': 'invalid', '23514': 'invalid', '23505': 'conflict', P0002: 'not_found' }
 
 function make(kind: ErrorKind, title: string, next: string, retryable: boolean, technical: string): FriendlyError {
+  if (/reload/i.test(next) && typeof document !== 'undefined' && hasUnfinishedWork()) next = KEPT_ON_SCREEN
   return { kind, title, next, message: `${title} ${next}`.trim(), retryable, technical }
 }
 

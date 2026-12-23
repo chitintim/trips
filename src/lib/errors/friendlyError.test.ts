@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { markUnsaved } from '../unfinishedWork'
 import { classifyLoadFailure, friendlyError, friendlyMessage, looksTechnical, plainOrFriendly, type ErrorKind } from './friendlyError'
 import { RequestTimeoutError } from './fetchTimeout'
 
@@ -148,5 +149,22 @@ describe('a refusal our database words itself', () => {
 
   it('leaves a Postgres hint (a sentence, not a token) to the usual rules', () => {
     expect(friendlyError({ code: '42501', hint: 'Grant the required privileges.', message: 'Nope' }).kind).toBe('forbidden')
+  })
+})
+
+describe('with something typed on screen, nothing says to reload', () => {
+  it('keeps the person where they are', () => {
+    const release = markUnsaved()
+    vi.stubGlobal('document', {})
+    try {
+      expect(friendlyMessage(new Error('PGRST999 something'))).toBe("Couldn't do that. Try again. What you typed is still here.")
+      for (const hint of ['stale', 'stale_ledger', 'expense_exists', 'confirmed', 'duplicate_payments', 'invalid_option']) {
+        expect(friendlyMessage({ hint, message: 'x' })).not.toMatch(/reload/i)
+      }
+    } finally {
+      release()
+      vi.unstubAllGlobals()
+    }
+    expect(friendlyMessage(new Error('PGRST999 something'))).toMatch(/reload the page/)
   })
 })

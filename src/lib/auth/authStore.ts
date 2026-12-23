@@ -12,11 +12,18 @@
  *     state keeps the last person, the banner says "Your sign-in has ended", and signing in again (here or in another tab) carries on;
  *   - once per person per tab, the device's time zone is saved to their profile if it differs (emails then show times on their clock).
  */
-import type { Session, User } from '@supabase/supabase-js'
+import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { supabase, type AuthState } from '../supabase'
 import { queryClient } from '../queries/queryClient'
 import { reportMyTimeZone } from '../time/myTimeZone'
 import { clearSessionEnded, signOutLooksInvoluntary } from './sessionEnded'
+import { readStoredUser } from './storedSession'
+import { markSignInRefused } from './signOutNotice'
+import { forgetSavedCopies } from '../offline/forget'
+import { startedFromKeptPage } from '../offline/bootedFromKept'
+
+/** How long to wait for the client before showing what is on this device to the person who is stored (a mountain: "online", and nothing answers). */
+export const DEVICE_AFTER_MS = 3_000
 
 // The person whose data the query cache holds. When the session ends, or a different person signs in on the same
 // tab, the cache is emptied so nobody sees the previous person's trips, balances or messages.
@@ -24,6 +31,8 @@ let cacheOwnerId: string | null = null
 export function resetQueryCacheOnAuthChange(event: string, userId: string | null): void {
   const switched = cacheOwnerId !== null && userId !== null && userId !== cacheOwnerId
   if (event === 'SIGNED_OUT' || switched) queryClient.clear()
+  // Somebody else on this phone: what was saved for the last person goes too (signing out deletes it in lib/signOut.ts).
+  if (switched) void forgetSavedCopies()
   cacheOwnerId = userId
 }
 
@@ -32,6 +41,8 @@ const listeners = new Set<() => void>()
 let started = false
 let unsubscribe: (() => void) | null = null
 let zoneSyncedFor: string | null = null
+let deviceTimer: ReturnType<typeof setTimeout> | null = null
+let signingOut = false
 
 /** The next state for a session, reusing the previous objects when nothing a screen could care about changed. */
 export function nextAuthState(prev: AuthState, session: Session | null): AuthState {
@@ -71,7 +82,42 @@ function syncTimeZone(userId: string) {
   }, 0)
 }
 
+/** The stored person, shown without a session: only when the client could not reach the server. A refused sign-in is no longer stored. */
+function publishStoredUser(): boolean {
+  const user = readStoredUser()
+  if (!user) return false
+  if (state.user?.id !== user.id) {
+    if (cacheOwnerId === null) cacheOwnerId = user.id
+    publish({ user, session: null, loading: false })
+  }
+  return true
+}
+
+/** A sign-out the person asked for is on its way: the client's SIGNED_OUT must not read as "your sign-in has ended". */
+export function beginSignOut(): void {
+  signingOut = true
+}
+
+/** Signed out on this device while the server could not be told and the page cannot be loaded again. */
+export function signedOutOnThisDevice(): void {
+  void supabase.auth.stopAutoRefresh?.()
+  resetQueryCacheOnAuthChange('SIGNED_OUT', null)
+  publish({ user: null, session: null, loading: false })
+}
+
 export function handleAuthEvent(event: string, session: Session | null): void {
+  // No session, and the sign-in is still on the device: the client could not renew it (no network), it was not refused.
+  if (!session && event !== 'SIGNED_OUT' && publishStoredUser()) return
+  if (event === 'SIGNED_OUT' && state.user && !state.session && !signingOut) {
+    // Shown from this device only, and the server has now refused the sign-in: nothing saved stays on screen or on the phone.
+    markSignInRefused()
+    void forgetSavedCopies()
+    clearSessionEnded()
+    resetQueryCacheOnAuthChange(event, null)
+    zoneSyncedFor = null
+    publish({ user: null, session: null, loading: false })
+    return
+  }
   if (event === 'SIGNED_OUT' && state.user && signOutLooksInvoluntary()) {
     // The sign-in ran out underneath the person. Keep the screen; the banner explains.
     publish(state.loading ? { ...state, loading: false } : state)
@@ -94,10 +140,15 @@ export const authStore = {
   start: (): void => {
     if (started) return
     started = true
-    void supabase.auth.getSession().then(({ data: { session } }) => {
+    // Offline the client spends up to 30 seconds trying to renew an expired token: do not wait for it.
+    if (navigator.onLine === false || startedFromKeptPage()) publishStoredUser()
+    else deviceTimer = setTimeout(() => { if (state.loading) publishStoredUser() }, DEVICE_AFTER_MS)
+    void supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (deviceTimer) clearTimeout(deviceTimer)
       if (cacheOwnerId === null) cacheOwnerId = session?.user.id ?? null
       // An auth event may already have answered (INITIAL_SESSION); only fill in when nothing has.
       if (state.loading) {
+        if (!session && (navigator.onLine === false || !error || isAuthRetryableFetchError(error)) && publishStoredUser()) return
         publish(nextAuthState(state, session))
         if (session?.user) syncTimeZone(session.user.id)
       }
@@ -111,6 +162,9 @@ export const authStore = {
 export function __resetAuthStoreForTests(): void {
   unsubscribe?.()
   unsubscribe = null
+  if (deviceTimer) clearTimeout(deviceTimer)
+  deviceTimer = null
+  signingOut = false
   started = false
   state = { user: null, session: null, loading: true }
   cacheOwnerId = null

@@ -56,12 +56,13 @@ describe('applyUpdateAndReload', () => {
   it('if the worker never takes over, unregisters workers, clears caches except the share payload, and still reloads once', async () => {
     const reg = { unregister: vi.fn(async () => true) }
     const f = fakeSw({ waiting: { postMessage: vi.fn() }, regs: [reg] })
-    const cachesApi = { keys: vi.fn(async () => ['old-precache', SHARE_CACHE_NAME]), delete: vi.fn(async () => true) }
+    const cachesApi = { keys: vi.fn(async () => ['old-precache', SHARE_CACHE_NAME, 'trips-kept-files-v1']), delete: vi.fn(async () => true) }
     const reload = vi.fn()
     await applyUpdateAndReload({ ...base, serviceWorker: f.sw, cachesApi, fetchFn: async () => ({}), reload, storage: memStorage(), timeoutMs: 5 })
     expect(reg.unregister).toHaveBeenCalled()
     expect(cachesApi.delete).toHaveBeenCalledWith('old-precache')
     expect(cachesApi.delete).not.toHaveBeenCalledWith(SHARE_CACHE_NAME)
+    expect(cachesApi.delete).not.toHaveBeenCalledWith('trips-kept-files-v1')
     expect(reload).toHaveBeenCalledTimes(1)
   })
 

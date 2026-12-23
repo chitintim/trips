@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { SignedOutNotice } from './lib/auth/SignedOutNotice'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallback } from './components/AuthCallback'
 import { NewVersionBanner } from './components/NewVersionBanner'
@@ -45,6 +46,7 @@ function App() {
       <Router basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <AuthCallback />
         <NewVersionBanner />
+        <SignedOutNotice />
         {/* Site-wide one-time announcement popup — app-shell level so it
             shows on the dashboard and trip pages alike (renders nothing
             when signed out or nothing is due). */}

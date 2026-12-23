@@ -4,6 +4,9 @@ import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
 import { formatDateTime, zoneTimeLabel } from '../../../lib/time'
 import { zoneOfTrip } from '../lib/tripClock'
 import { describeNotificationKind } from '../lib/activity'
+import { useTripEmails } from '../../../lib/queries/useTripContacts'
+import { NO_ADDRESSES, addressesBeside } from '../../people/lib/contacts'
+import { SendTripLink } from '../../people/components/SendTripLink'
 import { DAILY_LOCK_KIND, emailLogStatus } from '../lib/emailLog'
 import { EMAIL_LOG_PAGE, useEmailLog } from '../lib/useEmailLog'
 
@@ -26,6 +29,12 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
   const { data: participants, isLoading: participantsLoading } = useAllParticipants(tripId)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [onlyNotSent, setOnlyNotSent] = useState(false)
+  const emails = useTripEmails(tripId)
+
+  const addresses = useMemo(
+    () => (emails.available ? addressesBeside(participants ?? [], emails.emailOf) : NO_ADDRESSES),
+    [emails, participants]
+  )
 
   const usersById = useMemo(() => {
     const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
@@ -51,6 +60,12 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
 
   const filtered = kindFilter === 'all' ? visible : visible.filter((n) => describeNotificationKind(n.kind).label === kindFilter)
   const zone = zoneOfTrip(trip)
+  // "Send the trip link" once per person, beside their newest email that was held back because they had not joined, while that is still so.
+  const linkRows = new Map<string, string>()
+  for (const n of filtered) {
+    const stillOut = participants?.some((p) => p.user_id === n.user_id && p.active !== false) && !(emails.available && emails.hasJoined(n.user_id))
+    if (n.detail === 'not_joined' && emailLogStatus(n).notSent && stillOut && !linkRows.has(n.user_id)) linkRows.set(n.user_id, n.id)
+  }
 
   if (rowsLoading || participantsLoading) return <Skeleton variant="list" lines={5} />
 
@@ -99,9 +114,9 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
             const recipient = usersById.get(n.user_id)
             const { icon, label } = describeNotificationKind(n.kind)
             const status = emailLogStatus(n)
-            return (
+            const address = addresses.get(n.user_id)
+            const row = (
               <Row
-                key={n.id}
                 leading={
                   recipient ? (
                     // Hidden from screen readers: the name is read from the row's title.
@@ -115,6 +130,7 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
                 title={recipient?.name ?? 'A former member'}
                 meta={
                   <>
+                    {address && <span className="block break-all">{address}</span>}
                     {label}
                     {n.title && <> · &quot;{n.title}&quot;</>}
                     <span className="block">
@@ -125,6 +141,16 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
                 }
                 trailing={<Badge variant={status.tone}>{status.label}</Badge>}
               />
+            )
+            return (
+              <div key={n.id} className="row-line">
+                {row}
+                {linkRows.get(n.user_id) === n.id && (
+                  <div className="pb-3 pl-[68px] pr-4 pt-2">
+                    <SendTripLink tripId={tripId} name={recipient?.name.split(' ')[0] ?? 'them'} size="sm" fullWidth={false} />
+                  </div>
+                )}
+              </div>
             )
           })}
         </Card>

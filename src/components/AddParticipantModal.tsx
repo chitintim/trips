@@ -7,6 +7,8 @@ import { InviteLinkPanel } from '../features/people/components/InviteLinkPanel'
 import { ConfirmationSettingsSheet } from '../features/people/components/ConfirmationSettingsSheet'
 import { firstNameOf, personNames } from '../features/people/lib/personName'
 import { useAddablePeople } from '../features/people/lib/useTripInvitations'
+import { useTripEmails } from '../lib/queries/useTripContacts'
+import { SEND_THE_LINK } from '../features/people/lib/contacts'
 
 interface AddParticipantModalProps {
   isOpen: boolean
@@ -31,6 +33,8 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
   const [selectedUserId, setSelectedUserId] = useState('')
   const [askOpen, setAskOpen] = useState(false)
   const addParticipant = useAddParticipant(tripId)
+  // Where the server holds emails back until somebody joins, say so. Mounted only for organisers.
+  const emails = useTripEmails(isOpen ? tripId : undefined)
   const { data: people, isLoading: peopleLoading, isError: peopleError } = useAddablePeople(tripId, isOpen && pickerOpen)
 
   const names = personNames((people ?? []).map((p) => ({ ...p, email: null })))
@@ -41,7 +45,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
     if (!chosen) return
     try {
       await addParticipant.mutateAsync({ userId: chosen })
-      showToast({ type: 'success', message: 'Added to the trip' })
+      showToast({ type: 'success', message: 'Added to the trip', description: emails.available ? SEND_THE_LINK : undefined })
       setSelectedUserId('')
       onSuccess()
     } catch (err) {

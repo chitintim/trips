@@ -6,6 +6,7 @@ import { formatDay, formatRelative } from '../../../lib/time'
 import type { RsvpStanding } from '../lib/rsvpStanding'
 import { standingTagWords } from '../lib/peopleWords'
 import { rsvpChipFor, rsvpChipLabel, type RsvpChip } from '../lib/rsvpLabels'
+import { NOT_JOINED_WORDS } from '../lib/contacts'
 import { PersonRow } from './PersonRow'
 
 interface ParticipantListProps {
@@ -23,12 +24,15 @@ interface ParticipantListProps {
   today?: string
   /** When a reminder last went to each person (organisers): said of those who have not replied. */
   reminded?: ReadonlyMap<string, string>
+  /** Organisers: who was put on the trip and has not joined, and whose address to draw beside the name. */
+  notJoined?: ReadonlySet<string>
+  addresses?: ReadonlyMap<string, string>
 }
 
 /**
  * Everybody on the trip, once: Going, Not sure, No reply yet, the waitlist, then Not going folded away. The heading says the reply, so no row repeats it.
  */
-export function ParticipantList({ participants, currentUserId, groupByStatus = true, onSelect, standings, waitlist, today, reminded }: ParticipantListProps) {
+export function ParticipantList({ participants, currentUserId, groupByStatus = true, onSelect, standings, waitlist, today, reminded, notJoined, addresses }: ParticipantListProps) {
   if (participants.length === 0 && !waitlist) {
     return <EmptyState compact title="No one here yet" />
   }
@@ -37,16 +41,19 @@ export function ParticipantList({ participants, currentUserId, groupByStatus = t
     const standing = groupByStatus ? standings?.get(p.user_id) : undefined
     const tag = standing ? standingTagWords(standing) : null
     const waitingDate = groupByStatus && p.confirmation_status === 'conditional' ? p.conditional_date : null
-    const at = groupByStatus && (p.confirmation_status ?? 'pending') === 'pending' ? reminded?.get(p.user_id) : undefined
+    const unjoined = notJoined?.has(p.user_id)
+    // No email goes to somebody who has not joined, so "reminded" is not said of them.
+    const at = !unjoined && groupByStatus && (p.confirmation_status ?? 'pending') === 'pending' ? reminded?.get(p.user_id) : undefined
     const first = [
       p.role === 'organizer' ? 'Organiser' : null,
+      unjoined ? NOT_JOINED_WORDS : null,
       tag,
       at ? `No reply · reminded ${formatRelative(at).toLowerCase()}` : null,
       waitingDate ? `${today && waitingDate < today ? 'Expected to know by' : 'Will know by'} ${formatDay(waitingDate)}` : null,
     ].filter(Boolean)
     const note = groupByStatus ? p.confirmation_note?.trim() : null
     const lines = [first.length ? <MetaText text={first.join(' · ')} /> : null, note ? `“${note}”` : null].filter(Boolean)
-    return <PersonRow key={p.user_id} participant={p} isSelf={p.user_id === currentUserId} lines={lines} onSelect={onSelect} />
+    return <PersonRow key={p.user_id} participant={p} isSelf={p.user_id === currentUserId} lines={lines} address={addresses?.get(p.user_id)} onSelect={onSelect} />
   }
 
   if (!groupByStatus) {

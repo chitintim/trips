@@ -14,6 +14,9 @@ import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuar
 import { ConfirmDiscardSheet } from '../../../components/ui'
 import { replyByDate, replyByInstant, tripZone } from '../../../lib/time'
 import { useSubmitGuard } from '../../../lib/submitGuard'
+import { useAuth } from '../../../hooks/useAuth'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
+import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
 
 const CURRENCY_OPTIONS = ['GBP', 'EUR', 'USD', 'JPY', 'CHF', 'AUD', 'CAD'].map((c) => ({ value: c, label: c }))
 
@@ -57,6 +60,7 @@ const EMPTY_VALUES: SettingsFormValues = {
 export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer }: ConfirmationSettingsSheetProps) {
   const { data: trip } = useTrip(tripId)
   const updateTrip = useUpdateTrip(tripId)
+  const { user } = useAuth()
   const { showToast } = useToast()
   const guard = useSubmitGuard()
   // database.types.ts does not carry trips.time_zone until the coordinator regenerates it after the live apply
@@ -98,6 +102,22 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
     : null
   const stored = JSON.stringify(formOfTrip)
 
+  // "Show this on the invitation too". Drawn only where the trip row has the column. `tick` is what was pressed here; until then the box follows the
+  // stored value, except for a message written into an empty box, which starts ticked.
+  const row = trip as unknown as { message_on_invite?: boolean; message_on_invite_by?: string | null } | undefined
+  const canShow = !!row && 'message_on_invite' in row
+  const storedTick = row?.message_on_invite === true
+  const [tick, setTick] = useState<boolean | null>(null)
+  const openedEmpty = useRef(false)
+  const [tickCleared, setTickCleared] = useState(false)
+  // The database clears the tick when anybody but the person who ticked changes the words, so the box does the same before the save.
+  const theirTick = storedTick && !!row?.message_on_invite_by && row.message_on_invite_by !== user?.id
+  const myNewWords = !!formOfTrip && values.confirmationMessage.trim() !== formOfTrip.confirmationMessage.trim()
+  const hasMessage = values.confirmationMessage.trim() !== ''
+  const shownTick = hasMessage && (tick ?? (theirTick && myNewWords ? false : openedEmpty.current || storedTick))
+  const secrets = useTripSecrets(isOpen && canShow ? tripId : undefined)
+  const holdsCode = shownTick && (holdsSecret(values.confirmationMessage, secrets) || looksLikeCode(values.confirmationMessage))
+
   // What the form was filled from. When somebody else changes the settings while it is open, what has not been touched follows theirs, and the
   // person is told: saving writes every field, so a stale one would put their change back.
   const openedFrom = useRef<SettingsFormValues | null>(null)
@@ -116,8 +136,16 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       setLinkError('')
       setMoreOpen(false)
       setChangedElsewhere(false)
+      setTick(null)
+      setTickCleared(false)
+      openedEmpty.current = !formOfTrip.confirmationMessage.trim()
       setValues(formOfTrip)
       return
+    }
+    // Somebody else changed the words: what was ticked, or would have been, was not about them.
+    if (formOfTrip.confirmationMessage !== before.confirmationMessage) {
+      openedEmpty.current = false
+      setTick(null)
     }
     setValues((mine) => {
       const next = { ...mine }
@@ -130,8 +158,16 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, trip?.id, stored])
 
+  // Ticked, then no longer with other words: the database cleared it because somebody else changed the message.
+  const storedMessage = formOfTrip?.confirmationMessage ?? ''
+  const last = useRef({ tick: storedTick, message: storedMessage })
+  useEffect(() => {
+    if (isOpen && !saving.current && last.current.tick && !storedTick && last.current.message !== storedMessage) setTickCleared(true)
+    last.current = { tick: storedTick, message: storedMessage }
+  }, [isOpen, storedTick, storedMessage])
+
   const seedForDirtyCheck: SettingsFormValues = formOfTrip ? { ...formOfTrip, showPreview: values.showPreview } : EMPTY_VALUES
-  const isDirty = JSON.stringify(values) !== JSON.stringify(seedForDirtyCheck)
+  const isDirty = JSON.stringify(values) !== JSON.stringify(seedForDirtyCheck) || (tick !== null && tick !== storedTick)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
@@ -174,8 +210,12 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
       if (!values.confirmationEnabled && trip?.confirmation_enabled && waitlistedCount > 0 && moveWaitlistChoice) {
         await moveWaitlist.mutateAsync()
       }
-      await updateTrip.mutateAsync(
-        confirmationSettingsPatch({
+      // Written only where the box is drawn, and only when it differs from what is stored. Never ticked with no message.
+      const sendTick = canShow && values.confirmationEnabled && shownTick !== storedTick
+      // Somebody else's tick is cleared by the write that changes their words, so ticking it again as your own takes a second write.
+      const tickAgain = canShow && values.confirmationEnabled && shownTick && theirTick && myNewWords
+      const patch: Record<string, unknown> = {
+        ...confirmationSettingsPatch({
           confirmationEnabled: values.confirmationEnabled,
           confirmationMessage: values.confirmationMessage,
           fullCostLink: values.fullCostLink,
@@ -188,8 +228,11 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                 : null,
           roughCost,
           currency: values.currency,
-        })
-      )
+        }),
+        ...(sendTick ? { message_on_invite: shownTick } : {}),
+      }
+      await updateTrip.mutateAsync(patch)
+      if (tickAgain) await updateTrip.mutateAsync({ message_on_invite: true } as unknown as Parameters<typeof updateTrip.mutateAsync>[0])
       showToast({ type: 'success', message: 'Replies and places saved' })
       clearDraft()
       onClose()
@@ -322,14 +365,54 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                 <div className="space-y-4">
                 <div>
                   <TextArea
-                    label="Confirmation message (optional, markdown)"
+                    label="Message to the group (optional)"
                     value={values.confirmationMessage}
                     onChange={(e) => updateField('confirmationMessage', e.target.value)}
                     rows={5}
                     maxLength={1000}
                     showCount
-                    helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs. Anyone with the invite link can read this.'}
+                    helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs.'}
                   />
+                  {canShow && (
+                    <div className="space-y-2 pb-2">
+                      {tickCleared && (
+                        <Banner tone="warn" role="status">
+                          Somebody else changed the message, so it no longer shows on the invitation.
+                        </Banner>
+                      )}
+                      {theirTick && myNewWords && tick === null && (
+                        <p role="status" className="text-meta text-[var(--text-warn)]">
+                          You've changed the words, so tick the box again if they should show on the invitation.
+                        </p>
+                      )}
+                      <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          className="h-6 w-6 shrink-0 accent-[var(--action)]"
+                          checked={shownTick}
+                          aria-describedby="message-on-invite-help"
+                          onChange={(e) => {
+                            setTick(e.target.checked)
+                            setTickCleared(false)
+                          }}
+                        />
+                        <span className="text-body text-[var(--text-primary)]">Show this on the invitation too</span>
+                      </label>
+                      <p id="message-on-invite-help" className="text-meta text-[var(--text-secondary)]">
+                        {shownTick
+                          ? 'Anyone with the invite link can read this message, including later changes. Leave out addresses, codes and phone numbers.'
+                          : 'Only people on the trip see it.'}
+                      </p>
+                      {shownTick && values.confirmationMessage.trim().length > 500 && (
+                        <p className="text-meta text-[var(--text-secondary)]">The invitation shows the first 500 characters.</p>
+                      )}
+                      {holdsCode && (
+                        <Banner tone="warn" role="status">
+                          This looks like a code or a password. Anyone with the invite link can read it.
+                        </Banner>
+                      )}
+                    </div>
+                  )}
                   <Button variant="quiet" size="sm" onClick={() => updateField('showPreview', !values.showPreview)}>
                     {values.showPreview ? 'Hide preview' : 'Show preview'}
                   </Button>

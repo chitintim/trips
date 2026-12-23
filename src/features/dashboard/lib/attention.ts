@@ -5,6 +5,7 @@ const WORDS: Array<[AttentionKind, (n: number) => string]> = [
   ['offer', () => 'A place is offered to you'],
   ['reply', () => "Say if you're coming"],
   ['confirm_payment', (n) => (n === 1 ? 'Confirm a payment' : `Confirm ${n} payments`)],
+  ['respond_payment', (n) => (n === 1 ? 'Answer about a payment' : `Answer about ${n} payments`)],
   ['pay', (n) => `${n} payment${n === 1 ? '' : 's'} to make`],
   ['questions', (n) => `Answer ${n} question${n === 1 ? '' : 's'}`],
   ['receipts', () => 'Say what you had'],

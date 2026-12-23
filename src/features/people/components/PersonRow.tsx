@@ -9,12 +9,15 @@ interface PersonRowProps {
   /** Organiser, their note, or their place in the queue. Each entry is a line of its own. */
   lines?: ReactNode[]
   tone?: RowTone
+  /** Organisers, and only where the name is not enough (see addressesBeside). */
+  address?: string
   /** Tapping the name opens the person's sheet. */
   onSelect?: (participant: ParticipantWithUser) => void
 }
 
 /** One person in the list: avatar, the name in full, one second line. */
-export function PersonRow({ participant, isSelf, lines = [], tone, onSelect }: PersonRowProps) {
+export function PersonRow({ participant, isSelf, lines = [], tone, address, onSelect }: PersonRowProps) {
+  const all = address ? [<span className="break-all">{address}</span>, ...lines] : lines
   return (
     <Row
       data-testid="person-row"
@@ -26,8 +29,8 @@ export function PersonRow({ participant, isSelf, lines = [], tone, onSelect }: P
         </>
       }
       meta={
-        lines.length > 0
-          ? lines.map((line, i) => (
+        all.length > 0
+          ? all.map((line, i) => (
               <span key={i} className="block">
                 {line}
               </span>

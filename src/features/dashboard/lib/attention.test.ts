@@ -24,6 +24,8 @@ describe('the line under "Needs you"', () => {
   it.each([
     ['confirm_payment', 1, 'Confirm a payment'],
     ['confirm_payment', 2, 'Confirm 2 payments'],
+    ['respond_payment', 1, 'Answer about a payment'],
+    ['respond_payment', 2, 'Answer about 2 payments'],
     ['questions', 1, 'Answer 1 question'],
     ['receipts', 2, 'Say what you had'],
     ['offer_place', 1, 'Offer a free place'],

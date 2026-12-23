@@ -20,12 +20,17 @@ interface ReplyForSheetProps {
   tripId: string
   /** The newest copy of their row. */
   person: ParticipantWithUser
+  /** Put on the trip by somebody and not joined: writing their reply down does not change that. */
+  notJoined?: boolean
   setReply: UseSetReplyForResult['setReply']
   onClose: () => void
 }
 
 /** "Priya told me yes at dinner": an organiser writes it down for her. */
-export function ReplyForSheet({ tripId, person, setReply, onClose }: ReplyForSheetProps) {
+/** What the database refuses for a reason that trying again will not change (set_reply_for). */
+const REFUSALS = new Set(['they_said_no', 'they_said_yes', 'trip_over', 'replies_off', 'archived'])
+
+export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onClose }: ReplyForSheetProps) {
   const name = firstNameOf(person.user) || personName(person.user)
   const signature = JSON.stringify([person.confirmation_status, person.confirmation_note])
   const [seen, setSeen] = useState(signature)
@@ -33,6 +38,7 @@ export function ReplyForSheet({ tripId, person, setReply, onClose }: ReplyForShe
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [changed, setChanged] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
   const guard = useSubmitGuard()
   const { showToast } = useToast()
   const queryClient = useQueryClient()
@@ -59,6 +65,11 @@ export function ReplyForSheet({ tripId, person, setReply, onClose }: ReplyForShe
       onClose()
     } catch (err) {
       setSaving(false)
+      if (err instanceof Error && REFUSALS.has((err as Error & { hint?: string }).hint ?? '')) {
+        setRefusal(err.message.replace(/\.?$/, '.'))
+        setChoice(null)
+        return
+      }
       showToast({ type: 'error', message: "Couldn't save their reply", description: err instanceof Error ? err.message : undefined })
     }
   }
@@ -66,18 +77,27 @@ export function ReplyForSheet({ tripId, person, setReply, onClose }: ReplyForShe
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={`Reply for ${name}`} size="md">
       <SheetForm onSubmit={() => guard.run(save)} submitLabel="Save reply" pending={saving} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
-        {changed && (
+        {refusal && (
+          <Banner tone="warn" role="alert">
+            {refusal}
+          </Banner>
+        )}
+        {changed && !refusal && (
           <Banner tone="warn" role="status">
             {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}. Choose again if you still want to change it.
           </Banner>
         )}
         <div id="reply-for" tabIndex={-1} role="radiogroup" aria-label="Their reply" className="space-y-2">
           {CHOICES.map((c) => (
-            <OptionCard key={c.value} kind="one" selected={choice === c.value} onClick={() => setChoice(c.value)} title={c.label} />
+            <OptionCard key={c.value} kind="one" selected={choice === c.value} onClick={() => {
+              setChoice(c.value)
+              setRefusal(null)
+            }} title={c.label} />
           ))}
         </div>
         <TextArea label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} helperText={NOTE_IS_SHARED} rows={2} maxLength={500} />
         <p className="text-body text-[var(--text-secondary)]">They&apos;ll see that you put this in, and can change it.</p>
+        {notJoined && <p className="text-body text-[var(--text-primary)]">This doesn&apos;t count as joining. Send them the trip link as well.</p>}
       </SheetForm>
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

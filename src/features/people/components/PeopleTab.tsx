@@ -10,6 +10,9 @@ import { useTimeline } from '../../../lib/queries/useTimeline'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { ParticipantList } from './ParticipantList'
+import { useTripEmails, useUnplacedPeople } from '../../../lib/queries/useTripContacts'
+import { NO_ADDRESSES, addressesBeside } from '../lib/contacts'
+import { firstNameOf, personName } from '../lib/personName'
 import { DependencyGraph } from './DependencyGraph'
 import { WaitlistPanel } from './WaitlistPanel'
 import { StatusModal } from './StatusModal'
@@ -95,6 +98,15 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const { data: notices } = useNotifications(isOrganizer ? tripId : undefined)
   const reminded = useMemo(() => lastRemindedByUser(notices ?? []), [notices])
   const readOnly = !!tripWriteState(trip).readOnly
+  // Asked only for organisers: a member never requests an address.
+  const emails = useTripEmails(isOrganizer ? tripId : undefined)
+  const unplaced = useUnplacedPeople(isOrganizer ? tripId : undefined)
+  const notJoined = useMemo(
+    () => new Set(emails.available ? people.filter((p) => !emails.hasJoined(p.user_id)).map((p) => p.user_id) : []),
+    [emails, people]
+  )
+  const addresses = useMemo(() => (emails.available ? addressesBeside(people, emails.emailOf) : NO_ADDRESSES), [emails, people])
+  const waitingForPlace = isOrganizer && unplaced.available ? people.filter((p) => unplaced.ids.includes(p.user_id)) : []
   const standings = useRsvpStandings(trip, participants)
   const myStanding = user?.id ? (standings.get(user.id) ?? null) : null
   const openStatus = (p: ParticipantWithUser, answer?: RsvpAnswer) => {
@@ -283,7 +295,23 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         </Card>
       )}
 
+      {waitingForPlace.length > 0 && (
+        <Card noPadding>
+          {waitingForPlace.map((p) => (
+            <Row
+              key={p.user_id}
+              leading={<Icon name="ticket" />}
+              title={`${firstNameOf(p.user) || personName(p.user)} said yes after replies closed`}
+              onClick={() => select(p)}
+              aria-haspopup="dialog"
+            />
+          ))}
+        </Card>
+      )}
+
       <ParticipantList
+        notJoined={notJoined}
+        addresses={addresses}
         // With reply tracking on, the waitlist is its own group below, so those people are left out here: everybody appears once.
         participants={showWaitlist ? people.filter((p) => p.confirmation_status !== 'waitlist') : people}
         currentUserId={user?.id}
@@ -302,6 +330,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
               trackingOn={confirmationEnabled}
               currentUserId={user?.id}
               onSelect={select}
+              notJoined={notJoined}
+              addresses={addresses}
             />
           ) : undefined
         }

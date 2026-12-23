@@ -12,6 +12,8 @@
  * for a new sw.js and never reloads anything.
  */
 
+import { KEPT_FILES_CACHE } from './offline/savedCopy'
+
 /** The cache public/sw.js keeps a pending share payload in. A clean-up must not delete it. */
 export const SHARE_CACHE_NAME = 'trips-share-target-v1'
 export const RELOAD_ATTEMPT_KEY = 'app-update-reload-attempt'
@@ -69,7 +71,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> {
   })
 }
 
-/** Unregisters every service worker and deletes caches (except the pending share payload). Best effort. */
+/** Unregisters every service worker and deletes caches (except the pending share payload and the kept booking files). Best effort. */
 export async function clearStaleWorkersAndCaches(sw: SwContainer | null, cachesApi: Pick<CacheStorage, 'keys' | 'delete'> | null): Promise<void> {
   try {
     const regs = (await sw?.getRegistrations()) ?? []
@@ -77,7 +79,7 @@ export async function clearStaleWorkersAndCaches(sw: SwContainer | null, cachesA
   } catch { /* ignore */ }
   try {
     const keys = (await cachesApi?.keys()) ?? []
-    await Promise.all(keys.filter((k) => k !== SHARE_CACHE_NAME).map((k) => cachesApi!.delete(k)))
+    await Promise.all(keys.filter((k) => k !== SHARE_CACHE_NAME && k !== KEPT_FILES_CACHE).map((k) => cachesApi!.delete(k)))
   } catch { /* ignore */ }
 }
 

@@ -105,9 +105,24 @@
         }, 20000);
       })(window, document);
     </script>
+    <!-- A still header and three grey bars until the app's own code has run. They sit BESIDE #root (bundle-heal looks at #root.firstChild) and
+         show only while #root is empty. -->
+    <style>
+      #boot-shell { display: none; }
+      #root:empty + #boot-shell { display: block; min-height: 100vh; background: #f4f2ee; }
+      #boot-shell i { display: block; border-radius: 12px; background: #ffffff; }
+      #boot-shell .boot-head { height: calc(56px + env(safe-area-inset-top)); border-radius: 0; border-bottom: 1px solid #e4e0d8; }
+      #boot-shell .boot-bar { height: 72px; max-width: 672px; margin: 16px auto 0; width: calc(100% - 32px); }
+      @media (prefers-color-scheme: dark) {
+        #root:empty + #boot-shell { background: #12110f; }
+        #boot-shell i { background: #24211d; }
+        #boot-shell .boot-head { background: #1a1816; border-bottom-color: #35312c; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="boot-shell" aria-hidden="true"><i class="boot-head"></i><i class="boot-bar"></i><i class="boot-bar"></i><i class="boot-bar"></i></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

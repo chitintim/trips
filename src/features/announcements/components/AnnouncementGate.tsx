@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Button, Markdown, Modal } from '../../../components/ui'
+import { Suspense, useCallback, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
+import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { useDismissAnnouncement, useVisibleAnnouncements } from '../lib/useAnnouncements'
 import { selectVisibleAnnouncement } from '../lib/visibility'
+import { ErrorBoundary } from '../../../components/ErrorBoundary'
 
-/** Seconds before the popup dismisses itself (the user has seen it — same DB dismissal as "Got it"). */
-const AUTO_CLOSE_SECONDS = 10
+const AnnouncementPopup = lazyWithRetry(() => import('./AnnouncementPopup').then((m) => ({ default: m.AnnouncementPopup })))
 
 /**
  * Site-wide one-time announcement popup, mounted once at the app shell
@@ -24,45 +24,24 @@ export function AnnouncementGate() {
   // One popup per app load: after a dismissal, the next undismissed
   // announcement (if any) waits for the next load instead of stacking.
   const [doneThisLoad, setDoneThisLoad] = useState(false)
-  const [secondsLeft, setSecondsLeft] = useState(AUTO_CLOSE_SECONDS)
 
   const announcement = data && !doneThisLoad ? selectVisibleAnnouncement(data.announcements, data.dismissedIds) : null
   const announcementId = announcement?.id
   const { mutate: dismissMutate } = dismiss
-
-  useEffect(() => {
+  const handleDismiss = useCallback(() => {
     if (!announcementId) return
-    setSecondsLeft(AUTO_CLOSE_SECONDS)
-    const interval = setInterval(() => setSecondsLeft((s) => s - 1), 1000)
-    return () => clearInterval(interval)
-  }, [announcementId])
-
-  useEffect(() => {
-    if (!announcementId || secondsLeft > 0) return
     setDoneThisLoad(true)
     dismissMutate(announcementId)
-  }, [announcementId, secondsLeft, dismissMutate])
+  }, [announcementId, dismissMutate])
 
   if (!user || !announcement) return null
 
-  const handleDismiss = () => {
-    setDoneThisLoad(true)
-    dismissMutate(announcement.id)
-  }
-
   return (
-    <Modal
-      isOpen
-      onClose={handleDismiss}
-      title={announcement.title}
-      size="sm"
-      footer={
-        <Button type="button" variant="primary" fullWidth onClick={handleDismiss}>
-          Got it{secondsLeft > 0 && secondsLeft <= AUTO_CLOSE_SECONDS ? ` (${secondsLeft})` : ''}
-        </Button>
-      }
-    >
-      <Markdown className="text-body text-[var(--text-secondary)]">{announcement.body_md}</Markdown>
-    </Modal>
+    // The popup's code missing (no signal) is no reason to lose the page.
+    <ErrorBoundary label="the announcement" frame={() => null}>
+      <Suspense fallback={null}>
+        <AnnouncementPopup key={announcement.id} title={announcement.title} body={announcement.body_md} onDismiss={handleDismiss} />
+      </Suspense>
+    </ErrorBoundary>
   )
 }

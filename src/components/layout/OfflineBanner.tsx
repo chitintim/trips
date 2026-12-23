@@ -3,17 +3,21 @@ import { Icon } from '../ui/Icon'
 import { networkStatus } from '../../lib/errors/networkStatus'
 import { appPath } from '../../lib/appPath'
 import { bannerMessage } from './bannerMessage'
+import { useSavedCopyAt } from '../../lib/offline/savedCopy'
 
 /**
  * The one strip at the top that tells the truth about the connection . Mounted once in AppShell.
- *   - Offline (navigator.onLine + the online/offline events): nothing is queued or retried for later, so it says saving will fail.
- *     A save attempted now fails at once with a clear message and keeps what was typed on the screen.
+ *   - Offline (navigator.onLine + the online/offline events): says so, and from when the saved copy is when one is on screen (lib/offline).
+ *     Nothing is queued for later: save buttons are unavailable.
+ *   - Saved copy on screen while a connection is there (or claims to be): "Getting the latest", with the copy's time.
  *   - Sign-in ended: the token could not be renewed. The page stays as it is; "Sign in again" opens the login page in a new tab so nothing typed is lost.
  *   - Slow: a request has been waiting a few seconds ("Still trying"); it gives up and says so after its time limit (src/lib/errors/fetchTimeout.ts).
  */
 export function OfflineBanner() {
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
   const net = useSyncExternalStore(networkStatus.subscribe, networkStatus.getSnapshot, networkStatus.getSnapshot)
+
+  const savedAt = useSavedCopyAt()
 
   useEffect(() => {
     const goOffline = () => setIsOffline(true)
@@ -26,7 +30,7 @@ export function OfflineBanner() {
     }
   }, [])
 
-  const text = bannerMessage({ offline: isOffline, sessionEnded: net.sessionEnded, slow: net.slow })
+  const text = bannerMessage({ offline: isOffline, sessionEnded: net.sessionEnded, slow: net.slow, savedAt })
   if (!text) return null
   const showSignIn = !isOffline && net.sessionEnded
 

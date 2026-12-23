@@ -15,6 +15,7 @@ import { getPlanTool } from './plan.ts'
 import { getPeopleTool } from './people.ts'
 import { getChangesTool } from './changes.ts'
 import { searchPlacesTool } from './places.ts'
+import { getEssentialsTool, getNotesTool } from './notes.ts'
 
 export const READ_TOOLS: ToolModule[] = [
   getMyTodosTool,
@@ -29,6 +30,8 @@ export const READ_TOOLS: ToolModule[] = [
   getPeopleTool,
   getChangesTool,
   searchPlacesTool,
+  getNotesTool,
+  getEssentialsTool,
 ]
 
 // Per-turn digest helpers (never throw; null / 0 on failure).

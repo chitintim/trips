@@ -674,6 +674,7 @@
   "sent.p_booking.cancellation_deadline:string",
   "sent.p_booking.confirmation_ref:string",
   "sent.p_booking.currency:string",
+  "sent.p_booking.document_url:string",
   "sent.p_booking.end_date:null",
   "sent.p_booking.end_date:string",
   "sent.p_booking.notes:string",
@@ -1232,6 +1233,24 @@
   "sent.p_put_on_plan.start_time:string",
   "sent.p_put_on_plan:object",
   "sent.p_section_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#fetchEssentials rpc get_trip_essentials": [
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#removeEssential rpc delete_trip_essential": [
+  "sent.p_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#saveEssential rpc save_trip_essential": [
+  "sent.p_client_id:string",
+  "sent.p_item.id:string",
+  "sent.p_item.kind:string",
+  "sent.p_item.label:string",
+  "sent.p_item.value:string",
+  "sent.p_item:object",
+  "sent.p_trip_id:string",
   "sent:object"
  ],
  "src/lib/queries/useExpenseUndo.ts#restoreExpense rpc restore_expense": [

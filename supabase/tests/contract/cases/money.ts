@@ -172,6 +172,16 @@ describe('expenses: itemised receipts', () => {
     expect((await lines(made.id)).map((l) => l.name_original)).toEqual(['Pizza', 'Wine'])
   })
 
+  it('creates one in another currency, with the rate the items screen sends', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const lines = [line('Fondue', 1, 60)]
+    const draft = draftFor(ANNA, [ANNA, BEN, CAT], { splitMode: 'itemized', currency: 'EUR', fxRateOverride: '0.85' })
+    const fx = await resolveExpenseFxFields({ amountMajor: 60, currency: 'EUR', baseCurrency: 'GBP', paymentDate: draft.paymentDate, manualRate: 0.85 })
+    const made = await mutate(() => useCreateItemizedExpense(trip), { ...itemisedInput(draft, lines, 60, [ANNA, BEN, CAT]), fx, allocationCode: code(), clientId: uuid() })
+    expect(Number((await row(made.id)).base_currency_amount)).toBe(51)
+  })
+
   it('creates a foreign-currency one, edits its header only, previews and saves changed items', async () => {
     const trip = await seedTrip()
     sb.signIn(ANNA)

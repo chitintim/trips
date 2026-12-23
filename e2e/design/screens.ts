@@ -1068,4 +1068,52 @@ export const SCREENS: Screen[] = [
       await expect(c.page.getByText('JAPOW-NEW-1').filter({ visible: true }).first()).toBeVisible()
     },
   },
+  {
+    nn: 136,
+    screen: 'money',
+    state: 'items-someone-left',
+    viewer: 'organiser',
+    url: `${J}/money?editExpense=${D.expDinnerItem}`,
+    before: ({ mock }) => {
+      mock.db.trip_participants.find((p) => p.trip_id === D.japow && p.user_id === P.jun)!.active = false
+    },
+    act: async (c) => {
+      await sheet(c)
+      const left = button(dialog(c.page), /\(left the trip\)/)
+      await expect(left).toBeVisible()
+      await left.scrollIntoViewIfNeeded()
+    },
+  },
+  {
+    nn: 137,
+    screen: 'money',
+    state: 'confirm-what-changes',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await editExpense(c, 'Goggles bulk order')
+      c.steps.push('change the amount to 240 and save')
+      await dialog(c.page).getByRole('textbox', { name: 'Amount' }).fill('240')
+      await tap(c, 'save', dialog(c.page).locator('button[type="submit"]'))
+      await expect(button(c.page, 'Save anyway')).toBeVisible()
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 138,
+    screen: 'money',
+    state: 'someone-else-changed-it',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await editExpense(c, 'Goggles bulk order')
+      c.steps.push('type 240 while somebody else makes it 210, then save')
+      await dialog(c.page).getByRole('textbox', { name: 'Amount' }).fill('240')
+      const stored = c.mock.db.expenses.find((e) => e.description === 'Goggles bulk order')!
+      Object.assign(stored, { amount: 210, updated_at: new Date().toISOString() })
+      await tap(c, 'save', dialog(c.page).locator('button[type="submit"]'))
+      await expect(c.page.getByText(/Someone else changed this/).first()).toBeVisible()
+      await idle(c.page)
+    },
+  },
 ]

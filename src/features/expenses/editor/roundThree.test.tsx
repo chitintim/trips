@@ -83,12 +83,15 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const submitForm = async () => {
   fireEvent.submit(screen.getByRole('textbox', { name: /amount/i }).closest('form')!)
   await settle()
 }
+
+const today = () => new Date().toISOString().slice(0, 10)
 
 describe('the currency you are in', () => {
   const underWay = { ...trip, start_date: '2020-01-01', end_date: '2099-01-01' }
@@ -164,5 +167,105 @@ describe('who was in it', () => {
     await click(/^Split by shares/)
     expect(screen.getByText('half')).toBeTruthy()
     expect(screen.getByText('Paying for a guest as well? Give yourself 2 shares.')).toBeTruthy()
+  })
+})
+
+describe('the answer was lost: a repeated create is compared, never taken for the new one', () => {
+  const stored = (over: Record<string, unknown> = {}) =>
+    saved({ id: 'kept', description: 'Ramen', amount: 4800, currency: 'GBP', payment_date: today(), category: 'food', participant_ids: ['u1', 'u2', 'u3'], splits: splitOf(4800), ...over })
+  const splitOf = (total: number) => ['u1', 'u2', 'u3'].map((user_id) => ({ user_id, split_type: 'equal', amount: total / 3, percentage: null, shares: null }))
+  const send = async (amount: string) => {
+    renderWithProviders(
+      <ToastProvider>
+        <ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={roster} allExpenses={[]} draftOwnerId="u1" />
+      </ToastProvider>
+    )
+    await settle()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: amount } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'What was it for?' }), { target: { value: 'Ramen' } })
+    await settle()
+    await submitForm()
+  }
+  beforeEach(() => writes.plain.mockResolvedValue({ id: 'kept', description: 'Ramen', replayed: true }))
+
+  it('what is stored is what was sent: a normal success', async () => {
+    server.expense = stored()
+    await send('4800')
+    expect(screen.getByText('Expense added')).toBeTruthy()
+  })
+
+  it('another amount is stored: the person is asked, and nothing is called added', async () => {
+    server.expense = stored()
+    await send('5200')
+    expect(screen.getByText('This was already added as £4,800. Change it to £5,200?')).toBeTruthy()
+    expect(screen.queryByText('Expense added')).toBeNull()
+    await click('Change it')
+    expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 5200 }, expectedUpdatedAt: 'x' })
+    expect(screen.getByText('Expense updated')).toBeTruthy()
+  })
+
+  it('"Leave it" writes nothing', async () => {
+    server.expense = stored()
+    await send('5200')
+    await click('Leave it at £4,800')
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
+  it('somebody else changes it while the question is up: asked again with their figure, nothing overwritten', async () => {
+    server.expense = stored()
+    await send('5200')
+    writes.update.mockRejectedValueOnce(Object.assign(new Error('Someone else changed this expense.'), { hint: 'stale' }))
+    server.expense = stored({ amount: 4900, splits: splitOf(4900), updated_at: 'y' })
+    await click('Change it')
+    expect(screen.getByText('This was already added as £4,900. Change it to £5,200?')).toBeTruthy()
+  })
+})
+
+describe('without signal', () => {
+  const add = async () => {
+    renderWithProviders(
+      <ToastProvider>
+        <ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={roster} allExpenses={[]} draftOwnerId="u1" />
+      </ToastProvider>
+    )
+    await settle()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '48' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'What was it for?' }), { target: { value: 'Ramen' } })
+    await settle()
+  }
+  const kept = () => Object.keys(Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => [localStorage.key(i), 1]))).filter((k) => k.startsWith('trips.kept-expense.u1.t1.'))
+
+  it('offline, the button keeps it on the phone and sends nothing', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await add()
+    expect(screen.getByText('You can add it to the trip when you have signal.')).toBeTruthy()
+    await click('Keep on this phone')
+    expect(writes.plain).not.toHaveBeenCalled()
+    expect(kept()).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem(kept()[0]!)!)).toMatchObject({ v: 1, draft: { amount: '48', description: 'Ramen' } })
+  })
+
+  it('a phone that stores nothing says so and keeps the form', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await add()
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {})
+    await click('Keep on this phone')
+    expect(screen.getByText("This phone couldn't keep it. Write it down somewhere else.")).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveProperty('value', '48')
+  })
+
+  it('the phone says it is online and the server never answers: the offer is there within 12 seconds, under the same id', async () => {
+    writes.plain.mockReturnValue(new Promise(() => {}))
+    await add()
+    await submitForm()
+    expect(writes.plain).toHaveBeenCalledTimes(1)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_600)))
+    expect(screen.getByText('No answer. Keep it on this phone?')).toBeTruthy()
+    const id = writes.plain.mock.calls[0]![1].clientId
+    await click('Try again')
+    expect(writes.plain.mock.calls[1]![1].clientId).toBe(id)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(12_000)))
+    await click('Keep on this phone')
+    expect(kept()).toEqual([`trips.kept-expense.u1.t1.${id}`])
   })
 })

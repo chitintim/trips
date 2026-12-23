@@ -25,6 +25,12 @@ import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
 import { lastTime, namesList, notThereOn, leaveOutPatch } from './whoWasThere'
+import { keepExpense, removeKept } from '../lib/keptExpenses'
+import { useOnline } from '../../../lib/useOnline'
+import { answerWithin, isNoAnswer } from './noAnswer'
+import { replayDifference, type Sent } from './replay'
+import { AlreadyAdded } from './AlreadyAdded'
+import { buildExpensePayload, buildSplitRows } from './expenseSavePayload'
 import { openingCurrency, currencyChips, lastCurrency, rememberCurrency } from './opening'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
@@ -43,10 +49,10 @@ import { OwedList, type Owed } from './OwedList'
 import { owedTitle } from './owedWords'
 import { plainName } from './plainName'
 import { stillOffered } from './mergeScan'
-import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
+import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, keepable, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { currencyQuestion, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID, type AnswerId } from './readCurrency'
-import { buildExpenseEditWrite, buildItemisedHeader, buildPlainEdit, type ItemisedInput } from './editorWrites'
+import { buildExpenseEditWrite, buildItemisedHeader, buildNewItemisedWrite, buildPlainEdit, type ItemisedInput } from './editorWrites'
 import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
@@ -106,6 +112,8 @@ export interface ExpenseEditorWizardProps {
   initialParsedReceipt?: ReceiptParseResult | null
   /** The whole scan result: vendor, total, currency, date and category pre-fill the form, and the itemise choice counts its lines. */
   initialParsedData?: ParsedReceiptData | null
+  /** An expense kept on this phone, opened to check and add: it starts from this, under its own draft, and is saved under its own id. */
+  kept?: ExpenseWizardDraft | null
 }
 
 /**
@@ -129,6 +137,7 @@ export function ExpenseEditorWizard({
   initialReceiptPath = null,
   initialParsedReceipt = null,
   initialParsedData = null,
+  kept = null,
 }: ExpenseEditorWizardProps) {
   /**
    * The saved expense the form sits on: the copy it opened with, however the list behind it moves on, until somebody else's change is taken into the
@@ -154,7 +163,7 @@ export function ExpenseEditorWizard({
   /** One save at a time: a double tap (two clicks before the screen re-renders) can never start two saves. */
   const saveGuard = useRef(createSubmitGuard()).current
   const isEditMode = !!editingExpense
-  const draftKey = `expense-draft:${draftOwnerId ?? 'anon'}:${trip.id}:${editingExpense?.id ?? 'new'}`
+  const draftKey = `expense-draft:${draftOwnerId ?? 'anon'}:${trip.id}:${editingExpense?.id ?? (kept ? `kept-${kept.clientId}` : 'new')}`
   const itemizedDraftKey = `${draftKey}:itemized`
   /** Opened from a scan (or with the photo of a failed one): what the person just produced wins over anything stored. */
   const hasScanData = !!(initialReceiptPath || initialParsedData || initialParsedReceipt)
@@ -187,6 +196,7 @@ export function ExpenseEditorWizard({
 
   const initialValue = useMemo(
     () => {
+      if (kept) return kept
       const hour = new Date().getHours()
       return openingDraft({
         editing: editingExpense,
@@ -225,7 +235,7 @@ export function ExpenseEditorWizard({
   })
   // What is known only in this sitting. Every change to it, and to the form, is one step of editorState.
   const [session, setSession] = useState(() =>
-    openingSession({ editing: editingExpense, initial: initialValue, restored: isRestored, parsed: initialParsedData, receipt: scannedReceipt, receiptPath: initialReceiptPath })
+    openingSession({ editing: editingExpense, initial: initialValue, restored: isRestored, parsed: initialParsedData, receipt: scannedReceipt, receiptPath: initialReceiptPath, kept: !!kept })
   )
   const latest = useRef<EditorState>({ draft, session })
   latest.current = { draft, session }
@@ -512,6 +522,91 @@ export function ExpenseEditorWizard({
     handleClosed()
   }
 
+  const online = useOnline()
+  /** A plain new expense the server did not answer for: offered to be kept. */
+  const [noAnswer, setNoAnswer] = useState(false)
+  const [notKept, setNotKept] = useState(false)
+  /** A repeated create found something else stored (see replay.ts). */
+  const [already, setAlready] = useState<{ stored: Snapshot; sent: Sent; items?: { params: ItemizedSaveParams; code: string } } | null>(null)
+  const [changingStored, setChangingStored] = useState(false)
+
+  /** The server has it: the currency is the one this person is in, and the copy on the phone has done its work. */
+  const confirmed = (currency: string) => {
+    if (!user) return
+    rememberCurrency(user.id, trip.id, currency)
+    removeKept(user.id, trip.id, clientId)
+  }
+
+  /** Written down on this phone, under the id it will be saved with. */
+  const keep = () => {
+    if (!user || question) return showQuestion()
+    if (!keepExpense(user.id, trip.id, { ...seen, clientId })) return setNotKept(true)
+    showToast({ type: 'success', message: 'Kept on this phone' })
+    clearDraft()
+    handleClosed()
+  }
+
+  /** What is stored under this id, where it is not what was just sent: asked about. True = nothing may be called saved yet. */
+  const askIfDifferent = async (sent: Sent, items?: { params: ItemizedSaveParams; code: string }): Promise<boolean> => {
+    const stored = await readFresh(clientId, trip.id)
+    if (!stored) throw Object.assign(new Error(GONE), { plain: true })
+    if (replayDifference(stored.expense, sent).length === 0) return false
+    setAlready({ stored, sent, items })
+    return true
+  }
+
+  /** "Change it": the ordinary edit of what is stored, with its version check. */
+  const changeStored = async () => {
+    if (!already || !user) return
+    const { stored, sent, items } = already
+    const was = stored.expense
+    setChangingStored(true)
+    try {
+      if (items) {
+        // Somebody has picked what they had, or it is no longer a receipt: changed from the expense itself, which warns them.
+        if ((was.claims ?? []).length > 0 || was.line_items.length === 0) {
+          clearDraft()
+          handleClosed()
+          navigate(`/claim/${encodeURIComponent(items.code)}?assign=1`)
+          return
+        }
+        const fx = (await fxForExpenseEdit({ stored: storedFxOf(was), currency: draft.currency, amountMajor: items.params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate: sent.manualRate })).send
+        const input = { draft, items: items.params, fx, participantIds: itemisedFor(items.params.participantIds), receiptUrl: sent.expense.receipt_url ?? null }
+        await reitemizeExpense.mutateAsync({ expenseId: clientId, input, lineItems: items.params.lineItems, stored: was, expectedUpdatedAt: was.updated_at, allocationCode: items.code, onWritten: () => {} })
+      } else {
+        const fx = await fxForExpenseEdit({ stored: storedFxOf(was), currency: draft.currency, amountMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate: sent.manualRate })
+        await updateExpense.mutateAsync({ kind: 'plain', expenseId: clientId, draft: seen, amountMajor, receiptUrl: sent.expense.receipt_url ?? null, fx, baseCurrency: trip.base_currency, includeParticipantIds: true, expectedUpdatedAt: was.updated_at, stored: was, sharing: true })
+      }
+      setAlready(null)
+      showToast({ type: 'success', message: 'Expense updated' })
+      confirmed(draft.currency)
+      clearDraft()
+      handleClosed()
+    } catch (err) {
+      // Somebody changed it while the question was up: asked again, with their figure.
+      if ((err as { hint?: unknown }).hint === 'stale') {
+        const now = await readFresh(clientId, trip.id).catch(() => null)
+        if (now) {
+          setAlready({ stored: now, sent, items })
+          showToast({ type: 'info', message: 'Someone else changed it. Check the figure again.' })
+          return
+        }
+      }
+      showToast({ type: 'error', message: "Couldn't save expense", description: errorText(err) })
+    } finally {
+      setChangingStored(false)
+    }
+  }
+
+  const leaveStored = () => {
+    if (!already) return
+    setAlready(null)
+    showToast({ type: 'info', message: 'Left as it was' })
+    confirmed(already.stored.expense.currency)
+    clearDraft()
+    handleClosed()
+  }
+
   const handleSubmit = async (agreed = false) => {
     await saveGuard.run(() => submitExpense(agreed))
   }
@@ -570,18 +665,34 @@ export function ExpenseEditorWizard({
       if (path === 'create' || !editingExpense) {
         // A new plain-split expense: the same shared function the trip assistant runs when its suggestion is confirmed, so the
         // screen and the chat write exactly the same rows (FX fields, expense row, split rows, rollback on a split failure).
-        let created: Awaited<ReturnType<typeof createExpenseWithSplits>>
+        // A new plain expense with no photo can be kept on the phone, so it is not left waiting for a network that never answers.
+        const canKeep = !editingExpense && !receiptFile && keepable(latest.current)
+        setNoAnswer(false)
+        setNotKept(false)
+        const sent: Sent = {
+          expense: buildExpensePayload(seen, amountMajor, receiptUrl, null, { includeParticipantIds: true }),
+          splits: buildSplitRows(seen, amountMajor, { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }),
+          manualRate: seen.currency === trip.base_currency ? null : manualRateOf(seen.fxRateOverride),
+        }
         try {
-          created = await createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
+          const sending = createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
+          // An answer that comes after all still shows up in the list.
+          if (canKeep) void sending.then(() => invalidateAfterCreateExpense(queryClient, trip.id), () => {})
+          const created = await (canKeep ? answerWithin(sending) : sending)
+          await invalidateAfterCreateExpense(queryClient, trip.id)
+          if (created.replayed && (await (canKeep ? answerWithin(askIfDifferent(sent)) : askIfDifferent(sent)))) return
+          logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         } catch (err) {
           refreshAfterCreateExpenseError(queryClient, trip.id, err)
           reportError(err, 'createExpense') // no longer a mutation, so the global mutation-cache reporter never sees this failure
+          if (canKeep && isNoAnswer(err)) {
+            setNoAnswer(true)
+            if (!(err instanceof FxLookupError)) return
+          }
           throw err
         }
-        await invalidateAfterCreateExpense(queryClient, trip.id)
-        logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         showToast({ type: 'success', message: 'Expense added' })
-        rememberCurrency(user.id, trip.id, seen.currency)
+        confirmed(seen.currency)
         clearDraft()
         handleClosed()
         return
@@ -954,9 +1065,14 @@ export function ExpenseEditorWizard({
           allocationCode: code,
           clientId,
         })
+        if (created.replayed) {
+          const { expense, lineItems } = buildNewItemisedWrite(itemised)
+          const sent: Sent = { expense, lines: lineItems, manualRate: draft.currency === trip.base_currency ? null : manualRateOf(draft.fxRateOverride) }
+          if (await askIfDifferent(sent, { params, code: created.code })) return false
+        }
         logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         showToast({ type: 'success', message: 'Itemised expense created' })
-        rememberCurrency(user.id, trip.id, params.currency)
+        confirmed(params.currency)
         goToWhoHadWhat = created.code // a retried save answers with the first link
       }
       clearDraft()
@@ -1160,6 +1276,20 @@ export function ExpenseEditorWizard({
     )
   }
 
+  const money = (value: number, currency: string) => formatMoney(value, currency).replace(/\.00$/, '')
+  const alreadyAdded = already && (
+    <AlreadyAdded
+      was={money(Number(already.stored.expense.amount), already.stored.expense.currency)}
+      now={money(already.sent.expense.amount, already.sent.expense.currency)}
+      differs={replayDifference(already.stored.expense, already.sent)}
+      blocked={already.items && ((already.stored.expense.claims ?? []).length > 0 || already.stored.expense.line_items.length === 0) ? 'People have already picked what they had, or it is split another way now. Change it from the expense itself.' : undefined}
+      isSaving={changingStored}
+      onChange={() => void saveGuard.run(changeStored)}
+      onLeave={leaveStored}
+      onClose={() => setAlready(null)}
+    />
+  )
+
   if (screen === 'itemized') {
     return (
       <Modal isOpen={isOpen} onClose={requestClose} title="Itemise receipt" size="lg">
@@ -1217,6 +1347,7 @@ export function ExpenseEditorWizard({
         />
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
         {rebaseSheet}
+        {alreadyAdded}
       </Modal>
     )
   }
@@ -1361,6 +1492,9 @@ export function ExpenseEditorWizard({
         isEdit={isEditMode}
         isSaving={isSaving}
         onSubmit={() => void handleSubmit()}
+        keep={keepable({ draft, session }) && !receiptFile && (!online || noAnswer) ? { offline: !online, onKeep: keep, onTryAgain: () => void handleSubmit() } : undefined}
+        needsSignal={!online && !(keepable({ draft, session }) && !receiptFile)}
+        notKept={notKept}
         onDelete={isEditMode && editingExpense && canDeleteExpense({ userId: user?.id, paidBy: editingExpense.paid_by, isTripOrganizer, isSiteAdmin }) ? () => setConfirmingDelete(true) : undefined}
         timelineEvents={timelineEvents}
         tripStartDate={trip.start_date}
@@ -1402,6 +1536,7 @@ export function ExpenseEditorWizard({
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
 
       {rebaseSheet}
+      {alreadyAdded}
 
       {confirming && (
         <Modal

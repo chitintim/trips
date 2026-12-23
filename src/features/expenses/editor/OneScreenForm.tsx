@@ -59,6 +59,11 @@ export interface OneScreenFormProps {
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** A new plain expense with no signal (or no answer): it can be written down on this phone. */
+  keep?: { offline: boolean; onKeep: () => void; onTryAgain: () => void }
+  /** No signal, and this cannot be kept. */
+  needsSignal?: boolean
+  notKept?: boolean
   /** The people going: listed first, and what "Everyone going" ticks. */
   goingIds?: string[]
   /** A chip naming who the last expense was split between, where that is another set. */
@@ -183,7 +188,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
-        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} />
+        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} />
       )}
       {splitProblem && open !== 'split' && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">
@@ -224,7 +229,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
       onSubmit={(e) => {
         e.preventDefault()
         setTouched({ title: true, amount: true })
-        if (canSubmit && !isSaving && !props.choice) onSubmit()
+        if (!canSubmit || isSaving || props.choice) return
+        if (props.keep?.offline) props.keep.onKeep()
+        else onSubmit()
       }}
     >
       {props.topSlot}
@@ -373,7 +380,31 @@ export function OneScreenForm(props: OneScreenFormProps) {
       )}
 
       <SheetFooter>
-        {props.choice ? (
+        {props.notKept && (
+          <p role="alert" className="mb-2 text-center text-body text-[var(--text-danger)]">
+            This phone couldn't keep it. Write it down somewhere else.
+          </p>
+        )}
+        {props.keep ? (
+          // Nothing is queued: it is written down here, and the person adds it when there is signal.
+          <div>
+            {!props.keep.offline && (
+              <p role="status" className="mb-2 text-center text-body font-semibold text-[var(--text-primary)]">
+                No answer. Keep it on this phone?
+              </p>
+            )}
+            <Button type="button" variant="primary" fullWidth missing={problem} onClick={props.keep.onKeep}>
+              Keep on this phone
+            </Button>
+            {props.keep.offline ? (
+              !problem && <p className="-mt-4 text-center text-meta text-[var(--text-muted)]">You can add it to the trip when you have signal.</p>
+            ) : (
+              <Button type="submit" form={formId} variant="secondary" fullWidth write isLoading={isSaving}>
+                Try again
+              </Button>
+            )}
+          </div>
+        ) : props.choice ? (
           // The step's one job is to say how this is split: each way says what happens next, and both end in a saved expense.
           <div role="group" aria-label="How to split this receipt">
             <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
@@ -395,6 +426,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
           </Button>
         )}
+        {props.needsSignal && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
       </SheetFooter>
     </form>
   )

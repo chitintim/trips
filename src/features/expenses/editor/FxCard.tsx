@@ -11,6 +11,8 @@ export interface FxCardProps {
   draft: ExpenseWizardDraft
   onChange: (patch: Partial<ExpenseWizardDraft>) => void
   baseCurrency: string
+  /** It is being written down on the phone: no rate is looked for now. */
+  later?: boolean
 }
 
 /**
@@ -18,7 +20,7 @@ export interface FxCardProps {
  * the trip's: rate at the payment date, and "Change the rate" for a manual
  * override that writes rate_source='manual'.
  */
-export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
+export function FxCard({ draft, onChange, baseCurrency, later }: FxCardProps) {
   const amountMajor = draftAmountMajor(draft)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
@@ -58,6 +60,7 @@ export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
   const baseCurrencyAmount = effectiveRate != null ? amountMajor * effectiveRate : null
 
   if (sameCurrency) return null
+  if (later) return <p className="text-meta text-[var(--text-secondary)]">The rate is set when you add it.</p>
 
   const showOverride = changing || !!draft.fxRateOverride || (effectiveRate == null && !loadingRate)
 

@@ -45,7 +45,7 @@ function EmailSwitch({ checked, onChange, title, detail, warning, saved }: { che
         <Saved show={saved} />
       </div>
       {warning && !checked && (
-        <p role="alert" className="mt-1 pl-9 text-meta text-[var(--text-warn)]">
+        <p role="alert" className="mt-1 pl-8 text-meta text-[var(--text-warn)]">
           {warning}
         </p>
       )}

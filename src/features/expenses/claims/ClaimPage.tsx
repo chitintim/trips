@@ -473,15 +473,18 @@ export function ClaimPage() {
 
         {activeView === 'mine' && (
           <>
-            <p className="text-body text-[var(--text-secondary)]">
-              {canRecord ? (
-                <>
-                  These are <strong>your own</strong> items, {currentUserName.split(' ')[0]}.{canWho ? ' To set what other people had, use Who had what.' : ''}
-                </>
-              ) : (
-                !(replyOpen && tableSupport.columns?.claimDeadline) && <>Tap the items you had.</>
-              )}
-            </p>
+            {/* While a reply is wanted, the rule in the card below says what to do. */}
+            {(canRecord || !(replyOpen && tableSupport.columns?.claimDeadline)) && (
+              <p className="text-body text-[var(--text-secondary)]">
+                {canRecord ? (
+                  <>
+                    These are <strong>your own</strong> items, {currentUserName.split(' ')[0]}.{canWho ? ' To set what other people had, use Who had what.' : ''}
+                  </>
+                ) : (
+                  <>Tap the items you had.</>
+                )}
+              </p>
+            )}
 
             {showReplyBar && user && tableSupport.columns && (
               <ClaimReplyBar

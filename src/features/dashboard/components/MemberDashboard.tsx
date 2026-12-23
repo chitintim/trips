@@ -1,4 +1,4 @@
-// one-primary: the header button and the empty state button never show together
+// one-primary: the header button is filled only with no current trip, and never shows beside the empty state button
 import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { Banner, Button, Card, EmptyState, Section, Skeleton } from '../../../components/ui'
@@ -13,8 +13,8 @@ import { tripToday, useClockKey } from '../../../lib/time'
 
 /**
  * "Your trips", for somebody who is not the site admin: the next trip first (under way, else the nearest upcoming one),
- * then the other current trips, then past trips, always visible. A card is the way into its trip; "New trip" is the one
- * filled button. Nothing here moves the person on by itself.
+ * then the other current trips, then past trips, always visible. A card is the way into its trip, so "New trip" is
+ * outlined while a current trip is listed and filled only when there is none. Nothing here moves the person on by itself.
  */
 export function MemberDashboard() {
   const { user } = useAuth()
@@ -59,7 +59,7 @@ export function MemberDashboard() {
           <h2 className="text-title text-[var(--text-primary)]">Your trips</h2>
           {/* With no trips at all the empty state holds the button. */}
           {!isLoading && !(noTrips && !putAway) && (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Button size="sm" variant={ordered.active.length > 0 ? 'secondary' : 'primary'} onClick={() => setCreateOpen(true)}>
               New trip
             </Button>
           )}

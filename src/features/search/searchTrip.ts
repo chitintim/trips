@@ -69,8 +69,9 @@ interface Entry extends SearchResult {
   hidden?: (string | null | undefined)[]
 }
 
-const ASCII = /^[\x00-\x7f]*$/
-const plainText = (text: string) => (ASCII.test(text) ? text : text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')).toLowerCase()
+/** Anything but plain keyboard characters and line breaks, which need no unpicking. */
+const BEYOND_ASCII = /[^\t\n\r -~]/
+const plainText = (text: string) => (BEYOND_ASCII.test(text) ? text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC') : text).toLowerCase()
 
 /** Lower case without accents, one character at a time so that a match can be put back on the original text (marking only: searching uses `plainText`). */
 export function fold(text: string): { folded: string; from: number[] } {

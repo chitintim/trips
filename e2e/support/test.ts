@@ -6,6 +6,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { MockBackend, sessionFor } from './mock'
 import { ID, NOW_DURING, makeDb } from './fixtures'
+import { pinDate } from './clock'
 import { STORAGE_KEY, SUPABASE_URL } from './env'
 
 export { expect }
@@ -25,6 +26,18 @@ export interface Problems {
 }
 
 export const test = base.extend<{ mock: MockBackend; problems: Problems }>({
+  // `clock.setFixedTime` pins the date only (see clock.ts). After `clock.install` it is Playwright's own again.
+  context: async ({ context }, use) => {
+    const clock = context.clock
+    const own = { install: clock.install.bind(clock), setFixedTime: clock.setFixedTime.bind(clock) }
+    let installed = false
+    clock.install = (options) => {
+      installed = true
+      return own.install(options)
+    }
+    clock.setFixedTime = (at) => (installed ? own.setFixedTime(at) : pinDate(context, at))
+    await use(context)
+  },
   mock: [
     async ({ context }, use) => {
       const mock = new MockBackend()
@@ -98,5 +111,5 @@ export async function signIn(page: Page, mock: MockBackend, who: Who = 'organise
 export async function duringTrip(page: Page, mock: MockBackend) {
   mock.db = makeDb({ stage: 'during' })
   mock.clock = NOW_DURING
-  await page.clock.setFixedTime(new Date(NOW_DURING))
+  await pinDate(page.context(), NOW_DURING)
 }

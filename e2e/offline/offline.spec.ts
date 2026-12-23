@@ -5,6 +5,7 @@
  */
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
 import { ID, makeDb, NOW_DURING } from '../support/fixtures'
+import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
 import { APP_URL, STORAGE_KEY } from './env'
@@ -60,7 +61,7 @@ function stored(page: Page) {
 
 /** Signed in, the trip opened with signal at 09:12, both the app and the trip kept. */
 async function openedOnce(context: BrowserContext, page: Page, servers: Servers, build = 'first') {
-  await context.clock.setFixedTime(new Date(AT_0912))
+  await pinDate(context, AT_0912)
   await page.goto('/login')
   await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(sessionExpiring(servers, '2027-01-26T00:00:00Z')) })
   await page.goto(`/${ID.tripPlan}`)
@@ -105,7 +106,7 @@ for (const way of WAYS) {
       await openedOnce(context, page, servers)
       await setExpiry(page, servers, expiry.at)
       await page.close()
-      await context.clock.setFixedTime(new Date(AT_1400))
+      await pinDate(context, AT_1400)
       await way.cut(context, servers)
       const see = (text: string | RegExp) => async (p: Page) => {
         await expect(p.getByText(way.banner).first()).toBeVisible({ timeout: 15_000 })
@@ -137,7 +138,7 @@ test('opened at 14:00 and again at 18:00, the copy still says 09:12', async ({ c
   await page.close()
   await servers.set('stopped')
   for (const now of [AT_1400, AT_1800]) {
-    await context.clock.setFixedTime(new Date(now))
+    await pinDate(context, now)
     const opened = await coldStart(context, `/${ID.tripPlan}`, async (p) => expect(p.getByText(/copy from 09:12/)).toBeVisible({ timeout: 15_000 }))
     await opened.page.waitForTimeout(3_000)
     await opened.page.close()

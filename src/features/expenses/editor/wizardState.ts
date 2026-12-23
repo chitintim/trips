@@ -32,8 +32,8 @@ export interface Figures {
   kept?: Held
   /** "Use what I typed": the figures are left out, untouched, until Undo or until they are wanted again. */
   aside?: boolean
-  /** The receipt is gone, but its number is still in the amount box: it goes on being asked about until another amount is typed. */
-  orphan?: boolean
+  /** The person answered "keep the numbers": the figures are now in a currency they were not read in, and are not said to have been. */
+  relabelled?: boolean
 }
 
 /** A receipt and what came with it, taken off the form by the person, so that Undo can put it back. */
@@ -42,6 +42,10 @@ export interface RemovedReceipt {
   scan: { parsed: ParsedReceiptData | null; receipt: ReceiptParseResult | null } | null
   items?: ItemizedDraft
   figures?: Figures
+  /** The amount box held the receipt's own number under another currency, unanswered, and was emptied with it. */
+  cleared?: boolean
+  /** What was taken off before this and is still waiting for its own Undo. */
+  earlier?: RemovedReceipt
 }
 
 export interface ExpenseWizardDraft {

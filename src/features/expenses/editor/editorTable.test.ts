@@ -1,7 +1,7 @@
 /**
- * The expense editor as a table: every event the screens offer, in every order, from each way the editor can be opened. The steps are the real ones
- * (editorState, which holds the items too); what the component does around them (the picked file, which screen is up, the save) is mirrored here. After
- * every event the rules are checked, and `save` checks them on what would be written.
+ * The expense editor as a table: every event the screens offer, in every order, from each way the editor can be opened. The steps, the opening states,
+ * which screen is up, what closing does and what is stored are the real ones (editorState); what the component does around them (the writes themselves) is
+ * pinned in editorComponent.test.tsx. After every event the rules are checked, and `save` checks them on what would be written.
  *
  * Exhaustive to `DEPTH` events: a state already explored at least as deeply is not explored again (the same state has the same futures, and every rule reads
  * only the state before, the state after and the event), and its sequences are counted.
@@ -12,10 +12,12 @@ import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { toMinorUnits, fromMinorUnits, formatMoneyMinor } from '../../../lib/money'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
-import { step, newSession, hasItems, type EditorEvent, type EditorState } from './editorState'
+import {
+  step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
+} from './editorState'
 import { heldOf } from './heldMoney'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Question } from './readCurrency'
-import { emptyWizardDraft, draftFromExpense, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { stillOffered } from './mergeScan'
@@ -23,10 +25,9 @@ import {
   adjustmentProblems,
   addLineItem,
   buildSaveLines,
+  computeDraftReconciliation,
   draftTotalMinor,
   emptyItemizedDraft,
-  fromExpenseLineItems,
-  itemsInCurrency,
   removeLineItem,
   restoreLineItem,
   setLineAmount,
@@ -43,18 +44,16 @@ type Mine = Partial<Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'descriptio
 
 interface World {
   state: EditorState
-  /** A new file picked on the form, not uploaded yet. */
-  picked: string | null
-  screen: 'form' | 'items'
   editing: ExpenseWithDetails | null
-  /** A saved expense's items as the items screen was opened: "Discard" goes back to them. */
-  atOpen: ItemizedDraft | undefined
+  /** The draft in storage (a new expense's): what a closed tab comes back to. */
+  stored: ExpenseWizardDraft | null
   mine: Mine
   /** "JPY>GBP": every "keep the numbers" the person has answered. */
   confirmed: string[]
   scans: number
   ids: number
-  saved: boolean
+  /** Saved or closed: nothing more happens. */
+  done: boolean
 }
 
 const BLANK = (): ExpenseWizardDraft => ({ ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['u1', 'u2'] }), clientId: 'id-0' })
@@ -84,40 +83,34 @@ function scanEvent(w: World, shape: ScanShape): EditorEvent {
   // A receipt with items but no currency cannot be read into items at all: the contract always gives one there.
   if (!has.currency) receipt.line_items = []
   const parsed = { scanNumber: n, vendor_name: receipt.vendor_name ?? '', total: receipt.total, currency: receipt.currency, receipt_date: has.date ? '2026-02-14' : '', expense_category: 'food' } as unknown as ParsedReceiptData
+  Object.assign(parsed, { v2: { receipt, reconciliation: { reconciled: true } } })
   return { type: 'scan', parsed, receipt, path: `photo-${n}`, blank: BLANK(), newId: `id-${w.ids + 1}` }
 }
 
 const draftOf = (w: World) => w.state.draft
-const lineCount = (w: World) => w.state.session.scan?.receipt?.line_items.length ?? 0
-/** The step "how to split it": both ways are offered, and nothing else saves from the form. */
-const choiceShown = (w: World) => !w.editing && !!w.state.session.scan && lineCount(w) > 0 && !w.state.session.itemiseDismissed && !draftOf(w).figures?.aside
+const screenOf = (w: World) => w.state.session.screen
 /** The amount and currency of a saved receipt are locked while it is split by its items. */
 const locked = (w: World) => !!w.editing && w.editing.line_items.length > 0 && draftOf(w).splitMode === 'itemized'
-const questionOf = (w: World): Question | null => currencyQuestion(draftOf(w), { claimedItems: w.editing?.claims.length ?? 0 })
-const shownItems = (w: World) => itemsInCurrency(draftOf(w).items ?? emptyItemizedDraft(draftOf(w).currency), draftOf(w).currency)
+const questionOf = (w: World): Question | null => currencyQuestion(draftOf(w), { claimedItems: w.state.session.claimed })
+const itemsOf = (w: World) => shownItems(draftOf(w))
 
-/** One step of the form. */
+/** One step of the form, and what is then in storage. */
 const run = (w: World, event: EditorEvent): World => {
   const next = step(w.state, event)
-  return next.draft === w.state.draft && next.session === w.state.session ? w : { ...w, state: { draft: next.draft, session: next.session } }
+  if (next.draft === w.state.draft && next.session === w.state.session) return w
+  return { ...w, state: { draft: next.draft, session: next.session }, stored: w.editing ? null : storedDraft(next.draft) }
 }
 
-/** The only way from the form into the items screen. */
-function openItems(w: World): World {
-  // With the question standing, a tap only goes to it.
-  if (pendingCurrency(draftOf(w))) return w
-  const next = step(w.state, { type: 'openItems' })
-  const after: World = { ...w, state: { draft: next.draft, session: next.session } }
-  return next.opened ? { ...after, screen: 'items', atOpen: next.draft.items } : after
-}
+/** The only way from the form into the items screen. With the question standing, a tap only goes to it. */
+const openItems = (w: World): World => (pendingCurrency(draftOf(w)) ? w : run(w, { type: 'openItems' }))
 
 // ---------------------------------------------------------------------------
 // The events. Each returns null where the screens do not offer it.
 // ---------------------------------------------------------------------------
 
 type Apply = (w: World) => World | null
-const onForm = (f: Apply): Apply => (w) => (w.screen === 'form' && !w.saved ? f(w) : null)
-const onItems = (f: Apply): Apply => (w) => (w.screen === 'items' && !w.saved ? f(w) : null)
+const onForm = (f: Apply): Apply => (w) => (screenOf(w) === 'form' && !w.done ? f(w) : null)
+const onItems = (f: Apply): Apply => (w) => (screenOf(w) === 'items' && !w.done ? f(w) : null)
 const edit = (patch: Partial<ExpenseWizardDraft>, mine: Mine = {}): Apply =>
   onForm((w) => {
     if (('amount' in patch || 'currency' in patch) && locked(w)) return null
@@ -139,13 +132,13 @@ const scanned = (shape: ScanShape): Apply =>
     const after = run(w, scanEvent(w, shape))
     const mine = { ...after.mine }
     if (mine.amount !== undefined) mine.amount = draftOf(after).amount
-    return { ...after, mine, picked: null, scans: w.scans + 1, ids: w.ids + 1 }
+    return { ...after, mine, scans: w.scans + 1, ids: w.ids + 1 }
   })
 
 const answer = (id: AnswerId, agreed: boolean): Apply =>
   onForm((w) => {
     const a = questionOf(w)?.answers.find((x) => x.id === id)
-    if (!a || a.unavailable || (!agreed && a.changes.length === 0 && id === 'keepNumbers')) return null
+    if (!a || a.unavailable || (agreed && a.changes.length === 0)) return null
     const before = draftOf(w)
     const next = run(w, { type: 'answer', id, agreed: agreed ? agreement(a.changes) : undefined })
     if (a.changes.length > 0 && !agreed) {
@@ -176,15 +169,20 @@ const priced = (items: ItemizedDraft, at: number, total: string): ItemizedDraft 
 }
 const editItems = (w: World, items: ItemizedDraft): World => run(w, { type: 'items', items })
 
+/** Which items these are: their saved ids, or their names, in order. */
+const who = (items: ItemizedDraft | undefined) => (items?.lineItems ?? []).filter((l) => l.nameOriginal !== '' || l.existingLineItemId).map((l) => l.existingLineItemId ?? l.nameOriginal)
+/** Saved ids still with the expense: on a line, or removed by the person (and still undoable). */
+const idsKept = (items: ItemizedDraft | undefined) => [...(items?.lineItems ?? []).map((l) => l.existingLineItemId), ...(items?.removed ?? []).map((r) => r.line.existingLineItemId)]
+
 function save(w: World): World | null {
   const draft = draftOf(w)
   // Nothing saves until the currency question is answered.
   if (pendingCurrency(draft)) return null
-  const receipt = w.picked ?? draft.receiptPath
+  const receipt = w.state.session.picked ?? draft.receiptPath
   let expense: { amount?: number; currency?: string; receipt_url: string | null }
-  if (w.screen === 'items') {
-    const items = shownItems(w)
-    if (validateDraftLines(items).length > 0 || adjustmentProblems(items).length > 0 || draftTotalMinor(items) <= 0) return null
+  if (screenOf(w) === 'items') {
+    const items = itemsOf(w)
+    if (validateDraftLines(items).length > 0 || adjustmentProblems(items).length > 0 || itemsLimits(draft, items).length > 0 || draftTotalMinor(items) <= 0) return null
     if (!draft.paidBy || !(draft.description.trim() || draft.vendorName)) return null
     const { lines, totalMinor } = buildSaveLines(items)
     expense = buildItemizedExpensePayload(draft, { currency: items.currency, totalMajor: fromMinorUnits(totalMinor, items.currency), lineItems: lines }, null, draft.participantIds, receipt)
@@ -195,17 +193,22 @@ function save(w: World): World | null {
     // (c) what the screen states (total, count) is what is saved.
     expect(toMinorUnits(expense.amount!, items.currency), 'the total on the items screen is saved').toBe(draftTotalMinor(items))
     expect(lines.length, 'the items on the screen are the ones saved').toBe(items.lineItems.length)
+    // Every saved line the person did not remove is saved under its own id.
+    for (const saved of w.editing?.line_items ?? []) {
+      const removed = items.removed?.some((r) => r.line.existingLineItemId === saved.id)
+      if (!removed) expect(lines.map((l) => l.keepFromLineItemId), 'a saved line id is lost').toContain(saved.id)
+    }
     // (e) no line is saved under a currency the person did not agree to.
     for (const line of lines) {
       const read = line.name_original.match(/\[([A-Z]{3})\]/)?.[1] ?? (line.name_original.startsWith('Saved') ? w.editing?.currency : undefined)
       if (read && read !== expense.currency) expect(reaches(w.confirmed, read, expense.currency!), `an item read in ${read} saved as ${expense.currency} without being asked`).toBe(true)
     }
   } else {
-    if (choiceShown(w) || !validateForm(draft, { title: true, amount: true }).canSubmit) return null
-    if (w.editing && w.editing.line_items.length > 0 && draft.splitMode === 'itemized') {
-      if (draft.currency !== w.editing.currency) return null
-      expense = buildItemizedHeaderEditPayload(draft, receipt)
-    } else {
+    if (choiceShown(w.state) || !validateForm(draft, { title: true, amount: true }).canSubmit) return null
+    const path = formSavePath(draft, w.state.session)
+    if (path === 'choose-items') return null
+    if (path === 'details') expense = buildItemizedHeaderEditPayload(draft, receipt)
+    else {
       const amount = draftAmountMajor(draft)
       expense = buildExpensePayload(draft, amount, receipt, null)
       // (c) what the box says, read in the currency beside it, is what is saved.
@@ -218,8 +221,12 @@ function save(w: World): World | null {
     }
   }
   expect(expense.receipt_url, 'the receipt shown is the one saved').toBe(receipt)
-  return { ...w, saved: true }
+  return { ...w, done: true, stored: null }
 }
+
+/** What closing a saved expense would throw away, if anything on it had changed. */
+const work = (d: ExpenseWizardDraft) =>
+  JSON.stringify([held(d), d.currency, d.description, d.paidBy, d.paymentDate, d.splitMode, d.splitEntries.map((e) => e.value), d.participantIds, d.receiptPath, d.fxRateOverride, hasItems(d.items) ? [who(d.items), d.items.lineItems.map((l) => l.lineTotal)] : []])
 
 function reaches(pairs: string[], from: string, to: string, seen = new Set<string>()): boolean {
   if (from === to) return true
@@ -242,8 +249,10 @@ const EVENTS: Record<string, Apply> = {
   splitShares: edit({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '2' }, { userId: 'u2', value: '1' }] }),
   splitCustom: onForm((w) => edit({ splitMode: 'custom', splitEntries: [{ userId: 'u1', value: '' }, { userId: 'u2', value: '' }] })(w)),
   typeShares: onForm((w) => (draftOf(w).splitMode === 'custom' ? run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '6.25' }, { userId: 'u2', value: '6.25' }] } }) : null)),
-  /** Leaving "Itemised" is refused once anybody has claimed an item. */
-  splitEqual: onForm((w) => (draftOf(w).splitMode === 'equal' || (locked(w) && w.editing!.claims.length > 0) ? null : run(w, { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } }))),
+  /** Leaving "Itemised" is refused (by the step) once anybody has claimed an item. */
+  splitEqual: onForm((w) => (draftOf(w).splitMode === 'equal' ? null : run(w, { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } }))),
+  /** "Change the rate", offered when the currency is not the trip's. */
+  typeRate: onForm((w) => (draftOf(w).currency === 'GBP' ? null : run(w, { type: 'edit', patch: { fxRateOverride: '0.5' } }))),
   scan: scanned({}),
   scanPennies: scanned({ pennies: true }),
   scanNoTotal: scanned({ total: false }),
@@ -252,11 +261,11 @@ const EVENTS: Record<string, Apply> = {
   scanNoItems: scanned({ items: false }),
   scanNothing: scanned({ total: false, shop: false, currency: false, date: false, items: false }),
   /** "Enter it yourself instead" after a scan failed, or "Just attach it": also the second attachment. */
-  scanFails: onForm((w) => (w.editing ? null : { ...run(w, { type: 'attachUnread', path: `photo-u${w.scans + 1}` }), picked: null, scans: w.scans + 1 })),
-  replacePhoto: onForm((w) => ({ ...run(w, { type: 'pickFile' }), picked: `photo-p${w.scans + 1}`, scans: w.scans + 1 })),
-  removePickedPhoto: onForm((w) => (w.picked ? { ...w, picked: null } : null)),
-  removePhoto: onForm((w) => (!w.picked && draftOf(w).receiptPath ? run(w, { type: 'removeReceipt' }) : null)),
-  undoRemove: onForm((w) => (draftOf(w).removed?.items ? { ...run(w, { type: 'undoRemove' }), picked: null } : null)),
+  scanFails: onForm((w) => (w.editing ? null : { ...run(w, { type: 'attachUnread', path: `photo-u${w.scans + 1}` }), scans: w.scans + 1 })),
+  replacePhoto: onForm((w) => ({ ...run(w, { type: 'pickFile', name: `photo-p${w.scans + 1}` }), scans: w.scans + 1 })),
+  removePickedPhoto: onForm((w) => (w.state.session.picked ? run(w, { type: 'removePickedFile' }) : null)),
+  removePhoto: onForm((w) => (!w.state.session.picked && draftOf(w).receiptPath ? run(w, { type: 'removeReceipt' }) : null)),
+  undoRemove: onForm((w) => (draftOf(w).removed ? run(w, { type: 'undoRemove' }) : null)),
   useReceiptValues: onForm((w) => {
     const offer = w.state.session.offer
     if (!offer || locked(w)) return null
@@ -266,7 +275,7 @@ const EVENTS: Record<string, Apply> = {
     for (const k of Object.keys(offered)) delete mine[k as keyof Mine]
     return { ...run(w, { type: 'useReceiptValues' }), mine }
   }),
-  justSplit: onForm((w) => (choiceShown(w) ? run(w, { type: 'justSplit' }) : null)),
+  justSplit: onForm((w) => (choiceShown(w.state) ? run(w, { type: 'justSplit' }) : null)),
   itemise: onForm((w) => {
     const after = openItems(w)
     if (after === w) return w
@@ -283,43 +292,50 @@ const EVENTS: Record<string, Apply> = {
   useTyped: answer('useTyped', false),
   keepCurrency: answer('keepCurrency', false),
   undoAside: onForm((w) => (draftOf(w).figures?.aside ? run(w, { type: 'undoAside' }) : null)),
-  back: onItems((w) => ({ ...(w.editing ? run(w, { type: 'discardItems', items: w.atOpen }) : w), screen: 'form' })),
-  typeItem: onItems((w) => (shownItems(w).lineItems.length ? editItems(w, priced(shownItems(w), 0, '30')) : null)),
-  typeItemFraction: onItems((w) => (shownItems(w).lineItems.length ? editItems(w, priced(shownItems(w), 0, '12.50')) : null)),
+  back: onItems((w) => run(w, { type: 'back' })),
+  /** Somebody unticked in "Who was at this meal?". */
+  touchItems: onItems((w) => run(w, { type: 'touch' })),
+  typeItem: onItems((w) => (itemsOf(w).lineItems.length ? editItems(w, priced(itemsOf(w), 0, '30')) : null)),
+  typeItemFraction: onItems((w) => (itemsOf(w).lineItems.length ? editItems(w, priced(itemsOf(w), 0, '12.50')) : null)),
   /** A unit price with no line total. */
   priceOnly: onItems((w) => {
-    const items = shownItems(w)
+    const items = itemsOf(w)
     if (items.lineItems.length === 0) return null
     const n = items.lineItems[0].lineNumber
     return editItems(w, setLineAmount(setLineAmount(items, n, 'lineTotal', ''), n, 'unitPrice', '1.50'))
   }),
   addItem: onItems((w) => {
-    const items = shownItems(w)
+    const items = itemsOf(w)
     if (items.lineItems.length > 1) return null
     const next = addLineItem(items)
     return editItems(w, priced(next, next.lineItems.length - 1, '7'))
   }),
   removeItem: onItems((w) => {
-    const items = shownItems(w)
+    const items = itemsOf(w)
     return items.lineItems.length === 0 ? null : editItems(w, removeLineItem(items, items.lineItems[0].lineNumber))
   }),
-  undoRemoveItem: onItems((w) => (shownItems(w).removed ? editItems(w, restoreLineItem(shownItems(w))) : null)),
+  undoRemoveItem: onItems((w) => (itemsOf(w).removed ? editItems(w, restoreLineItem(itemsOf(w))) : null)),
   undoItemise: onItems((w) => {
     if (!w.state.session.beforeItemise) return null
     // Undo goes back over what Itemise took, never over something typed since.
     expect([w.mine.amount, w.mine.currency], 'Undo would overwrite what was typed since').toEqual([undefined, undefined])
-    return { ...run(w, { type: 'undoItemise' }), screen: 'form' }
+    return run(w, { type: 'undoItemise' })
   }),
-  discard: onForm((w) => (w.state.session.showRestored ? { ...run(w, { type: 'discard', blank: { ...BLANK(), clientId: `id-${w.ids + 1}` } }), picked: null, mine: {}, ids: w.ids + 1 } : null)),
+  discard: onForm((w) => (w.state.session.showRestored ? { ...run(w, { type: 'discard', blank: { ...BLANK(), clientId: `id-${w.ids + 1}` } }), mine: {}, ids: w.ids + 1 } : null)),
   undoDiscard: onForm((w) => (w.state.session.discarded ? { ...run(w, { type: 'undoDiscard' }), mine: {} } : null)),
-  /** The page is closed and opened again: the draft comes back from storage, what was only known in the sitting does not. */
+  /** Close, where nothing asks first. */
+  close: (w) => (w.done || closeAsks(w.state) ? null : { ...w, done: true, stored: null }),
+  /** Close, then "Discard" on the sheet that asks. */
+  closeAndDiscard: (w) => (w.done || !closeAsks(w.state) ? null : { ...w, done: true, stored: null }),
+  /** The tab is closed under the form and opened again: what is in storage comes back, what was only known in the sitting does not. */
   reopen: (w) => {
-    if (w.editing || w.saved) return null
-    const kept = hasDraftContent(draftOf(w))
-    const draft = kept ? (JSON.parse(JSON.stringify(draftOf(w))) as ExpenseWizardDraft) : { ...BLANK(), clientId: `id-${w.ids + 1}` }
-    return { ...w, state: { draft, session: newSession(kept, null) }, picked: null, screen: 'form', mine: {}, ids: w.ids + 1 }
+    if (w.editing || w.done) return null
+    const stored = w.stored && (JSON.parse(JSON.stringify(w.stored)) as ExpenseWizardDraft)
+    const draft = stored ?? { ...BLANK(), clientId: `id-${w.ids + 1}` }
+    const session = openingSession({ editing: null, initial: draft, restored: !!stored, parsed: null, receipt: null, receiptPath: null })
+    return { ...w, state: { draft, session }, mine: {}, ids: w.ids + 1 }
   },
-  save: (w) => (w.saved ? null : save(w)),
+  save: (w) => (w.done ? null : save(w)),
 }
 
 // ---------------------------------------------------------------------------
@@ -331,13 +347,48 @@ const held = (d: ExpenseWizardDraft) => {
   const h = heldOf(d.amount, d.money, d.currency)
   return h.minor === null ? null : fromMinorUnits(h.minor, h.currency)
 }
-/** Which items these are: their names and saved ids, in order. */
-const who = (items: ItemizedDraft | undefined) => (items?.lineItems ?? []).filter((l) => l.nameOriginal !== '').map((l) => `${l.nameOriginal}#${l.existingLineItemId ?? ''}`)
+/** Every amount a receipt in this table was read as. Nothing else may be said to have been "read as". */
+const READ_AS = ['¥2,000', '£14.25', '£12.75']
 
 function check(before: World, after: World, name: string) {
   const { draft, session } = after.state
   const was = draftOf(before)
-  const attached = after.picked ?? draft.receiptPath
+  const attached = session.picked ?? draft.receiptPath
+
+  // Every state can be drawn: the items screen's sums never throw.
+  const drawn = itemsOf(after)
+  buildSaveLines(drawn)
+  computeDraftReconciliation(drawn)
+
+  // A saved line keeps its id unless the person removed that line.
+  for (const saved of after.editing?.line_items ?? []) expect(idsKept(draft.items), `saved line ids lost by ${name}`).toContain(saved.id)
+
+  // A receipt taken off the form leaves no figures, no question about them, and not its unanswered number.
+  if (name === 'removePhoto' || name === 'replacePhoto' || name === 'scanFails') {
+    expect(draft.figures?.scanned ?? false, 'figures of a removed receipt').toBe(false)
+    const f = was.figures
+    if (f?.scanned && !before.state.session.changed.has('amount') && f.currency !== was.currency && held(was) === f.total) {
+      expect(draft.amount, 'a removed receipt\'s number left under another currency').toBe('')
+    }
+  }
+  // Closing never loses work silently.
+  if (name === 'close') {
+    if (after.editing) {
+      expect(session.picked, 'a picked file closed away').toBeNull()
+      expect(work(draft), 'changes closed away without asking').toBe(work(opened(after.editing)))
+    } else expect(hasDraftContent(draft), 'a draft closed away without asking').toBe(false)
+  }
+  // A discard can be undone until the form is closed, and what Undo brings back is kept.
+  if (before.state.session.discarded && !['undoDiscard', 'reopen'].includes(name)) expect(session.discarded, 'the discarded expense is gone').not.toBeNull()
+  if (name === 'undoDiscard') {
+    expect(closeAsks(after.state), 'closing after Undo asks').toBe(true)
+    expect(draft, 'the discarded expense is back').toEqual(before.state.session.discarded!.state.draft)
+    expect(!!after.stored, 'and kept in storage').toBe(!after.editing && hasDraftContent(draft))
+  }
+  // A manual rate goes with its own currency.
+  if (name.startsWith('choose') && draft.currency !== was.currency) {
+    expect(draft.fxRateOverride, 'the rate of another currency').toBe(session.savedRate?.currency === draft.currency ? session.savedRate.rate : null)
+  }
 
   // The scan the form holds (its notes, offer and question) is the attached receipt's, and so are any scanned items.
   const scanNumber = (session.scan?.parsed as unknown as { scanNumber?: number } | null)?.scanNumber
@@ -370,6 +421,8 @@ function check(before: World, after: World, name: string) {
   }
   const question = questionOf(after)
   if (question) {
+    const said = question.text.match(/read as (\S+?)\. /)?.[1]
+    if (said) expect(READ_AS, 'an amount no receipt was read as').toContain(said)
     // Nothing is ever asked about nothing (a price with no line total is not a figure).
     expect([question.text, ...question.answers.map((a) => a.label)].join(' '), 'a question about 0').not.toMatch(/[£€¥]0(\.00)?(?![\d.])/)
     expect(question.answers.length).toBeGreaterThanOrEqual(2)
@@ -388,18 +441,19 @@ function check(before: World, after: World, name: string) {
   for (const [field, value] of Object.entries(after.mine)) expect(draft[field as keyof Mine], `their ${field}`).toBe(value)
 
   // Items never vanish: each event that takes them off keeps them where Undo finds them.
-  if (hasItems(was.items) && name !== 'removeItem' && name !== 'save') {
+  if (hasItems(was.items) && !['removeItem', 'save', 'close', 'closeAndDiscard'].includes(name)) {
     const now = who(draft.items)
     const gone = who(was.items).filter((id) => !now.includes(id))
     if (gone.length > 0) {
       const inUndo = who(draft.removed?.items)
       // "Discard" on a saved receipt's item edits, and on a restored draft, say so themselves.
-      const ok = gone.every((id) => inUndo.includes(id)) || (name === 'back' && !!after.editing) || (name === 'discard' && !!session.discarded)
+      const discarded = who(session.discarded?.state.draft.items)
+      const ok = gone.every((id) => inUndo.includes(id) || discarded.includes(id)) || (name === 'back' && !!after.editing)
       expect(ok, `items dropped by ${name} with no way back: ${gone.join(', ')}`).toBe(true)
     }
   }
   // Undo puts back the same items, in the same order, with the same ids.
-  if (name === 'undoRemove') expect(who(draft.items), 'Undo restores the items').toEqual(who(was.removed!.items))
+  if (name === 'undoRemove') expect(who(draft.items), 'Undo restores the items').toEqual(who(was.removed!.items ?? (was.items?.fromScan === false ? was.items : undefined)))
   if (name === 'useTyped' || name === 'undoAside') expect(draft.items, 'left aside, not changed').toEqual(was.items)
   if (name === 'undoRemoveItem') {
     const stack = was.items!.removed!
@@ -411,10 +465,10 @@ function check(before: World, after: World, name: string) {
   if ((after.editing?.claims.length ?? 0) > 0) expect(figures?.aside ?? false, 'claimed items left out').toBe(false)
 
   // The step after a scan has two ways on, and both lead somewhere: the items (or the question), or the plain form with its "Add".
-  if (choiceShown(after) && after.screen === 'form' && !pendingCurrency(draft)) {
+  if (choiceShown(after.state) && session.screen === 'form' && !pendingCurrency(draft)) {
     const items = step(after.state, { type: 'openItems' })
     expect(items.opened || !!pendingCurrency(items.draft), 'Itemise goes to the items or asks').toBe(true)
-    expect(choiceShown({ ...after, state: step(after.state, { type: 'justSplit' }) }), 'splitting the total brings "Add"').toBe(false)
+    expect(choiceShown(step(after.state, { type: 'justSplit' })), 'splitting the total brings "Add"').toBe(false)
   }
 
   // (d) One id per expense: a new one only for a fresh form, or a scan read over a restored form nobody touched.
@@ -426,11 +480,15 @@ function check(before: World, after: World, name: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Where the editor starts
+// Where the editor starts: opened the way the component opens it
 // ---------------------------------------------------------------------------
 
-const world = (draft = BLANK(), over: Partial<World> = {}): World => ({
-  state: { draft, session: newSession(false, null) }, picked: null, screen: 'form', editing: null, atOpen: undefined, mine: {}, confirmed: [], scans: 0, ids: 0, saved: false, ...over,
+const opened = (e: ExpenseWithDetails) =>
+  openingDraft({ editing: e, blank: BLANK(), defaultTagged: ['u1', 'u2'], parsed: null, receipt: null, receiptPath: null })
+
+const world = (draft = BLANK(), over: Partial<World> = {}, restoredDraft = false): World => ({
+  state: { draft, session: openingSession({ editing: over.editing ?? null, initial: draft, restored: restoredDraft, parsed: null, receipt: null, receiptPath: null }) },
+  editing: null, stored: restoredDraft ? draft : null, mine: {}, confirmed: [], scans: 0, ids: 0, done: false, ...over,
 })
 const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
   const next = EVENTS[n](v)
@@ -439,25 +497,22 @@ const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
   return next
 }, w)
 
-const savedExpense = (lines: boolean, claimed = false) =>
-  ({
+interface Saved { lines?: number; claims?: number; receipt?: boolean; rate?: boolean }
+const savedExpense = ({ lines = 0, claims = 0, receipt = false, rate = false }: Saved) => {
+  const each = lines > 1 ? 1500 : 3000
+  return {
     id: 'id-0', description: 'Saved dinner', vendor_name: null, amount: 3000, currency: 'JPY', payment_date: '2026-02-01', category: 'food', participant_ids: ['u1', 'u2'],
-    receipt_url: null, paid_by: 'u1', splits: [], claims: claimed ? [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1 }] : [], rate_source: null, fx_rate: null,
-    line_items: lines ? [{ id: 'l1', line_number: 1, name_original: 'Saved ramen', name_english: null, quantity: 1, unit_price: 3000, subtotal: 3000, tax_amount: 0, service_amount: 0, total_amount: 3000 }] : [],
-  }) as unknown as ExpenseWithDetails
-const editWorld = (lines: boolean, claimed = false) => {
-  const e = savedExpense(lines, claimed)
-  const draft: ExpenseWizardDraft = {
-    ...draftFromExpense(e, ['u1', 'u2']),
-    ...(lines && { figures: { currency: e.currency, total: e.amount, scanned: false }, items: fromExpenseLineItems(e.line_items, e.currency, { printedTotalMajor: e.amount }) }),
-  }
-  return world(draft, { editing: e, state: { draft, session: newSession(false, null, e.claims.length) } })
+    receipt_url: receipt ? 'photo-0' : null, paid_by: 'u1', splits: [], rate_source: rate ? 'manual' : null, fx_rate: rate ? 0.005 : null,
+    claims: Array.from({ length: claims }, (_, i) => ({ line_item_id: `l${i + 1}`, user_id: 'u2', quantity_claimed: 1 })),
+    line_items: Array.from({ length: lines }, (_, i) => ({ id: `l${i + 1}`, line_number: i + 1, name_original: `Saved dish ${i + 1}`, name_english: null, quantity: 1, unit_price: each, subtotal: each, tax_amount: 0, service_amount: 0, total_amount: each })),
+  } as unknown as ExpenseWithDetails
+}
+const editWorld = (what: Saved) => {
+  const e = savedExpense(what)
+  return world(opened(e), { editing: e })
 }
 
-const restored = (): World => {
-  const draft = { ...BLANK(), amount: '55.20', description: 'Lift passes' }
-  return world(draft, { state: { draft, session: newSession(true, null) } })
-}
+const restored = (): World => world({ ...BLANK(), amount: '55.20', description: 'Lift passes' }, {}, true)
 
 const STARTS: Record<string, () => World> = {
   blank: () => world(),
@@ -465,14 +520,32 @@ const STARTS: Record<string, () => World> = {
   scanned: () => after(world(), 'typeAmount', 'scan'),
   pennies: () => after(world(), 'scanPennies', 'chooseJPY'),
   itemising: () => after(world(), 'scan', 'itemise'),
+  itemisingTip: () => after(world(), 'scanPennies', 'itemise'),
   tookAndLeft: () => after(world(), 'typeAmount', 'scan', 'itemise', 'back'),
   restored,
+  discarded: () => after(restored(), 'discard'),
   restoredScan: () => after(world(), 'scan', 'itemise', 'back', 'reopen'),
   asked: () => after(world(), 'scan', 'chooseGBP'),
+  keptNumbers: () => after(world(), 'scan', 'chooseGBP', 'keepNumbers'),
   retyped: () => after(world(), 'scan', 'chooseGBP', 'typeAmount'),
-  savedItemised: () => editWorld(true),
-  savedClaimed: () => editWorld(true, true),
-  savedPlain: () => editWorld(false),
+  olderItems: () => {
+    const w = after(world(), 'typeAmount', 'typeTitle')
+    const items = priced(emptyItemizedDraft('JPY'), 0, '12')
+    return run(w, { type: 'adoptOlderItems', items })
+  },
+  noPayerYet: () => run(world({ ...BLANK(), paidBy: '' }), { type: 'payerKnown', userId: 'u1' }),
+  savedItemised: () => editWorld({ lines: 1 }),
+  savedClaimed: () => editWorld({ lines: 1, claims: 1 }),
+  savedPlain: () => editWorld({}),
+  savedReceipt: () => editWorld({ lines: 1, receipt: true }),
+  savedReceiptPartly: () => editWorld({ lines: 2, claims: 1, receipt: true }),
+  savedReceiptClaimed: () => editWorld({ lines: 2, claims: 2, receipt: true }),
+  savedPlainReceipt: () => editWorld({ receipt: true }),
+  savedRate: () => editWorld({ rate: true }),
+  // The same receipts, from the form: an itemised record opens on its items.
+  savedReceiptOnForm: () => after(editWorld({ lines: 1, receipt: true }), 'back'),
+  savedPartlyOnForm: () => after(editWorld({ lines: 2, claims: 1, receipt: true }), 'back'),
+  savedClaimedOnForm: () => after(editWorld({ lines: 2, claims: 2, receipt: true }), 'back'),
 }
 
 const key = (w: World) => JSON.stringify(w, (_k, v: unknown) => (v instanceof Set ? [...v].sort() : v))
@@ -529,16 +602,16 @@ describe('named sequences', () => {
   it('a scanned ¥2,000 with items, pounds chosen by hand, then Itemise: asks', () => {
     const w = after(world(), 'scan', 'chooseGBP')
     expect(answers(w)).toEqual(['The receipt is in pounds: keep the numbers — £2,000.00', 'Keep it in yen — ¥2,000'])
-    expect(after(w, 'itemise').screen).toBe('form')
+    expect(screenOf(after(w, 'itemise'))).toBe('form')
     expect(EVENTS.save(w)).toBeNull()
   })
 
   it('type an amount, scan yen, remove or replace the photo, Itemise: the old items are gone', () => {
     for (const off of ['removePhoto', 'replacePhoto']) {
       const w = after(world(), 'typeAmount', 'scan', off, 'itemise')
-      expect(w.screen).toBe('items')
-      expect(shownItems(w)).toMatchObject({ currency: 'GBP' })
-      expect(draftTotalMinor(shownItems(w))).toBe(0)
+      expect(screenOf(w)).toBe('items')
+      expect(itemsOf(w)).toMatchObject({ currency: 'GBP' })
+      expect(draftTotalMinor(itemsOf(w))).toBe(0)
     }
   })
 
@@ -554,22 +627,21 @@ describe('named sequences', () => {
     expect(questionOf(aside)).toBeNull()
     // Wanting the items again asks again: there is no way to a blank items screen to type over them.
     const again = after(aside, 'itemise')
-    expect([again.screen, questionOf(again)?.answers.length]).toEqual(['form', 3])
+    expect([screenOf(again), questionOf(again)?.answers.length]).toEqual(['form', 3])
     const twice = after(again, 'useTyped', 'chooseEUR', 'chooseGBP')
     for (const w of [after(twice, 'undoAside'), after(twice, 'chooseJPY'), after(twice, 'chooseJPY', 'chooseGBP'), twice]) {
       const items = after(w, 'itemise')
-      if (items.screen !== 'items') expect(EVENTS.save(items), 'saved while the question stands').toBeNull()
-      else expect(shownItems(items).currency).toBe('JPY')
+      if (screenOf(items) !== 'items') expect(EVENTS.save(items), 'saved while the question stands').toBeNull()
+      else expect(itemsOf(items).currency).toBe('JPY')
     }
   })
 
   it('saved yen items, split switched away, currency changed, back to Itemised: asks, and discarding the item edits asks again', () => {
-    const w = editWorld(true)
-    const moved = after(w, 'splitEqual', 'chooseGBP')
+    const moved = after(editWorld({ lines: 1 }), 'back', 'splitEqual', 'chooseGBP')
     expect(answers(moved)).toEqual(['The items are in pounds: keep the numbers — £3,000.00', 'Keep it in yen — ¥3,000'])
-    expect(after(moved, 'itemise').screen).toBe('form')
+    expect(screenOf(after(moved, 'itemise'))).toBe('form')
     const kept = after(moved, 'keepCurrency', 'itemise')
-    expect(shownItems(kept).currency).toBe('JPY')
+    expect(itemsOf(kept).currency).toBe('JPY')
   })
 
   it('Undo after Itemise forgets no later typing and no later currency choice', () => {
@@ -600,8 +672,49 @@ describe('named sequences', () => {
   })
 
   it('claimed items are never left out: the currency is locked and the split cannot be left', () => {
-    const w = editWorld(true, true)
-    expect(EVENTS.splitEqual(w)).toBeNull()
-    expect(EVENTS.chooseGBP({ ...w, screen: 'form' })).toBeNull()
+    const w = after(editWorld({ lines: 1, claims: 1 }), 'back')
+    expect(EVENTS.chooseGBP(w)).toBeNull()
+    expect(draftOf(after(w, 'itemise', 'back', 'splitShares')).splitMode).toBe('itemized')
+  })
+
+  it('a saved itemised expense keeps its items through removing or replacing its photo', () => {
+    for (const claims of [0, 1, 2]) {
+      for (const off of ['removePhoto', 'replacePhoto']) {
+        const w = after(editWorld({ lines: 2, claims, receipt: true }), 'back', off, 'itemise')
+        expect(who(draftOf(w).items)).toEqual(['l1', 'l2'])
+      }
+    }
+  })
+
+  it('every line of a receipt with a tip can be removed', () => {
+    const w = after(world(), 'scanPennies', 'itemise', 'removeItem', 'removeItem')
+    expect(EVENTS.save(w)).toBeNull()
+    expect(after(w, 'undoRemoveItem', 'undoRemoveItem').state.draft.items?.lineItems).toHaveLength(2)
+  })
+
+  it('after "keep the numbers" the next question says what the numbers are in, not what they were read as', () => {
+    const w = after(world(), 'scan', 'chooseGBP', 'keepNumbers', 'chooseEUR')
+    expect(questionOf(w)?.text).toBe('These numbers are in pounds now. You chose euros.')
+  })
+
+  it('a removed receipt takes its figures and its unanswered number with it, and Undo brings both back', () => {
+    const w = after(world(), 'scan', 'chooseGBP', 'removePhoto')
+    expect([draftOf(w).amount, questionOf(w), draftOf(w).figures]).toEqual(['', null, undefined])
+    expect(questionOf(after(w, 'typeAmount'))).toBeNull()
+    expect(questionOf(after(w, 'undoRemove'))?.text).toBe('The receipt was read as ¥2,000. You chose pounds.')
+  })
+
+  it('Undo of a removal that had no items of its own never leaves another receipt\'s items under it', () => {
+    const w = after(world(), 'scanPennies', 'chooseJPY', 'scanNothing', 'removePhoto', 'scan', 'undoRemove')
+    expect(draftOf(w).items).toBeUndefined()
+    // And the items set aside for it come back with the next Undo.
+    expect(who(draftOf(after(w, 'undoRemove')).items)).toEqual(['scan3 Ramen [JPY]'])
+  })
+
+  it('discard, Undo, close: asks, and the draft is still stored', () => {
+    const w = after(restored(), 'discard', 'undoDiscard')
+    expect(EVENTS.close(w)).toBeNull()
+    expect(w.stored?.amount).toBe('55.20')
+    expect(draftOf(after(w, 'reopen')).amount).toBe('55.20')
   })
 })

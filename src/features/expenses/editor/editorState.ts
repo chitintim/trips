@@ -7,17 +7,22 @@
  * - An amount is read once, when it is typed or scanned, and held (heldMoney.ts). A change of currency converts what is held, never the text.
  * - Scanned or typed item figures carry their own currency (`draft.figures`). Once the person has chosen another, or a receipt's number stands under
  *   another, nothing is saved or itemised until they have said which is meant (readCurrency.ts).
- * - Forgetting a scan drops all it brought: items, notes, the itemise choice, the offer. Typed fields stay, and what was dropped can be put back.
+ * - Forgetting a scan drops all it brought: items, figures, notes, the itemise choice, the offer. Typed fields stay, and what was dropped can be put back.
+ *   A saved expense's items are not a scan's: its photo can go and they stay.
+ * - Closing never loses work silently (`closeAsks`), and a discarded draft can be brought back until the form is closed.
  * - "Use what I typed" drops nothing: the items are left aside, untouched, and wanting them again asks again.
  */
 import { fromMinorUnits } from '../../../lib/money'
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
-import { draftTotalMinor, fromReceiptParseResult, emptyItemizedDraft, itemsInCurrency, itemsNeedAsking, type ItemizedDraft } from '../itemized/itemizedState'
+import { draftTotalMinor, fromReceiptParseResult, fromExpenseLineItems, emptyItemizedDraft, itemsInCurrency, itemsNeedAsking, type ItemizedDraft } from '../itemized/itemizedState'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import { getCurrencyExponent } from '../../../lib/money'
+import { startsDirty } from './expenseFormLogic'
 import { heldOf, heldNumber, moveHeld, readHeld, type Held } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
-import { draftFromParsedReceipt, type ExpenseWizardDraft, type Figures, type RemovedReceipt, type SplitEntry } from './wizardState'
+import { draftFromExpense, draftFromParsedReceipt, hasDraftContent, withDefaultPayer, type ExpenseWizardDraft, type Figures, type RemovedReceipt, type SplitEntry } from './wizardState'
 
 export interface ScanData {
   parsed: ParsedReceiptData | null
@@ -50,10 +55,23 @@ export interface EditorSession {
   readOnce: boolean
   /** A photo was attached without being read after one that had been: the first one's items and notes are gone, and the form says so. */
   readDropped: boolean
-  /** How many claims the saved expense's items have: with any, its items can't be left out. */
+  /** A saved expense is being edited. */
+  editing: boolean
+  /** How many items the saved expense has, and how many claims: with any claim they can't be left out or split another way. */
+  savedLines: number
   claimed: number
-  /** The restored expense that was discarded, until anything else is done. */
-  discarded: EditorState | null
+  /** The saved expense's own manual rate, which belongs to its currency. */
+  savedRate: { currency: string; rate: string | null } | null
+  /** Which of the editor's two screens is up. */
+  screen: 'form' | 'items'
+  /** A saved expense's items as the items screen was opened: "Discard" there goes back to them. */
+  atOpen: ItemizedDraft | undefined
+  /** A file picked on the form and not uploaded yet (the component holds the file itself). */
+  picked: string | null
+  /** Something was done that closing would lose. */
+  dirty: boolean
+  /** What "Undo" brings back: the discarded expense, or what was set aside to bring it back. Kept until the form closes. */
+  discarded: { state: EditorState; was: 'discarded' | 'aside' } | null
 }
 
 export interface EditorState {
@@ -66,8 +84,102 @@ export interface Step extends EditorState {
   opened?: boolean
 }
 
-export function newSession(restored: boolean, scan: ScanData | null, claimed = 0): EditorSession {
-  return { changed: new Set(), editedHere: false, restored, showRestored: restored, scan, offer: null, read: null, currencyChosen: false, beforeItemise: null, itemiseDismissed: false, splitChosen: false, readOnce: scan !== null, readDropped: false, claimed, discarded: null }
+export function newSession(restored: boolean, scan: ScanData | null, over: Partial<EditorSession> = {}): EditorSession {
+  return {
+    changed: new Set(), editedHere: false, restored, showRestored: restored, scan, offer: null, read: null, currencyChosen: false, beforeItemise: null,
+    itemiseDismissed: false, splitChosen: false, readOnce: scan !== null, readDropped: false,
+    editing: false, savedLines: 0, claimed: 0, savedRate: null, screen: 'form', atOpen: undefined, picked: null, dirty: restored, discarded: null,
+    ...over,
+  }
+}
+
+/** The form as it opens: a saved expense, a new blank one, or one a scan has just filled in. */
+export function openingDraft(source: {
+  editing: ExpenseWithDetails | null
+  blank: ExpenseWizardDraft
+  /** Who a saved expense with no stored list is for. */
+  defaultTagged: string[]
+  parsed: ParsedReceiptData | null
+  receipt: ReceiptParseResult | null
+  receiptPath: string | null
+  /** The form opened at a mealtime, so a new expense starts as food. */
+  mealtime?: boolean
+}): ExpenseWizardDraft {
+  const { editing, blank, defaultTagged, parsed, receipt, receiptPath, mealtime } = source
+  if (editing) {
+    const money = heldNumber(editing.amount, editing.currency)
+    const itemised = editing.line_items.length > 0
+    return {
+      ...draftFromExpense(editing, defaultTagged),
+      amount: money.text,
+      money,
+      figures: itemised ? { currency: editing.currency, total: editing.amount, scanned: false } : undefined,
+      items: itemised ? fromExpenseLineItems(editing.line_items, editing.currency, { printedTotalMajor: editing.amount }) : undefined,
+    }
+  }
+  const start = mealtime ? { ...blank, category: 'food' } : blank
+  const filled = parsed ? draftFromParsedReceipt(start, parsed, receiptPath) : start
+  const read = receipt && receipt.line_items.length > 0 ? { ...filled, items: fromReceiptParseResult(receipt) } : filled
+  return receiptPath ? { ...read, receiptPath } : read
+}
+
+/** What is known as the form opens. */
+export function openingSession(source: {
+  editing: ExpenseWithDetails | null
+  initial: ExpenseWizardDraft
+  restored: boolean
+  parsed: ParsedReceiptData | null
+  receipt: ReceiptParseResult | null
+  receiptPath: string | null
+}): EditorSession {
+  const { editing, initial, restored, parsed, receipt, receiptPath } = source
+  const scanned = !editing && (parsed || receipt) ? { parsed, receipt } : null
+  return newSession(restored, scanned, {
+    editing: !!editing,
+    savedLines: editing?.line_items.length ?? 0,
+    claimed: editing?.claims.length ?? 0,
+    savedRate: editing ? { currency: editing.currency, rate: initial.fxRateOverride } : null,
+    // A record that is already itemised opens on its items: the form has no per-person boxes for that split.
+    screen: initial.splitMode === 'itemized' ? 'items' : 'form',
+    atOpen: initial.items,
+    // A scan pre-fills the form, so closing it is already a discard (and costs the scan).
+    dirty: restored || startsDirty({ parsedData: parsed, parsedReceipt: receipt, receiptPath }),
+  })
+}
+
+/** What is kept in storage for a new expense: only a form with something in it. */
+export const storedDraft = (draft: ExpenseWizardDraft): ExpenseWizardDraft | null => (hasDraftContent(draft) ? draft : null)
+
+/** Does closing ask first? Anything done in this sitting, and any new expense with something in it, is not thrown away without a yes. */
+export const closeAsks = ({ draft, session }: EditorState): boolean => session.dirty || (!session.editing && hasDraftContent(draft))
+
+/** The items screen's items: the draft's, or a blank one, in the form's currency. */
+export const shownItems = (draft: ExpenseWizardDraft): ItemizedDraft => itemsInCurrency(draft.items ?? emptyItemizedDraft(draft.currency), draft.currency)
+
+const linesRead = (session: EditorSession) => session.scan?.receipt?.line_items.length || session.scan?.parsed?.v2?.receipt.line_items.length || session.scan?.parsed?.line_items?.length || 0
+
+/** A receipt's items were read into this new expense and are not left aside: the way to them is offered. */
+export const scanRead = ({ draft, session }: EditorState): boolean => !session.editing && !!session.scan && linesRead(session) > 0 && !draft.figures?.aside
+/** The step after a scan, "how to split it": two ways on, and nothing else saves from the form until one is chosen. */
+export const choiceShown = (state: EditorState): boolean => scanRead(state) && !state.session.itemiseDismissed
+
+/** What the database refuses in an itemised receipt. */
+export function itemsLimits(draft: ExpenseWizardDraft, items: ItemizedDraft): string[] {
+  return [
+    getCurrencyExponent(draft.currency) > 2 ? `Receipts in ${draft.currency} can't be split between people here yet.` : null,
+    draftTotalMinor(items) >= 100_000_000 * 10 ** getCurrencyExponent(items.currency) ? 'Enter an amount under 100,000,000.' : null,
+  ].filter((m): m is string => m !== null)
+}
+
+/**
+ * Which write the form's own button makes. An itemised record still split by items takes its wording only (the total belongs to the items, so a changed
+ * currency is refused); one switched to another split is converted, and its items go.
+ */
+export function formSavePath(draft: ExpenseWizardDraft, session: Pick<EditorSession, 'editing' | 'savedLines' | 'savedRate'>): 'create' | 'details' | 'choose-items' | 'convert' | 'update' {
+  if (!session.editing) return 'create'
+  if (session.savedLines === 0) return 'update'
+  if (draft.splitMode !== 'itemized') return 'convert'
+  return draft.currency === session.savedRate?.currency ? 'details' : 'choose-items'
 }
 
 const forgotten = (session: EditorSession): EditorSession => ({ ...session, scan: null, offer: null, read: null, beforeItemise: null, itemiseDismissed: false })
@@ -110,20 +222,29 @@ const boxNumber = (draft: ExpenseWizardDraft): number | null => {
   return h.minor === null ? null : fromMinorUnits(h.minor, h.currency)
 }
 
-/** A receipt that goes takes its figures with it, unless its own number is still in the amount box. */
-function figuresWithoutScan(draft: ExpenseWizardDraft): Figures | undefined {
-  const f = draft.figures
-  if (!f?.scanned) return f
-  return !f.aside && boxNumber(draft) === f.total ? { ...f, orphan: true } : undefined
-}
-
-/** The receipt leaves the form: its items go (typed ones stay) and can be put back. */
+/**
+ * The receipt leaves the form: its items and figures go (typed items and a saved expense's stay), and can be put back. Where the amount box holds the
+ * receipt's own number under another currency, still unanswered, the number goes too: nothing of a removed receipt can be saved.
+ */
 function drop(state: EditorState): { draft: ExpenseWizardDraft; session: EditorSession } {
   const { draft, session } = state
   const scanned = !!draft.items && draft.items.fromScan !== false
+  const f = draft.figures
+  const cleared = !!f?.scanned && !session.changed.has('amount') && f.currency !== draft.currency && boxNumber(draft) === f.total
   const removed: RemovedReceipt | undefined =
-    scanned && hasItems(draft.items) ? { receiptPath: draft.receiptPath, scan: session.scan, items: draft.items, figures: draft.figures } : draft.removed
-  return { draft: { ...draft, items: scanned ? undefined : draft.items, figures: figuresWithoutScan(draft), removed }, session: forgotten(session) }
+    (scanned && hasItems(draft.items)) || cleared
+      ? { receiptPath: draft.receiptPath, scan: session.scan, items: scanned ? draft.items : undefined, figures: f, cleared, earlier: draft.removed }
+      : draft.removed
+  return {
+    draft: {
+      ...draft,
+      ...(cleared && { amount: '', money: readHeld('', draft.currency) }),
+      items: scanned ? undefined : draft.items,
+      figures: f?.scanned ? undefined : f,
+      removed,
+    },
+    session: forgotten(session),
+  }
 }
 
 export type EditorEvent =
@@ -134,7 +255,8 @@ export type EditorEvent =
   /** A photo attached without being read ("Just attach it", or a scan that failed). */
   | { type: 'attachUnread'; path: string }
   /** A new file picked from the form (Replace, or the first one). It is uploaded at save. */
-  | { type: 'pickFile' }
+  | { type: 'pickFile'; name: string }
+  | { type: 'removePickedFile' }
   | { type: 'removeReceipt' }
   /** Undo of the last receipt (and items) taken off the form. */
   | { type: 'undoRemove' }
@@ -143,14 +265,20 @@ export type EditorEvent =
   /** The only way into the items screen: it takes the receipt's amount and currency where nothing says otherwise, and asks first where something does. */
   | { type: 'openItems' }
   | { type: 'undoItemise' }
-  /** An answer to the currency question. `agreed` is the list of roundings the person was shown (`agreement`); `rate` the manual rate of the currency gone back to. */
-  | { type: 'answer'; id: AnswerId; agreed?: string; rate?: string | null }
+  /** An answer to the currency question. `agreed` is the list of roundings the person was shown (`agreement`). */
+  | { type: 'answer'; id: AnswerId; agreed?: string }
   /** Undo of "Use what I typed". */
   | { type: 'undoAside' }
   /** An edit on the items screen. */
   | { type: 'items'; items: ItemizedDraft }
-  /** A saved expense's item edits are thrown away (Back, then "Discard"). */
-  | { type: 'discardItems'; items: ItemizedDraft | undefined }
+  /** Back to the form from the items screen. A saved expense's item edits are thrown away with it (the screen asks first). */
+  | { type: 'back' }
+  /** Something of the items screen's own changed (who was at the meal). */
+  | { type: 'touch' }
+  /** Items an older version of the app stored apart from the draft. */
+  | { type: 'adoptOlderItems'; items: ItemizedDraft }
+  /** The signed-in person became known after the form opened. */
+  | { type: 'payerKnown'; userId: string }
   | { type: 'discard'; blank: ExpenseWizardDraft }
   | { type: 'undoDiscard' }
 
@@ -182,11 +310,25 @@ function takeForItems(state: EditorState): EditorState {
   return { draft: next.draft, session: { ...next.session, beforeItemise: { values, changed: session.changed } } }
 }
 
+/** Changes to the form that are not work of the person's: closing may lose them without asking. */
+const NOT_WORK: ReadonlyArray<EditorEvent['type']> = ['discard', 'adoptOlderItems', 'payerKnown', 'openItems', 'back']
+
+/** The manual rate belonging to `currency`: the saved expense's own, otherwise none (one typed for another currency would be wrong by far). */
+const rateFor = (session: EditorSession, currency: string): string | null => (session.savedRate?.currency === currency ? session.savedRate.rate : null)
+
+/** The figures of items typed or saved: what they add up to, in their currency. */
+function itemFigures(draft: ExpenseWizardDraft, items: ItemizedDraft, ask: boolean): Figures | undefined {
+  const total = draftTotalMinor(items)
+  if (total <= 0) return undefined
+  const relabelled = draft.figures?.currency === items.currency ? draft.figures.relabelled : undefined
+  return { currency: items.currency, total: fromMinorUnits(total, items.currency), scanned: false, ask, ...(relabelled && { relabelled }) }
+}
+
 export function step(state: EditorState, event: EditorEvent): Step {
   const next = run(state, event)
-  // The offer to undo a discard lasts until something else is done.
-  if (event.type !== 'discard' && next.session.discarded && next !== state) return { ...next, session: { ...next.session, discarded: null } }
-  return next
+  const changed = next.draft !== state.draft
+  const dirty = event.type === 'pickFile' || event.type === 'touch' || (changed && !NOT_WORK.includes(event.type))
+  return dirty && !next.session.dirty ? { ...next, session: { ...next.session, dirty: true } } : next
 }
 
 function run(state: EditorState, event: EditorEvent): Step {
@@ -194,20 +336,22 @@ function run(state: EditorState, event: EditorEvent): Step {
   switch (event.type) {
     case 'edit': {
       const { patch } = event
+      // Claimed items cannot be split another way.
+      if (patch.splitMode && patch.splitMode !== 'itemized' && draft.splitMode === 'itemized' && session.claimed > 0) return state
       const changed = new Set(session.changed)
       fieldsChanged(patch).forEach((f) => changed.add(f))
       const money = 'amount' in patch || 'currency' in patch || 'fxRateOverride' in patch
       const split = 'splitMode' in patch || 'splitEntries' in patch || 'participantIds' in patch
       const { currency, amount, splitEntries, ...rest } = patch
       let next: ExpenseWizardDraft = currency !== undefined ? changeCurrency(draft, currency) : draft
+      // A manual rate belongs to the currency it was typed for.
+      if (next !== draft) next = { ...next, fxRateOverride: rateFor(session, next.currency) }
       next = { ...next, ...rest }
       if (amount !== undefined) {
         const held: Held = readHeld(amount, next.currency)
         const f = next.figures
         // A number typed in the figures' own currency is what that currency's answer keeps.
-        let figures = f && f.currency === next.currency ? { ...f, kept: held.minor ? held : undefined } : f
-        // A number typed over a removed receipt's is the person's: there is nothing of the receipt's left to ask about.
-        if (f?.orphan && !pendingCurrency(draft)) figures = undefined
+        const figures = f && f.currency === next.currency ? { ...f, kept: held.minor ? held : undefined } : f
         next = { ...next, amount, money: held, figures }
       }
       if (splitEntries !== undefined) {
@@ -252,7 +396,9 @@ function run(state: EditorState, event: EditorEvent): Step {
       const read = draftFromParsedReceipt(blank, parsed, path).figures
       const asks = !!read && read.currency !== next.currency && (session.changed.has('currency') || fromScan || boxNumber(next) === read.total)
       const theirs = read && read.currency === next.currency && session.changed.has('amount') ? heldOf(next.amount, next.money, next.currency) : undefined
-      const figures: Figures | undefined = read ? { ...read, ask: asks, ...(theirs?.minor && { kept: theirs }) } : figuresWithoutScan(current)
+      // A scan that reads no figures leaves an open question standing: the old number is still in the box.
+      const open = current.figures?.ask && !current.figures.aside && boxNumber(current) === current.figures.total ? current.figures : undefined
+      const figures: Figures | undefined = read ? { ...read, ask: asks, ...(theirs?.minor && { kept: theirs }) } : current.figures?.scanned ? open : current.figures
       // Items of an earlier receipt must not turn up under this one. A receipt with no items leaves what was typed by hand.
       const hasLines = !!receipt && receipt.line_items.length > 0
       const before = current.items
@@ -260,7 +406,7 @@ function run(state: EditorState, event: EditorEvent): Step {
         ? fromReceiptParseResult(receipt.currency ? receipt : { ...receipt, currency: next.currency })
         : before && before.fromScan !== false ? undefined : before && itemsInCurrency(before, next.currency)
       const lost = hasItems(before) && (hasLines || before.fromScan !== false)
-      const removed = lost ? { receiptPath: current.receiptPath, scan: session.scan, items: before, figures: current.figures } : next.removed
+      const removed = lost ? { receiptPath: current.receiptPath, scan: session.scan, items: before, figures: current.figures, earlier: next.removed } : next.removed
       // "Restored your unsaved expense" stays while something restored is still on the form.
       const kept = (was: string, is: string) => was.trim() !== '' && was === is
       return {
@@ -273,6 +419,7 @@ function run(state: EditorState, event: EditorEvent): Step {
           currencyChosen: false,
           beforeItemise: null,
           itemiseDismissed: session.splitChosen,
+          picked: null,
           readOnce: true,
           readDropped: false,
           showRestored: session.showRestored && (kept(current.amount, next.amount) || kept(current.description, next.description)),
@@ -281,10 +428,14 @@ function run(state: EditorState, event: EditorEvent): Step {
     }
     case 'attachUnread': {
       const next = drop(state)
-      return { draft: { ...next.draft, receiptPath: event.path }, session: { ...next.session, readOnce: false, readDropped: session.readDropped || session.readOnce } }
+      return { draft: { ...next.draft, receiptPath: event.path }, session: { ...next.session, picked: null, readOnce: false, readDropped: session.readDropped || session.readOnce } }
     }
-    case 'pickFile':
-      return drop(state)
+    case 'pickFile': {
+      const next = drop(state)
+      return { draft: next.draft, session: { ...next.session, picked: event.name } }
+    }
+    case 'removePickedFile':
+      return { draft, session: { ...session, picked: null } }
     case 'removeReceipt': {
       const next = drop(state)
       return { draft: { ...next.draft, receiptPath: null }, session: { ...next.session, editedHere: true } }
@@ -292,16 +443,20 @@ function run(state: EditorState, event: EditorEvent): Step {
     case 'undoRemove': {
       const back = draft.removed
       if (!back) return state
-      // What is on the form now is kept in its place, so this can be undone too.
-      const now = hasItems(draft.items) ? { receiptPath: draft.receiptPath, scan: session.scan, items: draft.items, figures: draft.figures } : undefined
-      const items = back.items && itemsInCurrency(back.items, draft.currency)
-      let figures = back.figures && { ...back.figures, ask: back.figures.currency !== draft.currency, aside: false }
+      // What is on the form now is kept in its place, so this can be undone too. Items read off another photo never stay under the one coming back.
+      const scanned = !!draft.items && draft.items.fromScan !== false
+      const swapped = hasItems(draft.items) && (!!back.items || scanned)
+      const now = swapped ? { receiptPath: draft.receiptPath, scan: session.scan, items: draft.items, figures: draft.figures, earlier: back.earlier } : back.earlier
+      const items = back.items ? itemsInCurrency(back.items, draft.currency) : scanned ? undefined : draft.items
+      let figures = back.figures ? { ...back.figures, ask: back.figures.currency !== draft.currency, aside: false } : back.items ? undefined : draft.figures
       if (!figures && items && itemsNeedAsking(items, draft.currency)) {
         figures = { currency: items.currency, total: fromMinorUnits(draftTotalMinor(items), items.currency), scanned: items.fromScan !== false, ask: true, aside: false }
       }
+      // The receipt's number comes back with it, into a box that is still empty.
+      const money = back.cleared && back.figures && draft.amount.trim() === '' && !session.changed.has('amount') ? heldNumber(back.figures.total, draft.currency) : null
       return {
-        draft: { ...draft, receiptPath: back.receiptPath, items, figures, removed: now },
-        session: { ...forgotten(session), scan: back.scan, editedHere: true, readOnce: true, readDropped: false },
+        draft: { ...draft, ...(money && { amount: money.text, money }), receiptPath: back.receiptPath, items, figures, removed: now },
+        session: { ...forgotten(session), scan: back.scan, picked: null, editedHere: true, readOnce: true, readDropped: false },
       }
     }
     case 'useReceiptValues': {
@@ -324,6 +479,7 @@ function run(state: EditorState, event: EditorEvent): Step {
           total: f?.total ?? fromMinorUnits(draftTotalMinor(items), items.currency),
           scanned: f ? f.scanned : items.fromScan !== false,
           kept: f?.kept,
+          relabelled: f?.relabelled,
           ask: true,
           aside: false,
         }
@@ -331,7 +487,9 @@ function run(state: EditorState, event: EditorEvent): Step {
       }
       // Items that are wanted again are no longer left aside.
       const figures = d.figures?.aside ? { ...d.figures, aside: false, ask: false } : d.figures
-      return { draft: { ...d, items, figures }, session: after.session, opened: true }
+      // Opening the items is nothing to lose, unless the receipt's amount and currency were taken on the way.
+      const dirty = after.session.dirty || d.amount !== draft.amount || d.currency !== draft.currency
+      return { draft: { ...d, items, figures }, session: { ...after.session, screen: 'items', atOpen: items, dirty }, opened: true }
     }
     case 'undoItemise': {
       if (!session.beforeItemise) return state
@@ -344,7 +502,7 @@ function run(state: EditorState, event: EditorEvent): Step {
       }
       // The currency that comes back is the one the form had before: nobody chose it over the receipt's, so nothing is asked.
       const figures = values.figures && { ...values.figures, ask: false }
-      return { draft: { ...draft, ...values, figures }, session: { ...session, changed, beforeItemise: null } }
+      return { draft: { ...draft, ...values, figures }, session: { ...session, changed, beforeItemise: null, screen: 'form' } }
     }
     case 'answer': {
       const answer = currencyQuestion(draft, { claimedItems: session.claimed })?.answers.find((a) => a.id === event.id)
@@ -354,7 +512,7 @@ function run(state: EditorState, event: EditorEvent): Step {
       // Gone back to the figures' currency: the amount is theirs, not typed over.
       if (back) (['amount', 'currency', 'rate'] as const).forEach((f) => changed.delete(f))
       return {
-        draft: { ...draft, ...answer.result, ...(back && { fxRateOverride: event.rate ?? null }) },
+        draft: { ...draft, ...answer.result, ...(back && { fxRateOverride: rateFor(session, answer.result.currency!) }) },
         session: { ...session, changed, currencyChosen: true, beforeItemise: null },
       }
     }
@@ -366,20 +524,35 @@ function run(state: EditorState, event: EditorEvent): Step {
     case 'items': {
       const { items } = event
       if (draft.figures?.scanned) return { draft: { ...draft, items }, session }
-      const total = draftTotalMinor(items)
-      const figures = total > 0 ? { currency: items.currency, total: fromMinorUnits(total, items.currency), scanned: false, ask: false } : undefined
-      return { draft: { ...draft, items, figures }, session }
+      return { draft: { ...draft, items, figures: itemFigures(draft, items, false) }, session }
     }
-    case 'discardItems': {
-      const { items } = event
-      if (draft.figures?.scanned || !items) return { draft: { ...draft, items }, session }
-      const total = draftTotalMinor(items)
-      const figures = total > 0 ? { currency: items.currency, total: fromMinorUnits(total, items.currency), scanned: false, ask: items.currency !== draft.currency } : undefined
-      return { draft: { ...draft, items, figures }, session }
+    case 'back': {
+      const items = session.atOpen
+      const to = { ...session, screen: 'form' as const }
+      // A new expense keeps what was typed on the items screen.
+      if (!session.editing || !items) return { draft, session: to }
+      if (draft.figures?.scanned) return { draft: { ...draft, items }, session: to }
+      return { draft: { ...draft, items, figures: itemFigures(draft, items, items.currency !== draft.currency) }, session: to }
     }
-    case 'discard':
-      return { draft: event.blank, session: { ...newSession(false, null, session.claimed), discarded: state } }
-    case 'undoDiscard':
-      return session.discarded ?? state
+    case 'touch':
+      return state
+    case 'adoptOlderItems':
+      return draft.items ? state : { draft: { ...draft, items: event.items }, session }
+    case 'payerKnown': {
+      const next = withDefaultPayer(draft, event.userId)
+      return next === draft ? state : { draft: next, session }
+    }
+    case 'discard': {
+      // The discarded expense stays to hand until the form is closed.
+      const kept = { state: { draft, session: { ...session, discarded: null } }, was: 'discarded' as const }
+      return { draft: event.blank, session: newSession(false, null, { editing: session.editing, discarded: kept }) }
+    }
+    case 'undoDiscard': {
+      const kept = session.discarded
+      if (!kept) return state
+      // What has been typed since is set aside in its place, so nothing is lost either way.
+      const aside = hasDraftContent(draft) ? { state: { draft, session: { ...session, discarded: null } }, was: 'aside' as const } : null
+      return { draft: kept.state.draft, session: { ...kept.state.session, dirty: true, picked: null, screen: 'form', discarded: aside } }
+    }
   }
 }

@@ -133,7 +133,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
     changes,
     result: {
       ...(amount && { amount: amount.text, money: amount }),
-      ...(f && { figures: { currency: to, total: fromMinorUnits(convertRounded(toMinorUnits(f.total, from), from, to), to), scanned: f.scanned, ask: false } }),
+      ...(f && { figures: { currency: to, total: fromMinorUnits(convertRounded(toMinorUnits(f.total, from), from, to), to), scanned: f.scanned, ask: false, relabelled: true } }),
       ...(converted && { items: converted.draft }),
       splitEntries: entries,
     },
@@ -172,7 +172,10 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   }
   answers.push(keepCurrency)
 
-  const question = f
+  // After "keep the numbers" nothing was "read as" or "entered as" this: say only what is so.
+  const question = f?.relabelled
+    ? `These numbers are in ${currencyWords(from)} now. You chose ${currencyWords(to)}.`
+    : f
     ? `${f.scanned ? 'The receipt was read as' : 'The items were entered as'} ${formatMoney(f.scanned ? f.total : fromMinorUnits(own?.minor ?? 0, from), from)}. You chose ${currencyWords(to)}.`
     : `You entered ${own ? words(own) : `amounts in ${currencyWords(from)}`}. You chose ${currencyWords(to)}.`
   return { kind, from, text: question, answers }

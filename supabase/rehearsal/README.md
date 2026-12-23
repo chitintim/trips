@@ -87,3 +87,23 @@ Checks: names free and helpers present before; RLS on, no policies, no client pr
 admin reads; anon, outsider, member-set, direct table read/write and organiser-as-admin all refused; organiser switch off / back to inherit / cannot force on / invalid value; admin force on; the
 frozen test trip (frozen inside the transaction; a failing step if the database refuses that) still accepts the organiser; site mode `answers` and `off`; the admin list covers every trip;
 the site row cannot be deleted. Pre-flight: group 26 of `supabase/PRE_APPLY_CHECKS.sql`.
+
+---
+
+# The fourth batch (`20261224090000` to `20261224120000`)
+
+Apply in number order, after the third release up to `20261223150000` is live. None needs the money lockdown (`20261223160000`); each works before and after it. For each: run
+the pre-flight (read only), then the rehearsal (one batch, ends in an error that starts `REHEARSAL PASS`, leaves nothing behind), then the migration. To undo, run the
+rollback files newest first. The rehearsal files are generated from `rehearsal_<name>.template.sql` and the migration: `node scripts/build-rehearsal.mjs` rebuilds them all.
+They never send email. `supabase/tests/pglite/parts/98zzz9_17_fourth_batch.mjs` runs all of this on a live-shaped database, in both orders around the lockdown.
+
+| Migration | What the rehearsal checks | Pre-flight says go when | Rollback |
+| --- | --- | --- | --- |
+| `…090000_needs_you` | every counting rule of `my_dashboard` once, on temporary people and trips | `from 20261223110000`, no missing column, invoker and stable, anon may not call | puts the earlier function back |
+| `…100000_email_choices_and_updates` | the back-fill, who may change the second switch, `tell_group` and its refusals, guards | all three lines `ok`; note the count of people with emails off | removes Tell the group. Put the old functions back FIRST. The second switch and its guard stay, so nobody's choice is lost |
+| `…110000_essentials_and_booking_files` | who writes and reads codes and booking files, the clean-up queue, the daily job, guards | every true/false column true | the codes are LOST (export `trip_essentials` first); attached files stay, readable by their uploader only; removes the daily job |
+| `…120000_invites_and_replies_for_someone` | the invitation preview, `set_reply_for` and its refusals, who wrote a reply | every true/false column true; note how many messages become visible to link holders | who wrote each reply is LOST |
+
+`…110000` schedules a new daily job, `queue-orphan-booking-files` (03:30 UTC): a change to the live scheduled jobs, to be agreed with the batch. `…100000`, `…110000` and
+`…120000` use existing people who are on no trip, added to a private test trip inside the transaction; `…090000` makes its own.
+

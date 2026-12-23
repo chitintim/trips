@@ -16,7 +16,7 @@ const trip = (mock: MockBackend, id: string = ID.tripPlan) => mock.db.trips.find
 const addSlot = (page: Page) => page.locator('nav, aside').getByRole('button', { name: 'Add', exact: true }).filter({ visible: true })
 const todayTab = (page: Page) => page.getByRole('button', { name: /^Today(,|$)/ }).filter({ visible: true })
 
-test('the header holds one line of the trip name at 390 and 320px, and the menu is headed with all of it', async ({ page, mock, isMobile }) => {
+test('the trip name takes up to two lines on Today and one elsewhere, the header the same height, and the menu is headed with all of it', async ({ page, mock, isMobile }) => {
   test.skip(!isMobile, 'phone widths')
   await signIn(page, mock)
   for (const scheme of ['light', 'dark'] as const) {
@@ -26,12 +26,20 @@ test('the header holds one line of the trip name at 390 and 320px, and the menu 
       const heights: number[] = []
       for (const name of ['Japow 2027', LONG]) {
         trip(mock).name = name
+        for (const path of ['/plan', '/money', '/people']) {
+          await page.goto(`${T}${path}`)
+          const one = page.getByRole('heading', { level: 1, name })
+          await expect(one).toBeVisible()
+          const fit = await one.evaluate((el) => ({ lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth }))
+          expect(fit, `${path} ${width}px`).toEqual({ lines: 1, overflow: 'ellipsis', cut: name === LONG })
+        }
         await page.goto(T)
         const h1 = page.getByRole('heading', { level: 1, name })
         await expect(h1).toBeVisible()
         await expect(h1).toHaveAttribute('data-trip-title', '')
-        const fit = await h1.evaluate((el) => ({ lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow, cut: el.scrollWidth > el.clientWidth }))
-        expect(fit).toEqual({ lines: 1, overflow: 'ellipsis', cut: name === LONG })
+        const fit = await h1.evaluate((el) => ({ lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight), cut: el.scrollHeight > el.clientHeight, sideways: el.scrollWidth > el.clientWidth }))
+        // Two lines hold all 57 characters at 390px; at 320px the second line may end in "…".
+        expect(fit, `Today ${width}px`).toEqual({ lines: name === LONG ? 2 : 1, cut: width === 320 && name === LONG, sideways: false })
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
         const header = page.locator('[data-trip-header]')
         heights.push((await header.boundingBox())!.height)

@@ -10,13 +10,15 @@ const screen = (nn: number) => SCREENS.find((s) => s.nn === nn)!
 test.use({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } })
 
 for (const width of [390, 320]) {
-  test(`a long trip name at ${width}: one line in the header, named and titled in full, and a tap shows all of it`, async ({ page, mock }) => {
+  test(`a long trip name at ${width}: two lines in Today’s header, named and titled in full, and a tap shows all of it`, async ({ page, mock }) => {
     await page.setViewportSize({ width, height: 844 })
     await openScreen(page, mock, screen(16))
     const full = 'Lisbon Long Weekend (the one with all the custard tarts)'
     const heading = page.locator('h1[data-trip-title]')
     await expect(heading).toHaveAccessibleName(full)
     await expect(heading).toHaveAttribute('title', full)
+    const fit = await heading.evaluate((el) => ({ lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), cut: el.scrollHeight > el.clientHeight }))
+    expect(fit).toEqual({ lines: 2, cut: width === 320 })
     await page.getByRole('button', { name: full, exact: true }).click()
     const title = page.getByRole('dialog').getByRole('heading', { level: 2 })
     await expect(title).toContainText(full)

@@ -10,7 +10,7 @@ import type { BlockerType } from '../../../shared/contracts/nudgeDraft'
 import { computeWaitingOn } from '../../../lib/todos/computeTodos'
 import { diffDays } from '../../../lib/time'
 import { DAILY_LOCK_KIND, wasSent } from './emailLog'
-import type { SnapshotAction, SnapshotChecklistItem, SnapshotTravelEvent, Todo, TripSnapshot } from '../../../lib/todos/types'
+import type { SnapshotAction, SnapshotChecklistItem, SnapshotTravelEvent, Todo, TodoKind, TripSnapshot } from '../../../lib/todos/types'
 
 /**
  * Thin adapter between the to-dos engine and the organiser console.
@@ -61,6 +61,9 @@ export interface Blocker {
    * no sensible nudge (e.g. a booking deadline is trip-level info).
    */
   nudgeType: BlockerType | null
+  /** The to-do's own kind and deep link (`?open=…`), for the reminder message. Absent on rows not made from a to-do. */
+  todoKind?: TodoKind
+  link?: string
 }
 
 export interface PersonBlockers {
@@ -178,6 +181,8 @@ export function todoToBlocker(todo: Todo): Blocker {
     entityId: todo.kind !== 'rsvp' && todo.kind !== 'waitlist_offer' && UUID_RE.test(todo.entityId) ? todo.entityId : undefined,
     deadline: todo.due,
     nudgeType: nudgeTypeFor(todo),
+    todoKind: todo.kind,
+    link: todo.link,
   }
 }
 

@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { Modal, SheetForm, TextArea, Spinner, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+// one-primary: Share is filled where the phone can share, Copy where it cannot; "Send another" is a step of its own
+import { useEffect, useState } from 'react'
+import { Button, ConfirmDiscardSheet, Modal, SheetFooter, Skeleton, TextArea, useToast } from '../../../components/ui'
+import { useAuth } from '../../../hooks/useAuth'
+import { useActivityFeed } from '../../../lib/queries/useActivityFeed'
+import { useAllParticipants, useTrip } from '../../../lib/queries/useTrip'
+import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { canShare, shareText } from '../../../lib/share/share'
+import { copyText } from '../../../lib/share/copyText'
+import { todayLocal, useTripToday } from '../../../lib/time'
 import { requestNudgeDraft, NudgeQuotaError } from '../lib/nudgeClient'
 import { useTripActivityLog } from '../lib/activity'
-import { useUnsavedChangesGuard } from '../../../lib/forms'
+import { reminderMessage } from '../lib/reminderText'
+import { remindedToday } from '../lib/reminded'
+import { zoneOfTrip } from '../lib/tripClock'
 import type { Blocker } from '../lib/blockers'
-import { shownTitle } from '../../actions/lib/todoText'
 
 export interface NudgeDraftSheetProps {
   isOpen: boolean
@@ -13,7 +22,7 @@ export interface NudgeDraftSheetProps {
   targetUserId: string
   targetName: string
   blocker: Blocker
-  /** Everything the person still owes, for one message about all of it (P10 writes it); `blocker` is then the first. Until then only `blocker` is used. */
+  /** Everything this message is about, for one message about all of it; `blocker` is then the first. An empty list: they have nothing left to do. */
   blockers?: ReadonlyArray<Blocker>
 }
 
@@ -21,129 +30,150 @@ export interface NudgeDraftSheetProps {
 function draftFailureReason(err: unknown): string {
   const m = err instanceof Error ? err.message.trim() : ''
   const ours = m.length > 0 && m.length <= 200 && !/HTTP \d{3}|Failed to fetch|NetworkError|Not authenticated|Load failed/i.test(m)
-  return ours ? (/[.!?]$/.test(m) ? m : `${m}.`) : 'We couldn’t draft that one.'
+  return ours ? (/[.!?]$/.test(m) ? m : `${m}.`) : 'We couldn’t suggest other words.'
 }
 
 /**
- * One-tap nudge composer (plan §14): calls the nudge-draft edge function
- * for an AI draft, lets the organizer edit it, then copies it (deep link
- * included) to the clipboard for WhatsApp. If the AI is unavailable or the
- * quota is spent, degrades to a blank editable draft with the trip deep
- * link so the organizer can still nudge by hand.
+ * One reminder a person sends to a friend, in their own chat app: written from the friend's open things, changed as they like, then shared or copied.
+ * Nothing is sent by the app. A second one on the same day asks first. Mounted only while open.
  */
-export function NudgeDraftSheet({ isOpen, onClose, tripId, targetUserId, targetName, blocker }: NudgeDraftSheetProps) {
+export function NudgeDraftSheet(props: NudgeDraftSheetProps) {
+  return props.isOpen ? <Reminder key={`${props.targetUserId}:${props.blocker.kind}:${props.blocker.entityId ?? ''}`} {...props} /> : null
+}
+
+function Reminder({ onClose, tripId, targetUserId, targetName, blocker, blockers }: NudgeDraftSheetProps) {
+  const { user } = useAuth()
   const { showToast } = useToast()
   const logActivity = useTripActivityLog(tripId)
-  const [message, setMessage] = useState('')
-  const [deepLink, setDeepLink] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [aiNote, setAiNote] = useState<string | null>(null)
-  const requestedFor = useRef<string | null>(null)
-  // Baseline to diff against for the dirty-close guard: the last
-  // auto-populated (AI draft or fallback) message, not '' -- so the guard
-  // only fires once the organizer actually edits the draft themselves.
-  const baselineMessage = useRef('')
+  const { data: trip } = useTrip(tripId)
+  const { data: everyone } = useAllParticipants(tripId)
+  const feed = useActivityFeed(tripId)
+  const today = useTripToday(trip)
+  const firstName = targetName.split(' ')[0]
+  const items = blockers ?? [blocker]
+  const nothingLeft = items.length === 0
+  const template =
+    trip && !nothingLeft ? reminderMessage(items, { firstName, tripName: trip.name, tripId, today, zone: zoneOfTrip(trip) }) : null
 
+  // null: still following the template. What was first written is kept, to say so when their list changes under it.
+  const [edited, setEdited] = useState<string | null>(null)
+  const [first, setFirst] = useState<string | null>(null)
+  if (first === null && template) setFirst(template)
+  const message = edited ?? template ?? first ?? ''
+
+  // Another organiser may have reminded them since this page was read.
+  const { refetch } = feed
   useEffect(() => {
-    if (!isOpen) {
-      requestedFor.current = null
-      return
-    }
-    const requestKey = `${targetUserId}:${blocker.kind}:${blocker.entityId ?? ''}`
-    if (requestedFor.current === requestKey) return
-    requestedFor.current = requestKey
+    void refetch()
+  }, [refetch])
+  const reminded = remindedToday(feed.data ?? [], todayLocal()).get(targetUserId)
+  const who = !reminded ? null : reminded.by === user?.id ? 'You' : (everyone?.find((p) => p.user_id === reminded.by)?.user?.full_name?.split(' ')[0] ?? 'Somebody')
+  // Asked once, about what was so when the sheet opened.
+  const [gate, setGate] = useState<'ask' | 'go' | null>(null)
+  if (gate === null && !feed.isPending) setGate(reminded ? 'ask' : 'go')
 
-    const fallbackLink = `${window.location.origin}${import.meta.env.BASE_URL ?? '/'}`.replace(/\/$/, '') + `/${tripId}`
-    setMessage('')
-    baselineMessage.current = ''
-    setDeepLink(fallbackLink)
-    setAiNote(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const kind = items.length === 1 ? items[0].nudgeType : null
 
-    if (!blocker.nudgeType) {
-      const fallbackMessage = `Hey ${targetName.split(' ')[0]}! ${blocker.detail ?? blocker.label} ${fallbackLink}`
-      setMessage(fallbackMessage)
-      baselineMessage.current = fallbackMessage
-      setAiNote("The assistant can't draft this kind of reminder — edit freely.")
-      return
-    }
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(edited !== null && edited !== template)
 
-    setLoading(true)
-    requestNudgeDraft({
-      trip_id: tripId,
-      target_user_id: targetUserId,
-      blocker_type: blocker.nudgeType,
-      blocker_entity_id: blocker.entityId,
-    })
-      .then((draft) => {
-        setMessage(draft.message)
-        baselineMessage.current = draft.message
-        setDeepLink(draft.deep_link)
-      })
-      .catch((err) => {
-        setAiNote(
-          err instanceof NudgeQuotaError
-            ? 'Today’s limit for drafted messages is reached. Write it yourself, the link below still works.'
-            : `${draftFailureReason(err)} You can write it yourself, the link below still works.`
-        )
-        const fallbackMessage = `Hey ${targetName.split(' ')[0]}! ${blocker.detail ?? blocker.label} ${fallbackLink}`
-        setMessage(fallbackMessage)
-        baselineMessage.current = fallbackMessage
-      })
-      .finally(() => setLoading(false))
-  }, [isOpen, tripId, targetUserId, targetName, blocker])
-
-  const isDirty = message !== baselineMessage.current
-  const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
-  const handleClose = () => confirmClose(onClose)
-
-  const handleCopy = async () => {
-    if (!message.trim()) return
-    const text = message.includes(deepLink) || !deepLink ? message : `${message.trimEnd()} ${deepLink}`
+  const suggest = async () => {
+    if (!kind) return
+    setSuggesting(true)
+    setNote(null)
     try {
-      await navigator.clipboard.writeText(text)
-      showToast({ type: 'success', message: 'Copied. Paste it into WhatsApp.' })
-      logActivity({
-        verb: 'nudge_drafted',
-        entity: { type: 'user', id: targetUserId, label: targetName },
-        metadata: { blocker_kind: blocker.kind, entity_id: blocker.entityId ?? null },
-      })
-      onClose()
-    } catch {
-      showToast({ type: 'error', message: "Couldn't copy to clipboard", description: 'Select and copy the text manually.' })
+      const draft = await requestNudgeDraft({ trip_id: tripId, target_user_id: targetUserId, blocker_type: kind, blocker_entity_id: items[0].entityId })
+      setEdited(!draft.deep_link || draft.message.includes(draft.deep_link) ? draft.message : `${draft.message.trimEnd()} ${draft.deep_link}`)
+    } catch (err) {
+      setNote(err instanceof NudgeQuotaError ? 'Today’s limit for suggested words is reached. The message here still works.' : `${draftFailureReason(err)} The message here still works.`)
+    } finally {
+      setSuggesting(false)
     }
   }
 
-  return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" title={`Remind ${targetName}`}>
-      <SheetForm
-        onSubmit={handleCopy}
-        submitLabel="Copy for WhatsApp"
-        submitDisabled={loading}
-        missing={loading || message.trim() ? null : { text: 'Write a message.', field: 'nudge-message' }}
-        autoFocusSingleField={false}
-      >
-        <p className="break-words rounded-control bg-[var(--surface-sunken)] px-3 py-2 text-body text-[var(--text-secondary)]">{shownTitle(blocker.detail ?? blocker.label)}</p>
+  const sent = () => {
+    logActivity({
+      verb: 'nudge_drafted',
+      entity: { type: 'user', id: targetUserId, label: targetName },
+      metadata: { blocker_kind: blocker.kind, entity_id: blocker.entityId ?? null },
+    })
+    onClose()
+  }
+  const copy = async () => {
+    if (!(await copyText(message.trim()))) return showToast({ type: 'error', message: "Couldn't copy it", description: 'Select the message and copy it.' })
+    showToast({ type: 'success', message: 'Copied. Paste it into your chat.' })
+    sent()
+  }
+  const share = async () => {
+    const how = await shareText(message.trim())
+    if (how === 'dismissed') return
+    if (how === 'failed') return showToast({ type: 'error', message: "Couldn't share it", description: 'Select the message and copy it.' })
+    if (how === 'copied') showToast({ type: 'success', message: 'Copied. Paste it into your chat.' })
+    sent()
+  }
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-3 py-6 text-body text-[var(--text-muted)]">
-            <Spinner size="sm" /> Drafting a friendly message…
+  if (gate === 'ask') {
+    return (
+      <Modal isOpen onClose={onClose} title={`Remind ${targetName}`} size="sm">
+        <p className="text-body text-[var(--text-primary)]">
+          {who === 'You' ? `You reminded ${firstName} today.` : `${who ?? 'Somebody'} reminded ${firstName} today.`} Send another?
+        </p>
+        <SheetFooter>
+          <div className="space-y-2">
+            <Button fullWidth onClick={() => setGate('go')}>
+              Send another
+            </Button>
+            <Button fullWidth variant="quiet" onClick={onClose}>
+              Not now
+            </Button>
           </div>
-        ) : (
-          <>
-            {aiNote && <p className="text-meta text-[var(--text-muted)]">{aiNote}</p>}
-            <TextArea
-              id="nudge-message"
-              label="Message"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              rows={5}
-              helperText="Edit freely. The link takes them straight to the to-do."
-            />
-            {deepLink && <p className="break-all text-meta text-[var(--text-muted)]">Link: {deepLink}</p>}
-          </>
-        )}
-      </SheetForm>
+        </SheetFooter>
+      </Modal>
+    )
+  }
 
+  const sharing = canShare()
+  const changed = !!first && !!template && template !== first
+  const missing = message.trim() ? null : { text: 'Write a message.', field: 'nudge-message' }
+
+  return (
+    <Modal isOpen onClose={() => confirmClose(onClose)} size="md" title={`Remind ${targetName}`}>
+      {!trip ? (
+        <Skeleton variant="list" lines={4} />
+      ) : nothingLeft ? (
+        <p className="py-4 text-body text-[var(--text-primary)]">{firstName} has nothing left to do.</p>
+      ) : (
+        <div className="space-y-4">
+          {reminded && who !== 'You' && <p role="status" className="text-meta text-[var(--text-warn)]">{`${who} reminded ${firstName} today.`}</p>}
+          {changed && (
+            <p role="status" className="text-meta text-[var(--text-warn)]">
+              {edited === null ? `${firstName}’s list has just changed. The message is up to date.` : `${firstName}’s list has changed since you wrote this.`}
+            </p>
+          )}
+          <TextArea id="nudge-message" label="Message" value={message} onChange={(e) => setEdited(e.target.value)} rows={8} helperText="Change anything you like. You send it yourself." />
+          {note && <p className="text-meta text-[var(--text-muted)]">{note}</p>}
+          {kind && (
+            <Button variant="quiet" size="sm" isLoading={suggesting} onClick={suggest}>
+              Suggest other words
+            </Button>
+          )}
+        </div>
+      )}
+      {trip && !nothingLeft && (
+        <SheetFooter>
+          <div className="space-y-2">
+            <Button fullWidth missing={missing} onClick={sharing ? share : copy}>
+              {sharing ? 'Share' : 'Copy message'}
+            </Button>
+            {sharing && (
+              <Button fullWidth variant="secondary" disabled={!!missing} onClick={copy}>
+                Copy message
+              </Button>
+            )}
+          </div>
+        </SheetFooter>
+      )}
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>
   )

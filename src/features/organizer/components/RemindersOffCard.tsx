@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, useToast } from '../../../components/ui'
+import { Button, Card, IconButton, useToast } from '../../../components/ui'
 import { useUpdateTrip } from '../../../lib/queries/useTrip'
 import { parseChaseSettings } from '../lib/chaseSettings'
 import { dismissKey, remindersCardShows } from '../lib/remindersCard'
@@ -13,7 +13,7 @@ export interface RemindersOffCardProps {
 }
 
 /**
- * For organisers: "Reminders are off for this trip. Turn on?" (older trips are not switched on for you), or "Reminders are paused. Resume?".
+ * For organisers, one line: "Reminders are off" with "Turn on" (older trips are not switched on for you), or "Reminders are paused" with "Resume".
  * Hidden once the trip is finished, when reminders are on, or after "Not now" (remembered per trip on this device).
  */
 export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
@@ -49,19 +49,12 @@ export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
   }
 
   return (
-    <Card data-testid="reminders-off-card" className="space-y-2">
-      <p className="text-body font-medium text-[var(--text-primary)]">{paused ? 'Reminders are paused for this trip. Resume?' : 'Reminders are off for this trip. Turn on?'}</p>
-      <p className="text-body text-[var(--text-muted)]">People get one email a day, at about 8 am on their own clock, listing what they still owe. They can switch it off themselves.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={turnOn} isLoading={updateTrip.isPending}>
-          {paused ? 'Resume' : 'Turn on'}
-        </Button>
-        {!paused && (
-          <Button size="sm" variant="quiet" onClick={notNow}>
-            Not now
-          </Button>
-        )}
-      </div>
+    <Card data-testid="reminders-off-card" className="flex items-center gap-2">
+      <p className="min-w-0 flex-1 text-body font-medium text-[var(--text-primary)]">{paused ? 'Reminders are paused' : 'Reminders are off'}</p>
+      <Button size="sm" onClick={turnOn} isLoading={updateTrip.isPending} className="shrink-0">
+        {paused ? 'Resume' : 'Turn on'}
+      </Button>
+      {!paused && <IconButton icon="close" label="Not now" onClick={notNow} />}
     </Card>
   )
 }

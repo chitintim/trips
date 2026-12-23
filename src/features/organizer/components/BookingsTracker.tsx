@@ -9,7 +9,7 @@ import { zoneOfTrip } from '../lib/tripClock'
 import { bookingDetails, sortBookings } from '../lib/bookingList'
 import type { Trip } from '../../../types'
 
-// one-primary: "Track your first booking" is the empty list, "Track booking" the list with bookings: never both
+// one-primary: "Add a booking" is the empty list's button or the heading's: never both
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface BookingsTrackerProps {
@@ -111,7 +111,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           description="Keep confirmation numbers, amounts and free-cancellation deadlines in one place."
           action={
             <Button onClick={openCreate}>
-              Track your first booking
+              Add a booking
             </Button>
           }
         />
@@ -122,7 +122,7 @@ export function BookingsTracker({ trip }: BookingsTrackerProps) {
           count={sorted.length}
           action={
             <Button size="sm" onClick={openCreate}>
-              Track booking
+              Add a booking
             </Button>
           }
         >

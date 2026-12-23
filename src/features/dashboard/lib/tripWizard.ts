@@ -1,4 +1,4 @@
-import { deviceZone, formatOffset, isValidZone, zoneName, zoneOffsetMinutes } from '../../../lib/time'
+import { addDays, deviceZone, diffDays, formatOffset, isValidZone, zoneName, zoneOffsetMinutes } from '../../../lib/time'
 import { effectiveTripStage, tripStageRank } from '../../../lib/tripStage'
 import type { TripStatus } from '../../../types'
 
@@ -90,15 +90,34 @@ export interface ZoneOption {
   label: string
 }
 
-/** The zone list for a Select: sorted west to east, each shown as "Tokyo (UTC+9)". The device's own zone and the trip's current zone are always in it. */
-export function zoneOptions(now: Date, extra: Array<string | null | undefined> = []): ZoneOption[] {
+/**
+ * The zone list for a Select, each shown as "Tokyo (UTC+9)": the `first` ones (the trip's zone, the phone's) at the top, then the rest west to east.
+ * The device's own zone and the trip's current zone are always in it.
+ */
+export function zoneOptions(now: Date, extra: Array<string | null | undefined> = [], first: Array<string | null | undefined> = []): ZoneOption[] {
   const names = new Set<string>(COMMON_ZONES)
-  for (const z of [deviceZone(), ...extra]) if (z && isValidZone(z)) names.add(z)
-  return [...names]
-    .filter((z) => isValidZone(z))
+  for (const z of [deviceZone(), ...extra, ...first]) if (z && isValidZone(z)) names.add(z)
+  const top = [...new Set(first.filter((z): z is string => !!z && isValidZone(z)))]
+  const rest = [...names]
+    .filter((z) => isValidZone(z) && !top.includes(z))
     .map((z) => ({ z, off: zoneOffsetMinutes(now, z) }))
     .sort((a, b) => a.off - b.off || zoneName(a.z).localeCompare(zoneName(b.z)))
-    .map(({ z, off }) => ({ value: z, label: `${zoneName(z)} (${formatOffset(off)})` }))
+    .map((x) => x.z)
+  return [...top, ...rest].map((z) => ({ value: z, label: `${zoneName(z)} (${formatOffset(zoneOffsetMinutes(now, z))})` }))
+}
+
+// ---- replies, asked for as the trip is made ----------------------------------------------------------------------------------------------------------------
+
+/** A reply-by date to offer, two weeks from today, when the trip is more than six weeks off; null otherwise. Offered with a button, never filled in. */
+export function offeredReplyBy(today: string, start: string): string | null {
+  return start && diffDays(today, start)! > 42 ? addDays(today, 14) : null
+}
+
+/** What is wrong with the places or the reply-by date typed, or null. */
+export function repliesProblem(places: string, replyBy: string, today: string): { text: string; field: 'trip-places' | 'trip-reply-by' } | null {
+  if (places && !(Number.isInteger(Number(places)) && Number(places) >= 1)) return { text: 'Places must be a whole number, 1 or more.', field: 'trip-places' }
+  if (replyBy && replyBy < today) return { text: 'That reply-by date has passed.', field: 'trip-reply-by' }
+  return null
 }
 
 // ---- what an edit changed ----------------------------------------------------------------------------------------------------------------------------------

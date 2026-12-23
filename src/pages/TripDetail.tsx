@@ -53,9 +53,10 @@ import { todayTabConfig } from '../features/today'
 import { useAddIntents } from '../features/plan/lib/useAddToPlanSave'
 import type { AddIntent, PlanFocus } from '../features/plan'
 import { StatusModal } from '../features/people'
-import { preloadWhenIdle } from '../components/ui/later'
+import { preloadWhenIdle } from '../components/ui/preloadWhenIdle'
+import { LATER } from './TripDetailPreload'
 import {
-  LATER, PlanTab, MoneySpace, PeopleTab, OrganizerConsole, AddToPlanSheet, ActionsSheet, AnswerFlow,
+  PlanTab, MoneySpace, PeopleTab, OrganizerConsole, AddToPlanSheet, ActionsSheet, AnswerFlow,
   QuestionManageSheet, MarkPaidSheet, SearchSheet, TravelDetailsSheet, ConfirmationSettingsSheet, AssistantTripSettings, CreateTripWizard,
   AddParticipantModal, ProfileModal,
 } from './TripDetailLater'

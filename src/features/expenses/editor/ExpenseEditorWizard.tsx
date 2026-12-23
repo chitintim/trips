@@ -34,8 +34,9 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
-import { receiptChanges, fetchNotThere, conversionWarning } from './saveEffects'
-import { isDeletedMember } from '../../../lib/deletedMember'
+import { checkReceiptSave, checkSplitSave, clearedUnsaid, CHANGED_WHILE_DECIDING, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { readFresh } from './freshReceipt'
+import { toItemsWarning } from './conversionWarning'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -326,6 +327,8 @@ export function ExpenseEditorWizard({
   const { data: everyone = [] } = useAllParticipants(trip.id)
   /** On the expense with no record on the trip at all any more. */
   const former = everyone.length ? retainedPeople(editingExpense, active).filter((id) => !everyone.some((p) => p.user_id === id)) : []
+  /** A payer who has left stays choosable on their own expense. */
+  const formerPayer = editingExpense && active.length && !active.includes(editingExpense.paid_by) ? editingExpense.paid_by : null
   const shownPeople: ParticipantWithUser[] = [
     ...participants,
     ...retainedPeople(editingExpense, active).map((id) => {
@@ -370,6 +373,16 @@ export function ExpenseEditorWizard({
       )}
     </>
   )
+  /** The saved expense as it stood when the form opened, to say what others have done since. */
+  const opened = useRef<Promise<Snapshot | null> | null>(null)
+  if (isOpen && editingExpense && !opened.current) opened.current = readFresh(editingExpense.id, trip.id).catch(() => null)
+  /** What others should owe after the receipt save now being made. */
+  const said = useRef<Check | null>(null)
+  const openedSnapshot = async (now: Snapshot): Promise<Snapshot> => {
+    const at = await opened.current
+    // Without that first read, the copy the form opened with stands in (and nobody can be said to have answered since).
+    return at ?? { expense: editingExpense!, people: now.people, done: now.done, notThere: now.notThere }
+  }
   /** A save that moves what other people owe, said before it is made. */
   const [confirming, setConfirming] = useState<{ text: string; go: () => void } | null>(null)
 
@@ -482,12 +495,23 @@ export function ExpenseEditorWizard({
         showToast({ type: 'error', message: "Couldn't save expense", description: refused })
         return
       }
+      // A saved split written again: what it does to other people's shares is said, and agreed to, first.
+      const warning = checkSplitSave({
+        before: editingExpense.splits ?? [],
+        after: splitRows,
+        me: user.id,
+        wasCurrency: editingExpense.currency,
+        currency: seen.currency,
+        baseCurrency: trip.base_currency,
+        oldRate: editingExpense.fx_rate,
+        newRate: fx.forSplits.fx_rate,
+        nameOf,
+      })
+      if (warning && !agreed) {
+        setConfirming({ text: warning, go: () => void handleSubmit(true) })
+        return
+      }
       if (path === 'convert') {
-        const warning = conversionWarning(splitRows.filter((r) => r.user_id !== user.id), seen.currency, nameOf, 'to-plain')
-        if (warning && !agreed) {
-          setConfirming({ text: warning, go: () => void handleSubmit(true) })
-          return
-        }
         // The record WAS itemized but the user switched the split mode
         // away from itemized in this session -- convert it back (clean
         // up line items/allocation link, write real expense_splits).
@@ -602,32 +626,38 @@ export function ExpenseEditorWizard({
     return buildItemizedExpensePayload(draft, params, fx, people, receiptUrl)
   }
 
-  /** At Save time on a saved expense: what will this change for other people? */
+  /** At Save time on a saved expense: what have others done since it was opened, and what will this change for them? Read afresh, never from the opening copy. */
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
+    said.current = null
     if (!editingExpense || !user || params.currency !== draft.currency) return null
-    if (!wasItemized) {
-      // A plain split turned into items: nobody owes anything for it until they say what they had.
-      const warning = conversionWarning((editingExpense.splits ?? []).filter((r) => r.user_id !== user.id), editingExpense.currency, nameOf, 'to-items')
-      return warning ? { userIds: [], detail: warning } : null
-    }
-    const expense = await buildItemizedWrite(params, draft.receiptPath)
-    const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: params.lineItems })
-    const changes = receiptChanges({
-      expense: editingExpense,
-      next: expense,
-      lines: params.lineItems,
-      trip: (everyone.length ? everyone : participants).map((p) => ({ user_id: p.user_id, active: p.active, confirmation_status: p.confirmation_status, deleted: isDeletedMember(p) })),
-      confirmationEnabled: isConfirmationEnabled(trip),
-      notThere: await fetchNotThere(editingExpense.id),
+    const now = await readFresh(editingExpense.id, trip.id)
+    const at = now ? await openedSnapshot(now) : null
+    const header = await buildItemizedWrite(params, draft.receiptPath)
+    const check = checkReceiptSave({
+      opened: at ?? { expense: editingExpense, people: [], done: [], notThere: [] },
+      now,
+      write: { header, lines: params.lineItems },
       me: user.id,
+      baseCurrency: trip.base_currency,
+      confirmationEnabled: isConfirmationEnabled(trip),
       nameOf,
     })
+    if (check.blocked) throw Object.assign(new Error(check.blocked), { plain: true })
+    if (!wasItemized) {
+      // A plain split turned into items: nobody owes anything for it until they say what they had.
+      const warning = toItemsWarning((now!.expense.splits ?? []).filter((r) => r.user_id !== user.id), now!.expense.currency, nameOf)
+      const detail = [...check.notices, warning].filter(Boolean).join(' ')
+      return detail ? { userIds: [], detail } : null
+    }
+    said.current = check
+    const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense: header, lineItems: params.lineItems })
     // Only what happens to other people is asked about.
     const userIds = preview.clearedUserIds.filter((id) => id !== user.id)
     const reconfirmUserIds = preview.reconfirmUserIds.filter((id) => id !== user.id)
-    return userIds.length > 0 || reconfirmUserIds.length > 0 || changes.text
-      ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, detail: changes.text }
-      : null
+    // The database says leftovers go: said even where the figures above name nobody for it.
+    const unnamed = preview.leftoversCleared && !check.changes.some((c) => c.leftovers) && (now!.expense.claims ?? []).some((c) => c.user_id !== user.id && Number(c.leftover_quantity ?? 0) + Number(c.leftover_amount ?? 0) > 0)
+    const detail = [check.text, unnamed ? 'Shared leftovers will be reset.' : null].filter(Boolean).join(' ')
+    return userIds.length > 0 || reconfirmUserIds.length > 0 || detail ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, detail } : null
   }
 
   const handleItemizedSave = async (params: ItemizedSaveParams): Promise<boolean> => {
@@ -677,12 +707,28 @@ export function ExpenseEditorWizard({
         // items that did not change survive (reitemize_expense); the screen
         // already warned about any that will be cleared.
         const code = editingExpense.allocation_link?.code ?? generateLinkCode()
+        // The dialog may have stood open a while: what it was worked out from has to be what is still there.
+        if (said.current?.at !== undefined) {
+          const still = await readFresh(editingExpense.id, trip.id)
+          if (still?.expense.updated_at !== said.current.at) throw new Error(CHANGED_WHILE_DECIDING)
+        }
         const result = await reitemizeExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: itemizedExpensePayload,
           lineItems: params.lineItems,
           allocationCode: code,
         })
+        // Nothing the database takes says which state the warning was worked out from, so look at what it did.
+        if (said.current) {
+          try {
+            const saved = await readFresh(editingExpense.id, trip.id)
+            const off =
+              clearedUnsaid(said.current.changes, result.clearedUserIds, user.id, nameOf) ?? (saved && differsFromSaid(said.current.expected, saved, user.id, nameOf))
+            if (off) showToast({ type: 'warning', message: 'Check what people owe', description: off, duration: 15000 })
+          } catch {
+            // The save is made; only the check of it was lost.
+          }
+        }
         // A receipt already out at the table: the people whose claims were cleared must look again, so ask for the "what changed" email for
         // them (the function enforces the caps) and tell the payer what happened.
         const cols = receiptColumnsOf(editingExpense)
@@ -1081,6 +1127,11 @@ export function ExpenseEditorWizard({
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}
         participants={shownPeople}
+        formerPayer={
+          formerPayer
+            ? { ...(everyone.find((p) => p.user_id === formerPayer) ?? ({ user_id: formerPayer, user: { id: formerPayer, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
+            : undefined
+        }
         baseCurrency={trip.base_currency}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}

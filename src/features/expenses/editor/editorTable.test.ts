@@ -22,6 +22,7 @@ import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEd
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { participantSelectionChanged } from './wizardState'
+import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
 import {
@@ -1147,4 +1148,94 @@ describe('the same rules over long random sequences', () => {
     expect([...rules]).toEqual([])
     if (env.EDITOR_TABLE_COUNT) process.stdout.write(`walks ${WALKS} steps ${steps}\n`)
   }, 900_000)
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else acts between opening the form and saving it
+// ---------------------------------------------------------------------------
+
+describe('another person acts between open and save', () => {
+  type Row = { id: string; line_item_id: string; user_id: string; quantity_claimed: number; amount_owed: number; leftover_quantity: number; leftover_amount: number }
+  const line = (id: string, n: number, total: number, table = false) => ({ id, line_number: n, name_original: id, quantity: 1, subtotal: total, total_amount: total, shared_by_all: table })
+  const claim = (line_item_id: string, user_id: string, amount: number, spare = 0): Row => ({ id: `${line_item_id}-${user_id}`, line_item_id, user_id, quantity_claimed: 1, amount_owed: amount, leftover_quantity: spare ? 1 : 0, leftover_amount: spare })
+  const opened = (): Snapshot => ({
+    expense: {
+      id: 'e', amount: 90, currency: 'GBP', paid_by: 'me', description: 'Dinner', payment_date: '2026-03-04', category: 'food', vendor_name: null, participant_ids: ['me', 'bo', 'cy'], fx_rate: null, splits: [], updated_at: 't0',
+      line_items: [line('wine', 1, 60), line('bread', 2, 30)], claims: [],
+    } as unknown as Snapshot['expense'],
+    people: ['me', 'bo', 'cy'].map((user_id) => ({ user_id, active: true })),
+    done: [],
+    notThere: [],
+  })
+  const rows = (s: Snapshot) => s.expense.claims as unknown as Row[]
+  const set = (s: Snapshot, claims: Row[]) => ({ ...s, expense: { ...s.expense, claims: claims as never } })
+  const ACTS: Record<string, (s: Snapshot) => Snapshot | null> = {
+    boClaims: (s) => (rows(s).some((c) => c.user_id === 'bo') ? null : set(s, [...rows(s), claim('wine', 'bo', 60)])),
+    cyClaims: (s) => (rows(s).some((c) => c.user_id === 'cy') ? null : set(s, [...rows(s), claim('bread', 'cy', 30)])),
+    boUnclaims: (s) => (rows(s).some((c) => c.user_id === 'bo') ? set(s, rows(s).filter((c) => c.user_id !== 'bo')) : null),
+    sharesLeftovers: (s) => (rows(s).some((c) => c.leftover_amount) ? null : set(s, [...rows(s).filter((c) => c.line_item_id !== 'bread'), claim('bread', 'cy', 30, 30)])),
+    boSaysDone: (s) => (s.done.includes('bo') ? null : { ...s, done: [...s.done, 'bo'] }),
+    cyWasNotThere: (s) => (s.notThere.includes('cy') ? null : { ...s, notThere: [...s.notThere, 'cy'] }),
+    boEdits: (s) => (s.expense.description === 'Lunch' ? null : { ...s, expense: { ...s.expense, description: 'Lunch' } }),
+    cyLeaves: (s) => (s.people.some((p) => p.user_id === 'cy' && p.active === false) ? null : { ...s, people: s.people.map((p) => (p.user_id === 'cy' ? { ...p, active: false } : p)) }),
+    boDeletes: () => null,
+  }
+  const saveLine = (id: string, total: number) => ({ name_original: id, name_english: null, quantity: 1, unit_price: total, subtotal: total, tax_amount: 0, service_amount: 0, line_discount_amount: null, total_amount: total, keepFromLineItemId: id })
+  const MINE: Record<string, () => ReceiptWrite> = {
+    nothing: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 60), saveLine('bread', 30)] }),
+    tip: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 66), saveLine('bread', 33)] }),
+    wineDearer: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 66), saveLine('bread', 30)] }),
+    breadGone: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 60)] }),
+    cyUnticked: () => ({ header: { currency: 'GBP', paid_by: 'me', participant_ids: ['me', 'bo'] }, lines: [saveLine('wine', 60), saveLine('bread', 30)] }),
+  }
+  const owes = (s: Snapshot) => Object.fromEntries(rows(s).map((c) => [c.user_id, Math.round(c.amount_owed * 100)]))
+
+  it('every act of others, in every order up to three, before every save: said or refused, and never silently', () => {
+    let sequences = 0
+    const bad: string[] = []
+    const names = Object.keys(ACTS)
+    const visit = (now: Snapshot | null, did: string[]) => {
+      for (const [mine, write] of Object.entries(MINE)) {
+        sequences += 1
+        const before = opened()
+        const check = checkReceiptSave({ opened: before, now, write: write(), me: 'me', baseCurrency: 'GBP', confirmationEnabled: false, nameOf: (id) => id })
+        const where = `${did.join(' > ') || 'nobody'} / ${mine}`
+        const changed = JSON.stringify(now) !== JSON.stringify(before)
+        if (!now || now.expense.description !== 'Dinner') {
+          if (!check.blocked) bad.push(`${where}: saved over another person's edit or deletion`)
+          continue
+        }
+        if (check.blocked) {
+          bad.push(`${where}: refused: ${check.blocked}`)
+          continue
+        }
+        if (changed && check.notices.length === 0) bad.push(`${where}: nothing said about what others did`)
+        if (!changed && check.notices.length > 0) bad.push(`${where}: said something happened when nothing did`)
+        // Anybody whose money differs from what is stored now is named with both figures.
+        for (const id of ['bo', 'cy']) {
+          const was = owes(now)[id] ?? 0
+          const after = check.expected[id] ?? 0
+          if (was !== after && !check.changes.some((c) => c.userId === id && c.before === was && c.after === after)) bad.push(`${where}: ${id} ${was} to ${after} not named`)
+          if (was !== after && !check.text?.includes(id)) bad.push(`${where}: ${id} not in the words`)
+        }
+        // The write lands as said: nothing to report. One claim more in between: reported.
+        const written = set(now, rows(now).flatMap((c) => (check.expected[c.user_id] ? [{ ...c, amount_owed: check.expected[c.user_id] / 100 }] : [])))
+        if (differsFromSaid(check.expected, written, 'me', (id) => id)) bad.push(`${where}: reported a difference where there is none`)
+        const raced = set(written, [...rows(written).filter((c) => c.user_id !== 'bo'), claim('wine', 'bo', 99)])
+        if (!differsFromSaid(check.expected, raced, 'me', (id) => id)) bad.push(`${where}: a change during the write went unreported`)
+      }
+      if (did.length === 3) return
+      for (const act of names) {
+        const next = act === 'boDeletes' ? null : now && ACTS[act](now)
+        if (!now || (act !== 'boDeletes' && !next)) continue
+        visit(next, [...did, act])
+      }
+    }
+    visit(opened(), [])
+    expect(bad.slice(0, 8)).toEqual([])
+    expect(sequences).toBeGreaterThan(1500)
+    if (env.EDITOR_TABLE_COUNT) console.log(`another person acts: ${sequences} sequences`)
+    expect(clearedUnsaid([], ['bo'], 'me', (id) => id)).toContain('bo')
+    expect(checkSplitSave({ before: [{ user_id: 'bo', amount: 20 }], after: [{ user_id: 'bo', amount: 20 }], me: 'me', wasCurrency: 'GBP', currency: 'GBP', baseCurrency: 'GBP', nameOf: (id) => id })).toBeNull()
+  })
 })

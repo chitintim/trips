@@ -186,7 +186,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: E2E browser pass (part ${{ matrix.shard }} of 10)
+      - name: E2E browser pass (part ${{ matrix.shard }} of 4)
         run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/4 --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never

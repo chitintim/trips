@@ -56,6 +56,19 @@ const uploads = vi.hoisted(() => ({ n: 0 }))
 /** Everyone with a record on the trip, those who have left included. */
 const records = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useAllParticipants: () => ({ data: records.list }) }))
+/** The database at this moment: the expense as opened, unless a test says somebody else has since acted. */
+const server = vi.hoisted(() => ({ opened: null as unknown, now: null as null | Record<string, unknown>, reads: 0, broken: false }))
+vi.mock('./freshReceipt', () => ({
+  CANNOT_CHECK: "We couldn't check what this changes for others. Check your connection and try again.",
+  readFresh: vi.fn(async () => {
+    if (server.broken) throw new Error("We couldn't check what this changes for others. Check your connection and try again.")
+    const people = [{ user_id: 'u1', active: true }, { user_id: 'u2', active: true }]
+    // The first read is made as the form opens.
+    const later = server.reads++ > 0 ? server.now : null
+    const expense = { line_items: [], claims: [], splits: [], ...(server.opened as object), ...((later?.expense as object) ?? {}) }
+    return { expense, people: (later?.people as never) ?? people, done: (later?.done as never) ?? [], notThere: [] }
+  }),
+}))
 const reading = vi.hoisted(() => ({ next: null as unknown }))
 const scanOf = (patch: Partial<typeof receipt> = {}) => {
   const r = { ...receipt, ...patch }
@@ -113,8 +126,11 @@ const question = () => screen.queryByRole('group', { name: 'Which currency?' })
 const answers = () => [...question()!.querySelectorAll('button')].map((b) => b.textContent)
 
 const closed = vi.fn()
-const editor = (props: Partial<Parameters<typeof ExpenseEditorWizard>[0]> = {}) =>
-  ui(<ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={props.editingExpense ? [props.editingExpense] : []} draftOwnerId="u1" {...props} />)
+const editor = (props: Partial<Parameters<typeof ExpenseEditorWizard>[0]> = {}) => {
+  server.opened = props.editingExpense ?? null
+  server.reads = 0
+  return ui(<ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={props.editingExpense ? [props.editingExpense] : []} draftOwnerId="u1" {...props} />)
+}
 
 const savedDinner = (patch: Record<string, unknown> = {}) =>
   ({
@@ -154,6 +170,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
   closed.mockReset()
   records.list = []
+  server.now = null
+  server.broken = false
   for (const w of Object.values(writes)) w.mockReset().mockResolvedValue({ id: 'e9', description: 'x', code: 'c', clearedUserIds: [], reconfirmUserIds: [], userIds: [] })
 })
 afterEach(() => {
@@ -268,7 +286,7 @@ describe('what the component saves, path by path', () => {
     expect(screen.getByText('Saving like this removes the 1 item saved on this expense.')).toBeTruthy()
     await submit()
     // It gives the others a share they did not have: said first.
-    expect(screen.getByText(/This gives each of them a new share: Sam £?¥?1,500/)).toBeTruthy()
+    expect(screen.getByText(/What others owe on this changes: Sam ¥0 becomes ¥1,500\./)).toBeTruthy()
     await click('Save anyway')
     expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000, status: null }, splits: [{ amount: 1500 }, { amount: 1500 }] })
   })
@@ -286,6 +304,8 @@ describe('what the component saves, path by path', () => {
     editor({ editingExpense: savedTaxi() })
     await type(amountBox(), '20')
     await submit()
+    expect(screen.getByText('What others owe on this changes: Sam £6.00 becomes £10.00.')).toBeTruthy()
+    await click('Save anyway')
     expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 20 }, splits: [{ amount: 10 }, { amount: 10 }] })
   })
 
@@ -336,9 +356,11 @@ describe('what the component saves, path by path', () => {
     const view = editor({ editingExpense: first })
     await type(amountBox(), '20')
     await submit()
+    await click('Save anyway')
     view.rerender(<ToastProvider><ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={[savedTaxi({ updated_at: 'z', description: 'Cab' })]} draftOwnerId="u1" editingExpense={first} /></ToastProvider>)
     await settle()
     await submit()
+    await click('Save anyway')
     expect(writes.update.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 20 } })
   })
 
@@ -733,5 +755,128 @@ describe('fifth review: what cannot be kept is said', () => {
     await click(/^Cy \(left the trip\)/)
     await submit()
     expect(writes.convert).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sixth review', () => {
+  const claim = (user_id: string, amount: number, extra: Record<string, unknown> = {}) => ({ line_item_id: 'l1', user_id, quantity_claimed: 1, amount_owed: amount, leftover_quantity: 0, leftover_amount: 0, ...extra })
+  const tip = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    await type(screen.getByRole('textbox', { name: 'Tip' }), '300')
+    await click('Save, then who had what')
+  }
+
+  it('leftovers shared by somebody else while the form is open are named before anything is written', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.now = { expense: { claims: [claim('u2', 3000, { leftover_quantity: 1, leftover_amount: 3000 })] } }
+    writes.preview.mockResolvedValue({ clearedUserIds: [], reconfirmUserIds: [], clearedClaims: 0, leftoversCleared: true })
+    await tip()
+    expect(screen.getByText(/The leftovers were shared out again while you were editing\..*Sam ¥3,000 becomes ¥0/)).toBeTruthy()
+    expect(writes.reitemise).not.toHaveBeenCalled()
+  })
+
+  it('a claim made while the form is open is said, with what it now becomes', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.now = { expense: { claims: [claim('u2', 3000)] } }
+    await tip()
+    expect(screen.getByText(/Sam claimed an item while you were editing\..*Sam ¥3,000 becomes ¥3,300/)).toBeTruthy()
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    await click('Save anyway')
+    expect(writes.reitemise).toHaveBeenCalledTimes(1)
+  })
+
+  it('a claim that lands between the check and the write is told afterwards', async () => {
+    editor({ editingExpense: savedDinner() })
+    writes.reitemise.mockImplementation(async () => {
+      server.now = { expense: { claims: [claim('u2', 3300)] } }
+      return { code: 'c', clearedUserIds: [], reconfirmUserIds: [] }
+    })
+    await tip()
+    expect(screen.getByText(/Somebody else changed this receipt as you saved\. Sam now owes ¥3,300, not ¥0\./)).toBeTruthy()
+  })
+
+  it('a change while the dialog is open sends nothing; the next Save shows it', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.now = { expense: { claims: [claim('u2', 3000)], updated_at: 'later' } }
+    await tip()
+    server.now = { expense: { claims: [claim('u2', 3000)], updated_at: 'later still' } }
+    await click('Save anyway')
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    expect(screen.getAllByText(/Something on this receipt changed a moment ago\./).length).toBeGreaterThan(0)
+  })
+
+  it('a claim made and cleared between the check and the write is told', async () => {
+    editor({ editingExpense: savedDinner() })
+    writes.reitemise.mockResolvedValue({ code: 'c', clearedUserIds: ['u2'], reconfirmUserIds: [] })
+    await tip()
+    expect(screen.getByText(/What Sam had on it was cleared/)).toBeTruthy()
+  })
+
+  it('an edit by somebody else stops the save', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.now = { expense: { description: 'Lunch' } }
+    await tip()
+    expect(screen.getAllByText(/Someone else changed this expense while you were editing\./).length).toBeGreaterThan(0)
+    expect(writes.reitemise).not.toHaveBeenCalled()
+  })
+
+  it('a check that cannot be made stops the save', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.broken = true
+    await tip()
+    expect(screen.getAllByText(/We couldn't check what this changes for others/).length).toBeGreaterThan(0)
+    expect(writes.reitemise).not.toHaveBeenCalled()
+  })
+
+  it.each([['equal', null, '£20.00 becomes £22.00'], ['shares', [1, 1, 2], '£15.00 becomes £16.50'], ['percentage', [25, 25, 50], '£15.00 becomes £16.50']])(
+    'a saved %s split given a new total says each new share first',
+    async (mode, weights, words) => {
+      const splits = ['u1', 'u2', 'u3'].map((user_id, i) => ({ user_id, split_type: mode, amount: weights ? (mode === 'shares' ? [15, 15, 30][i] : [15, 15, 30][i]) : 20, shares: mode === 'shares' ? weights![i] : null, percentage: mode === 'percentage' ? weights![i] : null }))
+      editor({ editingExpense: savedTaxi({ amount: 60, participant_ids: ['u1', 'u2', 'u3'], splits }), participants: [...participants, { user_id: 'u3', user: { id: 'u3', full_name: 'Cy' } }] as unknown as ParticipantWithUser[] })
+      await type(amountBox(), '66')
+      await submit()
+      expect(writes.update).not.toHaveBeenCalled()
+      expect(screen.getByText(new RegExp(`What others owe on this changes: Sam ${words}`))).toBeTruthy()
+      await click('Save anyway')
+      expect(writes.update).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('a new date on a foreign expense says what the new rate does to what others owe, in the trip\'s currency', async () => {
+    editor({ editingExpense: savedTaxi({ currency: 'EUR', fx_rate: 0.5, base_currency_amount: 6, rate_source: 'auto', splits: [{ user_id: 'u1', split_type: 'equal', amount: 6, base_currency_amount: 3 }, { user_id: 'u2', split_type: 'equal', amount: 6, base_currency_amount: 3 }] }) })
+    await click(/Mar|Today/)
+    await type(screen.getByLabelText('Date'), '2026-03-05')
+    await submit()
+    expect(screen.getByText(/In GBP: Sam £3\.00 becomes £6\.00\./)).toBeTruthy()
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
+  it('a new date on a yen receipt, saved from its items, says the same', async () => {
+    const eaten = { ...claim('u2', 3000), id: 'c1' }
+    editor({ editingExpense: savedDinner({ fx_rate: 0.005, fx_rate_date: '2026-03-01', rate_source: 'auto', claims: [eaten] }) })
+    await click('Back')
+    await click(/Mar|Today/)
+    await type(screen.getByLabelText('Date'), '2026-03-05')
+    await chooseItemised()
+    await click('Save, then who had what')
+    expect(screen.getByText(/The exchange rate changes, so what people owe in GBP changes: Sam £15\.00 becomes £3,000\.00\./)).toBeTruthy()
+    expect(writes.reitemise).not.toHaveBeenCalled()
+  })
+
+  it('a payer who has left is named, and can be chosen back', async () => {
+    records.list = [...participants, { user_id: 'u3', active: false, user: { id: 'u3', full_name: 'Cy' } }]
+    editor({ editingExpense: savedTaxi({ paid_by: 'u3' }) })
+    const line = () => screen.getByRole('button', { name: /^Paid by/ })
+    expect(line().textContent).toContain('Paid by Cy (left the trip)')
+    fireEvent.click(line())
+    await settle()
+    fireEvent.click(screen.getByRole('radio', { name: /Sam/ }))
+    await settle()
+    fireEvent.click(line())
+    await settle()
+    fireEvent.click(screen.getByRole('radio', { name: /Cy \(left the trip\)/ }))
+    await settle()
+    expect(line().textContent).toContain('Paid by Cy (left the trip)')
   })
 })

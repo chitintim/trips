@@ -11,6 +11,7 @@ import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscou
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
+import { CANNOT_CHECK } from '../editor/freshReceipt'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export type { ItemizedSaveLine } from './itemizedState'
@@ -173,7 +174,9 @@ export function ItemizedEditorScreen({
           }
         } catch (err) {
           // The preview itself was refused (frozen, claims closed, a bad amount): say why instead of a Save tap that does nothing.
-          showToast({ type: 'error', message: "Couldn't check this change", description: reitemizeErrorMessage(err as { hint?: string }) })
+          const plain = (err as { plain?: boolean }).plain || (err as Error).message === CANNOT_CHECK
+          showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 })
+          setSaveError(plain ? (err as Error).message : null)
           return
         } finally {
           setChecking(false)

@@ -93,19 +93,31 @@ test.describe('what is fetched', () => {
     await drawn(page)
   })
 
-  test('a sheet whose code cannot be fetched says so in a sheet, which closes back to the trip', async ({ page, mock }) => {
+  test('a sheet whose code cannot be fetched: at most one refresh, then it says so in a sheet, which closes back to the trip', async ({ page, mock }) => {
+    // Nothing fetched ahead: the failure is met by the tap itself.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { configurable: true, get: () => ({ saveData: true }) }))
     await signIn(page, mock)
     await page.route('**/assets/SearchSheet-*.js', (route) => route.abort('failed'))
-    // The server does not answer the check either, so the app does not refresh the page by itself (updates.spec.ts) and the sheet has to say it.
-    await page.route('**/', (route) => (route.request().method() === 'HEAD' ? route.abort('failed') : route.fallback()))
+    let loads = 0
+    page.on('request', (r) => {
+      if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads++
+    })
     await page.goto(T)
     await drawn(page)
     await openTripMenuItem(page, /^Search this trip/)
     const sheet = page.getByRole('dialog', { name: 'Search this trip' })
-    await expect(sheet.getByRole('button', { name: /^(Reload|Try again)$/ })).toBeVisible()
+    const card = sheet.getByRole('button', { name: /^(Reload|Try again)$/ })
+    // The app may refresh the page once by itself (updates.spec.ts), which closes what was open.
+    await page.waitForTimeout(3000)
+    if (!(await card.isVisible())) {
+      await drawn(page)
+      await openTripMenuItem(page, /^Search this trip/)
+    }
+    await expect(card).toBeVisible()
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await drawn(page)
+    expect(loads, 'the first load and at most one refresh').toBeLessThanOrEqual(2)
   })
 
   test('the add form opens on the kind picked, the first time too', async ({ page, mock }) => {

@@ -185,8 +185,9 @@ test('codes that are no longer this person’s leave the phone at that refresh, 
 })
 
 test('signed in but the sign-in cannot be renewed for the moment: a public invite link still shows the invitation', async ({ page, mock }) => {
-  // KNOWN FAULT, in a file this package does not own: src/lib/auth/guardAnonymous.ts refuses every request made with the anon key while a sign-in
-  // is stored, the public preview included, so after 30 s the page says the link isn't valid. Remove this line with the fix.
+  // KNOWN FAULT, in files this package does not own: the preview goes through the signed-in client, which spends 25 s and more renewing first and
+  // then refuses to ask with the anon key (src/lib/auth/guardAnonymous.ts), so the page says the link isn't valid. The fix is in
+  // src/features/auth/lib/invitationPreview.ts (ask without the sign-in when one is stored). Remove this line with it.
   test.fail()
   test.setTimeout(90_000)
   const session = await signIn(page, mock, 'participant')

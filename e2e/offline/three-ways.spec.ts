@@ -55,6 +55,20 @@ async function openedOnce(context: BrowserContext, page: Page, servers: Servers)
 const addButton = (page: Page) => page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first()
 const space = (page: Page, name: 'Today' | 'Money') => page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${name}`) }).filter({ visible: true }).first()
 
+/**
+ * The network under an open page. Chromium has the real switch. This WebKit's switch also cuts the kept files off from the page, which says nothing
+ * about the app, so there the servers are stopped and navigator.onLine says false, as a phone in airplane mode would.
+ */
+async function network(on: boolean, context: BrowserContext, page: Page, servers: Servers, webkit: boolean) {
+  if (!webkit) return context.setOffline(!on)
+  if (on) await servers.set('up')
+  else await servers.set('stopped')
+  await page.evaluate((online) => {
+    Object.defineProperty(Navigator.prototype, 'onLine', { get: () => online, configurable: true })
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  }, on)
+}
+
 const WAYS = [
   { name: 'Today', path: '', open: (page: Page) => addButton(page).click() },
   { name: 'Money', path: '/money', open: (page: Page) => addButton(page).click() },
@@ -70,7 +84,8 @@ const WAYS = [
 
 for (const way of WAYS) {
   for (const cut of ['network off', 'dead server'] as const) {
-    test(`from ${way.name} with the ${cut}: the expense is kept, shown in three places, and added once`, async ({ context, page: first, servers }) => {
+    test(`from ${way.name} with the ${cut}: the expense is kept, shown in three places, and added once`, async ({ context, page: first, servers, browserName }) => {
+      const webkit = browserName === 'webkit'
       await openedOnce(context, first, servers)
       let page = first
       if (cut === 'dead server') {
@@ -82,7 +97,7 @@ for (const way of WAYS) {
       } else {
         // The switch is put on under an open page: this WebKit cannot open one with it on.
         if (way.path) await space(page, 'Money').click()
-        await context.setOffline(true)
+        await network(false, context, page, servers, webkit)
       }
       const writes = () => servers.mock.writes.filter((w) => w.target === 'rpc/save_expense').length
       const before = servers.mock.writes.length
@@ -101,6 +116,7 @@ for (const way of WAYS) {
       await space(page, 'Money').click()
       await expect(page.getByText(KEPT_LINE)).toBeVisible()
       await page.getByRole('button', { name: 'Back to your trips' }).click()
+      await expect(page).toHaveURL(/\/$/)
       await expect(page.getByText(KEPT_LINE).first()).toBeVisible()
       expect(servers.mock.writes.length, 'nothing reached the server').toBe(before)
 
@@ -108,7 +124,7 @@ for (const way of WAYS) {
         await servers.set('up')
         await page.goto(`/${ID.tripPlan}/money`)
       } else {
-        await context.setOffline(false)
+        await network(true, context, page, servers, webkit)
         await page.getByText('Alpine Planning').first().click()
         await space(page, 'Money').click()
       }

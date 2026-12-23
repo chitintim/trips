@@ -334,7 +334,7 @@ export function PlanItemSheet({
                   <CopyText text={address} what="address" />
                 </div>
               )}
-              <div className="flex flex-wrap gap-4">
+              <div className="flex flex-wrap gap-4 pt-2">
                 <a className={LINK} href={googleMapsDirectionsUrl(place ?? { name: where, lat: null, lng: null, google_place_url: null, google_maps_link: null })} target="_blank" rel="noopener noreferrer">
                   Directions
                 </a>

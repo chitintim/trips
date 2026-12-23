@@ -40,7 +40,7 @@ const BottomNavRoot = forwardRef<HTMLElement, BottomNavProps>(({ children, class
     className={`fixed inset-x-0 bottom-0 z-sticky h-[calc(var(--nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-bar)] pb-safe md:hidden ${className}`.trim()}
     {...props}
   >
-    <div className="grid h-full grid-cols-5 gap-2 px-2 pt-2">{children}</div>
+    <div className="grid h-full grid-cols-5 gap-2 px-2 pt-3">{children}</div>
   </nav>
 ))
 BottomNavRoot.displayName = 'BottomNav'

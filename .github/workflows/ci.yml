@@ -65,6 +65,35 @@ jobs:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
 
+  # The expense editor's state table one event deeper than in the unit run (four, some 4.7 million sequences). Only for a change to the editor or the
+  # money rules; anything else finishes here in seconds. With nothing to compare against (a new branch), it runs.
+  editor-table:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE" HEAD -- src/features/expenses src/lib/money; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.run == 'true'
+        with:
+          node-version: 20
+          cache: npm
+      - if: steps.changed.outputs.run == 'true'
+        run: npm ci
+      - name: Editor state table (depth 4)
+        if: steps.changed.outputs.run == 'true'
+        run: npm run test:editor-table
+
   # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
   # "today" or prints a date in the local zone and was only ever run in UTC fails here.
   unit-time-zones:

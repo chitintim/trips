@@ -365,7 +365,7 @@ test.describe('receipts, settling up and the list', () => {
       return [...d.querySelectorAll('button')].filter((b) => getComputedStyle(b).backgroundColor === action && !b.hasAttribute('aria-pressed')).map((b) => b.textContent)
     })
     await expect.poll(filled).toEqual(['Itemise · 1 item read'])
-    await editor(page).getByRole('button', { name: 'Just split the total' }).click()
+    await editor(page).getByRole('button', { name: 'Split the total equally' }).click()
     await page.mouse.move(0, 0) // "Add" comes up under the pointer, and a button under it is drawn pressed
     await expect.poll(filled).toEqual([await submit(page).textContent()])
   })
@@ -580,8 +580,8 @@ for (const [how, replace] of [
 }
 
 for (const [choice, currency, shown] of [
-  ['Keep it in yen', 'JPY', '¥2,000'],
-  ['The receipt is in pounds: keep the numbers', 'GBP', '£2,000.00'],
+  ['Keep it in yen — ¥2,000', 'JPY', '¥2,000'],
+  ['The receipt is in pounds: keep the numbers — £2,000.00', 'GBP', '£2,000.00'],
 ] as const) {
   test(`a currency changed after the scan is asked about, and "${choice}" saves what the screen shows`, async ({ page, mock }) => {
     readsYen(mock)
@@ -600,7 +600,7 @@ for (const [choice, currency, shown] of [
     await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/Itemise/)])
     await itemise(page).click()
     await expect(editor(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
-    await expect(editor(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers' })).toBeFocused()
+    await expect(editor(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers — £2,000.00' })).toBeFocused()
     expect(mock.writesTo('rpc/create_itemised_expense')).toHaveLength(0)
 
     await editor(page).getByRole('button', { name: choice, exact: true }).click()
@@ -655,7 +655,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(/^Itemise · 1 item read$/)
       await expect(editor(page).locator('button[type="submit"]')).toHaveCount(0)
       // A double tap answers the question and does not go on to save.
-      await editor(page).getByRole('button', { name: 'Just split the total' }).dblclick()
+      await editor(page).getByRole('button', { name: 'Split the total equally' }).dblclick()
       await page.waitForTimeout(300)
       expect(mock.writesTo('rpc/save_expense')).toHaveLength(0)
       await check(/^Add ¥2,000/)

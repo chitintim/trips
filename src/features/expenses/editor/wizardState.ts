@@ -9,11 +9,39 @@ import type { SplitMode } from '../types'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { newExpenseClientId } from './clientId'
+import { heldNumber, type Held } from './heldMoney'
+import type { ItemizedDraft } from '../itemized/itemizedState'
+import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 
 export interface SplitEntry {
   userId: string
   /** Custom mode: raw entered amount (major units, string for input binding). Percentage mode: percent string. Shares mode: share weight (default 1, couples 2x). */
   value: string
+  /** Custom mode: the amount as read when it was typed. */
+  money?: Held
+}
+
+/** Scanned or typed item figures: their currency and total (major units). */
+export interface Figures {
+  currency: string
+  total: number
+  scanned: boolean
+  /** The person has to say which currency is meant (while the form's differs). */
+  ask?: boolean
+  /** The amount the form held when it left the figures' currency. */
+  kept?: Held
+  /** "Use what I typed": the figures are left out, untouched, until Undo or until they are wanted again. */
+  aside?: boolean
+  /** The receipt is gone, but its number is still in the amount box: it goes on being asked about until another amount is typed. */
+  orphan?: boolean
+}
+
+/** A receipt and what came with it, taken off the form by the person, so that Undo can put it back. */
+export interface RemovedReceipt {
+  receiptPath: string | null
+  scan: { parsed: ParsedReceiptData | null; receipt: ReceiptParseResult | null } | null
+  items?: ItemizedDraft
+  figures?: Figures
 }
 
 export interface ExpenseWizardDraft {
@@ -32,12 +60,13 @@ export interface ExpenseWizardDraft {
   /** expenses.participant_ids -- "who was there?", defaults to all participants. */
   participantIds: string[]
   receiptPath: string | null
-  /**
-   * The currency (and total) that scanned or typed item figures are in. While `ask` is set and `currency` differs, the form asks which was meant and
-   * saves nothing (see readCurrency.ts). `ask` is set once the person has chosen another currency, or a receipt's own number stands under one;
-   * `kept` is the amount the form held when it left the figures' currency, which "Keep it in yen" puts back.
-   */
-  figures?: { currency: string; total: number; scanned: boolean; ask?: boolean; kept?: string }
+  /** `amount` as read when it was typed or scanned (see heldMoney.ts). */
+  money?: Held
+  /** The currency the scanned or typed item figures are in (see readCurrency.ts). */
+  figures?: Figures
+  /** The one copy of the items: read off the receipt, saved, or typed. Kept when the split is something else. */
+  items?: ItemizedDraft
+  removed?: RemovedReceipt
 
   // --- payer step ---
   paidBy: string
@@ -78,7 +107,8 @@ export function emptyWizardDraft(defaults: {
 
 /** Only a form with something typed or attached is worth keeping: an untouched one is never stored, so it can never be "restored" over anything. */
 export function hasDraftContent(draft: ExpenseWizardDraft): boolean {
-  return !!(draft.amount.trim() || draft.description.trim() || draft.vendorName.trim() || draft.receiptPath)
+  const typedItems = draft.items?.lineItems.some((l) => l.nameOriginal.trim() || l.lineTotal.trim() || l.unitPrice.trim())
+  return !!(draft.amount.trim() || draft.description.trim() || draft.vendorName.trim() || draft.receiptPath || typedItems || draft.removed)
 }
 
 /** A new expense's payer is the signed-in user; if they were not known when the draft was made, fill it in later but never over a choice. */
@@ -153,7 +183,8 @@ export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: Parsed
     figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true } : undefined,
     description: vendor || blank.description || 'Receipt',
     vendorName: vendor,
-    amount: parsed.total > 0 ? String(parsed.total) : blank.amount,
+    amount: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency).text : blank.amount,
+    money: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency) : blank.money,
     currency: parsed.currency || blank.currency,
     paymentDate: parsed.receipt_date || blank.paymentDate,
     category: VALID_CATEGORIES.includes(parsed.expense_category) ? parsed.expense_category : 'food',

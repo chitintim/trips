@@ -287,13 +287,20 @@ export function OneScreenForm(props: OneScreenFormProps) {
 
       <SheetFooter>
         {props.choice ? (
-          <div className="space-y-2" role="group" aria-label="How to split this receipt">
-            <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} onClick={props.choice.onItemise}>
+          // The step's one job is to say how this is split: each way says what happens next, and both end in a saved expense.
+          <div role="group" aria-label="How to split this receipt">
+            <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
               {props.choice.label}
             </Button>
-            <Button type="button" variant="secondary" fullWidth onClick={props.choice.onJustSplit}>
-              Just split the total
+            <p id={`${formId}-items`} className="mb-2 text-center text-meta text-[var(--text-muted)]">
+              Check the items and save. Everyone picks what they had.
+            </p>
+            <Button type="button" variant="secondary" fullWidth aria-describedby={`${formId}-total`} onClick={props.choice.onJustSplit}>
+              {draft.splitMode === 'equal' ? 'Split the total equally' : 'Just split the total'}
             </Button>
+            <p id={`${formId}-total`} className="text-center text-meta text-[var(--text-muted)]">
+              One amount for everyone ticked. You add it next.
+            </p>
           </div>
         ) : (
           // "Add" comes up where "Just split the total" was: the second tap of a double tap must not save.

@@ -5,7 +5,9 @@
 import { formatDay } from '../../../lib/time/format'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
-import { parseMoneyInput, moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
+import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
+import { minorIn, heldOf } from './heldMoney'
+import { getCurrencyExponent } from '../../../lib/money'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
 import { headerTextProblems } from '../itemized/itemizedState'
@@ -43,8 +45,15 @@ export interface FormErrors {
 }
 
 /** The amount typed in the form, in major units; 0 when blank or not readable (see parseMoneyInput for the reason). */
-export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency'>): number {
-  return moneyToMajor(draft.amount, draft.currency)
+export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'money'>): number {
+  return fromMinorUnits(minorIn(draft.amount, draft.money, draft.currency) ?? 0, draft.currency)
+}
+
+/** What the database will not hold: two decimals at most, and under 100,000,000 (see save_expense). */
+function unsavableAmount(amountMajor: number, currency: string): string | null {
+  if (amountMajor >= 100_000_000) return 'Enter an amount under 100,000,000.'
+  if (getCurrencyExponent(currency) > 2 && Math.abs(amountMajor * 100 - Math.round(amountMajor * 100)) > 1e-6) return `${currency} amounts can be saved with at most 2 decimal places.`
+  return null
 }
 
 /** How far a custom or percent split is from the total: "¥400 still to share out", "¥400 too much". */
@@ -56,8 +65,11 @@ export function splitGap(mode: 'custom' | 'percentage', v: { sumMajor: number; t
 }
 
 export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolean; amount: boolean }): { errors: FormErrors; canSubmit: boolean } {
-  const amountParse = parseMoneyInput(draft.amount, draft.currency)
-  const amountMajor = amountParse.ok ? amountParse.value : 0
+  const held = heldOf(draft.amount, draft.money, draft.currency)
+  const amountMajor = draftAmountMajor(draft)
+  // The text is read here only for the words that say why a box could not be read.
+  const why = held.minor === null ? parseMoneyInput(draft.amount, draft.currency) : null
+  const amountProblem = (why && !why.ok && !why.empty ? why.reason : null) ?? unsavableAmount(amountMajor, draft.currency)
   const errors: FormErrors = {}
   const hard: boolean[] = []
   const titleBad = draft.description.trim().length === 0
@@ -73,9 +85,9 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
     hard.push(true)
   }
   if (titleBad && touched.title) errors.title = 'Say what it was for'
-  if (amountBad && touched.amount) errors.amount = !amountParse.ok && !amountParse.empty ? amountParse.reason : 'Enter an amount greater than 0'
-  if (!amountParse.ok && !amountParse.empty) {
-    errors.amount = amountParse.reason
+  if (amountBad && touched.amount) errors.amount = 'Enter an amount greater than 0'
+  if (amountProblem) {
+    errors.amount = amountProblem
     hard.push(true)
   }
   if (draft.participantIds.length === 0) {

@@ -3,8 +3,9 @@ import { Button, Input, Skeleton } from '../../../components/ui'
 import { fetchRate } from '../../../lib/fx'
 import { todayLocal } from '../../../lib/localDate'
 import { formatMoney } from '../lib/formatMoney'
-import { moneyToMajor, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
+import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import type { ExpenseWizardDraft } from './wizardState'
+import { draftAmountMajor } from './expenseFormLogic'
 
 export interface FxCardProps {
   draft: ExpenseWizardDraft
@@ -18,7 +19,7 @@ export interface FxCardProps {
  * override that writes rate_source='manual'.
  */
 export function FxCard({ draft, onChange, baseCurrency }: FxCardProps) {
-  const amountMajor = moneyToMajor(draft.amount, draft.currency)
+  const amountMajor = draftAmountMajor(draft)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
   const [loadingRate, setLoadingRate] = useState(!sameCurrency)

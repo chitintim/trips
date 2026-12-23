@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Chip, Input, Button, Icon, Row, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
-import { splitGap } from './expenseFormLogic'
+import { splitGap, draftAmountMajor } from './expenseFormLogic'
 import { groupedAmount } from '../components/groupedAmount'
-import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
+import { decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
@@ -69,7 +69,7 @@ export function SplitStep({
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
-  const amountMajor = moneyToMajor(draft.amount, draft.currency)
+  const amountMajor = draftAmountMajor(draft)
 
   const updateEntry = (userId: string, value: string) => {
     const next = draft.splitEntries.some((e) => e.userId === userId)

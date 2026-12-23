@@ -16,6 +16,7 @@ import { isAuthRetryableFetchError, type Session, type User } from '@supabase/su
 import { supabase, type AuthState } from '../supabase'
 import { queryClient } from '../queries/queryClient'
 import { reportMyTimeZone } from '../time/myTimeZone'
+import { fetchMyProfile } from '../queries/myProfile'
 import { clearSessionEnded, signOutLooksInvoluntary } from './sessionEnded'
 import { readStoredUser } from './storedSession'
 import { markSignInRefused } from './signOutNotice'
@@ -73,10 +74,10 @@ function syncTimeZone(userId: string) {
   setTimeout(() => {
     void (async () => {
       try {
-        // `users.time_zone` exists once the time-zones migration is applied; before that the read fails and nothing is written.
-        const { data, error } = await supabase.from('users').select('time_zone' as never).eq('id', userId).maybeSingle()
-        if (error) return
-        await reportMyTimeZone((data as { time_zone?: string | null } | null)?.time_zone ?? null)
+        // The stored zone comes with your own whole row (`get_my_profile`). Where it cannot be read, nothing is written.
+        const { row, full } = await fetchMyProfile(userId)
+        if (!full) return
+        await reportMyTimeZone((row as { time_zone?: string | null } | null)?.time_zone ?? null)
       } catch {
         // harmless: the trip's zone is used instead
       }

@@ -11,7 +11,6 @@ export interface InvitationPreview {
   confirmed_count: number
   organizer_first_name: string | null
   // Absent until the database sends them (P16); nothing is drawn for one that is absent.
-  capacity?: number | null
   places_left?: number | null
   is_full?: boolean | null
   /** 'YYYY-MM-DD'. */

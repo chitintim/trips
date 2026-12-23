@@ -1,4 +1,6 @@
 import { USER_PUBLIC_COLUMNS } from './userColumns'
+import { fetchMyProfile } from './myProfile'
+import { fillMissingPeople } from './tripPeople'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Trip, TripInsert, TripUpdate, TripParticipant, User } from '../../types'
@@ -169,8 +171,8 @@ export function useTrip(tripId: string | undefined) {
 
 /** Every roster row of the trip (removed people included) with the user joined. Read once, whichever of the two lists below asks first. */
 function readRoster(tripId: string): Promise<ParticipantWithUser[]> {
-  return sharedRead(`roster:${tripId}`, () =>
-    fetchAll<ParticipantWithUser>(
+  return sharedRead(`roster:${tripId}`, async () => {
+    const roster = await fetchAll<ParticipantWithUser>(
       (from, to) =>
         supabase
           .from('trip_participants')
@@ -179,7 +181,9 @@ function readRoster(tripId: string): Promise<ParticipantWithUser[]> {
           .order('user_id')
           .range(from, to) as unknown as PromiseLike<{ data: ParticipantWithUser[] | null; error: { message: string } | null }>
     )
-  )
+    await fillMissingPeople(tripId, roster.map((p) => [p, 'user', p.user_id]))
+    return roster
+  })
 }
 
 /** Active participants + joined user rows, as used across TripDetail and its tabs. */
@@ -207,20 +211,11 @@ export function useAllParticipants(tripId: string | undefined) {
   })
 }
 
-/** Current user's `public.users` row (role, avatar, payment details, etc). */
+/** Current user's `public.users` row (role, avatar, payment details, etc), from `get_my_profile` (myProfile.ts says what a database without it gives). */
 export function useCurrentUserRow(userId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.currentUser(userId),
-    queryFn: async (): Promise<User | null> => {
-      const { data, error } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', userId as string)
-        .single()
-
-      throwIfError(error)
-      return data
-    },
+    queryFn: async (): Promise<User | null> => (await fetchMyProfile(userId as string)).row,
     enabled: !!userId,
   })
 }

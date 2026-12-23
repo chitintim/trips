@@ -6,7 +6,9 @@
 import { supabase } from '../../../lib/supabase'
 import { callRpc } from '../../../lib/callRpc'
 import { fetchAll, type PageResult } from '../../../lib/queries/fetchAll'
+import { fetchMyProfile } from '../../../lib/queries/myProfile'
 import { fromMinorUnits } from '../../../lib/money'
+import { positions } from '../../../lib/money/position'
 import { csvEscape } from '../../expenses/lib/csvExport'
 import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -61,7 +63,8 @@ export interface MyTrip {
   /** When an organiser last put your reply in for you; left out when it is your own, or the server does not say. */
   reply_put_in_by_an_organiser_on?: string
   /** Null when you are no longer on the trip (its money is no longer visible to you). */
-  your_money: { you_paid: number; your_share: number; balance: number; balance_means: string } | null
+  /** `balance` is the figure the screens show: payments still waiting to be confirmed are counted. */
+  your_money: { you_paid: number; your_share: number; balance: number; balance_means: string; balance_received_payments_only: number } | null
   expenses: MyExpense[]
   payments: MyPayment[]
 }
@@ -126,6 +129,7 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
   const computed = computeBalances(expenses, settled, ids, base, carried)
   const balances = tripRows[0]?.settlement_snapshot != null ? settleFrozenDrift(computed.balances, expenses, settled, base) : computed.balances
   const mine = balances.find((b) => b.userId === me)
+  const position = positions({ expenses, settlements: settled, participantIds: ids, baseCurrency: base, carryovers: carried, frozen: tripRows[0]?.settlement_snapshot != null }).get(me) ?? 0
   const major = (minor: number) => fromMinorUnits(minor, base)
 
   const myExpenses: MyExpense[] = []
@@ -158,13 +162,13 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
     note: s.notes ?? null,
   }))
 
-  const balance = mine?.netBalanceMinor ?? 0
   return {
     money: {
       you_paid: major(mine?.totalPaidMinor ?? 0),
       your_share: major(mine?.totalOwedMinor ?? 0),
-      balance: major(balance),
-      balance_means: balance > 0 ? 'you are owed this' : balance < 0 ? 'you owe this' : 'settled',
+      balance: major(position),
+      balance_means: position > 0 ? 'you are owed this' : position < 0 ? 'you owe this' : 'settled',
+      balance_received_payments_only: major(mine?.netBalanceMinor ?? 0),
     },
     expenses: myExpenses,
     payments,
@@ -183,8 +187,8 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     return known
   }
 
-  const [profileRows, memberships] = await Promise.all([
-    all(() => table('users').select('*').eq('id', me).order('id')),
+  const [own, memberships] = await Promise.all([
+    fetchMyProfile(me),
     all(() =>
       table('trip_participants')
         .select('*, trips(id, name, location, start_date, end_date, base_currency)')
@@ -277,6 +281,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     .filter((f) => f.id !== null)
     .map((f) => ({ file: f.name, link: supabase.storage.from('avatars').getPublicUrl(`${me}/${f.name}`).data.publicUrl }))
 
+  const mine = (own.row ?? {}) as Row
   const answer = (kind: string, r: Row): Row => ({ kind, question: r.options?.planning_sections?.title ?? null, answer: r.options?.title ?? null, rank: r.rank ?? null, when: r.created_at ?? r.selected_at ?? null })
   return {
     about: {
@@ -284,10 +289,12 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
       what_this_is: 'Everything this app holds about you that you can see yourself. Other people appear by name only, where a payment is between you and them.',
     },
     profile: {
-      ...pick(profileRows[0] ?? {}, ['full_name', 'first_name', 'last_name', 'email', 'avatar_url', 'avatar_data', 'payment_details', 'time_zone', 'email_notifications_enabled', 'created_at']),
+      ...pick(mine, ['full_name', 'first_name', 'last_name', 'email', 'avatar_url', 'avatar_data', 'payment_details', 'time_zone', 'email_notifications_enabled', 'created_at']),
       // the second email switch, once the server has it
-      ...(profileRows[0]?.personal_emails_enabled === undefined ? {} : { personal_emails_enabled: profileRows[0].personal_emails_enabled }),
+      ...(mine.personal_emails_enabled === undefined ? {} : { personal_emails_enabled: mine.personal_emails_enabled }),
       payment_handles: handles.data?.handles ?? null,
+      // without this, an empty field would read as "nothing is held"
+      ...(own.full ? {} : { not_included: 'Not in this file this time: your payment details text, time zone and email settings.' }),
     },
     trips,
     votes_and_answers: [...votes.map((v) => answer('vote', v)), ...selections.map((s) => answer('answer', s)), ...passes.map((p) => ({ kind: 'passed', question: null, answer: p.kind, rank: null, when: p.created_at }))],

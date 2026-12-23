@@ -1,12 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Card, Input, Modal, Row, Section, SheetForm } from '../../../components/ui'
-import { supabase } from '../../../lib/supabase'
 import { blockerText, requestDeletion, type Blocker } from '../../account/lib/accountApi'
 import { UnfinishedDeletions } from './UnfinishedDeletions'
-
-/* users.is_test / deleted_at are not in the generated types yet. */
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { ADMIN_USERS_KEY, listUsersForAdmin } from '../lib/listUsers'
 
 interface TestAccount {
   id: string
@@ -22,14 +19,12 @@ export function RemoveTestAccounts() {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ message: string; blockers: Blocker[] } | null>(null)
 
+  // The same list the Users tab reads, filtered here: `is_test` is not a column anybody may filter on.
   const accounts = useQuery({
-    queryKey: ['test-accounts'],
+    queryKey: ADMIN_USERS_KEY,
     retry: false,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any).from('users').select('id, full_name, email').eq('is_test', true).is('deleted_at', null).order('email')
-      if (error) throw error
-      return (data ?? []) as TestAccount[]
-    },
+    queryFn: listUsersForAdmin,
+    select: (people): TestAccount[] => (people ?? []).filter((p) => p.is_test && !p.deleted_at).sort((a, b) => a.email.localeCompare(b.email)),
   })
 
   const open = (account: TestAccount | null) => {

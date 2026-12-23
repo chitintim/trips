@@ -9,19 +9,28 @@ import { captureUnsubscribeToken } from './unsubscribeToken'
 import { EMAIL_WORDS } from '../account/lib/emailWords'
 import { useUnsubscribe, type UnsubscribeState } from './useUnsubscribe'
 
-/** What is still sent once reminders alone are stopped. */
+/** What is still sent once reminders alone are stopped, for a server that does not say (`stillComes`). */
 const STILL_SENT = 'Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.'
+/** The server's `stillComes` when the link leaves nothing but these. */
+const ONLY_SIGN_IN = 'Sign-in emails always come.'
 
-function words(state: UnsubscribeState): { title: string; detail?: string } {
+/**
+ * The server's `stillComes` is always right about what a link leaves coming (an old link stops everything, a reminder link does not), so it is what the page
+ * says, and when it leaves nothing but sign-in emails the title says all of them.
+ */
+function words(state: UnsubscribeState): { title: string; warning?: string; detail?: string } {
   if (state.kind === 'confirm' || state.kind === 'stopped' || state.kind === 'resumed') {
     const about = state.scope === 'trip' ? ` about ${state.tripName ?? 'this trip'}` : ''
     // Which emails the link is about. With one switch on the server, "everything" is exactly that.
     const what = state.scope === 'personal' ? 'emails about your money and your place' : state.scope === 'all' && !state.split ? 'emails from Trips' : 'reminder emails'
-    if (state.kind === 'stopped') return { title: `Done. No more ${what}${about}.` }
     if (state.kind === 'resumed') return { title: `${what[0].toUpperCase()}${what.slice(1)}${about} are on again.` }
-    if (state.scope === 'trip') return { title: `Stop reminder emails about ${state.tripName ?? 'this trip'}?` }
-    if (state.scope === 'personal') return { title: `Stop ${what}?`, detail: EMAIL_WORDS.personalOff }
-    return { title: `Stop all ${what}?`, detail: state.split ? STILL_SENT : EMAIL_WORDS.allDetail }
+    const everything = state.stillComes === ONLY_SIGN_IN
+    if (state.kind === 'stopped') return { title: everything ? 'Done. No more emails from Trips.' : `Done. No more ${what}${about}.`, detail: state.stillComes }
+    const warning = state.scope === 'personal' ? EMAIL_WORDS.personalOff : undefined
+    if (everything) return { title: 'Stop all emails from Trips?', warning, detail: state.stillComes }
+    if (state.scope === 'trip') return { title: `Stop reminder emails about ${state.tripName ?? 'this trip'}?`, detail: state.stillComes }
+    if (state.scope === 'personal') return { title: `Stop ${what}?`, warning, detail: state.stillComes }
+    return { title: `Stop all ${what}?`, detail: state.stillComes ?? (state.split ? STILL_SENT : EMAIL_WORDS.allDetail) }
   }
   switch (state.kind) {
     case 'invalid':
@@ -46,7 +55,7 @@ export function UnsubscribePage() {
   }, [fromUrl])
   useEffect(() => applyNoReferrer(document), [])
   const { state, send } = useUnsubscribe(token)
-  const { title, detail } = words(state)
+  const { title, warning, detail }: { title: string; warning?: string; detail?: string } = words(state)
 
   return (
     <PublicShell centred>
@@ -61,6 +70,7 @@ export function UnsubscribePage() {
           ) : (
             <>
               <h1 className="break-words text-heading text-[var(--text-primary)]" role={state.kind === 'error' ? 'alert' : 'status'}>{title}</h1>
+              {warning && <p className="text-body text-[var(--text-secondary)]">{warning}</p>}
               {detail && <p className="text-body text-[var(--text-secondary)]">{detail}</p>}
               {state.kind === 'confirm' && (
                 <Button fullWidth onClick={() => void send('stop')} isLoading={state.busy}>Stop these emails</Button>

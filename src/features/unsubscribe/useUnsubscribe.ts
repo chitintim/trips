@@ -4,7 +4,7 @@ export type UnsubscribeAction = 'check' | 'stop' | 'resume'
 
 export type UnsubscribeState =
   | { kind: 'loading' }
-  | { kind: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip' | 'personal'; tripName: string | null; busy: boolean; split?: boolean }
+  | { kind: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip' | 'personal'; tripName: string | null; busy: boolean; split?: boolean; stillComes?: string }
   | { kind: 'invalid' }
   | { kind: 'unavailable' }
   /** `retry` is the call that failed, so "Try again" repeats it and nothing else. */
@@ -21,11 +21,11 @@ export function buildUnsubscribeRequest(token: string, action: UnsubscribeAction
 }
 
 export function stateFromAnswer(status: number, body: unknown, action: UnsubscribeAction): UnsubscribeState {
-  const b = body as { ok?: unknown; state?: unknown; scope?: unknown; tripName?: unknown; split?: unknown } | null
+  const b = body as { ok?: unknown; state?: unknown; scope?: unknown; tripName?: unknown; split?: unknown; stillComes?: unknown } | null
   if (status === 200 && b?.ok === true && (b.state === 'confirm' || b.state === 'stopped' || b.state === 'resumed')) {
     const scope = b.scope === 'trip' || b.scope === 'personal' ? b.scope : 'all'
     // `split`: the server has a switch of its own for money and places, so stopping reminders leaves those coming.
-    return { kind: b.state, scope, tripName: typeof b.tripName === 'string' ? b.tripName : null, busy: false, ...(b.split === true ? { split: true } : {}) }
+    return { kind: b.state, scope, tripName: typeof b.tripName === 'string' ? b.tripName : null, busy: false, ...(b.split === true ? { split: true } : {}), ...(typeof b.stillComes === 'string' && b.stillComes ? { stillComes: b.stillComes } : {}) }
   }
   if (status === 400 || status === 405) return { kind: 'invalid' }
   if (status === 503 && b?.state === 'unavailable') return { kind: 'unavailable' }

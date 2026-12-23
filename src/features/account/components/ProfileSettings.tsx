@@ -7,9 +7,11 @@ import { deviceZone, todayInZone } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useSetRemindersMuted } from '../../people/lib/useSetRemindersMuted'
 import { useEmailChoices } from '../../../lib/queries/useEmailChoices'
+import { fetchMyProfile } from '../../../lib/queries/myProfile'
+import { queryKeys } from '../../../lib/queries/queryKeys'
 import { EMAIL_WORDS } from '../lib/emailWords'
 
-/* users.time_zone_manual arrives with migration 20261223120000 and is not in the generated types yet. */
+/* trip_participants.reminders_muted and the embedded trip are read loosely. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const table = (name: string): any => (supabase as any).from(name)
 
@@ -61,12 +63,12 @@ function EmailSwitch({ checked, onChange, title, detail, warning, saved }: { che
  * The switches are enforced by the email functions on the server and never affect sign-in emails
  * (confirmation, password reset), which don't go through auto-chase at all.
  */
-export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: string; emailsOn: boolean; onChanged: () => void }) {
+export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: string; emailsOn: boolean | undefined; onChanged: () => void }) {
   const queryClient = useQueryClient()
   const setMuted = useSetRemindersMuted()
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
-  const [on, setOn] = useState(emailsOn)
+  const [on, setOn] = useState(emailsOn ?? true)
   const choices = useEmailChoices(userId)
   const [personalChosen, setPersonalChosen] = useState<boolean | null>(null)
 
@@ -87,7 +89,13 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
     setError(null)
     setSaved(null)
     setOn(next)
-    const { error } = await saveEmailSwitch(userId, next)
+    // With two switches this one is the reminders alone: a direct write of the old column would turn the money and place emails off with them.
+    const { error } = choices.split
+      ? await choices.setReminders(next).then(
+          () => ({ error: null }),
+          (e: unknown) => ({ error: e })
+        )
+      : await saveEmailSwitch(userId, next)
     if (error) {
       setOn(!next)
       setError(friendlyMessage(error))
@@ -97,13 +105,14 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
     onChanged()
   }
 
+  const zoneKey = [...queryKeys.currentUser(userId), 'zone']
   const zone = useQuery({
-    queryKey: ['profile-zone', userId],
+    queryKey: zoneKey,
     retry: false,
+    // Where your own row cannot be read there is nothing to show and nothing to save over.
     queryFn: async () => {
-      const { data, error } = await table('users').select('time_zone, time_zone_manual').eq('id', userId).maybeSingle()
-      if (error) throw error
-      return (data ?? null) as { time_zone: string | null; time_zone_manual: boolean } | null
+      const { row, full } = await fetchMyProfile(userId)
+      return full ? (row as { time_zone: string | null; time_zone_manual: boolean } | null) : null
     },
   })
 
@@ -120,24 +129,26 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
     },
   })
 
-  const save = async (key: string, mark: string, write: () => PromiseLike<{ error: unknown }>) => {
+  const save = async (queryKey: readonly unknown[], mark: string, write: () => PromiseLike<{ error: unknown }>) => {
     setError(null)
     setSaved(null)
     const { error } = await write()
     if (error) setError(friendlyMessage(error))
     else setSaved(mark)
-    await queryClient.invalidateQueries({ queryKey: [key, userId] })
+    await queryClient.invalidateQueries({ queryKey })
   }
 
   const chooseZone = (value: string) =>
-    save('profile-zone', 'zone', () => saveTimeZone(userId, value, deviceZone()))
+    save(zoneKey, 'zone', () => saveTimeZone(userId, value, deviceZone()))
 
   const chosen = zone.data?.time_zone_manual ? (zone.data.time_zone ?? '') : ''
 
   return (
     <div className="space-y-6">
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
-      {choices.split ? (
+      {emailsOn === undefined ? (
+        <p className="text-body text-[var(--text-secondary)]">Your email settings aren't available just now.</p>
+      ) : choices.split ? (
         <div className="space-y-4">
           <EmailSwitch checked={on} onChange={(v) => void chooseEmails(v)} title={EMAIL_WORDS.reminders} detail={EMAIL_WORDS.remindersDetail} saved={saved === 'emails'} />
           <EmailSwitch checked={personalChosen ?? choices.personal} onChange={(v) => void choosePersonal(v)} title={EMAIL_WORDS.personal} detail={EMAIL_WORDS.personalDetail} warning={EMAIL_WORDS.personalOff} saved={saved === 'personal'} />
@@ -168,7 +179,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
                     type="checkbox"
                     className={BOX}
                     checked={!t.reminders_muted}
-                    onChange={(e) => void save('profile-mutes', t.trip_id, () => setMuted(t.trip_id, userId, !e.target.checked))}
+                    onChange={(e) => void save(['profile-mutes', userId], t.trip_id, () => setMuted(t.trip_id, userId, !e.target.checked))}
                   />
                   <span className="min-w-0 break-words">{t.trips!.name}</span>
                 </label>

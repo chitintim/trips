@@ -44,6 +44,7 @@ import { AdminAiUsageTab } from '../features/aiUsage'
 import { AdminHealthTab, AdminHealthTabLabel } from '../features/admin'
 import { AdminAssistantTab } from '../features/chat/components/AdminAssistantTab'
 import { useTrips, useCurrentUserRow, type TripWithCount } from '../lib/queries/useTrip'
+import { ADMIN_USERS_KEY, listUsersForAdmin } from '../features/admin/lib/listUsers'
 import { useCreateInvitation, useDeleteInvitation } from '../lib/queries/useInvitations'
 import { useInvitationAdminDetails, type InvitationAdminDetail } from '../lib/queries/useInvitationAdminAccounts'
 import { accountStatusBadges } from '../lib/invitationAccountStatus'
@@ -106,6 +107,18 @@ export function AdminPage() {
     )
   }
 
+  // A database without `get_my_profile` gives no role: not known is not the same as "not an admin".
+  if (currentUser.role === undefined) {
+    return (
+      <div className="min-h-screen space-y-3 bg-[var(--surface-page)] p-4">
+        <p className="text-body text-[var(--text-secondary)]">The admin pages aren't available just now.</p>
+        <Link to="/" className="inline-flex min-h-11 items-center text-body font-medium text-[var(--text-action)]">
+          Your trips
+        </Link>
+      </div>
+    )
+  }
+
   if (currentUser.role !== 'admin') return <Navigate to="/" replace />
 
   return (
@@ -116,8 +129,8 @@ export function AdminPage() {
           scrollDirection === 'down' ? 'md:-translate-y-full' : ''
         }`}
       >
-        <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 px-4 pb-1 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center gap-x-3">
+        <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pb-1 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Link
               to="/"
               className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-body font-medium text-[var(--text-action)] focus-visible:outline-2 focus-visible:outline-[var(--action)]"
@@ -397,12 +410,8 @@ function AdminPager({ found, noun, onPage }: { found: { rows: unknown[]; total: 
 
 function AdminUsersTab() {
   const { data: users, isLoading } = useQuery({
-    queryKey: ['adminUsers'] as const,
-    queryFn: async (): Promise<User[]> => {
-      const { data, error } = await supabase.from('users').select('*').order('created_at', { ascending: false })
-      if (error) throw error
-      return data || []
-    },
+    queryKey: ADMIN_USERS_KEY,
+    queryFn: listUsersForAdmin,
   })
 
   // Trips-per-user badge: one lightweight membership query, counted client-side.
@@ -439,6 +448,8 @@ function AdminUsersTab() {
       </div>
     )
   }
+
+  if (users === null) return <p className="text-body text-[var(--text-secondary)]">The list of users isn't available just now.</p>
 
   const admins = (users ?? []).filter((u) => u.role === 'admin')
   const found = searchAndPage(users ?? [], query, (u) => [u.full_name, u.email, u.role], page)

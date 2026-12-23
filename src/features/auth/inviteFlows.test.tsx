@@ -73,7 +73,7 @@ function run(fn: string) {
   return ok(null)
 }
 
-const rpcNames = () => supabaseMock.rpc.mock.calls.map((c) => c[0] as string).filter((n) => !['get_invitation_preview', 'set_my_time_zone'].includes(n))
+const rpcNames = () => supabaseMock.rpc.mock.calls.map((c) => c[0] as string).filter((n) => !['get_invitation_preview', 'set_my_time_zone', 'get_my_profile'].includes(n))
 /** The calls made by n goes at accepting: a link is one call; a personal code asks the link call (writes nothing) and then redeems. */
 const accepts = (kind: Kind, n = 1) => Array.from({ length: n }, () => (kind === 'link' ? ['join_trip_via_link'] : ['join_trip_via_link', 'redeem_invitation'])).flat()
 const spendingFn = (kind: Kind) => (kind === 'link' ? 'join_trip_via_link' : 'redeem_invitation')

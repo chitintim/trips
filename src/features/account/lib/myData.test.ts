@@ -4,6 +4,7 @@ vi.mock('../../../lib/supabase', async () => (await import('../../../test/supaba
 import { supabaseMock } from '../../../test/supabaseMock'
 import { collectMyData, tripCsv } from './myData'
 import { computeBalances } from '../../expenses/lib/balances'
+import { positions } from '../../../lib/money/position'
 
 const ME = 'me'
 const BOB = 'bob'
@@ -36,7 +37,7 @@ function fakeTables(tables: Record<string, Row[]>) {
     return q
   })
   supabaseMock.rpc.mockImplementation(async (fn: string) => ({
-    data: fn === 'calendar_links_list' ? [{ id: 'l1', trip_id: 't1', created_at: '2026-12-01', last_fetched_at: null, token: 'SECRET-TOKEN' }] : null,
+    data: fn === 'get_my_profile' ? (tables.users ?? []).filter((r) => r.id === ME) : fn === 'calendar_links_list' ? [{ id: 'l1', trip_id: 't1', created_at: '2026-12-01', last_fetched_at: null, token: 'SECRET-TOKEN' }] : null,
     error: null,
     status: 200,
   }))
@@ -187,6 +188,44 @@ describe('collectMyData', () => {
     expect(csv).toHaveLength(4)
     expect(csv[2]).toBe('Expense,2026-08-01,taxi,food,10,EUR,no,2.78,GBP,')
     expect(csv[3]).toBe('Payment,2026-08-02,From cat Person,,5,GBP,no,,,confirmed')
+  })
+})
+
+describe('collectMyData: the balance is the figure on the screens', () => {
+  it('counts a payment that is still waiting, and keeps the received-payments figure beside it', async () => {
+    fakeTables({ ...tables, settlements: [...settlements, { id: 's3', trip_id: 't1', from_user_id: CAT, to_user_id: ME, amount: 4, currency: 'GBP', status: 'marked_paid', created_at: 'x' }] })
+    const money = (await collectMyData(ME)).trips[0].your_money!
+    const ids = [ME, BOB, CAT]
+    const withWaiting = positions({ expenses: expenses as never, settlements: [...settlements, { id: 's3', from_user_id: CAT, to_user_id: ME, amount: 4, currency: 'GBP', status: 'marked_paid' }] as never, participantIds: ids, baseCurrency: 'GBP' }).get(ME)!
+    const received = computeBalances(expenses as never, settlements as never, ids, 'GBP').balances.find((b) => b.userId === ME)!.netBalanceMinor
+    expect(Math.round(money.balance * 100)).toBe(withWaiting)
+    expect(Math.round(money.balance_received_payments_only * 100)).toBe(received)
+    expect(received - withWaiting).toBe(400)
+  })
+})
+
+describe('collectMyData: a database without get_my_profile', () => {
+  it('asks the table for nothing but names and pictures, and says what is not in the file', async () => {
+    fakeTables(tables)
+    const real = supabaseMock.from.getMockImplementation()!
+    const asked: string[] = []
+    supabaseMock.from.mockImplementation((t: string) => {
+      const q = real(t)
+      if (t === 'users') {
+        const select = q.select
+        q.select = (cols: string) => {
+          asked.push(cols)
+          q.single = async () => ({ data: { id: ME, full_name: 'me Person' }, error: null })
+          return select()
+        }
+      }
+      return q
+    })
+    supabaseMock.rpc.mockImplementation(async (fn: string) => (fn === 'get_my_profile' ? { data: null, error: { code: 'PGRST202', message: 'missing' }, status: 404 } : { data: [], error: null, status: 200 }))
+    const data = await collectMyData(ME)
+    expect(asked[0]).toBe('id, full_name, first_name, last_name, avatar_url, avatar_data, deleted_at')
+    expect(data.profile).toMatchObject({ full_name: 'me Person', payment_details: null })
+    expect(data.profile.not_included).toMatch(/payment details/)
   })
 })
 

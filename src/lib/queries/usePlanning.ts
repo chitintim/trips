@@ -17,6 +17,7 @@ import { queryKeys } from './queryKeys'
 import { fetchAll } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { USER_PUBLIC_COLUMNS } from './userColumns'
+import { fillMissingPeople } from './tripPeople'
 import { useTripActivityLog } from '../../features/organizer/lib/activity'
 import { assertRowsAffected, throwIfError } from './assertRowsAffected'
 import { insertIdempotent } from './insertIdempotent'
@@ -70,8 +71,8 @@ type SectionTreeRow = Omit<SectionWithOptions, 'options'> & {
 }
 
 function readSectionTree(tripId: string): Promise<SectionTreeRow[]> {
-  return sharedRead(`sectionTree:${tripId}`, () =>
-    fetchAll<SectionTreeRow>(
+  return sharedRead(`sectionTree:${tripId}`, async () => {
+    const tree = await fetchAll<SectionTreeRow>(
       (from, to) =>
         supabase
           .from('planning_sections')
@@ -97,7 +98,10 @@ function readSectionTree(tripId: string): Promise<SectionTreeRow[]> {
           .order('order_index', { referencedTable: 'options', ascending: true })
           .range(from, to) as unknown as PromiseLike<{ data: SectionTreeRow[] | null; error: { message: string } | null }>
     )
-  )
+    const answers = tree.flatMap((section) => (section.options ?? []).flatMap((o) => [...(o.selections ?? []), ...(o.option_votes ?? [])]))
+    await fillMissingPeople(tripId, answers.map((a) => [a, 'user', a.user_id]))
+    return tree
+  })
 }
 
 /**

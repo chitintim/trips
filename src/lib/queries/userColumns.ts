@@ -1,7 +1,7 @@
 /**
- * The columns of a person that the trip screens show next to what they did (the payer of an expense, who voted, who picked an option, who claimed a line).
- * Embedding `user:user_id (*)` copied the whole `users` row, including payment details, the site role and the email-notification setting, into every vote, selection and split.
- * The email is kept because screens fall back to it when someone has no name yet. Payment details are read only by Settle up, Record a payment
- * and the person's own payment sheet (features/expenses/settle-up/pay/usePayees.ts).
+ * The columns of a person that the trip screens show next to what they did (the payer of an expense, who voted, who picked an option, who claimed a line): a name and a
+ * picture, and `deleted_at` so that a deleted account is never offered in a picker. Nothing else of anybody is read from the `users` table: the last step of the fourth
+ * database batch refuses it (usersColumns.test.ts). Your own whole row comes from myProfile.ts; other people's addresses and payment details from the functions that decide
+ * who may see them.
  */
-export const USER_PUBLIC_COLUMNS = 'id, full_name, first_name, email, avatar_url, avatar_data'
+export const USER_PUBLIC_COLUMNS = 'id, full_name, first_name, avatar_url, avatar_data, deleted_at'

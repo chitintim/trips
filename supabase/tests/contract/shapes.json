@@ -47,6 +47,9 @@
  "src/features/admin/lib/health.ts#fetchAdminHealth rpc admin_health": [
   "sent:object"
  ],
+ "src/features/admin/lib/listUsers.ts#listUsersForAdmin rpc list_users_for_admin": [
+  "sent:object"
+ ],
  "src/features/aiUsage/lib/useAiUsage.ts#fetchAiUsage rpc admin_ai_usage_summary": [
   "sent.p_days:number",
   "sent:object"
@@ -429,6 +432,11 @@
   "sent.p_expense_id:string",
   "sent:object"
  ],
+ "src/features/expenses/settle-up/pay/usePayees.ts#fetchPayees rpc get_payees": [
+  "sent.p_ids:array",
+  "sent.p_ids[]:string",
+  "sent:object"
+ ],
  "src/features/expenses/settle-up/paymentWrites.ts#saveOtherPaymentDetails table users.update": [
   "sent.values:array",
   "sent.values[].payment_details.notes:string",
@@ -771,6 +779,13 @@
   "sent.p_action:string",
   "sent.p_id:string",
   "sent.p_source:string",
+  "sent:object"
+ ],
+ "src/lib/queries/myProfile.ts#fetchMyProfile rpc get_my_profile": [
+  "sent:object"
+ ],
+ "src/lib/queries/tripPeople.ts#readTripPeople rpc get_trip_people": [
+  "sent.p_trip_id:string",
   "sent:object"
  ],
  "src/lib/queries/useActions.ts#claimTodo table trip_actions.update": [
@@ -1242,8 +1257,9 @@
   "sent.p_section_id:string",
   "sent:object"
  ],
- "src/lib/queries/useEmailChoices.ts#useEmailChoices.setPersonal rpc set_email_choices": [
+ "src/lib/queries/useEmailChoices.ts#useEmailChoices.save rpc set_email_choices": [
   "sent.p_personal:boolean",
+  "sent.p_reminders:boolean",
   "sent:object"
  ],
  "src/lib/queries/useEssentials.ts#fetchEssentials rpc get_trip_essentials": [
@@ -1888,6 +1904,19 @@
   "sent.values[]:object",
   "sent.where:array",
   "sent.where[]:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useTripContacts.ts#fetchTripEmails rpc get_trip_emails": [
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useTripContacts.ts#fetchUnplaced rpc get_unplaced_people": [
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useTripContacts.ts#grantPlace rpc grant_trip_place": [
+  "sent.p_trip_id:string",
+  "sent.p_user_id:string",
   "sent:object"
  ],
  "src/lib/reportError.ts#reportError rpc log_client_error": [

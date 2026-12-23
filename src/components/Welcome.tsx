@@ -1,6 +1,8 @@
 import { USER_PUBLIC_COLUMNS } from '../lib/queries/userColumns'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../hooks/useAuth'
+import { isDeletedMember } from '../lib/deletedMember'
 import { AnyAvatarData, User, Trip } from '../types'
 import { Avatar, Button, Card, DateTile, Skeleton, UserAvatar } from './ui'
 import { formatDateRange } from '../lib/time'
@@ -21,14 +23,20 @@ interface WelcomeProps {
 }
 
 interface Participant {
-  user: User
+  user_id: string
+  /** Null for somebody whose row cannot be read any more. */
+  user: User | null
 }
+
+/** A first name, or "Someone": never the address. */
+const getDisplayName = (person: User) => person.first_name?.trim() || person.full_name?.trim().split(/\s+/)[0] || 'Someone'
 
 export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }: WelcomeProps) {
   const [trip, setTrip] = useState<Trip | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [loading, setLoading] = useState(true)
   const [showContent, setShowContent] = useState(false)
+  const me = useAuth().user?.id
 
   useEffect(() => {
     // Fade in animation
@@ -54,14 +62,16 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
         }
 
         // Fetch other participants (excluding current user)
-        const { data: participantsData } = await supabase
+        // the people on the trip now, without yourself
+        const others = supabase
           .from('trip_participants')
-          .select(`user:users(${USER_PUBLIC_COLUMNS})`)
+          .select(`user_id, user:users(${USER_PUBLIC_COLUMNS})`)
           .eq('trip_id', tripId)
-          .limit(5)
+          .eq('active', true)
+        const { data: participantsData } = await (me ? others.neq('user_id', me) : others).limit(5)
 
         if (participantsData) {
-          setParticipants(participantsData as Participant[])
+          setParticipants((participantsData as unknown as Participant[]).filter((p) => p.user_id !== me && !isDeletedMember(p)))
         }
       } catch (error) {
         console.error('Error fetching trip data:', error)
@@ -73,9 +83,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
     fetchTripData()
 
     return () => clearTimeout(timer)
-  }, [tripId])
-
-  const getDisplayName = (user: User) => user.first_name || user.email.split('@')[0]
+  }, [tripId, me])
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-4">
@@ -112,16 +120,18 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
                   </div>
                 </div>
 
-                {participants.length > 0 && (
+                {participants.some((p) => p.user) && (
                   <div>
                     <p className="mb-3 text-meta font-medium text-[var(--text-secondary)]">You'll be travelling with:</p>
                     <div className="flex flex-wrap justify-center gap-4">
-                      {participants.map((participant) => (
-                        <div key={participant.user.id} className="flex max-w-full flex-col items-center gap-1">
-                          <UserAvatar avatarData={participant.user} size="sm" alt="" />
-                          <span className="break-all text-meta text-[var(--text-secondary)]">{getDisplayName(participant.user)}</span>
-                        </div>
-                      ))}
+                      {participants.map(({ user_id, user }) =>
+                        user ? (
+                          <div key={user_id} className="flex max-w-full flex-col items-center gap-1">
+                            <UserAvatar avatarData={user} size="sm" alt="" />
+                            <span className="break-all text-meta text-[var(--text-secondary)]">{getDisplayName(user)}</span>
+                          </div>
+                        ) : null
+                      )}
                     </div>
                   </div>
                 )}

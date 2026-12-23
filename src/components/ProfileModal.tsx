@@ -238,7 +238,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       {sheet === 'email' && <EmailAddressSheet email={user.email || ''} onClose={closeSheet} />}
       {sheet === 'emails' && (
         <Modal isOpen onClose={closeSheet} title="Emails and reminders">
-          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? true} onChanged={onUpdate} />
+          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} />
           <SheetDone onDone={closeSheet} />
         </Modal>
       )}

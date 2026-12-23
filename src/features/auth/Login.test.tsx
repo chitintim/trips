@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 // Sign-in failures for an account whose email was never confirmed (open sign-up is off in Supabase Auth) say what to do in plain words.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 const auth = vi.hoisted(() => ({ signIn: vi.fn(), requestEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() }))
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => auth }))
 
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { Login } from './Login'
+import { markJustSignedOut, readJustSignedOut } from './lib/justSignedOut'
 
 const submitPassword = () => {
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'sam@example.com' } })
@@ -49,5 +50,27 @@ describe('Login: unconfirmed and unknown accounts', () => {
     renderWithProviders(<Login />, { route: '/login' })
     submitPassword()
     expect(await screen.findByText('Invalid login credentials')).toBeTruthy()
+  })
+})
+
+describe('Login: just after signing out', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('says "Sign in", not "Welcome back", until the person has signed in again', async () => {
+    markJustSignedOut()
+    auth.signIn.mockResolvedValue({ error: null })
+    renderWithProviders(<Login />, { route: '/login' })
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    expect(screen.queryByText('Welcome back')).toBeNull()
+    submitPassword()
+    await waitFor(() => expect(readJustSignedOut()).toBe(false))
+  })
+
+  it('greets somebody who did not', () => {
+    renderWithProviders(<Login />, { route: '/login' })
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy()
   })
 })

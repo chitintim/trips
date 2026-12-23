@@ -30,6 +30,7 @@ test.use({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: '
 test('an organiser adds a code weeks before; somebody going sees it from seven days before, not sooner', async ({ page, mock }) => {
   const organiser = await sessionPage(page, mock, P.olivia, 'before', undefined, EARLIER)
   give(mock, [])
+  mock.override({ match: (target) => target === 'rpc/save_trip_essential', body: {} })
   await organiser.goto(J)
   await loaded(organiser)
   await expect(essentials(organiser)).toHaveCount(0)

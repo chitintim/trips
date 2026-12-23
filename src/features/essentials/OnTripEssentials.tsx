@@ -93,7 +93,8 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
         {stay && (
           // 8px below the address, and between it and "Directions" and "Copy address", so a thumb hits one of them.
           <div className="mb-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2">
+            {/* The links' own empty top is taken back from the card's edge, which pays for the gaps: the card stays under half a phone. */}
+            <div className={`flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2 ${stay.place || stay.where || stay.address ? '-mt-1.5' : 'pt-3'}`}>
               <p className="text-meta text-[var(--text-muted)]">Where we’re staying</p>
               <div className="ml-auto flex items-center gap-2">
                 {(stay.place || stay.where) && (

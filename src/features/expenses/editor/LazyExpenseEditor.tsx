@@ -3,7 +3,7 @@
  * touched (loadExpenseEditor.ts). Without signal it comes from the app's kept files (public/sw.js). Until it is there a sheet of the form's size
  * stands in; a chunk that will not come says so, and nothing typed or kept is lost (the form holds none of it).
  */
-import { Component, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Modal, Skeleton } from '../../../components/ui'
 import { isSiteReachable } from '../../../lib/chunkRecovery'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
@@ -41,6 +41,22 @@ function Waiting({ props, children }: { props: ExpenseEditorWizardProps; childre
       <div className="min-h-[70dvh] space-y-4">{children}</div>
     </Modal>
   )
+}
+
+/**
+ * After the form in the same Suspense: the field the form focused as it arrived keeps the focus. (The sheet that stood in closes in the same
+ * commit and would hand the focus back to the button underneath, after the form had taken it.)
+ */
+function KeepFocus() {
+  const taken = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    taken.current = active instanceof HTMLElement && active.matches('input, textarea, select') ? active : null
+  }, [])
+  useEffect(() => {
+    taken.current?.focus({ preventScroll: true })
+  }, [])
+  return null
 }
 
 function Loading(props: ExpenseEditorWizardProps) {
@@ -90,6 +106,7 @@ function Loading(props: ExpenseEditorWizardProps) {
         }
       >
         <View {...props} />
+        <KeepFocus />
       </Suspense>
     </Failure>
   )

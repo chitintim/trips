@@ -133,6 +133,19 @@ test.describe('the form that loads later', () => {
     await expect(page).toHaveURL(/\/money/)
   })
 
+  test('that arrives after the tap has the cursor in the amount, and gives the focus back to the button on close', async ({ page, mock }) => {
+    await page.route(FORM_CHUNK, async (route) => {
+      await new Promise((done) => setTimeout(done, 700))
+      await route.fallback()
+    })
+    await opened(page, mock)
+    const add = page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first()
+    await add.click()
+    await expect(page.getByRole('textbox', { name: 'Amount' })).toBeFocused()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await expect(add).toBeFocused()
+  })
+
   test('that will not come says so, loses nothing, and opens on Try again', async ({ page, mock, browserName }) => {
     let blocked = true
     await page.route(FORM_CHUNK, (route) => (blocked ? route.abort() : route.fallback()))

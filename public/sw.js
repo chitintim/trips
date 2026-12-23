@@ -35,12 +35,13 @@ const ASSETS_PATH = '/trips/assets/'
 const PAGE_WAIT_MS = 4000
 const KEPT_AT = 'x-trips-kept-at'
 
-// Whether there is a kept copy at all. Until there is, asset requests are not touched: the browser handles them as if there were no worker.
-let keeping = false
+// Whether there is a kept copy at all. Once it is known there is none, asset requests are not touched: the browser handles them as if there
+// were no worker. Every page request finds out; null (the worker was stopped and started again under an open page) means "look".
+// (No look at start-up: WebKit can then miss the message that arrives first.)
+let keeping = null
 const noteKept = (value) => {
   keeping = value
 }
-if (self.caches && self.caches.keys) appCaches().then((names) => noteKept(names.length > 0), () => {})
 
 self.addEventListener('install', (event) => {
   // Activate immediately: hashed files never change under an open tab, and pages come from the network first.
@@ -54,7 +55,7 @@ self.addEventListener('message', (event) => {
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
+  event.waitUntil(Promise.all([self.clients.claim(), appCaches().then((names) => noteKept(names.length > 0), () => {})]))
 })
 
 self.addEventListener('fetch', (event) => {
@@ -62,7 +63,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method === 'GET') {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE_PATH) || url.pathname === FILES_PATH || url.pathname === VERSION_PATH) return
     if (event.request.mode === 'navigate') event.respondWith(page(event))
-    else if (keeping && url.pathname.startsWith(ASSETS_PATH)) event.respondWith(asset(event.request))
+    else if (keeping !== false && url.pathname.startsWith(ASSETS_PATH)) event.respondWith(asset(event.request))
     return
   }
   if (event.request.method !== 'POST' || url.pathname !== SHARE_TARGET_PATH) return
@@ -277,6 +278,8 @@ async function page(event) {
   const first = await Promise.race([network.catch(() => 'failed'), waited])
   clearTimeout(timer)
   if (first !== 'slow' && first !== 'failed') {
+    // Known before the page's scripts are asked for.
+    noteKept((await appCaches().catch(() => [])).length > 0)
     event.waitUntil(obeyOffSwitch().catch(() => {}))
     return first
   }

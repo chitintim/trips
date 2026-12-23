@@ -33,7 +33,7 @@ function leaves(v: unknown, out: string[] = []): string[] {
 Deno.test('READ_TOOLS are in the fixed order', () => {
   assertEquals(
     READ_TOOLS.map((t) => t.name),
-    ['get_my_todos', 'get_waiting_on', 'list_questions', 'get_question', 'get_my_money', 'get_balances', 'list_expenses', 'get_receipt', 'get_plan', 'get_people', 'get_changes', 'search_places']
+    ['get_my_todos', 'get_waiting_on', 'list_questions', 'get_question', 'get_my_money', 'get_balances', 'list_expenses', 'get_receipt', 'get_plan', 'get_people', 'get_changes', 'search_places', 'get_notes', 'get_essentials']
   )
 })
 
@@ -215,7 +215,7 @@ Deno.test('get_waiting_on: only organisers; participants get a refusal', async (
 
 Deno.test('a person who is out gets money tools only; the rest answer with a plain refusal', async () => {
   const ctx = makeCtx(baseDb(), 'ben')
-  for (const name of ['list_questions', 'get_question', 'get_waiting_on', 'get_plan', 'get_people', 'get_changes', 'search_places']) {
+  for (const name of ['list_questions', 'get_question', 'get_waiting_on', 'get_plan', 'get_people', 'get_changes', 'search_places', 'get_notes', 'get_essentials']) {
     const args = name === 'get_question' ? { question_id: IDS.stay } : name === 'get_waiting_on' ? { question_id: null } : name === 'get_plan' ? { date_from: null, date_to: null } : name === 'get_changes' ? { since: '7d' } : name === 'search_places' ? { query: 'cafe' } : { state: 'all' }
     const r = await call(name, args, ctx)
     assertEquals(r.is_error, true, name)

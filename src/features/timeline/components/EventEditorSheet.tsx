@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
-import { Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { Banner, Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -18,6 +18,8 @@ import { CATEGORY_OPTIONS } from '../lib/categoryConfig'
 import type { Trip, TimelineEvent, TimelineEventCategory } from '../../../types'
 import type { Tables } from '../../../types/database.types'
 import { buildEventFields } from '../lib/eventFields'
+import type { AnnounceChange } from '../../plan/components/useTellGroup'
+import { formatDay, formatTime } from '../../../lib/time/format'
 
 interface EventFormValues extends EventCostFormValues {
   title: string
@@ -83,7 +85,15 @@ export interface EventEditorSheetProps {
   defaultDate?: string
   /** When creating, pre-fill title/category/time (the companion-suggestions "accept" flow). Ignored when editing. */
   defaults?: EventEditorDefaults
+  /** An organiser moved or removed an entry: offers to tell the group, and says so itself. */
+  onChanged?: AnnounceChange
 }
+
+/** Everything of an entry that this form writes, to tell whether somebody else changed it. */
+const written = (e: TimelineEvent) =>
+  JSON.stringify([e.title, e.category, e.event_date, e.all_day ?? false, e.start_time, e.end_time, e.location, e.place_id, e.description, e.participant_ids, e.metadata])
+
+const momentOf = (e: TimelineEvent) => ({ date: e.event_date, startTime: e.start_time, endTime: e.end_time, allDay: e.all_day ?? false })
 
 /**
  * Create/edit/delete sheet for a timeline event. Organisers write the table directly; anyone else can only
@@ -92,7 +102,7 @@ export interface EventEditorSheetProps {
  * (disabled for edit, which always seeds from the record), dirty-close
  * guard, fresh state on every open.
  */
-export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, defaults }: EventEditorSheetProps) {
+export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, defaults, onChanged }: EventEditorSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const tripId = trip.id
@@ -133,6 +143,10 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const [placePickerOpen, setPlacePickerOpen] = useState(false)
   const [pickedPlace, setPickedPlace] = useState<Tables<'places'> | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  /** The entry as this form was filled from it. */
+  const [opened, setOpened] = useState(event)
+  const [overtaken, setOvertaken] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
 
   // Fresh-state guarantee: reset to a clean seed every time the sheet opens.
   useEffect(() => {
@@ -140,6 +154,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       setValues(fromEvent(event, defaultDate || trip.start_date, tripCurrency, defaults))
       setPickedPlace(null)
       setConfirmingDelete(false)
+      setOpened(event)
+      setOvertaken(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, event?.id, defaults?.title])
@@ -148,7 +164,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
 
-  const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy
+  const isSaving = createEvent.isPending || updateEvent.isPending || memberBusy || checking
   // someone already on the entry stays on the list (and can be taken off); a deleted member is offered nowhere else
   const activeParticipants = offerable(participants ?? [], event?.participant_ids ?? []).filter((p) => p.active !== false)
   const allSelected = values.participantIds === null
@@ -190,8 +206,32 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         ? { text: costProblem, field: 'event-cost' }
         : null
 
+  /**
+   * Somebody else changed it while this was open: what was not touched here takes theirs, it is said, and nothing is written until Save is pressed
+   * again.
+   */
+  const changedMeanwhile = async () => {
+    if (!event || !opened) return false
+    setChecking(true)
+    await queryClient.refetchQueries({ queryKey: queryKeys.timeline(tripId) }).catch(() => undefined)
+    setChecking(false)
+    const theirs = queryClient.getQueryData<TimelineEvent[]>(queryKeys.timeline(tripId))?.find((e) => e.id === event.id) ?? event
+    if (written(theirs) === written(opened)) return false
+    const was = fromEvent(opened, opened.event_date, tripCurrency)
+    const now = fromEvent(theirs, theirs.event_date, tripCurrency)
+    setValues((mine) => {
+      const merged = { ...now, ...mine } as Record<keyof EventFormValues, unknown>
+      for (const k of Object.keys(now) as (keyof EventFormValues)[]) if (JSON.stringify(merged[k]) === JSON.stringify(was[k])) merged[k] = now[k]
+      return merged as unknown as EventFormValues
+    })
+    setPickedPlace(null)
+    setOpened(theirs)
+    setOvertaken(`${formatDay(theirs.event_date)}${!theirs.all_day && theirs.start_time ? `, ${formatTime(theirs.start_time)}` : ''}`)
+    return true
+  }
+
   const handleSave = async () => {
-    if (!user || permissionsLoading) return
+    if (!user || permissionsLoading || checking) return
     if (!values.title.trim()) {
       showToast({ type: 'error', message: 'Please enter a title' })
       return
@@ -213,6 +253,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       showToast({ type: 'error', message: "Choose who it's for" })
       return
     }
+
+    if (isEditing && (await changedMeanwhile())) return
 
     if (memberMode) {
       if (!memberMayEdit) {
@@ -243,7 +285,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
-    const fields = buildEventFields(values, event?.metadata)
+    const fields = buildEventFields(values, opened?.metadata ?? event?.metadata)
 
     try {
       if (isEditing) {
@@ -251,7 +293,15 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         const { participant_ids, ...others } = fields
         await updateEvent.mutateAsync({ id: event!.id, update: untouchedEmpty ? others : { ...others, participant_ids } })
         logActivity({ verb: 'event_updated', entity: { type: 'timeline_event', id: event!.id, label: fields.title } })
-        showToast({ type: 'success', message: 'Event updated' })
+        const before = opened ?? event!
+        const said = onChanged?.({
+          eventId: event!.id,
+          title: fields.title,
+          participantIds: fields.participant_ids ?? null,
+          before: momentOf(before),
+          after: momentOf({ ...before, ...fields } as TimelineEvent),
+        })
+        if (!said) showToast({ type: 'success', message: 'Event updated' })
       } else {
         await createEvent.mutateAsync({ ...fields, trip_id: tripId, created_by: user.id })
         logActivity({ verb: 'event_added', entity: { type: 'timeline_event', label: fields.title } })
@@ -284,7 +334,8 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
     }
     try {
       await deleteEvent.mutateAsync(event.id)
-      showToast({ type: 'success', message: 'Event deleted' })
+      const said = onChanged?.({ eventId: event.id, title: event.title, participantIds: event.participant_ids, before: momentOf(event), after: null })
+      if (!said) showToast({ type: 'success', message: 'Event deleted' })
       clearDraft()
       onClose()
     } catch (err) {
@@ -308,6 +359,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
           ) : undefined
         }
       >
+        {overtaken && (
+          <Banner tone="warn" role="alert" title={`Someone else changed this while you were editing: it is now ${overtaken}.`}>
+            What you had not changed now shows theirs. Check it, then save again.
+          </Banner>
+        )}
+
         <Input
           id="event-title"
           label="Title"

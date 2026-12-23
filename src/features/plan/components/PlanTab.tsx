@@ -1,6 +1,6 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { Banner, Button, Card, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
+import { Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Banner, Button, Card, Icon, SegmentedControl, Skeleton, useToast } from '../../../components/ui'
 import { useTodos } from '../../../lib/queries/useTodos'
 import { inScopeHeadcount } from '../../people/lib/inScopePeople'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
@@ -22,6 +22,11 @@ import { AddToPlanSheet } from './AddToPlanSheet'
 import { OrganizeSheet } from './OrganizeSheet'
 import type { Trip } from '../../../types'
 import { buildStarterQuestion } from '../lib/planPayloads'
+import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useAuth } from '../../../hooks/useAuth'
+import { usePlanShare } from '../lib/usePlanShare'
+import { keepPlanView, readPlanView } from '../lib/planView'
+import { useTellGroup } from './useTellGroup'
 
 /**
  * Starter questions offered to organizers on a completely empty plan
@@ -73,14 +78,25 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
   const { holding } = useTodos(trip.id)
   const createSection = useCreateSection(trip.id)
   const [creatingStarters, setCreatingStarters] = useState(false)
-  const [lensChoice, setLensChoice] = useState<PlanLens | null>(null)
+  const { user } = useAuth()
+  // The view last chosen here in this session; a link to a question or item still wins (below).
+  const [lensChoice, setLensChoice] = useState<PlanLens | null>(() => readPlanView(user?.id, trip.id))
+  const share = usePlanShare(trip, items)
+  const [sharingPlan, setSharingPlan] = useState(false)
+  const tell = useTellGroup(trip)
   const questionsReady = !questionList.isLoading
   // First settled data picks the opening lens; after that only the viewer (or a deep link) changes it.
   const lens: PlanLens = lensChoice ?? (questionsReady ? defaultLens(questionList.groups) : 'days')
   useEffect(() => {
     if (lensChoice === null && questionsReady) setLensChoice(defaultLens(questionList.groups))
   }, [lensChoice, questionsReady, questionList.groups])
-  const setLens = setLensChoice
+  const setLens = useCallback(
+    (view: PlanLens) => {
+      setLensChoice(view)
+      keepPlanView(user?.id, trip.id, view)
+    },
+    [user?.id, trip.id]
+  )
   const { showToast } = useToast()
   // Only a reference to the open item is kept; the item itself is looked up in the live list every render (it follows edits, and the sheet closes if it is deleted).
   const [selectedRef, setSelectedRef] = useState<PlanItemRef | null>(null)
@@ -217,6 +233,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
           onOpenItem={setSelectedItem}
           questionsBanner={banner}
           onOpenQuestions={() => setLens('questions')}
+          onChanged={tell.announce}
         />
       )}
       {lens === 'map' && (
@@ -226,7 +243,13 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       )}
 
       {/* After the content of all three views, once. */}
-      {isOrganizer && !readOnly && (
+      {share.hasAny && (
+        <Button variant="quiet" fullWidth className="!mt-6" leftIcon={<Icon name="share" size={20} />} onClick={() => setSharingPlan(true)}>
+          Share the whole plan
+        </Button>
+      )}
+      {sharingPlan && <ShareMessageSheet title="Share the whole plan" message={share.plan()} onClose={() => setSharingPlan(false)} />}
+      {isOrganizer && !readOnly && items.length > 0 && (
         <Button variant="secondary" fullWidth className="!mt-6" onClick={() => setOrganizeOpen(true)}>
           Organise with AI
         </Button>
@@ -240,7 +263,9 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
         isOrganizer={isOrganizer}
         headcount={headcount}
         onNavigateToExpense={onNavigate ? handleNavigateToExpense : undefined}
+        onChanged={tell.announce}
       />
+      {tell.sheet}
 
       {isOrganizer && <AddToPlanSheet isOpen={addSheetOpen} onClose={() => setAddSheetOpen(false)} trip={trip} defaultIsVote={addSheetDefaultIsVote} />}
 

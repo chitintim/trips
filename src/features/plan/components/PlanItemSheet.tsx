@@ -37,6 +37,17 @@ import { planItemEditTarget } from '../lib/planItems'
 import type { PlanItem } from '../lib/planItems'
 import { planItemStatus, bookingSummaryText, liveBookedOptionIds, itemMenuActions, sheetBody, type ItemMenuAction } from '../lib/itemSheet'
 import type { Trip } from '../../../types'
+import { CopyText } from '../../../components/ui/CopyText'
+import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { useUpdateTimelineEvent } from '../../../lib/queries/useTimeline'
+import { useUpdateOption } from '../../../lib/queries/usePlanning'
+import { PlacePicker } from '../../places/components/PlacePicker'
+import { BookingFileLink } from '../../essentials/components/BookingFileLink'
+import { ShowSheet } from '../../essentials/components/ShowSheet'
+import { bookingViews, eventOfBooking } from '../../essentials/lib/essentialsModel'
+import { whoLine, type ShowThing } from '../../essentials/lib/showThing'
+import { usePlanShare } from '../lib/usePlanShare'
+import type { AnnounceChange } from './useTellGroup'
 
 // The map pulls in leaflet (~2.7 MB). It loads only when a place with coordinates is actually opened.
 const PlaceMapThumb = lazyWithRetry(() => import('../../places/components/PlaceMapThumb').then((m) => ({ default: m.PlaceMapThumb })))
@@ -60,6 +71,8 @@ export interface PlanItemSheetProps {
   headcount: InScopeHeadcount
   /** Navigate to the Money space for this item's linked expense. */
   onNavigateToExpense?: (expenseId: string) => void
+  /** An organiser moved or removed an entry: offers to tell the group. */
+  onChanged?: AnnounceChange
 }
 
 const LINK =
@@ -92,6 +105,7 @@ export function PlanItemSheet({
   isOrganizer,
   headcount,
   onNavigateToExpense,
+  onChanged,
 }: PlanItemSheetProps) {
   const today = useTripToday(trip)
   const tripId = trip.id
@@ -118,6 +132,12 @@ export function PlanItemSheet({
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [markBookedOpen, setMarkBookedOpen] = useState(false)
+  const [sharing, setSharing] = useState<string | null>(null)
+  const [showing, setShowing] = useState<ShowThing | null>(null)
+  const [pickingPlace, setPickingPlace] = useState(false)
+  const updateEvent = useUpdateTimelineEvent(tripId)
+  const updateOption = useUpdateOption(tripId)
+  const share = usePlanShare(trip, item ? [item] : [])
 
   if (!item) return null
 
@@ -127,6 +147,11 @@ export function PlanItemSheet({
   const event = item.eventId ? (events || []).find((e) => e.id === item.eventId) : undefined
   const booking = item.bookingId ? (bookings || []).find((b) => b.id === item.bookingId) : undefined
   const editTarget = planItemEditTarget(item, isOrganizer)
+  // An entry made from a booking with "Make it an event" carries its reference and file too.
+  const madeFrom = !booking && event ? (bookings || []).find((b) => b.status !== 'cancelled' && eventOfBooking(b, [event]) === event) : undefined
+  const paper = booking ?? madeFrom
+  const view = paper ? bookingViews({ bookings: [paper], events: event ? [event] : [], places: places ?? [], sections: sections ?? [] })[0] : undefined
+  const reference = item.booking?.confirmationRef ?? view?.reference ?? null
 
   const bookingForPrice = booking && booking.status !== 'cancelled' ? { amount: booking.amount, currency: booking.currency, status: booking.status } : null
   const optionPrice = option
@@ -207,6 +232,10 @@ export function PlanItemSheet({
         }
       } else if (item.idKind === 'event' && item.eventId) {
         await deleteEvent.mutateAsync(item.eventId)
+        if (event && onChanged) {
+          const before = { date: event.event_date, startTime: event.start_time, endTime: event.end_time, allDay: event.all_day ?? false }
+          onChanged({ eventId: event.id, title: event.title, participantIds: event.participant_ids, before, after: null })
+        }
       } else if (item.idKind === 'option' && item.optionId) {
         if (deletingDecidedOption) {
           showToast({ type: 'error', message: 'This option is the answer', description: 'Reopen the question first, then delete the option.' })
@@ -228,6 +257,41 @@ export function PlanItemSheet({
   const name = readableTitle(item.title).text
   const price = body === 'question' ? null : (optionPrice ?? item.price)
   const editDate = () => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))
+  const message = share.item(item)
+  const address = place?.address?.trim() || null
+  const canAddPlace = isOrganizer && !readOnly && !place && !event?.location?.trim() && (!!event || !!option)
+  const showAtDoor = () =>
+    setShowing({
+      name: place?.name ?? name,
+      address,
+      reference,
+      place: place ?? null,
+      where,
+      when: item.date ? `${formatDay(item.date)}${timeRange ? `, ${timeRange}` : ''}` : null,
+      who: whoLine(event ? event.participant_ids : undefined, (id) => nameOf.get(id) ?? 'Someone'),
+      file: view?.file ?? null,
+      link: view?.link ?? null,
+    })
+  const addPlace = async (picked: { id: string; name: string }) => {
+    setPickingPlace(false)
+    // Somebody else may have given it one while the picker was open.
+    const key = event ? queryKeys.timeline(tripId) : queryKeys.sections(tripId)
+    await queryClient.refetchQueries({ queryKey: key }).catch(() => undefined)
+    const theirs = event
+      ? queryClient.getQueryData<{ id: string; place_id: string | null }[]>(key)?.find((e) => e.id === event.id)
+      : queryClient.getQueryData<{ options: { id: string; place_id: string | null }[] }[]>(key)?.flatMap((s) => s.options).find((o) => o.id === option?.id)
+    if (theirs?.place_id) {
+      showToast({ type: 'info', message: 'Someone else added a place first', description: 'Theirs is kept.' })
+      return
+    }
+    try {
+      if (event) await updateEvent.mutateAsync({ id: event.id, update: { place_id: picked.id, location: picked.name } })
+      else if (option) await updateOption.mutateAsync({ id: option.id, update: { place_id: picked.id } })
+      showToast({ type: 'success', message: 'Place added' })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't add the place", description: (err as Error).message })
+    }
+  }
 
   return (
     <>
@@ -253,9 +317,23 @@ export function PlanItemSheet({
             )}
           </Fact>
 
+          {!where && canAddPlace && (
+            <Fact icon="pin" label="Where">
+              <Button write variant="secondary" size="sm" onClick={() => setPickingPlace(true)}>
+                Add a place
+              </Button>
+            </Fact>
+          )}
+
           {where && (
             <Fact icon="pin" label="Where">
               <p>{where}</p>
+              {address && address !== where && (
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 flex-1 select-text break-words pt-2">{address}</p>
+                  <CopyText text={address} what="address" />
+                </div>
+              )}
               <div className="flex flex-wrap gap-4">
                 <a className={LINK} href={googleMapsDirectionsUrl(place ?? { name: where, lat: null, lng: null, google_place_url: null, google_maps_link: null })} target="_blank" rel="noopener noreferrer">
                   Directions
@@ -272,7 +350,7 @@ export function PlanItemSheet({
             </Fact>
           )}
 
-          {(price || item.booking) && (
+          {(price || item.booking || reference) && (
             <Fact icon="cash" label="Cost">
               {price && <PriceTag price={price} size="detail" />}
               {item.booking && (
@@ -281,15 +359,22 @@ export function PlanItemSheet({
                     <p>Booked for {formatMoney(item.booking.amount, item.booking.currency || trip.base_currency || 'GBP', { mode: 'exact' })}</p>
                   )}
                   {item.booking.vendor && <p>Booked with {item.booking.vendor}</p>}
-                  {item.booking.confirmationRef && <p>Ref {item.booking.confirmationRef}</p>}
                   {item.booking.cancellationDeadline && (
                     <p>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
                   )}
                   {item.booking.cancelled && <p className="font-medium text-[var(--text-danger)]">Booking cancelled, needs rebooking</p>}
                 </div>
               )}
+              {reference && (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 select-text break-words text-meta text-[var(--text-secondary)]">Ref {reference}</p>
+                  <CopyText text={reference} what="reference" />
+                </div>
+              )}
             </Fact>
           )}
+
+          {view && (view.file || view.link) && <BookingFileLink tripId={tripId} file={view.file} link={view.link} />}
 
           {going && (
             <Fact icon="people" label="Who is going">
@@ -344,7 +429,7 @@ export function PlanItemSheet({
             />
           )}
 
-          {(menuActions.length > 0 || ownTravel || (item.expenseId && onNavigateToExpense)) && (
+          {(message || address || reference || menuActions.length > 0 || ownTravel || (item.expenseId && onNavigateToExpense)) && (
             <ActionRow
               className="border-t border-[var(--border-subtle)] pt-4"
               danger={
@@ -355,6 +440,16 @@ export function PlanItemSheet({
                 )
               }
             >
+              {(address || reference) && (
+                <Button variant="secondary" onClick={showAtDoor}>
+                  Show at the door
+                </Button>
+              )}
+              {message && (
+                <Button variant="secondary" onClick={() => setSharing(message)}>
+                  Share
+                </Button>
+              )}
               {ownTravel && (
                 <Button
                   variant="secondary"
@@ -384,7 +479,7 @@ export function PlanItemSheet({
       </Modal>
 
       {item.idKind === 'event' && event && (
-        <EventEditorSheet isOpen={editEventOpen} onClose={() => setEditEventOpen(false)} trip={trip} event={event} />
+        <EventEditorSheet isOpen={editEventOpen} onClose={() => setEditEventOpen(false)} trip={trip} event={event} onChanged={onChanged} />
       )}
 
       {item.idKind === 'option' && section && option && (
@@ -397,6 +492,10 @@ export function PlanItemSheet({
           decisionShape={getDecisionShape(section.metadata)}
         />
       )}
+
+      {sharing && <ShareMessageSheet title="Share" message={sharing} onClose={() => setSharing(null)} />}
+      {showing && <ShowSheet tripId={tripId} thing={showing} onClose={() => setShowing(null)} />}
+      {pickingPlace && <PlacePicker isOpen onClose={() => setPickingPlace(false)} tripId={tripId} title="Where is it?" onPicked={addPlace} />}
 
       {booking && <BookingEditorSheet isOpen={editBookingOpen} onClose={() => setEditBookingOpen(false)} trip={trip} booking={booking} />}
 

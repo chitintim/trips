@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Card, Disclosure, EmptyState, Section } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { formatDay, formatRelative } from '../../../lib/time'
 import type { RsvpStanding } from '../lib/rsvpStanding'
@@ -44,7 +45,7 @@ export function ParticipantList({ participants, currentUserId, groupByStatus = t
       waitingDate ? `${today && waitingDate < today ? 'Expected to know by' : 'Will know by'} ${formatDay(waitingDate)}` : null,
     ].filter(Boolean)
     const note = groupByStatus ? p.confirmation_note?.trim() : null
-    const lines = [first.join(' · '), note ? `“${note}”` : ''].filter(Boolean)
+    const lines = [first.length ? <MetaText text={first.join(' · ')} /> : null, note ? `“${note}”` : null].filter(Boolean)
     return <PersonRow key={p.user_id} participant={p} isSelf={p.user_id === currentUserId} lines={lines} onSelect={onSelect} />
   }
 

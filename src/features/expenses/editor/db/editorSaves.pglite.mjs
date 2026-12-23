@@ -637,6 +637,7 @@
     const again = await itemised(receiptFor(52), 'replayB2')
     eq('editor: sent again with another total: "replayed", with the first link', [again.r?.j.replayed, again.r?.j.code], [true, 'replayA1'])
     const held = await readExpense(rid)
+    eq('editor: nothing differs from what was sent the first time', RP.replayDifference(held, { expense: receiptFor(48).e, lines: receiptFor(48).l, manualRate: null }), [])
     const x = receiptFor(52)
     eq('editor: and the comparison says what differs', RP.replayDifference(held, { expense: x.e, lines: x.l, manualRate: null }), ['the amount', 'the items'])
   }

@@ -1,7 +1,7 @@
 /** The expense form in the third round: the currency you are in, who was there, keeping without signal, a lost answer, money back. */
 import type { Page, Route } from '@playwright/test'
 import { test, expect, signIn, ID } from '../support/test'
-import { openAddExpense, tab } from '../support/app'
+import { openAddExpense } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
 const T = `/${ID.tripPlan}`
@@ -29,7 +29,8 @@ async function fits(page: Page) {
     const root = [...document.querySelectorAll('[role="dialog"]')].pop() ?? document.body
     const small = [...root.querySelectorAll<HTMLElement>('button, input:not([type="file"]):not([type="hidden"])')]
       .filter((el) => el.offsetParent !== null && !el.classList.contains('sr-only'))
-      .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40), h: el.getBoundingClientRect().height }))
+      .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40), // The laid-out height: a sheet still easing in is drawn a little smaller.
+      h: el.offsetHeight }))
       .filter((x) => x.h > 0 && x.h < 43.5)
     const wide = [...root.querySelectorAll<HTMLElement>('*')].some((el) => el.getBoundingClientRect().right > window.innerWidth + 1 && el.offsetParent !== null)
     return { small, wide: wide || document.documentElement.scrollWidth > window.innerWidth }
@@ -220,7 +221,7 @@ test('the itemised screen starts at its top on each step', async ({ page, mock }
 
 test('Today: the taps for an expense split as last time', async ({ page, mock }) => {
   await start(page, mock, 'during')
-  await tab(page, 'Today').click()
+  await page.goto(T)
   // The last plain expense here, split between two.
   mock.db.expenses.push({ ...mock.db.expenses[0], id: 'last', paid_by: ID.olive, created_at: '2099-01-01T00:00:00Z', description: 'Last' })
   mock.db.expense_splits.push(...[ID.olive, ID.pat].map((user_id, i) => ({ id: `ls${i}`, expense_id: 'last', user_id, amount: 1, split_type: 'equal', shares: null, percentage: null })))

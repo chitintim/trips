@@ -22,6 +22,7 @@ import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEd
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { participantSelectionChanged } from './wizardState'
+import { rebase, changedOnly, moneyKey } from './rebase'
 import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
@@ -1238,4 +1239,160 @@ describe('another person acts between open and save', () => {
     expect(clearedUnsaid([], ['bo'], 'me', (id) => id)).toContain('bo')
     expect(checkSplitSave({ before: [{ user_id: 'bo', amount: 20 }], after: [{ user_id: 'bo', amount: 20 }], me: 'me', wasCurrency: 'GBP', currency: 'GBP', baseCurrency: 'GBP', nameOf: (id) => id })).toBeNull()
   })
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else SAVES while the form is open: a save writes only what this person changed
+// ---------------------------------------------------------------------------
+
+describe('a save writes only what this person changed, relative to what is stored', () => {
+  const PEOPLE = ['me', 'bo', 'cy']
+  const row = (id: string, n: number, name: string, total: number) => ({ id, line_number: n, name_original: name, name_english: null, quantity: 1, unit_price: total, subtotal: total, tax_amount: 0, service_amount: 0, total_amount: total })
+  const shares = (amounts: number[], type: string) => PEOPLE.map((user_id, i) => ({ user_id, amount: amounts[i], split_type: type, percentage: null, shares: null }))
+  const stored = (items: boolean) =>
+    ({
+      id: 'e', description: 'Dinner', vendor_name: null, amount: 60, currency: 'GBP', payment_date: '2026-03-02', category: 'food', participant_ids: PEOPLE, receipt_url: null, paid_by: 'me',
+      splits: items ? [] : shares([20, 20, 20], 'equal'), claims: [], rate_source: null, fx_rate: null, fx_rate_date: null, base_currency_amount: null, updated_at: 't',
+      line_items: items ? [row('a', 1, 'soup', 10), row('b', 2, 'fish', 20), row('c', 3, 'wine', 30)] : [],
+    }) as unknown as ExpenseWithDetails
+  const formOf = (e: ExpenseWithDetails) => openingDraft({ editing: e, blank: emptyWizardDraft({ today: '2026-03-02', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: PEOPLE }), defaultTagged: PEOPLE, parsed: null, receipt: null, receiptPath: null, active: PEOPLE })
+  const on = (e: ExpenseWithDetails, draft: ExpenseWizardDraft, event: EditorEvent) => step({ draft, session: openingSession({ editing: e, initial: draft, restored: false, parsed: null, receipt: null, receiptPath: null }) }, event).draft
+  type Edit = (e: ExpenseWithDetails, d: ExpenseWizardDraft, who: 'my' | 'their') => ExpenseWizardDraft
+  const field = (patch: (who: 'my' | 'their') => Partial<ExpenseWizardDraft>): Edit => (e, d, who) => on(e, d, { type: 'edit', patch: patch(who) })
+  const COMMON: Record<string, Edit> = {
+    nothing: (_e, d) => d,
+    title: field((who) => ({ description: `${who} title` })),
+    payer: field((who) => ({ paidBy: who === 'my' ? 'cy' : 'bo' })),
+    date: field((who) => ({ paymentDate: who === 'my' ? '2026-03-04' : '2026-03-03' })),
+    category: field((who) => ({ category: who === 'my' ? 'other' : 'transport' })),
+  }
+  const PLAIN: Record<string, Edit> = {
+    ...COMMON,
+    amount: field((who) => ({ amount: who === 'my' ? '66' : '90' })),
+    split: (e, d, who) => {
+      const a = Number(d.amount) / 3
+      const x = who === 'my' ? 5 : 10
+      return on(e, on(e, d, { type: 'edit', patch: { splitMode: 'custom' } }), { type: 'edit', patch: { splitEntries: PEOPLE.map((userId, i) => ({ userId, value: String(i === 0 ? a + x : i === 1 ? a - x : a) })) } })
+    },
+  }
+  const items = (e: ExpenseWithDetails, d: ExpenseWizardDraft, next: ItemizedDraft) => on(e, d, { type: 'items', items: next })
+  const priced = (at: number): Edit => (e, d, who) => {
+    const line = shownItems(d).lineItems[at]
+    return line ? items(e, d, setLineAmount(shownItems(d), line.lineNumber, 'lineTotal', who === 'my' ? '27' : '25')) : d
+  }
+  const ITEMS: Record<string, Edit> = {
+    ...COMMON,
+    price: priced(1),
+    otherPrice: priced(0),
+    tip: (e, d, who) => items(e, d, { ...shownItems(d), adjustments: { ...shownItems(d).adjustments, tipMinor: who === 'my' ? 900 : 600 } }),
+    add: (e, d, who) => {
+      const more = addLineItem(shownItems(d))
+      const last = more.lineItems[more.lineItems.length - 1]
+      return items(e, d, setLineAmount({ ...more, lineItems: more.lineItems.map((l) => (l === last ? { ...l, nameOriginal: `${who} dessert` } : l)) }, last.lineNumber, 'lineTotal', '9'))
+    },
+    drop: (e, d) => (shownItems(d).lineItems[1] ? items(e, d, removeLineItem(shownItems(d), shownItems(d).lineItems[1].lineNumber)) : d),
+  }
+
+  /** What the database holds once `draft` is written over `was`: only the keys sent are written. */
+  function write(was: ExpenseWithDetails, draft: ExpenseWizardDraft, byItems: boolean) {
+    const figures = byItems ? buildSaveLines(shownItems(draft)) : null
+    const full = figures
+      ? buildItemizedExpensePayload(draft, { currency: draft.currency, totalMajor: fromMinorUnits(figures.totalMinor, draft.currency), lineItems: figures.lines }, null, 'keep', was.receipt_url)
+      : buildExpensePayload(draft, Number(draft.amount), was.receipt_url, null, { includeParticipantIds: false })
+    const sent: Record<string, unknown> = changedOnly(full, was)
+    delete sent.ai_parsed
+    delete sent.status
+    const next = { ...was, ...sent } as ExpenseWithDetails
+    if (figures) next.line_items = figures.lines.map((l, i) => ({ ...l, id: l.keepFromLineItemId ?? `new-${l.name_original}`, line_number: i + 1 })) as never
+    else if (moneyKey(draft) !== moneyKey(formOf(was))) next.splits = buildSplitRows(draft, Number(draft.amount), { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }, 'GBP') as never
+    return { sent, next }
+  }
+
+  const facts = (d: ExpenseWizardDraft) => ({
+    description: d.description,
+    paidBy: d.paidBy,
+    paymentDate: d.paymentDate,
+    category: d.category,
+  })
+  const lines = (d: ExpenseWizardDraft) => new Map(shownItems(d).lineItems.filter((l) => l.existingLineItemId).map((l) => [l.existingLineItemId!, JSON.stringify([l.nameOriginal, Number(l.lineTotal)])]))
+  const added = (d: ExpenseWizardDraft) => shownItems(d).lineItems.filter((l) => !l.existingLineItemId).map((l) => JSON.stringify([l.nameOriginal, Number(l.lineTotal)]))
+
+  /** The rule, said without the code: mine where I changed it (and kept mine where they did too), otherwise theirs. */
+  function expected(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, theirs: ExpenseWizardDraft, side: 'mine' | 'theirs', byItems: boolean) {
+    const pick = <T,>(b: T, m: T, t: T): T => (m === b ? t : t === b || t === m ? m : side === 'mine' ? m : t)
+    const out: Record<string, unknown> = {}
+    for (const k of Object.keys(facts(base)) as Array<keyof ReturnType<typeof facts>>) out[k] = pick(facts(base)[k], facts(mine)[k], facts(theirs)[k])
+    if (!byItems) out.money = pick(moneyKey(base), moneyKey(mine), moneyKey(theirs))
+    else {
+      const [b, m, t] = [lines(base), lines(mine), lines(theirs)]
+      const all: string[] = []
+      for (const id of new Set([...b.keys(), ...t.keys()])) {
+        const v = b.has(id) ? pick(b.get(id), m.get(id), t.get(id)) : t.get(id)
+        if (v) all.push(v)
+      }
+      out.lines = [...all, ...added(mine)].sort()
+      out.tip = pick(shownItems(base).adjustments.tipMinor, shownItems(mine).adjustments.tipMinor, shownItems(theirs).adjustments.tipMinor)
+    }
+    return out
+  }
+  const got = (e: ExpenseWithDetails, byItems: boolean) => {
+    const d = formOf(e)
+    return byItems
+      ? { ...facts(d), lines: [...lines(d).values(), ...added(d)].sort(), tip: shownItems(d).adjustments.tipMinor }
+      : { ...facts(d), money: moneyKey(d) }
+  }
+
+  it.each([
+    ['header and plain split', false],
+    ['items', true],
+  ])('%s: their save before my change, after it, and during the retry', (_name, byItems) => {
+    const acts = byItems ? ITEMS : PLAIN
+    const bad: string[] = []
+    let sequences = 0
+    for (const [myName, mineEdit] of Object.entries(acts)) {
+      for (const [first, a] of Object.entries(acts)) {
+        for (const second of [null, ...Object.keys(acts)]) {
+          for (const side of ['mine', 'theirs'] as const) {
+            for (const mineAfter of [false, true]) {
+              sequences += 1
+              const where = `mine ${myName}${mineAfter ? ' (made after the first rebase)' : ''} | theirs ${first} then ${second} | ${side}`
+              let row0 = stored(byItems)
+              let base = formOf(row0)
+              let mine = mineAfter ? base : mineEdit(row0, base, 'my')
+              let wanted: Record<string, unknown> | null = null
+              for (const theirEdit of [a, second ? acts[second] : null]) {
+                if (!theirEdit) continue
+                const now = write(row0, theirEdit(row0, formOf(row0), 'their'), byItems).next
+                const theirs = formOf(now)
+                const choices = Object.fromEntries(['description', 'paidBy', 'paymentDate', 'category', 'money', 'people', 'adjustments', 'a', 'b', 'c', ...now.line_items.map((l) => l.id)].map((k) => [k, side]))
+                const merged = rebase(base, mine, theirs, choices, (id) => id)
+                wanted = expected(base, mine, theirs, side, byItems)
+                // Everything asked about is something both changed; nothing is asked where only one did.
+                if (merged.conflicts.length && merged.changes.length === 0) bad.push(`${where}: asked about a change it does not name`)
+                row0 = now
+                base = theirs
+                mine = merged.draft
+              }
+              if (mineAfter) {
+                mine = mineEdit(row0, mine, 'my')
+                wanted = expected(base, mine, base, side, byItems)
+              }
+              // Items that would not save at all (nothing left) are refused on screen.
+              if (byItems && (shownItems(mine).lineItems.length === 0 || validateDraftLines(shownItems(mine)).length > 0)) continue
+              const { sent, next } = write(row0, mine, byItems)
+              const result = JSON.stringify(got(next, byItems))
+              if (result !== JSON.stringify(wanted && orderLike(got(next, byItems), wanted))) bad.push(`${where}: ${result} is not ${JSON.stringify(wanted)}`)
+              for (const key of ['description', 'paid_by', 'payment_date', 'category', 'amount'] as const) {
+                if (key in sent && String(sent[key]) === String(row0[key])) bad.push(`${where}: sent ${key} unchanged`)
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([])
+    expect(sequences).toBeGreaterThan(1000)
+    if (env.EDITOR_TABLE_COUNT) console.log(`somebody else saves, ${_name}: ${sequences} sequences`)
+  })
+  const orderLike = (shape: object, value: Record<string, unknown>) => Object.fromEntries(Object.keys(shape).map((k) => [k, value[k]]))
 })

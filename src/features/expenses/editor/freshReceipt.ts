@@ -15,8 +15,10 @@ export async function readFresh(expenseId: string, tripId: string): Promise<Snap
   if (expense.error || people.error || responses.error) throw new Error(CANNOT_CHECK)
   if (!expense.data) return null
   const rows = responses.data ?? []
+  const found = expense.data as unknown as ExpenseWithDetails
+  found.line_items = [...(found.line_items ?? [])].sort((a, b) => a.line_number - b.line_number)
   return {
-    expense: expense.data as unknown as ExpenseWithDetails,
+    expense: found,
     people: ((people.data ?? []) as unknown as Array<{ user_id: string; active: boolean | null; confirmation_status: string | null; user: { email: string | null } | null }>).map((p) => ({
       user_id: p.user_id,
       active: p.active,

@@ -60,9 +60,10 @@ const HEADER_KEYS = [
   'receipt_url', 'currency', 'fx_rate', 'fx_rate_date', 'rate_source',
 ] as const
 
-export function toRpcHeader(expense: Record<string, unknown>): Record<string, unknown> {
+/** `only` (an edit): the keys this person changed; nothing else in the header is sent. */
+export function toRpcHeader(expense: Record<string, unknown>, only?: string[]): Record<string, unknown> {
   const header: Record<string, unknown> = {}
-  for (const key of HEADER_KEYS) if (key in expense && expense[key] !== undefined) header[key] = expense[key]
+  for (const key of HEADER_KEYS) if (key in expense && expense[key] !== undefined && (!only || only.includes(key))) header[key] = expense[key]
   return header
 }
 
@@ -113,6 +114,7 @@ export interface ReitemizeArgs {
   /** The whole itemised header payload (amount = sum of the lines, status 'unallocated', ...). */
   expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
+  headerKeys?: string[]
 }
 
 /** Refuses, with a plain message, a write the database would reject (zero total, over-long text). */
@@ -130,7 +132,7 @@ export async function previewReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise
   assertWritable(args)
   const { data, error } = await rpc('reitemize_expense', {
     p_expense_id: args.expenseId,
-    p_header: toRpcHeader(args.expense),
+    p_header: toRpcHeader(args.expense, args.headerKeys),
     p_lines: toRpcLines(args.lineItems),
     p_preview: true,
   })
@@ -155,7 +157,7 @@ export async function runReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise<Rei
   assertWritable(args)
   const { data, error } = await rpc('reitemize_expense', {
     p_expense_id: args.expenseId,
-    p_header: toRpcHeader(args.expense),
+    p_header: toRpcHeader(args.expense, args.headerKeys),
     p_lines: toRpcLines(args.lineItems),
     p_preview: false,
   })

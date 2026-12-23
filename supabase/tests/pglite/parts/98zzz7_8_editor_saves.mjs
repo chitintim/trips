@@ -16,6 +16,7 @@
   const I = await load('itemized/itemizedState.ts')
   const E = await load('itemized/receiptEffects.ts')
   const C = await load('editor/saveCheck.ts')
+  const R = await load('editor/rebase.ts')
 
   const q = async (sql, params) => { await jwt(null); return (await db.query(sql, params)).rows }
   const TRIP = '10000000-0000-0000-0000-0000000ed170'
@@ -306,12 +307,159 @@
     await q(`update users set deleted_at = null where id = $1`, [U(DEE)])
   }
 
+  // ---- somebody else saves while the form is open: a save writes only what this person changed, on every route -----------------------------------
+  {
+    for (const u of EVERY) await setActive(u, true)
+    let seed = 20261224
+    const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    const n = k => Math.floor(rand() * k)
+    const draftOf = async expense => { const active = await activeIds(); return S.openingDraft({ editing: expense, blank: BLANK(active), defaultTagged: active, parsed: null, receipt: null, receiptPath: null, active }) }
+    const save = (payload, splits, id, stamp) => call(ME, `select save_expense($1::jsonb,$2::jsonb,$3,$4::timestamptz)`, [JSON.stringify(payload), splits ? JSON.stringify(splits) : null, id, stamp])
+    const nameOf = u => NAME[u] ?? u
+
+    // ---- the header and plain-split routes
+    const newPlain = async () => {
+      const id = (await q(`select gen_random_uuid()::text i`))[0].i
+      const r = await save({ trip_id: TRIP, paid_by: U(ME), amount: 60, currency: 'GBP', description: 'Taxi', category: 'transport', payment_date: '2027-02-02' }, [ME, BO, CY].map(u => ({ user_id: U(u), amount: 20, split_type: 'equal' })), id, null)
+      if (r.e) throw r.e
+      return id
+    }
+    const shares = a => [ME, BO, CY].map((u, i) => ({ user_id: U(u), amount: a[i], split_type: 'custom' }))
+    const PLAIN = {
+      nothing: d => d,
+      title: (d, who) => ({ ...d, description: who + ' title' }),
+      payer: (d, who) => ({ ...d, paidBy: U(who === 'their' ? BO : CY) }),
+      date: (d, who) => ({ ...d, paymentDate: who === 'their' ? '2027-02-03' : '2027-02-04' }),
+      category: (d, who) => ({ ...d, category: who === 'their' ? 'food' : 'other' }),
+      split: (d, who) => { const a = Number(d.amount); const x = who === 'their' ? 10 : 5; return { ...d, splitMode: 'custom', splitEntries: [ME, BO, CY].map((u, i) => ({ userId: U(u), value: String(i === 0 ? a / 3 + x : i === 1 ? a / 3 - x : a / 3) })) } },
+      amount: (d, who) => { const a = who === 'their' ? 90 : 66; return { ...d, amount: String(a), money: undefined, splitMode: 'equal', splitEntries: [] } },
+    }
+    const facts = e => ({ description: e.description, paid_by: e.paid_by, payment_date: e.payment_date, category: e.category, money: JSON.stringify([e.amount, e.splits.map(x => [x.user_id, x.amount])]) })
+    /** Write `draft` over what is stored (`was`), as the component does: only what differs. */
+    const writePlain = async (draft, was) => {
+      const sharing = R.moneyKey(draft) !== R.moneyKey(await draftOf(was))
+      const full = PAY.buildExpensePayload(draft, Number(draft.amount), was.receipt_url, null, { includeParticipantIds: false })
+      const changed = R.changedOnly(full, was)
+      return save(Object.keys(changed).length ? changed : { description: was.description }, sharing ? PAY.buildSplitRows(draft, Number(draft.amount), { fx_rate: null }, 'GBP') : null, was.id, was.updated_at)
+    }
+    const tally = { plain: 0, items: 0, conflicts: 0, twice: 0 }
+    const kinds = Object.keys(PLAIN)
+    for (let trial = 0; trial < 160; trial++) {
+      const id = await newPlain()
+      let baseRow = await readExpense(id)
+      let base = await draftOf(baseRow)
+      const myKind = kinds[n(kinds.length)]
+      let mine = PLAIN[myKind](base, 'my')
+      const pickSide = rand() < 0.5 ? 'mine' : 'theirs'
+      const acted = []
+      const rounds = 1 + (rand() < 0.3 ? 1 : 0)
+      let expected = null
+      for (let round = 0; round < rounds; round++) {
+        const theirKind = kinds[n(kinds.length)]
+        acted.push(theirKind)
+        const before = await readExpense(id)
+        const t = PLAIN[theirKind](await draftOf(before), 'their')
+        const r = await writePlain(t, before)
+        if (r.e) throw r.e
+        await q(`update expenses set updated_at = updated_at + interval '1 millisecond' where id=$1`, [id])
+        const storedRow = await readExpense(id)
+        if (theirKind !== 'nothing') { const stale = await save({ description: mine.description }, null, id, baseRow.updated_at); ok(`editor: saves ${trial}: the database refuses the copy they saved over`, stale.e?.hint === 'stale', stale.e?.message ?? stale.r) }
+        const theirs = await draftOf(storedRow)
+        const merged = R.rebase(base, mine, theirs, Object.fromEntries(['description', 'paymentDate', 'paidBy', 'category', 'money'].map(k => [k, pickSide])), nameOf)
+        tally.conflicts += merged.conflicts.length ? 1 : 0
+        // The oracle: each field is mine where I changed it (and, where they changed it too, I kept mine); otherwise it is theirs.
+        const after = (b, m, th) => (m === b ? th : th === b || th === m ? m : pickSide === 'mine' ? m : th)
+        const key = { description: d => d.description, paid_by: d => d.paidBy, payment_date: d => d.paymentDate, category: d => d.category, money: d => R.moneyKey(d) }
+        const keys = Object.fromEntries(Object.entries(key).map(([f, k]) => [f, after(k(base), k(mine), k(theirs)) === k(theirs) ? 'theirs' : 'mine']))
+        const myRows = PAY.buildSplitRows(mine, Number(mine.amount), { fx_rate: null }, 'GBP')
+        const myFacts = { description: mine.description, paid_by: mine.paidBy, payment_date: mine.paymentDate, category: mine.category, money: JSON.stringify([Number(mine.amount), [...myRows].sort((a, b) => a.user_id.localeCompare(b.user_id)).map(x => [x.user_id, x.amount])]) }
+        expected = Object.fromEntries(Object.entries(keys).map(([f, side]) => [f, side === 'theirs' ? facts(storedRow)[f] : myFacts[f]]))
+        base = theirs; baseRow = storedRow; mine = merged.draft
+      }
+      if (rounds === 2) tally.twice++
+      const stored = await readExpense(id)
+      const out = await writePlain(mine, stored)
+      if (out.e) { ok(`editor: saves ${trial}: accepted (${myKind} over ${acted})`, false, out.e.message); continue }
+      tally.plain++
+      eq(`editor: saves ${trial}: mine "${myKind}" over theirs "${acted}" keeping ${pickSide}: only my change is written`, facts(await readExpense(id)), expected)
+    }
+
+    // ---- the items route
+    const newReceipt = async () => (await mkExpense({ trip: TRIP, payer: ME, amount: 60, currency: 'GBP', desc: 'Dinner', tagged: [ME, BO, CY], lines: [['soup', 1, 10], ['fish', 1, 20], ['wine', 1, 30]] })).id
+    const ITEMS = {
+      nothing: ed => ed,
+      tip: (ed, who) => editItems(ed, it => ({ ...it, adjustments: { ...it.adjustments, tipMinor: who === 'their' ? 600 : 900 } })),
+      price: (ed, who) => price(ed, 1, who === 'their' ? '25' : '27'),
+      otherPrice: ed => price(ed, 0, '12'),
+      add: (ed, who) => editItems(ed, it => { const next = I.addLineItem(it); const l = next.lineItems.at(-1); return I.setLineAmount({ ...next, lineItems: next.lineItems.map(v => (v === l ? { ...v, nameOriginal: who + ' dessert' } : v)) }, l.lineNumber, 'lineTotal', '9') }),
+      drop: ed => editItems(ed, it => I.removeLineItem(it, it.lineItems[1].lineNumber)),
+      payer: (ed, who) => run(ed, { type: 'edit', patch: { paidBy: U(who === 'their' ? BO : CY) } }),
+      title: (ed, who) => run(ed, { type: 'edit', patch: { description: who + ' dinner' } }),
+    }
+    const lineFacts = draft => draft.items.lineItems.map(l => [l.existingLineItemId ?? null, l.nameOriginal, Number(l.lineTotal)])
+    const writeItems = async ed => {
+      const s = await itemsSave(ed)
+      const header = R.changedOnly(RUN.toRpcHeader(s.payload), ed.editing)
+      return call(ME, `select reitemize_expense($1,$2::jsonb,$3::jsonb,false) j`, [ed.editing.id, JSON.stringify(header), JSON.stringify(RUN.toRpcLines(s.lines))])
+    }
+    const itemKinds = Object.keys(ITEMS)
+    for (let trial = 0; trial < 120; trial++) {
+      const id = await newReceipt()
+      let ed = await openEditor(id)
+      let base = ed.state.draft
+      const myKind = itemKinds[n(itemKinds.length)]
+      let mine = ITEMS[myKind](ed, 'my').state.draft
+      const pickSide = rand() < 0.5 ? 'mine' : 'theirs'
+      const acted = []
+      const rounds = 1 + (rand() < 0.3 ? 1 : 0)
+      let expected = null
+      for (let round = 0; round < rounds; round++) {
+        // Dropping and pricing by position assume the three original lines.
+        const theirKind = round ? ['nothing', 'tip', 'payer', 'title', 'add'][n(5)] : itemKinds[n(itemKinds.length)]
+        acted.push(theirKind)
+        const r = await writeItems(ITEMS[theirKind](await openEditor(id), round ? 'their' : 'their'))
+        if (r.e) throw r.e
+        const stored = await openEditor(id)
+        const theirs = stored.state.draft
+        const ids = ['description', 'paidBy', 'money', 'people', 'adjustments', ...base.items.lineItems.map(l => l.existingLineItemId).filter(Boolean)]
+        const merged = R.rebase(base, mine, theirs, Object.fromEntries(ids.map(k => [k, pickSide])), nameOf)
+        tally.conflicts += merged.conflicts.length ? 1 : 0
+        const after = (b, m, th) => (m === b ? th : th === b || th === m ? m : pickSide === 'mine' ? m : th)
+        const by = d => new Map(d.items.lineItems.filter(l => l.existingLineItemId).map(l => [l.existingLineItemId, [l.nameOriginal, Number(l.lineTotal)]]))
+        const [b, m, th] = [by(base), by(mine), by(theirs)]
+        const lines = []
+        for (const key of new Set([...b.keys(), ...th.keys()])) {
+          const chosen = after(JSON.stringify(b.get(key) ?? null), JSON.stringify(b.has(key) ? m.get(key) ?? null : null), JSON.stringify(th.get(key) ?? null))
+          const v = b.has(key) ? JSON.parse(chosen) : th.get(key)
+          if (v) lines.push(v)
+        }
+        lines.push(...mine.items.lineItems.filter(l => !l.existingLineItemId).map(l => [l.nameOriginal, Number(l.lineTotal)]))
+        expected = {
+          description: after(base.description, mine.description, theirs.description),
+          paid_by: after(base.paidBy, mine.paidBy, theirs.paidBy),
+          tip: after(base.items.adjustments.tipMinor, mine.items.adjustments.tipMinor, theirs.items.adjustments.tipMinor),
+          lines: lines.map(l => JSON.stringify(l)).sort(),
+        }
+        base = theirs; mine = merged.draft; ed = stored
+      }
+      if (rounds === 2) tally.twice++
+      const out = await writeItems({ ...ed, state: { ...ed.state, draft: mine } })
+      if (out.e) { ok(`editor: saves items ${trial}: accepted (${myKind} over ${acted})`, false, out.e.message); continue }
+      tally.items++
+      const got = (await openEditor(id)).state.draft
+      eq(`editor: saves items ${trial}: mine "${myKind}" over theirs "${acted}" keeping ${pickSide}: only my change is written`,
+        { description: got.description, paid_by: got.paidBy, tip: got.items.adjustments.tipMinor, lines: lineFacts(got).map(l => JSON.stringify([l[1], l[2]])).sort() }, expected)
+    }
+    ok(`editor: saves: every case was met ${JSON.stringify(tally)}`, tally.plain > 150 && tally.items > 100 && tally.conflicts > 40 && tally.twice > 50, tally)
+  }
+
   // ---- the server itself does not refuse a stale itemised save (a later server release: reitemize_expense takes no expected state) -------------------
   {
     await setActive(CY, true)
     const x = await receipt({ claimers: [] })
     const ed = await openEditor(x.id)
     const save = await itemsSave(editItems(ed, items => ({ ...items, adjustments: { ...items.adjustments, tipMinor: 900 } })))
+    const stampOf0 = async id => (await q(`select updated_at::text s from expenses where id=$1`, [id]))[0].s
     const stamp = async () => (await q(`select updated_at::text s from expenses where id=$1`, [x.id]))[0].s
     // What moves expenses.updated_at, which is what a later reitemize_expense could compare.
     const moved = async (label, act, expected) => {
@@ -323,7 +471,15 @@
     await moved('a claim', () => SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [U(BO)] }]), true)
     await moved('an unclaim', () => SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [] }]), true)
     await SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [U(BO)] }])
-    await moved("\"That's everything\"", async () => { await respond(x.id, CY, 'done') }, true)
+    await respond(x.id, CY, 'done')
+    // "That's everything", as a person says it (respond_to_receipt), does NOT move it: the app compares the answers themselves before it writes.
+    for (const [who, make] of [[CY, { claimers: [] }], [BO, { claimers: [BO] }], [CY, { claimers: [BO], leftovers: true }]]) {
+      const y = await receipt(make)
+      await q(`select public._receipt_resplit_table_items($1)`, [y.id])
+      const was = await stampOf0(y.id)
+      const r = await call(who, `select respond_to_receipt($1,'done')`, [y.id])
+      eq(`editor: "That's everything" leaves expenses.updated_at alone (${JSON.stringify(make)})`, [r.e?.message ?? null, await stampOf0(y.id) === was], [null, true])
+    }
     const extra = await receipt({ claimers: [] })
     const stampOf = async id => (await q(`select updated_at::text s from expenses where id=$1`, [id]))[0].s
     const was = await stampOf(extra.id)

@@ -174,6 +174,8 @@ export function ItemizedEditorScreen({
           }
         } catch (err) {
           // The preview itself was refused (frozen, claims closed, a bad amount): say why instead of a Save tap that does nothing.
+          // The form has said it itself (somebody else changed the expense).
+          if ((err as { silent?: boolean }).silent) return
           const plain = (err as { plain?: boolean }).plain || (err as Error).message === CANNOT_CHECK
           showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 })
           setSaveError(plain ? (err as Error).message : null)

@@ -40,8 +40,15 @@ vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => (
 vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 vi.mock('../../../lib/fx/resolveExpenseFxFields', async (original) => {
   const real = await original<typeof import('../../../lib/fx/resolveExpenseFxFields')>()
-  const fields = vi.fn(async (input: { manualRate: number | null }) => ({ fx_rate: input.manualRate ?? 1, fx_rate_date: '2026-03-02', base_currency_amount: 1, rate_source: input.manualRate ? 'manual' : 'auto', lookupFailed: false }))
-  return { ...real, resolveExpenseFxFields: fields, fxForExpenseEdit: vi.fn(async (input: { manualRate: number | null }) => ({ send: await fields(input), forSplits: await fields(input) })) }
+  const fields = vi.fn(async (input: { manualRate: number | null; currency?: string; baseCurrency?: string }) => input.currency === input.baseCurrency ? { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null, lookupFailed: false } : ({ fx_rate: input.manualRate ?? 1, fx_rate_date: '2026-03-02', base_currency_amount: 1, rate_source: input.manualRate ? 'manual' : 'auto', lookupFailed: false }))
+  // As the real one: rate fields are sent only when the currency, amount, date or manual rate changed.
+  const edit = vi.fn(async (input: Parameters<typeof real.fxForExpenseEdit>[0]) => {
+    const { stored } = input
+    const same = input.currency === stored.currency && Math.round(input.amountMajor * (input.currency === 'JPY' ? 1 : 100)) === stored.amountMinor && input.paymentDate === stored.payment_date && !input.manualRate
+    const next = await fields(input)
+    return { send: same ? null : next, forSplits: same ? { fx_rate: stored.fx_rate, fx_rate_date: stored.fx_rate_date, base_currency_amount: stored.base_currency_amount, rate_source: stored.rate_source } : next }
+  })
+  return { ...real, resolveExpenseFxFields: fields, fxForExpenseEdit: edit }
 })
 vi.mock('../../../lib/receiptUpload', async (original) => ({
   ...(await original<typeof import('../../../lib/receiptUpload')>()),
@@ -57,14 +64,15 @@ const uploads = vi.hoisted(() => ({ n: 0 }))
 const records = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('../../../lib/queries/useTrip', () => ({ useAllParticipants: () => ({ data: records.list }) }))
 /** The database at this moment: the expense as opened, unless a test says somebody else has since acted. */
-const server = vi.hoisted(() => ({ opened: null as unknown, now: null as null | Record<string, unknown>, reads: 0, broken: false }))
+const server = vi.hoisted(() => ({ opened: null as unknown, now: null as null | Record<string, unknown>, reads: 0, broken: false, early: false, gone: false }))
 vi.mock('./freshReceipt', () => ({
   CANNOT_CHECK: "We couldn't check what this changes for others. Check your connection and try again.",
   readFresh: vi.fn(async () => {
     if (server.broken) throw new Error("We couldn't check what this changes for others. Check your connection and try again.")
     const people = [{ user_id: 'u1', active: true }, { user_id: 'u2', active: true }]
     // The first read is made as the form opens.
-    const later = server.reads++ > 0 ? server.now : null
+    const later = server.reads++ > 0 || server.early ? server.now : null
+    if (server.gone && server.reads > 1) return null
     const expense = { line_items: [], claims: [], splits: [], ...(server.opened as object), ...((later?.expense as object) ?? {}) }
     return { expense, people: (later?.people as never) ?? people, done: (later?.done as never) ?? [], notThere: [] }
   }),
@@ -172,6 +180,8 @@ beforeEach(() => {
   records.list = []
   server.now = null
   server.broken = false
+  server.early = false
+  server.gone = false
   for (const w of Object.values(writes)) w.mockReset().mockResolvedValue({ id: 'e9', description: 'x', code: 'c', clearedUserIds: [], reconfirmUserIds: [], userIds: [] })
 })
 afterEach(() => {
@@ -350,25 +360,30 @@ describe('what the component saves, path by path', () => {
     expect(screen.getByText('Discard changes?')).toBeTruthy()
   })
 
-  it('a refused save because the expense changed keeps what was typed and re-bases', async () => {
-    writes.update.mockRejectedValueOnce({ hint: 'stale', message: 'stale' })
-    const first = savedTaxi()
-    const view = editor({ editingExpense: first })
+  it('a refused save because the expense changed shows theirs, and saves only mine on top', async () => {
+    editor({ editingExpense: savedTaxi() })
+    writes.update.mockImplementationOnce(async () => {
+      server.now = { expense: { updated_at: 'z', description: 'Cab' } }
+      throw Object.assign(new Error('changed'), { hint: 'stale' })
+    })
     await type(amountBox(), '20')
     await submit()
     await click('Save anyway')
-    view.rerender(<ToastProvider><ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={[savedTaxi({ updated_at: 'z', description: 'Cab' })]} draftOwnerId="u1" editingExpense={first} /></ToastProvider>)
-    await settle()
+    expect(screen.getByText('What it was for: was "Taxi", now "Cab".')).toBeTruthy()
+    await click('Continue editing')
+    expect((screen.getByRole('textbox', { name: 'What was it for?' }) as HTMLInputElement).value).toBe('Cab')
     await submit()
     await click('Save anyway')
-    expect(writes.update.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 20 } })
+    const sent = writes.update.mock.calls[1][0]
+    expect(sent).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 20 } })
+    expect(Object.keys(sent.expense)).toEqual(['amount'])
   })
 
   it('a frozen trip saves details only', async () => {
     editor({ editingExpense: savedDinner(), trip: { ...trip, settlement_snapshot: {} } as unknown as Trip })
     await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Ramen night')
     await click('Save details')
-    expect(Object.keys(writes.update.mock.calls[0][0].expense).sort()).toEqual(['category', 'description', 'receipt_url', 'vendor_name'])
+    expect(Object.keys(writes.update.mock.calls[0][0].expense).sort()).toEqual(['description'])
   })
 })
 
@@ -705,7 +720,8 @@ describe('fifth review: people who have left keep their charge', () => {
     editor({ editingExpense: onlyCy() })
     await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Cab')
     await submit()
-    expect(sam()).toMatchObject({ splits: [{ user_id: 'u3', amount: 12 }] })
+    // The title is all that is sent: the split stands as stored.
+    expect(sam()).toMatchObject({ skipSplits: true, expense: { description: 'Cab' } })
   })
 
   it('their share of a plain split is shown', async () => {
@@ -817,7 +833,7 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { description: 'Lunch' } }
     await tip()
-    expect(screen.getAllByText(/Someone else changed this expense while you were editing\./).length).toBeGreaterThan(0)
+    expect(screen.getByText('What it was for: was "Dinner", now "Lunch".')).toBeTruthy()
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -878,5 +894,106 @@ describe('sixth review', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Cy \(left the trip\)/ }))
     await settle()
     expect(line().textContent).toContain('Paid by Cy (left the trip)')
+  })
+})
+
+describe('seventh review: a save writes only what this person changed, relative to what is stored', () => {
+  const split = (a: number, b: number, c: number, type = 'equal') => [['u1', a], ['u2', b], ['u3', c]].map(([user_id, amount]) => ({ user_id, split_type: type, amount, percentage: null, shares: null }))
+  const three = [...participants, { user_id: 'u3', user: { id: 'u3', full_name: 'Cy' } }] as unknown as ParticipantWithUser[]
+  const sixty = (patch: Record<string, unknown> = {}) => savedTaxi({ amount: 60, participant_ids: ['u1', 'u2', 'u3'], splits: split(20, 20, 20), ...patch })
+  const theirs = { amount: 60, splits: split(30, 10, 20, 'custom'), updated_at: 'z' }
+  const rename = async (to: string) => type(screen.getByRole('textbox', { name: 'What was it for?' }), to)
+  const refuseOnce = (change: Record<string, unknown>) =>
+    writes.update.mockImplementationOnce(async () => {
+      server.now = { expense: change }
+      throw Object.assign(new Error('changed'), { hint: 'stale' })
+    })
+
+  it('after a stale refusal a rename never writes the old split back', async () => {
+    editor({ editingExpense: sixty(), participants: three })
+    refuseOnce(theirs)
+    await rename('Cab')
+    await submit()
+    expect(screen.getByText(/Amount and split: was £60\.00: Alex £20\.00, Sam £20\.00, Cy £20\.00, now £60\.00: Alex £30\.00, Sam £10\.00, Cy £20\.00\./)).toBeTruthy()
+    await click('Continue editing')
+    await submit()
+    const sent = writes.update.mock.calls[1][0]
+    expect(sent).toMatchObject({ skipSplits: true, expectedUpdatedAt: 'z' })
+    expect(sent.splits).toBeUndefined()
+    expect(sent.expense).toEqual({ description: 'Cab' })
+  })
+
+  it('both changed the amount: nothing goes on until one is chosen, and "was" is what is stored', async () => {
+    editor({ editingExpense: sixty(), participants: three })
+    server.early = true
+    server.now = { expense: theirs }
+    await type(amountBox(), '66')
+    await submit()
+    expect(writes.update).not.toHaveBeenCalled()
+    await click('Continue editing')
+    expect(screen.getByText('Someone else changed this')).toBeTruthy()
+    await click(/^Keep yours: £66/)
+    await click('Continue editing')
+    await submit()
+    expect(screen.getByText(/What others owe on this changes: Sam £10\.00 becomes £22\.00/)).toBeTruthy()
+    await click('Save anyway')
+    expect(writes.update.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 66 } })
+  })
+
+  it('their payer stands through my rename', async () => {
+    editor({ editingExpense: sixty(), participants: three })
+    server.early = true
+    server.now = { expense: { paid_by: 'u2' } }
+    await rename('Cab')
+    await submit()
+    expect(screen.getByText('Who paid: was Alex, now Sam.')).toBeTruthy()
+    await click('Continue editing')
+    await submit()
+    expect(writes.update.mock.calls[0][0].expense).toEqual({ description: 'Cab' })
+  })
+
+  const ramen = savedDinner().line_items[0]
+  const dessert = { ...ramen, id: 'l2', line_number: 2, name_original: 'Dessert', unit_price: 900, subtotal: 900, total_amount: 900 }
+  const tipAndSave = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    await type(screen.getByRole('textbox', { name: 'Tip' }), '300')
+    await click('Save, then who had what')
+  }
+
+  it.each([
+    ['a line they added is kept', { amount: 3900, line_items: [ramen, dessert] }, /Added: Dessert ¥900\./, ['Saved ramen', 'Dessert']],
+    ['a price they changed is kept', { amount: 4000, line_items: [{ ...ramen, unit_price: 4000, subtotal: 4000, total_amount: 4000 }] }, /Saved ramen: was Saved ramen ¥3,000, now Saved ramen ¥4,000\./, ['Saved ramen']],
+    ['their payer is kept', { paid_by: 'u2' }, /Who paid: was Alex, now Sam\./, ['Saved ramen']],
+  ])('items, changed before the first read: %s', async (_name, change, words, names) => {
+    editor({ editingExpense: savedDinner() })
+    server.early = true
+    server.now = { expense: change }
+    await tipAndSave()
+    expect(screen.getByText(words)).toBeTruthy()
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    await click('Continue editing')
+    await click('Save, then who had what')
+    const sent = writes.reitemise.mock.calls[0][0]
+    expect(sent.lineItems.map((l: { name_original: string }) => l.name_original)).toEqual(names)
+    expect(sent.headerKeys).not.toContain('paid_by')
+    const stored = (change as { amount?: number }).amount ?? 3000
+    expect(sent.expense.amount).toBe(stored + 300)
+  })
+
+  it('a deleted expense is said to be deleted, and nothing is written', async () => {
+    editor({ editingExpense: sixty(), participants: three })
+    server.gone = true
+    await rename('Cab')
+    await submit()
+    expect(screen.getByText(/This expense has been deleted since you opened it\./)).toBeTruthy()
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
+  it('an amount that is not the one agreed to stays up, with a way to the expense', async () => {
+    editor({ editingExpense: savedDinner() })
+    writes.reitemise.mockResolvedValue({ code: 'c', clearedUserIds: ['u2'], reconfirmUserIds: [] })
+    await tipAndSave()
+    expect(screen.getByRole('button', { name: 'Open the expense' })).toBeTruthy()
   })
 })

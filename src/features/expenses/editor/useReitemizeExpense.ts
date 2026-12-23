@@ -9,6 +9,8 @@ export interface ReitemizeParams {
   /** The whole itemised header payload. */
   expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
+  /** An edit: the header keys this person changed. */
+  headerKeys?: string[]
   allocationCode: string
 }
 
@@ -18,7 +20,7 @@ export interface ReitemizeResult extends ReitemizeSaveResult {
 }
 
 /** What a save would clear, asked at Save time (writes nothing). */
-export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems'>): Promise<ReitemizeOutcome> {
+export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems' | 'headerKeys'>): Promise<ReitemizeOutcome> {
   return previewReitemize(callRpc, params)
 }
 
@@ -30,8 +32,8 @@ export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId
 export function useReitemizeExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, expense, lineItems, allocationCode }: ReitemizeParams): Promise<ReitemizeResult> => {
-      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems })
+    mutationFn: async ({ expenseId, expense, lineItems, headerKeys, allocationCode }: ReitemizeParams): Promise<ReitemizeResult> => {
+      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems, headerKeys })
 
       // The existing share link, or (when the database says there is none, `needs_link`) a new one with the code made here.
       const { data, error } = await callRpc('ensure_claim_link', { p_expense_id: expenseId, p_code: allocationCode })

@@ -116,6 +116,15 @@ describe('signOutAndLeave', () => {
     expect(replace).toHaveBeenCalledWith('/login')
   })
 
+  it('with signal keeps the app’s own files, so that the sign-in page still opens with no signal', async () => {
+    const names = ['trips-app-abc', 'trips-kept-files-v1']
+    vi.stubGlobal('caches', { keys: async () => names, delete: async (n: string) => (deleted.push(n), true) })
+    signOutMock.mockResolvedValue({ error: null } as never)
+    expect((await signOutAndLeave()).error).toBeNull()
+    expect(deleted).toContain('trips-kept-files-v1')
+    expect(deleted).not.toContain('trips-app-abc')
+  })
+
   it('clearLocalTraces survives a missing Cache Storage', async () => {
     vi.stubGlobal('caches', undefined)
     await expect(clearLocalTraces()).resolves.toBeUndefined()

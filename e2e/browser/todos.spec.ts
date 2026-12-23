@@ -322,7 +322,8 @@ test('Waiting on: only the overdue count is red, any to-do can be reminded about
   })
   expect(colours.words).toBe('1 overdue')
   expect(colours.red).not.toBe(colours.line)
-  await expect(person.locator('[aria-label="Pat Participant"]')).toHaveText('P')
+  // The picture is decoration beside the name: it says nothing to a screen reader.
+  await expect(person.locator('span[aria-hidden="true"] > div').first()).toHaveText('P')
   await person.click()
   await tools.getByRole('button', { name: /Pack the adapters.*Send a reminder/ }).click()
   await expect(page.getByRole('dialog', { name: 'Remind Pat Participant' })).toContainText('Pack the adapters')

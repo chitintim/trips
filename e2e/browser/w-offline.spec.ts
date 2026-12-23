@@ -55,7 +55,8 @@ async function openedOnce(page: Page, mock: MockBackend) {
   await page.clock.setFixedTime(new Date(AT_0912))
   // Straight into the trip: Your trips is never opened, and is saved all the same.
   await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText('Onsen').first()).toBeVisible()
+  // Playwright's WebKit with a fixed clock sometimes paints the loaded plan about 6s late (seen before this round's changes too).
+  await expect(page.getByText('Onsen').first()).toBeVisible({ timeout: 20_000 })
   await expect.poll(async () => (await savedRecords(page)).find((r) => r.tripId === ID.tripPlan)?.savedAt, { timeout: 15_000 }).toBe(Date.parse(AT_0912))
   await expect.poll(async () => (await savedRecords(page)).some((r) => r.tripId === ''), { timeout: 15_000 }).toBe(true)
   return session
@@ -134,7 +135,7 @@ test('a slow start with signal never shows old data, and fresh data replaces a s
   mock.db.trip_timeline_events[1].title = 'Sauna'
   await page.clock.setFixedTime(new Date(AT_1400))
   await page.goto(`/${ID.tripPlan}`)
-  await expect(page.getByText('Sauna').first()).toBeVisible()
+  await expect(page.getByText('Sauna').first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText(/saved copy|copy from/)).toHaveCount(0)
 
   // A dead spot, then signal again: somebody moved the plan meanwhile.

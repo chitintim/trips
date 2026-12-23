@@ -33,7 +33,8 @@ const mains = (page: Page) =>
 
 async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
-  const small = await page.locator('button:visible, a:visible').evaluateAll((els) => els.map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, h: el.getBoundingClientRect().height })).filter((x) => x.h < 43.5))
+  // "Skip to the content" is out of sight until it has the keyboard's focus: it is not something to tap.
+  const small = await page.locator('button:visible, a:visible:not([href="#main"])').evaluateAll((els) => els.map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, h: el.getBoundingClientRect().height })).filter((x) => x.h < 43.5))
   expect(small).toEqual([])
 }
 async function fitsEverywhere(page: Page) {
@@ -157,7 +158,7 @@ test.describe('on a phone in London, for a trip in Japan', () => {
     await fitsEverywhere(page)
 
     await context.setOffline(true)
-    await expect(page.getByRole('status').filter({ hasText: /offline/i })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: /no signal/i })).toBeVisible()
     await context.setOffline(false)
     await page.getByRole('button', { name: 'Back to Alpine Planning' }).click()
     await expect(page).toHaveURL(new RegExp(`/${ID.tripPlan}`))
@@ -218,8 +219,8 @@ test('each option has one name, and each "who chose" button its own', async ({ p
 
 test('the link from an email opens Emails and reminders; the switch says what it stops; what others see is a plain list', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
+  // The link opens Profile and, over it, Emails and reminders: no taps.
   await page.goto(`${T}?profile=emails`)
-  await openTripMenuItem(page, 'Profile')
   const emails = page.getByRole('dialog', { name: 'Emails and reminders' })
   await expect(emails.getByRole('checkbox', { name: /^All emails from Trips/ })).toBeVisible()
   await expect(emails.getByText('Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeVisible()

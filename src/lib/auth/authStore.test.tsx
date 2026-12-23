@@ -142,3 +142,19 @@ describe('time zone', () => {
     expect(reportMyTimeZone).not.toHaveBeenCalled()
   })
 })
+
+describe('a stored sign-in that is refused before anybody was shown (an old session, then an invite link)', () => {
+  it('leaves what a public page has asked for in place: emptying the cache here left it loading for ever', async () => {
+    handleAuthEvent('SIGNED_OUT', null)
+    queryClient.setQueryData(['invitationPreview', 'ABCD1234'], { trip_name: 'Alpine' })
+    handleAuthEvent('SIGNED_OUT', null)
+    expect(queryClient.getQueryData(['invitationPreview', 'ABCD1234'])).toEqual({ trip_name: 'Alpine' })
+  })
+
+  it('still empties it when somebody was signed in', () => {
+    handleAuthEvent('SIGNED_IN', session('u-1'))
+    queryClient.setQueryData(['trips'], [1])
+    handleAuthEvent('SIGNED_OUT', null)
+    expect(queryClient.getQueryData(['trips'])).toBeUndefined()
+  })
+})

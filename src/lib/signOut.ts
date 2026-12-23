@@ -135,7 +135,6 @@ export async function signOutAndLeave(): Promise<{ error: Error | null }> {
     }
   } else {
     if (result.error && !result.error.message?.includes('Auth session missing')) return { error: result.error }
-    await forgetKeptApp()
   }
   // A full replace (not a history push) so Back does not return to a signed-in screen.
   window.location.replace(appPath('login'))

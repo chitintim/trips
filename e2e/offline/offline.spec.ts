@@ -205,15 +205,33 @@ async function signOut(page: Page) {
   await expect(page).toHaveURL(/\/login/, { timeout: 20_000 })
 }
 
-test('after signing out with signal there is no database and no kept app', async ({ context, page, servers }) => {
+test('after signing out with signal there is no database, and the app’s own files stay so that it still opens with no signal', async ({ context, page, servers }) => {
   await openedOnce(context, page, servers)
   await signOut(page)
   await expect(page.getByRole('button', { name: /sign in/i }).first()).toBeVisible()
-  // By what they hold: Chromium can go on listing the NAME of a cache deleted just before a navigation, with nothing in it.
-  const left = await page.evaluate(async () => ({ caches: (await Promise.all((await caches.keys()).filter((n) => n.startsWith('trips-app-')).map(async (n) => (await (await caches.open(n)).keys()).map((r) => r.url)))).flat(), dbs: (await indexedDB.databases?.())?.map((d) => d.name) ?? [], signedIn: localStorage.getItem('sb-localhost-auth-token') }))
-  expect(left.caches).toEqual([])
+  const left = await page.evaluate(async (personal) => {
+    const holding: string[] = []
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name)
+      for (const request of await cache.keys()) {
+        const text = await (await cache.match(request, { ignoreVary: true }))!.text()
+        if (personal.some((p) => text.includes(p))) holding.push(request.url)
+      }
+    }
+    return { holding, dbs: (await indexedDB.databases?.())?.map((d) => d.name) ?? [], signedIn: localStorage.getItem('sb-localhost-auth-token') }
+  }, [REF, ADDRESS, ID.tripPlan, servers.mock.user().email as string])
+  expect(left.holding, 'nothing of the person or the trip in what is kept').toEqual([])
   expect(left.dbs).not.toContain('trips-saved')
   expect(left.signedIn).toBeNull()
+  expect((await stored(page)).complete).toContain('trips-app-first')
+
+  await servers.set('stopped')
+  await page.close()
+  const again = await context.newPage()
+  await again.goto(`/${ID.tripPlan}`)
+  await expect(again).toHaveURL(/\/login/, { timeout: 20_000 })
+  await expect(again.getByRole('button', { name: /sign in/i }).first()).toBeVisible()
+  await expect(again.getByText('Snow Lodge')).toHaveCount(0)
 })
 
 test('signing out with no server, then a restart: the sign-in page, and nothing of the trip', async ({ context, page, servers }) => {

@@ -256,7 +256,10 @@ test('a new trip’s first question carries the question icon, "Organiser tools"
   Object.assign(mock.db, { planning_sections: [], options: [], option_votes: [] })
   await page.goto(T)
   const organising = today(page).getByRole('region', { name: /^Organising/ })
-  await expect(organising.getByRole('button', { name: /first question/ }).locator('svg').first()).not.toHaveClass(/lucide-settings/)
+  // While the setup list is up, the first question is a row of that list, and not a second time under Organising.
+  const setUp = today(page).getByRole('region', { name: 'Set up the trip' })
+  await expect(setUp.getByRole('button', { name: /first question/i }).locator('svg').first()).not.toHaveClass(/lucide-settings/)
+  await expect(organising.getByRole('button', { name: /first question/i })).toHaveCount(0)
   await expect(organising.getByRole('button', { name: /Organiser tools/ }).locator('svg').first()).toHaveClass(/lucide-settings/)
 })
 

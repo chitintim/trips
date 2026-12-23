@@ -68,7 +68,8 @@ test('an offered place: its end and "Take the place" are near the top, and it is
   expect(await filled(p)).toEqual(['Take the place'])
   await fits(p)
   await card(p).getByRole('button', { name: 'No thanks' }).click()
-  await expect(p.getByRole('dialog').last()).toContainText('Not going')
+  // The reply sheet, on "Can't make it" already: it says that the waitlist is left too.
+  await expect(p.getByRole('dialog').last()).toContainText('You\'ll leave the waitlist.')
   await p.getByRole('dialog').last().getByRole('button', { name: 'Close' }).click()
   await take.click()
   await expect(p.getByRole('dialog').last().getByRole('checkbox', { name: /I'm in/ })).toBeVisible()
@@ -111,7 +112,7 @@ test('a tap on an old "Take the place" says what happened', async ({ page, mock 
   await card(p).getByRole('button', { name: 'Take the place' }).click()
   const sheet = p.getByRole('dialog').last()
   await sheet.getByRole('checkbox', { name: /I'm in/ }).check()
-  await sheet.getByRole('button', { name: "I'm in" }).click()
+  await sheet.getByRole('button', { name: 'Take the place' }).click()
   await expect(p.getByText("You're still on the waitlist")).toBeVisible()
 })
 

@@ -118,6 +118,10 @@ test('a card says what needs you, and that dates are not decided', async ({ page
 test('?profile=emails opens Profile, and closing it tidies the address', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await page.goto('/?profile=emails')
+  // Emails and reminders opens over Profile.
+  const emails = page.getByRole('dialog', { name: 'Emails and reminders' })
+  await emails.getByRole('button', { name: 'Done' }).click()
+  await expect(emails).toHaveCount(0)
   const sheet = page.getByRole('dialog', { name: 'Profile' })
   await expect(sheet).toBeVisible()
   await sheet.getByRole('button', { name: 'Close' }).click()

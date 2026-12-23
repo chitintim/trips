@@ -184,12 +184,7 @@ test('money back on a saved expense states the sum and saves the lower amount', 
   const expense = mock.db.expenses.find((e) => !mock.db.expense_line_items.some((l) => l.expense_id === e.id) && e.currency === 'GBP')!
   await start(page, mock)
   await page.goto(`${T}/money?expense=${expense.id}`)
-  // Opened straight into the form at this base; a later package opens it to read first.
-  const edit = page.getByRole('button', { name: 'Edit', exact: true })
-  if (!(await dialog(page).getByRole('textbox', { name: 'Amount' }).isVisible().catch(() => false))) {
-    if (await edit.count()) await edit.click()
-    else await page.getByRole('button', { name: new RegExp(String(expense.description)) }).first().click()
-  }
+  await page.getByRole('dialog', { name: 'Expense', exact: true }).getByRole('button', { name: 'Edit' }).click()
   await dialog(page).getByRole('button', { name: 'Got some money back?' }).click()
   await dialog(page).getByRole('textbox', { name: 'How much came back?' }).fill('1')
   await expect(dialog(page).getByText(/ − £1\.00 = £/)).toBeVisible()

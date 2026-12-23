@@ -30,7 +30,9 @@ export const DEVICE_AFTER_MS = 3_000
 let cacheOwnerId: string | null = null
 export function resetQueryCacheOnAuthChange(event: string, userId: string | null): void {
   const switched = cacheOwnerId !== null && userId !== null && userId !== cacheOwnerId
-  if (event === 'SIGNED_OUT' || switched) queryClient.clear()
+  // Only when somebody's data can be in it. A stored sign-in refused as the app starts was never anybody here, and emptying the cache then
+  // drops what a public page (the invite link) is still asking for, which leaves it loading for ever.
+  if ((event === 'SIGNED_OUT' && (cacheOwnerId !== null || state.user !== null)) || switched) queryClient.clear()
   // Somebody else on this phone: what was saved for the last person goes too (signing out deletes it in lib/signOut.ts).
   if (switched) void forgetSavedCopies()
   cacheOwnerId = userId

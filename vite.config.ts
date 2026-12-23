@@ -112,6 +112,15 @@ function contentSecurityPolicy(): Plugin {
 export default defineConfig({
   plugins: [react(), rewriteBaseInStaticFiles(), emitVersionJson(), emitOfflineFiles(), contentSecurityPolicy()],
   base,
+  build: {
+    rollupOptions: {
+      treeshake: {
+        // A feature's index names many screens. Without this, importing one hook through it carried every screen it names (and what they need, the
+        // schema library among them) into the page. Nothing under features/ or components/ does anything just by being imported.
+        moduleSideEffects: (id: string) => !/\/src\/(features|components)\/.+\.tsx?$/.test(id),
+      },
+    },
+  },
   define: {
     __APP_BUILD__: JSON.stringify(buildId),
   },

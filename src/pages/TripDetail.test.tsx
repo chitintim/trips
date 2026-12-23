@@ -46,29 +46,28 @@ vi.mock('../features/chat/lib/useChatSettings', () => ({
 }))
 
 vi.mock('../features/today', () => ({ todayTabConfig: { label: 'Today', Component: () => <div>Today screen</div> } }))
-vi.mock('../features/plan', () => ({
-  planTabConfig: { label: 'Plan', Component: () => <div>Plan screen</div> },
+vi.mock('../features/plan/components/PlanTab', () => ({ PlanTab: () => <div>Plan screen</div> }))
+vi.mock('../features/plan/components/AddToPlanSheet', () => ({
   AddToPlanSheet: ({ isOpen, initialIntent }: { isOpen: boolean; initialIntent?: string }) => (isOpen ? <div>plan form: {initialIntent}</div> : null),
-  AnswerFlow: () => null,
 }))
-vi.mock('../features/people', () => ({
-  peopleTabConfig: { label: 'People', Component: () => <div>People screen</div> },
-  StatusModal: () => null,
-  TravelDetailsSheet: () => null,
-}))
-vi.mock('../features/expenses', () => ({ MoneySpace: () => <div>Money screen</div>, QuickCaptureSheet: () => null }))
+vi.mock('../features/plan/components/AnswerFlow', () => ({ AnswerFlow: () => null }))
+vi.mock('../features/people', () => ({ StatusModal: () => null }))
+vi.mock('../features/people/components/PeopleTab', () => ({ PeopleTab: () => <div>People screen</div> }))
+vi.mock('../features/people/components/TravelDetailsSheet', () => ({ TravelDetailsSheet: () => null }))
+vi.mock('../features/expenses/money-space/MoneySpace', () => ({ MoneySpace: () => <div>Money screen</div> }))
+vi.mock('../features/expenses/quick-capture/QuickCaptureSheet', () => ({ QuickCaptureSheet: () => null }))
 vi.mock('../features/expenses/settle-up/MarkPaidSheet', () => ({ MarkPaidSheet: () => null }))
-vi.mock('../features/decisions', () => ({ QuestionManageSheet: () => null }))
+vi.mock('../features/decisions/components/QuestionManageSheet', () => ({ QuestionManageSheet: () => null }))
 vi.mock('../features/timeline', () => ({ OPEN_QUICK_CAPTURE_EVENT: 'open-quick-capture' }))
-vi.mock('../features/organizer', () => ({ OrganizerConsole: () => null }))
+vi.mock('../features/organizer/components/OrganizerConsole', () => ({ OrganizerConsole: () => null }))
 vi.mock('../features/retrospective', () => ({ retroConfig: { Component: () => null } }))
 vi.mock('../features/chat', () => ({ LazyChatSheet: () => null }))
 vi.mock('../features/notes', () => ({ NoteComposer: () => <div>note form</div> }))
 vi.mock('../features/people/components/ConfirmationSettingsSheet', () => ({ ConfirmationSettingsSheet: () => null }))
 vi.mock('../features/calendar/CalendarLinkPanel', () => ({ CalendarLinkSheet: () => null }))
 vi.mock('../features/chat/components/AssistantTripSettings', () => ({ AssistantTripSettings: () => null }))
-vi.mock('../features/dashboard', () => ({ CreateTripWizard: () => null }))
-vi.mock('../components', () => ({ AddParticipantModal: () => null }))
+vi.mock('../features/dashboard/components/CreateTripWizard', () => ({ CreateTripWizard: () => null }))
+vi.mock('../components/AddParticipantModal', () => ({ AddParticipantModal: () => null }))
 vi.mock('../components/ProfileModal', () => ({
   ProfileModal: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => (
     <Modal isOpen={isOpen} onClose={onClose} title="Your profile">
@@ -77,12 +76,14 @@ vi.mock('../components/ProfileModal', () => ({
   ),
 }))
 // The to-dos sheet: a real Modal, so the `?sheet=todos` name and reopening are exercised.
-vi.mock('../features/actions', () => ({
+vi.mock('../features/actions/components/NewTodoSheet', () => ({
   NewTodoSheet: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => (
     <Modal isOpen={isOpen} onClose={onClose} title="New to-do">
       new to-do form
     </Modal>
   ),
+}))
+vi.mock('../features/actions/components/ActionsSheet', () => ({
   ActionsSheet: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => (
     <Modal isOpen={isOpen} onClose={onClose} title="Trip to-dos">
       to-do list

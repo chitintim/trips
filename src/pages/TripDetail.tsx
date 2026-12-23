@@ -8,15 +8,12 @@ import { rememberTripArrival, stepsBackToLeave, currentHistoryIndex } from './tr
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { Banner, Button, Icon, IconButton, Skeleton, Modal, useToast, type IconName } from '../components/ui'
 import { SheetKeyScope, sheetHistoryDepth } from '../components/ui/Modal'
-import { AddParticipantModal } from '../components'
-import { ProfileModal } from '../components/ProfileModal'
 import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { LoadFailure } from '../components/LoadFailure'
 import { AppShell, TripHeader, TripMenu } from '../components/layout'
 import type { AppShellTabItem, TripMenuEntry } from '../components/layout'
 import { useTrip, useParticipants, useCurrentUserRow, type ParticipantWithUser } from '../lib/queries/useTrip'
-import { CreateTripWizard } from '../features/dashboard'
 import { useTripRealtime } from '../lib/queries/useTripRealtime'
 import { useTodos } from '../lib/queries/useTodos'
 import { useSections } from '../lib/queries/usePlanning'
@@ -44,32 +41,32 @@ import {
   type SpaceId,
   NEEDS_SIGNAL_TOAST,
 } from './tripDeepLinks'
-import { SearchSheet, useSearchShortcut, showNotes, type SearchResult } from '../features/search'
+import { useSearchShortcut } from '../features/search/useSearchShortcut'
+import { showNotes } from '../features/search/showNotes'
+import type { SearchResult } from '../features/search/searchTrip'
 import { expensePath } from '../lib/share/tripLinks'
 import { useSavedCopyAt, savedCopyAt } from '../lib/offline/savedCopy'
 import { useOnline } from '../lib/useOnline'
 import { tripDetailSubline } from './tripDetailSubline'
 
 import { todayTabConfig } from '../features/today'
-import { planTabConfig, AddToPlanSheet, AnswerFlow } from '../features/plan'
 import { useAddIntents } from '../features/plan/lib/useAddToPlanSave'
 import type { AddIntent, PlanFocus } from '../features/plan'
-import { QuestionManageSheet } from '../features/decisions'
-import { peopleTabConfig, StatusModal, TravelDetailsSheet } from '../features/people'
+import { StatusModal } from '../features/people'
+import { preloadWhenIdle } from '../components/ui/later'
+import {
+  LATER, PlanTab, MoneySpace, PeopleTab, OrganizerConsole, QuickCaptureSheet, AddToPlanSheet, ActionsSheet, NewTodoSheet, AnswerFlow,
+  QuestionManageSheet, MarkPaidSheet, SearchSheet, TravelDetailsSheet, ConfirmationSettingsSheet, AssistantTripSettings, CreateTripWizard,
+  AddParticipantModal, ProfileModal,
+} from './TripDetailLater'
 import { OPEN_QUICK_CAPTURE_EVENT } from '../features/timeline'
-import { OrganizerConsole } from '../features/organizer'
 import type { ConsoleView } from '../features/organizer/components/OrganizerConsole'
-import { ActionsSheet, NewTodoSheet } from '../features/actions'
 import { NoteComposer } from '../features/notes'
 import { AddSheet } from '../features/add/AddSheet'
 import { addSheetItems, type AddSheetKey } from '../features/add/lib/addSheetItems'
-import { ConfirmationSettingsSheet } from '../features/people/components/ConfirmationSettingsSheet'
 import { retroConfig } from '../features/retrospective'
 import { LazyChatSheet } from '../features/chat'
 import { useChatAvailability } from '../features/chat/lib/useChatSettings'
-import { AssistantTripSettings } from '../features/chat/components/AssistantTripSettings'
-import { MoneySpace, QuickCaptureSheet } from '../features/expenses'
-import { MarkPaidSheet } from '../features/expenses/settle-up/MarkPaidSheet'
 import { TripLifecycleSheets, lifecycleMenu, tripWriteState, ARCHIVED_BANNER, ARCHIVED_REFUSAL, FROZEN_REFUSAL, isHiddenByMe, useSetTripHidden, type LifecycleSheet } from '../features/trip-lifecycle'
 
 /**
@@ -81,9 +78,9 @@ const SPACE_IDS: SpaceId[] = ['today', 'plan', 'money', 'people']
 
 const SPACE_META: Record<SpaceId, { label: string; icon: IconName }> = {
   today: { label: todayTabConfig.label, icon: 'today' },
-  plan: { label: planTabConfig.label, icon: 'plan' },
+  plan: { label: 'Plan', icon: 'plan' },
   money: { label: 'Money', icon: 'money' },
-  people: { label: peopleTabConfig.label, icon: 'people' },
+  people: { label: 'People', icon: 'people' },
 }
 
 /** Legacy ?tab= ids (v2.0 links, claim links, old bookmarks) → v2.1 spaces. */
@@ -546,6 +543,12 @@ function TripDetailScreen() {
     return () => window.removeEventListener(OPEN_QUICK_CAPTURE_EVENT, handler)
   }, [])
 
+  // Once the trip is on screen, the code of the other tabs and then of the sheets.
+  const drawn = !loading && !!trip
+  useEffect(() => {
+    if (drawn) return preloadWhenIdle(LATER)
+  }, [drawn])
+
   // The trip's own date; re-renders only when it changes, so the stage moves on at midnight.
   const today = useTripToday(trip)
   const effectiveStage = useMemo(() => (trip ? effectiveTripStage(trip, today) : 'gathering_interest'), [trip, today])
@@ -774,7 +777,7 @@ function TripDetailScreen() {
           )}
           {activeSpace === 'plan' && (
             <ErrorBoundary label="Plan">
-              <planTabConfig.Component trip={trip} focus={planFocus} onNavigate={(tabId) => goSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
+              <PlanTab trip={trip} focus={planFocus} onNavigate={(tabId) => goSpace(LEGACY_TAB_TO_SPACE[tabId] ?? 'plan')} />
             </ErrorBoundary>
           )}
           {activeSpace === 'money' && (
@@ -789,7 +792,7 @@ function TripDetailScreen() {
           )}
           {activeSpace === 'people' && (
             <ErrorBoundary label="People">
-              <peopleTabConfig.Component tripId={trip.id} onOpenTravel={() => setTravelDetailsOpen(true)} />
+              <PeopleTab tripId={trip.id} onOpenTravel={() => setTravelDetailsOpen(true)} />
             </ErrorBoundary>
           )}
         </div>

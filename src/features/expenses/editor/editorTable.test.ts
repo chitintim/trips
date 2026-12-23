@@ -820,6 +820,8 @@ describe('named sequences', () => {
     const w = after(world(), 'typeAmount', 'itemise', 'typeItem', 'untick')
     expect(backDiscards(w.state)).toBe(false)
     expect(after(w, 'back').state.session.atMeal).toEqual(['u1'])
+    // Opening the items again keeps the ticks too: they come back only for a saved expense, which asks first.
+    expect(after(w, 'back', 'itemise').state.session.atMeal).toEqual(['u1'])
   })
 })
 

@@ -522,7 +522,7 @@ function run(state: EditorState, event: EditorEvent): Step {
       const figures = d.figures?.aside ? { ...d.figures, aside: false, ask: false } : d.figures
       // Opening the items is nothing to lose, unless the receipt's amount and currency were taken on the way.
       const dirty = after.session.dirty || d.amount !== draft.amount || d.currency !== draft.currency
-      return { draft: { ...d, items, figures }, session: { ...after.session, screen: 'items', atOpen: items, atMeal: undefined, dirty }, opened: true }
+      return { draft: { ...d, items, figures }, session: { ...after.session, screen: 'items', atOpen: items, atMeal: session.editing ? undefined : session.atMeal, dirty }, opened: true }
     }
     case 'undoItemise': {
       if (!session.beforeItemise) return state

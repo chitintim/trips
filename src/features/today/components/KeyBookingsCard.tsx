@@ -13,8 +13,13 @@ import { showBooking, type ShowThing } from '../../essentials/lib/showThing'
 
 const SHOWN = 5
 
-/** The trip's bookings, with a free-cancellation date still to come. A status key is never shown as it is stored. */
-export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; onCheckBringList?: () => void }) {
+const freeUntil = (b: { cancellation_deadline?: string | null }) => (b.cancellation_deadline && new Date(b.cancellation_deadline).getTime() > Date.now() ? b.cancellation_deadline : null)
+
+/**
+ * The trip's bookings, with a free-cancellation date still to come. A status key is never shown as it is stored. While "Good to have" lists the bookings
+ * (`listedAbove`), only those that can still be cancelled for free stay here.
+ */
+export function KeyBookingsCard({ tripId, onCheckBringList, listedAbove = false }: { tripId: string; onCheckBringList?: () => void; listedAbove?: boolean }) {
   const navigate = useNavigate()
   const { data: bookings = [] } = useBookings(tripId)
   const { data: events = [] } = useTimeline(tripId)
@@ -22,7 +27,7 @@ export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; 
   const { data: sections = [] } = useSections(tripId)
   const { data: people = [] } = useAllParticipants(tripId)
   const [showing, setShowing] = useState<ShowThing | null>(null)
-  const active = bookings.filter((b) => b.status !== 'cancelled')
+  const active = bookings.filter((b) => b.status !== 'cancelled' && (!listedAbove || freeUntil(b)))
   if (active.length === 0 && !onCheckBringList) return null
 
   return (
@@ -30,7 +35,7 @@ export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; 
       <Card noPadding>
         {active.slice(0, SHOWN).map((b) => {
           const pending = b.status === 'pending'
-          const free = b.cancellation_deadline && new Date(b.cancellation_deadline).getTime() > Date.now() ? b.cancellation_deadline : null
+          const free = freeUntil(b)
           return (
             <Row
               key={b.id}

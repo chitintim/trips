@@ -28,7 +28,7 @@ function words({ view, kind, amount, currency }: MoneyPosition): { title: string
 
 /** During the trip: one row under "Money". */
 export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
-  const payees = usePayees(trip)
+  const payees = usePayees(trip, position?.kind === 'owe' && !position.view.square ? position.amount : null)
   if (!position || (position.view.square && !position.hasExpenses)) return null
   const said = words(position)
   // What you owe is one sentence with who it goes to: "You owe £1,205.45 to Olivia".
@@ -53,7 +53,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const { title, amount } = words(position)
   const since = frozenOn(trip)
   const owe = position.kind === 'owe' && !position.view.square
-  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'Pay any time, or once the organiser freezes balances.'].filter(Boolean)
+  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`, position.view.note, position.view.settleHint, since && `Balances frozen since ${since}`, owe && waiting && 'Pay any time, or once the organiser freezes balances.'].filter(Boolean)
   return (
     <Card data-testid="settle-status-card">
       <div className="space-y-3">

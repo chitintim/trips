@@ -16,6 +16,8 @@ import { setOffLine } from '../../people/lib/setOffLine'
 import { earliestOwnTravelDate } from '../../people/lib/travelDetails'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { OnTripEssentials } from '../../essentials'
+import { showsEssentials } from '../../essentials/lib/essentialsModel'
+import { useOnline } from '../../../lib/useOnline'
 import { KeptExpensesRow } from '../../expenses/quick-capture/KeptExpensesRow'
 import { LeftoverNoticeCard } from '../../organizer'
 import { useTimeline } from '../../../lib/queries/useTimeline'
@@ -88,6 +90,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const { data: events } = useTimeline(trip.id)
   const today = useTripToday(trip)
   const now = useNow()
+  const online = useOnline()
   const navigate = useNavigate()
   const { tick } = useTickTodo(trip.id)
   const { data: sections = [] } = useSections(trip.id)
@@ -123,6 +126,12 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const tracking = trip.confirmation_enabled === true
   // Coming = on the trip; with reply tracking on, only once confirmed.
   const isComing = !!me && (tracking ? status === 'confirmed' : status !== 'declined' && status !== 'cancelled' && status !== 'waitlist')
+
+  // "Good to have" from a week before (or the day before an earlier arrival of one's own), for who is coming and for active organisers.
+  const activeOrganiser = me?.role === 'organizer' && me.active !== false
+  const essentialsEarly = !underway && showsEssentials(trip, today, earliestOwnTravelDate(events ?? [], user?.id)) && ((isComing && me?.active !== false) || activeOrganiser)
+  const goodToHave = essentialsEarly && <OnTripEssentials trip={trip} onOpenPlan={() => onNavigate('plan')} />
+  const addCodes = activeOrganiser && !readOnly && !underway && !essentialsEarly && today <= trip.end_date
 
   const standingReplaces = !readOnly && !!myStanding && standingReplacesAnswerButton(myStanding)
   // "Are you coming?" is the thing on the page: either the question, or (full, place held, replies closed) why it is not being asked.
@@ -217,7 +226,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       saysSquare={saysSquare}
     />
   )
-  const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} omit={[...setupRows, ...(next?.kind === 'organiser' ? next.ids : [])]} />
+  const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} codes={addCodes} omit={[...setupRows, ...(next?.kind === 'organiser' ? next.ids : [])]} />
   const message = tracking && (asking || earlyStage) && <OrganizerMessageCard message={trip.confirmation_message} />
   const whos = (asking || earlyStage) && (
     <WhosInRow participants={brief.participants} trackingOn={tracking} onOpenPeople={() => onNavigate('people')}>
@@ -269,6 +278,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
             </Card>
           </Section>
         )}
+        {goodToHave}
         {todos}
         {organising}
         {notes}
@@ -280,11 +290,14 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         {standingCard}
         <NowNextCard trip={trip} />
         {!write.moneyLocked && (
-          <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
-            Add expense
-          </Button>
+          <div className="space-y-2">
+            <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
+              Add expense
+            </Button>
+            {!online && <p className="text-center text-meta text-[var(--text-muted)]">No signal: it is kept on this phone until you add it.</p>}
+          </div>
         )}
-        <KeptExpensesRow trip={trip} />
+        {!readOnly && <KeptExpensesRow trip={trip} />}
         <OnTripEssentials trip={trip} onOpenPlan={() => onNavigate('plan')} />
         <MoneyNowSection trip={trip} position={position} onNavigate={onNavigate} />
         {todos}
@@ -306,6 +319,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
     )
     body = (
       <>
+        {goodToHave}
         {todos}
         {organising}
         {travel}
@@ -326,6 +340,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       <>
         {standingCard}
         {organiser && <SetupList trip={trip} readOnly={readOnly} />}
+        {goodToHave}
         {todos}
         {organising}
         {message}
@@ -334,7 +349,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         {travel}
         <YourCostCard trip={trip} />
         {bookingStage && (
-          <KeyBookingsCard tripId={trip.id} onCheckBringList={effectiveStage === 'booked_awaiting_departure' ? () => onOpenActions('bring') : undefined} />
+          <KeyBookingsCard tripId={trip.id} listedAbove={essentialsEarly} onCheckBringList={effectiveStage === 'booked_awaiting_departure' ? () => onOpenActions('bring') : undefined} />
         )}
         {activity}
       </>
@@ -347,6 +362,8 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       {first}
       <SinceYouLooked trip={trip} />
       {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
+      {/* On the trip it sits under "Add expense"; at every other stage here, so a deposit written down early is seen. */}
+      {!readOnly && !underway && <KeptExpensesRow trip={trip} />}
       {body}
 
       {me && (

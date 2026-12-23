@@ -189,7 +189,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
           <Card noPadding>
             {items}
             {visible.length > room && (
-              <div className="inset-line flex justify-end px-2 py-1">
+              <div className="inset-line flex justify-end px-2 py-2">
                 <Button size="sm" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
                   {expanded ? 'Show fewer' : `See all ${count}`}
                 </Button>

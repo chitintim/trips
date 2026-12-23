@@ -8,14 +8,14 @@ import type { Db } from '../support/fixtures'
 
 export { test, expect }
 
-export async function sessionPage(page: Page, mock: MockBackend, userId: string, stage: 'before' | 'during' = 'before', change?: (db: Db) => void) {
+export async function sessionPage(page: Page, mock: MockBackend, userId: string, stage: 'before' | 'during' = 'before', change?: (db: Db) => void, at?: string) {
   const p = await page.context().newPage()
   const size = page.viewportSize()
   if (size) await p.setViewportSize(size)
   mock.db = makeDesignDb(stage === 'during' ? { stage: 'during' } : {})
   change?.(mock.db)
   mock.currentUserId = userId
-  const now = stage === 'during' ? NOW_DURING : NOW
+  const now = at ?? (stage === 'during' ? NOW_DURING : NOW)
   mock.clock = now
   await p.clock.install({ time: new Date(now) })
   const session = sessionFor(mock.user(userId))

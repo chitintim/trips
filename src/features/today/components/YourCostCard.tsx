@@ -103,8 +103,9 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const organisers = participants.filter((p) => p.role === 'organizer')
   const names = personNames(organisers.map((p) => ({ ...p.user, id: p.user_id })))
   const owing = !!position && position.kind === 'owe' && !position.view.square
-  // A finished trip says what is owed once, at the top of Today, with Settle up.
-  const over = effectiveTripStage(trip) === 'trip_completed'
+  // On the trip and once it is over, Today says what is owed once, higher up (under "Money", or with Settle up).
+  const stage = effectiveTripStage(trip)
+  const over = stage === 'trip_ongoing' || stage === 'trip_completed'
   // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
   const pay =
     position && !over && !carryovers.isLoading && !settlements.isError && (!view.empty || logged > 0 || owing || position.hasExpenses === false)

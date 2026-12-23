@@ -7,8 +7,10 @@ const none = vi.hoisted(() => () => ({ data: [] }))
 const state = vi.hoisted(() => ({
   essentials: { available: false, items: [] as { id: string; kind: 'door'; label: string; value: string }[], save: vi.fn(), remove: vi.fn() },
   organiser: true,
+  unplaced: [] as string[],
 }))
 vi.mock('../../lib/queries/useEssentials', () => ({ useEssentials: () => state.essentials }))
+vi.mock('../../lib/queries/useTripContacts', () => ({ useUnplacedPeople: () => ({ available: true, ids: state.unplaced, give: vi.fn() }) }))
 vi.mock('../../lib/queries/useBookings', () => ({ useBookings: none }))
 vi.mock('../../lib/queries/useTimeline', () => ({ useTimeline: none }))
 vi.mock('../../lib/queries/usePlaces', () => ({ usePlaces: none }))
@@ -19,11 +21,12 @@ vi.mock('../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ 
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
 
 import { renderWithProviders } from '../../test/renderWithProviders'
+import { OrganiserCodesRow } from './components/OrganiserCodesRow'
 import { OnTripEssentials } from './OnTripEssentials'
 import { ToastProvider } from '../../components/ui'
 import type { Trip } from '../../types'
 
-const trip = { id: 't', name: 'Japow', start_date: '2027-01-24', end_date: '2027-01-31', status: 'trip_ongoing', created_by: 'me' } as unknown as Trip
+const trip = { id: 't', name: 'Japow', start_date: '2027-01-24', end_date: '2027-01-31', status: 'trip_ongoing', created_by: 'me', confirmation_enabled: true } as unknown as Trip
 const ui = () => (
   <ToastProvider>
     <OnTripEssentials trip={trip} onOpenPlan={() => {}} />
@@ -34,9 +37,14 @@ const door = { id: 'c1', kind: 'door' as const, label: 'Front door', value: '447
 
 beforeEach(() => {
   state.organiser = true
+  state.unplaced = []
   state.essentials = { available: true, items: [door], save: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined) }
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+const onDay = (day: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day}T12:00:00Z`) })
 
 describe('codes on Today', () => {
   it('draws nothing while the server does not have them: no card, no promise', () => {
@@ -63,11 +71,12 @@ describe('codes on Today', () => {
   })
 
   it('an organiser adds one, told who sees it', async () => {
+    onDay('2027-01-20')
     state.essentials.items = []
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Add a code or number' }))
     const sheet = screen.getByRole('dialog', { name: 'Add a code or number' })
-    expect(within(sheet).getByText('Everyone who is going can see this. It is never put in an email.')).toBeTruthy()
+    expect(within(sheet).getByText('People who are going can see this. It is never put in an email.')).toBeTruthy()
     fireEvent.change(within(sheet).getByLabelText('Label'), { target: { value: 'Chalet Wi-Fi' } })
     fireEvent.change(within(sheet).getByLabelText('Code or number'), { target: { value: 'snow1234' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
@@ -98,5 +107,69 @@ describe('codes on Today', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await screen.findByText('No connection')
     expect((within(sheet).getByLabelText('Code or number') as HTMLInputElement).value).toBe('9999')
+  })
+})
+
+describe('a place nobody gave', () => {
+  const sentence = 'You said yes after replies closed. An organiser has to give you your place before you can see door codes, tickets and how to pay people.'
+  it('says so in place of the codes, with no button, even when there is nothing else', () => {
+    state.organiser = false
+    state.unplaced = ['me']
+    state.essentials = { ...state.essentials, available: false, items: [] }
+    show()
+    expect(screen.getByText(sentence)).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+  it('a code kept from before the place was lost is not drawn, and is back once it is given', () => {
+    state.organiser = false
+    state.unplaced = ['me']
+    const view = show()
+    expect(screen.queryByText('4471')).toBeNull()
+    state.unplaced = []
+    view.rerender(ui())
+    expect(screen.getByText('4471')).toBeTruthy()
+    expect(screen.queryByText(sentence)).toBeNull()
+  })
+  it('somebody else’s missing place is not theirs, and an organiser reads the codes anyway', () => {
+    state.unplaced = ['me']
+    show()
+    expect(screen.getByText('4471')).toBeTruthy()
+    expect(screen.queryByText(sentence)).toBeNull()
+  })
+})
+
+describe('codes before "Good to have" is on Today (Organising)', () => {
+  const row = (t: Partial<Trip> & Record<string, unknown> = {}) =>
+    renderWithProviders(
+      <ToastProvider>
+        <OrganiserCodesRow trip={{ ...trip, ...t } as Trip} />
+      </ToastProvider>
+    )
+
+  it('names the day people see them, opens when empty, and the form says the same day', () => {
+    onDay('2027-01-03')
+    state.essentials.items = []
+    row()
+    fireEvent.click(screen.getByRole('button', { name: /Add door codes and Wi-Fi.*People who are going see them from 17 Jan/ }))
+    const sheet = screen.getByRole('dialog', { name: 'Codes and numbers' })
+    expect(within(sheet).getByText('Nothing has been added yet.')).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add a code or number' }))
+    expect(screen.getByText('People who are going see this from 17 Jan, a week before the trip. It is never put in an email.')).toBeTruthy()
+  })
+  it('with no replies asked for, everyone on the trip sees them', () => {
+    onDay('2027-01-03')
+    row({ confirmation_enabled: false })
+    fireEvent.click(screen.getByRole('button', { name: /Everyone on the trip sees them from 17 Jan/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add a code or number' }))
+    expect(screen.getByText('Everyone on the trip sees this from 17 Jan, a week before the trip. It is never put in an email.')).toBeTruthy()
+  })
+  it('has no date once the window is open', () => {
+    onDay('2027-01-17')
+    row()
+    expect(screen.getByRole('button', { name: /Add door codes and Wi-Fi.*People who are going see them$/ })).toBeTruthy()
+  })
+  it('draws nothing while the server does not have codes', () => {
+    state.essentials = { ...state.essentials, available: false }
+    expect(row().container.textContent).toBe('')
   })
 })

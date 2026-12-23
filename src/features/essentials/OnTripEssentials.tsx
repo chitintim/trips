@@ -11,7 +11,9 @@ import { usePlaces } from '../../lib/queries/usePlaces'
 import { useSections } from '../../lib/queries/usePlanning'
 import { useTimeline } from '../../lib/queries/useTimeline'
 import { useAllParticipants } from '../../lib/queries/useTrip'
+import { useUnplacedPeople } from '../../lib/queries/useTripContacts'
 import { useTripToday } from '../../lib/time'
+import { earliestOwnTravelDate } from '../people/lib/travelDetails'
 import { usePlanItems } from '../plan/lib/usePlanItems'
 import { outUserIds, withoutOutTravel } from '../plan/lib/travelGrouping'
 import { googleMapsDirectionsUrl } from '../places/components/PlaceChip'
@@ -19,6 +21,7 @@ import { tripWriteState } from '../trip-lifecycle/lib/tripWritable'
 import { AllBookingsSheet } from './components/AllBookingsSheet'
 import { CodeEditor, CodeRow, CodesSheet } from './components/codes'
 import { ShowSheet } from './components/ShowSheet'
+import { UNPLACED_LINE } from './lib/codesWords'
 import { arrivalsLine, bookingViews, bookingsSoon, stayForNight, tomorrowLine } from './lib/essentialsModel'
 import { showBooking, showStay, type ShowThing } from './lib/showThing'
 import type { Trip } from '../../types'
@@ -31,7 +34,7 @@ export interface OnTripEssentialsProps {
 const LINK =
   'inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-body font-semibold text-[var(--text-action)] focus-visible:outline-2 focus-visible:outline-[var(--action)]'
 
-/** On the trip: where we're staying, bookings and references, codes, tomorrow. */
+/** In the last week and on the trip: where we're staying, bookings and references, codes, tomorrow. */
 export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
   const { user } = useAuth()
   const userId = user?.id ?? null
@@ -44,6 +47,9 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
   const { data: people = [] } = useAllParticipants(trip.id)
   const { items } = usePlanItems(trip.id)
   const essentials = useEssentials(trip.id)
+  const unplacedIds = useUnplacedPeople(trip.id).ids
+  // Going, but without a place from an organiser: no codes. An organiser reads them whatever their own place.
+  const unplaced = !canManageTrip && !!userId && unplacedIds.includes(userId)
   const today = useTripToday(trip as unknown as { time_zone?: string | null })
 
   const [showing, setShowing] = useState<ShowThing | null>(null)
@@ -62,12 +68,13 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
       loose: views.filter((v) => !v.eventId && !v.optionId),
       today,
       userId,
+      firstDay: [trip.start_date, earliestOwnTravelDate(events, userId ?? undefined) ?? trip.start_date].sort()[0],
     })
-  }, [items, events, people, views, today, userId])
+  }, [items, events, people, views, today, userId, trip.start_date])
   const arrivals = useMemo(() => arrivalsLine({ events, people, today, userId }), [events, people, today, userId])
 
   const nameOf = (id: string) => people.find((p) => p.user_id === id)?.user?.full_name || 'Someone'
-  const codes = essentials.available ? essentials.items : []
+  const codes = essentials.available && !unplaced ? essentials.items : []
   const canAddCode = essentials.available && canManageTrip && !readOnly
   const onEdit = canAddCode ? (item: Essential) => setEditing({ item }) : undefined
   const inlineCodes = codes.length <= 2 ? codes : []
@@ -78,16 +85,18 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
     .filter((v) => v.id !== stay?.booking?.id)
     .slice(0, crowded ? 0 : codes.length > 0 || (arrivals && tomorrow) ? 1 : 2)
 
-  if (!stay && views.length === 0 && codes.length === 0 && !canAddCode && !tomorrow && !arrivals) return null
+  if (!stay && views.length === 0 && codes.length === 0 && !canAddCode && !tomorrow && !arrivals && !unplaced) return null
 
   return (
     <Section title="Good to have">
       <Card noPadding>
         {stay && (
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2">
-              <p className="text-meta text-[var(--text-muted)]">Where we’re staying</p>
-              <div className="ml-auto flex items-center">
+          // 8px below the address, and between it and "Directions" and "Copy address", so a thumb hits one of them.
+          <div className="mb-2">
+            {/* The links' own empty top is taken back from the card's edge, which pays for the gaps: the card stays under half a phone. */}
+            <div className={`flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-2 ${stay.place || stay.where || stay.address ? '-mt-2' : 'pt-3'}`}>
+              <p className={`text-meta text-[var(--text-muted)] ${stay.place || stay.where || stay.address ? 'pt-2' : ''}`}>Where we’re staying</p>
+              <div className="ml-auto flex items-center gap-2">
                 {(stay.place || stay.where) && (
                   <a
                     className={LINK}
@@ -106,7 +115,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
               type="button"
               aria-haspopup="dialog"
               onClick={() => setShowing(showStay(stay, nameOf))}
-              className="flex min-h-11 w-full gap-3 px-4 pb-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
+              className="mt-2 flex min-h-11 w-full gap-3 px-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]"
             >
               <Icon name="bed" />
               <span className="min-w-0 flex-1 break-words">
@@ -139,6 +148,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
         {inlineCodes.map((item) => (
           <CodeRow key={item.id} item={item} onEdit={onEdit} />
         ))}
+        {unplaced && <p className="inset-line px-4 py-3 text-body text-[var(--text-primary)]">{UNPLACED_LINE}</p>}
         {canAddCode && codes.length <= 2 && <Row write leading={<Icon name="add" />} title="Add a code or number" aria-haspopup="dialog" chevron={false} onClick={() => setEditing({ item: null })} />}
         {/* Who is coming today and what is first tomorrow, in one row. */}
         {(arrivals || tomorrow) && (
@@ -161,7 +171,7 @@ export function OnTripEssentials({ trip, onOpenPlan }: OnTripEssentialsProps) {
       {allOpen && <AllBookingsSheet views={views} onClose={() => setAllOpen(false)} onShow={(v) => setShowing(showBooking(v, nameOf))} />}
       {showing && <ShowSheet tripId={trip.id} thing={showing} onClose={() => setShowing(null)} />}
       {codesOpen && <CodesSheet items={codes} onClose={() => setCodesOpen(false)} onEdit={onEdit} onAdd={canAddCode ? () => setEditing({ item: null }) : undefined} />}
-      {editing && <CodeEditor essentials={essentials} editing={editing.item} onClose={() => setEditing(null)} />}
+      {editing && <CodeEditor trip={trip} essentials={essentials} editing={editing.item} onClose={() => setEditing(null)} />}
     </Section>
   )
 }

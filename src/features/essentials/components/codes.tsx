@@ -3,6 +3,8 @@ import { Banner, Button, Card, ConfirmDiscardSheet, Icon, Input, Modal, Row, Sel
 import { CopyText } from '../../../components/ui/CopyText'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import type { Essential, EssentialKind, UseEssentialsResult } from '../../../lib/queries/useEssentials'
+import { useTripToday } from '../../../lib/time'
+import { codeSeenLine, type CodesTrip } from '../lib/codesWords'
 
 export const KINDS: ReadonlyArray<{ value: EssentialKind; label: string }> = [
   { value: 'wifi', label: 'Wi-Fi' },
@@ -32,11 +34,15 @@ export function CodesSheet({ items, onClose, onEdit, onAdd }: { items: Essential
   return (
     <Modal isOpen onClose={onClose} title="Codes and numbers" size="md">
       <div className="space-y-4">
-        <Card noPadding>
-          {items.map((item) => (
-            <CodeRow key={item.id} item={item} onEdit={onEdit} />
-          ))}
-        </Card>
+        {items.length > 0 ? (
+          <Card noPadding>
+            {items.map((item) => (
+              <CodeRow key={item.id} item={item} onEdit={onEdit} />
+            ))}
+          </Card>
+        ) : (
+          <p className="text-body text-[var(--text-muted)]">Nothing has been added yet.</p>
+        )}
         {onAdd && (
           <Button write variant="secondary" fullWidth onClick={onAdd}>
             Add a code or number
@@ -53,8 +59,9 @@ const same = (a: Essential, b: Essential) => a.kind === b.kind && a.label === b.
  * Add, change or remove one code or number (organisers). If somebody else changes or removes it while this is open, that is said and nothing is
  * written until the button is pressed again.
  */
-export function CodeEditor({ essentials, editing, onClose }: { essentials: UseEssentialsResult; editing: Essential | null; onClose: () => void }) {
+export function CodeEditor({ trip, essentials, editing, onClose }: { trip: CodesTrip; essentials: UseEssentialsResult; editing: Essential | null; onClose: () => void }) {
   const { showToast } = useToast()
+  const today = useTripToday(trip as unknown as { time_zone?: string | null })
   const [seen, setSeen] = useState<Essential | null>(editing)
   const [kind, setKind] = useState<EssentialKind>(editing?.kind ?? 'wifi')
   const [label, setLabel] = useState(editing?.label ?? '')
@@ -125,7 +132,7 @@ export function CodeEditor({ essentials, editing, onClose }: { essentials: UseEs
         <Select label="What kind" value={kind} onChange={(e) => setKind(e.target.value as EssentialKind)} options={[...KINDS]} />
         <Input id="code-label" label="Label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Chalet front door" />
         <Input id="code-value" label="Code or number" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
-        <p className="text-meta text-[var(--text-muted)]">Everyone who is going can see this. It is never put in an email.</p>
+        <p className="text-meta text-[var(--text-muted)]">{codeSeenLine(trip, today)}</p>
       </SheetForm>
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
     </Modal>

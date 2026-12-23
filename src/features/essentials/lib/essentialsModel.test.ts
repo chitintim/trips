@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrivalsLine, bookingViews, bookingsSoon, stayForNight, tomorrowLine, type StayInput } from './essentialsModel'
+import { arrivalsLine, bookingViews, bookingsSoon, essentialsFrom, showsEssentials, stayForNight, tomorrowLine, type StayInput } from './essentialsModel'
 import { tripToday } from '../../../lib/time'
 import type { Booking } from '../../../lib/queries/useBookings'
 import type { PlanItem } from '../../plan/lib/planItems'
@@ -78,5 +78,31 @@ describe('bookings, tomorrow and arrivals', () => {
     expect(arrivalsLine({ events: [arrive('b', '16:00:00'), arrive('a', '14:20:00')], people, today: '2027-01-25', userId: 'me' })).toBe('Arriving today: A, 14:20 · B, 16:00')
     expect(arrivalsLine({ events: ['a', 'b', 'c', 'd', 'me'].map((id) => arrive(id, '10:00')), people, today: '2027-01-25', userId: 'me' })).toContain('and 2 more')
     expect(arrivalsLine({ events: [], people, today: '2027-01-25', userId: 'me' })).toBeNull()
+  })
+})
+
+describe('when "Good to have" shows', () => {
+  it('from seven days before the start to the end of the last day', () => {
+    expect(showsEssentials(trip, '2027-01-16')).toBe(false)
+    expect(showsEssentials(trip, '2027-01-17')).toBe(true)
+    expect(showsEssentials(trip, '2027-01-31')).toBe(true)
+    expect(showsEssentials(trip, '2027-02-01')).toBe(false)
+  })
+  it('from the day before an earlier arrival of one’s own, and never later for a late one', () => {
+    expect(essentialsFrom(trip.start_date, '2027-01-15')).toBe('2027-01-14')
+    expect(showsEssentials(trip, '2027-01-13', '2027-01-15')).toBe(false)
+    expect(showsEssentials(trip, '2027-01-14', '2027-01-15')).toBe(true)
+    expect(showsEssentials(trip, '2027-01-17', '2027-01-26')).toBe(true)
+  })
+  it('goes by the trip’s clock: a Tokyo trip seen from London at 23:00 the evening before', () => {
+    const tokyo = { time_zone: 'Asia/Tokyo' }
+    expect(showsEssentials(trip, tripToday(tokyo, new Date('2027-01-16T14:00:00Z')))).toBe(false)
+    expect(showsEssentials(trip, tripToday(tokyo, new Date('2027-01-16T23:00:00Z')))).toBe(true)
+  })
+  it('says nothing about "tomorrow" until the day before the start', () => {
+    const loose = [{ date: '2027-01-20', title: 'Visa appointment', isStay: false }]
+    const at = (today: string, date: string) => tomorrowLine({ items: [], events: [], loose: [{ ...loose[0], date }], today, userId: 'me', firstDay: trip.start_date })
+    expect(at('2027-01-19', '2027-01-20')).toBeNull()
+    expect(at('2027-01-23', '2027-01-24')?.text).toBe('Tomorrow: Visa appointment')
   })
 })

@@ -3,12 +3,11 @@
  *
  * Every trip below is read twice for the same person: the app's own dashboard hook (`useTrips`, so `my_dashboard()`) and by the app's own to-do rule (`todoSurfaceCore`, so
  * `computeTodos` + `splitHeldTodos`). A kind is in `attention_items`, with the same number, exactly when the engine has such a to-do that is urgent by these rules:
- *   offer = waitlist_offer · reply = rsvp · confirm_payment · pay (a payment row) · questions = answer · receipts = claim on a receipt sent to the table ·
+ *   offer = waitlist_offer · reply = rsvp · confirm_payment · respond_payment (mine, "hasn't arrived") · pay (a payment row) · questions = answer · receipts = claim on a receipt sent to the table ·
  *   todos = an overdue task · offer_place = the organiser's "offer the place".
  *
  * DELIBERATE DIFFERENCES (each has a trip here that shows it):
  *   D1  "Settle up: you owe" on a finished frozen trip with no payment row (needs the ledger): the badge does not count it.
- *   D2  a payment of mine that the receiver says has not arrived (respond_payment): not a kind.
  *   D3  the payer's own receipt chores ("Send to the table", "Sort out the rest"): not counted.
  *   D4  a receipt never sent to the table but with an old claim link: not counted.
  *   D5  a trip I hid from my list asks nothing (the trip itself still does once opened).
@@ -35,7 +34,7 @@ const OTHER = U(953)
 const THIRD = U(954)
 const PEOPLE: Array<[string, string]> = [[ME, 'Mia Member'], [BOSS, 'Bo Boss'], [OTHER, 'Oz Other'], [THIRD, 'Thea Third']]
 
-const KINDS: AttentionKind[] = ['offer', 'reply', 'confirm_payment', 'pay', 'questions', 'receipts', 'todos', 'offer_place']
+const KINDS: AttentionKind[] = ['offer', 'reply', 'confirm_payment', 'respond_payment', 'pay', 'questions', 'receipts', 'todos', 'offer_place']
 type Want = Partial<Record<AttentionKind, number>>
 const items = (w: Want): AttentionItem[] => KINDS.filter((k) => (w[k] ?? 0) > 0).map((kind) => ({ kind, n: w[kind] as number }))
 
@@ -181,12 +180,13 @@ function byTheRule(who: string, shown: Todo[], snapshot: TripSnapshot): Want {
       case 'waitlist_offer': return 'offer'
       case 'rsvp': return 'reply'
       case 'confirm_payment': return 'confirm_payment'
+      case 'respond_payment': return 'respond_payment'
       case 'pay': return t.id.startsWith('pay:settle:') ? null : 'pay' // D1
       case 'answer': return 'questions'
       case 'claim': return !t.id.endsWith(':payer') && sent.has(t.entityId) ? 'receipts' : null // D3, D4
       case 'task': return t.overdue && !(mayNotCome && forEveryone.has(t.entityId)) ? 'todos' : null // needs P7
       case 'org_setup': return t.id === 'org_setup:offer_place' ? 'offer_place' : null
-      default: return null // D2 respond_payment, travel, decide / tie / book
+      default: return null // travel, decide / tie / book
     }
   }
   const want: Want = {}
@@ -250,7 +250,8 @@ const CASES: Case[] = [
   c('payments: to confirm two, frozen', { confirm_payment: 2 }, { frozen: true }, {}, payments({ from: BOSS, to: ME, status: 'marked_paid' }, { from: BOSS, to: ME, status: 'marked_paid', amount: 2 })),
   c('payments: flagged as not arrived', {}, {}, {}, payments({ from: BOSS, to: ME, status: 'marked_paid', disputed: true })),
   c('payments: confirmed', {}, { frozen: true }, {}, payments({ from: BOSS, to: ME, status: 'confirmed' }, { status: 'confirmed' })),
-  c('payments: mine, not arrived (D2)', {}, {}, {}, payments({ status: 'marked_paid', disputed: true })),
+  c('payments: mine, not arrived', { respond_payment: 1 }, {}, {}, payments({ status: 'marked_paid', disputed: true })),
+  c('payments: mine, not arrived, on a finished frozen trip I said no to', { respond_payment: 1 }, { ...asking, start: -20, end: -16, frozen: true }, { [ME]: { cs: 'declined' } }, payments({ status: 'marked_paid', disputed: true })),
   c('payments: not going still pays and confirms', { confirm_payment: 1, pay: 1 }, { ...asking, frozen: true }, { [ME]: { cs: 'declined' } }, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' })),
   c('payments: a finished trip', { confirm_payment: 1, pay: 1 }, { start: -20, end: -16, frozen: true }, {}, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' })),
   // to-dos

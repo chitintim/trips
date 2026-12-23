@@ -68,6 +68,11 @@ describe('replying for someone', () => {
     const made = await mutate(() => useCreateTripInvitation(t), {} as never)
     const code = (made as unknown as { code: string }).code
     sb.signIn(null)
-    expect(await fetchInvitationPreview(code)).toMatchObject({ confirmed_count: 1, capacity: 3, places_left: 2, is_full: false, reply_by: iso(10), organizer_message: 'Are you in?' })
+    // the message is shown only once an organiser has ticked the box (review 115 section 4); the total number of places is not given
+    expect(await fetchInvitationPreview(code)).toMatchObject({ confirmed_count: 1, places_left: 2, is_full: false, reply_by: iso(10), organizer_message: null })
+    await sb.admin(`update public.trips set message_on_invite = true where id = $1`, [t])
+    const shown = await fetchInvitationPreview(code)
+    expect(shown).toMatchObject({ organizer_message: 'Are you in?' })
+    expect(shown).not.toHaveProperty('capacity')
   })
 })

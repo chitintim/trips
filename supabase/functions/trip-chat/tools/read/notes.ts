@@ -1,12 +1,16 @@
 /**
  * get_notes: the trip's notes, newest first (member-written, so wrapped as data).
  * get_essentials: what is kept under "Good to have", LABELS ONLY. The values (door code, Wi-Fi password, numbers) are never selected,
- * so they never reach the model or the chat history.
+ * so they never reach the model or the chat history. "Good to have" is on Today from a week before the start to the last day (review 115
+ * section 3.2), so the answer says from when.
  */
 import type { ToolCtx, ToolModule } from '../types.ts'
 import { tripData } from '../types.ts'
 import { isMissingSchemaError } from '../../../_shared/todos/snapshot.ts'
-import { S, dateWords, failed, personName, readTool, z } from './shared.ts'
+import { formatDayMonth } from '../../../_shared/todos/copy.ts'
+import { earliestOwnTravelDate } from '../../../_shared/todos/deps/travelDetails.ts'
+import { addDays } from '../../../_shared/time/ymd.ts'
+import { S, dateWords, failed, loadData, personName, readTool, z } from './shared.ts'
 import { boundedResult } from './budget.ts'
 
 const NOTE_MAX_CHARS = 700
@@ -39,6 +43,15 @@ export const getNotesTool: ToolModule = readTool({
 
 export const VALUE_PLACE = 'The value is on Today, under Good to have'
 
+/** The first day "Good to have" shows: a week before the start, or the day before the person's own earlier arrival. */
+async function onTodayFrom(ctx: ToolCtx): Promise<string> {
+  const weekBefore = addDays(ctx.trip.start_date.slice(0, 10), -7)
+  const data = await loadData(ctx)
+  const own = data ? earliestOwnTravelDate(data.timeline as unknown as Parameters<typeof earliestOwnTravelDate>[0], ctx.userId) : null
+  const dayBefore = own ? addDays(own.slice(0, 10), -1) : null
+  return dayBefore && dayBefore < weekBefore ? dayBefore : weekBefore
+}
+
 /** The database's rule for who may see essentials, applied here too: organisers, and people who are going (everybody when nobody is asked). */
 function mayRead(ctx: ToolCtx): boolean {
   // In the old shared chat history everybody on the trip would read the answer.
@@ -63,7 +76,11 @@ export const getEssentialsTool: ToolModule = readTool({
     const res = await ctx.client.from('trip_essentials').select('kind, label, sort').eq('trip_id', ctx.tripId).order('sort').order('label')
     if (res.error) return isMissingSchemaError(res.error) ? { content: { entries: [], note: 'Codes and numbers cannot be kept in the app yet.' } } : failed()
     const entries = ((res.data ?? []) as Array<{ kind: string; label: string }>).map((e) => ({ kind: KIND_WORDS[e.kind] ?? 'Other', name: tripData('an organiser', e.label) }))
-    if (entries.length === 0) return { content: { entries, note: 'Nothing has been added yet. An organiser can add it on Today, under Good to have.' } }
+    if (ctx.today > ctx.trip.end_date.slice(0, 10)) return { content: { entries, note: 'Good to have is on Today only until the end of the trip.' } }
+    const from = await onTodayFrom(ctx)
+    const early = ctx.today < from
+    if (entries.length === 0) return { content: { entries, note: `Nothing has been added yet. An organiser can add it on Today, under ${early ? 'Organising' : 'Good to have'}.` } }
+    if (early) return { content: { entries, on_today_from: from, note: `It will be on Today, under Good to have, from ${formatDayMonth(from)}.` } }
     return { content: { entries, note: `${VALUE_PLACE}.` } }
   },
 })

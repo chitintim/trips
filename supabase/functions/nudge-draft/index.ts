@@ -64,14 +64,13 @@ Deno.serve(async (req) => {
     // Minimal context under the caller's JWT: trip name and the target's first name.
     const [tripRes, targetRes] = await Promise.all([
       supabaseClient.from('trips').select('id, name, location').eq('id', request.trip_id).single(),
-      supabaseClient.from('users').select('full_name, first_name, email').eq('id', request.target_user_id).single(),
+      supabaseClient.from('users').select('full_name, first_name').eq('id', request.target_user_id).single(),
     ])
     if (tripRes.error || !tripRes.data) throw new NotFoundError('Trip not found')
 
     const targetName =
       targetRes.data?.first_name ||
       targetRes.data?.full_name?.split(' ')[0] ||
-      targetRes.data?.email?.split('@')[0] ||
       'there'
 
     const deepLink = nudgeDeepLink(appBaseUrl(), request.trip_id, request.blocker_type, request.blocker_entity_id)

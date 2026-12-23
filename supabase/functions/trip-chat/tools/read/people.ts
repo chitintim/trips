@@ -104,7 +104,7 @@ export const getPeopleTool: ToolModule = readTool({
     return {
       content: boundedResult(
         {
-          reply_tracking: tracking ? 'on' : 'off: replies to "Are you coming?" are not being tracked for this trip',
+          reply_tracking: tracking ? 'on' : 'off: replies to "Are you coming?" are not asked for on this trip',
           count: people.length,
           ...(tracking ? { replies: counts } : {}),
           ...(places ? { places } : {}),

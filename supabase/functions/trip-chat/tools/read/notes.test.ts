@@ -65,7 +65,31 @@ Deno.test('get_essentials: names only, never a value, and where to read it', asy
   const d = db()
   const c = await call('get_essentials', makeCtx(d, 'sam'))
   assertEquals(c.entries.map((e: Any) => e.kind), ['Door', 'Wi-Fi'])
-  assertStringIncludes(c.note, 'The value is on Today, under Good to have')
+  // the fixture's trip starts on 10 December and today is 17 November: more than a week away (review 115 section 3.2)
+  assertEquals([c.note, c.on_today_from], ['It will be on Today, under Good to have, from 3 Dec.', '2026-12-03'])
+  assertFalse(text(c).includes('SECRET-VALUE'))
+})
+
+Deno.test('get_essentials: from a week before the start to the last day, or from the day before an earlier arrival', async () => {
+  const at = async (today: string, events: Any[] = []) => {
+    const d = db()
+    d.tables.trip_timeline_events = events
+    return await call('get_essentials', makeCtx(d, 'sam', { today, now: new Date(`${today}T12:00:00Z`) }))
+  }
+  const HERE = 'The value is on Today, under Good to have.'
+  assertEquals((await at('2026-12-02')).note, 'It will be on Today, under Good to have, from 3 Dec.')
+  for (const day of ['2026-12-03', '2026-12-10', '2026-12-13']) {
+    const c = await at(day)
+    assertEquals([c.note, c.on_today_from], [HERE, undefined], day)
+  }
+  assertEquals((await at('2026-12-14')).note, 'Good to have is on Today only until the end of the trip.')
+  // their own arrival nine days early: from the day before it
+  const arrival = [{ id: 'ev', trip_id: IDS.trip, title: 'Arrive', category: 'flight', event_date: '2026-12-01', participant_ids: [IDS.sam], metadata: { travel_details: true, direction: 'arrival' } }]
+  assertEquals((await at('2026-11-29', arrival)).on_today_from, '2026-11-30')
+  assertEquals((await at('2026-11-30', arrival)).note, HERE)
+  // somebody else's early arrival moves nothing
+  assertEquals((await at('2026-11-30', [{ ...arrival[0], participant_ids: [IDS.ana] }])).on_today_from, '2026-12-03')
+  const c = await at('2026-11-20')
   assertFalse(text(c).includes('SECRET-VALUE'))
 })
 

@@ -283,6 +283,7 @@ export function ItemizedEditorScreen({
             <Button
               variant="primary"
               fullWidth
+              write
               onClick={() => void handleSaveClick()}
               isLoading={isSaving || checking}
               disabled={noOneChosen || hasProblems}
@@ -313,6 +314,7 @@ export function ItemizedEditorScreen({
           </Button>
           <Button
             variant="danger"
+            write
             onClick={() => {
               setPendingClear(null)
               void guarded(runSave)

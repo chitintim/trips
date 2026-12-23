@@ -1012,6 +1012,29 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    nn: 134,
+    screen: 'money',
+    state: 'scan-currency-question',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    before: ({ mock }) => mock.override({ match: (t) => t === 'functions/parse-receipt', body: { success: true, data: scanned() } }),
+    act: async (c) => {
+      await tap(c, 'Add expense', button(c.page, 'Add expense'))
+      const chooser = c.page.waitForEvent('filechooser')
+      await tap(c, 'Scan or attach a receipt', button(c.page, /Scan or attach a receipt/))
+      await tap(c, 'Choose a photo or PDF', button(c.page, 'Choose a photo or PDF'))
+      await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: RECEIPT_PNG })
+      await expect(c.page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue(/Uoharu/, { timeout: 20_000 })
+      await idle(c.page)
+      const d = dialog(c.page)
+      await tap(c, 'the currency', button(d, /^Currency: JPY/))
+      await dialog(c.page).getByRole('textbox', { name: 'Search currency' }).fill('GBP')
+      await tap(c, 'pounds', button(dialog(c.page), /^GBP/).last())
+      await expect(c.page.getByText(/The receipt was read as/)).toBeVisible()
+      await c.page.getByText(/The receipt was read as/).scrollIntoViewIfNeeded()
+    },
+  },
+  {
     nn: 133,
     screen: 'admin',
     state: 'invitations',

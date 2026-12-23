@@ -769,7 +769,7 @@ export function ExpenseEditorWizard({
             ))}
           </div>
           <div className="-mx-4">{receiptSlot}</div>
-          <Button type="submit" variant="primary" fullWidth isLoading={isSaving} missing={draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
+          <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} missing={draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
             Save details
           </Button>
         </form>
@@ -1047,7 +1047,7 @@ export function ExpenseEditorWizard({
               {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}
             </p>
             <div className="flex flex-col gap-2">
-              <Button variant="danger" fullWidth onClick={handleDelete} isLoading={deleteExpense.isPending}>
+              <Button variant="danger" fullWidth write onClick={handleDelete} isLoading={deleteExpense.isPending}>
                 Delete expense
               </Button>
               <Button variant="secondary" fullWidth onClick={() => setConfirmingDelete(false)} disabled={deleteExpense.isPending}>

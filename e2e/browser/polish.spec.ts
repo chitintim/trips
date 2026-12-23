@@ -150,3 +150,20 @@ test('the answer flow: Back and Next keep what was chosen', async ({ page, mock 
   await expect(sheet.getByText(/^Question 1 of/)).toBeVisible()
   await expect.poll(chosen).toBe('true')
 })
+
+test('the expense editor, offline: its Save is unavailable and writes nothing, and comes back with the connection', async ({ page, mock, context }) => {
+  await openScreen(page, mock, screen(58))
+  const sheet = page.getByRole('dialog').last()
+  await sheet.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
+  const save = sheet.getByRole('button', { name: /^Add ¥/ })
+  await expect(save).not.toHaveAttribute('aria-disabled', 'true')
+  const before = mock.writes.length
+  await context.setOffline(true)
+  await expect(save).toHaveAttribute('aria-disabled', 'true')
+  await save.click({ force: true })
+  await sheet.getByRole('textbox', { name: 'What was it for?' }).press('Enter')
+  await expect(sheet).toBeVisible()
+  expect(mock.writes.length).toBe(before)
+  await context.setOffline(false)
+  await expect(save).not.toHaveAttribute('aria-disabled', 'true')
+})

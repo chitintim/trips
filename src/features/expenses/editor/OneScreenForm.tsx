@@ -280,7 +280,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       </div>
 
       {isEdit && onDelete && (
-        <Button type="button" variant="danger-quiet" fullWidth onClick={onDelete} disabled={isSaving}>
+        <Button type="button" variant="danger-quiet" fullWidth onClick={onDelete} disabled={isSaving} write>
           Delete
         </Button>
       )}
@@ -304,7 +304,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           </div>
         ) : (
           // "Add" comes up where "Just split the total" was: the second tap of a double tap must not save.
-          <Button type="submit" form={formId} variant="primary" fullWidth missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
+          <Button type="submit" form={formId} variant="primary" fullWidth write missing={problem} isLoading={isSaving} onClick={(e) => e.detail > 1 && e.preventDefault()}>
             {problem ? (isEdit ? 'Save changes' : 'Add expense') : buttonLabel}
           </Button>
         )}

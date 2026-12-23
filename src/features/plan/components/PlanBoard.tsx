@@ -23,6 +23,14 @@ import { DerivedMilestoneRow } from './DerivedMilestoneRow'
 import { CompanionSuggestionCard } from './CompanionSuggestionCard'
 import { EventEditorSheet } from '../../timeline/components/EventEditorSheet'
 import { AddToPlanSheet } from './AddToPlanSheet'
+import { RowTime } from './RowTime'
+import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { ShowSheet } from '../../essentials/components/ShowSheet'
+import { bookingViews, type BookingView } from '../../essentials/lib/essentialsModel'
+import { showBooking, type ShowThing } from '../../essentials/lib/showThing'
+import { usePlanShare } from '../lib/usePlanShare'
+import { formatDay } from '../../../lib/time/format'
+import type { AnnounceChange } from './useTellGroup'
 import { useAddIntents } from '../lib/useAddToPlanSave'
 import { groupPlanItemsByDate } from '../lib/planItems'
 import { selectDaysItems } from '../lib/questionsModel'
@@ -73,6 +81,8 @@ export interface PlanBoardProps {
   /** Gates organiser-only chrome on this lens (making a derived milestone a real event). */
   isOrganizer?: boolean
   onOpenItem: (item: PlanItem) => void
+  /** An entry made from a suggestion was changed or removed. */
+  onChanged?: AnnounceChange
 }
 
 /**
@@ -80,7 +90,7 @@ export interface PlanBoardProps {
  * (runs of empty days share one heading), and "After the trip". On the trip the past days fold away and today is first. Questions live in the
  * Questions lens. Day headings stick under the Plan control (z-20: header, control, day).
  */
-export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions }: PlanBoardProps) {
+export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions, onChanged }: PlanBoardProps) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -152,10 +162,23 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     for (const m of milestones) map.set(m.date, [...(map.get(m.date) ?? []), m])
     return map
   }, [milestones])
+  const views = useMemo(() => bookingViews({ bookings: bookings || [], events: events || [], places: places || [], sections: sections || [] }), [bookings, events, places, sections])
+  // A booking on no plan entry is still on its day, once: not where a stay or flight row above already is it.
+  const looseByDate = useMemo(() => {
+    const drawn = new Set(milestones.map((m) => m.sourceBookingId))
+    const map = new Map<string, BookingView[]>()
+    for (const v of views) if (v.date && !v.eventId && !v.optionId && !drawn.has(v.id)) map.set(v.date, [...(map.get(v.date) ?? []), v])
+    return map
+  }, [views, milestones])
   const dayDates = useMemo(
-    () => boardDays([...shown.filter((i) => i.date).map((i) => i.date as string), ...milestones.map((m) => m.date)], trip.start_date, trip.end_date),
-    [shown, milestones, trip.start_date, trip.end_date]
+    () => boardDays([...shown.filter((i) => i.date).map((i) => i.date as string), ...milestones.map((m) => m.date), ...looseByDate.keys()], trip.start_date, trip.end_date),
+    [shown, milestones, looseByDate, trip.start_date, trip.end_date]
   )
+  const share = usePlanShare(trip, items)
+  const [sharing, setSharing] = useState<string | null>(null)
+  const [showing, setShowing] = useState<ShowThing | null>(null)
+  const nameOf = (id: string) => everyone?.find((p) => p.user_id === id)?.user?.full_name || 'Someone'
+  const open = (v: BookingView) => () => setShowing(showBooking(v, nameOf))
 
   // Companion suggestions (UX_REDESIGN.md Part 3 "Ambient AI" #3): a
   // conservative rule engine over data already loaded here — no AI calls.
@@ -235,7 +258,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   const today = useTripToday({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null })
   const finished = isTripFinished(trip)
   const onTrip = !finished && today >= trip.start_date && today <= trip.end_date
-  const hasContent = (date: string) => !!byDate.get(date)?.length || !!milestonesByDate.get(date)?.length
+  const hasContent = (date: string) => !!byDate.get(date)?.length || !!milestonesByDate.get(date)?.length || !!looseByDate.get(date)?.length
 
   const before = dayDates.filter((d) => d < trip.start_date)
   const after = dayDates.filter((d) => d > trip.end_date)
@@ -272,14 +295,30 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     const entries = mergeDayEntries(grouped ? dayItems.filter((i) => !grouped.has(i.id)) : dayItems, grouping?.groups ?? [])
     const rowDate = showDate ? date : null
     return [
-      ...(milestonesByDate.get(date) || []).map((m) => (
+      ...(milestonesByDate.get(date) || []).map((m) => {
+        const view = views.find((v) => v.id === m.sourceBookingId)
+        return (
         <DerivedMilestoneRow
+          reference={view?.reference}
+          onOpen={view && open(view)}
           key={m.derivedKey}
           milestone={m}
           date={rowDate}
           onMaterialize={handleMaterialize}
           isMaterializing={materializingKeys.has(m.derivedKey)}
           canMaterialize={isOrganizer && !readOnly}
+        />
+        )
+      }),
+      ...(looseByDate.get(date) || []).map((v) => (
+        <Row
+          key={v.id}
+          leading={<RowTime date={rowDate} icon="ticket" />}
+          title={v.title}
+          meta={v.reference ? `Ref ${v.reference}` : undefined}
+          chevron={false}
+          aria-haspopup="dialog"
+          onClick={open(v)}
         />
       )),
       ...entries.map((entry) =>
@@ -316,7 +355,14 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         id={dayAnchorId(date)}
         title={header.label}
         note={`${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
-        action={addButton(date, header.label)}
+        action={
+          ((share.hasDay(date) && !readOnly) || canAdd) && (
+            <div className="flex items-center gap-2">
+              {share.hasDay(date) && !readOnly && <IconButton icon="share" label={`Share ${formatDay(date)}`} onClick={() => setSharing(date)} />}
+              {addButton(date, header.label)}
+            </div>
+          )
+        }
       >
         <SwipeCard previous={dateOf(list[index - 1])} next={dateOf(list[index + 1])}>
           {hasContent(date) ? rowsFor(date, false) : <p className="p-4 text-body text-[var(--text-muted)]">Nothing planned today.</p>}
@@ -385,7 +431,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       </Card>
     ) : null
 
-  const empty = shown.length === 0 && unplaced.length === 0 && milestones.length === 0
+  const empty = shown.length === 0 && unplaced.length === 0 && milestones.length === 0 && looseByDate.size === 0
   const pastCount = pastBlocks.length + (onTrip && before.some(hasContent) ? 1 : 0)
 
   return (
@@ -430,6 +476,9 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         </>
       )}
 
+      {sharing && <ShareMessageSheet key={sharing} title={`Share ${formatDay(sharing)}`} message={share.day(sharing)} onClose={() => setSharing(null)} />}
+      {showing && <ShowSheet tripId={trip.id} thing={showing} onClose={() => setShowing(null)} />}
+
       {canAdd && <AddToPlanSheet isOpen={addOnDate !== null} onClose={() => setAddOnDate(null)} trip={trip} defaultDate={addOnDate ?? undefined} />}
 
       {/* Accepting a suggestion opens the ordinary event form, filled in: nothing is saved without the organiser. */}
@@ -448,6 +497,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
           }}
           trip={trip}
           event={null}
+          onChanged={onChanged}
           defaultDate={acceptingSuggestion?.prefill.event_date}
           defaults={
             acceptingSuggestion

@@ -1,7 +1,15 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Card, Deadline, Icon, Row, Section } from '../../../components/ui'
 import { useBookings } from '../../../lib/queries/useBookings'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
+import { usePlaces } from '../../../lib/queries/usePlaces'
+import { useSections } from '../../../lib/queries/usePlanning'
+import { useTimeline } from '../../../lib/queries/useTimeline'
+import { useAllParticipants } from '../../../lib/queries/useTrip'
+import { ShowSheet } from '../../essentials/components/ShowSheet'
+import { bookingViews } from '../../essentials/lib/essentialsModel'
+import { showBooking, type ShowThing } from '../../essentials/lib/showThing'
 
 const SHOWN = 5
 
@@ -9,6 +17,11 @@ const SHOWN = 5
 export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; onCheckBringList?: () => void }) {
   const navigate = useNavigate()
   const { data: bookings = [] } = useBookings(tripId)
+  const { data: events = [] } = useTimeline(tripId)
+  const { data: places = [] } = usePlaces(tripId)
+  const { data: sections = [] } = useSections(tripId)
+  const { data: people = [] } = useAllParticipants(tripId)
+  const [showing, setShowing] = useState<ShowThing | null>(null)
   const active = bookings.filter((b) => b.status !== 'cancelled')
   if (active.length === 0 && !onCheckBringList) return null
 
@@ -37,12 +50,21 @@ export function KeyBookingsCard({ tripId, onCheckBringList }: { tripId: string; 
                 ) : undefined
               }
               trailing={pending ? undefined : <Badge variant="success">Booked</Badge>}
-              onClick={b.option_id ? () => navigate({ search: DEEP_LINKS.item(b.option_id as string) }) : undefined}
+              // Its place on the plan, else the booking itself, large.
+              onClick={
+                b.option_id
+                  ? () => navigate({ search: DEEP_LINKS.item(b.option_id as string) })
+                  : () => {
+                      const view = bookingViews({ bookings: [b], events, places, sections })[0]
+                      setShowing(showBooking(view, (id) => people.find((p) => p.user_id === id)?.user?.full_name || 'Someone'))
+                    }
+              }
             />
           )
         })}
         {onCheckBringList && <Row leading={<Icon name="bring" />} title="Check the bring list" onClick={onCheckBringList} />}
       </Card>
+      {showing && <ShowSheet tripId={tripId} thing={showing} onClose={() => setShowing(null)} />}
     </Section>
   )
 }

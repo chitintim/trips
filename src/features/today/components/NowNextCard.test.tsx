@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 
 const items = vi.hoisted(() => ({ current: [] as unknown[] }))
+vi.mock('../../../lib/time', async (original) => {
+  const time = await original<typeof import('../../../lib/time')>()
+  return { ...time, formatPlanTime: (t: string, date: string, tz: string) => time.formatPlanTime(t, date, tz, 'Europe/London') }
+})
 vi.mock('../../plan', async () => ({ pickNowNext: (await import('../../plan/lib/nowNext')).pickNowNext, usePlanItems: () => ({ items: items.current }) }))
 vi.mock('../../../lib/queries/usePlaces', () => ({ usePlaces: () => ({ data: [] }) }))
 vi.mock('../../places', () => ({ googleMapsDirectionsUrl: () => '' }))
-vi.mock('../../timeline', () => ({ formatTime: (t: string) => t.slice(0, 5) }))
 
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { NowNextCard } from './NowNextCard'
@@ -35,14 +38,14 @@ describe('NowNextCard', () => {
     expect(screen.getByText('Now')).toBeTruthy()
     expect(screen.getByText('Ski lesson')).toBeTruthy()
     expect(screen.getByText('Dinner')).toBeTruthy()
-    expect(screen.getByText('19:30 local')).toBeTruthy()
+    expect(screen.getByText('19:30 Tokyo time')).toBeTruthy()
     expect(screen.queryByText('Hotel')).toBeNull()
   })
 
   it('names the day of an item that is not today, and renders nothing when there is nothing timed', () => {
     items.current = [item({ id: 'museum', title: 'Museum', date: '2027-01-13', startTime: '10:00:00' })]
     const first = renderWithProviders(<NowNextCard trip={trip} />)
-    expect(screen.getByText('Wed 13 Jan 10:00 local')).toBeTruthy()
+    expect(screen.getByText('Wed 13 Jan 10:00 Tokyo time')).toBeTruthy()
     first.unmount()
     items.current = [item({ id: 'hotel', title: 'Hotel', allDay: true })]
     const { container } = renderWithProviders(<NowNextCard trip={trip} />)

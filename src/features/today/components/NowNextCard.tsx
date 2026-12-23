@@ -5,8 +5,7 @@ import { pickNowNext, usePlanItems } from '../../plan'
 import type { PlanItem } from '../../plan'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { googleMapsDirectionsUrl } from '../../places'
-import { formatTime } from '../../timeline'
-import { formatDay, tripWallClock, useNow } from '../../../lib/time'
+import { formatDay, formatPlanTime, tripWallClock, tripZone, useNow } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { Trip } from '../../../types'
 
@@ -23,21 +22,27 @@ export function NowNextCard({ trip }: NowNextCardProps) {
   const { items } = usePlanItems(trip.id)
   const { data: places = [] } = usePlaces(trip.id)
   // database.types.ts does not carry trips.time_zone yet
-  const clock = tripWallClock(trip as unknown as { time_zone?: string | null }, useNow())
+  const zoned = trip as unknown as { time_zone?: string | null }
+  const clock = tripWallClock(zoned, useNow())
   const { now, next } = pickNowNext(items, clock)
 
   if (!now && !next) return null
 
   const row = (item: PlanItem, label: 'Now' | 'Next') => {
     const place = item.placeId ? places.find((p) => p.id === item.placeId) : null
-    const when = `${item.date === clock.date ? '' : `${formatDay(item.date)} `}${formatTime(item.startTime!)} local`
+    // The destination's clock; its name is said only when the phone's differs (docs/TIME.md).
+    const when = `${item.date === clock.date ? '' : `${formatDay(item.date)} `}${formatPlanTime(item.startTime!, item.date!, tripZone(zoned))}`
+    const note = item.description?.split('\n').map((line) => line.trim()).find(Boolean)
     return (
       <Row
         key={label}
         leading={<Icon name={label === 'Now' ? 'clock' : 'forward'} />}
         title={item.title}
         meta={
-          <MetaText parts={[<span className={label === 'Now' ? 'font-semibold text-[var(--text-success)]' : 'font-semibold'}>{label}</span>, <span>{when}</span>, place?.name]} />
+          <>
+            <MetaText parts={[<span className={label === 'Now' ? 'font-semibold text-[var(--text-success)]' : 'font-semibold'}>{label}</span>, <span>{when}</span>, place?.name]} />
+            {note && <span className="block">{note}</span>}
+          </>
         }
         onClick={() => navigate({ search: DEEP_LINKS.item(item.id) })}
         action={

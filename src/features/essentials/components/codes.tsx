@@ -1,0 +1,133 @@
+import { useState } from 'react'
+import { Banner, Button, Card, ConfirmDiscardSheet, Icon, Input, Modal, Row, Select, SheetForm, useToast } from '../../../components/ui'
+import { CopyText } from '../../../components/ui/CopyText'
+import { useUnsavedChangesGuard } from '../../../lib/forms'
+import type { Essential, EssentialKind, UseEssentialsResult } from '../../../lib/queries/useEssentials'
+
+export const KINDS: ReadonlyArray<{ value: EssentialKind; label: string }> = [
+  { value: 'wifi', label: 'Wi-Fi' },
+  { value: 'door', label: 'Door code' },
+  { value: 'contact', label: 'Phone number' },
+  { value: 'other', label: 'Something else' },
+]
+
+const ICON = { wifi: 'key', door: 'lock', contact: 'message', other: 'info' } as const
+
+/** One code or number with Copy. An organiser's tap opens it to change. */
+export function CodeRow({ item, onEdit }: { item: Essential; onEdit?: (item: Essential) => void }) {
+  return (
+    <Row
+      leading={<Icon name={ICON[item.kind]} />}
+      title={item.label}
+      meta={<span className="select-text">{item.value}</span>}
+      chevron={false}
+      onClick={onEdit ? () => onEdit(item) : undefined}
+      aria-haspopup={onEdit ? 'dialog' : undefined}
+      action={<CopyText text={item.value} what={item.label} />}
+    />
+  )
+}
+
+export function CodesSheet({ items, onClose, onEdit, onAdd }: { items: Essential[]; onClose: () => void; onEdit?: (item: Essential) => void; onAdd?: () => void }) {
+  return (
+    <Modal isOpen onClose={onClose} title="Codes and numbers" size="md">
+      <div className="space-y-4">
+        <Card noPadding>
+          {items.map((item) => (
+            <CodeRow key={item.id} item={item} onEdit={onEdit} />
+          ))}
+        </Card>
+        {onAdd && (
+          <Button write variant="secondary" fullWidth onClick={onAdd}>
+            Add a code or number
+          </Button>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+const same = (a: Essential, b: Essential) => a.kind === b.kind && a.label === b.label && a.value === b.value
+
+/**
+ * Add, change or remove one code or number (organisers). If somebody else changes or removes it while this is open, that is said and nothing is
+ * written until the button is pressed again.
+ */
+export function CodeEditor({ essentials, editing, onClose }: { essentials: UseEssentialsResult; editing: Essential | null; onClose: () => void }) {
+  const { showToast } = useToast()
+  const [seen, setSeen] = useState<Essential | null>(editing)
+  const [kind, setKind] = useState<EssentialKind>(editing?.kind ?? 'wifi')
+  const [label, setLabel] = useState(editing?.label ?? '')
+  const [value, setValue] = useState(editing?.value ?? '')
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const live = seen ? essentials.items.find((i) => i.id === seen.id) : undefined
+  const dirty = kind !== (editing?.kind ?? 'wifi') || label !== (editing?.label ?? '') || value !== (editing?.value ?? '')
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(dirty)
+
+  /** True when the write must wait: the thing is not what this form was opened on. */
+  const overtaken = () => {
+    if (!seen) return false
+    if (!live) {
+      setSeen(null)
+      setNotice('Someone else removed this while you were editing. Press the button again to add it back.')
+      return true
+    }
+    if (!same(live, seen)) {
+      setSeen(live)
+      setNotice(`Someone else changed this while you were editing: it is now "${live.label}: ${live.value}". Press the button again to use yours.`)
+      return true
+    }
+    return false
+  }
+
+  const run = async (work: () => Promise<void>, failure: string, done: string) => {
+    setPending(true)
+    try {
+      await work()
+      showToast({ type: 'success', message: done })
+      onClose()
+    } catch (err) {
+      showToast({ type: 'error', message: failure, description: err instanceof Error ? err.message : undefined })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const save = () => {
+    if (overtaken()) return
+    return run(() => essentials.save({ ...(seen && { id: seen.id }), kind, label: label.trim(), value: value.trim() }), "Couldn't save it", 'Saved')
+  }
+  const remove = () => {
+    if (!seen || overtaken()) return
+    return run(() => essentials.remove(seen.id), "Couldn't remove it", 'Removed')
+  }
+
+  const missing = !label.trim() ? { text: 'Say what it is.', field: 'code-label' } : !value.trim() ? { text: 'Type the code or number.', field: 'code-value' } : null
+
+  return (
+    <Modal isOpen onClose={() => confirmClose(onClose)} title={editing ? 'Change code or number' : 'Add a code or number'} size="md">
+      <SheetForm
+        onSubmit={save}
+        submitLabel="Save"
+        pending={pending}
+        missing={missing}
+        autoFocusSingleField={false}
+        extraActions={
+          seen ? (
+            <Button write type="button" variant="danger-quiet" onClick={remove} disabled={pending}>
+              Remove
+            </Button>
+          ) : undefined
+        }
+      >
+        {notice && <Banner tone="warn" role="alert" title={notice} />}
+        <Select label="What kind" value={kind} onChange={(e) => setKind(e.target.value as EssentialKind)} options={[...KINDS]} />
+        <Input id="code-label" label="Label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Chalet front door" />
+        <Input id="code-value" label="Code or number" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
+        <p className="text-meta text-[var(--text-muted)]">Everyone who is going can see this. It is never put in an email.</p>
+      </SheetForm>
+      <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+    </Modal>
+  )
+}

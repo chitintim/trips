@@ -14,10 +14,14 @@ export interface DerivedMilestoneRowProps {
   canMaterialize?: boolean
   /** Before and after the trip, the row carries its own date. */
   date?: string | null
+  /** The booking's reference, said on the row. */
+  reference?: string | null
+  /** Shows the booking large. */
+  onOpen?: () => void
 }
 
 /** A stay or a flight that is in the bookings but not yet on the plan itself. It follows the booking until an organiser makes it an event. */
-export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing, canMaterialize = true, date = null }: DerivedMilestoneRowProps) {
+export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing, canMaterialize = true, date = null, reference = null, onOpen }: DerivedMilestoneRowProps) {
   const until = milestone.endDate !== milestone.date ? `until ${formatDay(milestone.endDate)}` : null
   const title = readableTitle(milestone.title).text
   const row = (
@@ -25,7 +29,10 @@ export function DerivedMilestoneRow({ milestone, onMaterialize, isMaterializing,
       className="min-w-0 flex-1 basis-64 !border-t-0"
       leading={<RowTime date={date} icon={ICON[milestone.kind]} />}
       title={title}
-      meta={[milestone.subtitle, until].filter(Boolean).join(', ') || undefined}
+      meta={[[milestone.subtitle, until].filter(Boolean).join(', '), reference && `Ref ${reference}`].filter(Boolean).join(' · ') || undefined}
+      chevron={false}
+      aria-haspopup={onOpen ? 'dialog' : undefined}
+      onClick={onOpen}
     />
   )
   // The words keep their room: where the button does not fit beside them it goes on a line of its own under them.

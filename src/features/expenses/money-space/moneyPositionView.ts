@@ -96,22 +96,27 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     const hasWaiting = eq.sentWaiting > 0 || eq.receivedWaiting > 0
     if (eq.kind === 'owe') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you owed' : 'So far you owe', amount: money(eq.ledgerAmount), sign: '=', strong: true })
     else if (eq.kind === 'owed') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you were owed' : "So far you're owed", amount: money(eq.ledgerAmount), sign: '=', strong: true })
-    else rows.push({ key: 'ledger', label: 'All square', amount: null, sign: '=', strong: true })
+    else rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you were all square' : 'All square', amount: null, sign: '=', strong: true })
   }
 
-  const waitingOn = eq.sentPayments.filter((p) => p.status === 'marked_paid').map((p) => p.counterpartyName)
+  // Signs by direction, the same as "You paid back" and "Paid back to you"; the last row is always the headline's figure.
+  const waitingOn = eq.sentPayments.filter((p) => p.counted).map((p) => p.counterpartyName)
   if (eq.sentWaiting > 0) {
-    rows.push({ key: 'sent-waiting', label: `Sent, waiting for ${who(waitingOn)} to confirm`, amount: money(eq.sentWaiting), sign: '−' })
+    rows.push({ key: 'sent-waiting', label: `Sent, waiting for ${who(waitingOn)} to confirm`, amount: money(eq.sentWaiting), sign: '+' })
   }
-  const waitingFrom = eq.receivedPayments.filter((p) => p.status === 'marked_paid').map((p) => p.counterpartyName)
+  const waitingFrom = eq.receivedPayments.filter((p) => p.counted).map((p) => p.counterpartyName)
   if (eq.receivedWaiting > 0) {
     rows.push({ key: 'received-waiting', label: `${who(waitingFrom)} ${new Set(waitingFrom).size === 1 ? 'says' : 'say'} they've paid you, confirm receipt`, amount: money(eq.receivedWaiting), sign: '−' })
   }
 
   if (eq.sentWaiting > 0 || eq.receivedWaiting > 0) {
-    if (eq.overpaid > 0) rows.push({ key: 'left', label: `You've sent ${money(eq.overpaid)} too much`, amount: null, sign: '=', strong: true })
-    else if (eq.kind === 'owe') rows.push({ key: 'left', label: eq.remainingToPay > 0 ? 'Still to pay' : 'Nothing more to pay once confirmed', amount: eq.remainingToPay > 0 ? money(eq.remainingToPay) : null, sign: '=', strong: true })
-    else if (eq.kind === 'owed') rows.push({ key: 'left', label: eq.remainingToReceive > 0 ? `You're owed ${money(eq.remainingToReceive)}` : 'Nothing more due once you confirm', amount: null, sign: '=', strong: true })
+    const left = (label: string, amount: string | null = null) => rows.push({ key: 'left', label, amount, sign: '=', strong: true })
+    if (eq.overpaid > 0) left(`You've sent ${money(eq.overpaid)} too much`)
+    else if (eq.position < 0) left('Still to pay', money(-eq.position))
+    else if (eq.position > 0) left(`You're owed ${money(eq.position)}`)
+    else if (eq.receivedWaiting === 0) left('Nothing more to pay once confirmed')
+    else if (eq.sentWaiting === 0) left('Nothing more due once you confirm')
+    else left('All square')
   }
 
   // Suggested rows only mean something while balances are frozen (computeTodos). Never printed next to "square".

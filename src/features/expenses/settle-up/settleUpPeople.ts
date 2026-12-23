@@ -1,4 +1,5 @@
 import { withMoneyParticipants } from '../lib/balances'
+import { countWaiting } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { SettleUpPerson } from './settleUpLogic'
@@ -30,7 +31,8 @@ export function buildSettleUpPeople(input: {
   const allById = new Map(input.all.map((p) => [p.user_id, p]))
   const activeIds = input.active.map((p) => p.user_id)
   const activeSet = new Set(activeIds)
-  const ids = withMoneyParticipants(activeIds, input.expenses, input.settlements, input.baseCurrency, input.carryovers)
+  // The same people as `positions`: somebody known only from a waiting payment is one of them.
+  const ids = withMoneyParticipants(activeIds, input.expenses, countWaiting(input.settlements, input.baseCurrency), input.baseCurrency, input.carryovers)
   return ids.map((userId) => {
     const row = input.active.find((p) => p.user_id === userId) ?? allById.get(userId)
     return activeSet.has(userId) ? { userId, name: nameOf(row) } : { userId, name: nameOf(row), left: true }

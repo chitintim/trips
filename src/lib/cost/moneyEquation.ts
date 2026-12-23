@@ -7,42 +7,38 @@
  *   = you owe £4,698.61
  *
  * Reuses `computeBalances` / `splitOwedAmounts` (balances.ts) for every
- * figure and `computeMoneyPosition` (moneyPosition.ts) for the headline kind
- * and amount; the maths of those files is untouched. This file only
- * arranges their results and splits payments by status:
+ * ledger figure and `positions` (lib/money/position.ts) for where the person
+ * stands; the maths of those files is untouched. This file only arranges
+ * their results and words them.
  *
  *   suggested     a proposed payment; not money yet
- *   marked_paid   the payer says they paid; waiting for the receiver to confirm
- *                 (NOT in the balance, so the balance still shows the debt)
- *   confirmed     counted in the balance (also folded carryovers)
+ *   marked_paid   the payer says they paid; waiting for the receiver to confirm.
+ *                 Not in the ledger; in the position, in both directions.
+ *   confirmed     counted in the ledger (also folded carryovers)
  *
- * Headline rule: money already marked paid is never in a "You owe £X"
- * headline. owe £A with £S marked paid: remaining = max(A − S, 0).
- *   remaining > 0  -> "You owe £remaining" (+ a note: "£S sent — waiting for <name> to confirm")
- *   remaining = 0  -> "£S sent — waiting for <name> to confirm"
- * and symmetrically for money owed to you: "<name> says they've paid you £X
- * — confirm receipt".
+ * The headline's figure is the position (review 115 section 1): what the
+ * ledger says plus payments sent and waiting, minus payments received and
+ * waiting. The status of a payment changes the words beside it, never the
+ * figure.
  *
  * Three honesty rules (phase 3 review):
  *  - Carryovers are described as what they are ("carried over from <trip>"),
  *    never as a payment sent or received. They reach the ledger as reversed
  *    pseudo-settlements, so they are split back out of sent / received here.
  *  - Frozen trips: the pay to-dos come from the 'suggested' settlement rows
- *    (lib/todos/computeTodos moneyTodos). If rows from you still exist and
- *    their sum is not what the live ledger says you owe (a direct payment
- *    landed after the freeze), the header cannot say "square": it says the
- *    balances changed and the organizer should refresh.
- *  - Marked-paid money in another currency is never read 1:1 as base units.
- *    With a rate it is converted (marked ≈); without one it is left out of the
- *    arithmetic (as the to-dos engine does) and listed in `excludedForeign`.
+ *    (lib/todos/computeTodos moneyTodos). If rows to or from you exist and net
+ *    to something other than the position (a direct payment landed after the
+ *    freeze), the header cannot say "square": it says the balances changed and
+ *    the organizer should refresh.
+ *  - Marked-paid money in another currency is never counted: it is listed in
+ *    `excludedForeign`.
  */
 import { computeBalances, frozenDriftToleranceMinor, partitionCarryovers, splitOwedAmounts } from '../../features/expenses/lib/balances'
 import { computeMoneyPosition, type MoneyPositionKind } from '../../features/expenses/money-space/moneyPosition'
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
-import { findDuplicatePayments } from '../../features/expenses/settle-up/settleUpLogic'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
-import { positions } from '../money/position'
+import { countWaiting, findDuplicatePayments, positions } from '../money/position'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -58,6 +54,8 @@ export interface PositionPayment {
   status: PaymentStatus
   /** Marked paid and the receiver has said it hasn't arrived (receipt_disputed_at). */
   disputed?: boolean
+  /** Waiting, and in the position: the trip's currency, and a look-alike pair only once. */
+  counted?: boolean
 }
 
 export interface EquationTerm {
@@ -144,28 +142,26 @@ export interface MoneyEquation {
   ledgerAmount: number
   /** Debts / credits carried in from other trips, described as such. */
   carriedOver: CarriedOver[]
-  /** Marked-paid / suggested payments in another currency that have no rate: not in any figure above. */
+  /** Marked-paid / suggested payments in another currency: not in any figure above. */
   excludedForeign: PositionPayment[]
-  /** Some waiting amounts were converted from another currency with the rates given (print ≈). */
-  waitingConverted: boolean
   /** The trip's balances are frozen (echo of the input). */
   frozen: boolean
-  /** Frozen trip whose suggested payments from you no longer match the live ledger. */
+  /** Frozen trip whose suggested payments to and from you no longer net to the position. */
   stale: boolean
   /** Payments by status, from your side. Carryovers are not listed here. */
   sentPayments: PositionPayment[]
   receivedPayments: PositionPayment[]
-  /** Totals of marked-paid money waiting for confirmation. */
+  /** Totals of the waiting payments that are counted in the position. */
   sentWaiting: number
   receivedWaiting: number
   /** Suggested (not yet paid) totals. */
   sentSuggested: number
   receivedSuggested: number
-  /** Sent (marked paid, base currency) beyond what the ledger says you owe; 0 when not overpaying. */
+  /** What you have sent (waiting) beyond what you owed: the position, when it is above 0 and the ledger was not. */
   overpaid: number
   /** Payments involving you that look recorded twice (same pair, amount, currency; see findDuplicatePayments). */
   hasDuplicatePayments: boolean
-  /** After taking marked-paid money into account. */
+  /** The two sides of `position`. */
   remainingToPay: number
   remainingToReceive: number
   headline: PositionHeadline
@@ -194,8 +190,6 @@ export interface ExplainMoneyInput {
    * from half-refreshed data. Default true.
    */
   inputsSettled?: boolean
-  /** Base units per 1 unit of the key currency, to convert marked-paid money in other currencies. Without a rate such a payment is excluded and listed. */
-  fxRates?: Readonly<Record<string, number>>
   /** carryover.source_trip_id -> trip name, for "carried over from Sicily". */
   carryoverTripNames?: Readonly<Record<string, string | null | undefined>>
   /** user id -> display name; unknown ids print as "someone". */
@@ -212,13 +206,21 @@ function nameList(names: string[]): string {
 
 export { frozenDriftToleranceMinor }
 
+/** The second line: parts that are not full sentences are set apart by a dot. */
+function joinNotes(...parts: Array<string | false | null | undefined>): string | null {
+  return parts.filter((p): p is string => !!p).reduce<string | null>((out, p) => (out === null ? p : `${out}${out.endsWith('.') ? ' ' : ' · '}${p}`), null)
+}
+
 export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const { expenses, settlements, participantUserIds, currentUserId, baseCurrency } = input
   const carryovers = input.carryovers ?? []
   const money = (v: number) => formatMoney(v, baseCurrency, { mode: 'exact' })
   const nameOf = (id: string) => input.names?.[id]?.trim() || 'someone'
 
-  const ledgerIds = withMoneyParticipants(participantUserIds, expenses, settlements, baseCurrency, carryovers)
+  // The same people as `positions`: somebody known only from a waiting payment is one of them.
+  const counted = countWaiting(settlements, baseCurrency)
+  const ledgerIds = withMoneyParticipants(participantUserIds, expenses, counted, baseCurrency, carryovers)
+  const countedIds = new Set(counted.filter((s, i) => s.status !== settlements[i].status).map((s) => s.id))
   const { balances, expensesMissingRate, receipts } = computeBalances(expenses, settlements, ledgerIds, baseCurrency, carryovers)
   const mine = balances.find((b) => b.userId === currentUserId)
   const position = computeMoneyPosition(expenses, settlements, participantUserIds, currentUserId, baseCurrency, carryovers)
@@ -277,111 +279,110 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     status: s.status === 'suggested' ? 'suggested' : s.status === 'marked_paid' ? 'marked_paid' : 'confirmed',
     // Only meaningful while marked paid; a stale flag on any other status is ignored.
     disputed: s.status === 'marked_paid' && !!s.receipt_disputed_at,
+    counted: countedIds.has(s.id),
   })
   const sentPayments = settlements.filter((s) => s.from_user_id === currentUserId).map((s) => toPayment(s, s.to_user_id))
   const receivedPayments = settlements.filter((s) => s.to_user_id === currentUserId).map((s) => toPayment(s, s.from_user_id))
 
-  // Base-currency minor units of a payment: base as-is, other currencies only with a rate, else null (excluded).
-  let waitingConverted = false
-  const baseMinorOf = (p: PositionPayment): number | null => {
-    if (p.currency === baseCurrency) return toMinorUnits(p.amount, baseCurrency)
-    const rate = input.fxRates?.[p.currency]
-    if (rate == null || !Number.isFinite(rate) || rate <= 0) return null
-    if (p.status === 'marked_paid') waitingConverted = true
-    return toMinorUnits(p.amount * rate, baseCurrency)
-  }
-  const totalOf = (list: PositionPayment[], status: PaymentStatus): number =>
-    fromMinorUnits(
-      list.filter((p) => p.status === status).reduce((acc, p) => acc + (baseMinorOf(p) ?? 0), 0),
-      baseCurrency
-    )
-  const excludedForeign = [...sentPayments, ...receivedPayments].filter((p) => p.status !== 'confirmed' && baseMinorOf(p) == null)
-  const sentWaiting = totalOf(sentPayments, 'marked_paid')
-  const receivedWaiting = totalOf(receivedPayments, 'marked_paid')
-  const sentSuggested = totalOf(sentPayments, 'suggested')
-  const receivedSuggested = totalOf(receivedPayments, 'suggested')
+  const inBase = (p: PositionPayment) => p.currency === baseCurrency
+  const minorOf = (list: PositionPayment[]) => list.reduce((acc, p) => acc + toMinorUnits(p.amount, baseCurrency), 0)
+  const sumOf = (list: PositionPayment[]) => fromMinorUnits(minorOf(list), baseCurrency)
+  const excludedForeign = [...sentPayments, ...receivedPayments].filter((p) => p.status !== 'confirmed' && !inBase(p))
+  const sentRows = sentPayments.filter((p) => p.counted)
+  const receivedRows = receivedPayments.filter((p) => p.counted)
+  const sentWaiting = sumOf(sentRows)
+  const receivedWaiting = sumOf(receivedRows)
+  const suggestedOf = (list: PositionPayment[]) => list.filter((p) => p.status === 'suggested' && inBase(p))
+  const sentSuggested = sumOf(suggestedOf(sentPayments))
+  const receivedSuggested = sumOf(suggestedOf(receivedPayments))
+  const suggestedRows = suggestedOf(sentPayments).length + suggestedOf(receivedPayments).length
 
   // A trip frozen BEFORE the one ledger rule (lib/money/ledger.ts) was frozen on maths that drifted by up to one minor unit per
   // foreign-currency expense a person is in. Its stored snapshot and payments never change, so on a frozen trip a balance within that
   // drift is "settled", not a phantom penny (same tolerance as the database's freeze check). Never applies to an unfrozen trip.
   const frozenDriftMinor = input.frozen ? frozenDriftToleranceMinor(expenses, currentUserId, baseCurrency) : 0
-  const withinFrozenDrift = frozenDriftMinor > 0 && Math.abs(netMinor) <= frozenDriftMinor && !sentPayments.some((p) => p.status === 'suggested')
+  const withinFrozenDrift = frozenDriftMinor > 0 && Math.abs(netMinor) <= frozenDriftMinor && suggestedRows === 0
   const kind = withinFrozenDrift ? 'settled' : position.kind
   const ledgerAmount = withinFrozenDrift ? 0 : position.amount
-  const remainingToPay = kind === 'owe' ? Math.max(fromMinorUnits(toMinorUnits(ledgerAmount, baseCurrency) - toMinorUnits(sentWaiting, baseCurrency), baseCurrency), 0) : 0
-  const remainingToReceive = kind === 'owed' ? Math.max(fromMinorUnits(toMinorUnits(ledgerAmount, baseCurrency) - toMinorUnits(receivedWaiting, baseCurrency), baseCurrency), 0) : 0
+  const remainingToPay = fromMinorUnits(Math.max(-standsMinor, 0), baseCurrency)
+  const remainingToReceive = fromMinorUnits(Math.max(standsMinor, 0), baseCurrency)
 
-  const waitingOn = sentPayments.filter((p) => p.status === 'marked_paid' && baseMinorOf(p) != null).map((p) => p.counterpartyName)
-  const approx = waitingConverted ? '≈' : ''
-  // A payment the receiver has said hasn't arrived still counts as sent/waiting; only the wording changes.
-  const disputedOf = (list: PositionPayment[]) => list.filter((p) => p.status === 'marked_paid' && p.disputed && baseMinorOf(p) != null)
-  const sumOf = (list: PositionPayment[]) => fromMinorUnits(list.reduce((acc, p) => acc + (baseMinorOf(p) ?? 0), 0), baseCurrency)
-  const sentDisputed = disputedOf(sentPayments)
-  const receivedDisputed = disputedOf(receivedPayments)
-  const sentDisputedNote = sentDisputed.length > 0 ? `${nameList(sentDisputed.map((p) => p.counterpartyName))} ${new Set(sentDisputed.map((p) => p.counterpartyName)).size > 1 ? 'say' : 'says'} ${approx}${money(sumOf(sentDisputed))} hasn't arrived` : null
-  const sentNote =
-    sentWaiting > 0 ? `${approx}${money(sentWaiting)} sent — waiting for ${nameList(waitingOn)} to confirm${sentDisputedNote ? ` · ${sentDisputedNote}` : ''}` : null
-  const receivedOpen = receivedPayments.filter((p) => p.status === 'marked_paid' && !p.disputed && baseMinorOf(p) != null)
-  const receivedOpenNames = receivedOpen.map((p) => p.counterpartyName)
-  const receivedOpenNote =
-    receivedOpen.length > 0
-      ? `${nameList(receivedOpenNames)} ${new Set(receivedOpenNames).size > 1 ? 'say' : 'says'} they've paid you ${approx}${money(sumOf(receivedOpen))} — confirm receipt`
-      : null
-  const receivedDisputedNote =
-    receivedDisputed.length > 0
-      ? `You said ${approx}${money(sumOf(receivedDisputed))} from ${nameList(receivedDisputed.map((p) => p.counterpartyName))} hasn't arrived — waiting for ${nameList(receivedDisputed.map((p) => p.counterpartyName))}`
-      : null
-  const receivedNote = receivedWaiting > 0 ? [receivedOpenNote, receivedDisputedNote].filter(Boolean).join(' · ') || null : null
+  // Money sent beyond the debt: never "nothing more to pay".
+  const overpaid = standsMinor > 0 && kind !== 'owed' && sentRows.length > 0 ? remainingToReceive : 0
+  const lookAlikes = findDuplicatePayments(settlements, baseCurrency).filter((g) => g.from === currentUserId || g.to === currentUserId)
+  const hasDuplicatePayments = lookAlikes.length > 0
 
-  // Money sent beyond the debt (typically payments recorded twice): never "nothing more to pay".
-  const overpaidMinor =
-    kind === 'owe' || kind === 'settled' ? Math.max(toMinorUnits(sentWaiting, baseCurrency) - toMinorUnits(kind === 'owe' ? ledgerAmount : 0, baseCurrency), 0) : 0
-  const overpaid = fromMinorUnits(overpaidMinor, baseCurrency)
-  const hasDuplicatePayments = findDuplicatePayments(settlements, baseCurrency).some((g) => g.from === currentUserId || g.to === currentUserId)
+  // The words beside the figure (review 115 section 1.2). A payment the receiver says hasn't arrived still counts; only the words change.
+  const plain = (list: PositionPayment[]) => list.filter((p) => !p.disputed)
+  const flagged = (list: PositionPayment[]) => list.filter((p) => p.disputed)
+  const names = (list: PositionPayment[]) => nameList(list.map((p) => p.counterpartyName))
+  const sentSentence = (list: PositionPayment[]) => `${money(sumOf(list))} sent, waiting for ${names(list)} to confirm`
+  const paidYou = (list: PositionPayment[]) =>
+    `${names(list)} ${new Set(list.map((p) => p.counterpartyId)).size > 1 ? 'say' : 'says'} they've paid you ${money(sumOf(list))}`
+  const notArrived =
+    flagged(sentRows).length > 0 &&
+    `${names(flagged(sentRows))} ${new Set(flagged(sentRows).map((p) => p.counterpartyId)).size > 1 ? 'say' : 'says'} ${money(sumOf(flagged(sentRows)))} hasn't arrived`
+  const twice = lookAlikes
+    .filter((g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid'))
+    .map((g) => `${g.rows.length === 2 ? 'Two' : g.rows.length} payments of ${money(g.amount)} ${g.from === currentUserId ? `to ${nameOf(g.to)}` : `from ${nameOf(g.from)}`} look like the same one, so one is counted.`)
+  const mySentPlain = plain(sentRows)
+  const theirsPlain = plain(receivedRows)
+  const theirsFlagged = flagged(receivedRows)
 
   let headline: PositionHeadline
   if (overpaid > 0) {
-    const but = kind === 'owe' ? ` but you only owe ${money(ledgerAmount)}` : ''
     headline = {
       kind: 'overpaid',
       amount: overpaid,
-      text: `You've sent ${approx}${money(overpaid)} more than you owe`,
-      note: `${approx}${money(sentWaiting)} sent, waiting for ${nameList(waitingOn)} to confirm${but}`,
+      text: `You've sent ${money(overpaid)} more than you owe`,
+      note: joinNotes(mySentPlain.length > 0 && sentSentence(mySentPlain), notArrived, ...twice),
     }
-  } else if (kind === 'owe') {
-    if (remainingToPay > 0) {
-      headline = { kind: 'owe', amount: remainingToPay, text: `You owe ${money(remainingToPay)}`, note: sentNote }
-    } else if (sentWaiting > 0) {
-      headline = { kind: 'sent_waiting', amount: sentWaiting, text: sentNote as string, note: null }
-    } else {
-      headline = { kind: 'owe', amount: ledgerAmount, text: `You owe ${money(ledgerAmount)}`, note: null }
+  } else if (standsMinor < 0) {
+    headline = {
+      kind: 'owe',
+      amount: remainingToPay,
+      text: `You owe ${money(remainingToPay)}`,
+      note: joinNotes(
+        mySentPlain.length > 0 && sentSentence(mySentPlain),
+        notArrived,
+        theirsPlain.length > 0 && `${paidYou(theirsPlain)}, ${netMinor >= 0 ? 'more than they owed' : 'and that is in this figure'}. Confirm it first.`,
+        theirsFlagged.length > 0 && `This includes ${money(sumOf(theirsFlagged))} you said hasn't arrived. Wait for ${names(theirsFlagged)} before you pay that part.`,
+        ...twice
+      ),
     }
-  } else if (kind === 'owed') {
-    if (remainingToReceive > 0) {
-      headline = { kind: 'owed', amount: remainingToReceive, text: `You're owed ${money(remainingToReceive)}`, note: receivedNote }
-    } else if (receivedWaiting > 0) {
-      headline = { kind: 'confirm_receipt', amount: receivedWaiting, text: receivedNote as string, note: null }
-    } else {
-      headline = { kind: 'owed', amount: ledgerAmount, text: `You're owed ${money(ledgerAmount)}`, note: null }
+  } else if (standsMinor > 0) {
+    headline = {
+      kind: 'owed',
+      amount: remainingToReceive,
+      text: `You're owed ${money(remainingToReceive)}`,
+      note: joinNotes(
+        mySentPlain.length > 0 && `${money(sumOf(mySentPlain))} of this is money you sent ${names(mySentPlain)}, waiting for them to confirm`,
+        notArrived,
+        theirsPlain.length > 0 && `${money(sumOf(theirsPlain))} more is waiting for you to confirm.`,
+        theirsFlagged.length > 0 && `You said ${money(sumOf(theirsFlagged))} from ${names(theirsFlagged)} hasn't arrived. It is still counted as sent.`,
+        ...twice
+      ),
     }
-  } else if (sentWaiting > 0) {
-    headline = { kind: 'sent_waiting', amount: sentWaiting, text: sentNote as string, note: receivedNote }
-  } else if (receivedWaiting > 0) {
-    headline = { kind: 'confirm_receipt', amount: receivedWaiting, text: receivedNote as string, note: null }
+  } else if (sentRows.length > 0) {
+    headline = {
+      kind: 'sent_waiting',
+      amount: sentWaiting,
+      text: sentSentence(sentRows),
+      note: joinNotes(notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...twice),
+    }
+  } else if (receivedRows.length > 0) {
+    headline = { kind: 'confirm_receipt', amount: receivedWaiting, text: `${paidYou(receivedRows)} — confirm receipt`, note: joinNotes(...twice) }
   } else {
-    headline = { kind: 'settled', amount: 0, text: 'All square', note: null }
+    headline = { kind: 'settled', amount: 0, text: 'All square', note: joinNotes(...twice) }
   }
 
-  // Frozen: the pay to-dos are the suggested rows from you. If they no longer add up to what the live
-  // ledger says you still owe, the headline must not contradict them (and never says "square").
-  const suggestedMinor = sentPayments
-    .filter((p) => p.status === 'suggested' && p.currency === baseCurrency)
-    .reduce((acc, p) => acc + toMinorUnits(p.amount, baseCurrency), 0)
-  const remainingMinor = toMinorUnits(remainingToPay, baseCurrency)
-  const stale = !!input.frozen && input.inputsSettled !== false && suggestedMinor > 0 && Math.abs(suggestedMinor - remainingMinor) > frozenDriftMinor
+  // Frozen: the pay to-dos are the suggested rows. If those to and from you no longer net to where you stand, the headline must not
+  // contradict them (and never says "square").
+  const suggestedNet = minorOf(suggestedOf(receivedPayments)) - minorOf(suggestedOf(sentPayments))
+  const stale = !!input.frozen && input.inputsSettled !== false && suggestedRows > 0 && Math.abs(suggestedNet - standsMinor) > Math.max(1, frozenDriftMinor)
   if (stale) {
     if (headline.kind === 'settled') {
-      headline = { kind: 'stale', amount: fromMinorUnits(suggestedMinor, baseCurrency), text: STALE_BALANCES_NOTE, note: null }
+      headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: STALE_BALANCES_NOTE, note: null }
     } else {
       headline = { ...headline, note: headline.note ? `${headline.note} · ${STALE_BALANCES_NOTE}` : STALE_BALANCES_NOTE }
     }
@@ -421,7 +422,6 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     ledgerAmount,
     carriedOver,
     excludedForeign,
-    waitingConverted,
     stale,
     frozen: !!input.frozen,
     sentPayments,

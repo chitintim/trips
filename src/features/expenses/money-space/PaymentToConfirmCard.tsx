@@ -48,7 +48,7 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
         <p className="text-meta text-[var(--text-muted)]">{settlement.payment_method ? `By ${settlement.payment_method} on ${day}` : `On ${day}`}</p>
       </div>
       {/* A part payment with no note is one quiet line; a box only for a note or a mismatch. */}
-      {!settlement.notes && difference?.partOnly && <p className="text-meta text-[var(--text-secondary)]">{difference.text}</p>}
+      {!settlement.notes && difference?.partOnly && <p className="text-body text-[var(--text-secondary)]">{difference.text}</p>}
       {(settlement.notes || (difference && !difference.partOnly)) && (
         <Banner tone={difference && !difference.partOnly ? 'warn' : 'neutral'}>
           {settlement.notes && <p>Note from {payerName}: "{settlement.notes}"</p>}

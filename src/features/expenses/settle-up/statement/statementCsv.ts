@@ -8,6 +8,12 @@ function cell(value: string | number | null | undefined): string {
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
+/** Why a waiting payment is not in the figure ('' when it is). */
+export function notCounted(p: { counted: boolean; currency: string }, baseCurrency: string): string {
+  if (p.counted) return ''
+  return p.currency === baseCurrency ? 'not counted: looks recorded twice' : 'not counted: different currency'
+}
+
 const row = (v: Array<string | number | null | undefined>) => v.map(cell).join(',')
 
 /** Integer minor units as an exact decimal string with the currency's own number of decimals (no floats). */
@@ -47,9 +53,9 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
     out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, m(p.amountMinor), p.kind === 'carryover' ? 'Carried over' : 'Payment', p.note]))
   }
   if (statement.waitingForConfirmation.length > 0) {
-    out.push('', row(['Waiting for confirmation (not counted yet)']), row(['Date', 'Direction', 'With', 'Amount']))
+    out.push('', row(['Waiting to be confirmed (counted above)']), row(['Date', 'Direction', 'With', 'Amount', 'Note']))
     for (const p of statement.waitingForConfirmation) {
-      out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, minorToDecimal(p.amountMinor, p.currency)]))
+      out.push(row([p.date, p.direction === 'sent' ? 'You paid' : 'You received', p.otherName, minorToDecimal(p.amountMinor, p.currency), notCounted(p, c)]))
     }
   }
   out.push(
@@ -59,7 +65,10 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
     row(['Your share of expenses', m(statement.totalShareMinor)]),
     row(['Payments you made', m(statement.paymentsSentMinor)]),
     row(['Payments you received', m(statement.paymentsReceivedMinor)]),
-    row(['Net (positive = you are owed, negative = you owe)', m(statement.netMinor)])
+    row(['Net, received payments only', m(statement.netMinor)]),
+    row(['Sent, waiting to be confirmed', m(statement.sentWaitingMinor)]),
+    row(['Sent to you, waiting for you to confirm', m(statement.receivedWaitingMinor)]),
+    row(['Net, with payments waiting (positive = you are owed, negative = you owe)', m(statement.headlineNetMinor)])
   )
   return out.join('\n')
 }

@@ -77,6 +77,25 @@ describe('115 section 1: the app\'s position and the database agree', () => {
   })
 })
 
+describe('115 section 1.6: a penny is a debt', () => {
+  it('the app lists a payment of £0.01 and the real freeze_settlements accepts it', async () => {
+    const trip = await seedTrip([ANNA, BEN])
+    const e = uuid()
+    await sb.admin(`insert into public.expenses(id, trip_id, paid_by, amount, currency, description, payment_date) values ($1, $2, $3, 0.02, 'GBP', 'x', $4)`, [e, trip, ANNA, iso(0)])
+    for (const u of [ANNA, BEN]) await sb.admin(`insert into public.expense_splits(expense_id, user_id, amount, base_currency_amount) values ($1, $2, 0.01, 0.01)`, [e, u])
+    const { expenses, settlements, carryovers } = await moneyOf(trip)
+    const people = [ORG, ANNA, BEN].map((id) => ({ userId: id, name: id }))
+    const list = dedupeTransactions(computeRemainingSuggestions(expenses, settlements, people, 'GBP', true, carryovers))
+    expect(list.map((t) => [t.from, t.to, t.amount])).toEqual([[BEN, ANNA, 0.01]])
+    const { balances } = computeBalances(expenses, settlements, people.map((p) => p.userId), 'GBP', carryovers)
+    const snapshot = buildSnapshot(list, people, new Map(balances.map((b) => [b.userId, b.netBalanceMinor])), 'GBP')
+    sb.signIn(ORG)
+    const froze = await sb.rpc('freeze_settlements', { p_trip_id: trip, p_snapshot: snapshot, p_suggestions: buildFreezeSuggestions(list, 'GBP'), p_known_paid_ids: knownPaidIds(settlements) })
+    expect(froze.error).toBeNull()
+    sb.reset()
+  })
+})
+
 describe('115 section 2: contact details', () => {
   it('today\'s Settle up read still works and simply shows no handles to somebody who does not pass the rule; the new functions give each what they may see', async () => {
     const trip = await seedTrip([ANNA, BEN, CAT])

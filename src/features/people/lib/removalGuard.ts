@@ -1,5 +1,6 @@
 import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import { balanceEpsilonMajor } from '../../expenses/settle-up/settleUpLogic'
+import { positions } from '../../../lib/money/position'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
@@ -19,7 +20,7 @@ export interface RemovalGuardInput {
 export interface RemovalGuardResult {
   /** True while the data needed to decide has not loaded: removal must stay blocked. */
   loading: boolean
-  /** Net balance in base-currency minor units (positive = owed money); null while loading. */
+  /** Where they stand, waiting payments counted (lib/money/position), in base-currency minor units (positive = owed money): the figure to show. Null while loading. */
   netBalanceMinor: number | null
   hasBalance: boolean
   hasOpenSettlement: boolean
@@ -45,8 +46,11 @@ export function evaluateRemovalGuard(input: RemovalGuardInput): RemovalGuardResu
   const { expensesMissingRate } = computed
   // Frozen trip: the ledger reads a residual within the foreign-currency drift tolerance as settled, so the sheet must too.
   const balances = frozen ? settleFrozenDrift(computed.balances, expenses, settlements, baseCurrency) : computed.balances
-  const net = balances.find((b) => b.userId === userId)?.netBalanceMinor ?? 0
-  const hasBalance = Math.abs(fromMinorUnits(net, baseCurrency)) > balanceEpsilonMajor(baseCurrency)
+  const over = (minor: number) => Math.abs(fromMinorUnits(minor, baseCurrency)) > balanceEpsilonMajor(baseCurrency)
+  // Whether removal is allowed is the database's question (received payments only); what is said about them is where they stand.
+  const ledgerOpen = over(balances.find((b) => b.userId === userId)?.netBalanceMinor ?? 0)
+  const net = positions({ expenses, settlements, participantIds: activeUserIds, baseCurrency, carryovers, frozen }).get(userId) ?? 0
+  const hasBalance = over(net)
 
   const hasOpenSettlement = settlements.some(
     (s) => (s.from_user_id === userId || s.to_user_id === userId) && (s.status ?? 'confirmed') !== 'confirmed'
@@ -65,6 +69,6 @@ export function evaluateRemovalGuard(input: RemovalGuardInput): RemovalGuardResu
     hasBalance,
     hasOpenSettlement,
     hasUnconvertedExpenses,
-    blocked: hasBalance || hasOpenSettlement || hasUnconvertedExpenses,
+    blocked: ledgerOpen || hasBalance || hasOpenSettlement || hasUnconvertedExpenses,
   }
 }

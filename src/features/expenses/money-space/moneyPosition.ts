@@ -8,6 +8,7 @@
  */
 import { computeBalances, splitOwedAmounts, BALANCE_EPSILON_MINOR, carryoversToPseudoSettlements, partitionCarryovers, withMoneyParticipants, expenseLedgerLines } from '../lib/balances'
 import { toMinorExact } from '../../../lib/money'
+import { countWaiting } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 
@@ -24,7 +25,7 @@ export interface MoneyPosition {
   /** Major-unit amount matching `kind` ('settled' => 0). */
   amount: number
   currency: string
-  /** Per-person breakdown, relative to the current user, sorted by absolute amount desc. Excludes the current user and settled (near-zero) pairs. */
+  /** Per-person breakdown (waiting payments counted: it adds up to the person's position), relative to the current user, sorted by absolute amount desc. Excludes the current user and settled (near-zero) pairs. */
   perPerson: MoneyPositionPersonRow[]
   expensesMissingRate: string[];
 }
@@ -64,7 +65,8 @@ export function computeMoneyPosition(
 ): MoneyPosition {
   // Roster + anyone else in the money (e.g. a payer who left): the SAME id set
   // Settle Up uses, so headline, breakdown and Settle Up agree and the ledger sums to zero.
-  const ledgerIds = withMoneyParticipants(participantUserIds, expenses, settlements, baseCurrency, carryovers)
+  const counted = countWaiting(settlements, baseCurrency)
+  const ledgerIds = withMoneyParticipants(participantUserIds, expenses, counted, baseCurrency, carryovers)
   const { balances, expensesMissingRate } = computeBalances(expenses, settlements, ledgerIds, baseCurrency, carryovers)
   const mine = balances.find((b) => b.userId === currentUserId)
   const { youOwe, owedToYou } = splitOwedAmounts(mine?.netBalanceMinor ?? 0, baseCurrency)
@@ -78,7 +80,8 @@ export function computeMoneyPosition(
   // computePairwiseBreakdown has its own independent settlements loop (not
   // routed through computeBalances), so it needs the merged list passed
   // explicitly to stay in sync with the headline figure.
-  const settlementsWithCarryovers = mergeSettlementsWithUsableCarryovers(settlements, carryovers, baseCurrency, ledgerIds)
+  // Waiting payments are counted before the carryovers join, so a carried debt is never taken for a look-alike of a payment.
+  const settlementsWithCarryovers = mergeSettlementsWithUsableCarryovers(counted, carryovers, baseCurrency, ledgerIds)
   const perPerson = computePairwiseBreakdown(expenses, settlementsWithCarryovers, ledgerIds, currentUserId, baseCurrency)
 
   return { kind, amount, currency: baseCurrency, perPerson, expensesMissingRate }
@@ -178,7 +181,7 @@ export interface PairwiseLedgerEntry {
    * computePairwiseBreakdown netMinor exactly.
    */
   amountMinor: number
-  /** True for 'marked_paid' payments: shown so nobody pays twice, but NOT counted in the pair's net (matches computeBalances). */
+  /** True for 'marked_paid' payments: counted like any other (review 115), and worded as still to confirm. */
   pending: boolean
 }
 
@@ -189,8 +192,9 @@ export interface PairwiseLedgerEntry {
  * computePairwiseBreakdown's single net figure. Applies the exact same
  * per-expense/per-settlement rules as computePairwiseBreakdown (rate
  * resolution, itemized claims vs splits, payer-owing-self exclusion,
- * suggested rows skipped), so the non-pending entries always sum to the
- * netMinor the breakdown row shows — tested as an invariant.
+ * suggested rows skipped, waiting payments counted by `countWaiting`, a
+ * second look-alike left out), so the entries always sum to the netMinor the
+ * header's row shows — tested as an invariant.
  *
  * Callers that fold carryovers into balances must pass the SAME merged list
  * (mergeSettlementsWithUsableCarryovers) here; pseudo-settlement rows come
@@ -236,8 +240,13 @@ export function computePairwiseLedger(
     }
   }
 
+  // Which waiting payments count is countWaiting's answer, asked of the real payments only (not the carried-over rows).
+  const real = settlements.filter((s) => !s.id.startsWith('carryover:'))
+  const asCounted = new Map(countWaiting(real, baseCurrency).map((s) => [s.id, s.status]))
+
   for (const s of settlements) {
     if (s.status === 'suggested') continue // proposals, not payments -- never part of a balance's composition
+    if (s.status === 'marked_paid' && asCounted.get(s.id) !== 'confirmed') continue
     const betweenPair =
       (s.from_user_id === currentUserId && s.to_user_id === otherUserId) ||
       (s.from_user_id === otherUserId && s.to_user_id === currentUserId)

@@ -30,7 +30,7 @@ describe('buildMoneyPositionView', () => {
 
   it('already marked paid: never says You owe', () => {
     const v = run([expense('e1', 300, 'a')], [settlement('s1', 'me', 'a', 100, 'marked_paid')])
-    expect(v.headline).toBe('£100.00 sent — waiting for Sam to confirm')
+    expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
     expect(v.headline).not.toMatch(/You owe/)
     expect(v.tone).toBe('waiting')
     expect(v.rows.some((r) => r.label === 'Sent, waiting for Sam to confirm' && r.amount === '£100.00')).toBe(true)
@@ -40,7 +40,7 @@ describe('buildMoneyPositionView', () => {
   it('part-sent: owe the rest, with the sent note', () => {
     const v = run([expense('e1', 300, 'a')], [settlement('s1', 'me', 'a', 40, 'marked_paid')])
     expect(v.headline).toBe('You owe £60.00')
-    expect(v.note).toBe('£40.00 sent — waiting for Sam to confirm')
+    expect(v.note).toBe('£40.00 sent, waiting for Sam to confirm')
     expect(v.rows[v.rows.length - 1]).toMatchObject({ label: 'Still to pay', amount: '£60.00' })
   })
 
@@ -136,22 +136,21 @@ describe('review D1/D2/D3/E1 in the view', () => {
     expect(v.headline).not.toMatch(/You owe/)
   })
 
-  it('Sicily: sent twice what is owed -> says so, never "Nothing more to pay", points at Settle up', () => {
+  it('Sicily: the same payment recorded twice is counted once, warned about, and points at Settle up', () => {
     const dup = (id: string) => settlement(id, 'me', 'a', 100, 'marked_paid')
     const v = run([expense('e1', 300, 'a')], [dup('s1'), dup('s2')])
-    expect(v.headline).toBe("You've sent £100.00 more than you owe")
-    expect(v.note).toBe('£200.00 sent, waiting for Sam to confirm but you only owe £100.00')
-    expect(v.rows.some((r) => r.label === 'Nothing more to pay once confirmed')).toBe(false)
-    expect(v.rows[v.rows.length - 1]).toMatchObject({ label: "You've sent £100.00 too much", amount: null })
+    expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
+    expect(v.note).toBe('Two payments of £100.00 to Sam look like the same one, so one is counted.')
+    expect(v.rows[v.rows.length - 1]).toMatchObject({ label: 'Nothing more to pay once confirmed', amount: null })
     expect(v.rows.find((r) => r.key === 'ledger')).toMatchObject({ label: 'Before the payments still to confirm, you owed', amount: '£100.00' })
     expect(v.settleHint).toBe('Some payments look recorded twice — check Settle up')
     expect(v.settleHintLink).toBe('?open=settle')
-    expect(v.tone).toBe('owe')
+    expect(v.tone).toBe('waiting')
   })
 
   it('sent exactly what is owed: unchanged, no duplicate hint', () => {
     const v = run([expense('e1', 300, 'a')], [settlement('s1', 'me', 'a', 100, 'marked_paid')])
-    expect(v.headline).toBe('£100.00 sent — waiting for Sam to confirm')
+    expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
     expect(v.settleHint).toBeNull()
   })
 

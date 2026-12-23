@@ -9,7 +9,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { downloadCsv } from '../../lib/csvExport'
 import type { Trip } from '../../../../types'
 import { buildStatement } from './buildStatement'
-import { buildStatementCsv, conversionLine, statementFilename } from './statementCsv'
+import { buildStatementCsv, conversionLine, notCounted, statementFilename } from './statementCsv'
 
 export interface StatementSheetProps {
   isOpen: boolean
@@ -117,11 +117,14 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
             )}
             {statement.waitingForConfirmation.length > 0 && (
               <div className="mt-2">
-                <p className="text-meta font-medium text-[var(--text-secondary)]">Waiting for confirmation (not counted yet)</p>
+                <p className="text-meta font-medium text-[var(--text-secondary)]">Waiting to be confirmed (counted above)</p>
                 <ul>
                   {statement.waitingForConfirmation.map((p) => (
                     <li key={p.id} className="flex justify-between gap-3 py-1 text-body text-[var(--text-muted)]">
-                      <span className="min-w-0 break-words">{p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}</span>
+                      <span className="min-w-0 break-words">
+                        {p.direction === 'sent' ? `Paid ${p.otherName}` : `${p.otherName} paid you`}
+                        {!p.counted && ` (${notCounted(p, c)})`}
+                      </span>
                       <span className="shrink-0 tabular-nums">{formatMoneyMinor(p.amountMinor, p.currency)}</span>
                     </li>
                   ))}
@@ -138,6 +141,8 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
                 ['Your share of expenses', statement.totalShareMinor],
                 ['Payments made', statement.paymentsSentMinor],
                 ['Payments received', statement.paymentsReceivedMinor],
+                ['Sent, waiting to be confirmed', statement.sentWaitingMinor],
+                ['Sent to you, waiting for you to confirm', statement.receivedWaitingMinor],
               ].map(([label, v]) => (
                 <div key={label as string} className="flex justify-between gap-3 text-[var(--text-secondary)]">
                   <dt>{label}</dt>
@@ -146,7 +151,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
               ))}
               <div className="flex justify-between gap-3 border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]">
                 <dt>Net</dt>
-                <dd className="text-right tabular-nums">{netWords(statement.netMinor, c, other)}</dd>
+                <dd className="text-right tabular-nums">{netWords(statement.headlineNetMinor, c, other)}</dd>
               </div>
             </dl>
           </section>

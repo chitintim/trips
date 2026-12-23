@@ -5,7 +5,7 @@ import { formatMoneyMinor } from '../../../lib/money'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
+import { positions } from '../../../lib/money/position'
 import { personName } from '../../people/lib/personName'
 import { useSetTripArchived } from '../lib/useTripLifecycle'
 
@@ -20,22 +20,18 @@ interface Props {
   frozen?: boolean
 }
 
-/** Who still owes or is owed, from the same ledger as the Money screens. Nothing until the money has been read. */
-function useOpenBalances({ tripId, baseCurrency = 'GBP', participants = [], frozen }: Props): { open: { userId: string; text: string }[]; unconfirmed: boolean } {
+/** Who still owes or is owed: the same figures as Money and Settle up (waiting payments counted). Nothing until the money has been read. */
+function useOpenBalances({ tripId, baseCurrency = 'GBP', participants = [], frozen }: Props): { userId: string; text: string }[] {
   const { data: money } = useExpenses(tripId)
   const { data: carryovers = [] } = useSettlementCarryovers(tripId)
-  if (!money) return { open: [], unconfirmed: false }
-  const ids = withMoneyParticipants(participants.map((p) => p.user_id), money.expenses, money.settlements, baseCurrency, carryovers)
-  const computed = computeBalances(money.expenses, money.settlements, ids, baseCurrency, carryovers).balances
-  const balances = frozen ? settleFrozenDrift(computed, money.expenses, money.settlements, baseCurrency) : computed
-  const open = balances
-    .filter((b) => b.netBalanceMinor !== 0)
-    .map((b) => {
-      const name = personName(participants.find((p) => p.user_id === b.userId)?.user, { fallback: 'Someone' })
-      return { userId: b.userId, text: `${name} ${b.netBalanceMinor < 0 ? 'owes' : 'is owed'} ${formatMoneyMinor(Math.abs(b.netBalanceMinor), baseCurrency, { mode: 'exact' })}` }
+  if (!money) return []
+  const stands = positions({ expenses: money.expenses, settlements: money.settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers, frozen })
+  return [...stands]
+    .filter(([, minor]) => minor !== 0)
+    .map(([userId, minor]) => {
+      const name = personName(participants.find((p) => p.user_id === userId)?.user, { fallback: 'Someone' })
+      return { userId, text: `${name} ${minor < 0 ? 'owes' : 'is owed'} ${formatMoneyMinor(Math.abs(minor), baseCurrency, { mode: 'exact' })}` }
     })
-  // These figures leave out money that is only marked as paid, unlike the payee's own position on Money: say so.
-  return { open, unconfirmed: money.settlements.some((s) => s.status === 'marked_paid') }
 }
 
 /** Confirms archiving (or unarchiving). Reversible, and says so. */
@@ -44,7 +40,7 @@ export function ArchiveTripSheet(props: Props) {
   // What the person opened the sheet to do. Somebody else may do it first: the button must not then turn into its opposite.
   const [archived] = useState(props.archived)
   const alreadyDone = props.archived !== archived
-  const { open, unconfirmed } = useOpenBalances(props)
+  const open = useOpenBalances(props)
   const { showToast } = useToast()
   const set = useSetTripArchived(tripId)
 
@@ -99,7 +95,6 @@ export function ArchiveTripSheet(props: Props) {
               {open.map((b) => (
                 <p key={b.userId}>{b.text}</p>
               ))}
-              {unconfirmed && <p>Payments marked as paid but not yet confirmed are not counted here.</p>}
               <p>Who owes what stays visible, but nobody can record a payment until the trip is unarchived.</p>
             </Banner>
           )}

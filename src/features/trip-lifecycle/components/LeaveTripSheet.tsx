@@ -4,7 +4,7 @@ import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
-import { computeBalances, withMoneyParticipants } from '../../expenses/lib/balances'
+import { positions } from '../../../lib/money/position'
 import { SETTLE_UP_LINK } from '../../expenses/money-space/moneyPositionView'
 import { personName } from '../../people/lib/personName'
 import { blockerSentences, type LeaveBlocker, type PersonBalance } from '../lib/lifecycle'
@@ -41,11 +41,11 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
   // Everyone's balance, only to name who to pay; whether the person may leave is the database's answer.
   let balances: PersonBalance[] | null = null
   if (money) {
-    const ids = withMoneyParticipants(participants.map((p) => p.user_id), money.expenses, money.settlements, baseCurrency, carryovers)
-    balances = computeBalances(money.expenses, money.settlements, ids, baseCurrency, carryovers).balances.map((b) => ({
-      userId: b.userId,
-      netBalanceMinor: b.netBalanceMinor,
-      name: personName(participants.find((p) => p.user_id === b.userId)?.user, { fallback: 'someone' }),
+    const stands = positions({ expenses: money.expenses, settlements: money.settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
+    balances = [...stands].map(([id, netBalanceMinor]) => ({
+      userId: id,
+      netBalanceMinor,
+      name: personName(participants.find((p) => p.user_id === id)?.user, { fallback: 'someone' }),
     }))
   }
 

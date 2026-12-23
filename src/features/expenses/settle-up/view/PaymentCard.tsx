@@ -21,7 +21,7 @@ import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
 import { paymentSentence } from './paymentSentence'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
-const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Marked paid', confirmed: 'Confirmed' }
+export const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
 
 export interface PaymentContext {
   tripId: string
@@ -42,6 +42,7 @@ export interface PaymentContext {
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
   onConfirm: (s: Settlement) => void
+  onRemind: (s: Settlement) => void
   payPanel: (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => ReactNode
 }
 
@@ -72,12 +73,10 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   } else if (s.status === 'marked_paid') {
     const via = s.payment_method ? ` via ${s.payment_method}` : ''
     caption = fromMe
-      ? `You marked this paid on ${paidDate}${via} — waiting for ${toName} to confirm.`
+      ? `You marked this paid on ${paidDate}${via}. ${toName} is asked to confirm it.`
       : toMe
-        ? `${fromName} marked this paid on ${paidDate}${via} — confirm once you've received it.`
+        ? `${fromName} marked this paid on ${paidDate}${via}. Confirm once you've received it.`
         : null
-  } else if (s.status === 'confirmed') {
-    caption = 'Received — payment complete.'
   }
 
   const difference =
@@ -126,6 +125,11 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
       {!c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid
+        </Button>
+      )}
+      {toMe && s.status === 'suggested' && (
+        <Button variant="quiet" onClick={() => c.onRemind(s)}>
+          Send a reminder
         </Button>
       )}
       {fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}

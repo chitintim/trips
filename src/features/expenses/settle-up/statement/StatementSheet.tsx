@@ -9,7 +9,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { downloadCsv } from '../../lib/csvExport'
 import type { Trip } from '../../../../types'
 import { buildStatement } from './buildStatement'
-import { buildStatementCsv, statementFilename } from './statementCsv'
+import { buildStatementCsv, conversionLine, statementFilename } from './statementCsv'
 
 export interface StatementSheetProps {
   isOpen: boolean
@@ -80,6 +80,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-[var(--text-primary)]">{e.description}</span>
                       <span className="block break-words text-meta text-[var(--text-muted)]">{formatDate(e.date)} · paid by {e.paidByName}</span>
+                      {e.converted && <span className="block break-words text-meta text-[var(--text-muted)]">{conversionLine(e, c)}</span>}
                     </span>
                     <span className="shrink-0 text-right tabular-nums">
                       {e.paidMinor > 0 && <span className="block text-[var(--text-secondary)]">Paid {money(e.paidMinor)}</span>}

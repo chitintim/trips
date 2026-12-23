@@ -1,5 +1,6 @@
 import { getCurrencyExponent } from '../../../../lib/money/currencyExponent'
-import type { Statement } from './buildStatement'
+import type { Statement, StatementExpenseLine } from './buildStatement'
+import { formatMoney, formatMoneyMinor } from '../../../../lib/money/format'
 
 /** One CSV cell. Text starting with = + - @ tab or CR is read as a formula by spreadsheets, so it gets a leading apostrophe. */
 function cell(value: string | number | null | undefined): string {
@@ -18,6 +19,12 @@ export function minorToDecimal(minor: number, currency: string): string {
   return neg ? `-${body}` : body
 }
 
+/** "¥5,500 at 0.0052 = £28.60"; empty for an expense in the trip's own currency. */
+export function conversionLine(e: Pick<StatementExpenseLine, 'converted'>, baseCurrency: string): string {
+  const c = e.converted
+  return c ? `${formatMoney(c.amount, c.currency, { mode: 'exact' })} at ${Number(c.rate.toPrecision(6))} = ${formatMoneyMinor(c.baseMinor, baseCurrency)}` : ''
+}
+
 export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string }): string {
   const c = statement.currency
   const m = (n: number) => minorToDecimal(n, c)
@@ -28,8 +35,8 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
     row(['Currency', c]),
     '',
     row(['Expenses']),
-    row(['Date', 'Description', 'Paid by', 'You paid', 'Your share']),
-    ...statement.expenses.map((e) => row([e.date, e.description, e.paidByName, m(e.paidMinor), m(e.shareMinor)])),
+    row(['Date', 'Description', 'Paid by', 'You paid', 'Your share', 'Converted']),
+    ...statement.expenses.map((e) => row([e.date, e.description, e.paidByName, m(e.paidMinor), m(e.shareMinor), conversionLine(e, c)])),
   ]
   if (statement.missingRate.length > 0) {
     out.push('', row(['Left out: no exchange rate yet']), row(['Date', 'Description', 'Currency']))

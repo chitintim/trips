@@ -78,7 +78,7 @@ export const GONE_LINE = 'So nothing has been saved. Record it now?'
 
 /** Where that payment stands. `receiverName` is null when the viewer is the one receiving it. */
 export function duplicateStatusLine(status: string, receiverName: string | null): string {
-  if (status === 'confirmed') return 'It is confirmed and counted in the balances.'
+  if (status === 'confirmed') return 'It has been received and is counted in the balances.'
   return receiverName === null ? 'It is waiting for you to confirm it. “It’s the same one” confirms it.' : `It is waiting for ${receiverName} to confirm it.`
 }
 

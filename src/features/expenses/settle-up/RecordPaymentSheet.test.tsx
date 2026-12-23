@@ -7,6 +7,7 @@ vi.mock('../../../lib/supabase', async () => (await import('../../../test/supaba
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
 vi.mock('../../../lib/queries/useTrip', () => ({
   useTrip: () => ({ data: { name: 'Japow 2027' } }),
+  useAllParticipants: () => ({ data: [] }),
   useParticipants: () => ({
     data: [
       { user_id: 'me', active: true, user: { full_name: 'Ada Lovelace' } },
@@ -14,6 +15,11 @@ vi.mock('../../../lib/queries/useTrip', () => ({
     ],
   }),
 }))
+
+// what the sheet reads to fill itself in: nothing suggested here (the filling in has its own browser tests)
+const h = vi.hoisted(() => ({ expenses: { expenses: [] as unknown[] }, settlements: [] as unknown[], carryovers: [] as unknown[] }))
+vi.mock('../../../lib/queries/useExpenses', async (real) => ({ ...(await real<object>()), useExpenses: () => ({ data: h.expenses }) }))
+vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers }) }))
 
 import { supabaseMock, resetSupabaseMock } from '../../../test/supabaseMock'
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -52,7 +58,7 @@ describe('RecordPaymentSheet', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(supabaseMock.rpc).toHaveBeenCalledTimes(1)
     const args = supabaseMock.rpc.mock.calls[0][1] as Record<string, unknown>
-    expect(args).toMatchObject({ p_trip_id: 't1', p_to_user: 'sam', p_amount: 40, p_from_user: null, p_confirm_over: false, p_method: 'Cash', p_ask_duplicate: true })
+    expect(args).toMatchObject({ p_trip_id: 't1', p_to_user: 'sam', p_amount: 40, p_from_user: null, p_confirm_over: false, p_method: 'Bank transfer', p_ask_duplicate: true })
     expect(typeof args.p_client_id).toBe('string')
   })
 
@@ -144,7 +150,7 @@ describe('RecordPaymentSheet: already on record (nothing is written until the pe
     ui()
     record()
     expect(await screen.findByText('You already recorded this payment')).toBeTruthy()
-    expect(screen.getByText('It is confirmed and counted in the balances.')).toBeTruthy()
+    expect(screen.getByText('It has been received and is counted in the balances.')).toBeTruthy()
   })
 
   it('"It’s the same one" as the receiver of a waiting payment confirms that one, in one tap', async () => {

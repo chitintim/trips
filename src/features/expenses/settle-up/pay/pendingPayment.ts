@@ -61,6 +61,31 @@ export function startPayment(p: Omit<PendingPayment, 'startedAt'>): void {
   emit()
 }
 
+const samePayee = (a: Omit<PendingPayment, 'startedAt'>, b: Omit<PendingPayment, 'startedAt'>) =>
+  a.userId === b.userId && a.tripId === b.tripId && a.toUserId === b.toUserId && a.settlementId === b.settlementId
+
+/**
+ * "I've paid this": ask now, without waiting for the person to leave and come back. A payment to the same person already remembered (they copied or opened it
+ * first) is the one asked about, so the question keeps the amount they copied, never silently a newer one.
+ */
+export function askAboutPayment(p: Omit<PendingPayment, 'startedAt'>): void {
+  const known = read()
+  if (!known || !samePayee(known, p)) startPayment(p)
+  armedHere = true
+  returned = true
+  emit()
+}
+
+/**
+ * A copy button: remember the payment so that the question is waiting when the person comes back. It never asks while they are still on the page, and a question
+ * already remembered for the same figure (a pay link tapped first) is left as it is.
+ */
+export function rememberPayment(p: Omit<PendingPayment, 'startedAt'>): void {
+  const known = read()
+  if (known && samePayee(known, p) && known.amountMinor === p.amountMinor) return
+  startPayment(p)
+}
+
 export function clearPayment(): void {
   armedHere = false
   returned = false

@@ -91,7 +91,7 @@ test.describe('confirm payment page', () => {
     const yes = page.getByRole('button', { name: 'Yes, I received £105.11 from Salim' })
     await expect(yes).toBeVisible()
     await expect(page.getByRole('button', { name: "Tell Salim it hasn't arrived" })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Change my answer' })).toBeVisible()
+    await expect(page.getByRole('button', { name: "No, I haven't received it" })).toBeVisible()
     expect(page.url()).not.toContain('abc')
     expect(page.url()).not.toContain('a=')
     // Opening changed nothing: only peeks so far.
@@ -115,11 +115,11 @@ test.describe('confirm payment page', () => {
     await page.goto('/trips/confirm-payment?t=abc&a=no')
     await page.reload()
     await expect(page.getByRole('button', { name: "Tell Salim it hasn't arrived" })).toBeVisible()
-    await page.getByRole('button', { name: 'Change my answer' }).click()
+    await page.getByRole('button', { name: 'Yes, I received it', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Yes, I received £105.11 from Salim' })).toBeVisible()
-    await page.getByRole('button', { name: 'Change my answer' }).click()
+    await page.getByRole('button', { name: "No, I haven't received it" }).click()
     await expect(page.getByRole('button', { name: "Tell Salim it hasn't arrived" })).toBeVisible()
-    await page.getByRole('button', { name: 'Change my answer' }).click()
+    await page.getByRole('button', { name: 'Yes, I received it', exact: true }).click()
     await page.getByRole('button', { name: 'Yes, I received £105.11 from Salim' }).click()
     await expect(page.getByText(/you've confirmed it/i)).toBeVisible()
     expect(calls.filter((c) => (c.body as { action: string }).action !== 'peek').map((c) => (c.body as { action: string }).action)).toEqual(['confirm'])
@@ -130,7 +130,7 @@ test.describe('confirm payment page', () => {
     await page.goto('/trips/confirm-payment?t=abc&a=maybe')
     await expect(page.getByRole('button', { name: 'Yes, I received it' })).toBeVisible()
     await expect(page.getByRole('button', { name: "I haven't received it" })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Change my answer' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: "No, I haven't received it" })).toHaveCount(0)
   })
 
   test('old links show the current truth, with no action buttons', async ({ page }) => {

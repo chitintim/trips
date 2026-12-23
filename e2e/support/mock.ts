@@ -478,8 +478,6 @@ export class MockBackend {
   }
 
   private rest(route: Route, request: Request, method: string, table: string, url: URL, body: any) {
-    // group messages: the table the app looks for first is not there yet (a test that needs it seeds `db.trip_updates`)
-    if (table === 'trip_updates' && !this.db.trip_updates) return this.json(route, { code: 'PGRST205', message: "Could not find the table 'public.trip_updates' in the schema cache" }, 404)
     const rows = (this.db[table] ??= [])
     const headers = request.headers()
     const wantsObject = (headers['accept'] ?? '').includes('vnd.pgrst.object')
@@ -754,8 +752,10 @@ export class MockBackend {
       case 'claim_todo':
         write()
         return ok(null)
-      // Functions of the fourth batch: "not available", as a database without them answers. A test that needs one says so with an override.
+      // Group messages do not go out (with 200, as the real database says it): no "put it in the next email" is offered.
       case 'group_updates_go_out':
+        return ok(false)
+      // Functions of the fourth batch: "not available", as a database without them answers. A test that needs one says so with an override.
       case 'tell_group':
       case 'set_reply_for':
       case 'set_email_choices':

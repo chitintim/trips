@@ -6,6 +6,7 @@ import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
 import { WhichAmount } from './WhichAmount'
+import { NOBODY_CHOSEN } from './people'
 import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
@@ -55,6 +56,8 @@ export interface OneScreenFormProps {
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** False until the trip's people have arrived: nothing saves before that. */
+  peopleLoaded?: boolean
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
   /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
@@ -95,7 +98,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
 
   const full = validateForm(draft, { title: true, amount: true })
-  const problem: MissingField | null = props.blocked
+  const problem: MissingField | null = props.peopleLoaded === false
+    ? { text: NOBODY_CHOSEN }
+    : props.blocked
     ? props.blocked
     : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }

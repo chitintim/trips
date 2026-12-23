@@ -33,7 +33,7 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
-import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
+import { NOBODY_CHOSEN, asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { checkReceiptSave, checkSplitSave, owedList, summaryLines, ownShareNote, RATE_CHANGES, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
 import { readFresh } from './freshReceipt'
 import { OwedList, type Owed } from './OwedList'
@@ -497,6 +497,8 @@ export function ExpenseEditorWizard({
 
   const submitExpense = async (agreed = false) => {
     if (!user) return
+    // Nothing saves before the people have loaded, on any of the editor's screens.
+    if (participants.length === 0) return
     if (question) return showQuestion()
     setIsSaving(true)
     try {
@@ -679,7 +681,7 @@ export function ExpenseEditorWizard({
   }
 
   const submitDetails = async () => {
-    if (!user || !editingExpense) return
+    if (!user || !editingExpense || participants.length === 0) return
     if (draft.description.trim().length === 0) {
       showToast({ type: 'error', message: 'Say what it was for' })
       return
@@ -1077,7 +1079,7 @@ export function ExpenseEditorWizard({
             ))}
           </div>
           <div className="-mx-4">{receiptSlot}</div>
-          <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} missing={draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
+          <Button type="submit" variant="primary" fullWidth write isLoading={isSaving} missing={participants.length === 0 ? { text: NOBODY_CHOSEN } : draft.description.trim().length === 0 ? { text: 'Say what it was for', field: 'expense-title' } : null}>
             Save details
           </Button>
         </form>
@@ -1316,6 +1318,7 @@ export function ExpenseEditorWizard({
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
         moneyLockedNote={moneyLocked ? MONEY_LOCKED_NOTE : undefined}
+        peopleLoaded={participants.length > 0}
         isEdit={isEditMode}
         isSaving={isSaving}
         onSubmit={() => void handleSubmit()}

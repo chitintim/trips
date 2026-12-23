@@ -1343,3 +1343,30 @@ describe('the four questions, word for word', () => {
     }
   })
 })
+
+describe('tenth review: nothing saves before the people list has loaded', () => {
+  const none = [] as unknown as ParticipantWithUser[]
+  const rename = () => type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Cab')
+
+  it('a saved expense, on the one-screen form', async () => {
+    editor({ editingExpense: savedTaxi(), participants: none })
+    await rename()
+    await submit()
+    expect([writes.update.mock.calls.length, writes.convert.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it('a new expense, on the one-screen form', async () => {
+    editor({ participants: none })
+    await type(amountBox(), '10')
+    await rename()
+    await submit()
+    expect(writes.plain).not.toHaveBeenCalled()
+  })
+
+  it('a frozen trip\'s details form', async () => {
+    editor({ editingExpense: savedDinner(), participants: none, trip: { ...trip, settlement_snapshot: {} } as unknown as Trip })
+    await rename()
+    await click('Save details')
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+})

@@ -18,6 +18,35 @@ export interface UseTripEmailsResult {
   hasJoined: (userId: string) => boolean
 }
 
+/** `get_trip_emails`: everybody on the trip now who is there by their own action, by id. */
+export async function fetchTripEmails(tripId: string): Promise<Map<string, string>> {
+  const { data, error } = await callRpc<{ user_id: string; email: string }[]>('get_trip_emails', { p_trip_id: tripId })
+  if (error || !Array.isArray(data)) throw new Error(error?.message ?? "Couldn't read the addresses")
+  return new Map(data.map((r) => [r.user_id, r.email]))
+}
+
+/** `get_unplaced_people`: a one-column function answers a plain list of ids. */
+export async function fetchUnplaced(tripId: string): Promise<string[]> {
+  const { data, error } = await callRpc<Array<string | { user_id: string }>>('get_unplaced_people', { p_trip_id: tripId })
+  if (error || !Array.isArray(data)) throw new Error(error?.message ?? "Couldn't read who has a place")
+  return data.map((r) => (typeof r === 'string' ? r : r.user_id))
+}
+
+/** `grant_trip_place`. Rejects with a message to show. */
+export async function grantPlace(tripId: string, userId: string): Promise<void> {
+  const { error } = await callRpc('grant_trip_place', { p_trip_id: tripId, p_user_id: userId })
+  if (!error) return
+  const words =
+    error.code === 'PGRST202' || error.code === '42883'
+      ? "This isn't switched on yet."
+      : error.hint === 'not_organizer'
+        ? 'Only an organiser can give somebody a place.'
+        : error.hint === 'not_on_trip'
+          ? 'That person is no longer on this trip.'
+          : "Couldn't give them a place. Try again."
+  throw Object.assign(new Error(words), { hint: error.hint })
+}
+
 /** `get_trip_emails`: organisers of the trip and site admins. Nobody else even asks. */
 export function useTripEmails(tripId: string | undefined): UseTripEmailsResult {
   const { user } = useAuth()
@@ -33,11 +62,7 @@ export function useTripEmails(tripId: string | undefined): UseTripEmailsResult {
     retry: false,
     staleTime: 0,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const { data: rows, error } = await callRpc<{ user_id: string; email: string }[]>('get_trip_emails', { p_trip_id: tripId })
-      if (error || !Array.isArray(rows)) throw new Error(error?.message ?? "Couldn't read the addresses")
-      return { tripId, asked: new Set(asked), emails: new Map(rows.map((r) => [r.user_id, r.email])) }
-    },
+    queryFn: async () => ({ tripId, asked: new Set(asked), emails: await fetchTripEmails(tripId as string) }),
   })
   const answer = mayAsk && data?.tripId === tripId ? data : undefined
 
@@ -67,26 +92,21 @@ export function useUnplacedPeople(tripId: string | undefined): UseUnplacedResult
     enabled: !!tripId && !!user,
     retry: false,
     staleTime: 0,
-    queryFn: async (): Promise<string[]> => {
-      const { data: rows, error } = await callRpc<Array<string | { user_id: string }>>('get_unplaced_people', { p_trip_id: tripId })
-      if (error || !Array.isArray(rows)) throw new Error(error?.message ?? "Couldn't read who has a place")
-      // a one-column function answers a plain list of ids
-      return rows.map((r) => (typeof r === 'string' ? r : r.user_id))
-    },
+    queryFn: () => fetchUnplaced(tripId as string),
   })
 
   const give = useCallback(
     async (userId: string) => {
-      const { error } = await callRpc('grant_trip_place', { p_trip_id: tripId, p_user_id: userId })
-      // whatever the answer, somebody else may have changed it meanwhile: read the list, the people and the codes again
-      await Promise.all(
-        [[...queryKeys.trip(tripId ?? ''), 'unplaced'], queryKeys.participants(tripId ?? ''), [...queryKeys.trip(tripId ?? ''), 'essentials']].map((queryKey) =>
-          client.invalidateQueries({ queryKey })
+      try {
+        await grantPlace(tripId as string, userId)
+      } finally {
+        // whatever the answer, somebody else may have changed it meanwhile: read the list, the people and the codes again
+        await Promise.all(
+          [[...queryKeys.trip(tripId ?? ''), 'unplaced'], queryKeys.participants(tripId ?? ''), [...queryKeys.trip(tripId ?? ''), 'essentials']].map((queryKey) =>
+            client.invalidateQueries({ queryKey })
+          )
         )
-      )
-      if (!error) return
-      if (error.code === 'PGRST202' || error.code === '42883') throw new Error("This isn't switched on yet.")
-      throw new Error(error.hint === 'not_organizer' ? 'Only an organiser can give somebody a place.' : error.hint === 'not_on_trip' ? 'That person is no longer on this trip.' : "Couldn't give them a place. Try again.")
+      }
     },
     [client, tripId]
   )

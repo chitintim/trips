@@ -16,7 +16,7 @@ export function PlanNextTripRow({ trip, bare = false }: { trip: Trip; bare?: boo
     <Row
       leading={<Icon name="refresh" />}
       title="Plan the next one"
-      meta="Start a new trip with the same settings and people"
+      meta="Same settings. You choose who to bring."
       aria-haspopup="dialog"
       onClick={() => setOpen(true)}
     />

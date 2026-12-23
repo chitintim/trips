@@ -11,6 +11,10 @@ import { formatDay, formatRelative } from '../../../lib/time/format'
 import { getMyExtraTravelLegs, getMyTravelEvents } from '../lib/travelDetails'
 import { travelLine } from '../lib/travelLine'
 import { ReplyForSheet } from './ReplyForSheet'
+import { SendTripLink } from './SendTripLink'
+import { useTripEmails, useUnplacedPeople } from '../../../lib/queries/useTripContacts'
+import { useSubmitGuard } from '../../../lib/submitGuard'
+import { notJoinedSentence } from '../lib/contacts'
 import { useSetParticipantActive, useSetParticipantRole } from '../../../lib/queries/useConfirmations'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
@@ -63,6 +67,11 @@ export function PersonSheet(props: PersonSheetProps) {
   const note = confirmationEnabled ? participant.confirmation_note?.trim() : null
   const waitingDate = participant.confirmation_status === 'conditional' ? participant.conditional_date : null
   const lines = [mine.arrival && travelLine('Arrive', mine.arrival), mine.departure && travelLine('Leave', mine.departure)].filter(Boolean)
+  // Asked only for organisers: a member never requests an address.
+  const emails = useTripEmails(isOrganizer ? tripId : undefined)
+  const unjoined = isOrganizer && emails.available && !emails.hasJoined(participant.user_id)
+  const address = isOrganizer && emails.available ? emails.emailOf(participant.user_id) : null
+  const first = firstNameOf(participant.user) || name
 
   return (
     <Modal isOpen onClose={onClose} size="md" title={isSelf ? `${name} (you)` : name}>
@@ -73,13 +82,23 @@ export function PersonSheet(props: PersonSheetProps) {
             <p className="break-words text-body font-semibold text-[var(--text-primary)]">
               {[participant.role === 'organizer' ? 'Organiser' : null, chip].filter(Boolean).join(' · ') || 'On the trip'}
             </p>
+            {address && <p className="break-all text-meta text-[var(--text-secondary)]">{address}</p>}
             {waitingDate && <p className="text-meta text-[var(--text-secondary)]">Will know by {formatDay(waitingDate)}</p>}
-            {canManage && reminded && participant.confirmation_status === 'pending' && (
+            {canManage && !unjoined && reminded && participant.confirmation_status === 'pending' && (
               <p className="text-meta text-[var(--text-secondary)]">Reminded {formatRelative(reminded).toLowerCase()}</p>
             )}
             {note && <p className="break-words text-body text-[var(--text-primary)]">“{note}”</p>}
           </div>
         </div>
+
+        {unjoined && (
+          <div className="space-y-3">
+            <p className="text-body text-[var(--text-primary)]">{notJoinedSentence(first)}</p>
+            {!readOnly && <SendTripLink tripId={tripId} name={first} variant="primary" />}
+          </div>
+        )}
+
+        {isOrganizer && <Place tripId={tripId} userId={participant.user_id} name={first} readOnly={readOnly} primary={!unjoined} />}
 
         {isSelf && !readOnly && confirmationEnabled && onOpenReply && (
           <Button variant="secondary" fullWidth onClick={onOpenReply}>
@@ -111,8 +130,8 @@ export function PersonSheet(props: PersonSheetProps) {
           )}
         </Section>
 
-        {isOrganizer && <PersonTodos {...props} />}
-        {canManage && !isSelf && confirmationEnabled && <ReplyFor tripId={tripId} participant={participant} />}
+        {isOrganizer && <PersonTodos {...props} unjoined={unjoined} />}
+        {canManage && !isSelf && confirmationEnabled && <ReplyFor tripId={tripId} participant={participant} notJoined={unjoined} />}
         {canManage && <PersonActions {...props} />}
       </div>
     </Modal>
@@ -120,13 +139,14 @@ export function PersonSheet(props: PersonSheetProps) {
 }
 
 /** Their open to-dos, and one reminder about all of them. */
-function PersonTodos({ tripId, participant, currentUserId, readOnly }: PersonSheetProps) {
+function PersonTodos({ tripId, participant, currentUserId, readOnly, unjoined }: PersonSheetProps & { unjoined: boolean }) {
   const { waitingOn } = useWaitingOn(tripId)
   const [reminding, setReminding] = useState(false)
   const todos = waitingOn?.byPerson.find((p) => p.userId === participant.user_id)?.todos ?? []
   if (!waitingOn || todos.length === 0) return null
   // An organiser's own jobs (decide, book, set up) are never reminded about, and nobody reminds themselves.
-  const nudge = readOnly || participant.user_id === currentUserId ? [] : todos.filter((t) => !isOrganiserOwn(t))
+  // Somebody who has not joined gets the trip link first: it takes the place of the reminder.
+  const nudge = unjoined || readOnly || participant.user_id === currentUserId ? [] : todos.filter((t) => !isOrganiserOwn(t))
   const blockers = nudge.map(todoToBlocker)
   return (
     <Section title="To-dos" count={todos.length} level={3}>
@@ -157,8 +177,46 @@ function PersonTodos({ tripId, participant, currentUserId, readOnly }: PersonShe
   )
 }
 
+/**
+ * Somebody who said yes after replies closed is going but has no place until an organiser gives it. Opening the sheet gives nothing: the button does.
+ */
+function Place({ tripId, userId, name, readOnly, primary }: { tripId: string; userId: string; name: string; readOnly: boolean; primary: boolean }) {
+  const { available, ids, give } = useUnplacedPeople(tripId)
+  const { showToast } = useToast()
+  const guard = useSubmitGuard()
+  const [giving, setGiving] = useState(false)
+  const waiting = available && ids.includes(userId)
+  // Given while the sheet was open (here or by another organiser): say so rather than have the lines just vanish.
+  const [waited, setWaited] = useState(false)
+  if (waiting && !waited) setWaited(true)
+
+  const run = async () => {
+    setGiving(true)
+    try {
+      await give(userId)
+      showToast({ type: 'success', message: `${name} has their place` })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't give them their place", description: err instanceof Error ? err.message : undefined })
+    } finally {
+      setGiving(false)
+    }
+  }
+
+  if (!waiting) return waited ? <p role="status" className="text-body text-[var(--text-primary)]">{name} has their place.</p> : null
+  return (
+    <div className="space-y-3">
+      <p className="text-body text-[var(--text-primary)]">No door codes, tickets or payment details until you give them their place.</p>
+      {!readOnly && (
+        <Button write fullWidth variant={primary ? 'primary' : 'secondary'} isLoading={giving} onClick={() => guard.run(run)}>
+          Give them a place
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** Only where the database can take it (useSetReplyFor). */
-function ReplyFor({ tripId, participant }: { tripId: string; participant: ParticipantWithUser }) {
+function ReplyFor({ tripId, participant, notJoined }: { tripId: string; participant: ParticipantWithUser; notJoined: boolean }) {
   const { available, setReply } = useSetReplyFor(tripId)
   const [open, setOpen] = useState(false)
   if (!available) return null
@@ -167,7 +225,7 @@ function ReplyFor({ tripId, participant }: { tripId: string; participant: Partic
       <Button variant="secondary" fullWidth onClick={() => setOpen(true)}>
         Write down their reply
       </Button>
-      {open && <ReplyForSheet tripId={tripId} person={participant} setReply={setReply} onClose={() => setOpen(false)} />}
+      {open && <ReplyForSheet tripId={tripId} person={participant} notJoined={notJoined} setReply={setReply} onClose={() => setOpen(false)} />}
     </>
   )
 }

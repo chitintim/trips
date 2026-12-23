@@ -3,7 +3,7 @@ import { statusAfterImIn, toRulePeople } from '../../people/lib/capacityRule'
 import { joinBlockedByWaitlist, rsvpStatusWords, tripPlaces } from '../../people/lib/rsvpStanding'
 import { rsvpOutcomeToast } from '../../people/lib/rsvpOutcome'
 import { RSVP_BUTTON_LABELS } from '../../people/lib/rsvpLabels'
-import { BOOKED_COSTS_STAND, COMMITMENT_TERMS } from '../../people/lib/rsvpTerms'
+import { BOOKED_COSTS_STAND, SHARE_STANDS } from '../../people/lib/rsvpTerms'
 import { formatReplyByDate } from '../../people/lib/replyBy'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import type { ChatActionEnvelope, RsvpParams } from '../lib/payload'
@@ -53,7 +53,8 @@ export const rsvpModule: ActionModule = {
     const warnings: string[] = []
     if (params.answer === 'in') {
       if (waitlist) warnings.push('The trip is full — you’ll join the waitlist. If a place is offered to you, you’ll have 48 hours to take it.')
-      notes.push(...COMMITMENT_TERMS)
+      // The reply sheet's one term. The card cannot see what is booked, and the sentence only speaks of what is.
+      notes.push(SHARE_STANDS)
     } else if (params.answer === 'out') {
       if (params.status === 'cancelled') warnings.push(`You’re down as going: this cancels your place. ${BOOKED_COSTS_STAND}`)
     } else {

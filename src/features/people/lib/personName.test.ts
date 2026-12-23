@@ -6,7 +6,7 @@ describe('personName', () => {
     expect(personName({ full_name: '  Ada   Lovelace ' })).toBe('Ada Lovelace')
   })
   it('treats a name of only spaces as no name', () => {
-    expect(personName({ full_name: '   ', first_name: ' ', last_name: '', email: 'ada@example.invalid' })).toBe('ada@example.invalid')
+    expect(personName({ full_name: '   ', first_name: ' ', last_name: '', email: 'ada@example.invalid' })).toBe('Someone')
     expect(personName({ full_name: '  ' })).toBe('Someone')
     expect(personName(null)).toBe('Someone')
   })
@@ -22,9 +22,9 @@ describe('firstNameOf', () => {
   it('uses first_name even when it has two words', () => {
     expect(firstNameOf({ first_name: 'Mary Ann', full_name: 'Mary Ann Smith' })).toBe('Mary Ann')
   })
-  it('takes the first word of the full name, then the start of the email', () => {
+  it('takes the first word of the full name, never from the email address', () => {
     expect(firstNameOf({ full_name: 'Ada Lovelace' })).toBe('Ada')
-    expect(firstNameOf({ email: 'ada.l@example.invalid' })).toBe('ada.l')
+    expect(firstNameOf({ email: 'ada.l@example.invalid' })).toBe('')
     expect(firstNameOf({ first_name: '  ', full_name: ' ' })).toBe('')
   })
 })

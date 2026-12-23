@@ -9,6 +9,8 @@ import { offerable } from '../../../lib/deletedMember'
 import { tripLink } from '../../../lib/share/tripLinks'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet/ShareMessageSheet'
 import { confirmationSettingsPatch } from '../../people/lib/settingsPatch'
+import { useTripEmails } from '../../../lib/queries/useTripContacts'
+import { SEND_THE_LINK } from '../../people/lib/contacts'
 import { MoveTripSheet } from '../../organizer/components/MoveTripSheet'
 import { movedMessage } from '../../organizer/lib/moveTrip'
 import { nameList } from '../../organizer/lib/reminderText'
@@ -132,6 +134,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const { emailGroup } = useGroupUpdate(editTrip?.id, 'dates')
   const { user } = useAuth()
   const fromPeople = useParticipants(fromTrip?.id)
+  // Only says whether the server holds emails back until somebody joins (an organiser of the old trip makes the new one).
+  const fromEmails = useTripEmails(isOpen ? fromTrip?.id : undefined)
   const bringable = offerable(fromPeople.data ?? []).filter((p) => p.user_id !== user?.id)
   const addPerson = useAddParticipant(clientId)
   const createdUpdate = useUpdateTrip(clientId)
@@ -384,7 +388,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       }
 
       if (!saved) showToast({ type: 'error', message: askReplies ? "Trip created. Replies aren't switched on yet." : "Trip created. Its currency couldn't be set." })
-      else showToast({ type: 'success', message: 'Trip created', description: datesMode === 'vote' ? 'The dates question is live.' : undefined })
+      else showToast({ type: 'success', message: 'Trip created', description: [datesMode === 'vote' ? 'The dates question is live.' : null, fromEmails.available && bring.length > failed.length ? SEND_THE_LINK : null].filter(Boolean).join(' ') || undefined })
       if (failed.length > 0) showToast({ type: 'error', message: `Couldn't add ${nameList(failed)}.`, description: 'Add them from People.' })
       onSuccess?.()
       reset()

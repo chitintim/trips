@@ -29,6 +29,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **suggestion** | proposal, request | Only what a person who does not run the trip adds ("Suggest an option", "Your suggestion"). |
 | **suggested change** | proposal, AI proposal, malformed (never show) | What the assistant puts on a card for you to confirm. |
 | **Booked** | Reserved, Paid (as a booking status) | Verb: "Mark booked". |
+| **Add a booking** | Track booking, Track a booking | The button that writes down a new booking. |
+| **Booking details** | Track booking (for one that exists) | Opens a booking that is already there. |
 
 ## Things to do
 

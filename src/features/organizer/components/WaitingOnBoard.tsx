@@ -36,6 +36,9 @@ import { parseChaseSettings } from '../lib/chaseSettings'
 import { useRsvpStandings } from '../../people/lib/useRsvpStanding'
 import { notAskingLine } from '../../people/lib/peopleSummary'
 import { NudgeDraftSheet } from './NudgeDraftSheet'
+import { useTripEmails } from '../../../lib/queries/useTripContacts'
+import { NOT_JOINED_WORDS, NO_ADDRESSES, addressesBeside, notJoinedSentence } from '../../people/lib/contacts'
+import { SendTripLink } from '../../people/components/SendTripLink'
 import type { Trip } from '../../../types'
 
 type WaitingView = 'person' | 'item'
@@ -125,6 +128,12 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
   const [everybody, setEverybody] = useState<EverybodyTarget | null>(null)
   const { data: activity } = useActivityFeed(tripId)
   const logActivity = useTripActivityLog(tripId)
+  const emails = useTripEmails(canManageTrip ? tripId : undefined)
+  const addresses = useMemo(
+    () => (emails.available ? addressesBeside(participants ?? [], emails.emailOf) : NO_ADDRESSES),
+    [emails, participants]
+  )
+  const unjoined = (userId: string) => emails.available && !emails.hasJoined(userId)
 
   const people = useMemo(() => {
     const map = new Map<string, { name: string; avatarUrl: unknown; avatarData: unknown }>()
@@ -208,11 +217,20 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
     const info = people.get(person.userId)
     const reminded = lastReminded.get(person.userId)
     const first = person.todos.find((t) => canNudge(person.userId, t))
+    const out = unjoined(person.userId)
     const after = [
-      reminders.has(person.userId) ? 'Reminded today' : reminded && showLastReminded(reminded, tripFinished) ? `Last reminded ${formatRelative(reminded).toLowerCase()}` : null,
-      escalated.has(person.userId) ? 'needs a personal reminder' : null,
+      // Nothing is emailed to somebody who has not joined, so that stands where "Reminded" would.
+      out
+        ? NOT_JOINED_WORDS
+        : reminders.has(person.userId)
+          ? 'Reminded today'
+          : reminded && showLastReminded(reminded, tripFinished)
+            ? `Last reminded ${formatRelative(reminded).toLowerCase()}`
+            : null,
+      !out && escalated.has(person.userId) ? 'needs a personal reminder' : null,
     ].filter(Boolean)
     const name = info?.name ?? person.name
+    const address = addresses.get(person.userId)
     const id = `person:${person.userId}`
     return (
       <OpenableRow
@@ -227,6 +245,8 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
         }
         title={name}
         meta={
+          <>
+          {address && <span className="block break-all">{address}</span>}
           <MetaText
             parts={[
               <>
@@ -240,6 +260,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
               ...after,
             ]}
           />
+          </>
         }
       >
         {person.todos.map((todo) => {
@@ -264,6 +285,12 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
             />
           )
         })}
+        {out && !tripFinished && (
+          <div className="inset-line space-y-3 px-4 pb-3 pt-3">
+            <p className="text-body text-[var(--text-primary)]">{notJoinedSentence(name.split(' ')[0])}</p>
+            <SendTripLink tripId={tripId} name={name.split(' ')[0]} />
+          </div>
+        )}
         {first && (
           <div className="inset-line px-4 pb-4 pt-3">
             <Button variant="secondary" fullWidth leftIcon={<Icon name="bell" size={20} />} onClick={() => startNudge(person.userId, null)}>
@@ -306,7 +333,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
             <Row
               key={userId}
               title={name}
-              meta={nudgeable ? 'Send a reminder' : undefined}
+              meta={[unjoined(userId) ? NOT_JOINED_WORDS : null, nudgeable ? 'Send a reminder' : null].filter(Boolean).join(' · ') || undefined}
               label={nudgeable ? `Send a reminder to ${name} about this` : undefined}
               onClick={nudgeable ? () => startNudge(userId, [todo]) : undefined}
               chevron={false}

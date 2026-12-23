@@ -1,6 +1,6 @@
 /**
- * One way to show a person's name (W4-A, PPL-16). Names are trimmed; a name that is only spaces counts as no name; the fallbacks are first name, then email, then a neutral word.
- * `disambiguate` adds the last-name initial (or the email) when two people in the same list share a first name.
+ * One way to show a person's name (W4-A, PPL-16). Names are trimmed; a name that is only spaces counts as no name; the fallbacks are first and last name, then a neutral word. Never the email address: most people may not see it.
+ * `personNames` adds the last-name initial when two people in the same list share a first name.
  */
 export interface NameFields {
   full_name?: string | null
@@ -22,8 +22,7 @@ export function firstNameOf(user: NameFields | null | undefined): string {
   const first = clean(user.first_name)
   if (first) return first
   const full = clean(user.full_name)
-  if (full) return full.split(' ')[0]
-  return clean(user.email).split('@')[0]
+  return full ? full.split(' ')[0] : ''
 }
 
 export function personName(user: NameFields | null | undefined, options: { fallback?: string } = {}): string {
@@ -32,9 +31,7 @@ export function personName(user: NameFields | null | undefined, options: { fallb
   const full = clean(user.full_name)
   if (full) return full
   const joined = [clean(user.first_name), clean(user.last_name)].filter(Boolean).join(' ')
-  if (joined) return joined
-  const email = clean(user.email)
-  return email || fallback
+  return joined || fallback
 }
 
 /** Names for a whole list, with people who share a first name told apart ("Alex T", "Alex W"). Keyed by the id the caller supplies. */

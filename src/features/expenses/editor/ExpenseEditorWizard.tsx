@@ -34,7 +34,7 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
-import { checkReceiptSave, checkSplitSave, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { checkReceiptSave, checkSplitSave, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
 import { readFresh } from './freshReceipt'
 import { toItemsWarning } from './conversionWarning'
 import { stillOffered } from './mergeScan'
@@ -392,7 +392,12 @@ export function ExpenseEditorWizard({
   const readStored = async (): Promise<Snapshot | null> => {
     const now = await readFresh(editingExpense!.id, trip.id)
     if (!now) throw Object.assign(new Error(GONE), { plain: true })
-    if (contentKey(now.expense) === contentKey(editingExpense!)) return now
+    const about = chosen.current
+    const moved = !!about && shapeOf(latest.current) !== about.shape
+    if (!moved && contentKey(now.expense) === contentKey(editingExpense!)) return now
+    // What "keep yours" was said about is no longer what is on the screen: compare from before that choice, with what is stored now.
+    if (moved) setHeld(about.base)
+    chosen.current = null
     setConfirming(null)
     setTheirs({ stored: now, choices: {} })
     return null
@@ -406,6 +411,12 @@ export function ExpenseEditorWizard({
   }
   const stateKey = (s: Snapshot) =>
     JSON.stringify([contentKey(s.expense), s.expense.updated_at, (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.amount_owed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort(), s.people.filter((p) => p.active !== false).map((p) => p.user_id).sort()])
+  /** "Keep yours" on the amount or split: what it was said about, and the copy the form sat on before. Anything else on screen is a new question. */
+  const chosen = useRef<{ base: ExpenseWithDetails; shape: string } | null>(null)
+  const shapeOf = ({ draft: d, session: s }: EditorState) => {
+    const lines = shownItems(d).lineItems.filter((l) => l.nameOriginal || l.lineTotal).map((l) => [l.nameOriginal, Number(l.lineTotal)])
+    return JSON.stringify([s.screen, moneyKey(d), [...d.participantIds].sort(), [...peopleAtMeal(d)].sort(), lines])
+  }
   const merged = theirs && editingExpense ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id)) : null
   /** The form now sits on `next`, holding `values`. `keepScreen`: the person stays where they are (their own split is kept). */
   const sitOn = (next: ExpenseWithDetails, values: ExpenseWizardDraft, keepScreen: boolean) => {
@@ -415,7 +426,9 @@ export function ExpenseEditorWizard({
   }
   const takeTheirs = () => {
     if (!theirs || !merged || !editingExpense) return
+    const keptMine = theirs.choices.money === 'mine' && merged.conflicts.some((c) => c.id === 'money')
     sitOn({ ...editingExpense, ...theirs.stored.expense }, merged.draft, !merged.theirSplit)
+    chosen.current = keptMine ? { base: editingExpense, shape: shapeOf(latest.current) } : null
     setTheirs(null)
   }
   const rebaseSheet = merged && theirs && (
@@ -670,9 +683,27 @@ export function ExpenseEditorWizard({
     }
   }
 
+  /** What the person was last told about before deleting. The delete function takes no version, so the expense is read again first. */
+  const deleteSeen = useRef<string | null>(null)
+  const [deleteNote, setDeleteNote] = useState<string | null>(null)
   const handleDelete = async () => {
     if (!editingExpense) return
     try {
+      const now = await readFresh(editingExpense.id, trip.id)
+      if (now) {
+        const at = await openedSnapshot(now)
+        const known = (s: Snapshot, expense: ExpenseWithDetails) =>
+          JSON.stringify([contentKey(expense), (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort()])
+        const seen = deleteSeen.current ?? known(at, editingExpense)
+        const stored = known(now, now.expense)
+        if (stored !== seen) {
+          deleteSeen.current = stored
+          const edited = contentKey(now.expense) === contentKey(editingExpense) ? [] : rebase(draftOf(editingExpense), draftOf(editingExpense), draftOf(now.expense), {}, nameOf).changes
+          const acted = changedSince({ ...at, expense: { ...now.expense, claims: at.expense.claims } }, now, user?.id ?? '', nameOf).notices
+          setDeleteNote([...edited, ...acted].join(' ') || 'It has changed since you opened it.')
+          return
+        }
+      }
       const deletedId = editingExpense.id
       await deleteExpense.mutateAsync(deletedId)
       // Undo: the database keeps the deleted expense (with its splits, and a receipt's items and claims) for 30 days; the toast offers it for a few seconds.
@@ -867,10 +898,18 @@ export function ExpenseEditorWizard({
       // The receipt itself was saved and a later step failed: the form now sits on what was written, or the next Save would call it somebody else's.
       if (wrote && editingExpense) {
         const now = await readFresh(editingExpense.id, trip.id).catch(() => null)
-        if (now) {
-          const next = { ...editingExpense, ...now.expense }
-          sitOn(next, draftOf(next), false)
+        if (!now) {
+          // Saved, and it cannot be read back: the form is closed rather than left on a copy from before the write.
+          showToast({ type: 'error', message: "Couldn't open the receipt", description: errorText(err) })
+          clearDraft()
+          handleClosed()
+          return false
         }
+        const next = { ...editingExpense, ...now.expense }
+        sitOn(next, draftOf(next), false)
+        // What that write did to claims and answers is this person's doing: "while you were editing" starts from here.
+        opened.current = Promise.resolve(now)
+        chosen.current = null
       }
       await saveFailed(err, "Couldn't save itemised expense")
       return false
@@ -1310,6 +1349,11 @@ export function ExpenseEditorWizard({
       {confirmingDelete && editingExpense && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this expense?">
           <div className="space-y-4">
+            {deleteNote && (
+              <p role="alert" className="text-body text-[var(--text-primary)]">
+                {deleteNote} Delete it anyway?
+              </p>
+            )}
             <p className="text-body text-[var(--text-secondary)]">
               You can undo this for a few seconds afterwards.
               {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}

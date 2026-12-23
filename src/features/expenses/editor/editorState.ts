@@ -612,7 +612,9 @@ function run(state: EditorState, event: EditorEvent): Step {
       return {
         draft: event.draft,
         session: {
-          ...forgotten(session),
+          // What a scan brought and offers stands: only the undo of an earlier "take" would now restore old figures.
+          ...session,
+          beforeItemise: null,
           savedLines: event.saved.lines,
           claimed: event.saved.claims,
           savedRate: event.saved.rate,

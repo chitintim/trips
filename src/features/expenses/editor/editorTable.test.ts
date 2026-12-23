@@ -1458,3 +1458,10 @@ describe('a save writes only what this person changed, relative to what is store
     if (env.EDITOR_TABLE_COUNT) console.log(`a change of split in progress: ${sequences} sequences`)
   })
 })
+
+it("a scan's offer is still there after somebody else's change is taken in", () => {
+  const start = openingDraft({ editing: null, blank: emptyWizardDraft({ today: '2026-03-02', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: ['me'] }), defaultTagged: ['me'], parsed: null, receipt: null, receiptPath: null })
+  const session = { ...openingSession({ editing: null, initial: start, restored: false, parsed: null, receipt: null, receiptPath: null }), offer: { amount: '12', currency: 'GBP' } as never }
+  const next = step({ draft: start, session }, { type: 'rebase', draft: start, keepScreen: true, saved: { lines: 0, claims: 0, rate: { currency: 'GBP', rate: null }, items: undefined } })
+  expect(next.session.offer).toEqual(session.offer)
+})

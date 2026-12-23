@@ -16,7 +16,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { Trip } from '../../../types'
 
-const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn(), preview: vi.fn(), send: vi.fn() }))
+const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn(), preview: vi.fn(), send: vi.fn(), remove: vi.fn() }))
 
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
 vi.mock('react-router-dom', async (original) => ({ ...(await original<typeof import('react-router-dom')>()), useNavigate: () => vi.fn() }))
@@ -33,7 +33,7 @@ vi.mock('../../../lib/queries/useExpenses', () => ({
   useUpdateExpense: () => ({ mutateAsync: writes.update }),
   useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised }),
   useConvertFromItemizedExpense: () => ({ mutateAsync: writes.convert }),
-  useDeleteExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteExpense: () => ({ mutateAsync: writes.remove, isPending: false }),
 }))
 vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: writes.reitemise }), previewReitemizeExpense: writes.preview }))
 vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: writes.send }) }))
@@ -1104,5 +1104,101 @@ describe('eighth review', () => {
     await save()
     expect(screen.queryByText('Someone else changed this')).toBeNull()
     expect(writes.reitemise.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'mine' })
+  })
+})
+
+describe('ninth review', () => {
+  const theirAmount = { expense: { amount: 20, splits: [{ user_id: 'u1', split_type: 'equal', amount: 10 }, { user_id: 'u2', split_type: 'equal', amount: 10 }], updated_at: 'z' } }
+  const keepMine = async () => {
+    await click(/^Keep yours:/)
+    await click('Continue editing')
+  }
+  const typeItems = async (total: string) => {
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Cab there')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), total)
+  }
+
+  it('"keep yours" was about the items: after Back the choice is asked again, and theirs stands', async () => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = theirAmount
+    await typeItems('12')
+    await click('Save, then who had what')
+    await keepMine()
+    await click('Back')
+    if (screen.queryByRole('button', { name: /^Discard/ })) await click(/^Discard/)
+    await submit()
+    expect(screen.getByText('Someone else changed this')).toBeTruthy()
+    expect(screen.getByText(/now £20\.00: Alex £10\.00, Sam £10\.00\./)).toBeTruthy()
+    expect(writes.update).not.toHaveBeenCalled()
+    await click('Continue editing')
+    await submit()
+    expect(writes.update).not.toHaveBeenCalled()
+    expect(screen.getByText('Nothing to change')).toBeTruthy()
+  })
+
+  it('"keep yours" on an amount: changing that amount afterwards is asked again', async () => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = theirAmount
+    await type(amountBox(), '30')
+    await submit()
+    await keepMine()
+    await type(amountBox(), '34')
+    await submit()
+    expect(screen.getByText('Someone else changed this')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Keep yours: £34\.00/ })).toBeTruthy()
+    await keepMine()
+    await submit()
+    await click('Save anyway')
+    expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 34 } })
+  })
+
+  it('what my own saved write did to a claim is never put down to somebody else', async () => {
+    editor({ editingExpense: savedDinner() })
+    writes.reitemise.mockImplementationOnce(async (args: { onWritten?: (at: string) => void }) => {
+      server.now = {
+        expense: {
+          line_items: [{ ...savedDinner().line_items[0], unit_price: 3300, subtotal: 3300, total_amount: 3300 }],
+          amount: 3300,
+          claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3300 }],
+          updated_at: 'mine',
+        },
+      }
+      args.onWritten?.('mine')
+      throw new Error("The receipt was saved, but we couldn't open its share link. Try again.")
+    })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await click('Save, then who had what')
+    await click('Save, then who had what')
+    expect(screen.queryByText(/while you were editing/)).toBeNull()
+    expect(writes.reitemise).toHaveBeenCalledTimes(2)
+  })
+
+  const askDelete = async () => {
+    await click(/^Delete$/)
+    await click(/^Delete expense$/)
+  }
+
+  it.each([
+    ['a claim', { expense: { claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1, amount_owed: 3000 }], updated_at: 'z' } }, /Sam claimed an item/],
+    ['an edit', { expense: { description: 'Lunch', updated_at: 'z' } }, /What it was for: was "Dinner", now "Lunch"\./],
+  ])('deleting after %s by somebody else says so and asks again', async (_what, change, words) => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    server.now = change
+    await askDelete()
+    expect(writes.remove).not.toHaveBeenCalled()
+    expect(screen.getByText(words)).toBeTruthy()
+    await click(/^Delete expense$/)
+    expect(writes.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('deleting an unchanged expense asks once', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    await askDelete()
+    expect(writes.remove).toHaveBeenCalledTimes(1)
   })
 })

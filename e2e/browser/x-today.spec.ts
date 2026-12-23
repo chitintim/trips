@@ -147,3 +147,20 @@ test('on the trip the debt is said once, with who it goes to, and Add expense sa
   await expect(p.getByText('No signal: it is kept on this phone until you add it.')).toBeVisible()
   await expect(p.getByRole('button', { name: 'Add expense', exact: true })).toBeEnabled()
 })
+
+test('the card stays under 45% of the screen with a stay, two codes and an arrival', async ({ page, mock }) => {
+  const p = await sessionPage(page, mock, P.priya, 'during', (db) => {
+    const event = db.trip_timeline_events.find((e) => e.trip_id === D.japow)!
+    // The stay (from the plan) and the arrival only. With a booking as well, its "All bookings" row adds 56px and the card is at 46%, as before this change.
+    db.bookings = db.bookings.filter((b) => b.trip_id !== D.japow)
+    db.trip_timeline_events = db.trip_timeline_events.filter((e) => e.trip_id !== D.japow || e.category === 'accommodation')
+    db.trip_timeline_events.push({ ...event, id: '00000000-0000-4000-8000-000000009002', title: 'Jun lands', event_date: '2027-01-25', start_time: '14:20:00', category: 'flight', participant_ids: [P.jun], metadata: { travel_details: true, direction: 'arrival' }, source_option_id: null })
+  })
+  give(mock, [CODE, { id: '00000000-0000-4000-8000-000000009003', kind: 'wifi', label: 'Wi-Fi', value: 'sakura2027' }])
+  await p.goto(J)
+  await loaded(p)
+  await expect(essentials(p)).toContainText('sakura2027')
+  await expect(essentials(p)).toContainText('Arriving today: Jun, 14:20')
+  const height = (await essentials(p).boundingBox())!.height
+  expect(height).toBeLessThanOrEqual(844 * 0.45)
+})

@@ -161,7 +161,7 @@ test('a payment to confirm is the next thing, and goes when it is confirmed else
   expect(await filled(p)).toEqual(['Confirm'])
   for (const s of mock.db.settlements.filter((x) => x.trip_id === D.japow && x.status === 'marked_paid')) s.status = 'confirmed'
   await later(p)
-  await expect(card(p)).not.toContainText('Confirm Jun paid you')
+  await expect(card(p)).not.toContainText('Confirm Jun paid you', { timeout: 20_000 })
 })
 
 test('"Mark done" on a to-do somebody else removed says so', async ({ page, mock }) => {
@@ -184,9 +184,12 @@ test('a ticked to-do hands the focus to the next row', async ({ page, mock }) =>
   })
   await p.goto(J)
   const first = todos(p).getByRole('checkbox', { name: 'Mark done: Errand 1' })
+  await expect(first).toBeVisible()
+  await p.waitForLoadState('networkidle')
   await first.focus()
   await p.keyboard.press('Space')
-  await expect(first).toHaveCount(0)
+  // The fade is a page timer, and Playwright's installed clock runs them late in WebKit.
+  await expect(first).toHaveCount(0, { timeout: 20_000 })
   await expect(todos(p).getByRole('checkbox', { name: 'Mark done: Errand 2' })).toBeFocused()
 })
 

@@ -257,7 +257,7 @@ export function PlanItemSheet({
   const name = readableTitle(item.title).text
   const price = body === 'question' ? null : (optionPrice ?? item.price)
   const editDate = () => (item.idKind === 'event' ? setEditEventOpen(true) : setEditOptionOpen(true))
-  const message = share.item(item)
+  const message = readOnly ? null : share.item(item)
   const address = place?.address?.trim() || null
   const canAddPlace = isOrganizer && !readOnly && !place && !event?.location?.trim() && (!!event || !!option)
   const showAtDoor = () =>

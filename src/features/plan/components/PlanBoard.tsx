@@ -356,9 +356,9 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         title={header.label}
         note={`${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
         action={
-          (share.hasDay(date) || canAdd) && (
+          ((share.hasDay(date) && !readOnly) || canAdd) && (
             <div className="flex items-center gap-2">
-              {share.hasDay(date) && <IconButton icon="share" label={`Share ${formatDay(date)}`} onClick={() => setSharing(date)} />}
+              {share.hasDay(date) && !readOnly && <IconButton icon="share" label={`Share ${formatDay(date)}`} onClick={() => setSharing(date)} />}
               {addButton(date, header.label)}
             </div>
           )

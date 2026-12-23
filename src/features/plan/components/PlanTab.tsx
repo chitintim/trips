@@ -243,7 +243,8 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       )}
 
       {/* After the content of all three views, once. */}
-      {share.hasAny && (
+      {/* An archived trip is over: nothing to send on. */}
+      {share.hasAny && !readOnly && (
         <Button variant="quiet" fullWidth className="!mt-6" leftIcon={<Icon name="share" size={20} />} onClick={() => setSharingPlan(true)}>
           Share the whole plan
         </Button>

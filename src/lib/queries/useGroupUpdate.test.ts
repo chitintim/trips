@@ -11,7 +11,11 @@ const db = vi.hoisted(() => ({
   row: { data: null as unknown, error: null as { code: string } | null },
   rpc: vi.fn(),
 }))
-vi.mock('../callRpc', () => ({ callRpc: db.rpc }))
+// your own row comes from get_my_profile; every other function is the test's own
+vi.mock('../callRpc', () => ({
+  callRpc: (fn: string, args: unknown) =>
+    fn === 'get_my_profile' ? Promise.resolve(db.row.error ? { data: null, error: db.row.error } : { data: db.row.data ? [{ id: 'u1', ...(db.row.data as object) }] : [], error: null }) : db.rpc(fn, args),
+}))
 vi.mock('../supabase', () => ({
   supabase: {
     from: (name: string) => ({

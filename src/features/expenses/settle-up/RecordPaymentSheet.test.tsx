@@ -21,6 +21,9 @@ const h = vi.hoisted(() => ({ expenses: { expenses: [] as unknown[] }, settlemen
 vi.mock('../../../lib/queries/useExpenses', async (real) => ({ ...(await real<object>()), useExpenses: () => ({ data: h.expenses }) }))
 vi.mock('../../../lib/queries/useSettlements', async (real) => ({ ...(await real<object>()), useSettlements: () => ({ data: h.settlements }), useSettlementCarryovers: () => ({ data: h.carryovers }) }))
 
+// whom they pay and how is Settle up's concern; here only the writes may take a queued rpc answer
+vi.mock('./pay/usePayees', async (real) => ({ ...(await real<object>()), usePayees: () => ({ data: {} }) }))
+
 import { supabaseMock, resetSupabaseMock } from '../../../test/supabaseMock'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'

@@ -61,7 +61,8 @@ test('sign out clears the session and lands on the login page', async ({ page, m
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
-  await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible()
+  // somebody who has just signed out is not welcomed back
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate((k) => window.localStorage.getItem(k), STORAGE_KEY)).toBeNull()
   expect(mock.signedOut).toBe(1)
   // Back does not bring the trip back.

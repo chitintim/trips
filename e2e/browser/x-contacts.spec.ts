@@ -105,6 +105,9 @@ async function fine(page: Page, seen: Seen) {
   expect(seen.refused, seen.page).toEqual([])
 }
 
+/** WebKit reports a request that the next `goto` cut off as an "access control" page error. */
+const faults = (errors: string[]) => errors.filter((e) => !e.includes('due to access control checks'))
+
 async function openEverything(page: Page, mock: MockBackend, seen: Seen) {
   const visit = async (name: string, path: string, shows: RegExp) => {
     seen.page = name
@@ -138,7 +141,7 @@ test('with the columns locked, every page opens for a member and nothing private
   await openEverything(page, mock, seen)
   console.log(`A MEMBER'S BROWSER RECEIVED, of others:\n${[...seen.received].sort().join('\n') || 'nothing private'}`)
   expect([...seen.received].filter((r) => !/get_payees: (handles|payment_details)/.test(r))).toEqual([])
-  expect(problems.pageErrors).toEqual([])
+  expect(faults(problems.pageErrors)).toEqual([])
 })
 
 test('with the columns locked, an organiser and site admin gets addresses only from the functions that decide', async ({ page, context, mock, problems }) => {
@@ -151,7 +154,7 @@ test('with the columns locked, an organiser and site admin gets addresses only f
   await fine(page, seen)
   console.log(`AN ORGANISER'S BROWSER RECEIVED, of others:\n${[...seen.received].sort().join('\n') || 'nothing private'}`)
   expect([...seen.received].filter((r) => !/(list_users_for_admin|get_trip_emails|get_payees)/.test(r))).toEqual([])
-  expect(problems.pageErrors).toEqual([])
+  expect(faults(problems.pageErrors)).toEqual([])
 })
 
 test('somebody who has left keeps their name on Money and Settle up', async ({ page, context, mock, problems }) => {

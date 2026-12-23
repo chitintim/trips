@@ -113,6 +113,7 @@ test('give them a place: nothing by opening the sheet; a second organiser hears 
 test('adding somebody says to send them the link', async ({ page, mock }) => {
   test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.override({ match: (t) => t === 'rpc/list_addable_people', body: [{ id: 'u-new', full_name: 'Rosa Lind', first_name: 'Rosa', last_name: 'Lind', avatar_url: null, avatar_data: null, was_removed: false }] })
+  mock.override({ match: (t) => t === 'rpc/add_trip_participant', status: 204 })
   await signIn(page, mock)
   await page.goto(`${T}/people`)
   await page.getByRole('button', { name: /^Invite someone/ }).click()
@@ -176,7 +177,7 @@ test('what was sent: the server’s three reasons, and the trip link beside some
   await expect(panel.getByText('They haven’t joined the trip yet').first()).toBeVisible()
   await expect(panel.getByText('They turned these emails off')).toBeVisible()
   await expect(panel.getByText('They have no email address')).toBeVisible()
-  await expect(panel.getByText('Message from an organiser').first()).toBeVisible()
+  await expect(panel.locator('[data-row]').filter({ hasText: 'Message from an organiser' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Send the trip link' })).toHaveCount(1)
 })
 

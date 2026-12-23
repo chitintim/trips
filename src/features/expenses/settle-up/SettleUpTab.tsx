@@ -853,7 +853,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
                   context={context}
                   onPaid={canSayPaid ? sayPaid : null}
                   filled={primary === 'paid_this'}
-                  onRemind={(t) => remind(t.from, t.amount, trip.base_currency)}
+                  onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
                 />
               )}
               {waiting.map((s) => (

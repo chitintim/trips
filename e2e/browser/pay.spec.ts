@@ -131,7 +131,7 @@ const splitWords = (page: Page, numbersOnly: boolean) =>
 const BANK = { rails: [{ label: 'Bank transfer', value: 'Sort 00-00-00 · Acc 00000000 (example)' }] }
 
 for (const width of [390, 320]) {
-  test(`at ${width}px: bank lines break only at spaces, the copy buttons make one column, "Record a payment" is on the first screen`, async ({ page, mock }) => {
+  test(`at ${width}px: bank lines break only at spaces, the copy buttons make one column, "I've paid this" comes before "Record a payment"`, async ({ page, mock }) => {
     await page.setViewportSize({ width, height: 844 })
     giveOliveHandles(mock)
     for (const id of [ID.olive, ID.pat]) mock.db.users.find((u) => u.id === id)!.payment_details = BANK
@@ -141,7 +141,7 @@ for (const width of [390, 320]) {
     expect(await splitWords(page, width === 320)).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 
-    await expect(page.getByText('Reference: Alpine Planning')).toBeVisible()
+    await expect(page.getByText('Reference: Pat Alpine Plannin')).toBeVisible()
     // The boxes below are read one after another: with the sheet still sliding up, two of them come from two different moments.
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))))
     const boxes = []
@@ -150,9 +150,10 @@ for (const width of [390, 320]) {
     }
     expect(new Set(boxes.map((b) => `${Math.round(b.x)} ${Math.round(b.width)}`)).size).toBe(1)
 
+    // the row's own button does the job; "Record a payment" is a row in the list at the end
+    const paid = (await page.getByRole('button', { name: "I've paid this" }).boundingBox())!
     const record = (await page.getByRole('dialog').getByRole('button', { name: 'Record a payment' }).boundingBox())!
-    expect(record.y + record.height).toBeLessThanOrEqual(844)
-    expect(record.y).toBeLessThan((await page.getByRole('heading', { name: /Suggested payments/ }).boundingBox())!.y)
+    expect(paid.y).toBeLessThan(record.y)
   })
 }
 

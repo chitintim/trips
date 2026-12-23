@@ -127,7 +127,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
           Mark paid
         </Button>
       )}
-      {toMe && s.status === 'suggested' && (
+      {!c.archived && toMe && s.status === 'suggested' && (
         <Button variant="quiet" onClick={() => c.onRemind(s)}>
           Send a reminder
         </Button>

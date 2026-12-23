@@ -580,8 +580,8 @@ for (const [how, replace] of [
 }
 
 for (const [choice, currency, shown] of [
-  ['Keep it in yen — ¥2,000', 'JPY', '¥2,000'],
-  ['The receipt is in pounds: keep the numbers — £2,000.00', 'GBP', '£2,000.00'],
+  [/^Use ¥2,000 /, 'JPY', '¥2,000'],
+  [/^Use £2,000\.00 /, 'GBP', '£2,000.00'],
 ] as const) {
   test(`a currency changed after the scan is asked about, and "${choice}" saves what the screen shows`, async ({ page, mock }) => {
     readsYen(mock)
@@ -600,10 +600,10 @@ for (const [choice, currency, shown] of [
     await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/Itemise/)])
     await itemise(page).click()
     await expect(editor(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
-    await expect(editor(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers — £2,000.00' })).toBeFocused()
+    await expect(editor(page).getByRole('button', { name: /^Use £2,000\.00 / })).toBeFocused()
     expect(mock.writesTo('rpc/create_itemised_expense')).toHaveLength(0)
 
-    await editor(page).getByRole('button', { name: choice, exact: true }).click()
+    await editor(page).getByRole('button', { name: choice }).click()
     await expect(question).toHaveCount(0)
     await itemise(page).click()
     const sheet = page.getByRole('dialog', { name: 'Itemise receipt' })

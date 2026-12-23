@@ -69,6 +69,9 @@ const ADJUSTMENT_NAMES: Record<AdjustmentField, string> = { tip: 'Tip', discount
 /** Why an adjustment box stops the save, or nothing. */
 export function adjustmentProblems(draft: ItemizedDraft): string[] {
   return (Object.entries(draft.unreadable ?? {}) as Array<[AdjustmentField, string]>).map(([field, text]) => {
+    const from = draft.unreadableIn?.[field] ?? draft.currency
+    // A box that can be read two ways has its two choices under it.
+    if (isAmbiguous(readHeld(text.replace(/^\s*[-−–+]/, ''), from))) return 'Choose which price you meant.'
     const r = parseMoneyInput(text.replace(/^\s*[-−–+]/, ''), draft.currency)
     return `${ADJUSTMENT_NAMES[field]} on Tax & service: ${r.ok ? "that amount can't be read." : r.reason}`
   })

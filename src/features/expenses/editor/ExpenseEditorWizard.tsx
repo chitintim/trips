@@ -34,9 +34,11 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
-import { checkReceiptSave, checkSplitSave, owedList, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { checkReceiptSave, checkSplitSave, owedList, summaryLines, ownShareNote, RATE_CHANGES, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
 import { readFresh } from './freshReceipt'
 import { OwedList, type Owed } from './OwedList'
+import { owedTitle } from './owedWords'
+import { plainName } from './plainName'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -54,6 +56,9 @@ import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { rebase, contentKey, moneyKey, type Choices } from './rebase'
 import { RebaseSheet } from './RebaseSheet'
+import { savedBy } from './savedBy'
+import { useExpenseHistory } from '../../../lib/queries/useExpenseUndo'
+import { tripZone } from '../../../lib/time'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { emptyWizardDraft, parsedLineCount, scanNotes, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { fromReceiptParseResult, emptyItemizedDraft, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
@@ -257,7 +262,8 @@ export function ExpenseEditorWizard({
   }
 
   /** Unanswered "which currency?": saving and itemising wait for the answer. */
-  const question = currencyQuestion(draft, { claimedItems: existingClaimCount, nameOf: (id) => participants.find((p) => p.user_id === id)?.user.full_name || 'A share' })
+  const questionOptions = { claimedItems: existingClaimCount, nameOf: (id: string) => participants.find((p) => p.user_id === id)?.user.full_name || 'A share' }
+  const question = currencyQuestion(draft, questionOptions)
   const blocked = question ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
   const showQuestion = () => document.getElementById(CURRENCY_ANSWER_ID)?.focus()
   const answer = (id: AnswerId, agreed?: string) => {
@@ -417,7 +423,17 @@ export function ExpenseEditorWizard({
     const lines = shownItems(d).lineItems.filter((l) => l.nameOriginal || l.lineTotal).map((l) => [l.nameOriginal, Number(l.lineTotal)])
     return JSON.stringify([s.screen, moneyKey(d), [...d.participantIds].sort(), [...peopleAtMeal(d)].sort(), lines])
   }
-  const merged = theirs && editingExpense ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id)) : null
+  const merged = theirs && editingExpense
+    ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id), (id) => theirs.stored.people.some((p) => p.user_id === id && p.active === false))
+    : null
+  /** Who saved it, read as the sheet opens; the sheet never waits for this. */
+  const openedAt = useRef(new Date().toISOString())
+  const history = useExpenseHistory(trip.id, editingExpense?.id, !!theirs)
+  const refetchHistory = history.refetch
+  const showing = !!theirs
+  useEffect(() => {
+    if (showing) void refetchHistory()
+  }, [showing, refetchHistory])
   /** The form now sits on `next`, holding `values`. `keepScreen`: the person stays where they are (their own split is kept). */
   const sitOn = (next: ExpenseWithDetails, values: ExpenseWizardDraft, keepScreen: boolean) => {
     const shape = draftOf(next)
@@ -435,6 +451,7 @@ export function ExpenseEditorWizard({
     <RebaseSheet
       result={{ ...merged, changes: merged.changes }}
       choices={theirs.choices}
+      by={savedBy(history.data, { since: openedAt.current, me: user?.id, nameOf, zone: tripZone({ time_zone: trip.time_zone ?? null }) })}
       onChoose={(id, side) => setTheirs({ ...theirs, choices: { ...theirs.choices, [id]: side } })}
       onApply={takeTheirs}
       onClose={() => setTheirs(null)}
@@ -613,11 +630,22 @@ export function ExpenseEditorWizard({
           newRate: fx.forSplits.fx_rate,
         })
         const mine = amounts.find((a) => a.userId === user.id && a.was !== a.now)
+        const rateMoves = seen.currency !== trip.base_currency && !!was.fx_rate && !!fx.forSplits.fx_rate && Number(was.fx_rate) !== Number(fx.forSplits.fx_rate)
+        const totals = {
+          was: toMinorUnits(Number(was.amount), was.currency),
+          wasCurrency: was.currency,
+          now: toMinorUnits(amountMajor, seen.currency),
+          currency: seen.currency,
+          sharesMoved: amounts.some((a) => a.was !== a.now),
+          rateMoves,
+          payer: seen.paidBy !== was.paid_by ? { from: plainName(nameOf(was.paid_by)), to: plainName(nameOf(seen.paidBy)) } : undefined,
+        }
+        const summary = path === 'convert' ? ['The list of items is replaced by a split.', summaryLines({ ...totals, rateMoves: false, payer: undefined })[0]] : summaryLines(totals)
         const notes = [
-          was.fx_rate && fx.forSplits.fx_rate && Number(was.fx_rate) !== Number(fx.forSplits.fx_rate) ? 'The exchange rate changes.' : null,
-          mine ? `Your share was ${formatMoney(fromMinorUnits(mine.was, was.currency), was.currency)}, now ${formatMoney(fromMinorUnits(mine.now, seen.currency), seen.currency)}.` : null,
+          mine ? ownShareNote(formatMoney(fromMinorUnits(mine.was, was.currency), was.currency), formatMoney(fromMinorUnits(mine.now, seen.currency), seen.currency)) : null,
+          rateMoves && !summary.some((s) => s.includes('exchange rate')) ? RATE_CHANGES : null,
         ].filter((n): n is string => !!n)
-        setConfirming({ rows: listed, notes, go: () => void handleSubmit(true) })
+        setConfirming({ summary, rows: listed, notes, money: true, go: () => void handleSubmit(true) })
         return
       }
       if (path === 'convert') {
@@ -777,8 +805,9 @@ export function ExpenseEditorWizard({
         oldRate: now.expense.fx_rate,
         newRate: now.expense.fx_rate,
       })
-      const notes = [...check.notices, rows.length ? 'This replaces the split: they will owe nothing for it until they say what they had.' : null].filter((n): n is string => !!n)
-      return rows.length || notes.length ? { userIds: [], owed: { rows, notes } } : null
+      const money = rows.length > 0
+      const summary = money ? ['The equal or custom split is replaced by a list of items.', 'They owe nothing for this until they say what they had.'] : []
+      return money || check.notices.length ? { userIds: [], owed: { summary, rows, notes: check.notices, money } } : null
     }
     said.current = check
     let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
@@ -796,8 +825,10 @@ export function ExpenseEditorWizard({
     // The database says leftovers go: said even where the figures above name nobody for it.
     const unnamed = preview.leftoversCleared && !check.changes.some((c) => c.leftovers) && (now.expense.claims ?? []).some((c) => c.user_id !== user.id && Number(c.leftover_quantity ?? 0) + Number(c.leftover_amount ?? 0) > 0)
     const tell = check.text || unnamed
-    const owed = tell && check.owed ? { rows: check.owed.rows, notes: [...check.owed.notes, ...(unnamed ? ['Shared leftovers will be reset.'] : [])] } : null
-    return userIds.length > 0 || reconfirmUserIds.length > 0 || owed ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, owed } : null
+    if (!(userIds.length > 0 || reconfirmUserIds.length > 0 || tell)) return null
+    const base = check.owed ?? { summary: [], rows: [], notes: [], money: false }
+    const owed = unnamed ? { ...base, notes: [...base.notes, 'Leftovers that were shared out will be taken off.'], money: true } : base
+    return { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, owed }
   }
 
   const handleItemizedSave = async (params: ItemizedSaveParams): Promise<boolean> => {
@@ -1314,7 +1345,12 @@ export function ExpenseEditorWizard({
           ) : undefined
         }
         topSlot={topSlot}
-        onReadAs={(text, userId) => run({ type: 'readAs', text, userId })}
+        onReadAs={(text, userId, then) => {
+          run({ type: 'readAs', text, userId })
+          // A rounded choice, or the old currency: the person has read exactly what it leaves.
+          if (then) answer(then.id, then.agreed)
+        }}
+        afterRead={(text, userId) => currencyQuestion(step(latest.current, { type: 'readAs', text, userId }).draft, questionOptions)}
         choice={showChoice ? { label: choice.label, onItemise: openItemized, onJustSplit: () => run({ type: 'justSplit' }) } : undefined}
         itemiseRow={receiptRead && !showChoice ? { label: choice.label, onClick: openItemized } : undefined}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
@@ -1326,25 +1362,34 @@ export function ExpenseEditorWizard({
       {rebaseSheet}
 
       {confirming && (
-        <Modal isOpen onClose={() => setConfirming(null)} title="This changes what others owe" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
-          <OwedList rows={confirming.rows} notes={confirming.notes} />
-          <div className="mt-4 flex flex-col gap-2">
-            <Button
-              variant="danger"
-              fullWidth
-              write
-              onClick={() => {
-                const { go } = confirming
-                setConfirming(null)
-                go()
-              }}
-            >
-              Save anyway
-            </Button>
-            <Button variant="ghost" fullWidth onClick={() => setConfirming(null)}>
-              Keep editing
-            </Button>
-          </div>
+        <Modal
+          isOpen
+          onClose={() => setConfirming(null)}
+          title={owedTitle(confirming)}
+          size="sm"
+          showCloseButton={false}
+          closeOnBackdropClick={false}
+          footer={
+            <div className="flex flex-col gap-2">
+              <Button
+                variant={confirming.money ? 'danger' : 'primary'}
+                fullWidth
+                write
+                onClick={() => {
+                  const { go } = confirming
+                  setConfirming(null)
+                  go()
+                }}
+              >
+                {confirming.money ? 'Save anyway' : 'Save'}
+              </Button>
+              <Button variant="ghost" fullWidth onClick={() => setConfirming(null)}>
+                Keep editing
+              </Button>
+            </div>
+          }
+        >
+          <OwedList summary={confirming.summary} rows={confirming.rows} notes={confirming.notes} />
         </Modal>
       )}
 

@@ -13,6 +13,7 @@ import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
 import { CANNOT_CHECK } from '../editor/freshReceipt'
 import { OwedList, type Owed } from '../editor/OwedList'
+import { owedTitle } from '../editor/owedWords'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export type { ItemizedSaveLine } from './itemizedState'
@@ -138,7 +139,10 @@ export function ItemizedEditorScreen({
     return named?.(userId) || p?.user.full_name || p?.user.email || 'Someone'
   }
   // Whether the dialog is about claims, about people asked to check again, or only about money moving.
-  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.owed || !pendingClear.reconfirmUserIds?.length)
+  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.owed?.money || !pendingClear.reconfirmUserIds?.length)
+
+  /** Nobody's money moves and no claim goes: something happened that is worth knowing before saving. */
+  const quiet = onlyMoneyMoves && !!pendingClear?.owed && !pendingClear.owed.money
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
@@ -319,34 +323,46 @@ export function ItemizedEditorScreen({
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />
       )}
 
-      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? 'This changes what others owe' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
-        {pendingClear && (pendingClear.userIds.length > 0 || pendingClear.all || pendingClear.reconfirmUserIds?.length) ? (
-          <p className="mb-3 text-body text-[var(--text-secondary)]">
-            {clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
-              all: pendingClear.all,
-              claimCount: pendingClear.claimCount,
-              leftoversCleared: pendingClear.leftoversCleared,
-              reconfirmCount: pendingClear.reconfirmUserIds?.length,
-            })}
-          </p>
-        ) : null}
-        {pendingClear?.owed && <OwedList rows={pendingClear.owed.rows} notes={pendingClear.owed.notes} />}
-        <div className="mt-4 flex flex-col-reverse gap-2">
-          <Button variant="ghost" fullWidth onClick={() => setPendingClear(null)}>
-            Keep editing
-          </Button>
-          <Button
-            variant="danger"
-            fullWidth
-            write
-            onClick={() => {
-              setPendingClear(null)
-              void guarded(runSave)
-            }}
-          >
-            {pendingClear?.all ? 'Clear all claims and save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
-          </Button>
-        </div>
+      <Modal
+        isOpen={pendingClear !== null}
+        onClose={() => setPendingClear(null)}
+        title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? owedTitle(pendingClear?.owed ?? { money: true }) : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'}
+        size="sm"
+        showCloseButton={false}
+        closeOnBackdropClick={false}
+        footer={
+          <div className="flex flex-col gap-2">
+            <Button
+              variant={quiet ? 'primary' : 'danger'}
+              fullWidth
+              write
+              onClick={() => {
+                setPendingClear(null)
+                void guarded(runSave)
+              }}
+            >
+              {pendingClear?.all ? 'Clear all claims and save' : quiet ? 'Save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+            </Button>
+            <Button variant="ghost" fullWidth onClick={() => setPendingClear(null)}>
+              Keep editing
+            </Button>
+          </div>
+        }
+      >
+        {pendingClear && (
+          <OwedList summary={pendingClear.owed?.summary ?? []} rows={pendingClear.owed?.rows ?? []} notes={pendingClear.owed?.notes ?? []}>
+            {pendingClear.userIds.length > 0 || pendingClear.all || pendingClear.reconfirmUserIds?.length ? (
+              <p className="text-body text-[var(--text-secondary)]">
+                {clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
+                  all: pendingClear.all,
+                  claimCount: pendingClear.claimCount,
+                  leftoversCleared: pendingClear.leftoversCleared,
+                  reconfirmCount: pendingClear.reconfirmUserIds?.length,
+                })}
+              </p>
+            ) : null}
+          </OwedList>
+        )}
       </Modal>
     </div>
   )

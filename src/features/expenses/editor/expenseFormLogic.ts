@@ -6,7 +6,7 @@ import { formatDay } from '../../../lib/time/format'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
-import { minorIn, heldOf, askedOf } from './heldMoney'
+import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
 import { getCurrencyExponent } from '../../../lib/money'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
@@ -69,7 +69,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   const amountMajor = draftAmountMajor(draft)
   // The text is read here only for the words that say why a box could not be read.
   const why = held.minor === null ? parseMoneyInput(draft.amount, draft.currency) : null
-  const stillAsked = askedOf(draft.amount, draft.money, draft.currency) ? `Say which amount ${draft.amount} means.` : null
+  const stillAsked = askedOf(draft.amount, draft.money, draft.currency) || (why && !why.ok && why.ambiguous) || (held.minor === null && isAmbiguous(held)) ? 'Choose which amount you meant.' : null
   const amountProblem = stillAsked ?? (why && !why.ok && !why.empty ? why.reason : null) ?? unsavableAmount(amountMajor, draft.currency)
   const errors: FormErrors = {}
   const hard: boolean[] = []
@@ -93,7 +93,7 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   }
   // Nothing saves while any box is waiting to be told which amount it means.
   if (draft.items && itemsAsk(draft.items)) {
-    errors.split = 'An item price could mean two amounts. Open Itemised and say which.'
+    errors.split = 'An item price can be read two ways. Open Itemised and choose.'
     hard.push(true)
   }
   if (draft.participantIds.length === 0) {

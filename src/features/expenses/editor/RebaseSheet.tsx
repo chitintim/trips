@@ -1,62 +1,115 @@
-/** "Somebody else changed this expense": what they changed, and which of the two to keep where both did. Nothing is saved from here. */
+/**
+ * "Somebody else changed this expense": first a choice between the two values where both changed the same thing, then what else they changed. Nothing is
+ * saved from here.
+ */
+import { useId } from 'react'
 import { Button, Modal, OptionCard } from '../../../components/ui'
-import type { ChangedRow, Choices, Rebased } from './rebase'
+import type { CardSide, Choices, Rebased } from './rebase'
+
+/** Who saved: the first line, and the name as it follows "Saved by". */
+export interface SavedBy {
+  line: string
+  whose: string
+}
 
 const Lines = ({ lines }: { lines: string[] }) => (
   <>
-    {lines.map((l) => (
-      <span key={l} className="block break-words tabular-nums">
+    {lines.map((l, i) => (
+      <span key={i} className="block break-words tabular-nums">
         {l}
       </span>
     ))}
   </>
 )
 
-/** "Was" or "Now": one figure beside the word, or a short list under it. */
-const Figures = ({ word, lines }: { word: string; lines: string[] }) => (
-  <p className="flex gap-3 text-body text-[var(--text-primary)]">
-    <span className="w-10 shrink-0 text-[var(--text-secondary)]">{word}</span>
-    <span className="min-w-0">
-      <Lines lines={lines} />
-    </span>
-  </p>
-)
-
-export function RebaseSheet({ result, choices, onChoose, onApply, onClose }: { result: Rebased; choices: Choices; onChoose: (id: string, side: 'mine' | 'theirs') => void; onApply: () => void; onClose: () => void }) {
+export function RebaseSheet({ result, by, choices, onChoose, onApply, onClose }: { result: Rebased; by: SavedBy; choices: Choices; onChoose: (id: string, side: 'mine' | 'theirs') => void; onApply: () => void; onClose: () => void }) {
   const open = result.conflicts.filter((c) => !choices[c.id])
+  const ids = useId()
+  const chosen = new Set(result.conflicts.map((c) => c.id))
+  const rest = result.rows.filter((r) => !chosen.has(r.id))
+  const card = (id: string, side: 'mine' | 'theirs', shown: CardSide) => (
+    <OptionCard
+      kind="one"
+      selected={choices[id] === side}
+      onClick={() => onChoose(id, side)}
+      title={<span className="block break-words tabular-nums">{shown.value}</span>}
+      meta={
+        <>
+          <span className="block">
+            {shown.deleted ? 'Deleted' : side === 'mine' ? 'Entered' : 'Saved'} by {side === 'mine' ? 'you' : by.whose}
+          </span>
+          <Lines lines={shown.lines} />
+        </>
+      }
+    />
+  )
+  /** A choice still to be made: go to it. */
+  const toFirst = () => {
+    const first = document.querySelector<HTMLElement>(`[data-conflict="${open[0]?.id}"] button`)
+    first?.scrollIntoView({ block: 'center' })
+    first?.focus()
+  }
   return (
-    <Modal isOpen onClose={onClose} title="Someone else changed this" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Someone else changed this expense"
+      size="sm"
+      showCloseButton={false}
+      closeOnBackdropClick={false}
+      footer={
+        <div className="flex flex-col gap-1">
+          <div onClickCapture={() => open.length > 0 && toFirst()}>
+            <Button type="button" variant="primary" fullWidth {...(open.length ? { missing: { text: '' } } : {})} aria-describedby={`${ids}-next`} onClick={onApply}>
+              Update my form
+            </Button>
+          </div>
+          <p id={`${ids}-next`} className="text-center text-meta text-[var(--text-secondary)]">
+            {open.length === 0 ? 'Then check it and save.' : open.length === 1 ? 'Make the choice above first.' : `${open.length} choices still to make.`}
+          </p>
+          <Button type="button" variant="ghost" fullWidth aria-describedby={`${ids}-leave`} onClick={onClose}>
+            Leave my form as it is
+          </Button>
+          <span id={`${ids}-leave`} className="sr-only">
+            You will be asked again when you save.
+          </span>
+        </div>
+      }
+    >
       <div className="space-y-4">
-        <p className="text-body text-[var(--text-secondary)]">Nothing has been saved. Your own changes are kept.</p>
-        {(result.rows.length ? result.rows : [{ name: 'Some of its saved details changed' }]).map((r: ChangedRow) => (
-          <section key={r.name} aria-label={r.name} className="space-y-1">
-            <h3 className="text-body font-semibold text-[var(--text-primary)]">{r.name}</h3>
-            {r.was && r.now ? (
-              <>
-                <Figures word="Was" lines={r.was} />
-                <Figures word="Now" lines={r.now} />
-              </>
-            ) : (
-              <p className="text-meta text-[var(--text-secondary)]">Saved again by them.</p>
-            )}
-          </section>
-        ))}
+        <div>
+          <p className="text-body text-[var(--text-primary)]">{by.line}</p>
+          <p className="text-body text-[var(--text-secondary)]">Nothing is saved until you save the form.</p>
+        </div>
         {result.conflicts.map((c) => (
-          <div key={c.id} role="group" aria-label={c.label} className="space-y-2">
-            <p className="text-body font-medium text-[var(--text-primary)]">You both changed: {c.label}</p>
-            {/* A whole card to tap: what it will save, then each person's figure. */}
-            <OptionCard kind="none" selected={choices[c.id] === 'theirs'} onClick={() => onChoose(c.id, 'theirs')} title={c.theirsTitle} meta={c.theirsLines && <Lines lines={c.theirsLines.slice(1)} />} />
-            <OptionCard kind="none" selected={choices[c.id] === 'mine'} onClick={() => onChoose(c.id, 'mine')} title={c.mineTitle} meta={c.mineLines && <Lines lines={c.mineLines.slice(1)} />} />
+          <div key={c.id} role="radiogroup" aria-labelledby={`${ids}-${c.id}`} data-conflict={c.id} className="space-y-2">
+            <p id={`${ids}-${c.id}`} className="text-body font-semibold text-[var(--text-primary)]">
+              You both changed {c.thing}. Which one do you want?
+            </p>
+            {c.before !== undefined && <p className="text-meta text-[var(--text-secondary)]">Before, it was {c.before}.</p>}
+            {card(c.id, 'theirs', c.their)}
+            {card(c.id, 'mine', c.mine)}
           </div>
         ))}
-        <div className="flex flex-col gap-2">
-          <Button type="button" variant="primary" fullWidth missing={open.length ? { text: `Choose for ${open[0].label} first` } : null} onClick={onApply}>
-            Continue editing
-          </Button>
-          <Button type="button" variant="ghost" fullWidth onClick={onClose}>
-            Not now
-          </Button>
-        </div>
+        {result.rows.length === 0 && result.conflicts.length === 0 && <p className="text-body text-[var(--text-primary)]">Some saved details changed. What you typed stays.</p>}
+        {rest.length > 0 && (
+          <section>
+            <h3 className="text-body font-semibold text-[var(--text-primary)]">{result.conflicts.length ? 'Also changed, and already in the new version' : 'What changed'}</h3>
+            <ul className="divide-y divide-[var(--border-default)]">
+              {rest.map((r, i) => (
+                <li key={`${r.id}-${i}`} className="min-h-11 py-2">
+                  <span className="block break-words text-body text-[var(--text-primary)]">{r.name}</span>{' '}
+                  <span className="block break-words text-body tabular-nums text-[var(--text-secondary)]">{r.text}</span>
+                  {r.lines && (
+                    <span className="block text-meta text-[var(--text-secondary)]">
+                      <Lines lines={r.lines} />
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </Modal>
   )

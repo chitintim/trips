@@ -80,7 +80,7 @@ describe('an amount is read once', () => {
 
   it('the ambiguous "12.505" asks, and a comma amount is never read again as a decimal', () => {
     const gbp = type(start('GBP'), '12.505')
-    expect(validateForm(gbp.draft, { title: true, amount: true }).errors.amount).toBe('Did you mean £12,505.00 or £12.51?')
+    expect(validateForm(gbp.draft, { title: true, amount: true }).errors.amount).toBe('Choose which amount you meant.')
     const yen = type(start('JPY'), '1,234')
     expect(draftAmountMajor(choose(yen, 'GBP').draft)).toBe(1234)
   })
@@ -98,7 +98,7 @@ describe('an amount is read once', () => {
     let s: EditorState = { ...start('GBP'), draft: { ...start('GBP').draft, participantIds: ['a', 'b'] } }
     s = step(s, { type: 'edit', patch: { splitMode: 'custom', splitEntries: [] } })
     s = step(s, { type: 'edit', patch: { splitEntries: [{ userId: 'a', value: '3.50' }, { userId: 'b', value: '2.50' }] } })
-    expect(currencyQuestion(choose(s, 'JPY').draft)?.answers.map((a) => a.label)).toEqual(['The amounts are in yen: keep the numbers — ¥6', 'Keep it in pounds — £6.00'])
+    expect(currencyQuestion(choose(s, 'JPY').draft)?.answers.map((a) => a.label)).toEqual(['Use ¥6', 'Use £6.00'])
   })
 
   it('custom shares move by the same rule, and round by largest remainder to the rounded total', () => {

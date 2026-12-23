@@ -133,7 +133,7 @@ describe('amounts typed with a comma, or not readable (the amount that was meant
     // "10.123" could be 10,123 or 10.12: Save stays off until the person taps one of the two readings
     const ambiguous = validateForm({ ...ok, amount: '10.123', currency: 'GBP' }, none)
     expect(ambiguous.canSubmit).toBe(false)
-    expect(ambiguous.errors.amount).toMatch(/Did you mean £10,123\.00 or £10\.12\?/)
+    expect(ambiguous.errors.amount).toBe('Choose which amount you meant.')
     expect(validateForm({ ...ok, amount: '10123.00', currency: 'GBP' }, none).canSubmit).toBe(true)
     expect(validateForm({ ...ok, amount: '10.12', currency: 'GBP' }, none).canSubmit).toBe(true)
     expect(validateForm({ ...ok, amount: '10.1234', currency: 'GBP' }, none).errors.amount).toBe('GBP has 2 decimal places.')

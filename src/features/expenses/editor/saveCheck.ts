@@ -9,6 +9,8 @@ import { receiptEffects, type PersonChange, type TripPerson } from '../itemized/
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Owed, OwedRow } from './OwedList'
+import { plainName } from './plainName'
+import { currencyWords } from './readCurrency'
 
 /** A saved expense as it stands at one moment. */
 export interface Snapshot {
@@ -143,7 +145,9 @@ export function checkReceiptSave(input: {
   nameOf: NameOf
 }): Check {
   const { opened, now, write, me, nameOf } = input
-  const since = changedSince(opened, now, me, nameOf)
+  // In lists and sentences here, names are without emoji.
+  const plain = (id: string) => plainName(nameOf(id))
+  const since = changedSince(opened, now, me, plain)
   if (since.blocked || !now) return { blocked: since.blocked ?? GONE, notices: [], changes: [], text: null, expected: {} }
   const e = now.expense
   // Somebody who has left is kept where they already are; nobody who has left is newly put on.
@@ -152,7 +156,7 @@ export function checkReceiptSave(input: {
   const newly = (write.header.participant_ids ?? []).filter((id) => !active.includes(id) && !already.includes(id))
   if (newly.length) return { blocked: `${listed(newly.map(nameOf))} left the trip while you were editing. Untick them to save.`, notices: [], changes: [], text: null, expected: {} }
   if ((e.line_items ?? []).length === 0) return { blocked: null, notices: since.notices, changes: [], text: since.notices.join(' ') || null, expected: {} }
-  const changes = receiptEffects({
+  const everyone = receiptEffects({
     lines: e.line_items,
     claims: e.claims,
     currency: e.currency,
@@ -167,7 +171,8 @@ export function checkReceiptSave(input: {
       people: write.header.participant_ids === undefined ? 'keep' : write.header.participant_ids,
       lines: write.lines,
     },
-  }).filter((c) => c.userId !== me)
+  })
+  const changes = everyone.filter((c) => c.userId !== me)
   const expected = owedBy(e)
   delete expected[me]
   for (const c of changes) expected[c.userId] = c.after
@@ -180,22 +185,60 @@ export function checkReceiptSave(input: {
     nameOf,
   })
   const text = [...since.notices, changesText(changes, write.header.currency, nameOf), rate].filter(Boolean).join(' ')
-  const owed = owedList({
+  const [currency, was] = [write.header.currency, toMinorUnits(Number(e.amount), e.currency)]
+  const total = write.lines.reduce((sum, l) => sum + toMinorUnits(l.total_amount, currency), 0)
+  const newRate = write.header.fx_rate === undefined ? e.fx_rate : write.header.fx_rate
+  const rows = owedList({
     people: now.people,
     payer: write.header.paid_by,
     nameOf,
-    currency: write.header.currency,
+    currency,
     baseCurrency: input.baseCurrency,
     oldRate: e.fx_rate,
-    newRate: write.header.fx_rate === undefined ? e.fx_rate : write.header.fx_rate,
+    newRate,
     amounts: Object.entries(expected).map(([userId, after]) => ({ userId, was: owedBy(e)[userId] ?? 0, now: after })),
   })
-  const names = (pick: (c: PersonChange) => boolean) => changes.filter(pick).map((c) => nameOf(c.userId))
-  const notes = [...since.notices]
-  if (names((c) => c.leftovers).length) notes.push(`${theirs(names((c) => c.leftovers))} of the leftovers will be reset.`)
-  if (names((c) => c.table).length) notes.push('Items shared by the whole table will be split again.')
-  if (rate) notes.push('The exchange rate changes.')
-  return { blocked: null, notices: since.notices, changes, text: text || null, owed: { rows: owed, notes }, expected, at: e.updated_at }
+  const names = (pick: (c: PersonChange) => boolean) => changes.filter(pick).map((c) => plain(c.userId))
+  const leftovers = names((c) => c.leftovers)
+  const table = names((c) => c.table).length > 0
+  const rateMoves = currency !== input.baseCurrency && !!e.fx_rate && !!newRate && Number(e.fx_rate) !== Number(newRate)
+  const money = rows.length > 0 || leftovers.length > 0 || table || rateMoves
+  const summary = money
+    ? summaryLines({ was, wasCurrency: e.currency, now: total, currency, sharesMoved: changes.length > 0, rateMoves, payer: write.header.paid_by !== e.paid_by ? { from: plain(e.paid_by), to: plain(write.header.paid_by) } : undefined })
+    : []
+  const mine = everyone.find((c) => c.userId === me && c.before !== c.after)
+  const notes = [
+    mine ? ownShareNote(formatMoneyMinor(mine.before, e.currency), formatMoneyMinor(mine.after, currency)) : null,
+    rateMoves && !summary.some((s) => s.includes('exchange rate')) ? RATE_CHANGES : null,
+    leftovers.length ? `${theirs(leftovers)} of the leftovers will be taken off.` : null,
+    table ? 'Items shared by the whole table will be split again.' : null,
+    ...since.notices,
+  ].filter((n): n is string => !!n)
+  return { blocked: null, notices: since.notices, changes, text: text || null, owed: { summary, rows, notes, money }, expected, at: e.updated_at }
+}
+
+export const RATE_CHANGES = 'The exchange rate changes.'
+export const ownShareNote = (was: string, now: string) => `Your own share goes from ${was} to ${now}.`
+
+/** What happens to the expense itself, before anybody's share: at most two lines. */
+export function summaryLines(input: {
+  was: number
+  wasCurrency: string
+  now: number
+  currency: string
+  sharesMoved: boolean
+  rateMoves: boolean
+  /** Who paid, where that changes. */
+  payer?: { from: string; to: string }
+}): string[] {
+  const { was, wasCurrency, now, currency, sharesMoved, rateMoves, payer } = input
+  const after = formatMoneyMinor(now, currency)
+  const before = formatMoneyMinor(was, wasCurrency)
+  if (wasCurrency === currency && was === now && rateMoves && !sharesMoved && !payer) return [`The total stays ${after}. The exchange rate changes.`]
+  const total =
+    wasCurrency !== currency ? `The expense goes from ${before} to ${after}.` : was !== now ? `The total goes from ${before} to ${after}.` : `The total stays ${after}. How it is shared changes.`
+  if (payer) return [total, `${payer.to} paid, not ${payer.from}.`]
+  return rateMoves ? [total, 'The exchange rate changes too.'] : [total]
 }
 
 /** One row per person whose figure moves: in the trip's currency where there is a rate, with the expense's own beside it. Amounts are minor units. */
@@ -214,17 +257,17 @@ export function owedList(input: {
   const wasCurrency = input.wasCurrency ?? currency
   const rows: OwedRow[] = []
   for (const a of amounts) {
-    const left = people.some((p) => p.user_id === a.userId && p.active === false)
-    const name = `${nameOf(a.userId)}${a.userId === payer ? ' (paid)' : ''}${left ? ' (left the trip)' : ''}`
+    const row = { userId: a.userId, name: plainName(nameOf(a.userId)), paid: a.userId === payer, left: people.some((p) => p.user_id === a.userId && p.active === false) }
     const own = { was: formatMoneyMinor(a.was, wasCurrency), now: formatMoneyMinor(a.now, currency) }
     const inTrip = (minor: number, from: string, rate: number | null | undefined) => (from === baseCurrency ? minor : rate ? convertToBaseMinor(minor, from, baseCurrency, rate) : null)
     const was = inTrip(a.was, wasCurrency, oldRate)
     const is = inTrip(a.now, currency, newRate)
     const moved = a.was !== a.now || (wasCurrency !== currency && a.now !== 0)
     if (currency === baseCurrency || was === null || is === null) {
-      if (moved) rows.push({ userId: a.userId, name, ...own })
+      if (moved) rows.push({ ...row, ...own })
     } else if (moved || was !== is) {
-      rows.push({ userId: a.userId, name, was: formatMoneyMinor(was, baseCurrency), now: formatMoneyMinor(is, baseCurrency), also: moved ? `On the receipt: was ${own.was}, now ${own.now}` : `${own.now} on the receipt, as before` })
+      const also = !moved ? `Still ${own.now} on the expense` : wasCurrency !== currency ? `On the expense: was ${own.was}, now ${own.now}` : `In ${currencyWords(currency)}: was ${own.was}, now ${own.now}`
+      rows.push({ ...row, was: formatMoneyMinor(was, baseCurrency), now: formatMoneyMinor(is, baseCurrency), also })
     }
   }
   return rows

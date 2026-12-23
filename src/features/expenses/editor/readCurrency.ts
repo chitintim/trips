@@ -4,9 +4,9 @@
  * saved until they have said which. Each answer's words and what it does come from the one place here (`currencyQuestion`).
  */
 import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
-import { toMinorUnits, fromMinorUnits, sumMinorUnits, largestRemainderDistribute } from '../../../lib/money'
+import { toMinorUnits, fromMinorUnits, sumMinorUnits, largestRemainderDistribute, getCurrencyExponent } from '../../../lib/money'
 import { heldOf, heldMinor, heldNumber, moveHeld, convertRounded, type Held } from './heldMoney'
-import { convertItems, hasPrices, itemsWorth, ROUNDS_TO_NOTHING, type ItemChange, type ItemizedDraft, type ItemizedSaveLine } from '../itemized/itemizedState'
+import { convertItems, hasPrices, itemsWorth, type ItemChange, type ItemizedDraft, type ItemizedSaveLine } from '../itemized/itemizedState'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
 
 /** The currency in everyday words: "pounds", "yen", "euros". An unknown code stays as it is. */
@@ -20,6 +20,14 @@ export function currencyWords(code: string): string {
     return code
   }
 }
+
+/** How many decimals amounts in a currency have, in words. */
+export function decimalsWords(code: string): string {
+  const n = getCurrencyExponent(code)
+  return n === 0 ? 'no decimals' : `at most ${n} decimals`
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** What the button says while the question stands. */
 export const CURRENCY_FIRST = 'Choose the currency first.'
@@ -58,7 +66,12 @@ export type AnswerId = 'keepNumbers' | 'useTyped' | 'keepCurrency'
 
 export interface Answer {
   id: AnswerId
+  /** The card's title: what the form will have. */
   label: string
+  /** Under it: when this is the right one. */
+  note: string
+  /** The amount in the title. */
+  shown: string
   /** Why this one cannot be chosen. */
   unavailable?: string
   /** What would be rounded. The person agrees to exactly this list before the answer is taken. */
@@ -67,7 +80,13 @@ export interface Answer {
 }
 
 export interface Question extends Pending {
+  /** The currency chosen on the form. */
+  to: string
+  heading: string
+  /** What was read or typed, and what was chosen. */
   text: string
+  /** What tapping a choice does. */
+  hint: string
   answers: Answer[]
 }
 
@@ -98,13 +117,13 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   // "keep the numbers": the same figures in the chosen currency, anything rounded listed.
   const converted = items ? convertItems(items, to) : null
   const changes: ItemChange[] = []
-  let blocked = converted?.blocked ?? null
+  let blocked = (converted?.blocked ? 'item' : null) as 'item' | 'share' | null
   let amount: Held | null = null
   if (own && own.minor !== null) {
     const minor = convertRounded(own.minor, from, to)
     amount = heldMinor(minor, to)
     if (fromMinorUnits(own.minor, from) !== fromMinorUnits(minor, to)) changes.push({ label: 'Amount', before: words(own), after: words(amount) })
-    if (own.minor > 0 && minor <= 0) blocked = ROUNDS_TO_NOTHING
+    if (own.minor > 0 && minor <= 0) blocked = 'item'
     if (box.currency === to && box.minor === minor) amount = box
   }
   if (converted) changes.push(...converted.changes)
@@ -119,7 +138,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
       if (fromMinorUnits(was[i], from) !== fromMinorUnits(shares[i], to)) {
         changes.push({ label: opts.nameOf?.(e.userId) ?? 'A share', before: formatMoneyMinor(was[i], from), after: words(next) })
       }
-      if (was[i] > 0 && shares[i] <= 0) blocked = 'Rounding would leave a share at nothing.'
+      if (was[i] > 0 && shares[i] <= 0) blocked = 'share'
       entries = entries.map((x) => (x.userId === e.userId ? { ...x, value: next.text, money: next } : x))
     })
   }
@@ -129,13 +148,29 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   // (An amount of 0 says nothing: then it is the shares that are in question.)
   const boxed = amount ?? (box.minor !== null && box.currency === to ? box : null)
   const shown = boxed && (boxed.minor ?? 0) > 0 ? boxed : stranded.length > 0 ? heldMinor(sharesIn(entries), to) : (boxed ?? heldMinor(0, to))
-  const lead = f ? (f.scanned ? 'The receipt is in' : 'The items are in') : own ? 'The amount is in' : 'The amounts are in'
   // Every answer states an amount in a currency. One that would leave nothing is not offered.
   const some = (h: Held) => (h.minor ?? 0) > 0
+  /** What the figures are, for "Choose this if …". */
+  const paid = (currency: string) =>
+    !f ? `Choose this if you paid in ${currencyWords(currency)}.` : `Choose this if the ${f.relabelled ? 'amounts are' : f.scanned ? 'receipt is' : 'items are'} in ${currencyWords(currency)}.`
+  const rounded =
+    changes.length === 0
+      ? ''
+      : changes.length === 1 && changes[0].label === 'Amount'
+        ? ` Rounded from ${changes[0].before}.`
+        : changes.length === 1
+          // design-ok: "rounded" here is the word in a sentence, not a corner
+          ? ' 1 amount is rounded. You see it before you agree.'
+          // design-ok: "rounded" here is the word in a sentence, not a corner
+          : ` ${changes.length} amounts are rounded. You see them before you agree.`
+  const nothing = formatMoneyMinor(0, to)
   const keepNumbers: Answer = {
     id: 'keepNumbers',
-    label: `${lead} ${currencyWords(to)}: keep the numbers — ${words(shown)}`,
-    ...(blocked && { unavailable: `${blocked} Keep it in ${currencyWords(from)} instead.` }),
+    label: `Use ${changes.length === 1 && changes[0].label === 'Amount' ? changes[0].after : words(shown)}`,
+    // design-ok: "rounded" here is the word in a sentence, not a corner
+    note: `${paid(to)}${rounded}`,
+    shown: words(shown),
+    ...(blocked && { unavailable: blocked === 'share' ? `Not possible. Rounding would leave somebody's share at ${nothing}.` : `Not possible. Rounding would leave an item at ${nothing} or less.` }),
     changes,
     result: {
       ...(amount && { amount: amount.text, money: amount }),
@@ -150,7 +185,9 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const backShown = back.currency === from && (back.minor ?? 0) > 0 ? back : heldMinor(sharesIn(draft.splitEntries), from)
   const keepCurrency: Answer = {
     id: 'keepCurrency',
-    label: `Keep it in ${currencyWords(from)} — ${words(backShown)}`,
+    label: `Use ${words(backShown)}`,
+    note: `${paid(from)} The currency changes back to ${currencyWords(from)}.`,
+    shown: words(backShown),
     changes: [],
     result: {
       currency: from,
@@ -168,23 +205,35 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   // A third answer only when the box holds another amount the person typed in the chosen currency.
   if (f && own && box.currency === to && box.minor !== null && box.minor > 0 && fromMinorUnits(box.minor, to) !== fromMinorUnits(own.minor ?? 0, from)) {
     const n = pricedCount(items)
+    const left =
+      n === 0
+        ? 'The amount you typed, not the one on the receipt.'
+        : f.scanned
+          ? `The amount you typed. ${n === 1 ? 'The item on the receipt is' : `The ${n} items on the receipt are`} left out.`
+          : `The amount you typed. ${n === 1 ? 'The item is' : `The ${n} items are`} left out.`
     answers.push({
       id: 'useTyped',
-      label: `Use what I typed — ${words(box)}${n > 0 ? `, without the ${n} item${n === 1 ? '' : 's'}` : ''}`,
-      ...(items && (opts.claimedItems ?? 0) > 0 && { unavailable: CLAIMED_ITEMS_MESSAGE }),
+      label: `Use ${words(box)}`,
+      note: left,
+      shown: words(box),
+      ...(items && (opts.claimedItems ?? 0) > 0 && { unavailable: 'Not possible. People have already claimed items on this receipt.' }),
       changes: [],
       result: { figures: { ...f, aside: true } },
     })
   }
   if (some(backShown)) answers.push(keepCurrency)
 
+  const [inFrom, inTo] = [currencyWords(from), currencyWords(to)]
+  const ids = answers.map((a) => a.id)
+  const heading = ids.length >= 2 ? `Is this expense in ${inTo} or ${inFrom}?` : ids[0] === 'useTyped' ? 'Use the amount you typed?' : ids[0] === 'keepNumbers' ? `Is this expense in ${inTo} or ${inFrom}?` : `This can't be in ${inTo}`
   // After "keep the numbers" nothing was "read as" or "entered as" this: say only what is so.
   const question = f?.relabelled
-    ? `These numbers are in ${currencyWords(from)} now. You chose ${currencyWords(to)}.`
+    ? `You said these amounts are in ${inFrom}. You have now chosen ${inTo}.`
     : f
-    ? `${f.scanned ? 'The receipt was read as' : 'The items were entered as'} ${formatMoney(f.scanned ? f.total : fromMinorUnits(own?.minor ?? 0, from), from)}. You chose ${currencyWords(to)}.`
-    : `You entered ${own ? words(own) : `amounts in ${currencyWords(from)}`}. You chose ${currencyWords(to)}.`
-  return { kind, from, text: question, answers }
+      ? `${f.scanned ? 'The receipt was read as' : 'The items were entered as'} ${formatMoney(f.scanned ? f.total : fromMinorUnits(own?.minor ?? 0, from), from)}. You chose ${inTo}.`
+      : `${own ? `You typed ${words(own)}` : `You typed the shares in ${inFrom}`}. You chose ${inTo}, and amounts in ${inTo} have ${decimalsWords(to)}.`
+  const hint = ids.length ? 'Nothing is converted. The amount you pick goes in the form as shown.' : `Change the currency back to ${inFrom}, or enter a new amount.`
+  return { kind, from, to, heading: capital(heading), text: question, hint, answers }
 }
 
 /** What an itemised save hands over: the currency the items were shown in, their total and the lines. */

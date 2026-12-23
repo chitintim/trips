@@ -4,6 +4,7 @@
  * state of its own.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
@@ -112,10 +113,14 @@ const type = async (box: HTMLElement, value: string) => {
   fireEvent.change(box, { target: { value } })
   await settle()
 }
-/** The rows of "what others owe": each person's name, what it was and what it will be. */
-const owedRows = () => screen.getAllByRole('listitem').map((li) => li.textContent)
-/** One thing the other person changed, as [its lines before, its lines now]. */
-const theirChange = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('p')].map((p) => [...p.querySelectorAll('span > span')].map((s) => s.textContent))
+/** Every row of the open dialog, as read: "what others owe", or what the other person changed. */
+const owedRows = () => screen.getAllByRole('listitem').map((li) => li.textContent!.replace(/\s+/g, ' ').trim())
+const theirChange = (name: string) => owedRows().find((t) => t!.startsWith(`${name} `))?.slice(name.length + 1)
+/** The card of a conflict for what this person entered, or for what was saved. */
+const chooseSide = async (side: 'mine' | 'theirs') => {
+  fireEvent.click(screen.getByRole('radio', { name: side === 'mine' ? /(Entered|Deleted) by you/ : /(Saved|Deleted) by someone else/ }))
+  await settle()
+}
 const amountBox = () => screen.getByRole('textbox', { name: /^amount$/i }) as HTMLInputElement
 const submit = async () => {
   fireEvent.submit(amountBox().closest('form')!)
@@ -135,7 +140,7 @@ const chooseItemised = async () => {
   await settle()
 }
 const itemNames = () => screen.getAllByRole('textbox', { name: 'Item name' }).map((i) => (i as HTMLInputElement).value)
-const question = () => screen.queryByRole('group', { name: 'Which currency?' })
+const question = () => screen.queryByRole('group', { name: /^(Is this expense in|This can't be in|Use the amount you typed)/ })
 const answers = () => [...question()!.querySelectorAll('button')].map((b) => b.textContent)
 
 const closed = vi.fn()
@@ -221,9 +226,9 @@ describe('faults found in review', () => {
   it('after "keep the numbers", the next question does not say the receipt was read that way', async () => {
     await scan()
     await pickCurrency('JPY', 'GBP')
-    await click(/keep the numbers/)
+    await click(/^Use .*Choose this if (the (receipt is|items are|amounts are) in|you paid in)(?!.*changes back)/)
     await pickCurrency('GBP', 'EUR')
-    expect(question()!.textContent).toContain('These numbers are in pounds now. You chose euros.')
+    expect(question()!.textContent).toContain('You said these amounts are in pounds. You have now chosen euros.')
     expect(question()!.textContent).not.toContain('read as')
   })
 
@@ -377,8 +382,8 @@ describe('what the component saves, path by path', () => {
     await type(amountBox(), '20')
     await submit()
     await click('Save anyway')
-    expect(theirChange('What it was for')).toEqual([['"Taxi"'], ['"Cab"']])
-    await click('Continue editing')
+    expect(theirChange('What it was for')).toBe('was Taxi, now Cab')
+    await click('Update my form')
     expect((screen.getByRole('textbox', { name: 'What was it for?' }) as HTMLInputElement).value).toBe('Cab')
     await submit()
     await click('Save anyway')
@@ -421,20 +426,18 @@ describe('children with state of their own', () => {
   it('choosing one reading of an ambiguous amount fills the box with it', async () => {
     editor()
     await type(amountBox(), '12.505')
-    await click('£12,505.00')
+    await click(/^£12,505\.00/)
     expect(amountBox().value.replace(',', '')).toBe('12505.00')
   })
 
-  it('a rounding agreed to for one list is asked again for another', async () => {
+  it('a rounding of the amount alone is said on the card and takes one tap', async () => {
     editor()
     await type(amountBox(), '12.50')
     await pickCurrency('GBP', 'JPY')
-    await click(/keep the numbers/)
-    expect(answers()).toContain('Yes, round them: ¥13')
-    await pickCurrency('JPY', 'GBP')
-    await type(amountBox(), '7.50')
-    await pickCurrency('GBP', 'JPY')
-    expect(answers().some((a) => a!.startsWith('Yes, round'))).toBe(false)
+    expect(screen.getByRole('button', { name: /^Use ¥13/ }).textContent).toContain('Choose this if you paid in yen. Rounded from £12.50.')
+    await click(/^Use ¥13/)
+    expect(amountBox().value).toBe('13')
+    expect(question()).toBeNull()
   })
 
   it('a double tap on Add saves once', async () => {
@@ -567,8 +570,8 @@ describe('third review', () => {
     await pickCurrency('GBP', 'JPY')
     await chooseItemised()
     expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/^Did you mean 12,505 or 12\.51\?$/)).toBeTruthy()
-    await click('¥12,505')
+    expect(screen.getByRole('group', { name: 'Which line total did you mean for Udon?' })).toBeTruthy()
+    await click(/^¥12,505/)
     expect((screen.getByRole('textbox', { name: 'Line total' }) as HTMLInputElement).value).toBe('12505')
   })
 
@@ -580,8 +583,8 @@ describe('third review', () => {
     expect(screen.queryByRole('button', { name: /Add ¥/ })).toBeNull()
     await submit()
     expect(writes.plain).not.toHaveBeenCalled()
-    expect(screen.getByText(/^Did you mean 12,505 or 12\.51\?$/)).toBeTruthy()
-    await click('¥12,505')
+    expect(screen.getByRole('group', { name: 'Which amount did you mean?' })).toBeTruthy()
+    await click(/^¥12,505/)
     await submit()
     expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 12505, draft: { currency: 'JPY' } })
   })
@@ -698,7 +701,7 @@ describe('fourth review: who is charged', () => {
     await chooseItemised()
     fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
     await settle()
-    await click('¥1,234')
+    await click(/^¥1,234/)
     expect((screen.getByRole('textbox', { name: 'Tip' }) as HTMLInputElement).value).toBe('1234')
   })
 
@@ -745,7 +748,7 @@ describe('fifth review: people who have left keep their charge', () => {
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
     await click('Save, then who had what')
     expect(writes.reitemise).not.toHaveBeenCalled()
-    expect(screen.getByText("Sam's share of the leftovers will be reset.")).toBeTruthy()
+    expect(screen.getByText("Sam's share of the leftovers will be taken off.")).toBeTruthy()
     expect(owedRows()).toContain('Sam was ¥1,500, now ¥0')
     await click('Save anyway')
     expect(writes.reitemise).toHaveBeenCalledTimes(1)
@@ -844,7 +847,7 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { description: 'Lunch' } }
     await tip()
-    expect(theirChange('What it was for')).toEqual([['"Dinner"'], ['"Lunch"']])
+    expect(theirChange('What it was for')).toBe('was Dinner, now Lunch')
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -875,7 +878,7 @@ describe('sixth review', () => {
     await click(/Mar|Today/)
     await type(screen.getByLabelText('Date'), '2026-03-05')
     await submit()
-    expect(screen.getByText('The exchange rate changes.')).toBeTruthy()
+    expect(screen.getByText(/The exchange rate changes/)).toBeTruthy()
     expect(owedRows()).toContainEqual(expect.stringContaining('Sam was £3.00, now £6.00'))
     expect(writes.update).not.toHaveBeenCalled()
   })
@@ -888,8 +891,8 @@ describe('sixth review', () => {
     await type(screen.getByLabelText('Date'), '2026-03-05')
     await chooseItemised()
     await click('Save, then who had what')
-    expect(screen.getByText('The exchange rate changes.')).toBeTruthy()
-    expect(owedRows()).toContain('Sam was £15.00, now £3,000.00¥3,000 on the receipt, as before')
+    expect(screen.getByText(/The exchange rate changes/)).toBeTruthy()
+    expect(owedRows()).toContain('Sam was £15.00, now £3,000.00 Still ¥3,000 on the expense')
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -927,11 +930,8 @@ describe('seventh review: a save writes only what this person changed, relative 
     refuseOnce(theirs)
     await rename('Cab')
     await submit()
-    expect(theirChange('Amount and split')).toEqual([
-      ['£60.00 in total', 'Alex £20.00', 'Sam £20.00', 'Cy £20.00'],
-      ['£60.00 in total', 'Alex £30.00', 'Sam £10.00', 'Cy £20.00'],
-    ])
-    await click('Continue editing')
+    expect(theirChange('Amount and split')).toBe('Still £60.00, shared differentlyAlex £30.00Sam £10.00Cy £20.00')
+    await click('Update my form')
     await submit()
     const sent = writes.update.mock.calls[1][0]
     expect(sent).toMatchObject({ skipSplits: true, expectedUpdatedAt: 'z' })
@@ -946,10 +946,10 @@ describe('seventh review: a save writes only what this person changed, relative 
     await type(amountBox(), '66')
     await submit()
     expect(writes.update).not.toHaveBeenCalled()
-    await click('Continue editing')
-    expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    await click(/^Use my £66\.00 split/)
-    await click('Continue editing')
+    await click('Update my form')
+    expect(screen.getByText('Someone else changed this expense')).toBeTruthy()
+    await chooseSide('mine')
+    await click('Update my form')
     await submit()
     expect(owedRows()).toContain('Sam was £10.00, now £22.00')
     await click('Save anyway')
@@ -962,8 +962,8 @@ describe('seventh review: a save writes only what this person changed, relative 
     server.now = { expense: { paid_by: 'u2' } }
     await rename('Cab')
     await submit()
-    expect(theirChange('Who paid')).toEqual([['Alex'], ['Sam']])
-    await click('Continue editing')
+    expect(theirChange('Who paid')).toBe('was Alex, now Sam')
+    await click('Update my form')
     await submit()
     expect(writes.update.mock.calls[0][0].expense).toEqual({ description: 'Cab' })
   })
@@ -978,17 +978,17 @@ describe('seventh review: a save writes only what this person changed, relative 
   }
 
   it.each([
-    ['a line they added is kept', { amount: 3900, line_items: [ramen, dessert] }, ['Added: Dessert', [['not there'], ['Dessert ¥900']]], ['Saved ramen', 'Dessert']],
-    ['a price they changed is kept', { amount: 4000, line_items: [{ ...ramen, unit_price: 4000, subtotal: 4000, total_amount: 4000 }] }, ['Saved ramen', [['Saved ramen ¥3,000'], ['Saved ramen ¥4,000']]], ['Saved ramen']],
-    ['their payer is kept', { paid_by: 'u2' }, ['Who paid', [['Alex'], ['Sam']]], ['Saved ramen']],
+    ['a line they added is kept', { amount: 3900, line_items: [ramen, dessert] }, ['Dessert', 'Added at ¥900'], ['Saved ramen', 'Dessert']],
+    ['a price they changed is kept', { amount: 4000, line_items: [{ ...ramen, unit_price: 4000, subtotal: 4000, total_amount: 4000 }] }, ['Saved ramen', 'was ¥3,000, now ¥4,000'], ['Saved ramen']],
+    ['their payer is kept', { paid_by: 'u2' }, ['Who paid', 'was Alex, now Sam'], ['Saved ramen']],
   ])('items, changed before the first read: %s', async (_name, change, [what, rows], names) => {
     editor({ editingExpense: savedDinner() })
     server.early = true
     server.now = { expense: change }
     await tipAndSave()
-    expect(theirChange(what as string)).toEqual(rows)
+    expect(theirChange(what as string)).toBe(rows)
     expect(writes.reitemise).not.toHaveBeenCalled()
-    await click('Continue editing')
+    await click('Update my form')
     await click('Save, then who had what')
     const sent = writes.reitemise.mock.calls[0][0]
     expect(sent.lineItems.map((l: { name_original: string }) => l.name_original)).toEqual(names)
@@ -1036,7 +1036,7 @@ describe('eighth review', () => {
     server.now = { expense: { ...change, updated_at: 'z' } }
     await typeItems()
     await save()
-    await click('Continue editing')
+    await click('Update my form')
     expect(itemNames()).toEqual(['Cab there'])
     await save()
     await confirmIfAsked()
@@ -1052,8 +1052,8 @@ describe('eighth review', () => {
     server.now = theirAmount
     await typeItems()
     await save()
-    await click(/^Use my £12\.00 items/)
-    await click('Continue editing')
+    await chooseSide('mine')
+    await click('Update my form')
     await save()
     await confirmIfAsked()
     expect(sentNames()).toEqual(['Cab there'])
@@ -1065,8 +1065,8 @@ describe('eighth review', () => {
     server.now = theirAmount
     await typeItems()
     await save()
-    await click(/^Keep the new £20\.00 split/)
-    await click('Continue editing')
+    await chooseSide('theirs')
+    await click('Update my form')
     await submit()
     expect(screen.getByText('Nothing to change')).toBeTruthy()
     expect(screen.queryByText('Expense updated')).toBeNull()
@@ -1089,7 +1089,7 @@ describe('eighth review', () => {
     })
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
     await save()
-    expect(theirChange('What it was for')).toEqual([['"Dinner"'], ['"Lunch"']])
+    expect(theirChange('What it was for')).toBe('was Dinner, now Lunch')
     expect(screen.queryByText('Itemised expense updated')).toBeNull()
   })
 
@@ -1115,7 +1115,7 @@ describe('eighth review', () => {
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
     await save()
     await save()
-    expect(screen.queryByText('Someone else changed this')).toBeNull()
+    expect(screen.queryByText('Someone else changed this expense')).toBeNull()
     expect(writes.reitemise.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'mine' })
   })
 })
@@ -1123,8 +1123,8 @@ describe('eighth review', () => {
 describe('ninth review', () => {
   const theirAmount = { expense: { amount: 20, splits: [{ user_id: 'u1', split_type: 'equal', amount: 10 }, { user_id: 'u2', split_type: 'equal', amount: 10 }], updated_at: 'z' } }
   const keepMine = async () => {
-    await click(/^Use my /)
-    await click('Continue editing')
+    await chooseSide('mine')
+    await click('Update my form')
   }
   const typeItems = async (total: string) => {
     await chooseItemised()
@@ -1142,10 +1142,10 @@ describe('ninth review', () => {
     await click('Back')
     if (screen.queryByRole('button', { name: /^Discard/ })) await click(/^Discard/)
     await submit()
-    expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    expect(theirChange('Amount and split')[1]).toEqual(['£20.00 in total', 'Alex £10.00', 'Sam £10.00'])
+    expect(screen.getByText('Someone else changed this expense')).toBeTruthy()
+    expect(theirChange('Amount and split')).toBe('was £12.00, now £20.00£10.00 each for 2 people')
     expect(writes.update).not.toHaveBeenCalled()
-    await click('Continue editing')
+    await click('Update my form')
     await submit()
     expect(writes.update).not.toHaveBeenCalled()
     expect(screen.getByText('Nothing to change')).toBeTruthy()
@@ -1160,8 +1160,8 @@ describe('ninth review', () => {
     await keepMine()
     await type(amountBox(), '34')
     await submit()
-    expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Use my £34\.00 split/ })).toBeTruthy()
+    expect(screen.getByText('Someone else changed this expense')).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /^£34\.00.*Entered by you/ })).toBeTruthy()
     await keepMine()
     await submit()
     await click('Save anyway')
@@ -1213,5 +1213,133 @@ describe('ninth review', () => {
     await click('Back')
     await askDelete()
     expect(writes.remove).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the four questions, word for word', () => {
+  const group = (name: string | RegExp) => screen.getByRole('group', { name })
+  const titles = (name: string | RegExp) => [...group(name).querySelectorAll('button > span:first-child')].map((n) => n.textContent)
+  const ambiguous = 'Which amount did you mean?'
+  const toYen = async (text: string) => {
+    editor()
+    await type(amountBox(), text)
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await pickCurrency('GBP', 'JPY')
+  }
+
+  it('12.505, pounds to yen: three exact amounts, and no red line repeating the question', async () => {
+    await toYen('12.505')
+    expect(titles(ambiguous)).toEqual(['¥12,505', '¥13', '£12.51'])
+    expect(group(ambiguous).textContent).toContain('"12.505" can be read two ways. You typed it in pounds, and this is now in yen.')
+    expect(group(ambiguous).textContent).toContain('If the dot is a decimal point. Rounded from 12.51, because amounts in yen have no decimals.')
+    expect(group(ambiguous).textContent).toContain('If the dot is a decimal point. The currency changes back to pounds.')
+    expect(screen.queryByText(/^Choose which amount you meant\.$/, { selector: '[role="alert"]' })).toBeNull()
+    expect(amountBox().getAttribute('aria-describedby')).toBe(group(ambiguous).id)
+    expect(question()).toBeNull()
+  })
+
+  it('one tap on ¥13 leaves ¥13 and no question; one tap on £12.51 leaves pounds', async () => {
+    await toYen('12.505')
+    await click(/^¥13/)
+    expect([amountBox().value, question(), screen.queryByRole('group', { name: ambiguous })]).toEqual(['13', null, null])
+    await submit()
+    expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 13, draft: { currency: 'JPY' } })
+    cleanup()
+    localStorage.clear()
+    await toYen('12.505')
+    await click(/^£12\.51/)
+    expect([amountBox().value, question(), screen.queryByRole('button', { name: /^Currency: GBP/ }) !== null]).toEqual(['12.51', null, true])
+  })
+
+  it('a currency that holds the decimal reading: one group, two amounts', async () => {
+    editor()
+    await type(amountBox(), '12.505')
+    await pickCurrency('GBP', 'EUR')
+    expect(screen.getAllByRole('group', { name: ambiguous })).toHaveLength(1)
+    expect(titles(ambiguous)).toEqual(['€12,505.00', '€12.51'])
+  })
+
+  it('a rounding of more than the amount is listed first, and nothing changes until it is agreed', async () => {
+    editor()
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '11.20')
+    await click('Back')
+    await pickCurrency('GBP', 'JPY')
+    const asked = /^Is this expense in yen or pounds\?$/
+    expect(titles(asked).every((t) => /^Use [¥£]\d/.test(t!))).toBe(true)
+    expect(group(asked).textContent).toContain('Choose this if the items are in yen.')
+    expect(group(asked).textContent).toContain('amounts are rounded. You see them before you agree.')
+    expect(group(asked).textContent).not.toMatch(/keep the numbers|The receipt is in/)
+    await click(/^Use ¥11/)
+    expect(screen.getByRole('group', { name: 'These amounts are rounded' }).textContent).toContain('was £11.20, now ¥11')
+    expect(screen.getByRole('button', { name: /^Currency: JPY/ })).toBeTruthy()
+    await click('Back to the choices')
+    await click(/^Use ¥11/)
+    await click('Round them and use ¥11')
+    expect(screen.queryByRole('group', { name: 'These amounts are rounded' })).toBeNull()
+  })
+
+  it('"what others owe": the change first, then the payer and whoever left, names without emoji', async () => {
+    const splits = ['u1', 'u2', 'u3'].map((user_id) => ({ user_id, split_type: 'equal', amount: 20, percentage: null, shares: null }))
+    records.list = [...participants, { user_id: 'u3', active: false, user: { id: 'u3', full_name: 'Cy ❄️' } }]
+    server.early = true
+    server.now = { people: [{ user_id: 'u1', active: true }, { user_id: 'u2', active: true }, { user_id: 'u3', active: false }] }
+    editor({ editingExpense: savedTaxi({ amount: 60, paid_by: 'u2', participant_ids: ['u1', 'u2', 'u3'], splits }) })
+    await type(amountBox(), '66')
+    await submit()
+    const dialog = screen.getByRole('dialog', { name: 'This changes what others owe' })
+    const text = dialog.textContent!
+    expect(text.indexOf('The total goes from £60.00 to £66.00.')).toBeLessThan(text.indexOf("Each person's share"))
+    expect(owedRows()).toEqual(['Sam Paid for this expense. This is their own share. was £20.00, now £22.00', 'Cy Has left the trip. was £20.00, now £22.00'])
+    expect(text).toContain('Your own share goes from £20.00 to £22.00.')
+    expect(text).not.toMatch(/❄|→|\(paid\)/)
+  })
+
+  it('something to know and nobody\'s money moving: "Save", not in red', async () => {
+    editor({ editingExpense: savedDinner() })
+    server.now = { done: ['u2'] }
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Ramen')
+    await click('Save, then who had what')
+    const dialog = screen.getByRole('dialog', { name: 'Something changed while you were editing' })
+    expect(dialog.textContent).toContain('Sam said "That\'s everything" while you were editing.')
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save.className).not.toContain('--danger')
+  })
+
+  it('somebody else changed it: nothing chosen, a tick on the one tapped, and nothing written from here', async () => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = { expense: { amount: 20, splits: [{ user_id: 'u1', split_type: 'equal', amount: 10 }, { user_id: 'u2', split_type: 'equal', amount: 10 }], payment_date: '2026-03-05', updated_at: 'z' } }
+    await type(amountBox(), '30')
+    await submit()
+    const dialog = screen.getByRole('dialog', { name: 'Someone else changed this expense' })
+    expect(dialog.textContent).toContain('Someone else saved a change while you were editing.Nothing is saved until you save the form.')
+    expect(dialog.textContent).toContain('You both changed the amount and split. Which one do you want?Before, it was £12.00.')
+    expect(dialog.textContent).toContain('Also changed, and already in the new version')
+    expect(dialog.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    const radios = () => screen.getAllByRole('radio')
+    expect(radios().map((r) => r.textContent)).toEqual(['£20.00Saved by someone else£10.00 each for 2 people', '£30.00Entered by you£15.00 each for 2 people'])
+    expect(radios().filter((r) => r.getAttribute('aria-checked') === 'true')).toHaveLength(0)
+    expect(screen.getByText('Make the choice above first.')).toBeTruthy()
+    await click('Update my form')
+    expect(screen.getByRole('dialog', { name: 'Someone else changed this expense' })).toBeTruthy()
+    expect(document.activeElement).toBe(radios()[0])
+    await chooseSide('mine')
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true'])
+    expect(radios()[1].querySelector('svg')).not.toBeNull()
+    expect(owedRows()).toEqual(['Date was 2 Mar 2026, now 5 Mar 2026'])
+    expect(screen.getByText('Then check it and save.')).toBeTruthy()
+    await click('Leave my form as it is')
+    expect([writes.update.mock.calls.length, amountBox().value]).toEqual([0, '30'])
+  })
+
+  it('none of the old words are left in the screens that ask', () => {
+    const files = ['./WhichAmount.tsx', './CurrencyQuestion.tsx', './OwedList.tsx', './RebaseSheet.tsx']
+    for (const file of files) {
+      const text = readFileSync(`${process.cwd()}/src/features/expenses/editor/${file}`, 'utf8')
+      expect(text, file).not.toMatch(/keep the numbers['"<]|can't hold this|\(paid\)|You both changed:|Continue editing|Not now|No exchange rate is applied|on the receipt, as before|→/)
+    }
   })
 })

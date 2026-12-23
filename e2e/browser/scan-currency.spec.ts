@@ -68,7 +68,7 @@ test('changing the scanned currency asks which was meant and writes nothing unti
 
 test('keep the numbers: the items screen shows pounds and pounds are saved', async ({ page, mock }) => {
   await scanThenChoosePounds(page, mock)
-  await dialog(page).getByRole('button', { name: 'The receipt is in pounds: keep the numbers — £2,000.00' }).click()
+  await dialog(page).getByRole('button', { name: /^Use £2,000\.00 / }).click()
   await itemise(page).click()
   await expect(dialog(page).getByText('£2,000.00').first()).toBeVisible()
   await saveItems(page).click()
@@ -78,7 +78,7 @@ test('keep the numbers: the items screen shows pounds and pounds are saved', asy
 
 test('keep it in yen: yen are saved', async ({ page, mock }) => {
   await scanThenChoosePounds(page, mock)
-  await dialog(page).getByRole('button', { name: 'Keep it in yen — ¥2,000' }).click()
+  await dialog(page).getByRole('button', { name: /^Use ¥2,000 / }).click()
   await itemise(page).click()
   await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
   await saveItems(page).click()
@@ -86,7 +86,7 @@ test('keep it in yen: yen are saved', async ({ page, mock }) => {
   expect(written(mock)[0]).toMatchObject({ p_expense: { amount: 2000, currency: 'JPY' }, p_lines: [{ total_amount: 2000 }] })
 })
 
-const question = (page: Page) => dialog(page).getByRole('group', { name: 'Which currency?' })
+const question = (page: Page) => dialog(page).getByRole('group', { name: /^(Is this expense in|This can't be in|These amounts are|This amount is)/ })
 
 /** Every control in the question, as drawn: at least 44 by 44. */
 async function measure(page: Page) {
@@ -106,24 +106,24 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 700 })
       await scanThenChoosePounds(page, mock)
       await expect(question(page).getByRole('button')).toHaveText([
-        'The receipt is in pounds: keep the numbers — £2,000.00',
-        'Use what I typed — £10.00, without the 1 item',
-        'Keep it in yen — ¥2,000',
+        /^Use £2,000\.00 Choose this if the receipt is in pounds\.$/,
+        /^Use £10\.00 The amount you typed\. The item on the receipt is left out\.$/,
+        /^Use ¥2,000 Choose this if the receipt is in yen\. The currency changes back to yen\.$/,
       ])
       const sizes = await measure(page)
       // Then pennies that yen cannot hold: the list, and the second tap that agrees to it.
-      await question(page).getByRole('button', { name: /^Keep it in yen/ }).click()
+      await question(page).getByRole('button', { name: /currency changes back to yen/ }).click()
       await typeAmount(page, '12.50')
       await dialog(page).getByRole('button', { name: /^Currency: JPY/ }).click()
       await dialog(page).getByRole('textbox', { name: 'Search currency' }).fill('GBP')
       await dialog(page).getByRole('button', { name: /^GBP/ }).last().click()
-      await question(page).getByRole('button', { name: /keep the numbers/ }).click()
+      await question(page).getByRole('button', { name: /Choose this if the (receipt is|amounts are) in (pounds|yen)\.(?! The currency)/ }).click()
       await typeAmount(page, '12.50')
       await dialog(page).getByRole('button', { name: /^Currency: GBP/ }).click()
       await dialog(page).getByRole('textbox', { name: 'Search currency' }).fill('JPY')
       await dialog(page).getByRole('button', { name: /^JPY/ }).last().click()
-      await question(page).getByRole('button', { name: /keep the numbers/ }).first().click()
-      await expect(question(page).getByRole('button', { name: /^Yes, round them/ })).toBeVisible()
+      // The amount alone is rounded: the card says from what, so it is the only tap.
+      await expect(question(page).getByRole('button').first()).toContainText('Rounded from £12.50.')
       sizes.push(...(await measure(page)))
       for (const [name, w, h] of sizes) {
         expect(w, name).toBeGreaterThanOrEqual(44)
@@ -139,12 +139,12 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('"Use what I typed" leaves the item out, says so, and Undo brings the question back', async ({ page, mock }) => {
   await scanThenChoosePounds(page, mock)
-  await question(page).getByRole('button', { name: /^Use what I typed — £10\.00, without the 1 item$/ }).click()
+  await question(page).getByRole('button', { name: /^Use £10\.00 The amount you typed/ }).click()
   await expect(dialog(page).getByText('The 1 item in yen is left out.')).toBeVisible()
   await expect(question(page)).toHaveCount(0)
   await dialog(page).getByRole('button', { name: 'Undo' }).click()
   await expect(question(page)).toBeVisible()
-  await question(page).getByRole('button', { name: /^Keep it in yen/ }).click()
+  await question(page).getByRole('button', { name: /currency changes back to yen/ }).click()
   await itemise(page).click()
   await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
 })

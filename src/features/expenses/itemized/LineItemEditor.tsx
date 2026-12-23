@@ -2,6 +2,7 @@ import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { currencyWords } from '../editor/readCurrency'
 import { WhichAmount } from '../editor/WhichAmount'
+import { canonicalText } from '../editor/heldMoney'
 import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, answerBox, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
 
 export interface LineItemEditorProps {
@@ -90,8 +91,23 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
             />
           </div>
 
-          <WhichAmount text={line.unitPrice} held={line.unit} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, line.lineNumber, 'unitPrice', text, line.unit!.currency))} />
-          <WhichAmount text={line.lineTotal} held={line.total} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, line.lineNumber, 'lineTotal', text, line.total!.currency))} />
+          {(['unitPrice', 'lineTotal'] as const).map((field) => {
+            const held = field === 'unitPrice' ? line.unit : line.total
+            return (
+              <WhichAmount
+                key={field}
+                same
+                place="items"
+                heading={`Which ${field === 'unitPrice' ? 'unit price' : 'line total'} did you mean for ${line.nameEnglish || line.nameOriginal || `Item ${line.lineNumber}`}?`}
+                text={line[field]}
+                held={held}
+                currency={draft.currency}
+                onPick={(c) =>
+                  onChange(c.write !== undefined ? setLineAmount(draft, line.lineNumber, field, canonicalText(c.write, draft.currency)) : answerBox(draft, line.lineNumber, field, c.read!, held?.text === line[field] ? held.currency : draft.currency))
+                }
+              />
+            )
+          })}
 
           {line.printedField === 'ambiguous' && (
             <Badge variant="warning" wrap>Unclear which field was printed. Please check.</Badge>

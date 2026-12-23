@@ -15,7 +15,8 @@ import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import {
   step, hasItems, backDiscards, splitLocked, peopleAtMeal, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
 } from './editorState'
-import { heldOf, isAmbiguous, askedOf, type Held } from './heldMoney'
+import { heldOf, isAmbiguous, askedOf, canonicalText, type Held } from './heldMoney'
+import { amountChoices } from './amountChoices'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Question } from './readCurrency'
 import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
@@ -192,6 +193,38 @@ const answer = (id: AnswerId, agreed: boolean): Apply =>
     return { ...next, mine, confirmed }
   })
 
+/** The amount's (or Alex's share's) two readings, and one tap on the card `key`: the screen's own choices and what they send. */
+function pick(key: 'round' | 'back', place: 'amount' | 'share'): Apply {
+  return onForm((w) => {
+    const d = draftOf(w)
+    const entry = place === 'share' ? d.splitEntries.find((e) => e.userId === 'u1') : undefined
+    if (place === 'share' && (d.splitMode !== 'custom' || !entry)) return null
+    const [text, money] = place === 'share' ? [entry!.value, entry!.money] : [d.amount, d.money]
+    const userId = place === 'share' ? 'u1' : undefined
+    const asked = askedOf(text, money, d.currency)
+    // (The currency question comes first, and locked money is not typed.)
+    if (!asked || questionOf(w) || locked(w)) return null
+    const after = (read: string) => questionOf(run(w, { type: 'readAs', text: read, userId }))
+    const choice = amountChoices({ text, from: asked.from, to: d.currency, place, after })?.choices.find((c) => c.key === key)
+    if (!choice?.then) return null
+    let next = run(w, { type: 'readAs', text: choice.read!, userId })
+    next = run(next, { type: 'answer', id: choice.then.id, agreed: choice.then.agreed })
+    const done = draftOf(next)
+    const box = place === 'share' ? done.splitEntries.find((e) => e.userId === 'u1')! : null
+    const held = box ? heldOf(box.value, box.money, done.currency) : heldOf(done.amount, done.money, done.currency)
+    // (e) The currency and the amount saved were on the card.
+    expect([done.currency, held.currency, held.minor], 'what the card said').toEqual([choice.currency, choice.currency, choice.minor])
+    expect(choice.title).toBe(formatMoneyMinor(choice.minor, choice.currency))
+    expect(pendingCurrency(done), 'the one tap leaves no question').toBeNull()
+    const mine = { ...next.mine }
+    delete mine.amount
+    delete mine.currency
+    delete mine.shares
+    const confirmed = choice.then.id === 'keepNumbers' ? [...new Set([...w.confirmed, `${asked.from}>${d.currency}`])] : w.confirmed
+    return { ...next, mine, confirmed }
+  })
+}
+
 /** A typed line: its name carries the currency its price was typed in. */
 const priced = (items: ItemizedDraft, at: number, total: string): ItemizedDraft => {
   const line = items.lineItems[at]
@@ -359,6 +392,31 @@ const EVENTS: Record<string, Apply> = {
     if (!asked || locked(w)) return null
     const next = run(w, { type: 'readAs', text: asked.choices[0].text })
     return { ...next, mine: { ...next.mine, amount: draftOf(next).amount } }
+  }),
+  /** One tap on the rounded choice (or the first of two steps), and on "back to the old currency": what the card says is what is in the box. */
+  pickRounded: pick('round', 'amount'),
+  pickBack: pick('back', 'amount'),
+  typeShareAmbiguous: onForm((w) => {
+    if (draftOf(w).splitMode !== 'custom' || draftOf(w).currency !== 'GBP') return null
+    const next = run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '1.505' }, { userId: 'u2', value: '8' }] } })
+    const mine = { ...next.mine }
+    delete mine.shares
+    return { ...next, mine }
+  }),
+  pickRoundedShare: pick('round', 'share'),
+  pickBackShare: pick('back', 'share'),
+  pickRoundedLine: onItems((w) => {
+    const items = itemsOf(w)
+    const line = items.lineItems.find((l) => askedOf(l.lineTotal, l.total, items.currency))
+    if (!line) return null
+    const from = askedOf(line.lineTotal, line.total, items.currency)!.from
+    const choice = amountChoices({ text: line.lineTotal, from, to: items.currency, place: 'items' })!.choices.find((c) => c.write !== undefined)
+    if (!choice) return null
+    const next = editItems(w, setLineAmount(items, line.lineNumber, 'lineTotal', canonicalText(choice.write!, items.currency)))
+    const total = itemsOf(next).lineItems.find((l) => l.lineNumber === line.lineNumber)!.total!
+    expect([total.currency, total.minor], 'the line holds what the card said').toEqual([items.currency, choice.minor])
+    expect(choice.title).toBe(formatMoneyMinor(choice.minor, items.currency))
+    return next
   }),
   typeTitle: edit({ description: 'Our dinner' }, { description: 'Our dinner' }),
   emptyTitle: edit({ description: '' }, { description: '' }),
@@ -591,7 +649,7 @@ function check(before: World, after: World, name: string) {
     if (held(was) !== null && draft.amount !== '' && name !== 'reopen') expect(held(draft), 'the number a box holds').toBe(held(was))
   }
   // A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
+  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && was.amount.trim() !== '' && draft.amount === was.amount) {
@@ -618,9 +676,11 @@ function check(before: World, after: World, name: string) {
     // Nothing is ever asked about nothing (a price with no line total is not a figure).
     expect([question.text, ...question.answers.map((a) => a.label)].join(' '), 'a question about 0').not.toMatch(/[£€¥]0(\.00)?(?![\d.])/)
     expect(question.answers.length).toBeGreaterThanOrEqual(1)
+    // The heading has words for two or three choices, for going back alone and for the typed amount alone; never for keeping the numbers alone.
+    expect(question.answers.map((a) => a.id).join(), 'a question with no heading of its own').not.toBe('keepNumbers')
     expect(question.answers.length).toBeLessThanOrEqual(3)
     // Every answer offered states an amount (of something) and its currency.
-    for (const a of question.answers) expect(a.label, 'an answer says an amount').toMatch(/— ([£€¥$]|[A-Z]{3}|CN¥|HK\$)\s?[\d,]*\.?\d*[1-9]/)
+    for (const a of question.answers) expect(a.label, 'an answer says an amount').toMatch(/^Use (-)?([£€¥$]|[A-Z]{3}|CN¥|HK\$)\s?[\d,]*\.?\d*[1-9]/)
     // There is a question only while there are figures to ask about.
     if (question.kind === 'figures') expect(draft.figures!.scanned || draftTotalMinor(itemsOf(after)) !== 0 || (draft.items?.lineItems.some((l) => (l.total?.minor ?? 0) > 0) ?? false), 'a question about nothing').toBe(true)
   }
@@ -882,9 +942,20 @@ describe('the expense editor keeps its rules in every order of events', () => {
 const answers = (w: World) => questionOf(w)?.answers.map((a) => a.label)
 
 describe('named sequences', () => {
+  it('the one-tap choices are each reached: rounded, back to the old currency, for the amount, a share and a line', () => {
+    const amount = after(world(), 'typeAmbiguous', 'chooseJPY')
+    expect(draftOf(after(amount, 'pickRounded'))).toMatchObject({ amount: '13', currency: 'JPY' })
+    expect(draftOf(after(amount, 'pickBack'))).toMatchObject({ amount: '12.51', currency: 'GBP' })
+    const share = after(world(), 'typeAmount', 'splitCustom', 'typeShareAmbiguous', 'chooseJPY')
+    expect(draftOf(after(share, 'pickRoundedShare')).splitEntries[0].value).toBe('2')
+    expect(draftOf(after(share, 'pickBackShare'))).toMatchObject({ currency: 'GBP' })
+    const line = after(world(), 'itemise', 'typeItemAmbiguous', 'back', 'chooseJPY', 'itemise')
+    expect(itemsOf(after(line, 'pickRoundedLine')).lineItems[0].lineTotal).toBe('13')
+  })
+
   it('a scanned ¥2,000 with items, pounds chosen by hand, then Itemise: asks', () => {
     const w = after(world(), 'scan', 'chooseGBP')
-    expect(answers(w)).toEqual(['The receipt is in pounds: keep the numbers — £2,000.00', 'Keep it in yen — ¥2,000'])
+    expect(answers(w)).toEqual(['Use £2,000.00', 'Use ¥2,000'])
     expect(screenOf(after(w, 'itemise'))).toBe('form')
     expect(EVENTS.save(w)).toBeNull()
   })
@@ -905,7 +976,7 @@ describe('named sequences', () => {
 
   it('"Use what I typed" twice with items typed in between, then back to yen or Undo: the ¥2,000 is never £2,000 unasked', () => {
     const start = after(world(), 'scan', 'chooseGBP', 'typeAmount')
-    expect(answers(start)).toEqual(['The receipt is in pounds: keep the numbers — £2,000.00', 'Use what I typed — £20.00, without the 1 item', 'Keep it in yen — ¥2,000'])
+    expect(answers(start)).toEqual(['Use £2,000.00', 'Use £20.00', 'Use ¥2,000'])
     const aside = after(start, 'useTyped')
     expect(questionOf(aside)).toBeNull()
     // Wanting the items again asks again: there is no way to a blank items screen to type over them.
@@ -921,7 +992,7 @@ describe('named sequences', () => {
 
   it('saved yen items, split switched away, currency changed, back to Itemised: asks, and discarding the item edits asks again', () => {
     const moved = after(editWorld({ lines: 1 }), 'back', 'splitEqual', 'chooseGBP')
-    expect(answers(moved)).toEqual(['The items are in pounds: keep the numbers — £3,000.00', 'Keep it in yen — ¥3,000'])
+    expect(answers(moved)).toEqual(['Use £3,000.00', 'Use ¥3,000'])
     expect(screenOf(after(moved, 'itemise'))).toBe('form')
     const kept = after(moved, 'keepCurrency', 'itemise')
     expect(itemsOf(kept).currency).toBe('JPY')
@@ -945,10 +1016,10 @@ describe('named sequences', () => {
   it('pennies into yen: what rounds is listed and agreed to, and a line that would become nothing is refused', () => {
     const w = after(world(), 'scanPennies', 'chooseJPY')
     const keep = questionOf(w)!.answers[0]
-    expect(keep.unavailable).toContain('Rounding would leave an item at nothing')
+    expect(keep.unavailable).toContain('Rounding would leave an item at ¥0 or less')
     expect(EVENTS.confirmRounding(w)).toBeNull()
     const typed = after(world(), 'typeFraction', 'chooseJPY')
-    expect(questionOf(typed)?.answers.map((a) => a.label)).toEqual(['The amount is in yen: keep the numbers — ¥13', 'Keep it in pounds — £12.50'])
+    expect(questionOf(typed)?.answers.map((a) => a.label)).toEqual(['Use ¥13', 'Use £12.50'])
     expect(draftOf(after(typed, 'keepNumbers')).currency).toBe('JPY')
     expect(questionOf(after(typed, 'keepNumbers'))).not.toBeNull()
     expect(draftOf(after(typed, 'confirmRounding')).amount).toBe('13')
@@ -977,7 +1048,7 @@ describe('named sequences', () => {
 
   it('after "keep the numbers" the next question says what the numbers are in, not what they were read as', () => {
     const w = after(world(), 'scan', 'chooseGBP', 'keepNumbers', 'chooseEUR')
-    expect(questionOf(w)?.text).toBe('These numbers are in pounds now. You chose euros.')
+    expect(questionOf(w)?.text).toBe('You said these amounts are in pounds. You have now chosen euros.')
   })
 
   it('a removed receipt takes its figures and its unanswered number with it, and Undo brings both back', () => {

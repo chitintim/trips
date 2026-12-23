@@ -1032,7 +1032,7 @@ export const SCREENS: Screen[] = [
       await dialog(c.page).getByRole('textbox', { name: 'Search currency' }).fill('GBP')
       await tap(c, 'pounds', button(dialog(c.page), /^GBP/).last())
       await expect(c.page.getByText(/The receipt was read as/)).toBeVisible()
-      await c.page.getByText(/The receipt was read as/).scrollIntoViewIfNeeded()
+      await dialog(c.page).getByRole('button', { name: /currency changes back/ }).scrollIntoViewIfNeeded()
     },
   },
   {
@@ -1050,9 +1050,10 @@ export const SCREENS: Screen[] = [
       await c.page.getByRole('button', { name: 'Currency: GBP' }).click()
       await c.page.getByRole('button', { name: 'JPY', exact: true }).click()
       await idle(c.page)
-      const question = c.page.getByText('Which did you mean by 12.505?')
+      const question = c.page.getByRole('group', { name: 'Which amount did you mean?' })
       await expect(question).toBeVisible()
-      await question.scrollIntoViewIfNeeded()
+      // Both choices and, above them, the box they are about.
+      await question.getByRole('button').last().scrollIntoViewIfNeeded()
     },
   },
   {
@@ -1112,8 +1113,64 @@ export const SCREENS: Screen[] = [
       const stored = c.mock.db.expenses.find((e) => e.description === 'Goggles bulk order')!
       Object.assign(stored, { amount: 210, updated_at: new Date().toISOString() })
       await tap(c, 'save', dialog(c.page).locator('button[type="submit"]'))
-      await expect(c.page.getByText(/Someone else changed this/).first()).toBeVisible()
+      await expect(c.page.getByText(/Someone else changed this expense/).first()).toBeVisible()
       await idle(c.page)
+      // The two choices, whole, with the buttons under them.
+    },
+  },
+  {
+    nn: 139,
+    screen: 'money',
+    state: 'which-amount-same-currency',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await addByHand(c)
+      const d = dialog(c.page)
+      c.steps.push('type 12.505 and a description')
+      await d.getByRole('textbox', { name: 'What was it for?' }).fill('Dinner for the whole villa')
+      await d.getByRole('textbox', { name: 'Amount' }).fill('12.505')
+      await expect(d.getByRole('group', { name: 'Which amount did you mean?' })).toBeVisible()
+      await idle(c.page)
+    },
+  },
+  {
+    nn: 140,
+    screen: 'money',
+    state: 'currency-question-rounding',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await addByHand(c)
+      const d = dialog(c.page)
+      c.steps.push('type 12.50 in pounds and a description, then change to JPY')
+      await d.getByRole('textbox', { name: 'Amount' }).fill('12.50')
+      await d.getByRole('textbox', { name: 'What was it for?' }).fill('Dinner for the whole villa')
+      await c.page.getByRole('button', { name: 'Currency: GBP' }).click()
+      await c.page.getByRole('button', { name: 'JPY', exact: true }).click()
+      await idle(c.page)
+      const back = d.getByRole('button', { name: /currency changes back/ })
+      await expect(back).toBeVisible()
+      await back.scrollIntoViewIfNeeded()
+    },
+  },
+  {
+    nn: 141,
+    screen: 'money',
+    state: 'someone-else-changed-amount-and-date',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await editExpense(c, 'Goggles bulk order')
+      c.steps.push('type 240 while somebody else makes it 210 and moves the date, then save')
+      await dialog(c.page).getByRole('textbox', { name: 'Amount' }).fill('240')
+      const stored = c.mock.db.expenses.find((e) => e.description === 'Goggles bulk order')!
+      Object.assign(stored, { amount: 210, payment_date: '2026-12-03', updated_at: new Date().toISOString() })
+      await tap(c, 'save', dialog(c.page).locator('button[type="submit"]'))
+      await expect(c.page.getByText(/Someone else changed this expense/).first()).toBeVisible()
+      await idle(c.page)
+      // Down to the row nobody has to choose about.
+      await dialog(c.page).getByRole('listitem').last().scrollIntoViewIfNeeded()
     },
   },
 ]

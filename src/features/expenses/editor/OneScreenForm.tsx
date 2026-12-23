@@ -6,7 +6,9 @@ import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
 import { WhichAmount } from './WhichAmount'
-import { isAmbiguous, readHeld } from './heldMoney'
+import { NOBODY_CHOSEN } from './people'
+import { isAmbiguous, readHeld, askedOf } from './heldMoney'
+import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -47,11 +49,15 @@ export interface OneScreenFormProps {
   itemiseRow?: { label: string; onClick: () => void }
   currentUserId: string
   /** The person says which amount an ambiguous box means (see WhichAmount). */
-  onReadAs: (text: string, userId?: string) => void
+  onReadAs: (text: string, userId?: string, then?: { id: AnswerId; agreed?: string }) => void
+  /** The currency question as it would stand after a reading is taken. */
+  afterRead?: (text: string, userId?: string) => Question | null
   /** Who paid this saved expense and has since left the trip: named, and can be chosen back. */
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** False until the trip's people have arrived: nothing saves before that. */
+  peopleLoaded?: boolean
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
   /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
@@ -92,7 +98,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
 
   const full = validateForm(draft, { title: true, amount: true })
-  const problem: MissingField | null = props.blocked
+  const problem: MissingField | null = props.peopleLoaded === false
+    ? { text: NOBODY_CHOSEN }
+    : props.blocked
     ? props.blocked
     : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }
@@ -122,6 +130,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
     </div>
   )
 
+  /** The amount's two readings are on the screen: they say what is wrong, so the box does not repeat it. */
+  const asking = !props.currencyQuestion && !lockNote && (isAmbiguous(readHeld(draft.amount, draft.currency)) || !!askedOf(draft.amount, draft.money, draft.currency))
   const amountBlock = (
     <div className="space-y-2">
       <AmountCurrencyInput
@@ -135,10 +145,21 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onCurrencyChange={(v) => onChange({ currency: v })}
         // Leaving an empty amount says nothing: the error would push the rows down under the finger that is tapping one (the button says it instead).
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
-        error={errors.amount}
+        error={asking || props.currencyQuestion ? undefined : errors.amount}
+        askId={asking ? `${formId}-which` : undefined}
+        noAsk={!!props.currencyQuestion}
       />
       {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
-      {!isAmbiguous(readHeld(draft.amount, draft.currency)) && <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />}
+      {!props.currencyQuestion && !isAmbiguous(readHeld(draft.amount, draft.currency)) && (
+        <WhichAmount
+          id={`${formId}-which`}
+          text={draft.amount}
+          held={draft.money}
+          currency={draft.currency}
+          after={props.afterRead && ((read) => props.afterRead!(read))}
+          onPick={(c) => props.onReadAs(c.read!, undefined, c.then)}
+        />
+      )}
       {props.currencyQuestion}
       {props.leftNote}
       {lockNote ? (
@@ -247,6 +268,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
               draft={draft}
               onChange={onChange}
               onReadAs={props.onReadAs}
+              afterRead={props.afterRead}
+              asked={!!props.currencyQuestion}
               participants={activeParticipants}
               timelineEvents={props.timelineEvents}
               tripStartDate={props.tripStartDate}
@@ -307,14 +330,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
               {props.choice.label}
             </Button>
-            <p id={`${formId}-items`} className="mb-2 text-center text-meta text-[var(--text-muted)]">
-              Check the items and save. Everyone picks what they had.
+            <p id={`${formId}-items`} className="mb-4 mt-1 text-center text-meta text-[var(--text-muted)]">
+              Opens the items for you to check and save. Then everyone picks what they had.
             </p>
             <Button type="button" variant="secondary" fullWidth aria-describedby={`${formId}-total`} onClick={props.choice.onJustSplit}>
               {draft.splitMode === 'equal' ? 'Split the total equally' : 'Just split the total'}
             </Button>
-            <p id={`${formId}-total`} className="text-center text-meta text-[var(--text-muted)]">
-              One amount for everyone ticked. You add it next.
+            <p id={`${formId}-total`} className="mt-1 text-center text-meta text-[var(--text-muted)]">
+              Stays here, split between everyone ticked. Nothing is saved until you tap Add expense.
             </p>
           </div>
         ) : (

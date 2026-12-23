@@ -5,6 +5,7 @@ import { formatMoney } from '../lib/formatMoney'
 import { splitGap, draftAmountMajor } from './expenseFormLogic'
 import { splitLocked } from './editorState'
 import { WhichAmount } from './WhichAmount'
+import type { AnswerId, Question } from './readCurrency'
 import { groupedAmount } from '../components/groupedAmount'
 import { decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -20,7 +21,11 @@ export interface SplitStepProps {
   tripStartDate: string
   tripEndDate: string
   onGoToItemized: () => void
-  onReadAs: (text: string, userId: string) => void
+  onReadAs: (text: string, userId: string, then?: { id: AnswerId; agreed?: string }) => void
+  /** The currency question as it would stand after a reading is taken. */
+  afterRead?: (text: string, userId: string) => Question | null
+  /** The currency question is open: its answers come first. */
+  asked?: boolean
   /** Edit mode only: signals that the CURRENT record already has itemized data, so switching away needs the claims guard below. */
   existingItemizedInfo?: { lineItemCount: number; claimCount: number }
   /** Called instead of switching when the user tries to leave itemized mode but items have already been claimed. */
@@ -69,6 +74,8 @@ export function SplitStep({
   tripEndDate,
   onGoToItemized,
   onReadAs,
+  afterRead,
+  asked,
   existingItemizedInfo,
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
@@ -207,7 +214,17 @@ export function SplitStep({
 
               {draft.splitMode === 'custom' && (
                 <div className="w-full">
-                  <WhichAmount text={entryValue(p.user_id)} held={draft.splitEntries.find((e) => e.userId === p.user_id)?.money} currency={draft.currency} onPick={(text) => onReadAs(text, p.user_id)} />
+                  {!asked && (
+                    <WhichAmount
+                      place="share"
+                      heading={`Which amount did you mean for ${p.user.full_name || p.user.email}?`}
+                      text={entryValue(p.user_id)}
+                      held={draft.splitEntries.find((e) => e.userId === p.user_id)?.money}
+                      currency={draft.currency}
+                      after={afterRead && ((read) => afterRead(read, p.user_id))}
+                      onPick={(c) => onReadAs(c.read!, p.user_id, c.then)}
+                    />
+                  )}
                 </div>
               )}
 

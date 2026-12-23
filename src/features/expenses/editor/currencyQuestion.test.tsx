@@ -107,8 +107,8 @@ const nothingWritten = () => {
   for (const w of Object.values(writes)) expect(w).not.toHaveBeenCalled()
 }
 const QUESTION = 'The receipt was read as ¥2,000. You chose pounds.'
-const KEEP_NUMBERS = /^The receipt is in pounds: keep the numbers — £/
-const KEEP_YEN = /^Keep it in yen — ¥/
+const KEEP_NUMBERS = /^Use £.*Choose this if the receipt is in pounds/
+const KEEP_YEN = /^Use ¥.*The currency changes back to yen/
 
 async function scanThenChoosePounds() {
   ui(<QuickCaptureSheet isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[]} />)
@@ -203,7 +203,7 @@ describe('items entered in one currency', () => {
     await submit()
     nothingWritten()
 
-    await click(/^The items are in pounds: keep the numbers — £/)
+    await click(/^Use £.*Choose this if the items are in pounds/)
     await chooseItemised()
     await click('Save, then who had what')
     expect(savedItemised().expense).toMatchObject({ amount: 12, currency: 'GBP' })

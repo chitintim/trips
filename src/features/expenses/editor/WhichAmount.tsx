@@ -1,32 +1,45 @@
-import { Button } from '../../../components/ui'
+import { useId } from 'react'
 import { askedOf, type Held } from './heldMoney'
-import { currencyWords } from './readCurrency'
+import { amountChoices, type AmountChoice } from './amountChoices'
+import { currencyWords, type Question } from './readCurrency'
+import { ChoiceCard } from './ChoiceCard'
 
 export interface WhichAmountProps {
   text: string
   held: Held | undefined
   /** The currency the box is in now. */
   currency: string
-  /** The reading picked, written so that it reads one way in the currency it was typed in. */
-  onPick: (text: string) => void
+  heading?: string
+  place?: 'amount' | 'share' | 'items'
+  /** Ask also where the box was typed in the currency it is still in (elsewhere the box's own field asks that). */
+  same?: boolean
+  after?: (read: string) => Question | null
+  /** A choice tapped. */
+  onPick: (choice: AmountChoice) => void
+  disabled?: boolean
+  id?: string
 }
 
-/**
- * A box typed in one currency that could mean two amounts there, under another currency now: it stays unread until the person says which, never read again
- * by the new currency's rules. (In its own currency the amount box asks this itself.)
- */
-export function WhichAmount({ text, held, currency, onPick }: WhichAmountProps) {
-  const asked = askedOf(text, held, currency)
-  if (!asked) return null
+/** The two readings of a box that can mean two amounts, directly under it. */
+export function WhichAmount({ text, held, currency, heading = 'Which amount did you mean?', place = 'amount', same = false, after, onPick, disabled, id }: WhichAmountProps) {
+  const own = useId()
+  const at = id ?? own
+  const from = askedOf(text, held, currency)?.from ?? (same && (!held || held.text !== text || held.minor === null) ? (held && held.text === text ? held.currency : currency) : null)
+  // A rounding box keeps its minus sign; the readings are those of the number.
+  const signed = !from && /^\s*[-−–]/.test(text) && held ? held.currency : null
+  const asked = from ?? signed
+  if (!asked || (!same && asked === currency)) return null
+  const ask = amountChoices({ text, from: asked, to: currency, place, after })
+  if (!ask) return null
   return (
-    <div role="group" aria-label="Which amount did you mean?" className="space-y-2">
-      <p className="text-meta text-[var(--text-danger)]">Which did you mean by {text}?</p>
-      <p className="text-meta text-[var(--text-muted)]">You typed it in {currencyWords(asked.from)}.</p>
-      <div className="flex flex-wrap gap-2">
-        {asked.choices.map((c) => (
-          <Button key={c.text} variant="secondary" size="sm" onClick={() => onPick(c.text)}>
-            {c.label}
-          </Button>
+    <div id={at} role="group" aria-label={heading} className="space-y-2">
+      <p className="text-body font-semibold text-[var(--text-primary)]">{heading}</p>
+      <p className="text-meta text-[var(--text-secondary)]">
+        "{text}" can be read two ways.{asked !== currency && ` You typed it in ${currencyWords(asked)}, and this is now in ${currencyWords(currency)}.`}
+      </p>
+      <div className="flex flex-col gap-2">
+        {ask.choices.map((c) => (
+          <ChoiceCard key={c.key} title={c.title} note={c.note} disabled={disabled} onClick={() => onPick(c)} />
         ))}
       </div>
     </div>

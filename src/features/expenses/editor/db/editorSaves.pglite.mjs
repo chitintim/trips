@@ -550,6 +550,41 @@
     ok('editor: without a version the save is taken as before', !(await reitemise(old, await itemsSave(old), false)).e)
   }
 
+  // ---- a three-way yen split in both modes: the trip-currency figure the editor shows is the one the ledger counts --------------------------
+  {
+    for (const u of EVERY) await setActive(u, true)
+    const LEDGER = await vite.ssrLoadModule('/src/lib/money/ledger.ts')
+    const freshTrip = async () => {
+      const id = (await q(`select gen_random_uuid()::text i`))[0].i
+      await q(`insert into trips(id, name, location, base_currency, created_by, start_date, end_date) values ($1,'yen','x','GBP',$2,'2027-02-01','2027-02-10')`, [id, U(ME)])
+      for (const u of [ME, BO, CY]) await q(`insert into trip_participants(trip_id, user_id, role, active) values ($1,$2,$3,true) on conflict do nothing`, [id, U(u), u === ME ? 'organizer' : 'participant'])
+      return id
+    }
+    const owes = async trip => Object.fromEntries((await q(`select user_id::text u, (-net_minor)::int a from trip_ledger_minor($1) where user_id <> $2`, [trip, U(ME)])).map(r => [r.u, r.a]))
+    const others = m => Object.fromEntries([BO, CY].map(u => [U(u), m.get(U(u))]))
+
+    // plain
+    const plainTrip = await freshTrip()
+    const splits = [ME, BO, CY].map((u, i) => ({ user_id: U(u), amount: i ? 333 : 334, split_type: 'equal', base_currency_amount: i ? 1.67 : 1.67 }))
+    const saved = await call(ME, `select save_expense($1::jsonb,$2::jsonb,gen_random_uuid(),null)`, [JSON.stringify({ trip_id: plainTrip, paid_by: U(ME), amount: 1000, currency: 'JPY', description: 'yen', category: 'food', payment_date: '2027-02-02', fx_rate: 0.005, base_currency_amount: 5, rate_source: 'manual' }), JSON.stringify(splits)])
+    ok('editor: yen plain split saved', !saved.e, saved.e?.message)
+    const shownPlain = C.plainBases({ total: 1000, splits: splits.map(r => ({ userId: r.user_id, minor: r.amount })), payer: U(ME), currency: 'JPY', base: 'GBP', rate: 0.005 })
+    eq('editor: three-way yen, plain split: shown in pounds as the ledger counts it', others(shownPlain), await owes(plainTrip))
+
+    // by items: one item the whole table shares
+    const itemsTrip = await freshTrip()
+    const x = await mkExpense({ trip: itemsTrip, payer: ME, amount: 1000, currency: 'JPY', desc: 'yen', tagged: [ME, BO, CY], lines: [['table', 1, 1000]] })
+    await q(`update expense_line_items set shared_by_all = true where id = $1`, [x.lines[0]])
+    await q(`select public._receipt_resplit_table_items($1)`, [x.id])
+    await q(`update expenses set fx_rate = 0.005, rate_source = 'manual', base_currency_amount = 5, ai_parsed = true, status = coalesce(status, 'unallocated') where id = $1`, [x.id])
+    const row = await readExpense(x.id)
+    const parts = E.receiptClaimParts({ lines: row.line_items, claims: row.claims, currency: 'JPY', paidBy: U(ME), people: row.participant_ids, trip: await tripPeople(), confirmationEnabled: false, notThere: [], next: { currency: 'JPY', paidBy: U(ME), people: 'keep', lines: row.line_items.map(l => ({ ...l, keepFromLineItemId: l.id })) } })
+    const shownItems = new Map([...parts.before].map(([u, list]) => [u, list.reduce((sum, m) => sum + LEDGER.convertToBaseMinor(m, 'JPY', 'GBP', 0.005), 0)]))
+    eq('editor: three-way yen, by items: shown in pounds as the ledger counts it', others(shownItems), await owes(itemsTrip))
+    // The server's two ways of counting differ by a penny here; the editor shows whichever applies (a note for a later release).
+    ok('editor: and the two modes differ by a penny on the server', JSON.stringify(others(shownPlain)) !== JSON.stringify(others(shownItems)), [others(shownPlain), others(shownItems)])
+  }
+
   await setActive(CY, true)
   await vite.close()
 }

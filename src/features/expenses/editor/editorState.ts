@@ -20,7 +20,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { getCurrencyExponent } from '../../../lib/money'
 import { startsDirty } from './expenseFormLogic'
 import { savedPeople } from './people'
-import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held } from './heldMoney'
+import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held, isAmbiguous } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
 import { draftFromExpense, draftFromParsedReceipt, hasDraftContent, withDefaultPayer, type ExpenseWizardDraft, type Figures, type RemovedReceipt, type SplitEntry } from './wizardState'
@@ -171,8 +171,8 @@ export const choiceShown = (state: EditorState): boolean => scanRead(state) && !
 export function itemsLimits(draft: ExpenseWizardDraft, items: ItemizedDraft): string[] {
   return [
     draftTotalMinor(items) > 0 && computeDraftLines(items).some((l) => l.totalMinor < 0) ? "A discount can't be bigger than the items it applies to." : null,
-    itemsAsk(items) ? 'An item price could mean two amounts. Say which.' : null,
-    askedOf(draft.amount, draft.money, draft.currency) ? `Say which amount ${draft.amount} means: tap Back.` : null,
+    itemsAsk(items) ? 'Choose which price you meant.' : null,
+    askedOf(draft.amount, draft.money, draft.currency) || isAmbiguous(heldOf(draft.amount, draft.money, draft.currency)) ? 'Go back and choose which amount you meant.' : null,
     getCurrencyExponent(draft.currency) > 2 ? `Receipts in ${draft.currency} can't be split between people here yet.` : null,
     draftTotalMinor(items) >= 100_000_000 * 10 ** getCurrencyExponent(items.currency) ? 'Enter an amount under 100,000,000.' : null,
   ].filter((m): m is string => m !== null)

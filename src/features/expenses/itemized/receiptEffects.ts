@@ -71,6 +71,17 @@ export interface PersonChange {
 const sorted = (ids: string[] | null) => (ids && ids.length > 0 ? [...ids].sort() : null)
 
 export function receiptEffects(save: ReceiptSave): PersonChange[] {
+  return workOut(save).changes
+}
+
+/** Each person's claims on the receipt, one amount each (minor units): now, and after the save. The ledger converts claim by claim. */
+export function receiptClaimParts(save: ReceiptSave): { before: Map<string, number[]>; after: Map<string, number[]> } {
+  const { was, rows } = workOut(save)
+  const byUser = (list: Array<{ user: string; a: number }>) => list.reduce((out, r) => out.set(r.user, [...(out.get(r.user) ?? []), r.a]), new Map<string, number[]>())
+  return { before: byUser(was), after: byUser(rows) }
+}
+
+function workOut(save: ReceiptSave) {
   const { lines, currency, next } = save
   const minor = (v: number, c: string = currency) => toMinorUnits(v, c)
   const hundredths = (v: number) => Math.round(v * 100)
@@ -78,6 +89,7 @@ export function receiptEffects(save: ReceiptSave): PersonChange[] {
   let rows: Row[] = save.claims.map((c) => ({
     line: c.line_item_id, user: c.user_id, q: hundredths(c.quantity_claimed), a: minor(c.amount_owed), lq: hundredths(c.leftover_quantity ?? 0), la: minor(c.leftover_amount ?? 0),
   }))
+  const was = rows.map((r) => ({ user: r.user, a: r.a }))
   const before = new Map<string, number>()
   for (const r of rows) before.set(r.user, (before.get(r.user) ?? 0) + r.a)
 
@@ -170,9 +182,10 @@ export function receiptEffects(save: ReceiptSave): PersonChange[] {
 
   const after = new Map<string, number>()
   for (const r of rows) after.set(r.user, (after.get(r.user) ?? 0) + r.a)
-  return [...new Set([...before.keys(), ...after.keys(), ...cleared])]
+  const changes: PersonChange[] = [...new Set([...before.keys(), ...after.keys(), ...cleared])]
     .map((userId) => ({ userId, before: before.get(userId) ?? 0, after: after.get(userId) ?? 0, cleared: cleared.has(userId), leftovers: leftovers.has(userId), table: table.has(userId) }))
     .filter((c) => c.before !== c.after || c.cleared || c.leftovers)
+  return { changes, was, rows }
 }
 
 /** `_receipt_tagged` as it will be once the header and the claims have been written. */

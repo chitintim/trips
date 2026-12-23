@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useId } from 'react'
 import { Button, Chip, Icon, Input } from '../../../components/ui'
 import { FREQUENT_CURRENCIES, currencySymbol, formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { searchCurrencies } from '../lib/currencyList'
 import { groupedAmount, saysItself } from './groupedAmount'
+import { WhichAmount } from '../editor/WhichAmount'
 
 export interface AmountCurrencyInputProps {
   amount: string
@@ -20,6 +21,10 @@ export interface AmountCurrencyInputProps {
   /** The amount is the sheet's headline: title size. */
   large?: boolean
   autoFocus?: boolean
+  /** The id of the two readings under the box, which describe it while they are open. */
+  askId?: string
+  /** Another question about this amount is open and comes first. */
+  noAsk?: boolean
 }
 
 /**
@@ -44,6 +49,8 @@ export function AmountCurrencyInput({
   id,
   large,
   autoFocus,
+  askId,
+  noAsk,
 }: AmountCurrencyInputProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -63,7 +70,10 @@ export function AmountCurrencyInput({
 
   const results = searchCurrencies(query)
   const parsed = parseMoneyInput(amount, currency)
-  const readError = !parsed.ok && !parsed.empty ? parsed.reason : undefined
+  const twoWays = !parsed.ok && !!parsed.ambiguous
+  const own = useId()
+  const asks = askId ?? own
+  const readError = !parsed.ok && !parsed.empty && !twoWays ? parsed.reason : undefined
   const pick = (code: string) => {
     onCurrencyChange(code)
     setPickerOpen(false)
@@ -90,7 +100,8 @@ export function AmountCurrencyInput({
             }}
             placeholder="0.00"
             disabled={disabled}
-            error={error ?? readError}
+            error={twoWays ? undefined : (error ?? readError)}
+            {...((twoWays && !noAsk) || askId ? { 'aria-describedby': asks } : {})}
             helperText={parsed.ok && !saysItself(amount, currency) ? `= ${formatMoney(parsed.value, currency)}` : undefined}
             leftAddon={<span className="font-medium">{currencySymbol(currency)}</span>}
             className={large ? '!h-14 !text-title tabular-nums' : ''}
@@ -111,13 +122,9 @@ export function AmountCurrencyInput({
         </Button>
       </div>
 
-      {!parsed.ok && parsed.ambiguous && (
-        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Which amount did you mean?">
-          {parsed.choices.map((c) => (
-            <Button key={c.text} variant="secondary" size="sm" disabled={disabled} onClick={() => onAmountChange(c.text)}>
-              {c.label}
-            </Button>
-          ))}
+      {twoWays && !noAsk && (
+        <div className="mt-2">
+          <WhichAmount id={asks} same text={amount} held={undefined} currency={currency} disabled={disabled} onPick={(c) => onAmountChange(parsed.choices[c.key === 'thousands' ? 0 : 1].text)} />
         </div>
       )}
 

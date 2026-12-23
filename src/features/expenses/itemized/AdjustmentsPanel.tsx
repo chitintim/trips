@@ -5,7 +5,7 @@ import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { WhichAmount } from '../editor/WhichAmount'
-import { readHeld } from '../editor/heldMoney'
+import { readHeld, canonicalText } from '../editor/heldMoney'
 import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
@@ -26,6 +26,14 @@ const MODE_OPTIONS: Array<{ value: AdjustmentMode; label: string }> = [
  * discounts, with a live reconciliation bar showing Σitems ± adjustments
  * vs printed total (green when exact, amber with delta otherwise).
  */
+const HEADINGS: Record<AdjustmentField, string> = {
+  tip: 'Which tip did you mean?',
+  discount: 'Which discount did you mean?',
+  service: 'Which service amount did you mean?',
+  tax: 'Which tax amount did you mean?',
+  rounding: 'Which rounding did you mean?',
+}
+
 export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
   const reconciliation = computeDraftReconciliation(draft)
   const printedRead = draft.printedTotal.trim() === '' || (draft.printed?.text === draft.printedTotal && draft.printed.minor !== null) ? null : parseMoneyInput(draft.printedTotal, draft.currency)
@@ -47,7 +55,26 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
     const text = draft.unreadable?.[field]
     const from = draft.unreadableIn?.[field]
     if (text === undefined || !from) return null
-    return <WhichAmount text={text} held={readHeld(text, from)} currency={draft.currency} onPick={(picked) => onChange(answerAdjustment(draft, field, picked, from))} />
+    const sign = /^\s*[-−–]/.test(text) ? -1 : 1
+    return (
+      <WhichAmount
+        same
+        place="items"
+        heading={HEADINGS[field]}
+        text={text}
+        held={readHeld(text, from)}
+        currency={draft.currency}
+        onPick={(c) => {
+          if (c.write === undefined) return onChange(answerAdjustment(draft, field, c.read!, from))
+          const minor = sign * c.write
+          const next =
+            field === 'tip' || field === 'discount'
+              ? { ...draft, adjustments: { ...draft.adjustments, [field === 'tip' ? 'tipMinor' : 'discountMinor']: c.write } }
+              : { ...draft, [field === 'service' ? 'flatServiceMinor' : field === 'tax' ? 'flatTaxMinor' : 'roundingMinor']: minor }
+          commit(field, next, null)
+        }}
+      />
+    )
   }
   const box = (field: AdjustmentField) => ({ currency: draft.currency, unreadable: draft.unreadable?.[field] })
   const updateTax = (patch: Partial<ItemizedDraft['adjustments']['tax']>) =>
@@ -108,7 +135,15 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
         onChange={(e) => onChange(setPrintedTotal(draft, e.target.value))}
         error={printedProblem}
       />
-      <WhichAmount text={draft.printedTotal} held={draft.printed} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, null, 'printedTotal', text, draft.printed!.currency))} />
+      <WhichAmount
+        same
+        place="items"
+        heading="Which printed total did you mean?"
+        text={draft.printedTotal}
+        held={draft.printed}
+        currency={draft.currency}
+        onPick={(c) => onChange(c.write !== undefined ? setPrintedTotal(draft, canonicalText(c.write, draft.currency)) : answerBox(draft, null, 'printedTotal', c.read!, draft.printed?.text === draft.printedTotal ? draft.printed.currency : draft.currency))}
+      />
 
       {/* Live reconciliation bar */}
       <Banner tone={reconciliation.isExact ? 'success' : 'warn'} role="status">

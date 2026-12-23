@@ -14,7 +14,7 @@ export interface YourCostRowView {
   label: string
   /** "£640", "≈£60 – £140", "≈£52 (¥12,000)". */
   amount: string
-  /** The certainty word: est. / decided / booked / paid. */
+  /** The certainty word: est. / decided / booked / Already bought. */
   chip: string
   certainty: Certainty
   /** Second line: "open: 2 options", "your picks", "£2,000 total · 9 going · est.", "from ¥12,000". */
@@ -54,6 +54,8 @@ export interface YourCostView {
   /** Rows start open when there are few of them. */
   defaultOpen: boolean
 }
+
+export const ALREADY_BOUGHT = 'Already bought'
 
 export const ROUGH_ESTIMATE_LABEL = "Organiser's rough estimate"
 
@@ -106,7 +108,8 @@ function rowFor(line: YourCostLine, currency: string): YourCostRowView {
     id: line.id,
     label: line.kind === 'estimate' ? ROUGH_ESTIMATE_LABEL : line.label,
     amount: amountFor(line, currency),
-    chip: line.notShared ? '' : CERTAINTY_WORD[line.certainty],
+    // "paid" read as "you have paid this": somebody bought it, and whether you owe for it is what Money says.
+    chip: line.notShared ? '' : line.certainty === 'paid' ? ALREADY_BOUGHT : CERTAINTY_WORD[line.certainty],
     certainty: line.certainty,
     detail: detailFor(line, currency),
     link: linkFor(line),

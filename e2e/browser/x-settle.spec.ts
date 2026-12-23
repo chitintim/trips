@@ -7,6 +7,8 @@ import { expect, ID, signIn, test } from '../support/test'
 import type { MockBackend } from '../support/mock'
 
 const open = async (page: Page, mock: MockBackend, who: 'participant' | 'organiser' = 'participant') => {
+  // the fixture's receipt has items nobody has claimed, which opens its own dialog before a freeze; no balance depends on it
+  mock.db.expenses = mock.db.expenses.filter((e) => e.id !== ID.expReceipt)
   await signIn(page, mock, who)
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()

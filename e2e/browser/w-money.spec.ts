@@ -35,10 +35,10 @@ test("what I'm owed adds up as printed, and the list starts at least 200px highe
   await japow(page, mock, 'olivia')
   await expect(page.getByRole('heading', { name: "You're owed £5,769.79" })).toBeVisible()
   await expect(page.getByTestId('position-sentence')).toHaveText(
-    'You paid £7,655.22 and your part is £1,335.43. £400.00 has been paid back to you. £150.00 more is waiting for you to check.'
+    'You paid £7,655.22 and your part is £1,335.43. £400.00 has been paid back to you. £150.00 more is waiting for you to confirm.'
   )
   expect(765522 - 133543 - 40000 - 15000).toBe(576979)
-  await expect(page.getByText('Waiting for you to confirm')).toBeVisible()
+  await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('not in the balances')
   await expect(page.locator('main')).toContainText('your part ¥5,500 (£28.60)')
   await expect(page.getByText(/Before the trip/)).toHaveCount(1)

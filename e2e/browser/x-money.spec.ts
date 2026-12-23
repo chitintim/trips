@@ -4,11 +4,14 @@ import { test, expect } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 import { D, NOW, P, makeDesignDb } from '../support/fixtures/design/db'
+import { openTripMenuItem } from '../support/app'
 
 const J = `/${D.japow}`
 
 /** Priya owes Olivia £100.00; Olivia has sent Priya £40.00 and nobody has confirmed it; Priya's same £30.00 is recorded twice. */
 async function reverse(page: Page, mock: MockBackend, who: 'priya' | 'olivia') {
+  // A clock that can be wound on, so coming back to the window reads the trip again.
+  await page.clock.install({ time: new Date(NOW) })
   mock.db = makeDesignDb()
   const [expense] = mock.db.expenses.filter((e) => e.trip_id === D.japow && e.currency === 'GBP' && !e.ai_parsed)
   mock.db.expenses = [Object.assign(expense, { paid_by: P.olivia, amount: 200, base_currency_amount: 200, description: 'Chalet deposit' })]
@@ -21,7 +24,6 @@ async function reverse(page: Page, mock: MockBackend, who: 'priya' | 'olivia') {
   mock.db.settlements = [pay('w-reverse', P.olivia, P.priya, 40), pay('w-one', P.priya, P.olivia, 30), pay('w-two', P.priya, P.olivia, 30)]
   mock.currentUserId = P[who]
   mock.clock = NOW
-  await page.clock.setFixedTime(new Date(NOW))
   const session = sessionFor(mock.user(P[who]))
   session.expires_at = Math.floor(Date.parse(NOW) / 1000) + 86_400
   await page.addInitScript(
@@ -55,7 +57,6 @@ test('person by person counts what is waiting, words it, and counts a look-alike
 })
 
 test('the other person confirms while the sum is open: the figure stays, only the words change', async ({ page, mock }) => {
-  await page.clock.install()
   await reverse(page, mock, 'priya')
   const sum = await openSum(page)
   await expect(sum).toContainText('£110.00')
@@ -69,10 +70,8 @@ test('the other person confirms while the sum is open: the figure stays, only th
 })
 
 test('archiving says the same figures, a payment confirmed by somebody else while the sheet is open included', async ({ page, mock }) => {
-  await page.clock.install()
   await reverse(page, mock, 'olivia')
-  await page.goto(`${J}/settings`)
-  await page.getByRole('button', { name: /Archive/ }).first().click()
+  await openTripMenuItem(page, 'Archive trip')
   const sheet = page.getByRole('dialog', { name: 'Archive this trip?' })
   await expect(sheet).toContainText('owes £110.00')
   await expect(sheet).toContainText('is owed £110.00')

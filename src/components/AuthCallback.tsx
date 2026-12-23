@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/reportError'
 import { readPendingSignup, reconcilePendingSignup } from '../features/auth/lib/finalizeSignup'
+import { isExpiredLinkHash } from '../features/auth/lib/postLoginRedirect'
 import { Button, Icon, Skeleton } from './ui'
 
 type Status = 'idle' | 'processing' | 'error'
@@ -121,6 +122,23 @@ export function AuthCallback() {
       hashParams.has('access_token') || hashParams.has('error') || hashParams.has('error_description') || !!type
     if (!looksLikeAuthHash) {
       setStatus('idle')
+      return
+    }
+
+    // The reset page says for itself that its link has run out.
+    if (hashParams.has('error') && location.pathname === '/reset-password') {
+      setStatus('idle')
+      return
+    }
+
+    // An emailed link that has run out: on to sign-in, which says so and offers a new code. Somebody already signed in stays
+    // where they are. No cancelling: the sign-in check below may be overtaken by the move to sign-in, and this still has to land.
+    if (isExpiredLinkHash(location.hash)) {
+      setStatus('idle')
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session) navigate(location.pathname, { replace: true })
+        else navigate('/login', { replace: true, state: { linkExpired: true } })
+      })
       return
     }
 

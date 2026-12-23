@@ -143,7 +143,6 @@ test('sign-up while empty: filled buttons that move to the first box missing, an
   const send = page.getByRole('button', { name: 'Send my code' })
   await filled(send)
   await autofill(page, 'email', 'new@example.test', [])
-  await autofill(page, 'confirm-email', 'new@example.test', [])
   await send.click()
   await expect(page.locator('#signup-first-name')).toBeFocused()
   await expect(page.getByRole('alert').filter({ hasText: 'First name is required' })).toBeVisible()

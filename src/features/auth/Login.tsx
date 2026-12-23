@@ -3,13 +3,13 @@
 // The documented exception to "a main button is tonal while something is missing": sign-in, sign-up and reset keep a filled
 // button while empty, because a password manager can fill the boxes without the page hearing of it. A submit reads the boxes
 // (lib/filledValue), says what is missing under the first such box and moves there.
-import { useState, FormEvent } from 'react'
+import { useState, useEffect, FormEvent } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { Banner, Button, Input, Card, SegmentedControl } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { INLINE_LINK, PLAIN_LINK } from './linkStyles'
-import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
+import { cameByExpiredLink, resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
@@ -28,6 +28,20 @@ function signInErrorMessage(error: { message: string; code?: string }): string {
   return friendlyMessage(error)
 }
 
+/** An invitation to a trip, or a trip's own address. */
+const INVITE_ADDRESS = /^\/join\/[^/]+\/?$/i
+const TRIP_ADDRESS = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/[^/]*)?\/?$/i
+
+/**
+ * Was the person stopped on their way to a trip? Signing out from a trip also arrives here with the trip as the place they
+ * came from, but then the page itself was loaded at sign-in.
+ */
+function onTheWayToATrip(path: string): boolean {
+  if (INVITE_ADDRESS.test(path)) return true
+  const loaded = performance.getEntriesByType?.('navigation')[0]?.name
+  return TRIP_ADDRESS.test(path) && !(loaded && new URL(loaded).pathname.endsWith('/login'))
+}
+
 type Mode = 'password' | 'otp'
 type OtpStep = 'request' | 'verify'
 
@@ -36,7 +50,14 @@ export function Login() {
   const location = useLocation()
   const { signIn, requestEmailOtp, verifyEmailOtp } = useAuth()
 
-  const [mode, setMode] = useState<Mode>('password')
+  // An emailed link that had run out brought the person here (AuthCallback): the way back in is a new code.
+  const linkExpired = cameByExpiredLink(location.state)
+  const forTrip = onTheWayToATrip((location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '')
+
+  const [mode, setMode] = useState<Mode>(linkExpired ? 'otp' : 'password')
+  useEffect(() => {
+    if (linkExpired) setMode('otp')
+  }, [linkExpired])
 
   // Password tab
   const [email, setEmail] = useState('')
@@ -140,7 +161,12 @@ export function Login() {
   }
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to continue planning">
+    <AuthLayout title={forTrip ? 'Sign in to see the trip' : 'Welcome back'} subtitle={forTrip ? undefined : 'Sign in to continue planning'}>
+      {linkExpired && (
+        <Banner tone="warn" role="status">
+          That link has expired. Ask for a new code below.
+        </Banner>
+      )}
       <Card>
         <Card.Content className="space-y-4">
           <SegmentedControl
@@ -316,7 +342,7 @@ export function Login() {
       </Card>
 
       <p className="text-center text-meta text-[var(--text-muted)]">
-        This app is invitation-only. Contact your organiser for an access code.
+        Got a link to a trip? Sign in with the address your organiser invited. If you have no account, ask them for an invite link.
       </p>
     </AuthLayout>
   )

@@ -112,7 +112,7 @@ export function ResetPassword() {
       <AuthLayout title="This link has expired">
         <Card>
           <Card.Content className="space-y-4">
-            <p className="text-body text-[var(--text-secondary)]">This link has expired. Request a new one.</p>
+            <p className="text-body text-[var(--text-secondary)]">Request a new one.</p>
             <Button fullWidth onClick={() => navigate('/forgot-password')}>
               Request a new link
             </Button>

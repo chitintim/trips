@@ -1,12 +1,12 @@
 // one-primary: one step is shown at a time
 // Like sign-in, the invitation and details steps keep a filled button while empty (see Login.tsx and lib/filledValue).
-import { useState, FormEvent, useEffect, useMemo } from 'react'
+import { useState, FormEvent, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../lib/supabase'
 import { useFormDraft } from '../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../lib/forms/useUnsavedChangesGuard'
-import { Avatar, Banner, Button, Card, Disclosure, Icon, Input, SegmentedControl, Stepper } from '../../components/ui'
+import { Avatar, Banner, Button, Card, Disclosure, Icon, Input, SegmentedControl, Skeleton, Stepper } from '../../components/ui'
 import { AvatarBuilder } from '../../components/AvatarBuilder'
 import { AvatarIconPicker } from '../../components/AvatarIconPicker'
 import { AvatarPhotoPicker } from '../../components/AvatarPhotoPicker'
@@ -16,7 +16,7 @@ import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
 import { INLINE_LINK } from './linkStyles'
-import { validateEmail, validateEmailConfirmation, validatePassword, validateRequired } from './lib/validation'
+import { validateEmail, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
 import {
   checkInvitation,
@@ -29,8 +29,7 @@ import { completeSignupVerification } from './lib/verifySignup'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
-type Step = 'invitation' | 'details' | 'otp-verify' | 'welcome'
-type AccountMode = 'otp' | 'password'
+type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome'
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
@@ -51,7 +50,6 @@ const DEFAULT_EMOJI_AVATAR: AvatarData = { emoji: '😊', accessory: null, bgCol
  */
 interface SignupDraftValues {
   email: string
-  confirmEmail: string
   firstName: string
   lastName: string
   avatarTab: AvatarTab
@@ -61,7 +59,6 @@ interface SignupDraftValues {
 
 const EMPTY_DRAFT: SignupDraftValues = {
   email: '',
-  confirmEmail: '',
   firstName: '',
   lastName: '',
   avatarTab: 'icons',
@@ -70,20 +67,17 @@ const EMPTY_DRAFT: SignupDraftValues = {
 }
 
 /**
- * Invitation-only signup, OTP-first: after the invitation code validates,
- * the user picks between "email me a code" (no password ever needed,
- * settable later in profile) or setting a password up front. Both paths
- * converge on the same profile completion (name + avatar system v2 picker
- * -- Photo/Icons/Emoji(legacy), same as ProfileModal, UX_REDESIGN.md
- * "Avatar system v2") before finalizing the account and consuming the
- * invitation.
+ * Invitation-only signup, OTP-first. A code in the address is checked by itself and the person starts at their details:
+ * email and name. A password and a picture are optional, behind "More choices"; with no password they sign in with an
+ * emailed code (a password can be added from the profile). The account is finished, and the invitation used up, only
+ * after the emailed code is verified.
  */
 export function Signup() {
   const navigate = useNavigate()
   const { user, loading: authLoading, verifyEmailOtp } = useAuth()
   const [searchParams] = useSearchParams()
 
-  const [step, setStep] = useState<Step>('invitation')
+  const [step, setStep] = useState<Step>(() => (searchParams.get('code')?.trim() ? 'checking' : 'invitation'))
 
   // Invitation validation. Lazy-initialized from the URL (not a useEffect)
   // so a `?code=` deep link is available synchronously on first render --
@@ -98,10 +92,7 @@ export function Signup() {
   const [validatingCode, setValidatingCode] = useState(false)
   const [codeError, setCodeError] = useState<string | null>(null)
 
-  // Account mode + profile form
-  const [accountMode, setAccountMode] = useState<AccountMode>('otp')
   const [email, setEmail] = useState('')
-  const [confirmEmail, setConfirmEmail] = useState('')
   const [password, setPassword] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -110,11 +101,6 @@ export function Signup() {
   // input must show inline, role="alert" text under the offending field --
   // never a silent no-op).
   const [emailError, setEmailError] = useState<string | null>(null)
-  // Real-incident guard (2026-07-26): a typo'd signup email with no working
-  // inbox means the confirmation mail never arrives and the account is
-  // unrecoverable -- the invite reads as "used" forever. The confirm field
-  // catches the typo before the account is ever created.
-  const [confirmEmailError, setConfirmEmailError] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [firstNameError, setFirstNameError] = useState<string | null>(null)
   const [lastNameError, setLastNameError] = useState<string | null>(null)
@@ -126,11 +112,8 @@ export function Signup() {
   // there's no existing avatar to preserve at signup, unlike ProfileModal's
   // `initialTabFor(user)`.
   const [avatarTab, setAvatarTab] = useState<AvatarTab>('icons')
-  // Collapsed by default (Form & Flow Standard, "compact by default"): the
-  // picker takes ~2/3 of the details screen otherwise, and most users are
-  // happy with the default icon. Tapping the summary row expands the full
-  // tab control + picker body.
-  const [avatarExpanded, setAvatarExpanded] = useState(false)
+  // Password and picture: closed to begin with, since most people need neither.
+  const [moreOpen, setMoreOpen] = useState(false)
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null)
   const [iconChoice, setIconChoice] = useState<{ icon: AvatarIconName; bgColor: string }>(DEFAULT_ICON)
   const [avatarData, setAvatarData] = useState<AvatarData>(DEFAULT_EMOJI_AVATAR)
@@ -170,7 +153,7 @@ export function Signup() {
   // Someone already signed in who opens a sign-up link needs no account: the invitation page joins them in one tap. Only on arrival: the
   // person who signs in during this flow (by verifying their code) is past the first step.
   const codeInUrl = searchParams.get('code')?.trim()
-  const alreadySignedIn = !authLoading && !!user && step === 'invitation' && !!codeInUrl
+  const alreadySignedIn = !authLoading && !!user && (step === 'invitation' || step === 'checking') && !!codeInUrl
   useEffect(() => {
     if (alreadySignedIn && codeInUrl) navigate(`/join/${encodeURIComponent(codeInUrl.toUpperCase())}`, { replace: true })
   }, [alreadySignedIn, codeInUrl, navigate])
@@ -196,7 +179,6 @@ export function Signup() {
   useEffect(() => {
     if (!isRestored) return
     setEmail(draft.email)
-    setConfirmEmail(draft.confirmEmail)
     setFirstName(draft.firstName)
     setLastName(draft.lastName)
     setAvatarTab(draft.avatarTab)
@@ -231,12 +213,15 @@ export function Signup() {
     const typedCode = filledValue(e.target, 'invitation-code').toUpperCase()
     setInvitationCode(typedCode)
     setCodeError(null)
+    await checkCode(typedCode.trim(), e.target)
+  }
 
-    const codeToValidate = typedCode.trim()
+  /** Checks a code and moves to the details, or back to the first step with the reason. `form` is absent for a code from the address. */
+  const checkCode = async (codeToValidate: string, form?: EventTarget) => {
     const requiredErr = validateRequired(codeToValidate, 'Invitation code')
     if (requiredErr) {
       setCodeError(requiredErr)
-      focusFirstProblem(e.target, [['invitation-code', requiredErr]])
+      focusFirstProblem(form ?? null, [['invitation-code', requiredErr]])
       return
     }
 
@@ -246,6 +231,7 @@ export function Signup() {
       const result = await checkInvitation(codeToValidate)
       if (!result.ok) {
         setCodeError(signupErrorMessage(result.code))
+        setStep('invitation')
         return
       }
 
@@ -253,10 +239,20 @@ export function Signup() {
       setStep('details')
     } catch {
       setCodeError(signupErrorMessage('unavailable'))
+      setStep('invitation')
     } finally {
       setValidatingCode(false)
     }
   }
+
+  // A code in the address is checked by itself, once, as soon as it is known that nobody is signed in (somebody who is
+  // goes to the invitation page instead).
+  const checkedFromUrl = useRef(false)
+  useEffect(() => {
+    if (authLoading || user || !codeInUrl || step !== 'checking' || checkedFromUrl.current) return
+    checkedFromUrl.current = true
+    void checkCode(codeInUrl.toUpperCase())
+  }, [authLoading, user, codeInUrl, step])
 
   /**
    * Finish account creation once we have a signed-in person (their emailed code has been verified). Safe to repeat: the "Try again" path re-runs it whole
@@ -353,45 +349,38 @@ export function Signup() {
 
   /**
    * The details step's text boxes, read as they are now (a password manager may have filled them unheard), kept in state and
-   * checked: both modes need names and an email, password mode a password too. Returns null after saying what is wrong and
+   * checked: names and an email, and a password only when one was typed. Returns null after saying what is wrong and
    * moving to the first such box.
    */
   const readDetails = (form: EventTarget) => {
     const filled = {
       email: filledValue(form, 'email'),
-      confirmEmail: filledValue(form, 'confirm-email'),
-      password: accountMode === 'password' ? filledValue(form, 'new-password') : password,
+      // Its box is only on the page while "More choices" is open.
+      password: moreOpen ? filledValue(form, 'new-password') : password,
       firstName: filledValue(form, 'given-name'),
       lastName: filledValue(form, 'family-name'),
     }
     setEmail(filled.email)
-    setConfirmEmail(filled.confirmEmail)
     setPassword(filled.password)
     setFirstName(filled.firstName)
     setLastName(filled.lastName)
-    setDraft((prev) => ({ ...prev, email: filled.email, confirmEmail: filled.confirmEmail, firstName: filled.firstName, lastName: filled.lastName }))
+    setDraft((prev) => ({ ...prev, email: filled.email, firstName: filled.firstName, lastName: filled.lastName }))
 
     const emailErr = validateEmail(filled.email)
-    // Only check the confirmation against the primary email once the
-    // primary is itself well-formed -- otherwise a malformed primary email
-    // would surface a confusing "don't match" error on the confirm field
-    // instead of pointing at the actual problem.
-    const confirmEmailErr = emailErr ? null : validateEmailConfirmation(filled.email, filled.confirmEmail)
     const firstNameErr = validateRequired(filled.firstName, 'First name')
     const lastNameErr = validateRequired(filled.lastName, 'Last name')
-    const passwordErr = accountMode === 'password' ? validatePassword(filled.password) : null
+    const passwordErr = filled.password ? validatePassword(filled.password) : null
     setEmailError(emailErr)
-    setConfirmEmailError(confirmEmailErr)
     setFirstNameError(firstNameErr)
     setLastNameError(lastNameErr)
     setPasswordError(passwordErr)
+    if (passwordErr) setMoreOpen(true)
     // In the order the boxes are drawn.
     const problems = [
       ['email', emailErr],
-      ['confirm-email', confirmEmailErr],
-      ['new-password', passwordErr],
       ['given-name', firstNameErr],
       ['family-name', lastNameErr],
+      ['new-password', passwordErr],
     ] as const
     if (problems.every(([, problem]) => !problem)) return filled
     focusFirstProblem(form, problems)
@@ -482,7 +471,7 @@ export function Signup() {
       }
 
       const outcome = await completeSignupVerification(
-        { email: email.trim(), code: otpCode.trim(), mode: accountMode, password },
+        { email: email.trim(), code: otpCode.trim(), mode: password ? 'password' : 'otp', password },
         {
           verifyOtp: async (addr, code) => {
             const { user, error } = await verifyEmailOtp(addr, code)
@@ -529,6 +518,21 @@ export function Signup() {
     )
   }
 
+  if (step === 'checking') {
+    return (
+      <AuthLayout title="You’re invited">
+        <Card>
+          <Card.Content>
+            <p role="status" className="text-body text-[var(--text-secondary)]">
+              Checking your invitation…
+            </p>
+            <Skeleton variant="list" lines={3} />
+          </Card.Content>
+        </Card>
+      </AuthLayout>
+    )
+  }
+
   const stepperSteps = [
     { key: 'invitation', label: 'Invitation' },
     { key: 'details', label: 'Details' },
@@ -545,8 +549,8 @@ export function Signup() {
         step === 'invitation'
           ? 'Enter your invitation code to get started'
           : step === 'otp-verify'
-            ? `Enter the code we sent to ${email}`
-            : 'Set up your profile and avatar'
+            ? 'Enter the 6-digit code from the email.'
+            : 'Tell us who you are'
       }
     >
       <Stepper steps={stepperSteps} current={step} size="sm" />
@@ -606,21 +610,8 @@ export function Signup() {
                 </Banner>
               )}
 
-              <SegmentedControl
-                fullWidth
-                value={accountMode}
-                onChange={setAccountMode}
-                options={[
-                  { value: 'otp', label: 'Email code' },
-                  { value: 'password', label: 'Set a password' },
-                ]}
-              />
-
-              {/* Real-incident note (2026-07-26): two users have been
-                  permanently locked out after typo'ing this field -- the
-                  confirmation email never arrived and the invite then read
-                  as used/expired with no recovery path. Short and upfront
-                  rather than buried in helper text. */}
+              {/* Real-incident note (2026-07-26): two people were locked out after a typo here, because the code never
+                  arrived. The warning is short and upfront, and the code step shows the address with "Wrong address?". */}
               <div className="flex items-start gap-3 rounded-card bg-[var(--surface-sunken)] px-4 py-3">
                 <Icon name="mail" size={20} className="text-[var(--text-secondary)]" />
                 <p className="text-body text-[var(--text-secondary)]">
@@ -642,11 +633,6 @@ export function Signup() {
                 onChange={(e) => {
                   setEmail(e.target.value)
                   setEmailError(null)
-                  // A confirm-field mismatch may no longer apply once the
-                  // primary email changes -- clear the stale error instead
-                  // of leaving it on screen; it's re-checked on the confirm
-                  // field's own blur and again on submit.
-                  setConfirmEmailError(null)
                   setDraft((prev) => ({ ...prev, email: e.target.value }))
                 }}
                 placeholder="you@example.com"
@@ -654,60 +640,6 @@ export function Signup() {
                 disabled={loading}
                 error={emailError ?? undefined}
               />
-
-              <Input
-                id="signup-confirm-email"
-                name="confirm-email"
-                label="Confirm email"
-                type="email"
-                inputMode="email"
-                // "email", not "off": letting the password manager fill this
-                // from the same saved value keeps the two fields consistent
-                // instead of fighting the very autofill that helps prevent
-                // typos in the first place.
-                autoComplete="email"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                value={confirmEmail}
-                onChange={(e) => {
-                  setConfirmEmail(e.target.value)
-                  setConfirmEmailError(null)
-                  setDraft((prev) => ({ ...prev, confirmEmail: e.target.value }))
-                }}
-                onBlur={(e) => {
-                  // Validate on blur, not on every keystroke -- flagging a
-                  // "mismatch" while the user is still mid-typing the second
-                  // copy is just noise until they've actually finished.
-                  const again = e.currentTarget.value
-                  if (!again) return
-                  setConfirmEmailError(validateEmailConfirmation(filledValue(e.currentTarget.form, 'email'), again))
-                }}
-                placeholder="you@example.com"
-                required
-                disabled={loading}
-                error={confirmEmailError ?? undefined}
-              />
-
-              {accountMode === 'password' && (
-                <Input
-                  id="signup-password"
-                  name="new-password"
-                  label="Password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value)
-                    setPasswordError(null)
-                  }}
-                  placeholder="••••••••"
-                  required
-                  disabled={loading}
-                  helperText={passwordError ? undefined : 'Minimum 6 characters — you can also add this later in your profile'}
-                  error={passwordError ?? undefined}
-                />
-              )}
 
               <Input
                 id="signup-first-name"
@@ -743,10 +675,31 @@ export function Signup() {
               />
 
               <div className="overflow-hidden rounded-card border border-[var(--border-subtle)]">
-                {/* Closed to begin with: somebody who doesn't care gets the default icon and carries on. */}
                 <Disclosure
-                  title={
-                    <span className="flex items-center gap-3">
+                  title="More choices"
+                  meta="A password and your picture. Both can wait."
+                  open={moreOpen}
+                  onOpenChange={(open) => {
+                    if (!loading) setMoreOpen(open)
+                  }}
+                >
+                  <div className="space-y-3 px-3 pb-3">
+                    <Input
+                      id="signup-password"
+                      name="new-password"
+                      label="Password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value)
+                        setPasswordError(null)
+                      }}
+                      disabled={loading}
+                      helperText={passwordError ? undefined : 'At least 6 characters. Leave it empty to sign in with a code we email you.'}
+                      error={passwordError ?? undefined}
+                    />
+                    <div className="flex items-center gap-3">
                       <Avatar
                         size="md"
                         alt="Your avatar"
@@ -754,16 +707,8 @@ export function Signup() {
                         avatarData={avatarTab === 'photo' ? undefined : compactAvatarPreview}
                         fallback={firstName ? firstName.charAt(0) : undefined}
                       />
-                      Avatar
-                    </span>
-                  }
-                  meta={avatarExpanded ? 'Choose your avatar' : 'We picked a default. Tap to change it.'}
-                  open={avatarExpanded}
-                  onOpenChange={(open) => {
-                    if (!loading) setAvatarExpanded(open)
-                  }}
-                >
-                  <div className="space-y-3 px-3 pb-3">
+                      <p className="text-body text-[var(--text-secondary)]">Your picture</p>
+                    </div>
                     <SegmentedControl
                       size="sm"
                       fullWidth
@@ -833,6 +778,15 @@ export function Signup() {
               </div>
             </form>
           </Card.Content>
+          {/* A link's code skips the first step, so the way to an account one already has is here too. */}
+          <Card.Footer>
+            <p className="w-full text-center text-body text-[var(--text-secondary)]">
+              Already have an account?{' '}
+              <Link to="/login" state={signInState} className={INLINE_LINK}>
+                Sign in
+              </Link>
+            </p>
+          </Card.Footer>
         </Card>
       )}
 
@@ -855,6 +809,12 @@ export function Signup() {
                   {otpError}
                 </Banner>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <p className="min-w-0 break-words text-body text-[var(--text-secondary)]">Sent to {email.trim()}.</p>
+                <Button type="button" variant="quiet" size="sm" onClick={() => setStep('details')} disabled={loading || !!finalizeRetryUserId}>
+                  Wrong address?
+                </Button>
+              </div>
               {otpNotice && (
                 <p className="text-body text-[var(--text-secondary)]" role="status">
                   {otpNotice}

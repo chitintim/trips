@@ -61,7 +61,7 @@ for (const [width, lines] of [
       await page.emulateMedia({ colorScheme: scheme })
       await signIn(page, mock)
       usage(mock)
-      await page.goto('/')
+      await page.goto('/admin')
       await expect(page.getByRole('tab', { name: 'Assistant', exact: true })).toBeVisible()
       // Whichever is chosen, all of them stay where they are.
       for (const chosen of ['Health', ...HEADINGS.map(([tab]) => tab)]) {
@@ -96,7 +96,7 @@ for (const [width, lines] of [
 test('arrow keys, Home and End still move along the admin tabs', async ({ page, mock }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, mock)
-  await page.goto('/')
+  await page.goto('/admin')
   const tab = (name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) })
   await tab('Health').focus()
   for (const [key, name] of [['ArrowRight', 'Trips'], ['ArrowRight', 'Users'], ['ArrowLeft', 'Trips'], ['End', 'Assistant'], ['Home', 'Health'], ['ArrowLeft', 'Assistant']] as const) {
@@ -110,7 +110,7 @@ test('on a phone the admin bar scrolls away with the page; from 768px it stays a
   await page.setViewportSize({ width: 390, height: 600 })
   await signIn(page, mock)
   usage(mock)
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: 'AI usage' }).click()
   await expect(page.getByRole('list', { name: 'AI usage by day' })).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, 500))
@@ -124,7 +124,7 @@ test('on a phone the admin bar scrolls away with the page; from 768px it stays a
 test('from any admin tab Sign out is two taps away and asks first', async ({ page, mock }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, mock)
-  await page.goto('/')
+  await page.goto('/admin')
   const name = mock.db.users[0].full_name!
   for (const tab of ['Health', 'Trips', 'Users', 'Invites', 'Announcements', 'AI usage', 'Assistant']) {
     await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
@@ -167,7 +167,7 @@ for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await signIn(page, mock)
     invitation(mock)
-    await page.goto('/')
+    await page.goto('/admin')
     await page.getByRole('tab', { name: /^Inv/ }).click()
     const row = page.getByRole('list', { name: 'Invitations' }).getByRole('listitem')
     const account = row.locator('dd').filter({ hasText: 'Alexandria' })
@@ -186,7 +186,7 @@ for (const width of [390, 320]) {
 test('on a desktop no invitation code wraps and the actions stay on one line', async ({ page, mock }) => {
   await signIn(page, mock)
   invitation(mock)
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: /^Inv/ }).click()
   for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 800 })
@@ -204,7 +204,7 @@ test('on a desktop no invitation code wraps and the actions stay on one line', a
 test('AI usage: every amount has two decimals, and a sliver is "under $0.01"', async ({ page, mock }) => {
   await signIn(page, mock)
   usage(mock)
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: 'AI usage' }).click()
   await expect(page.getByRole('heading', { name: 'AI usage, last 30 days' })).toBeVisible()
   const amounts = (await page.locator('main').innerText())!.match(/\$\d+(\.\d+)?/g)!
@@ -216,7 +216,7 @@ test('AI usage: every amount has two decimals, and a sliver is "under $0.01"', a
 test('on a desktop the Assistant settings and its table share one width, the page’s', async ({ page, mock }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await signIn(page, mock)
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: 'Assistant' }).click()
   const form = page.getByRole('radiogroup', { name: 'Assistant mode' })
   const table = page.getByRole('table', { name: 'The assistant by trip' })
@@ -236,7 +236,7 @@ test('the admin trips table says places the one way', async ({ page, mock }) => 
   const t = mock.db.trips.find((x) => x.id === ID.tripPlan)!
   t.capacity_limit = 12
   t.confirmation_enabled = true
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: 'Trips', exact: true }).click()
   await expect(page.getByRole('table', { name: 'Trips' }).or(page.getByRole('list', { name: 'Trips' })).getByText(/^\d+ of 12 places taken$/).filter({ visible: true })).toBeVisible()
 })

@@ -165,7 +165,7 @@ describe.each(KINDS)('signed out, has an account (%s code)', (kind) => {
   const signInFromInvite = async () => {
     app(`/join/${CODE.toLowerCase()}`)
     fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
-    await screen.findByText('Welcome back')
+    await screen.findByText('Sign in to see the trip')
     type(/^Email/, EMAIL)
     type(/^Password/, 'pw-123456')
     await click('Sign in')
@@ -215,7 +215,7 @@ describe.each(KINDS)('signed out, has an account, starts at sign-up (%s code)', 
     server.kind = kind
   })
   const signInAndJoin = async () => {
-    await screen.findByText('Welcome back')
+    await screen.findByText('Sign in to see the trip')
     type(/^Email/, EMAIL)
     type(/^Password/, 'pw-123456')
     await click('Sign in')
@@ -232,7 +232,7 @@ describe.each(KINDS)('signed out, has an account, starts at sign-up (%s code)', 
     await signInAndJoin()
   })
 
-  it('the "Sign in" link on the first step keeps it too', async () => {
+  it('the "Sign in" link under the details keeps it too', async () => {
     app(`/signup?code=${CODE}`)
     fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }))
     await signInAndJoin()
@@ -256,10 +256,8 @@ it('someone signed in with a link that no longer works is offered their trips, n
 // ---- (iii) someone new ----------------------------------------------------------------------------------------------------
 async function signUpToVerifyStep() {
   app(`/signup?code=${CODE}`)
-  await click('Continue')
   await screen.findByRole('button', { name: 'Send my code' })
   type(/^Email/, EMAIL)
-  type(/^Confirm email/, EMAIL)
   type(/^First name/, 'Ann')
   type(/^Last name/, 'Lee')
   await click('Send my code')

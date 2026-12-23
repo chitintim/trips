@@ -8,7 +8,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useCurrentUserRow } from '../../lib/queries'
 import { Banner, Button, Card, DateTile, Skeleton } from '../../components/ui'
 import { formatMoney } from '../../lib/money'
-import { formatDateRange } from '../../lib/time'
+import { formatDateRange, formatDay, isYmd } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
 import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
@@ -161,6 +161,12 @@ export function JoinTrip() {
     )
   }
 
+  const onIt = !!user && !!membership.data
+  const full = preview.is_full === true || preview.places_left === 0
+  const placesLeft = !full && typeof preview.places_left === 'number' && preview.places_left > 0 ? preview.places_left : null
+  const replyBy = !full && preview.reply_by && isYmd(preview.reply_by) ? preview.reply_by : null
+  const message = preview.organizer_message?.trim()
+
   return (
     <PublicShell>
       <div>
@@ -192,6 +198,33 @@ export function JoinTrip() {
             <p className="text-body text-[var(--text-secondary)]">
               Planned so far: <span className="font-medium tabular-nums text-[var(--text-primary)]">≈{formatMoney(preview.estimated_cost, preview.cost_currency || 'GBP')}</span> a person
             </p>
+          )}
+
+          {full && <p className="text-body font-medium text-[var(--text-primary)]">The trip is full. If you join, you can go on the waitlist.</p>}
+          {(placesLeft !== null || replyBy) && (
+            <div className="text-body text-[var(--text-secondary)]">
+              {placesLeft !== null && (
+                <p>
+                  {placesLeft} {placesLeft === 1 ? 'place' : 'places'} left
+                </p>
+              )}
+              {replyBy && <p>Reply by {formatDay(replyBy)}</p>}
+            </div>
+          )}
+          {message && (
+            <div>
+              <h2 className="break-words text-body font-semibold text-[var(--text-primary)]">From {preview.organizer_first_name || 'the organiser'}</h2>
+              <p className="whitespace-pre-line break-words text-body text-[var(--text-secondary)]">{message}</p>
+            </div>
+          )}
+
+          {/* What joining means, before the button that does it. */}
+          {!onIt && (
+            <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-meta text-[var(--text-secondary)]">
+              <li>Joining doesn't say you're coming. You answer that next.</li>
+              <li>Free, and nothing to install.</li>
+              <li>Only people on this trip can see your name.</li>
+            </ul>
           )}
 
           {joinError && (

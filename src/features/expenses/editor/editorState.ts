@@ -314,6 +314,9 @@ export type EditorEvent =
   | { type: 'payerKnown'; userId: string }
   | { type: 'discard'; blank: ExpenseWizardDraft }
   | { type: 'undoDiscard' }
+  /** The phone lost or found signal under the open form. Neither is anything the person did: nothing changes, and nothing is sent. */
+  | { type: 'signalLost' }
+  | { type: 'signalBack' }
 
 /** Receipt values put in the form are the receipt's, not typed: a later scan may replace them. */
 function taken(state: EditorState, values: Partial<ExpenseWizardDraft>): EditorState {
@@ -385,6 +388,9 @@ export function step(state: EditorState, event: EditorEvent): Step {
 function run(state: EditorState, event: EditorEvent): Step {
   const { draft, session } = state
   switch (event.type) {
+    case 'signalLost':
+    case 'signalBack':
+      return state
     case 'edit': {
       const { patch } = event
       // Claimed items cannot be split another way.

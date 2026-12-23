@@ -524,6 +524,14 @@ export function ExpenseEditorWizard({
   }
 
   const online = useOnline()
+  // The table's two events: neither changes the form, and nothing is sent when the signal returns.
+  const hadSignal = useRef(online)
+  useEffect(() => {
+    if (hadSignal.current === online) return
+    hadSignal.current = online
+    run({ type: online ? 'signalBack' : 'signalLost' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online])
   /** A plain new expense the server did not answer for: offered to be kept. */
   const [noAnswer, setNoAnswer] = useState(false)
   const [notKept, setNotKept] = useState(false)
@@ -1181,7 +1189,7 @@ export function ExpenseEditorWizard({
             )
           }
           title={receiptFile.name}
-          meta="Attached when you save"
+          meta={online ? 'Attached when you save' : isEditMode ? 'Needs signal' : 'No signal. Remove it to keep this expense on your phone, or add it when you have signal.'}
           action={<IconButton icon="delete" label="Remove receipt" onClick={() => run({ type: 'removePickedFile' })} />}
         />
       ) : draft.receiptPath ? (
@@ -1199,9 +1207,9 @@ export function ExpenseEditorWizard({
           }
         />
       ) : scan ? (
-        <Row leading={<Icon name="camera" />} title="Scan or attach a receipt" meta={typedItems ? 'A scan replaces the items you typed' : 'A scan fills in the amount and the items'} onClick={scan.onScan} />
+        <Row leading={<Icon name="camera" />} title="Scan or attach a receipt" write meta={!online ? 'Needs signal' : typedItems ? 'A scan replaces the items you typed' : 'A scan fills in the amount and the items'} onClick={scan.onScan} />
       ) : (
-        <Row leading={<Icon name="camera" />} title="Attach a receipt" onClick={() => pickInput.current?.click()} />
+        <Row leading={<Icon name="camera" />} title="Attach a receipt" write meta={online ? undefined : 'Needs signal'} onClick={() => pickInput.current?.click()} />
       )}
     </div>
   )

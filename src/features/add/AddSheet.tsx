@@ -22,7 +22,7 @@ export function AddSheet({ isOpen, onClose, items, onPick }: AddSheetProps) {
             key={item.key}
             leading={<Icon name={item.icon} />}
             title={item.title}
-            meta={online || item.key === 'expense' ? item.hint : 'Needs signal'}
+            meta={online ? item.hint : item.key === 'expense' ? 'Kept on this phone until you add it' : 'Needs signal'}
             write={item.key !== 'expense'}
             onClick={() => {
               onClose()

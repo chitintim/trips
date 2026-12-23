@@ -89,10 +89,17 @@ BEGIN
       AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.trip_updates'::regclass AND tgname IN ('aa_guard_archived_trip', 'aa_refuse_deleted_account') AND tgenabled <> 'D') = 2
       AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.users'::regclass AND tgname = 'guard_email_choices' AND tgenabled <> 'D'), 'row security; the archive, deleted-account and second-switch guards are on');
 
-    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set personal_emails_enabled = true where id = %L', v_p));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', 'select public.set_email_choices(NULL, true)');
     PERFORM pg_temp.rh_rec('2a.own_switch', (v_r ->> 'ok')::boolean AND (SELECT personal_emails_enabled AND NOT email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
-    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.users set personal_emails_enabled = false where id = %L', v_p));
-    PERFORM pg_temp.rh_rec('2b.nobody_else', (SELECT personal_emails_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'no row touched'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.set_email_choices(NULL, false, %L)', v_p));
+    PERFORM pg_temp.rh_rec('2b.nobody_else', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'forbidden' AND (SELECT personal_emails_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    -- the live app's one switch, written directly: off means everything off, on means everything on
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set email_notifications_enabled = false where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2c.old_off_is_off', (v_r ->> 'ok')::boolean AND (SELECT NOT personal_emails_enabled AND NOT email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set email_notifications_enabled = true where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2d.old_on_is_on', (v_r ->> 'ok')::boolean AND (SELECT personal_emails_enabled AND email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set personal_emails_enabled = false where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2e.second_switch_by_function_only', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'use_set_email_choices', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
 
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
     UPDATE public.reminder_engine_config SET mode = 'digest_preview';

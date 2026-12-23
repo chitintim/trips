@@ -41,7 +41,9 @@ async function freedPlace(reminders: boolean, personal: boolean) {
   const trip = await seedTrip([ANNA, BEN])
   await sb.admin(`update public.trips set confirmation_enabled = true, capacity_limit = 1 where id = $1`, [trip])
   await sb.admin(`update public.trip_participants set confirmation_status = 'declined' where trip_id = $1 and user_id = $2`, [trip, ORG])
-  await sb.admin(`update public.users set email_notifications_enabled = $2, personal_emails_enabled = $3 where id = $1`, [BEN, reminders, personal])
+  // two writes: a write of the old switch sets both (20261224100000); the second one is then set apart
+  await sb.admin(`update public.users set email_notifications_enabled = $2 where id = $1`, [BEN, reminders])
+  await sb.admin(`update public.users set personal_emails_enabled = $2 where id = $1`, [BEN, personal])
   sb.signIn(ORG)
   const reply = async (who: string, status: string) => (await sb.rpc('set_reply_for', { p_trip_id: trip, p_user_id: who, p_status: status })).data
   expect(await reply(ANNA, 'confirmed')).toBe('confirmed')

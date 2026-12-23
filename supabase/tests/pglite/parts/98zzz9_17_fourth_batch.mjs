@@ -222,7 +222,7 @@
     const file = `${P(13)}/bookings/${uuid()}.pdf`
     await own(`insert into storage.objects(bucket_id,name) values ('receipts',$1)`, [file])
     await good('deletion: a booking file', P(13), `select save_booking($1::jsonb, null, null, $2) j`, [JSON.stringify({ trip_id: t, title: 'Lodge', document_url: file }), uuid()])
-    await good('deletion: their second switch', P(13), `update users set personal_emails_enabled = false where id = $1`, [P(13)])
+    await good('deletion: their second switch', P(13), `select set_email_choices(null, false)`)
     // the second trip is over, so their place (and organiser role) stays on it
     await own(`alter table trips disable trigger user`); await own(`update trips set start_date = current_date - 20, end_date = current_date - 17 where id = $1`, [done]); await own(`alter table trips enable trigger user`)
 

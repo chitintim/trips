@@ -111,6 +111,7 @@ function fakeAdmin(opts: {
     admin: {
       from: q,
       rpc: (fn: string, args: { p_expense_id: string }) => {
+      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined
         rpcCalls.push(`${fn}:${args.p_expense_id}`)
         if (fn === '_receipt_tagged') return Promise.resolve({ data: opts.tagged ?? [], error: null })
         const r = opts.apply?.(args.p_expense_id) ?? { data: null, error: { code: 'PGRST202', message: 'x' } }

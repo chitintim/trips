@@ -72,6 +72,7 @@ export type ReceiptSkipReason =
   | 'opt_out'
   | 'no_email'
   | 'no_channel'
+  | 'not_joined'
   | 'same_person'
   | 'notices_off'
   | 'frozen'

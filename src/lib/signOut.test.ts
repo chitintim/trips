@@ -5,6 +5,7 @@ vi.mock('./supabase', () => ({ supabase: { auth: { signOut: signOutMock } } }))
 
 import { queryClient } from './queries/queryClient'
 import { clearLocalTraces, removeKeysWithPrefix, signOutAndLeave, KEEP_ON_SIGN_OUT, LOCAL_STORAGE_PREFIXES, SESSION_STORAGE_PREFIXES, SHARE_TARGET_CACHE } from './signOut'
+import { KEPT_FILES_CACHE } from './offline/savedCopy'
 import { resetQueryCacheOnAuthChange } from '../hooks/useAuth'
 
 function fakeStore(initial: Record<string, string>) {
@@ -80,7 +81,7 @@ describe('signOutAndLeave', () => {
     expect(queryClient.getQueryData(['trips'])).toBeUndefined()
     expect(local.data).toEqual({ other: 'x' })
     expect(session.data).toEqual({})
-    expect(deleted).toEqual([SHARE_TARGET_CACHE])
+    expect(deleted).toEqual([SHARE_TARGET_CACHE, KEPT_FILES_CACHE])
     expect(signOutMock).toHaveBeenCalledOnce()
     expect(replace).toHaveBeenCalledWith('/login')
   })

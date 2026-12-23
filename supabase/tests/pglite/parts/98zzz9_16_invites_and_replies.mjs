@@ -84,10 +84,11 @@
         const got = await reply(P(1), t, P(2), asked)
         const now = await row(t, 2)
         const refusedYes = name === 'confirmed_own' && asked !== 'confirmed'
-        const same = !refusedYes && (asked === status || (asked === 'confirmed' && status === 'waitlist' && size === 'full'))
-        const want = refusedYes ? 'they_said_yes' : same ? status : asked === 'confirmed' && size === 'full' ? 'waitlist' : asked
-        const written = !refusedYes && !same
-        const fine = got === want && now.s === (refusedYes ? status : want) && (written ? now.by === P(1) && !!now.at && now.ct === 'none' : now.by === was.by) &&
+        const refusedNo = name === 'declined' && asked === 'confirmed' // their own "not going" (review 117, S2)
+        const same = !refusedYes && !refusedNo && (asked === status || (asked === 'confirmed' && status === 'waitlist' && size === 'full'))
+        const want = refusedYes ? 'they_said_yes' : refusedNo ? 'they_said_no' : same ? status : asked === 'confirmed' && size === 'full' ? 'waitlist' : asked
+        const written = !refusedYes && !refusedNo && !same
+        const fine = got === want && now.s === (refusedYes || refusedNo ? status : want) && (written ? now.by === P(1) && !!now.at && now.ct === 'none' : now.by === was.by) &&
           (await feed(t)).length === (written ? 1 : 0) && (now.s === 'confirmed') === !!now.c && (now.s === 'waitlist') === !!now.w
         if (!fine) wrong.push({ name, asked, size, got, want, now })
         combos++
@@ -113,7 +114,9 @@
     const num = id => Number(id.slice(1)) + 1 // u01 -> person 2 (person 1 is the organiser)
     const t = await trip(c.people.map(p => [num(p.id), p.status, p]), { cap: c.capacity || null, tracking: c.tracking !== false })
     const got = await reply(P(1), t, P(num(c.actor)), 'confirmed')
-    eq(`p16 parity: ${c.name}`, got, c.tracking === false ? 'replies_off' : c.expect)
+    // their own "not going" is not written over with "going" (review 117, S2): only the person's own tap does that
+    const saidNo = c.people.find(p => p.id === c.actor)?.status === 'declined'
+    eq(`p16 parity: ${c.name}`, got, c.tracking === false ? 'replies_off' : saidNo ? 'they_said_no' : c.expect)
     ran++
   }
   eq('p16: every parity case ran', ran, cases.length)
@@ -170,7 +173,8 @@
     await gone('the person gives the same answer', t => call(P(2), `update trip_participants set confirmation_status='interested', confirmation_note=null where trip_id=$1 and user_id=$2`, [t, P(2)]))
     await gone('the person changes it', t => call(P(2), `update trip_participants set confirmation_status='declined' where trip_id=$1 and user_id=$2`, [t, P(2)]))
     await gone('the person mutes reminders', t => call(P(2), `update trip_participants set reminders_muted = true where trip_id=$1 and user_id=$2`, [t, P(2)]), true)
-    await gone('an organiser changes it the old way', t => call(P(1), `update trip_participants set confirmation_status='declined' where trip_id=$1 and user_id=$2`, [t, P(2)]))
+    // still not the person's own words, so it stays marked as written down (review 117, S1)
+    await gone('an organiser changes it the old way', t => call(P(1), `update trip_participants set confirmation_status='declined' where trip_id=$1 and user_id=$2`, [t, P(2)]), true)
     await gone('an organiser touches only the role', t => call(P(1), `update trip_participants set role='organizer' where trip_id=$1 and user_id=$2`, [t, P(2)]), true)
     await gone('replies are reset', t => call(P(1), `select reset_trip_confirmations($1)`, [t]))
     await gone('the person is removed', t => call(P(1), `update trip_participants set active=false where trip_id=$1 and user_id=$2`, [t, P(2)]))
@@ -221,9 +225,12 @@
       await set(`time_zone = $1, confirmation_deadline = ($2::date + time '23:59:59') at time zone coalesce($1, 'Europe/London')`, [zone, day])
       eq(`p16: reply by ${label}`, (await see())[0].reply_by, shown ? day : null)
     }
+    // a change of the words by anybody but whoever ticked (here the database itself) clears the tick (review 117, S4): it is ticked again
     await set(`confirmation_message = $1`, ['é'.repeat(900)])
+    await set(`message_on_invite = true`)
     eq('p16: the message is cut at 500', [...(await see())[0].organizer_message].length, 500)
     await set(`confirmation_message = '   '`)
+    await set(`message_on_invite = true`)
     eq('p16: a blank message is none', (await see())[0].organizer_message, null)
     await set(`confirmation_enabled = false, capacity_limit = 3, confirmation_message = 'secret'`)
     ;[j] = await see()

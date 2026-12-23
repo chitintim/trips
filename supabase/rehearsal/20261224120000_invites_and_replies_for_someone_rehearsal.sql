@@ -53,6 +53,9 @@ SET LOCAL statement_timeout = '60s';
 -- 2. set_reply_for(trip, person, status, note): an ACTIVE organiser (or site admin) records the reply somebody else gave them. confirmed / interested / declined only; the
 --    capacity rule decides as for anybody (a full trip gives waitlist, the queue is not jumped, a live offer is taken). A "going" the person said themselves is never taken back.
 --    Recorded in trip_participants.reply_set_by / reply_set_at and in the activity log (rsvp_changed, actor = the organiser, metadata.for = the person). Nothing is emailed.
+--    Security review 117: their own "not going" is never turned into "going" (hint they_said_no) and their note stays unless a new one is given (S2). An organiser's direct table write of
+--    somebody else's reply is still allowed (old screens) but is marked as written down by them (S1). The tick for the invitation message is its organiser's standing choice and is
+--    cleared when anybody else changes the words; only an organiser ticks it or switches "Are you coming?" (S4, note 1).
 -- 3. Only set_reply_for writes the two new columns: guard_participant_self_update refuses a direct change by ANY signed-in person, organisers and site admins included, BEFORE
 --    its organiser bypass. They are cleared when the person answers themself, and whenever the reply or the membership changes any other way.
 --
@@ -150,16 +153,33 @@ CREATE TRIGGER guard_participant_self_update
   FOR EACH ROW EXECUTE FUNCTION public.guard_participant_self_update();
 
 -- The mark goes when the person answers themself (even with the same answer), and when the reply or membership changes by any other road (reset, removal, leaving, the queue).
+-- It is SET when somebody else writes the person's reply or note straight into the table (review 117, S1: an organiser's direct write is allowed for old screens, but it is theirs, not the
+-- person's). current_user tells such a direct write from the app's own functions, so this function is NOT security definer.
 -- "zz_": it runs after every other BEFORE trigger, so it sees the reply the capacity rule actually stores, and after the guard above has seen what the caller asked for.
 CREATE OR REPLACE FUNCTION public.clear_participant_reply_mark()
  RETURNS trigger
  LANGUAGE plpgsql
- SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $$
+DECLARE
+  v_uid uuid := auth.uid();
 BEGIN
-  IF coalesce(current_setting('app.reply_for', true), '') <> '1'
-     AND (auth.uid() = OLD.user_id OR NEW.confirmation_status IS DISTINCT FROM OLD.confirmation_status OR NEW.active IS DISTINCT FROM OLD.active) THEN
+  IF coalesce(current_setting('app.reply_for', true), '') = '1' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF current_user = 'authenticated' AND v_uid IS DISTINCT FROM NEW.user_id AND coalesce(NEW.confirmation_status::text, 'pending') <> 'pending' THEN
+      NEW.reply_set_by := v_uid;
+      NEW.reply_set_at := now();
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF current_user = 'authenticated' AND v_uid IS DISTINCT FROM OLD.user_id AND NEW.active AND OLD.active AND coalesce(NEW.confirmation_status::text, 'pending') <> 'pending'
+     AND (NEW.confirmation_status IS DISTINCT FROM OLD.confirmation_status OR NEW.confirmation_note IS DISTINCT FROM OLD.confirmation_note
+          OR NEW.conditional_type IS DISTINCT FROM OLD.conditional_type) THEN
+    NEW.reply_set_by := v_uid;
+    NEW.reply_set_at := now();
+  ELSIF v_uid = OLD.user_id OR NEW.confirmation_status IS DISTINCT FROM OLD.confirmation_status OR NEW.active IS DISTINCT FROM OLD.active THEN
     NEW.reply_set_by := NULL;
     NEW.reply_set_at := NULL;
   END IF;
@@ -168,7 +188,7 @@ END
 $$;
 DROP TRIGGER IF EXISTS zz_clear_participant_reply_mark ON public.trip_participants;
 CREATE TRIGGER zz_clear_participant_reply_mark
-  BEFORE UPDATE OF confirmation_status, confirmation_note, active ON public.trip_participants
+  BEFORE INSERT OR UPDATE OF confirmation_status, confirmation_note, conditional_type, active ON public.trip_participants
   FOR EACH ROW EXECUTE FUNCTION public.clear_participant_reply_mark();
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -228,6 +248,15 @@ BEGIN
     RAISE EXCEPTION 'They said they are going themselves. Only they can change that.' USING ERRCODE = 'P0001', HINT = 'they_said_yes';
   END IF;
 
+  -- nor is their own "not going" turned into a place (and the costs that can follow) behind their back (review 117, S2)
+  IF v_old = 'declined' AND v_part.reply_set_by IS NULL AND p_status = 'confirmed' THEN
+    RAISE EXCEPTION 'They said they are not going themselves. Ask them to change it.' USING ERRCODE = 'P0001', HINT = 'they_said_no';
+  END IF;
+  -- and a note they wrote stays unless a new one is given
+  IF v_note IS NULL AND v_part.reply_set_by IS NULL THEN
+    v_note := v_part.confirmation_note;
+  END IF;
+
   v_new := p_status;
   IF p_status = 'confirmed' AND v_old = 'waitlist' THEN
     SELECT c.may_confirm INTO v_may FROM public._capacity_check(p_trip_id, p_user_id) c;
@@ -254,6 +283,54 @@ BEGIN
   RETURN v_new;
 END
 $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 2b. The tick is one organiser's standing choice (review 117, S4 and note 1)
+-- ---------------------------------------------------------------------------------------------------------------------
+--   * trips.message_on_invite_by records who ticked. Edits by that person show too (their choice, made under the box); when ANYBODY ELSE changes the words, the tick is cleared, so nothing
+--     they wrote reaches link holders until they tick for themself. Old screens, which know nothing of the box, are covered.
+--   * Only an active organiser (or site admin) ticks, and only one of them switches "Are you coming?" on or off: who may see codes and payment details follows from it, and the old policy
+--     lets whoever once made the trip update it for ever.
+ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS message_on_invite_by uuid;
+COMMENT ON COLUMN public.trips.message_on_invite_by IS 'Who ticked message_on_invite. Written only by the trigger guard_trip_invite_message.';
+
+CREATE OR REPLACE FUNCTION public.guard_trip_invite_message()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_manager boolean;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    v_manager := v_uid IS NULL OR v_uid = NEW.created_by;
+    NEW.message_on_invite_by := CASE WHEN NEW.message_on_invite AND v_manager THEN v_uid END;
+    NEW.message_on_invite := NEW.message_on_invite AND v_manager;
+    RETURN NEW;
+  END IF;
+  v_manager := v_uid IS NULL OR coalesce(public.is_admin(v_uid), false) OR coalesce(public.is_trip_organizer(OLD.id, v_uid), false);
+  IF NOT v_manager AND (NEW.confirmation_enabled IS DISTINCT FROM OLD.confirmation_enabled OR (NEW.message_on_invite AND NOT OLD.message_on_invite)) THEN
+    RAISE EXCEPTION 'Only an organiser can change this.' USING ERRCODE = '42501', HINT = 'not_organizer';
+  END IF;
+  IF NOT NEW.message_on_invite THEN
+    NEW.message_on_invite_by := NULL;
+  ELSIF NOT OLD.message_on_invite THEN
+    NEW.message_on_invite_by := v_uid;
+  ELSIF NEW.confirmation_message IS DISTINCT FROM OLD.confirmation_message AND (v_uid IS NULL OR v_uid IS DISTINCT FROM OLD.message_on_invite_by) THEN
+    NEW.message_on_invite := false;
+    NEW.message_on_invite_by := NULL;
+  ELSE
+    NEW.message_on_invite_by := OLD.message_on_invite_by;
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.guard_trip_invite_message() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS zz_guard_trip_invite_message ON public.trips;
+CREATE TRIGGER zz_guard_trip_invite_message BEFORE INSERT OR UPDATE OF confirmation_message, message_on_invite, message_on_invite_by, confirmation_enabled ON public.trips
+  FOR EACH ROW EXECUTE FUNCTION public.guard_trip_invite_message();
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 3. The invitation preview
@@ -291,7 +368,9 @@ BEGIN
     CASE WHEN t.confirmation_enabled THEN coalesce(t.capacity_limit > 0 AND t.capacity_limit - n.going - n.waiting <= 0, false) END,
     -- the end of a calendar day on the trip's clock; an old value of exactly 00:00 UTC is that UTC date
     CASE WHEN t.confirmation_enabled AND r.day >= (now() AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date THEN r.day END,
-    CASE WHEN t.confirmation_enabled AND t.message_on_invite THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
+    -- not once the trip is archived or over
+    CASE WHEN t.confirmation_enabled AND t.message_on_invite AND t.archived_at IS NULL AND t.end_date >= (now() AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date
+         THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
   FROM public.invitations i
   JOIN public.trips t ON t.id = i.trip_id
   LEFT JOIN public.users u ON u.id = t.created_by
@@ -412,6 +491,15 @@ BEGIN
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
     PERFORM pg_temp.rh_rec('4d.their_yes_stays', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', 'it worked'));
 
+    -- review 117: an organiser's direct write is marked as theirs; a person's own "not going" is not written over with "going"
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p;
+    PERFORM pg_temp.rh_rec('4e.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4f.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_p));
+
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('5a.second_place', v_r #>> '{r}' = 'confirmed', coalesce(v_r ->> 'hint', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('insert into public.trip_participants(trip_id, user_id) values (%L, %L)', v_trip, v_x));
@@ -427,6 +515,10 @@ BEGIN
       AND (v_r -> 'r' ->> 'reply_by') IS NULL AND (v_r -> 'r' ->> 'organizer_message') IS NULL AND (v_r -> 'r' ->> 'trip_name') IS NOT NULL, coalesce(v_r ->> 'code', 'ok'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''interested''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('6b.replies_off_refused', v_r ->> 'hint' = 'replies_off', coalesce(v_r ->> 'hint', 'it worked'));
+    -- the tick is its organiser's: words changed by anybody else clear it
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.trips SET confirmation_message = 'changed by somebody else' WHERE id = v_trip;
+    PERFORM pg_temp.rh_rec('6c.other_editor_clears_tick', (SELECT NOT message_on_invite AND message_on_invite_by IS NULL FROM public.trips WHERE id = v_trip), 'the tick is gone');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('flows', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 100));
   END;

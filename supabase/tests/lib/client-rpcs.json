@@ -68,6 +68,7 @@
     "save_my_plan_item",
     "save_question",
     "save_trip_essential",
+    "set_email_choices",
     "set_my_receipt_claims",
     "set_my_time_zone",
     "set_my_travel",
@@ -104,6 +105,7 @@
     "consume_rate_limit",
     "delete_account",
     "dispute_payment_by_token",
+    "emails_held_back",
     "invitation_code_locked_out",
     "is_admin",
     "is_trip_organizer",
@@ -119,6 +121,7 @@
     "receipt_claim_rate_hit",
     "refund_rate_limit",
     "restore_receipt_dispute",
-    "send_receipt_to_table"
+    "send_receipt_to_table",
+    "set_email_choices"
   ]
 }

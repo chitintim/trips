@@ -23,7 +23,7 @@ export type NoticeRefusal = 'reask_limit' | 'not_disputed' | 'wrong_state' | 'ca
 export type NoticeFailure = 'send_failed' | 'token_failed' | 'clear_failed' | 'state_failed'
 
 /** Reasons that are a success from the caller's side: they would reveal the recipient's settings, or are idempotent repeats. */
-const SILENT_OK = new Set(['opt_out', 'no_email', 'no_channel', 'same_person', 'self_recorded', 'already_sent'])
+const SILENT_OK = new Set(['opt_out', 'not_joined', 'no_email', 'no_channel', 'same_person', 'self_recorded', 'already_sent'])
 const WRONG_STATE = new Set(['not_marked_paid', 'not_confirmed', 'not_suggested', 'never_notified', 'not_retracted', 'retract_stale', 'not_found'])
 const FAILURES = new Set<string>(['send_failed', 'token_failed', 'clear_failed', 'state_failed'])
 

@@ -173,6 +173,24 @@ BEGIN
     PERFORM public.queue_orphaned_booking_files();
     PERFORM pg_temp.rh_rec('6c.never_saved_file_queued', EXISTS (SELECT 1 FROM public.storage_cleanup_queue q WHERE q.path = pg_temp.rh_ctx('orphan') AND q.reason = 'booking_file_never_saved'), 'a day old and on no booking');
 
+    -- a receipt path is not a key (review 117): naming somebody else's upload on an expense of another trip is refused. The trigger reads the signed-in person, so no row rule is involved
+    DECLARE v_hint text := 'it was allowed';
+    BEGIN
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_x, 'role', 'authenticated')::text, true); PERFORM set_config('request.jwt.claim.sub', v_x::text, true);
+      BEGIN
+        INSERT INTO public.expenses (trip_id, paid_by, amount, currency, description, receipt_url) VALUES (v_trip, v_x, 1, 'GBP', 'rehearsal', v_o::text || '/rehearsal-receipt.jpg');
+      EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+      END;
+      PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true);
+      PERFORM pg_temp.rh_rec('5c.foreign_receipt_path_refused', v_hint = 'bad_file', v_hint);
+    END;
+    -- a saved code does not go to the group (review 117)
+    IF to_regclass('public.trip_updates') IS NOT NULL THEN
+      UPDATE public.reminder_engine_config SET mode = 'live';
+      v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.tell_group(%L, ''note'', ''It is Rehearsal - Code tonight'', gen_random_uuid())', v_trip));
+      PERFORM pg_temp.rh_rec('5d.code_not_told', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'holds_code', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    END IF;
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
     PERFORM pg_temp.rh_rec('7a.nothing_copied', EXISTS (SELECT 1 FROM public.trip_essentials e WHERE e.trip_id = v_trip AND e.value = 'rehearsal-code') AND (SELECT count(*) FROM public.activity_feed WHERE trip_id = v_trip AND (coalesce(entity::text, '') || coalesce(metadata::text, '')) LIKE '%rehearsal-code%') = 0
       AND NOT EXISTS (SELECT 1 FROM public.notifications n WHERE to_jsonb(n)::text LIKE '%rehearsal-code%'), 'the value is in neither the activity nor the notifications');
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.set_trip_archived(%L, true)', v_trip));

@@ -80,6 +80,8 @@ export function mayRequestDisputedNotice(input: { callerId: string; receiverId: 
 // ---------------------------------------------------------------------------
 
 export interface RecipientFacts {
+  /** On the trip only because somebody added them: no email arising from it (20261224130000). */
+  notJoined?: boolean
   email: string | null | undefined
   /** users.email_notifications_enabled: the reminder switch, and the only switch before the second one exists. */
   emailNotificationsEnabled: boolean | null | undefined
@@ -107,6 +109,7 @@ export type NoticeSkipReason =
   | 'opt_out'
   | 'no_email'
   | 'no_channel'
+  | 'not_joined'
 
 export interface NoticeDecision {
   send: boolean
@@ -119,6 +122,7 @@ const skip = (reason: NoticeSkipReason): NoticeDecision => ({ send: false, reaso
 /** Same order of checks as decideEmailSuppression in auto-chase (opt-out first, then address, then provider). */
 export function recipientDecision(r: RecipientFacts): NoticeDecision {
   const user = { email_notifications_enabled: r.emailNotificationsEnabled, personal_emails_enabled: r.personalEmailsEnabled, deleted_at: r.deletedAt }
+  if (r.notJoined) return skip('not_joined') // only added to the trip by somebody else (heldBack.ts)
   if (!wantsPersonal(user)) return skip('opt_out')
   if (!r.email || !r.email.trim()) return skip('no_email')
   if (!r.channelAvailable) return skip('no_channel')

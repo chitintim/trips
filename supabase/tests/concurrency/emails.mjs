@@ -107,10 +107,10 @@ for (let it = 0; it < ITER; it++) {
   }
   { // the person changes one switch while an old email link stops the other, and somebody else tries theirs
     await q(`update users set email_notifications_enabled = true, personal_emails_enabled = true where id = $1`, [bob])
-    const res = await race('own switch x unsubscribe link', [], [bob, `update users set personal_emails_enabled = false where id = $1`, [bob]], ['svc', `update users set email_notifications_enabled = false where id = $1`, [bob]])
+    const res = await race('own switch x unsubscribe link', [], [bob, `select set_email_choices(null, false)`], ['svc', `update users set email_notifications_enabled = false where id = $1`, [bob]])
     const u = await q1(`select email_notifications_enabled r, personal_emails_enabled p from users where id = $1`, [bob])
     ok('both changes are kept', res.every(r => r.ok) && u.r === false && u.p === false, { res, u })
-    await race('somebody else\'s switch', [], [org, `update users set personal_emails_enabled = true where id = $1`, [bob]], [bob, `update users set email_notifications_enabled = true where id = $1`, [bob]])
+    await race('somebody else\'s switch', ['forbidden'], [org, `select set_email_choices(null, true, $1)`, [bob]], [bob, `select set_email_choices(true, null)`])
     ok('only the person changes their own', (await q1(`select personal_emails_enabled p from users where id = $1`, [bob])).p === false)
   }
 }

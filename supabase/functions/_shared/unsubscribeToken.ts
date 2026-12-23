@@ -1,6 +1,6 @@
 /**
  * Signed links for "stop these emails". A token is `base64url(JSON payload) + '.' + base64url(HMAC-SHA256(secret, payloadB64))`.
- * It names one person and one scope: every reminder email ('all'), one trip's ('trip'), or the emails about
+ * It names one person and one scope: every email ('all'; with `remindersOnly`, the reminder emails), one trip's ('trip'), or the emails about
  * their money and their place ('personal'). A link only ever names what it stops; no scope is ever widened or reused for another. It does not expire: an unsubscribe link
  * in an old email must keep working. The secret is the function secret UNSUBSCRIBE_SECRET; without it no link is made and the
  * callers leave the header and the footer links out.
@@ -10,6 +10,8 @@ export interface UnsubscribeClaims {
   userId: string
   scope: 'all' | 'trip' | 'personal'
   tripId?: string
+  /** Scope 'all' only: this link came with a reminder email and stops the reminders. Without it (every link sent before the second switch) 'all' stops everything. */
+  remindersOnly?: boolean
   /** Epoch seconds. */
   issuedAt: number
 }
@@ -50,6 +52,7 @@ export async function signUnsubscribeToken(claims: UnsubscribeClaims, secret: st
   if (secret.length < MIN_SECRET_LENGTH) throw new Error('The unsubscribe secret is too short')
   const payload: Record<string, unknown> = { u: claims.userId, s: claims.scope, i: claims.issuedAt }
   if (claims.scope === 'trip') payload.t = claims.tripId
+  if (claims.scope === 'all' && claims.remindersOnly) payload.r = 1
   const body = b64urlEncode(enc.encode(JSON.stringify(payload)))
   return `${body}.${b64urlEncode(await hmac(secret, body))}`
 }
@@ -69,7 +72,7 @@ export async function verifyUnsubscribeToken(token: string, secret: string): Pro
     if (typeof p.i !== 'number' || !Number.isFinite(p.i)) return null
     if (p.s === 'all' || p.s === 'personal') {
       if (p.t !== undefined) return null
-      return { userId: p.u.toLowerCase(), scope: p.s, issuedAt: p.i }
+      return { userId: p.u.toLowerCase(), scope: p.s, issuedAt: p.i, ...(p.s === 'all' && p.r === 1 ? { remindersOnly: true } : {}) }
     }
     if (p.s === 'trip') {
       if (typeof p.t !== 'string' || !UUID_RE.test(p.t)) return null
@@ -108,8 +111,8 @@ export function functionsBaseUrl(): string | null {
 export async function unsubscribeUrlFor(args: {
   userId: string
   tripId?: string
-  /** 'personal' for the emails about money and place; otherwise 'all', or 'trip' when a tripId is given. */
-  scope?: 'personal'
+  /** 'personal' for the emails about money and place; 'everything' to stop all emails; left out: the reminder emails ('all' marked reminders only), or one trip's when a tripId is given. */
+  scope?: 'personal' | 'everything'
   secret?: string | null
   functionsBaseUrl?: string | null
   now?: Date
@@ -120,7 +123,8 @@ export async function unsubscribeUrlFor(args: {
   if (!base) return null
   const issuedAt = args.now ? Math.floor(args.now.getTime() / 1000) : 0
   const token = await signUnsubscribeToken(
-    args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : { userId: args.userId, scope: args.scope ?? 'all', issuedAt },
+    args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : args.scope === 'personal' ? { userId: args.userId, scope: 'personal', issuedAt }
+      : { userId: args.userId, scope: 'all', issuedAt, ...(args.scope === 'everything' ? {} : { remindersOnly: true }) },
     secret,
   )
   return `${base.replace(/\/+$/, '')}/email-unsubscribe?t=${token}`

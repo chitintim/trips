@@ -76,6 +76,9 @@
   const rehearse = async () => live.rehearse(d, MIGC.replace('.sql', '_rehearsal.sql'))
   eq('contacts: applies', await apply(read('migrations/' + MIGC)), null)
   eq('contacts: applies again', await apply(read('migrations/' + MIGC)), null)
+  // the number the owner is told before applying is the number that is left over afterwards
+  eq('contacts: the pre-flight counted exactly the people left as not joined', Number(preRows[0]?.participants_not_yet_joined),
+    Number((await own(`select count(*)::int n from trip_participants p where p.active and not exists (select 1 from trip_joins j where j.trip_id = p.trip_id and j.user_id = p.user_id)`))[0].n))
 
   // ---------------------------------------------------------------------------------------------------- the matrix: handles (direct), get_payees (handles + free text), addresses
   const seen = async uid => {
@@ -85,19 +88,21 @@
     const emails = await as(uid, `select user_id, email from get_trip_emails($1)`, [t1])
     return [direct, payees.e ? said(payees) : full ? 'details' : payees.rows.length === 0 ? '-' : 'partial', emails.e ? said(emails) : emails.rows.length]
   }
+  // 5 has done nothing on the trip (added only), so is not listed: 12 of the 13 active people are
   const no = [0, '-', 'not_organizer'], yes = [1, 'details', 'not_organizer']
   for (const [label, uid, want] of [
-    ['yourself', P(1), [1, 'details', 13]], ['going', P(2), yes], ['not sure', P(3), no], ['waitlisted', P(4), no], ['no reply', P(5), no],
-    ['not going, no share', P(6), no], ['not going, in a split', P(7), yes], ['not going, paid an expense', P(8), yes], ['not going, claimed a line', P(9), yes],
-    ['not going, sent a payment', P(10), yes], ['not going, a payment is suggested to them', P(15), yes], ['not going, a carried balance', P(11), yes],
-    ['organiser who is not going and has no money', P(12), [0, '-', 13]],
+    ['yourself', P(1), [1, 'details', 12]], ['going', P(2), yes], ['not sure', P(3), no], ['waitlisted', P(4), no], ['no reply', P(5), no],
+    // somebody not going reads nothing, whatever money they have on the trip (review 117, M1: anything a viewer could record themself unlocks nothing)
+    ['not going, no share', P(6), no], ['not going, in a split', P(7), no], ['not going, paid an expense', P(8), no], ['not going, claimed a line', P(9), no],
+    ['not going, sent a payment', P(10), no], ['not going, a payment is suggested to them', P(15), no], ['not going, a carried balance', P(11), no],
+    ['organiser who is not going and has no money', P(12), [1, 'details', 12]],
     ['removed', P(13), no], ['left', P(14), no], ['a stranger on another trip', P(20), no],
-    ['a site admin who is not on the trip', ADMIN, [0, '-', 13]],
+    ['a site admin who is not on the trip', ADMIN, [0, '-', 12]],
   ]) eq(`contacts (handles, get_payees, addresses): ${label}`, await seen(uid), want)
   eq('contacts: signed out calls nothing', [said(await as('anon', `select * from get_payees(array[]::uuid[])`)), said(await as('anon', `select * from get_trip_emails($1)`, [t1])), said(await as('anon', `select * from get_my_profile()`)),
     said(await as('anon', `select * from list_users_for_admin()`)), said(await as('anon', `select can_see_payment_details($1)`, [P(1)]))], ['42501', '42501', '42501', '42501', '42501'])
   eq('contacts: addresses are of people on the trip now, not those removed or left', (await as(P(12), `select user_id from get_trip_emails($1)`, [t1])).rows.map(r => r.user_id).filter(u => u === P(13) || u === P(14)), [])
-  ok('contacts: and are the right ones', (await as(P(12), `select email from get_trip_emails($1) where user_id = $2`, [t1, P(5)])).r?.email === (await own(`select email from users where id=$1`, [P(5)]))[0].email)
+  ok('contacts: and are the right ones', (await as(P(12), `select email from get_trip_emails($1) where user_id = $2`, [t1, P(4)])).r?.email === (await own(`select email from users where id=$1`, [P(4)]))[0].email)
   eq('contacts: an organiser of another trip gets no addresses', said(await as(P(20), `select * from get_trip_emails($1)`, [t1])), 'not_organizer')
   // replies off: everybody active who shares the trip
   await own(`update trips set confirmation_enabled = false where id = $1`, [t1])
@@ -132,7 +137,7 @@
     eq('lockdown draft: nor the address or the free text of another', [said(await as(P(2), `select email from users where id = $1`, [P(1)])), said(await as(P(2), `select payment_details from users where id = $1`, [P(1)]))], ['42501', '42501'])
     const names = await as(P(2), `select id, full_name, first_name, last_name, avatar_url, avatar_data, deleted_at from users where id = $1`, [P(1)])
     eq('lockdown draft: names and pictures still read', [said(names), names.rows?.length], ['ok', 1])
-    eq('lockdown draft: the functions still give what each may see', [(await seen(P(2)))[1], (await seen(P(12)))[2], (await as(P(2), `select email from get_my_profile()`)).r?.email !== undefined], ['details', 13, true])
+    eq('lockdown draft: the functions still give what each may see', [(await seen(P(2)))[1], (await seen(P(12)))[2], (await as(P(2), `select email from get_my_profile()`)).r?.email !== undefined], ['details', 12, true])
     // no policy or invoker function reads a column of users that a signed-in person can no longer select
     const tables = (await own(`select c.relname t from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and has_table_privilege('authenticated', c.oid, 'SELECT') order by 1`)).map(r => r.t)
     const broken = []

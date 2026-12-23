@@ -123,6 +123,15 @@ BEGIN
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
     PERFORM pg_temp.rh_rec('4d.their_yes_stays', v_r ->> 'hint' = 'they_said_yes', coalesce(v_r ->> 'hint', 'it worked'));
 
+    -- review 117: an organiser's direct write is marked as theirs; a person's own "not going" is not written over with "going"
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p;
+    PERFORM pg_temp.rh_rec('4e.direct_write_marked', (v_r ->> 'ok')::boolean AND v_row.reply_set_by = v_o, coalesce(v_r ->> 'hint', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_p));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('4f.their_no_stays', v_r ->> 'hint' = 'they_said_no', coalesce(v_r ->> 'hint', 'it worked'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_p));
+
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('5a.second_place', v_r #>> '{r}' = 'confirmed', coalesce(v_r ->> 'hint', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('insert into public.trip_participants(trip_id, user_id) values (%L, %L)', v_trip, v_x));
@@ -138,6 +147,10 @@ BEGIN
       AND (v_r -> 'r' ->> 'reply_by') IS NULL AND (v_r -> 'r' ->> 'organizer_message') IS NULL AND (v_r -> 'r' ->> 'trip_name') IS NOT NULL, coalesce(v_r ->> 'code', 'ok'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''interested''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('6b.replies_off_refused', v_r ->> 'hint' = 'replies_off', coalesce(v_r ->> 'hint', 'it worked'));
+    -- the tick is its organiser's: words changed by anybody else clear it
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.trips SET confirmation_message = 'changed by somebody else' WHERE id = v_trip;
+    PERFORM pg_temp.rh_rec('6c.other_editor_clears_tick', (SELECT NOT message_on_invite AND message_on_invite_by IS NULL FROM public.trips WHERE id = v_trip), 'the tick is gone');
   EXCEPTION WHEN OTHERS THEN
     PERFORM pg_temp.rh_rec('flows', false, 'ERROR ' || SQLSTATE || ' ' || left(SQLERRM, 100));
   END;

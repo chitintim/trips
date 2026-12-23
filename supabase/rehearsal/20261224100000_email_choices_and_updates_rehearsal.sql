@@ -78,6 +78,8 @@ SET LOCAL statement_timeout = '60s';
 --   public.tell_group(...)           the one way to write one: active organisers (or a site admin), at most 3 per trip per day.
 --   public.group_updates_go_out(...) true only when the daily email is really being sent for this trip.
 --
+--   public.set_email_choices(...)     the one way to set the two switches apart; any other write of the old switch sets both (review 117, M3).
+--
 -- No function body is replaced. Needs the third release (trips.archived_at, users.deleted_at, the reminder engine). Does NOT need the money lockdown.
 -- BACKWARD COMPATIBLE: a new column with a default, a new table, two new functions. The front end and the functions live today keep working.
 -- RE-RUNNABLE. ROLLBACK: supabase/rehearsal/20261224100000_email_choices_and_updates_rollback.sql.
@@ -117,7 +119,13 @@ END
 $$;
 COMMENT ON COLUMN public.users.personal_emails_enabled IS 'Emails about the person''s money and place (payments said to be made to them, receipts, a place offered). email_notifications_enabled is the reminder switch.';
 
--- NOT security definer: current_user tells a direct write (a signed-in client) from a definer function or the service role (the unsubscribe link).
+-- THE OLD SCREEN'S PROMISE (security review 117, M3). The live app's one switch says "Turning this off stops all of them at once" and writes only the old column. So EVERY write of the old
+-- column that does not come through set_email_choices sets BOTH switches the same way (off: both off; on: both on), the old one-click link included. Only set_email_choices sets them
+-- apart: it raises app.email_choices for its own update. (A client cannot call set_config, and faking it would only change what it may already change: its own two switches.)
+--   * an old "off" written over an old "off" still stops everything (a client that writes "off" means off);
+--   * only the person may turn the second switch ON: somebody else's write of the old column (a site admin) can turn both off, never the second one on;
+--   * a signed-in person's direct write of the second column alone is refused (use set_email_choices). The service role may (the unsubscribe link of the second switch).
+-- NOT security definer: current_user tells a direct write (a signed-in client) from a definer function or the service role.
 CREATE OR REPLACE FUNCTION public.guard_email_choices()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -127,12 +135,63 @@ BEGIN
   IF current_user IN ('authenticated', 'anon') AND NEW.personal_emails_enabled IS DISTINCT FROM OLD.personal_emails_enabled AND auth.uid() IS DISTINCT FROM OLD.id THEN
     RAISE EXCEPTION 'Only the person can change which emails they get.' USING ERRCODE = '42501', HINT = 'forbidden';
   END IF;
+  IF coalesce(current_setting('app.email_choices', true), '') = '1' THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.email_notifications_enabled IS DISTINCT FROM OLD.email_notifications_enabled THEN
+    IF NOT NEW.email_notifications_enabled OR auth.uid() IS NULL OR auth.uid() = OLD.id THEN
+      NEW.personal_emails_enabled := NEW.email_notifications_enabled;
+    END IF;
+  ELSIF NEW.personal_emails_enabled IS DISTINCT FROM OLD.personal_emails_enabled THEN
+    IF current_user IN ('authenticated', 'anon') THEN
+      RAISE EXCEPTION 'Reload the page and try again.' USING ERRCODE = '42501', HINT = 'use_set_email_choices';
+    END IF;
+  ELSIF NOT NEW.email_notifications_enabled THEN
+    NEW.personal_emails_enabled := false;
+  END IF;
   RETURN NEW;
 END
 $$;
 REVOKE ALL ON FUNCTION public.guard_email_choices() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS guard_email_choices ON public.users;
-CREATE TRIGGER guard_email_choices BEFORE UPDATE OF personal_emails_enabled ON public.users FOR EACH ROW EXECUTE FUNCTION public.guard_email_choices();
+CREATE TRIGGER guard_email_choices BEFORE UPDATE OF email_notifications_enabled, personal_emails_enabled ON public.users FOR EACH ROW EXECUTE FUNCTION public.guard_email_choices();
+
+-- The one way to set the two switches apart. NULL leaves a switch as it is. A signed-in person: their own only. The service role (the unsubscribe page) names the person.
+CREATE OR REPLACE FUNCTION public.set_email_choices(p_reminders boolean DEFAULT NULL, p_personal boolean DEFAULT NULL, p_user_id uuid DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_who uuid := coalesce(v_uid, p_user_id);
+  v_prev text := coalesce(current_setting('app.email_choices', true), '');
+  v_out jsonb;
+BEGIN
+  IF v_uid IS NULL AND auth.role() IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION 'Please sign in first.' USING ERRCODE = '42501', HINT = 'not_authenticated';
+  END IF;
+  IF v_uid IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
+  END IF;
+  IF v_uid IS NOT NULL AND p_user_id IS NOT NULL AND p_user_id <> v_uid THEN
+    RAISE EXCEPTION 'Only the person can change which emails they get.' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  PERFORM set_config('app.email_choices', '1', true);
+  UPDATE public.users u SET email_notifications_enabled = coalesce(p_reminders, u.email_notifications_enabled), personal_emails_enabled = coalesce(p_personal, u.personal_emails_enabled)
+   WHERE u.id = v_who AND u.deleted_at IS NULL
+   RETURNING jsonb_build_object('reminders', u.email_notifications_enabled, 'personal', u.personal_emails_enabled) INTO v_out;
+  PERFORM set_config('app.email_choices', v_prev, true);
+  IF v_out IS NULL THEN
+    RAISE EXCEPTION 'That account does not exist.' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  RETURN v_out;
+END
+$$;
+REVOKE ALL ON FUNCTION public.set_email_choices(boolean, boolean, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_email_choices(boolean, boolean, uuid) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 2. Messages to the group
@@ -232,6 +291,15 @@ BEGIN
   IF v_body ~ E'[\\x01-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]' THEN
     RAISE EXCEPTION 'Use plain text in the message.' USING ERRCODE = '22023', HINT = 'bad_input';
   END IF;
+  -- a saved door code or Wi-Fi password does not go to the group (review 117, S6): the daily email would carry it, and the group includes people who may not see it.
+  -- Case and spaces are ignored; values shorter than 3 characters are not looked for. The message never quotes the value. (trip_essentials arrives with 20261224110000.)
+  IF to_regclass('public.trip_essentials') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM public.trip_essentials e
+                CROSS JOIN LATERAL (SELECT lower(regexp_replace(e.value, '\s', '', 'g')) AS v) n
+                WHERE e.trip_id = p_trip_id AND char_length(n.v) >= 3 AND strpos(lower(regexp_replace(v_body, '\s', '', 'g')), n.v) > 0) THEN
+      RAISE EXCEPTION 'That message has a saved code or number in it. Take it out: people who are going can see it on Today.' USING ERRCODE = '22023', HINT = 'holds_code';
+    END IF;
+  END IF;
   -- "a day" is the trip's own calendar day
   IF (SELECT count(*) FROM public.trip_updates u WHERE u.trip_id = p_trip_id AND (u.created_at AT TIME ZONE v_zone)::date = (now() AT TIME ZONE v_zone)::date) >= 3 THEN
     RAISE EXCEPTION 'Three messages have gone to the group today. Try again tomorrow.' USING ERRCODE = 'P0001', HINT = 'daily_limit';
@@ -264,10 +332,17 @@ BEGIN
       AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.trip_updates'::regclass AND tgname IN ('aa_guard_archived_trip', 'aa_refuse_deleted_account') AND tgenabled <> 'D') = 2
       AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.users'::regclass AND tgname = 'guard_email_choices' AND tgenabled <> 'D'), 'row security; the archive, deleted-account and second-switch guards are on');
 
-    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set personal_emails_enabled = true where id = %L', v_p));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', 'select public.set_email_choices(NULL, true)');
     PERFORM pg_temp.rh_rec('2a.own_switch', (v_r ->> 'ok')::boolean AND (SELECT personal_emails_enabled AND NOT email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
-    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.users set personal_emails_enabled = false where id = %L', v_p));
-    PERFORM pg_temp.rh_rec('2b.nobody_else', (SELECT personal_emails_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'no row touched'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.set_email_choices(NULL, false, %L)', v_p));
+    PERFORM pg_temp.rh_rec('2b.nobody_else', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'forbidden' AND (SELECT personal_emails_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    -- the live app's one switch, written directly: off means everything off, on means everything on
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set email_notifications_enabled = false where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2c.old_off_is_off', (v_r ->> 'ok')::boolean AND (SELECT NOT personal_emails_enabled AND NOT email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set email_notifications_enabled = true where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2d.old_on_is_on', (v_r ->> 'ok')::boolean AND (SELECT personal_emails_enabled AND email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
+    v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set personal_emails_enabled = false where id = %L', v_p));
+    PERFORM pg_temp.rh_rec('2e.second_switch_by_function_only', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'use_set_email_choices', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
 
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
     UPDATE public.reminder_engine_config SET mode = 'digest_preview';

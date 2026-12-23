@@ -17,6 +17,14 @@ function storeFor(db: SupabaseClient): UnsubscribeStore {
       if (error) throw new Error('update failed')
       return (data ?? []).length > 0
     },
+    async setReminderEmails(userId, enabled) {
+      const { error } = await db.rpc('set_email_choices', { p_reminders: enabled, p_user_id: userId })
+      if (!error) return true
+      if (error.hint === 'not_found') return false
+      // before the second switch there is only the one column
+      if (error.code === 'PGRST202' || error.code === '42883') return await this.setAllEmails(userId, enabled)
+      throw new Error('update failed')
+    },
     async setTripMuted(tripId, userId, muted) {
       const { data, error } = await db.from('trip_participants').update({ reminders_muted: muted }).eq('trip_id', tripId).eq('user_id', userId).select('user_id')
       if (error) {

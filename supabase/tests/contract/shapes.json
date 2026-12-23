@@ -1235,12 +1235,8 @@
   "sent.p_section_id:string",
   "sent:object"
  ],
- "src/lib/queries/useEmailChoices.ts#useEmailChoices.setPersonal table users.update": [
-  "sent.values:array",
-  "sent.values[].personal_emails_enabled:boolean",
-  "sent.values[]:object",
-  "sent.where:array",
-  "sent.where[]:string",
+ "src/lib/queries/useEmailChoices.ts#useEmailChoices.setPersonal rpc set_email_choices": [
+  "sent.p_personal:boolean",
   "sent:object"
  ],
  "src/lib/queries/useEssentials.ts#fetchEssentials rpc get_trip_essentials": [

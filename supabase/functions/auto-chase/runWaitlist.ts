@@ -14,6 +14,7 @@
 // INTERFACE WITH THE WAITLIST RULES (the people migration, W4-A): the engine reads trip_participants.(confirmation_status = 'waitlist',
 // waitlist_offer_expires_at, waitlisted_at | created_at, active) and trips.(capacity_limit, confirmation_enabled). It writes only
 // waitlist_offer_expires_at (compare-and-set), and writes notifications rows. Nothing else is needed from the database.
+import { loadHeldBack } from '../_shared/heldBack.ts'
 import { renderWaitlistOfferEmail } from '../_shared/emailTemplate.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { tripPlaces } from '../_shared/todos/deps/rsvpStanding.ts'
@@ -108,6 +109,9 @@ export async function runWaitlist(
     return !!u && !u.deleted_at
   }
 
+  // their turn is kept (the offer is in the app); only the email is held back
+  const held = await loadHeldBack(db, tripIds)
+
   for (const trip of tripsWithList) {
     try {
       const queue = sortQueue(queueRows.filter((r) => r.trip_id === trip.id))
@@ -159,6 +163,13 @@ export async function runWaitlist(
         if (offerRows.some((r) => r.dedupe_key === key && (isSentRow(r) || r.status === 'skipped'))) continue
         const user = users.get(w.user_id)
         if (user?.deleted_at) continue // nothing to send and nobody to tell
+        if (held(trip.id, w.user_id)) {
+          if (!dry) {
+            const c = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
+            if (c.claimed) await finishNotification(db, c.id, { status: 'skipped', detail: 'not_joined', now })
+          }
+          continue
+        }
         const suppression = decideEmailSuppression({ emailChannelAvailable: sender.available, hasEmailAddress: !!user?.email, emailNotificationsEnabled: wantsPersonal(user) })
         if (!suppression.canSend) {
           const off = suppression.skipReason === 'opt_out'

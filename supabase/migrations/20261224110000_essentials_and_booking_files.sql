@@ -8,6 +8,7 @@ SET LOCAL statement_timeout = '60s';
 --     people who are going ("confirmed"), or everybody active on a trip that does not ask "Are you coming?". Not the waitlist, not "not sure", not people who said no, not people who left
 --     or were removed, not a site admin who is not on the trip, not a deleted account's left-over sign-in.
 --     Who may WRITE essentials: active organisers, only through the two functions, never on an archived trip, at any time before or during it. The values are in this one table: nothing else copies them.
+--   * Receipts: a new path on an expense must be the caller's own upload or one that trip already uses (review 117, S3).
 --   * Booking files: bookings.document_url may hold a file path in the private "receipts" bucket, "<uploader>/bookings/<uuid>.<ext>". Opened under the one rule above; the uploader always
 --     opens their own (own folder). The booking itself (name, day, reference) stays visible to everybody active on the trip. A booking can only be given a file from the caller's OWN folder that nothing else uses, and a receipt's read rule no longer reaches the
 --     bookings folders, so neither can be pointed at somebody else's file. Replaced, removed and orphaned files go to storage_cleanup_queue.
@@ -284,6 +285,42 @@ REVOKE ALL ON FUNCTION public.guard_booking_file() FROM PUBLIC, anon, authentica
 DROP TRIGGER IF EXISTS trigger_guard_booking_file ON public.bookings;
 CREATE TRIGGER trigger_guard_booking_file BEFORE INSERT OR UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION public.guard_booking_file();
 
+-- A RECEIPT PATH IS NOT A KEY (review 117, S3; the hole is older than this batch). Whoever can name a file on an expense of their own trip can open it. So a NEW path on an expense must be
+-- the caller's own upload (their folder), or one this trip's expenses already use (or used). Booking folders never. http(s) links and system writes pass.
+CREATE OR REPLACE FUNCTION public.guard_expense_receipt_file()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_path text := NEW.receipt_url;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.receipt_url IS NOT DISTINCT FROM OLD.receipt_url AND NEW.trip_id IS NOT DISTINCT FROM OLD.trip_id THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  IF v_path IS NULL OR btrim(v_path) = '' OR v_path ~* '^https?:' OR v_uid IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF strpos(v_path, '..') = 0 AND v_path !~ '/bookings/' THEN
+    IF split_part(v_path, '/', 1) = v_uid::text AND split_part(v_path, '/', 2) <> '' THEN
+      RETURN NEW;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.expenses e WHERE e.trip_id = NEW.trip_id AND e.receipt_url = v_path)
+       OR EXISTS (SELECT 1 FROM public.expense_history h WHERE h.trip_id = NEW.trip_id AND (h.before ->> 'receipt_url' = v_path OR h.after ->> 'receipt_url' = v_path)) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'That file can''t be attached. Add it again.' USING ERRCODE = 'P0001', HINT = 'bad_file';
+END
+$$;
+REVOKE ALL ON FUNCTION public.guard_expense_receipt_file() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trigger_guard_expense_receipt_file ON public.expenses;
+CREATE TRIGGER trigger_guard_expense_receipt_file BEFORE INSERT OR UPDATE OF receipt_url, trip_id ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.guard_expense_receipt_file();
+
 -- replaced, removed, booking deleted, trip deleted (the cascade comes here too): the file is queued for removal
 CREATE OR REPLACE FUNCTION public.queue_booking_file()
 RETURNS trigger
@@ -326,7 +363,8 @@ BEGIN
   WHERE o.bucket_id = 'receipts' AND public._is_booking_file(o.name) AND o.created_at < now() - interval '1 day'
     AND NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.document_url = o.name)
     AND NOT EXISTS (SELECT 1 FROM public.expenses e WHERE e.receipt_url = o.name)
-  ON CONFLICT (bucket, path) DO NOTHING;
+  -- one that was looked at and kept (something named it then) is queued again once nothing does
+  ON CONFLICT (bucket, path) DO UPDATE SET done_at = NULL, attempts = 0, reason = excluded.reason WHERE public.storage_cleanup_queue.done_at IS NOT NULL;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
 END

@@ -59,6 +59,10 @@ BEGIN
       (v_trip, v_ids[3], 'participant'::public.participant_role, 'declined', null), (v_trip, v_ids[4], 'participant'::public.participant_role, 'declined', null);
     INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by)
       SELECT v_trip, v_ids[4], v_ids[1], 1, coalesce(t.base_currency, 'GBP'), 'suggested', now(), v_ids[1] FROM public.trips t WHERE t.id = v_trip;
+    -- O, G and N answer for themselves (that is what puts somebody on a trip by their own action); M is only added
+    PERFORM pg_temp.rh_call(v_ids[1], 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_ids[1]));
+    PERFORM pg_temp.rh_call(v_ids[2], 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_ids[2]));
+    PERFORM pg_temp.rh_call(v_ids[3], 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_ids[3]));
     INSERT INTO public.payment_handles (user_id, handles) VALUES (v_ids[1], '{"monzo":"rehearsal"}'::jsonb) ON CONFLICT (user_id) DO UPDATE SET handles = excluded.handles;
     UPDATE public.users SET payment_details = '{"note":"rehearsal free text"}'::jsonb WHERE id = v_ids[1];
     INSERT INTO _rh_ctx VALUES ('trip', v_trip::text), ('o', v_ids[1]::text), ('g', v_ids[2]::text), ('n', v_ids[3]::text), ('m', v_ids[4]::text), ('x', v_ids[5]::text);
@@ -93,11 +97,19 @@ BEGIN
     v_r := pg_temp.rh_call(v_n, 'authenticated', v_read);
     PERFORM pg_temp.rh_rec('2b.not_going_no_money', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0' AND pg_temp.rh_call(v_n, 'authenticated', v_payees) #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_m, 'authenticated', v_read);
-    PERFORM pg_temp.rh_rec('2c.not_going_with_money', v_r #>> '{r}' = '1' AND pg_temp.rh_call(v_m, 'authenticated', v_payees) #>> '{r}' = '1', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    PERFORM pg_temp.rh_rec('2c.not_going_with_money', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0' AND pg_temp.rh_call(v_m, 'authenticated', v_payees) #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_x, 'authenticated', v_read);
     PERFORM pg_temp.rh_rec('2d.stranger', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0' AND pg_temp.rh_call(v_x, 'authenticated', v_payees) #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', v_emails);
-    PERFORM pg_temp.rh_rec('3a.organiser_addresses', (v_r ->> 'ok')::boolean AND (v_r #>> '{r}')::integer >= 4, coalesce(v_r ->> 'hint', v_r ->> 'code', v_r #>> '{r}'));
+    PERFORM pg_temp.rh_rec('3a.organiser_addresses', (v_r ->> 'ok')::boolean AND (v_r #>> '{r}')::integer >= 3, coalesce(v_r ->> 'hint', v_r ->> 'code', v_r #>> '{r}'));
+    -- M was only added: not listed, no email about the trip, until M does something on it
+    PERFORM pg_temp.rh_rec('3c.added_only_not_listed', pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(count(*)) from public.get_trip_emails(%L) where user_id = %L', v_trip, v_m)) #>> '{r}' = '0'
+      AND public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_m::text) AND NOT public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_g::text), 'added only');
+    PERFORM pg_temp.rh_call(v_m, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_m));
+    PERFORM pg_temp.rh_rec('3d.their_own_reply_joins', pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(count(*)) from public.get_trip_emails(%L) where user_id = %L', v_trip, v_m)) #>> '{r}' = '1'
+      AND NOT public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_m::text), 'their own reply');
+    PERFORM pg_temp.rh_rec('1c.fact_is_private', NOT has_table_privilege('authenticated', 'public.trip_joins', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.trip_joins', 'INSERT')
+      AND NOT has_function_privilege('authenticated', 'public.emails_held_back(uuid[])', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._note_own_join(uuid,uuid,text)', 'EXECUTE'), 'database only');
     v_r := pg_temp.rh_call(v_g, 'authenticated', v_emails);
     PERFORM pg_temp.rh_rec('3b.participant_no_addresses', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'not_organizer', coalesce(v_r ->> 'hint', 'it worked'));
     v_r := pg_temp.rh_call(v_n, 'authenticated', 'select to_jsonb(p.id) from public.get_my_profile() p');

@@ -12,6 +12,7 @@ function fakeStore(over: Partial<UnsubscribeStore> = {}) {
   const store: UnsubscribeStore = {
     tripName: () => Promise.resolve('Japan <b>2027</b>'),
     setAllEmails: (u, e) => { calls.push(`all:${u}:${e}`); return Promise.resolve(true) },
+    setReminderEmails: (u, e) => { calls.push(`reminders:${u}:${e}`); return Promise.resolve(true) },
     setTripMuted: (t, u, m) => { calls.push(`trip:${t}:${u}:${m}`); return Promise.resolve('ok') },
     setPersonalEmails: (u, e) => { calls.push(`personal:${u}:${e}`); return Promise.resolve('ok') },
     choices: () => Promise.resolve({ reminders: true, personal: true }),
@@ -97,7 +98,7 @@ Deno.test('store problems: missing column is 503, not a member is 400, a thrown 
 
 Deno.test('every answer says what still comes, for each scope and switch', async () => {
   const still = async (scope: 'all' | 'trip' | 'personal', now: { reminders: boolean; personal: boolean | null }) => {
-    const t = await tok(scope === 'trip' ? { userId: U, scope, tripId: T, issuedAt: 1 } : { userId: U, scope, issuedAt: 1 })
+    const t = await tok(scope === 'trip' ? { userId: U, scope, tripId: T, issuedAt: 1 } : { userId: U, scope, issuedAt: 1, ...(scope === 'all' ? { remindersOnly: true } : {}) })
     const res = await handleUnsubscribe(json({ t, action: 'stop' }), deps(fakeStore({ choices: () => Promise.resolve(now) }).store))
     return (await res.json()).stillComes as string
   }
@@ -143,4 +144,19 @@ Deno.test('the answer says whether the server has two switches, so the page word
   assertEquals(await split({ choices: () => Promise.resolve({ reminders: true, personal: false }) }), true)
   assertEquals(await split({ choices: () => Promise.resolve({ reminders: true, personal: null }) }), false)
   assertEquals(await split({ choices: () => Promise.reject(new Error('down')) }), false)
+})
+
+// Security review 117, M3: a link in an OLD email said "stop all emails" and still means it; a link in a new reminder email stops the reminders only.
+Deno.test('an old "all" link stops everything; a new reminder link stops reminders only', async () => {
+  const old = await tok({ userId: U, scope: 'all', issuedAt: 1 })
+  const reminders = await tok({ userId: U, scope: 'all', remindersOnly: true, issuedAt: 1 })
+  for (const [t, want] of [[old, `all:${U}:false`], [reminders, `reminders:${U}:false`]]) {
+    const { store, calls } = fakeStore()
+    await handleUnsubscribe(oneClick(t), deps(store))
+    assertEquals(calls, [want])
+  }
+  // what the page is told still comes, before anything is pressed: nothing but sign-in for the old link
+  const ask = async (t: string) => (await (await handleUnsubscribe(json({ t, action: 'check' }), deps(fakeStore().store))).json()).stillComes as string
+  assertEquals(await ask(old), 'Sign-in emails always come.')
+  assert((await ask(reminders)).includes('somebody says they paid you'))
 })

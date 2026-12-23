@@ -3,11 +3,12 @@
  *
  * Clears the in-memory query cache, the saved bits in localStorage / sessionStorage that belong to a person
  * (drafts, applied-suggestion marks, payment and receipt tokens, dismissed cards), the share-target cache (which can
- * hold shared photos), then signs out and goes to the login page with a full replace (no flash of a missing page).
+ * hold shared photos) and the booking files kept on the device (tickets with names and barcodes), then signs out and goes to the login page with a full replace (no flash of a missing page).
  */
 import { supabase } from './supabase'
 import { queryClient } from './queries/queryClient'
 import { appPath } from './appPath'
+import { KEPT_FILES_CACHE } from './offline/savedCopy'
 
 /** Key prefixes the app writes to localStorage for a signed-in person. */
 export const LOCAL_STORAGE_PREFIXES = ['draft:', 'trips:', 'trips.', 'trips-chat-undone', 'proposal-applied:']
@@ -71,10 +72,12 @@ export async function clearLocalTraces(): Promise<void> {
   queryClient.clear()
   removeKeysWithPrefix(safeStore('localStorage'), LOCAL_STORAGE_PREFIXES, KEEP_ON_SIGN_OUT)
   removeKeysWithPrefix(safeStore('sessionStorage'), SESSION_STORAGE_PREFIXES, KEEP_ON_SIGN_OUT)
-  try {
-    if (typeof caches !== 'undefined') await caches.delete(SHARE_TARGET_CACHE)
-  } catch {
-    /* Cache Storage unavailable */
+  for (const name of [SHARE_TARGET_CACHE, KEPT_FILES_CACHE]) {
+    try {
+      if (typeof caches !== 'undefined') await caches.delete(name)
+    } catch {
+      /* Cache Storage unavailable */
+    }
   }
 }
 

@@ -177,7 +177,7 @@ Deno.test('waitlist dry run: it writes nothing and says what it would do', async
 
 Deno.test('waitlist: a live run lapses expired offers through the database rule (it records when), and a dry run does not call it', async () => {
   const calls: Array<[string, Record<string, unknown>]> = []
-  const record = (fn: string, args: Record<string, unknown>) => { calls.push([fn, args]); return Promise.resolve({ data: 0, error: null }) }
+  const record = (fn: string, args: Record<string, unknown>) => { calls.push([fn, args]); return Promise.resolve({ data: fn === 'emails_held_back' ? [] : 0, error: null }) }
   const live = world(waitSeed())
   ;(live.db as unknown as { rpc: typeof record }).rpc = record
   await live.run()

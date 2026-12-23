@@ -111,6 +111,33 @@ describe('115 section 2: contact details', () => {
   })
 })
 
+describe('security review 117: the calls a person makes themself', () => {
+  it('somebody only added to a trip is not listed until they act on it; set_email_choices answers the two switches; a saved code is refused with words', async () => {
+    const trip = await seedTrip([ANNA])
+    await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'participant')`, [trip, BEN])
+    const listed = async () => (((await sb.rpc('get_trip_emails', { p_trip_id: trip })).data ?? []) as Array<{ user_id: string }>).map((r) => r.user_id).sort()
+    sb.signIn(ORG)
+    expect(await listed()).toEqual([ORG, ANNA].sort())
+    sb.signIn(BEN)
+    expect((await sb.from('trip_participants').update({ confirmation_status: 'interested' }).eq('trip_id', trip).eq('user_id', BEN)).error).toBeNull()
+    sb.signIn(ORG)
+    expect(await listed()).toEqual([ORG, ANNA, BEN].sort())
+
+    sb.signIn(BEN)
+    expect((await sb.rpc('set_email_choices', { p_reminders: false, p_personal: true })).data).toEqual({ reminders: false, personal: true })
+    expect((await sb.from('users').update({ email_notifications_enabled: false }).eq('id', BEN)).error).toBeNull() // the live app's switch
+    expect(await one(`select personal_emails_enabled p from public.users where id = $1`, [BEN])).toEqual({ p: false })
+    expect((await sb.rpc('set_email_choices', { p_reminders: true, p_personal: true })).error).toBeNull()
+
+    await sb.admin(`update public.reminder_engine_config set mode = 'live'`)
+    sb.signIn(ORG)
+    expect((await sb.rpc('save_trip_essential', { p_trip_id: trip, p_item: { kind: 'door', label: 'Door', value: 'ZX 9021' }, p_client_id: uuid() })).error).toBeNull()
+    const told = await sb.rpc('tell_group', { p_trip_id: trip, p_kind: 'note', p_body: 'the code is zx9021', p_client_id: uuid() })
+    expect([told.error?.hint, told.error?.message.includes('9021')]).toEqual(['holds_code', false])
+    sb.reset()
+  })
+})
+
 describe('115 section 4: the join page', () => {
   it('shows no message written before the box existed, no total of places and no passed reply-by date', async () => {
     const trip = await seedTrip([ANNA])

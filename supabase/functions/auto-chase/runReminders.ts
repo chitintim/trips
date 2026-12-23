@@ -4,6 +4,7 @@
 // to-do ladder, `paused` -> all of it off. Messages to the group
 // (collectUpdates.ts) need only `paused` to be off. One trip failing (a failed read, a bad row) skips THAT TRIP for this run and nothing else: its items are
 // dropped as a whole, so a half-read trip can never chase people for something they already did.
+import { loadHeldBack } from '../_shared/heldBack.ts'
 import { actionRemindersOn, summaryRemindersOn } from '../_shared/chaseSettings.ts'
 import { collectActions } from './collectActions.ts'
 import { collectCheckin, collectConditionalDates, collectMissingTravel, collectNoTransport, collectQuestions, collectRsvp, collectUnclaimed, type CollectCtx } from './collectChase.ts'
@@ -72,6 +73,8 @@ export async function runReminders(
     }
   }
 
-  const out = await runDigests(db, sender, now, opts, { items, trips: tripsById, muted, users })
+  // somebody only added to a trip by somebody else gets nothing arising from it (reminders and group messages alike)
+  const held = await loadHeldBack(db, items.map((i) => i.tripId))
+  const out = await runDigests(db, sender, now, opts, { items: items.filter((i) => !held(i.tripId, i.userId)), trips: tripsById, muted, users })
   return { ...out, scanned_trips: scanned, failed_trips: failed }
 }

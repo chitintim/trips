@@ -8,4 +8,6 @@ SELECT
   (SELECT public IS FALSE AND file_size_limit <= 3145728 FROM storage.buckets WHERE id = 'receipts') AS bucket_private_and_limited,
   to_regnamespace('cron') IS NOT NULL AS cron_present,
   (SELECT count(*) FROM public.bookings WHERE document_url IS NOT NULL AND document_url !~* '^\s*https?:' AND btrim(document_url) <> '') AS bookings_with_other_text,
-  (SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts' AND split_part(name, '/', 2) = 'bookings') AS files_already_in_booking_folders;
+  (SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts' AND split_part(name, '/', 2) = 'bookings') AS files_already_in_booking_folders,
+  -- information: receipt files named by expenses of more than one trip (a path planted before this guard would show here; look at any that is not zero)
+  (SELECT count(*) FROM (SELECT receipt_url FROM public.expenses WHERE receipt_url IS NOT NULL AND receipt_url !~* '^https?:' AND btrim(receipt_url) <> '' GROUP BY receipt_url HAVING count(DISTINCT trip_id) > 1) x) AS receipts_named_by_more_than_one_trip;

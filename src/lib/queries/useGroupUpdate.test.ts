@@ -80,3 +80,16 @@ describe('useEmailChoices', () => {
     await waitFor(() => expect(h.result.current).toMatchObject({ split: true, personal: false }))
   })
 })
+
+describe('useEmailChoices.setPersonal', () => {
+  it('goes through set_email_choices: a direct write of the column is refused by the database', async () => {
+    db.row = { data: { personal_emails_enabled: true }, error: null }
+    db.rpc.mockResolvedValue({ data: { reminders: true, personal: false }, error: null })
+    const h = renderHook(() => useEmailChoices('u1'), { wrapper })
+    await waitFor(() => expect(h.result.current.split).toBe(true))
+    await h.result.current.setPersonal(false)
+    expect(db.rpc).toHaveBeenCalledWith('set_email_choices', { p_personal: false })
+    db.rpc.mockResolvedValue({ data: null, error: { message: 'x' } })
+    await expect(h.result.current.setPersonal(true)).rejects.toThrow("Couldn't save that.")
+  })
+})

@@ -142,6 +142,13 @@ BEGIN
   PERFORM pg_temp.p('old.person.role', 'me', format('select public.set_participant_role(%L::uuid, %L::uuid, ''organizer'')', t, m2));
   PERFORM pg_temp.p('old.join_link.already_on', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_code', true)));
   PERFORM pg_temp.p('old.profile.full_save', 'm', format('update public.users set full_name = full_name, first_name = first_name, last_name = last_name, avatar_url = avatar_url, avatar_data = avatar_data, email_notifications_enabled = email_notifications_enabled where id=%L', m));
+  -- the live app's one email switch promises that off stops everything (20261224100000 makes a second switch; a direct write of the old one must set both)
+  PERFORM pg_temp.p('old.emails.off', 'm', format('update public.users set email_notifications_enabled = false where id=%L', m));
+  PERFORM pg_temp.chk('old.emails.off_means_off', format('(select not u.email_notifications_enabled and coalesce((to_jsonb(u) ->> ''personal_emails_enabled'')::boolean, false) is false from public.users u where u.id=%L)', m));
+  PERFORM pg_temp.p('old.emails.on', 'm', format('update public.users set email_notifications_enabled = true where id=%L', m));
+  PERFORM pg_temp.chk('old.emails.on_means_on', format('(select u.email_notifications_enabled and coalesce((to_jsonb(u) ->> ''personal_emails_enabled'')::boolean, true) from public.users u where u.id=%L)', m));
+  -- an organiser changes somebody's reply straight in the table (old screens still may)
+  PERFORM pg_temp.p('old.person.reply_by_organiser', 'me', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id=%L and user_id=%L', t, m2));
   PERFORM pg_temp.p('old.upload.receipt', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''receipts'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
   PERFORM pg_temp.p('old.upload.avatar', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
   PERFORM pg_temp.p('old.announcement.make', 'me', format('insert into public.site_announcements(id, title, body_md, ends_at, created_by) values (%L, ''probe'', ''probe'', now() + interval ''1 day'', %L)', pg_temp.id('ann'), me));

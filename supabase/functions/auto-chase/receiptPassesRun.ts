@@ -21,6 +21,7 @@ import {
 import type { AdminClient, ReceiptNoticeSenders } from './receiptSenders.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
 import { archivedTripIds } from '../_shared/tripArchived.ts'
+import { loadHeldBack } from '../_shared/heldBack.ts'
 import { type EmailChoiceRow, readWithChoices, wantsReminders } from '../_shared/paymentNoticeSwitches.ts'
 import { decideResultSequence, RECEIPT_RESULT_KIND } from '../_shared/receiptNoticeCore.ts'
 
@@ -109,7 +110,8 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
             'id, email, email_notifications_enabled', (cols) => admin.from('users').select(cols).in('id', toRemind))
           if (oErr) throw oErr
           const cannot = new Set((people ?? []).filter((p) => !p.email || !wantsReminders(p)).map((p) => p.id))
-          for (const userId of toRemind) if (!cannot.has(userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
+          const held = await loadHeldBack(admin, [r.trip_id])
+          for (const userId of toRemind) if (!cannot.has(userId) && !held(r.trip_id, userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
           continue
         }
         for (const userId of toRemind) {

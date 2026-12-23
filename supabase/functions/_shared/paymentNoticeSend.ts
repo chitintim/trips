@@ -20,6 +20,7 @@ export interface SupabaseClient {
   rpc(fn: string, args: Record<string, unknown>): Query
 }
 import { tripIsArchived } from './tripArchived.ts'
+import { loadHeldBack } from './heldBack.ts'
 import type { EmailSender } from './emailSender.ts'
 import { type LinkSettings, personalEmailLinks, readWithChoices } from './paymentNoticeSwitches.ts'
 import {
@@ -80,13 +81,14 @@ interface UserRow {
   email_notifications_enabled: boolean | null
   personal_emails_enabled?: boolean | null
   deleted_at?: string | null
+  not_joined?: boolean
 }
 
 const USER_COLS = 'id, email, full_name, first_name, email_notifications_enabled'
 
 /** Payment emails are about the person's money: the second switch (the only one before it exists). */
 const factsOf = (u: UserRow, sender: EmailSender) => ({
-  email: u.email, emailNotificationsEnabled: u.email_notifications_enabled, personalEmailsEnabled: u.personal_emails_enabled, deletedAt: u.deleted_at, channelAvailable: sender.available,
+  email: u.email, emailNotificationsEnabled: u.email_notifications_enabled, personalEmailsEnabled: u.personal_emails_enabled, deletedAt: u.deleted_at, channelAvailable: sender.available, notJoined: u.not_joined,
 })
 
 async function loadContext(admin: SupabaseClient, settlementId: string) {
@@ -103,7 +105,8 @@ async function loadContext(admin: SupabaseClient, settlementId: string) {
     readWithChoices<UserRow[]>(USER_COLS, (cols) => admin.from('users').select(cols).in('id', [settlement.from_user_id, settlement.to_user_id])),
   ])
   if (!trip) return null
-  const byId = new Map((users ?? []).map((u) => [u.id, u]))
+  const held = await loadHeldBack(admin, [settlement.trip_id])
+  const byId = new Map((users ?? []).map((u) => [u.id, { ...u, not_joined: held(settlement.trip_id, u.id) }]))
   return {
     settlement,
     trip: trip as { id: string; name: string; base_currency: string; settlement_snapshot: unknown },

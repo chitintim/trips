@@ -269,7 +269,7 @@
   const EDGE_CALLER_SIGN_IN = ['consume_rate_limit', 'is_trip_participant', 'is_trip_organizer', 'is_admin', 'send_receipt_to_table']
   eq('every RPC an edge function calls with the person\'s own sign-in is granted to signed-in people', EDGE_CALLER_SIGN_IN.filter(r => !L.auth.includes(r) || !rpcs.functions.includes(r)), [])
   const missingEdge = []
-  for (const r of rpcs.functions) if (![...L.anon, ...L.auth, ...L.svc, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'service_role'); if (!f.n || !f.x) missingEdge.push(r) }
+  for (const r of rpcs.functions) if (![...L.anon, ...L.auth, ...L.svc, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'service_role'); if ((!f.n && !FOURTH_NEW.has(r)) || (f.n && !f.x)) missingEdge.push(r) }
   eq('every other RPC an edge function calls is at least granted to the service role', missingEdge, [])
   const live = await owner(`select p.proname, p.oid::regprocedure::text sig, has_function_privilege('anon', p.oid, 'EXECUTE') a, has_function_privilege('authenticated', p.oid, 'EXECUTE') u, has_function_privilege('service_role', p.oid, 'EXECUTE') s,
       exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee = 0) pub from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'

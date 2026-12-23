@@ -44,6 +44,8 @@ export async function seedTrip(people: string[] = [ANNA, BEN, CAT], extra: { sta
   ])
   await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'organizer') on conflict (trip_id, user_id) do update set role = 'organizer', active = true`, [id, ORG])
   for (const p of people) await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'participant') on conflict (trip_id, user_id) do nothing`, [id, p])
+  // everybody here is a long-standing member: on the trip by their own action (20261224130000). The added-only person has a case of their own (ruled115.test.ts).
+  await sb.admin(`insert into public.trip_joins(trip_id, user_id) select trip_id, user_id from public.trip_participants where trip_id = $1 on conflict do nothing`, [id])
   if (extra.status) await sb.admin(`update public.trips set status = $2 where id = $1`, [id, extra.status])
   return id
 }

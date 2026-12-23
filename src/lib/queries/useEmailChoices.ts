@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
+import { callRpc } from '../callRpc'
 
 /** The person's two email switches. */
 export interface UseEmailChoicesResult {
@@ -30,8 +31,9 @@ export function useEmailChoices(userId: string | undefined): UseEmailChoicesResu
 
   const setPersonal = async (on: boolean) => {
     if (!userId || !split) throw new Error("This isn't switched on yet.")
-    const { data: rows, error } = await supabase.from('users').update({ personal_emails_enabled: on } as never).eq('id', userId).select('id')
-    if (error || !rows?.length) throw new Error("Couldn't save that. Try again.")
+    // the two switches are set apart only through this function: a direct write of the old one sets both (20261224100000)
+    const { error } = await callRpc('set_email_choices', { p_personal: on })
+    if (error) throw new Error("Couldn't save that. Try again.")
     client.setQueryData(emailChoicesKey(userId), on)
   }
 

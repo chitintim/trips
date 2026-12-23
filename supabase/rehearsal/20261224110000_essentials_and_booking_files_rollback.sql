@@ -4,6 +4,8 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+DROP TRIGGER IF EXISTS trigger_guard_expense_receipt_file ON public.expenses;
+DROP FUNCTION IF EXISTS public.guard_expense_receipt_file();
 DO $$
 BEGIN
   IF to_regnamespace('cron') IS NOT NULL AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'queue-orphan-booking-files') THEN

@@ -60,6 +60,7 @@ function fakeAdmin(
   const client = {
     from: (n: string) => builder(n),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined (joinedByOwnAction.test.ts covers the rest)
       calls.rpc.push({ fn, args })
       const data = rpc(fn, args)
       if (data && typeof data === 'object' && '__error' in (data as object)) return Promise.resolve({ data: null, error: { message: 'rpc failed' } })

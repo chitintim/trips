@@ -1,4 +1,5 @@
 -- Undoes 20261224120000_invites_and_replies_for_someone.sql. WHO WROTE EACH REPLY AND EVERY "show this on the invitation" TICK ARE LOST (the replies themselves and the activity lines stay).
+-- Put back with them: an organiser's direct write of somebody's reply is no longer marked, and whoever once made a trip can again switch its replies off.
 -- The app then stops offering "reply for someone" by itself (it looks for the columns), and the invitation page shows what it showed before.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -37,6 +38,9 @@ $$;
 CREATE TRIGGER guard_participant_self_update
   BEFORE UPDATE OF active, waitlist_offer_expires_at, role ON public.trip_participants
   FOR EACH ROW EXECUTE FUNCTION public.guard_participant_self_update();
+DROP TRIGGER IF EXISTS zz_guard_trip_invite_message ON public.trips;
+DROP FUNCTION IF EXISTS public.guard_trip_invite_message();
+ALTER TABLE public.trips DROP COLUMN IF EXISTS message_on_invite_by;
 ALTER TABLE public.trips DROP COLUMN IF EXISTS message_on_invite;
 ALTER TABLE public.trip_participants DROP COLUMN IF EXISTS reply_set_by;
 ALTER TABLE public.trip_participants DROP COLUMN IF EXISTS reply_set_at;

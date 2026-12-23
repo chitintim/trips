@@ -11,6 +11,7 @@ import { tripIsArchived } from './tripArchived.ts'
 import { tripZone } from './time/tripToday.ts'
 import { isValidZone } from './time/zones.ts'
 import type { EmailSender } from './emailSender.ts'
+import { loadHeldBack } from './heldBack.ts'
 import { emailsProfileUrl, type LinkSettings, personalEmailLinks, readWithChoices } from './paymentNoticeSwitches.ts'
 import { unsubscribePageUrl, unsubscribeUrlFor } from './unsubscribeToken.ts'
 import { bothOnTrip, claimDedupe, type SupabaseClient, userCanManageTrip } from './paymentNoticeSend.ts'
@@ -69,6 +70,7 @@ interface ExpenseRow {
   claims_closed_at: string | null
 }
 interface UserRow {
+  not_joined?: boolean
   time_zone?: string | null
   id: string
   email: string | null
@@ -109,6 +111,7 @@ const factsOf = (u: UserRow, sender: EmailSender, about: 'money' | 'reminder') =
   personalEmailsEnabled: about === 'money' ? u.personal_emails_enabled : undefined,
   deletedAt: u.deleted_at,
   channelAvailable: sender.available,
+  notJoined: u.not_joined,
 })
 
 async function loadContext(admin: SupabaseClient, expenseId: string, userId: string): Promise<Loaded> {
@@ -131,7 +134,13 @@ async function loadContext(admin: SupabaseClient, expenseId: string, userId: str
   const trip = t as TripRow
   const ids = [userId, expense.paid_by].filter((x): x is string => !!x)
   const { data: users } = await readWithChoices<UserRow[]>(USER_COLS, (cols) => admin.from('users').select(cols).in('id', ids))
-  const byId = new Map((users ?? []).map((u) => [u.id, u]))
+  let held: Awaited<ReturnType<typeof loadHeldBack>>
+  try {
+    held = await loadHeldBack(admin, [trip.id])
+  } catch {
+    return { ok: false, reason: 'state_failed' }
+  }
+  const byId = new Map((users ?? []).map((u) => [u.id, { ...u, not_joined: held(trip.id, u.id) }]))
   return {
     ok: true,
     expense,

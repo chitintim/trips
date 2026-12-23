@@ -62,7 +62,7 @@ export async function personalEmailLinks(
   settings: LinkSettings = {},
 ): Promise<{ unsubscribeUrl: string | undefined; footer: EmailFooterLinks }> {
   const two = hasTwoSwitches(user)
-  const url = user ? await unsubscribeUrlFor({ userId: user.id, scope: two ? 'personal' : undefined, secret: settings.secret, functionsBaseUrl: settings.functionsBaseUrl }) : null
+  const url = user ? await unsubscribeUrlFor({ userId: user.id, scope: two ? 'personal' : 'everything', secret: settings.secret, functionsBaseUrl: settings.functionsBaseUrl }) : null
   return {
     unsubscribeUrl: url ?? undefined,
     footer: {

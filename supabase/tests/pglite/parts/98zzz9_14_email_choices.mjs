@@ -38,7 +38,7 @@
     eq(`email choices (${tag}): people who had emails off keep both off, everybody else both on`,
       await own(`select count(*)::int n from users where personal_emails_enabled <> email_notifications_enabled`), [{ n: 0 }])
     // a later choice survives a second run
-    ok(`email choices (${tag}): a person changes their own switch`, (await as(P(3), `update users set personal_emails_enabled = true where id = $1`, [P(3)])).n === 1)
+    ok(`email choices (${tag}): a person changes their own switch`, !(await as(P(3), `select set_email_choices(null, true)`)).e)
     await apply(FILE + '.sql')
     eq(`email choices (${tag}): re-running does not switch it off again`, await own(`select personal_emails_enabled v from users where id = $1`, [P(3)]), [{ v: true }])
     const T = '10000000-0000-0000-0000-000000001401'

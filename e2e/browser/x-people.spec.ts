@@ -110,6 +110,19 @@ test('give them a place: nothing by opening the sheet; a second organiser hears 
   expect(mock.writesTo('rpc/grant_trip_place').map((w) => w.body)).toEqual([{ p_trip_id: ID.tripPlan, p_user_id: ID.gina }])
 })
 
+test('waiting on somebody who has not joined: said where "Reminded" was, and the message to everybody still names them', async ({ page, mock }) => {
+  test.skip(NO_CONTACTS, 'needs useTripEmails')
+  mock.notJoined.add(ID.nora)
+  await signIn(page, mock)
+  await page.goto(`${T}?tab=console`)
+  const panel = page.getByRole('dialog').last()
+  const nora = panel.getByRole('button', { name: new RegExp(`^${user(mock, ID.nora).full_name}`) })
+  await expect(nora).toContainText("hasn't joined yet")
+  await nora.click()
+  await expect(panel.getByText(`${user(mock, ID.nora).first_name} hasn't joined yet. No emails go out to somebody who hasn't opened the trip link.`)).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Send the trip link' })).toBeVisible()
+})
+
 test('adding somebody says to send them the link', async ({ page, mock }) => {
   test.skip(NO_CONTACTS, 'needs useTripEmails')
   mock.override({ match: (t) => t === 'rpc/list_addable_people', body: [{ id: 'u-new', full_name: 'Rosa Lind', first_name: 'Rosa', last_name: 'Lind', avatar_url: null, avatar_data: null, was_removed: false }] })

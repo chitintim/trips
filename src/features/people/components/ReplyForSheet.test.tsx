@@ -14,7 +14,9 @@ const view = (status: string) => (
   </ToastProvider>
 )
 
-beforeEach(() => setReply.mockReset())
+beforeEach(() => {
+  setReply.mockReset()
+})
 
 describe('ReplyForSheet', () => {
   it('says they will see it, and a full trip says they are on the waitlist', async () => {
@@ -35,5 +37,33 @@ describe('ReplyForSheet', () => {
     expect(screen.getByRole('status').textContent).toContain("Priya's reply changed while you had this open. It now says Not going.")
     fireEvent.click(screen.getByRole('button', { name: 'Save reply' }))
     expect(setReply).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['they_said_no', 'They said they are not going themselves. Ask them to change it.'],
+    ['they_said_yes', 'They said they are going themselves. Only they can change that.'],
+    ['trip_over', 'This trip is over'],
+    ['replies_off', 'Replies are not switched on for this trip'],
+    ['archived', "This trip is archived, so it can't be changed. An organiser can unarchive it from the trip menu."],
+  ])('%s is said in the sheet and the choice is taken back', async (hint, message) => {
+    setReply.mockImplementation(async () => {
+      throw Object.assign(new Error(message), { hint })
+    })
+    renderWithProviders(view('declined'))
+    fireEvent.click(screen.getByRole('radio', { name: /^Going/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save reply' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message.replace(/\.?$/, '.')))
+    expect(screen.getByRole('radio', { name: /^Going/ }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.queryByText("Couldn't save their reply")).toBeNull()
+  })
+
+  it('says that writing it down is not joining, only for somebody who has not joined', () => {
+    const line = "This doesn't count as joining. Send them the trip link as well."
+    renderWithProviders(
+      <ToastProvider>
+        <ReplyForSheet tripId="t1" person={priya('pending')} notJoined setReply={setReply} onClose={() => {}} />
+      </ToastProvider>
+    )
+    expect(screen.getByText(line)).toBeTruthy()
   })
 })

@@ -478,6 +478,8 @@ export class MockBackend {
   }
 
   private rest(route: Route, request: Request, method: string, table: string, url: URL, body: any) {
+    // group messages: the table the app looks for first is not there yet (a test that needs it seeds `db.trip_updates`)
+    if (table === 'trip_updates' && !this.db.trip_updates) return this.json(route, { code: 'PGRST205', message: "Could not find the table 'public.trip_updates' in the schema cache" }, 404)
     const rows = (this.db[table] ??= [])
     const headers = request.headers()
     const wantsObject = (headers['accept'] ?? '').includes('vnd.pgrst.object')
@@ -572,8 +574,6 @@ export class MockBackend {
       case 'get_invitation_preview':
         return ok([{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: db.trips[0].start_date, end_date: db.trips[0].end_date, accent_seed: ID.tripPlan, estimated_cost: 500, cost_currency: 'GBP', confirmed_count: 3, organizer_first_name: 'Olive' }])
       case 'log_client_error':
-        return ok(null)
-      case 'get_trip_essentials':
         return ok(null)
       case 'set_my_time_zone':
       case 'mark_chat_seen':
@@ -754,10 +754,29 @@ export class MockBackend {
       case 'claim_todo':
         write()
         return ok(null)
+      // Functions of the fourth batch: "not available", as a database without them answers. A test that needs one says so with an override.
+      case 'group_updates_go_out':
+      case 'tell_group':
+      case 'set_reply_for':
+      case 'set_email_choices':
+      case 'save_trip_essential':
+      case 'delete_trip_essential':
+      case 'get_payees':
+      case 'get_trip_emails':
+      case 'get_my_profile':
+      case 'list_users_for_admin':
+      case 'get_trip_people':
+      case 'get_unplaced_people':
+      case 'grant_trip_place':
+        return this.missingFunction(route, name)
       default:
         this.unhandled.push(`rpc ${name}`)
-        return this.json(route, { code: 'PGRST202', message: `Could not find the function public.${name}(args) in the schema cache` }, 404)
+        return this.missingFunction(route, name)
     }
+  }
+
+  private missingFunction(route: Route, name: string) {
+    return this.json(route, { code: 'PGRST202', message: `Could not find the function public.${name}(args) in the schema cache` }, 404)
   }
 
   private touch(expenseId: string) {

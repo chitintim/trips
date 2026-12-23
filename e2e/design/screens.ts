@@ -129,6 +129,33 @@ async function settleUp(ctx: Ctx) {
   await tap(ctx, 'Settle up', ctx.page.getByRole('button', { name: 'Settle up', exact: true }))
   await sheet(ctx)
 }
+/**
+ * The organiser's "Ramen crawl booking fee" with a receipt of one kind: a photo, a PDF, or a picture whose link fails. `archived` makes the trip
+ * read-only, so the expense opens as its detail and not in the editor.
+ */
+const RECEIPT_FILES = { photo: 'jpg', pdf: 'pdf', failed: 'gone.jpg' } as const
+function receiptRow(nn: number, kind: keyof typeof RECEIPT_FILES, archived: boolean): Screen {
+  return {
+    nn,
+    screen: 'money',
+    state: `${archived ? 'expense-read-only' : 'expense-editor'}-receipt-${kind}`,
+    viewer: 'organiser',
+    url: `${J}/money`,
+    before: ({ mock }) => {
+      if (archived) mock.db.trips.find((t) => t.id === D.japow)!.archived_at = at(-1)
+      mock.db.expenses.find((e) => e.id === D.expPlain)!.receipt_url = `${P.olivia}/ramen.${RECEIPT_FILES[kind]}`
+      if (kind === 'failed') mock.override({ match: (t) => t.includes('object/sign') && t.includes('gone'), status: 404, body: { message: 'not found' } })
+    },
+    act: async (c) => {
+      await editExpense(c, 'Ramen crawl booking fee')
+      const square = dialog(c.page).locator('[data-receipt-preview]')
+      await expect(square).toHaveAttribute('data-receipt-preview', kind === 'photo' ? 'picture' : kind)
+      await square.scrollIntoViewIfNeeded()
+      await idle(c.page)
+    },
+  }
+}
+
 /** The dinner question, in its own sheet. */
 async function dinnerQuestion(ctx: Ctx) {
   await planLens(ctx, 'Questions')
@@ -1173,4 +1200,10 @@ export const SCREENS: Screen[] = [
       await dialog(c.page).getByRole('listitem').last().scrollIntoViewIfNeeded()
     },
   },
+  receiptRow(142, 'photo', true),
+  receiptRow(143, 'pdf', true),
+  receiptRow(144, 'failed', true),
+  receiptRow(145, 'photo', false),
+  receiptRow(146, 'pdf', false),
+  receiptRow(147, 'failed', false),
 ]

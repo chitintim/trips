@@ -363,7 +363,10 @@ test.describe('a map without pictures', () => {
         await page.goto(`${T}/plan`)
         await lens(page, 'Map')
         const list = page.getByTestId('map-list')
-        await expect(list.getByRole('button')).toHaveCount(await page.locator('.trips-pin').count())
+        // The map draws after the list: wait for its pins, then for one row each (a count read once is often 0).
+        const pins = page.locator('.trips-pin')
+        await expect(pins.first()).toBeAttached()
+        await expect.poll(async () => (await list.getByRole('button').count()) - (await pins.count())).toBe(0)
         const row = list.getByRole('button', { name: /^Supper/ })
         await expect(row).toContainText(place.name)
         await expect(row).toContainText(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/)

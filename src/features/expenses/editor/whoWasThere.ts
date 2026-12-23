@@ -31,10 +31,18 @@ export function lastTime(
   return { ids, patch: { participantIds: ids, ...(shares && { splitMode: 'shares', splitEntries: shares }) } }
 }
 
-/** "You, Jun, Elif and Tom". */
+/** A line of names this long or longer is said short (long small text is hard to read). */
+const NAMES_TOO_LONG = 120
+const joined = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
+
+/** "You, Jun, Elif and Tom"; a long list is "You, Jun, Elif and 5 more" (the split itself shows everybody). */
 export function namesList(ids: string[], me: string, nameOf: (id: string) => string): string {
   const words = [...ids].sort((a, b) => Number(b === me) - Number(a === me)).map((id) => (id === me ? 'You' : nameOf(id)))
-  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+  let said = joined(words)
+  for (let shown = 3; said.length >= NAMES_TOO_LONG && shown > 0; shown--) {
+    if (shown < words.length - 1) said = joined([...words.slice(0, shown), `${words.length - shown} more`])
+  }
+  return said
 }
 
 /** Somebody ticked who, by their own travel details, was not there on the day, and has not been asked about. */

@@ -328,7 +328,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
                     rows={5}
                     maxLength={1000}
                     showCount
-                    helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs.'}
+                    helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs. Anyone with the invite link can read this.'}
                   />
                   <Button variant="quiet" size="sm" onClick={() => updateField('showPreview', !values.showPreview)}>
                     {values.showPreview ? 'Hide preview' : 'Show preview'}

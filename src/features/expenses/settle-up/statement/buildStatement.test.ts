@@ -5,7 +5,7 @@ import { computeBalances, withMoneyParticipants } from '../../lib/balances'
 import type { ExpenseWithDetails } from '../../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../../lib/queries/useSettlements'
 import { buildStatement } from './buildStatement'
-import { buildStatementCsv, minorToDecimal, statementFilename } from './statementCsv'
+import { buildStatementCsv, conversionLine, minorToDecimal, statementFilename } from './statementCsv'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any
@@ -96,5 +96,14 @@ describe('statement hand cases', () => {
   it('makes a safe file name', () => {
     expect(statementFilename('Café / Rome 2026!', 'Zoë O\'Neil')).toBe('statement-Cafe-Rome-2026-Zoe-O-Neil.csv')
     expect(statementFilename('', '')).toBe('statement-trip.csv')
+  })
+})
+
+describe('an expense in another currency', () => {
+  it('shows what was paid, the rate and what it came to, on the statement and in its CSV', () => {
+    const e = { id: 'x', description: 'Ramen', amount: 5500, currency: 'JPY', fx_rate: 0.0052, paid_by: 'a', payment_date: '2027-01-05', ai_parsed: false, line_items: [], claims: [], splits: [{ user_id: 'a', amount: 5500 }] } as never
+    const statement = buildStatement({ userId: 'a', expenses: [e], settlements: [], participantIds: ['a'], baseCurrency: 'GBP', nameOf: () => 'Ada' })
+    expect(conversionLine(statement.expenses[0], 'GBP')).toBe('¥5,500 at 0.0052 = £28.60')
+    expect(buildStatementCsv(statement, { tripName: 'Japow', personName: 'Ada' })).toContain('"¥5,500 at 0.0052 = £28.60"')
   })
 })

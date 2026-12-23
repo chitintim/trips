@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { offerable } from '../../../lib/deletedMember'
 import { Modal, Button, Select, Input, TextArea, SegmentedControl, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
-import { useParticipants, useTrip } from '../../../lib/queries/useTrip'
+import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queries/useTrip'
+import { useExpenses } from '../../../lib/queries/useExpenses'
+import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { computeRemainingSuggestions } from './settleUpLogic'
+import { buildSettleUpPeople } from './settleUpPeople'
+import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
+import { amountText as moneyText } from './pay/providers'
+import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
+import { currencySymbol, formatMoney } from '../lib/formatMoney'
 import { useRecordPayment, overDebtFigures, duplicateOf, invalidateAfterPaymentChange, isOnRecord, readPaymentsNow, type RecordPaymentResult } from '../../../lib/queries/useRecordPayment'
 import { confirmReceivedPayment } from '../../../lib/queries/useSettlements'
 import { refusedAnyway } from './recordRefusal'
@@ -27,7 +35,7 @@ import {
 } from './recordPaymentLogic'
 import { PayOptions } from './pay/PayOptions'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
-import { clearPayment, startPayment } from './pay/pendingPayment'
+import { clearPayment, rememberPayment, startPayment } from './pay/pendingPayment'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 
@@ -40,25 +48,29 @@ export interface RecordPaymentSheetProps {
   frozen: boolean
   /** Start with this person chosen (e.g. from a row). */
   presetOtherUserId?: string
+  /** Start with this amount filled in, as typed. */
+  presetAmountText?: string
+  /** Opened from "Change the details" on the "Did you pay?" question: the question is not asked again inside. */
+  fromQuestion?: boolean
 }
 
 // one-primary: "Record it anyway" replaces the submit button, never beside it
-function blankForm(otherUserId = ''): RecordPaymentForm {
-  return { direction: 'i_paid', otherUserId, amountText: '', method: 'Cash', customMethod: '', paidOn: todayLocal(), note: '' }
+function blankForm(otherUserId = '', amountText = ''): RecordPaymentForm {
+  return { direction: 'i_paid', otherUserId, amountText, method: 'Bank transfer', customMethod: '', paidOn: todayLocal(), note: '' }
 }
 
 /**
  * "Record a payment": "I paid Sam £40" (or "Sam paid me £40") at any time, without freezing the trip. One idempotent save: the id is chosen when the sheet opens,
  * so a double tap or a retry records it once. The payer's record waits for the receiver to confirm; the receiver's own record counts at once.
  */
-export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, frozen, presetOtherUserId }: RecordPaymentSheetProps) {
+export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, frozen, presetOtherUserId, presetAmountText, fromQuestion }: RecordPaymentSheetProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const { data: participants = [] } = useParticipants(tripId)
   const record = useRecordPayment(tripId)
   const tripName = useTrip(isOpen ? tripId : undefined).data?.name ?? 'Trip'
 
-  const initial = useRef(blankForm(presetOtherUserId))
+  const initial = useRef(blankForm(presetOtherUserId, presetAmountText))
   const [form, setForm] = useState<RecordPaymentForm>(initial.current)
   const key = draftKey(form, baseCurrency)
   const [saving, dispatch] = useReducer(recordPaymentState, undefined, () => openState(key, newExpenseClientId()))
@@ -77,7 +89,10 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
-      const seeded = blankForm(presetOtherUserId)
+      const seeded = blankForm(presetOtherUserId, presetAmountText)
+      setSuggestionUsed(false)
+      setForeign(null)
+      autoNote.current = ''
       initial.current = seeded
       setForm(seeded)
       dispatch({ type: 'open', key: draftKey(seeded, baseCurrency), clientId: newExpenseClientId() })
@@ -87,14 +102,63 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
       submitting.current = false
     }
     wasOpen.current = isOpen
-  }, [isOpen, presetOtherUserId, baseCurrency])
+  }, [isOpen, presetOtherUserId, presetAmountText, baseCurrency])
+
+  // My suggested payments (to open with the largest filled in) and the trip's foreign rates.
+  const openTripId = isOpen && !frozen ? tripId : undefined
+  const { data: expensesData } = useExpenses(openTripId)
+  const { data: settlements } = useSettlements(openTripId)
+  const { data: carryovers = [] } = useSettlementCarryovers(openTripId)
+  const { data: allParticipants = [] } = useAllParticipants(openTripId)
+  const expenses = useMemo(() => expensesData?.expenses ?? [], [expensesData])
+  const mySuggestions = useMemo(() => {
+    if (!user || !expensesData || !settlements) return []
+    const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency, active: participants, all: allParticipants })
+    const both = [true, false].flatMap((simplify) => computeRemainingSuggestions(expenses, settlements, people, baseCurrency, simplify, carryovers).map((t) => ({ ...t, simplify })))
+    return both.filter((t) => t.from === user.id || t.to === user.id)
+  }, [user, expensesData, expenses, settlements, carryovers, baseCurrency, participants, allParticipants])
+  const suggestedFor = (otherId: string, direction: PaymentDirection) => {
+    const t = mySuggestions.find((s) => s.simplify && (direction === 'i_paid' ? s.from === user?.id && s.to === otherId : s.to === user?.id && s.from === otherId))
+    return t ? moneyText(toMinorUnits(t.amount, baseCurrency), baseCurrency) : ''
+  }
+
+  // Filled in once, when the figures arrive, and only into a form nobody has touched: a figure never changes under the person after that.
+  const [suggestionUsed, setSuggestionUsed] = useState(false)
+  useEffect(() => {
+    // (`form !== initial.current`: the person has typed, or the form is still being seeded afresh in this same pass)
+    if (!isOpen || frozen || suggestionUsed || !expensesData || !settlements || form !== initial.current) return
+    setSuggestionUsed(true)
+    if (presetOtherUserId || presetAmountText) return
+    const largest = mySuggestions.filter((t) => t.simplify && t.from === user?.id).sort((a, b) => b.amount - a.amount)[0]
+    if (!largest) return
+    const seeded = blankForm(largest.to, moneyText(toMinorUnits(largest.amount, baseCurrency), baseCurrency))
+    initial.current = seeded
+    setForm(seeded)
+  }, [isOpen, frozen, suggestionUsed, expensesData, settlements, mySuggestions, presetOtherUserId, presetAmountText, form, user?.id, baseCurrency])
+
+  // "Paid in another currency?": null while closed.
+  const rates = useMemo(() => tripForeignRates(expenses, baseCurrency), [expenses, baseCurrency])
+  const [foreign, setForeign] = useState<{ currency: string; text: string } | null>(null)
+  const autoNote = useRef('')
+  const foreignRate = foreign ? rates.find((r) => r.currency === foreign.currency) : undefined
+  const paidForeign = (next: { currency: string; text: string }) => {
+    setForeign(next)
+    const rate = rates.find((r) => r.currency === next.currency)
+    const parsed = parseMoneyInput(next.text, next.currency)
+    if (!rate || !parsed.ok || parsed.minor <= 0) return
+    const minor = inTripCurrencyMinor(parsed.value, rate, baseCurrency)
+    const note = `${formatMoney(parsed.value, next.currency)} in cash`
+    const keepNote = form.note !== '' && form.note !== autoNote.current
+    autoNote.current = note
+    patch({ amountText: minor > 0 ? moneyText(minor, baseCurrency) : '', method: 'Cash', ...(keepNote ? {} : { note }) })
+  }
 
   // a changed payment is a new one: the question goes and a new id is chosen (before the next tap can be handled)
   useLayoutEffect(() => {
     dispatch({ type: 'draft', key, clientId: newExpenseClientId() })
   }, [key])
 
-  const isDirty = form.amountText !== '' || form.note !== '' || form.otherUserId !== initial.current.otherUserId
+  const isDirty = form.amountText !== initial.current.amountText || form.note !== '' || form.otherUserId !== initial.current.otherUserId
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   // nothing is written while the question shows, so closing then is like closing any other time
   const handleClose = () => confirmClose(onClose)
@@ -112,6 +176,13 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     if ('amountText' in p || 'otherUserId' in p || 'direction' in p) setWarning(null)
     setError(null)
   }
+
+  // People I owe or who owe me first, then everybody else.
+  const related = new Set(mySuggestions.map((t) => (t.from === user?.id ? t.to : t.from)))
+  const option = (p: (typeof others)[number]) => ({ value: p.user_id, label: p.user.full_name || p.user.email || 'Someone' })
+  const first = others.filter((p) => related.has(p.user_id)).map(option)
+  const rest = others.filter((p) => !related.has(p.user_id)).map(option)
+  const personOptions = first.length > 0 && rest.length > 0 ? [...first, { value: 'someone-else', label: 'Someone else', disabled: true }, ...rest] : [...first, ...rest]
 
   const check = validateRecordPayment(form, baseCurrency, todayLocal())
   const name = form.otherUserId ? otherName(form.otherUserId) : 'them'
@@ -204,6 +275,18 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     save(duplicate.confirmOver)
   }
 
+  const started = (method: string) => ({
+    userId: user?.id ?? '',
+    tripId,
+    settlementId: null,
+    toUserId: form.otherUserId,
+    toName: name,
+    amountMinor: check.ok ? toMinorUnits(check.amountMajor, baseCurrency) : 0,
+    currency: baseCurrency,
+    method,
+    clientId,
+  })
+
   const showQuietAmountError = !check.ok && check.field === 'amount' && !check.quiet
 
   return (
@@ -235,16 +318,22 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               { value: 'they_paid', label: 'They paid me' },
             ]}
             value={form.direction}
-            onChange={(direction) => patch({ direction })}
+            // a figure that was filled in for one way round is not carried to the other
+            onChange={(direction) => patch(form.amountText === suggestedFor(form.otherUserId, form.direction) && form.amountText ? { direction, amountText: suggestedFor(form.otherUserId, direction) } : { direction })}
           />
 
           <Select
             id="rec-person"
             label={form.direction === 'i_paid' ? 'Who did you pay?' : 'Who paid you?'}
             placeholder="Choose a person"
-            options={others.map((p) => ({ value: p.user_id, label: p.user.full_name || p.user.email || 'Someone' }))}
+            options={personOptions}
             value={form.otherUserId}
-            onChange={(e) => patch({ otherUserId: e.target.value })}
+            onChange={(e) => {
+              const otherUserId = e.target.value
+              // nor one filled in for one person to the next
+              const filledIn = form.amountText === '' || form.amountText === suggestedFor(form.otherUserId, form.direction)
+              patch(filledIn ? { otherUserId, amountText: suggestedFor(otherUserId, form.direction) } : { otherUserId })
+            }}
           />
 
           <Input
@@ -257,6 +346,28 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             error={showQuietAmountError && !check.ok ? check.reason : undefined}
             placeholder="0.00"
           />
+
+          {rates.length > 0 &&
+            (foreign && foreignRate ? (
+              <div className="space-y-2">
+                {rates.length > 1 && (
+                  <Select label="Which currency?" options={rates.map((r) => ({ value: r.currency, label: r.currency }))} value={foreign.currency} onChange={(e) => paidForeign({ currency: e.target.value, text: foreign.text })} />
+                )}
+                <Input
+                  id="rec-foreign"
+                  label={`${form.direction === 'i_paid' ? 'I paid' : 'They paid'} ${currencySymbol(foreign.currency)}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={foreign.text}
+                  onChange={(e) => paidForeign({ currency: foreign.currency, text: e.target.value })}
+                  helperText={`At the trip's latest rate, ${Number(foreignRate.rate.toPrecision(6))}. Change the amount or the note if you agreed otherwise.`}
+                />
+              </div>
+            ) : (
+              <Button type="button" variant="quiet" onClick={() => setForeign({ currency: rates[0].currency, text: '' })}>
+                Paid in another currency?
+              </Button>
+            ))}
 
           <Select
             label="How was it paid?"
@@ -279,13 +390,13 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               amountMinor={toMinorUnits(check.amountMajor, baseCurrency)}
               currency={baseCurrency}
               tripName={tripName}
+              payerName={participants.find((p) => p.user_id === user.id)?.user?.full_name ?? ''}
               canPay
-              onStart={(method) =>
-                startPayment({ userId: user.id, tripId, settlementId: null, toUserId: form.otherUserId, toName: name, amountMinor: toMinorUnits(check.amountMajor, baseCurrency), currency: baseCurrency, method, clientId })
-              }
+              onStart={(method) => startPayment(started(method))}
+              onRemember={() => rememberPayment(started('Bank transfer'))}
             />
           )}
-          <PayReturnPrompt tripId={tripId} userId={user?.id} onDone={onClose} />
+          {!fromQuestion && <PayReturnPrompt tripId={tripId} userId={user?.id} onDone={onClose} changeable={false} />}
 
           {warning && (
             <p className="text-body text-[var(--text-warn)]" role="alert">

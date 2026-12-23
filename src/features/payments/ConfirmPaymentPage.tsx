@@ -92,7 +92,7 @@ export function ConfirmPaymentPage() {
               {answer === 'yes' ? COPY.yesButton(payment) : COPY.noButton(payment)}
             </Button>
             <Button variant="quiet" onClick={change} disabled={busy}>
-              {COPY.changeAnswer}
+              {COPY.changeAnswer(answer)}
             </Button>
           </div>
         )}

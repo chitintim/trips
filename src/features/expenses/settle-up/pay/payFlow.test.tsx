@@ -16,7 +16,7 @@ import { renderWithProviders } from '../../../../test/renderWithProviders'
 import { ToastProvider } from '../../../../components/ui'
 import { PayOptions } from './PayOptions'
 import { PayReturnPrompt } from './PayReturnPrompt'
-import { clearPayment, startPayment } from './pendingPayment'
+import { askAboutPayment, clearPayment, rememberPayment, startPayment } from './pendingPayment'
 import { EMPTY_PAYEE, type Payee } from './usePayees'
 
 const payee: Payee = {
@@ -202,5 +202,43 @@ describe('the return question', () => {
     window.localStorage.setItem('trips:pay-return', JSON.stringify({ userId: 'other', tripId: 't1', settlementId: null, toUserId: 'sam', toName: 'Sam', amountMinor: 5200, currency: 'GBP', method: 'Monzo', clientId: 'c2', startedAt: Date.now() }))
     ui()
     expect(question()).toBeNull()
+  })
+})
+
+describe('"I\'ve paid this" and the copy buttons', () => {
+  const p = { userId: 'me', tripId: 't1', settlementId: null, toUserId: 'sam', toName: 'Sam', currency: 'GBP', method: 'Bank transfer' }
+  const show = (nowMinor: number | null = null) =>
+    renderWithProviders(
+      <ToastProvider>
+        <PayReturnPrompt tripId="t1" userId="me" changeable={false} suggestedNowMinor={() => nowMinor} />
+      </ToastProvider>
+    )
+
+  it('asks at once', () => {
+    show()
+    act(() => askAboutPayment({ ...p, amountMinor: 5200, clientId: 'a' }))
+    expect(question()).toBeTruthy()
+  })
+
+  it('a copy does not ask while the person is still here; "I\'ve paid this" then asks about the copied figure and says it moved', () => {
+    show(6400)
+    act(() => rememberPayment({ ...p, amountMinor: 5200, clientId: 'a' }))
+    expect(question()).toBeNull()
+    act(() => askAboutPayment({ ...p, amountMinor: 6400, clientId: 'b' }))
+    expect(question()).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('The amount has changed to £64.00 since.')
+  })
+
+  it('copying the same figure again does not hide a question already showing', () => {
+    show()
+    act(() => askAboutPayment({ ...p, amountMinor: 5200, clientId: 'a' }))
+    act(() => rememberPayment({ ...p, amountMinor: 5200, clientId: 'b' }))
+    expect(question()).toBeTruthy()
+  })
+
+  it('says when nothing is suggested to them any more', () => {
+    show(0)
+    act(() => askAboutPayment({ ...p, amountMinor: 5200, clientId: 'a' }))
+    expect(screen.getByRole('status').textContent).toBe('Nothing is suggested to Sam any more. Check before you say yes.')
   })
 })

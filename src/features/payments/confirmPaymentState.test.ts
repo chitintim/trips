@@ -104,6 +104,7 @@ describe('no token and returning links', () => {
     expect(COPY.askedAgainHelp).toBe("We've emailed you a new link, or open the payment in the app.")
     expect(COPY.retracted('Salim')).toBe("Salim's payment is no longer marked as paid.")
     expect(COPY.told('Salim')).toBe("You told Salim it hasn't arrived.")
-    expect(COPY.changeAnswer).toBe('Change my answer')
+    expect(COPY.changeAnswer('yes')).toBe("No, I haven't received it")
+    expect(COPY.changeAnswer('no')).toBe('Yes, I received it')
   })
 })

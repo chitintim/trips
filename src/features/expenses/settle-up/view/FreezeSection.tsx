@@ -2,6 +2,7 @@
 import { Banner, Button, Card, SegmentedControl } from '../../../../components/ui'
 import { DISPUTED_PAYMENT_PAUSE } from '../paymentDispute'
 import { UNFREEZE_BLOCKED_BY_DUPLICATES } from '../settlementFreeze'
+import { whoFreezesLine } from '../messages'
 
 function DisputeReason({ onShow }: { onShow: () => void }) {
   return (
@@ -16,7 +17,9 @@ function DisputeReason({ onShow }: { onShow: () => void }) {
 
 export function FreezeSection({
   canManageTrip,
-  askOrganisers,
+  organiserNames,
+  onAskThem,
+  bare = false,
   filled,
   simplify,
   onSimplify,
@@ -28,7 +31,11 @@ export function FreezeSection({
   onShowDisputed,
 }: {
   canManageTrip: boolean
-  askOrganisers: string
+  organiserNames: ReadonlyArray<string>
+  /** Writes the message to an organiser. */
+  onAskThem: () => void
+  /** Inside the closing card: no box of its own. */
+  bare?: boolean
   filled: boolean
   simplify: boolean
   onSimplify: (on: boolean) => void
@@ -39,26 +46,35 @@ export function FreezeSection({
   blockedByDisputes: boolean
   onShowDisputed: () => void
 }) {
+  const Box = bare ? 'div' : Card
   return (
-    <Card className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-body text-[var(--text-primary)]">Minimise payments</span>
-        <SegmentedControl
-          aria-label="Minimise payments"
-          value={simplify ? 'on' : 'off'}
-          onChange={(v) => onSimplify(v === 'on')}
-          options={[
-            { value: 'on', label: 'On' },
-            { value: 'off', label: 'Off' },
-          ]}
-        />
-      </div>
+    <Box className="space-y-3">
       {canManageTrip ? (
-        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={onFreeze} disabled={disabled || freezing} isLoading={freezing}>
-          Freeze balances
-        </Button>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-body text-[var(--text-primary)]">Fewest payments</span>
+            <SegmentedControl
+              aria-label="Fewest payments"
+              value={simplify ? 'on' : 'off'}
+              onChange={(v) => onSimplify(v === 'on')}
+              options={[
+                { value: 'on', label: 'On' },
+                { value: 'off', label: 'Off' },
+              ]}
+            />
+          </div>
+          <p className="text-meta text-[var(--text-muted)]">Fewer transfers. Nobody&apos;s total changes.</p>
+          <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={onFreeze} disabled={disabled || freezing} isLoading={freezing}>
+            Freeze balances
+          </Button>
+        </>
       ) : (
-        <p className="text-meta text-[var(--text-muted)]">{askOrganisers} to freeze balances</p>
+        <div className="space-y-1">
+          <p className="text-meta text-[var(--text-muted)]">{whoFreezesLine(organiserNames)}</p>
+          <Button variant="quiet" onClick={onAskThem}>
+            Ask them
+          </Button>
+        </div>
       )}
       {reasons.map(
         (reason) =>
@@ -69,7 +85,7 @@ export function FreezeSection({
           )
       )}
       {blockedByDisputes && <DisputeReason onShow={onShowDisputed} />}
-    </Card>
+    </Box>
   )
 }
 
@@ -98,9 +114,10 @@ export function FrozenSection({
   return (
     <div className="space-y-2">
       <Banner title="Balances frozen">
-        {archived ? 'These are the payments listed when balances were frozen.' : 'Expense edits are blocked while frozen. Unfreezing is audit-logged to the activity feed.'}
+        {archived ? 'These are the payments listed when balances were frozen.' : 'Totals are locked. An organiser can unlock them, and everybody can see that they did.'}
         {!canManageTrip && !archived && <span className="block text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>}
       </Banner>
+      {canManageTrip && !archived && <p className="text-meta text-[var(--text-muted)]">Before unfreezing: payments already made stay. New amounts may differ.</p>}
       {canManageTrip && (
         <div className="flex flex-wrap gap-2">
           {settleAll && (

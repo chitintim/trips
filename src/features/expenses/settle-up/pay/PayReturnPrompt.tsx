@@ -16,14 +16,54 @@ import { overDebtWarning, PAYMENT_CHECK_FAILED, recordPaymentErrorMessage } from
 import { refusedAnyway } from '../recordRefusal'
 import { clearPayment, usePendingPayment, type PendingPayment } from './pendingPayment'
 import { buildPayReturnDetails } from '../paymentPayloads'
+import { amountText } from './providers'
+import { RecordPaymentSheet } from '../RecordPaymentSheet'
 
-export function PayReturnPrompt({ tripId, userId, onDone, primary = false }: { tripId: string; userId: string | undefined; onDone?: () => void; primary?: boolean }) {
-  // `primary`: "Yes" is the screen's one filled button (false inside a sheet that has its own, or while something waits to be confirmed).
-  const pending = usePendingPayment(tripId, userId)
-  return pending ? <Question key={`${pending.clientId}:${pending.startedAt}`} pending={pending} onDone={onDone} primary={primary} /> : null
+export interface PayReturnPromptProps {
+  tripId: string
+  userId: string | undefined
+  onDone?: () => void
+  /** "Yes" is the screen's one filled button (false inside a sheet that has its own, or while something waits to be confirmed). */
+  primary?: boolean
+  /** What is suggested to this person now (minor units; 0 = nothing), or null when the screen cannot tell. */
+  suggestedNowMinor?: (toUserId: string) => number | null
+  /** "Change the details" is offered for a payment that would be recorded new (false inside the sheet it opens). */
+  changeable?: boolean
 }
 
-function Question({ pending, onDone, primary }: { pending: PendingPayment; onDone?: () => void; primary: boolean }) {
+export function PayReturnPrompt({ tripId, userId, onDone, primary = false, suggestedNowMinor, changeable = true }: PayReturnPromptProps) {
+  const pending = usePendingPayment(tripId, userId)
+  // held here, not in the question: copying something inside the sheet starts the question afresh and must not close it
+  const [changing, setChanging] = useState<PendingPayment | null>(null)
+  return (
+    <>
+      {pending && (
+        <Question
+          key={`${pending.clientId}:${pending.startedAt}`}
+          pending={pending}
+          onDone={onDone}
+          primary={primary}
+          now={pending.settlementId ? null : (suggestedNowMinor?.(pending.toUserId) ?? null)}
+          onChange={changeable && !pending.settlementId ? () => setChanging(pending) : undefined}
+        />
+      )}
+      {changing && (
+        <RecordPaymentSheet
+          isOpen
+          fromQuestion
+          onClose={() => setChanging(null)}
+          tripId={tripId}
+          baseCurrency={changing.currency}
+          frozen={false}
+          presetOtherUserId={changing.toUserId}
+          presetAmountText={amountText(changing.amountMinor, changing.currency)}
+        />
+      )}
+    </>
+  )
+}
+
+function Question({ pending, onDone, primary, now, onChange }: { pending: PendingPayment; onDone?: () => void; primary: boolean; now: number | null; onChange?: () => void }) {
   const { tripId, settlementId, toName, amountMinor, currency, method } = pending
   const { showToast } = useToast()
   const { data: settlements } = useSettlements(tripId)
@@ -130,6 +170,11 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
     <div role="region" aria-label="Did you pay?" className="space-y-2">
       <Banner title={`Did you pay ${toName} ${money}?`}>
         <p className="text-meta text-[var(--text-secondary)]">Only say yes once the money has gone. {toName} is then asked to confirm it arrived.</p>
+        {now !== null && now !== amountMinor && (
+          <p className="pt-2 text-[var(--text-warn)]" role="status">
+            {now > 0 ? `The amount has changed to ${formatMoneyMinor(now, currency)} since.` : `Nothing is suggested to ${toName} any more. Check before you say yes.`}
+          </p>
+        )}
         {warning && (
           <p className="pt-2 text-[var(--text-warn)]" role="alert">
             {warning}
@@ -148,6 +193,11 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
           <Button type="button" variant="quiet" disabled={working} onClick={clearPayment}>
             Not yet
           </Button>
+          {onChange && !warning && (
+            <Button type="button" variant="quiet" disabled={working} onClick={onChange}>
+              Change the details
+            </Button>
+          )}
         </div>
       </Banner>
     </div>

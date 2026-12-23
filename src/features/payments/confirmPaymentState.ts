@@ -140,7 +140,8 @@ export const COPY = {
   toldHelp: (payer: string) => `We're waiting for ${payer} to respond. If it turns up, you can still confirm it in the app.`,
   yesButton: (p: PaymentSummary) => `Yes, I received ${p.formatted} from ${p.payerName}`,
   noButton: (p: PaymentSummary) => `Tell ${p.payerName} it hasn't arrived`,
-  changeAnswer: 'Change my answer',
+  // the other answer, in its own words
+  changeAnswer: (answer: Answer) => (answer === 'yes' ? "No, I haven't received it" : 'Yes, I received it'),
   rateLimited: 'Too many attempts. Please wait a few minutes and try again.',
   error: "Couldn't do that. Check your connection and try again.",
   confirmedLine: (payer: string) => `Thanks, you've confirmed it. ${payer} will see it's received.`,

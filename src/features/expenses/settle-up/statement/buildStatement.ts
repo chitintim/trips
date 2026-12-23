@@ -25,6 +25,8 @@ export interface StatementExpenseLine {
   paidMinor: number
   /** This person's share of it (base minor). */
   shareMinor: number
+  /** Set for an expense in another currency: the whole expense as paid, the rate, and what it came to (base minor). */
+  converted?: { amount: number; currency: string; rate: number; baseMinor: number }
 }
 
 export interface StatementMissingRateLine {
@@ -108,7 +110,8 @@ export function buildStatement(input: BuildStatementInput): Statement {
     totalPaid += paid
     totalShare += share
     if (paid !== 0 || share !== 0) {
-      lines.push({ expenseId: e.id, date: e.payment_date ?? '', description: e.description, paidById: e.paid_by, paidByName: nameOf(e.paid_by), paidMinor: paid, shareMinor: share })
+      const converted = e.currency !== baseCurrency && e.fx_rate != null ? { amount: Number(e.amount), currency: e.currency, rate: Number(e.fx_rate), baseMinor: l.totalBaseMinor } : undefined
+      lines.push({ expenseId: e.id, date: e.payment_date ?? '', description: e.description, paidById: e.paid_by, paidByName: nameOf(e.paid_by), paidMinor: paid, shareMinor: share, ...(converted && { converted }) })
     }
   }
 

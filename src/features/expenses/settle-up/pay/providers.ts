@@ -42,9 +42,9 @@ export function amountText(minor: number, currency: string): string {
   return `${digits.slice(0, -exp)}.${digits.slice(-exp)}`
 }
 
-/** A short reference a UK bank accepts (18 characters, plain letters, numbers and spaces), from the trip's name. */
-export function paymentReference(tripName: string): string {
-  const clean = tripName
+/** A short reference a UK bank accepts (18 characters, plain letters, numbers and spaces): the payer's first name, then the trip's name. */
+export function paymentReference(tripName: string, payerName = ''): string {
+  const clean = `${payerName.trim().split(/\s+/)[0]} ${tripName}`
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^A-Za-z0-9 ]+/g, ' ')

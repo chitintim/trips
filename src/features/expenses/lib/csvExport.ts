@@ -57,6 +57,8 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
     'Currency',
     'Base amount',
     'Base currency',
+    'Rate',
+    'Rate date',
     'Split type',
     'Itemized',
     'Splits (name:amount)',
@@ -81,6 +83,9 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
       e.currency,
       baseAmount,
       baseCurrency && lines ? baseCurrency : '',
+      // only where something was converted
+      e.currency === baseCurrency ? '' : (e.fx_rate ?? ''),
+      e.currency === baseCurrency ? '' : (e.fx_rate_date ?? ''),
       splitType,
       itemized ? 'yes' : 'no',
       splitsSummary,
@@ -90,18 +95,30 @@ export function buildExpenseLedgerCsv(expenses: ExpenseWithDetails[], userName: 
   return [header, ...rows].join('\n')
 }
 
-/** Builds the settlement summary CSV: one row per settlement payment. */
+export interface CsvPayment {
+  from: string
+  to: string
+  amount: number
+  currency: string
+}
+
+/** The stored status, in the words the app uses. */
+const STATUS_WORDS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
+
+/** Builds the settlement summary CSV: one row per settlement payment, then "Who pays whom": what is still to be paid. */
 export function buildSettlementSummaryCsv(
   settlements: Settlement[],
   userName: CsvUserLookup,
   /** Memos are private to payer, payee and trip managers; omit to include all. */
-  canSeeMemo: (s: Settlement) => boolean = () => true
+  canSeeMemo: (s: Settlement) => boolean = () => true,
+  whoPaysWhom: ReadonlyArray<CsvPayment> = []
 ): string {
   const header = toRow(['From', 'To', 'Amount', 'Currency', 'Status', 'Settled at', 'Notes'])
   const rows = settlements.map((s) =>
-    toRow([userName(s.from_user_id), userName(s.to_user_id), s.amount, s.currency ?? '', s.status, s.settled_at, canSeeMemo(s) ? s.notes ?? '' : ''])
+    toRow([userName(s.from_user_id), userName(s.to_user_id), s.amount, s.currency ?? '', STATUS_WORDS[s.status] ?? s.status, s.settled_at, canSeeMemo(s) ? s.notes ?? '' : ''])
   )
-  return [header, ...rows].join('\n')
+  const still = whoPaysWhom.length === 0 ? [] : ['', toRow(['Who pays whom']), toRow(['From', 'To', 'Amount', 'Currency']), ...whoPaysWhom.map((p) => toRow([p.from, p.to, p.amount, p.currency]))]
+  return [header, ...rows, ...still].join('\n')
 }
 
 /** Triggers a browser download of the given CSV text as a Blob (no dependency, plain DOM APIs). */

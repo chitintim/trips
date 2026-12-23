@@ -70,3 +70,12 @@ describe('reference', () => {
     expect(paymentReference(name).length).toBeLessThanOrEqual(18)
   })
 })
+
+describe('the reference', () => {
+  it("starts with the payer's first name, still at most 18 letters, digits and spaces", () => {
+    expect(paymentReference('Japow 2027', 'Priya Raman')).toBe('Priya Japow 2027')
+    expect(paymentReference('Sicily sailing trip', 'Zoë-Anne Smith')).toBe('Zoe Anne Sicily sa')
+    expect(paymentReference('Japow 2027', '')).toBe('Japow 2027')
+    expect(paymentReference("Jun's: ski!", 'Jun')).toMatch(/^[A-Za-z0-9 ]{1,18}$/)
+  })
+})

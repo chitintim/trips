@@ -67,3 +67,19 @@ describe('csvEscape formula guard', () => {
     expect(csv).toContain(",'-note")
   })
 })
+
+describe('rates and who pays whom', () => {
+  it('names the rate and its date for a converted expense only', () => {
+    const e = { id: 'e1', description: 'Dinner', amount: 5500, currency: 'JPY', fx_rate: 0.0052, fx_rate_date: '2027-01-05', base_currency_amount: 28.6, paid_by: 'a', payment_date: '2027-01-05', category: 'food', ai_parsed: false, splits: [], line_items: [], claims: [] } as unknown as ExpenseWithDetails
+    const [header, row] = buildExpenseLedgerCsv([e], (id) => id, 'GBP').split('\n')
+    expect(header).toContain('Base currency,Rate,Rate date,Split type')
+    expect(row).toContain('28.6,GBP,0.0052,2027-01-05,equal')
+    expect(buildExpenseLedgerCsv([{ ...e, currency: 'GBP', fx_rate: 1 }], (id) => id, 'GBP').split('\n')[1]).toContain('GBP,,,equal')
+  })
+
+  it('adds "Who pays whom" under the payments, and writes statuses in words', () => {
+    const csv = buildSettlementSummaryCsv([st('1', 'a', 'b', '')], (id) => id, undefined, [{ from: 'a', to: 'b', amount: 12.5, currency: 'GBP' }])
+    expect(csv).toContain(',Received,')
+    expect(csv.split('\n').slice(-4)).toEqual(['', 'Who pays whom', 'From,To,Amount,Currency', 'a,b,12.5,GBP'])
+  })
+})

@@ -24,6 +24,10 @@ export interface PayOptionsProps {
   canPay: boolean
   /** The person set out to pay this way (tapped a link or copied details). */
   onStart: (method: string) => void
+  /** They copied the amount, the reference or the details: remember the payment. */
+  onRemember?: () => void
+  /** Whose first name the reference starts with. */
+  payerName?: string
 }
 
 /** A link drawn as an outlined button. */
@@ -31,9 +35,9 @@ const LINK_CLASS = `${OUTLINED_LINK} w-full`
 
 const COPY_LABEL: Record<string, string> = { wise: 'Copy Wise email', fps: 'Copy FPS ID', uk_bank: 'Copy bank details' }
 
-export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, onStart }: PayOptionsProps) {
+export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, onStart, onRemember, payerName }: PayOptionsProps) {
   if (amountMinor <= 0) return null
-  const reference = paymentReference(tripName)
+  const reference = paymentReference(tripName, payerName)
   const all = payOptions(payee.handles, amountMinor, currency, reference)
   const options = canPay ? all : all.filter((o) => o.kind === 'copy')
   const cannot = canPay ? unusableProviders(payee.handles, currency) : []
@@ -79,7 +83,7 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
               <PayText text={notes} />
             </p>
           )}
-          <CopyButton label="Copy details" text={formatPaymentDetailsForCopy(payee.other)} />
+          <CopyButton label="Copy details" text={formatPaymentDetailsForCopy(payee.other)} onCopy={canPay ? onRemember : undefined} />
         </div>
       )}
 
@@ -95,8 +99,8 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
             <p className="break-words text-meta text-[var(--text-secondary)]">
               <PayLine label="Reference" value={reference} />
             </p>
-            <CopyButton label={`Copy amount ${money}`} text={amountText(amountMinor, currency)} />
-            <CopyButton label="Copy reference" text={reference} />
+            <CopyButton label={`Copy amount ${money}`} text={amountText(amountMinor, currency)} onCopy={onRemember} />
+            <CopyButton label="Copy reference" text={reference} onCopy={onRemember} />
           </div>
           <p className="text-meta text-[var(--text-muted)]">These open another app or copy details. {TRUST_LINE}</p>
         </>

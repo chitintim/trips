@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Card, Row, Section, Skeleton, useToast } from '../../../components/ui'
+import { Banner, Button, Card, Disclosure, Row, Section, Skeleton, useToast } from '../../../components/ui'
+import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
+import { tripLink } from '../../../lib/share/tripLinks'
+import { formatDateShort } from '../../../lib/time'
+import { useOnline } from '../../../lib/useOnline'
 import { ExpenseFetchErrorState } from '../components/ExpenseFetchErrorState'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses, type ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -33,6 +37,10 @@ import { DuplicatePaymentsNotice } from './DuplicatePaymentsNotice'
 import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, FREEZE_BLOCKED_BY_DUPLICATES } from './settlementFreeze'
 import { displayNames } from '../claims/claimNames'
 import { askOrganisersLine } from '../../people/lib/peopleSummary'
+import { freezeRequestMessage, reminderMessage, whoPaysWhomMessage } from './messages'
+import { whyThisPerson } from './whyThisPerson'
+import { formatMoney } from '../lib/formatMoney'
+import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
@@ -62,7 +70,7 @@ import { PayOptions } from './pay/PayOptions'
 import { PayLine, PayText } from './pay/PayText'
 import { handleChangeLine } from './pay/changeLine'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
-import { startPayment, usePendingPayment } from './pay/pendingPayment'
+import { askAboutPayment, rememberPayment, startPayment, usePendingPayment } from './pay/pendingPayment'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
 import { formatSortCode } from './pay/handles'
 import { newExpenseClientId } from '../editor/clientId'
@@ -74,6 +82,7 @@ import { settleStatement } from './settleStatement'
 import { settleUpPrimary } from './settleUpPrimary'
 import { PaymentCard, type PaymentContext } from './view/PaymentCard'
 import { SuggestedRows } from './view/SuggestedRows'
+import { ClosingCard } from './view/ClosingCard'
 import { FreezeSection, FrozenSection } from './view/FreezeSection'
 import { CarriedOver, OtherTripsDisclosure } from './view/OtherTrips'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
@@ -150,6 +159,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const [simplify, setSimplify] = useState(true)
   const [recordOpen, setRecordOpen] = useState(false)
+  // The one message being written, if any: a reminder, a question to an organiser, or who pays whom.
+  const [message, setMessage] = useState<{ key: string; title: string; text: string; intro?: string } | null>(null)
+  const online = useOnline()
   const [statementOpen, setStatementOpen] = useState(false)
   const [paymentDetailsOpen, setPaymentDetailsOpen] = useState(false)
   const [markPaidTargetId, setMarkPaidTargetId] = useState<string | null>(null)
@@ -238,9 +250,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Short names for the freeze dialog (first name; a bit more only when two people share one, same rule as the claim screens).
   const shortNames = useMemo(() => displayNames(people.map((p) => ({ id: p.userId, fullName: p.name }))), [people])
   // "Ask Sam or Priya": who can freeze or unfreeze, by name.
-  const askOrganisers = askOrganisersLine(
-    participants.filter((p) => p.role === 'organizer' && p.active !== false && p.user_id !== user?.id).map((p) => shortNames.get(p.user_id)?.label ?? '')
-  )
+  const organiserNames = participants.filter((p) => p.role === 'organizer' && p.active !== false && p.user_id !== user?.id).map((p) => shortNames.get(p.user_id)?.label ?? '')
+  const askOrganisers = askOrganisersLine(organiserNames)
   const shortNameOf = (id: string) => {
     const label = shortNames.get(id)?.label
     return label ? (people.find((p) => p.userId === id)?.left ? `${label}${LEFT_TRIP_SUFFIX}` : label) : (nameById[id] ?? 'Someone')
@@ -455,7 +466,12 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const handleExportCsv = () => {
     const ledgerCsv = buildExpenseLedgerCsv(expenses, (id) => nameById[id] ?? id, trip.base_currency)
-    const settlementCsv = buildSettlementSummaryCsv(settlements, (id) => nameById[id] ?? id, (s) => canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id)
+    const settlementCsv = buildSettlementSummaryCsv(
+      settlements,
+      (id) => nameById[id] ?? id,
+      (s) => canManageTrip || s.from_user_id === user?.id || s.to_user_id === user?.id,
+      openPayments.map((p) => ({ from: nameById[p.from] ?? p.from, to: nameById[p.to] ?? p.to, amount: p.amount, currency: p.currency }))
+    )
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_expense_ledger.csv`, ledgerCsv)
     downloadCsv(`${trip.name.replace(/\s+/g, '_')}_settlement_summary.csv`, settlementCsv)
   }
@@ -471,7 +487,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     if (!user) return
     try {
       await createCarryover.mutateAsync(buildCarryover(candidate, user.id))
-      showToast({ type: 'success', message: "Folded into this trip's payments" })
+      showToast({ type: 'success', message: "Added to this trip's payments" })
     } catch (err) {
       // Postgres unique violation (23505, surfaced as PostgrestError.code)
       // on the (source_trip_id, from_user_id, to_user_id) unique index
@@ -483,14 +499,14 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       if (code === '23505') {
         showToast({
           type: 'info',
-          message: 'Already folded',
-          description: "This balance was already folded into another trip's payments — refreshing the list.",
+          message: 'Already added',
+          description: "This balance was already added to another trip's payments. Refreshing the list.",
         })
         queryClient.invalidateQueries({ queryKey: ['carryoverCandidates'] })
       } else {
         showToast({
           type: 'error',
-          message: "Couldn't fold in this balance",
+          message: "Couldn't add this balance",
           description: err instanceof Error ? err.message : undefined,
         })
       }
@@ -527,6 +543,18 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   ].filter(Boolean) as (string | { label: string; value: string })[]
   const myChange = handleChangeLine(myPayee, 'You')
 
+  const paymentOf = (userId: string, toUserId: string, amountMinor: number, currency: string, settlementId: string | null, method: string) => ({
+    userId,
+    tripId: trip.id,
+    settlementId,
+    toUserId,
+    toName: nameById[toUserId] ?? 'them',
+    amountMinor,
+    currency,
+    method,
+    clientId: newExpenseClientId(),
+  })
+
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
   const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
     if (!user || archived) return null
@@ -539,10 +567,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         amountMinor={amountMinor}
         currency={currency}
         tripName={trip.name}
+        payerName={nameById[user.id]}
         canPay={canPay}
-        onStart={(method) =>
-          startPayment({ userId: user.id, tripId: trip.id, settlementId, toUserId, toName: nameById[toUserId] ?? 'them', amountMinor, currency, method, clientId: newExpenseClientId() })
-        }
+        onStart={(method) => startPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, method))}
+        onRemember={() => rememberPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, 'Bank transfer'))}
       />
     )
   }
@@ -571,6 +599,66 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s))
   const myRowToPay = !archived ? toPay.find((s) => s.from_user_id === user?.id) : undefined
 
+  // What is still to be paid, whoever it is between: the listed payments when frozen, the suggested ones otherwise.
+  const openPayments = isFrozen
+    ? toPay.map((s) => ({ from: s.from_user_id, to: s.to_user_id, amount: Number(s.amount), currency: s.currency ?? trip.base_currency }))
+    : suggested.map((t) => ({ from: t.from, to: t.to, amount: t.amount, currency: trip.base_currency }))
+  // without "(left the trip)": these words go into messages
+  const firstName = (id: string) => shortNames.get(id)?.label ?? 'Someone'
+  const today = formatDateShort(todayLocal())
+  const settleLink = tripLink(trip.id, 'settle')
+
+  const remind = (fromId: string, amount: number, currency: string) =>
+    setMessage({
+      key: `remind:${fromId}`,
+      title: `Remind ${firstName(fromId)}`,
+      text: reminderMessage({ name: firstName(fromId), amount: formatMoney(amount, currency), trip: trip.name, link: settleLink, day: today }),
+      intro: payees && myDetails.length === 0 ? 'Add your payment details first, so they can see how to pay you.' : undefined,
+    })
+  const askToFreeze = () => setMessage({ key: 'freeze', title: 'Ask them', text: freezeRequestMessage({ trip: trip.name, link: settleLink }) })
+  const copyWhoPaysWhom = () =>
+    setMessage({
+      key: 'who',
+      title: 'Who pays whom',
+      text: whoPaysWhomMessage({
+        trip: trip.name,
+        payments: openPayments.map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
+        day: today,
+        link: settleLink,
+      }),
+    })
+
+  const why =
+    simplify && suggested.length + toPay.length > 0
+      ? whyThisPerson({
+          suggested: openPayments.map((p) => ({ from: p.from, to: p.to, amount: p.amount, fromName: '', toName: '' })),
+          direct: computeRemainingSuggestions(expenses, settlements, people, trip.base_currency, false, carryovers),
+          viewerId: user?.id,
+          currency: trip.base_currency,
+          firstName,
+        })
+      : null
+
+  const involvesMe = (from: string, to: string) => from === user?.id || to === user?.id
+  const myPayments = isFrozen ? toPay.filter((s) => involvesMe(s.from_user_id, s.to_user_id)) : []
+  const otherRows = isFrozen ? toPay.filter((s) => !involvesMe(s.from_user_id, s.to_user_id)) : []
+  const mySuggested = suggested.filter((t) => involvesMe(t.from, t.to))
+  const otherSuggested = suggested.filter((t) => !involvesMe(t.from, t.to))
+  const otherCount = isFrozen ? otherRows.length : otherSuggested.length
+  const waiting = history.filter((s) => s.status === 'marked_paid')
+  const received = history.filter((s) => s.status !== 'marked_paid')
+  const listed = openPayments.length
+
+  // "I've paid this" needs a connection: nothing is queued.
+  const canSayPaid = !isFrozen && !archived && online && !!user && mySuggested.some((t) => t.from === user.id)
+  const sayPaid = (t: (typeof suggested)[number]) => {
+    if (!user) return
+    askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer'))
+    // the question is at the top of the sheet, and the row just tapped may be far below it
+    setTimeout(() => document.querySelector('[aria-label="Did you pay?"]')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 50)
+  }
+  const suggestedNowMinor = isFrozen ? undefined : (toUserId: string) => suggested.filter((t) => t.from === user?.id && t.to === toUserId).reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
+
   const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const primary = settleUpPrimary({
@@ -578,6 +666,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     payQuestion: !archived && !!pendingPayment,
     iOwe: position?.tone === 'owe',
     canMarkPaid: !!myRowToPay,
+    canSayPaid,
     canRecord: !moneyLocked,
     canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
   })
@@ -600,6 +689,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     behalfBusy: settleOnBehalf.isPending || settleAllRunning,
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
+    onRemind: (s) => remind(s.from_user_id, Number(s.amount), s.currency ?? trip.base_currency),
     onConfirm: (s) => {
       const label = `${nameById[s.from_user_id] ?? 'Someone'} → ${nameById[s.to_user_id] ?? 'someone'}` // design-ok: the activity log's wording, not this screen's
       return updateStatus.mutate(
@@ -614,6 +704,32 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     },
     payPanel,
   }
+
+  // A finished trip that is not square gets the three steps, and the freeze controls move into the second.
+  const ended = !!trip.end_date && trip.end_date < todayLocal()
+  const unsettledRows = currentSettlements.filter((s) => s.status !== 'confirmed')
+  const closing = ended && !archived && (suggested.length > 0 || unsettledRows.length > 0 || blockingReceipts.length > 0)
+  const confirmedCount = currentSettlements.filter((s) => s.status === 'confirmed').length
+  const freezeControls = (bare: boolean) => (
+    <FreezeSection
+      bare={bare}
+      canManageTrip={canManageTrip}
+      organiserNames={organiserNames}
+      onAskThem={askToFreeze}
+      filled={primary === 'freeze'}
+      simplify={simplify}
+      onSimplify={setSimplify}
+      onFreeze={handleFreezeClick}
+      freezing={isFreezing}
+      disabled={suggested.length === 0 || freezeBlocked}
+      reasons={[
+        freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : null,
+        canManageTrip && freezeBlockedByDuplicates ? FREEZE_BLOCKED_BY_DUPLICATES : null,
+      ]}
+      blockedByDisputes={canManageTrip && freezeBlockedByDisputes}
+      onShowDisputed={showFirstDisputed}
+    />
+  )
 
   return (
     <div className="space-y-6">
@@ -643,7 +759,18 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </div>
       )}
 
-      {!archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={primary === 'question'} />}
+      {!archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={primary === 'question'} suggestedNowMinor={suggestedNowMinor} />}
+
+      {closing && (
+        <ClosingCard
+          receiptsLeft={blockingReceipts.length}
+          firstClaimCode={blockingReceipts.find((r) => r.claimCode)?.claimCode ?? null}
+          frozen={isFrozen}
+          freeze={showFreeze ? freezeControls(true) : null}
+          paymentsDone={confirmedCount}
+          paymentsTotal={confirmedCount + waiting.length + toConfirm.length + listed}
+        />
+      )}
 
       {leftPeople.length > 0 && (
         <Banner>
@@ -701,15 +828,43 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </Card>
       )}
 
-      {((!isFrozen && suggested.length > 0) || toPay.length > 0) && (
-        <Section title="Suggested payments" count={isFrozen ? toPay.length : suggested.length}>
-          {!isFrozen && !archived && <p className="pb-2 text-meta text-[var(--text-muted)]">These can still change until you freeze balances.</p>}
+      {(listed > 0 || waiting.length > 0) && (
+        <Section title={listed > 0 ? 'Suggested payments' : 'Payments waiting'} count={listed > 0 ? listed : waiting.length}>
+          {!isFrozen && !archived && listed > 0 && <p className="pb-2 text-meta text-[var(--text-muted)]">You can pay now. If expenses change later, only the difference is left.</p>}
+          {why && (
+            <div className="pb-2">
+              <p className="pb-2 text-body text-[var(--text-secondary)]">{why.sentence}</p>
+              <Card noPadding>
+                <Disclosure title="What you would pay without that">
+                  {why.without.map((w) => (
+                    <Row key={`${w.userId}:${w.theyPayMe}`} title={w.theyPayMe ? `${w.name} would pay you` : w.name} trailing={formatMoney(w.amount, trip.base_currency)} />
+                  ))}
+                </Disclosure>
+              </Card>
+            </div>
+          )}
           <Card noPadding>
             <div className="divide-y divide-[var(--border-subtle)]">
               {isFrozen ? (
-                toPay.map((s) => <PaymentCard key={s.id} s={s} context={context} filled={primary === 'mark_paid' && s.id === myRowToPay?.id} />)
+                myPayments.map((s) => <PaymentCard key={s.id} s={s} context={context} filled={primary === 'mark_paid' && s.id === myRowToPay?.id} />)
               ) : (
-                <SuggestedRows suggested={suggested} context={context} />
+                <SuggestedRows
+                  suggested={mySuggested}
+                  context={context}
+                  onPaid={canSayPaid ? sayPaid : null}
+                  filled={primary === 'paid_this'}
+                  onRemind={archived ? undefined : (t) => remind(t.from, t.amount, trip.base_currency)}
+                />
+              )}
+              {waiting.map((s) => (
+                <PaymentCard key={s.id} s={s} context={context} filled={false} />
+              ))}
+              {otherCount > 0 && (
+                <Disclosure title={`${otherCount} other ${otherCount === 1 ? 'payment' : 'payments'}`} defaultOpen={otherRows.some((s) => s.id === initialConfirmId)}>
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {isFrozen ? otherRows.map((s) => <PaymentCard key={s.id} s={s} context={context} filled={false} />) : <SuggestedRows suggested={otherSuggested} context={context} />}
+                  </div>
+                </Disclosure>
               )}
             </div>
           </Card>
@@ -722,30 +877,13 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </p>
       )}
 
-      {showFreeze && (
-        <FreezeSection
-          canManageTrip={canManageTrip}
-          askOrganisers={askOrganisers}
-          filled={primary === 'freeze'}
-          simplify={simplify}
-          onSimplify={setSimplify}
-          onFreeze={handleFreezeClick}
-          freezing={isFreezing}
-          disabled={suggested.length === 0 || freezeBlocked}
-          reasons={[
-            freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : null,
-            canManageTrip && freezeBlockedByDuplicates ? FREEZE_BLOCKED_BY_DUPLICATES : null,
-          ]}
-          blockedByDisputes={canManageTrip && freezeBlockedByDisputes}
-          onShowDisputed={showFirstDisputed}
-        />
-      )}
+      {showFreeze && !closing && freezeControls(false)}
 
-      {history.length > 0 && (
-        <Section title="Payments" count={history.length}>
+      {received.length > 0 && (
+        <Section title="Payments" count={received.length}>
           <Card noPadding>
             <div className="divide-y divide-[var(--border-subtle)]">
-              {history.map((s) => (
+              {received.map((s) => (
                 <PaymentCard key={s.id} s={s} context={context} filled={false} />
               ))}
             </div>
@@ -761,6 +899,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       />
 
       <Card noPadding>
+        {openPayments.length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
         {!moneyLocked && primary !== 'record' && <Row title="Record a payment" onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
@@ -800,6 +939,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           forName={allParticipants.find((p) => p.user_id === user.id)?.user?.full_name ?? 'you'}
         />
       )}
+
+      {message && <ShareMessageSheet key={message.key} title={message.title} message={message.text} intro={message.intro} onClose={() => setMessage(null)} />}
 
       <PaymentDetailsSheet isOpen={paymentDetailsOpen} onClose={() => setPaymentDetailsOpen(false)} />
 

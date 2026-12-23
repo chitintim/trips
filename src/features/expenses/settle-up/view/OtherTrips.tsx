@@ -4,6 +4,7 @@ import type { SettlementCarryover } from '../../../../lib/queries/useSettlements
 import type { partitionCarryovers } from '../../lib/balances'
 import { formatMoney } from '../../lib/formatMoney'
 import { carryoverCandidateLine, carryoverSentence } from '../freezeRefusals'
+import { otherTripsLine } from '../messages'
 import type { useCarryoverCandidates } from '../useCarryoverCandidates'
 
 type Candidate = NonNullable<ReturnType<typeof useCarryoverCandidates>['data']>[number]
@@ -67,9 +68,9 @@ export function OtherTripsDisclosure({
 }) {
   return (
     <div className="inset-line">
-      <Disclosure title="Unsettled from other trips" meta={`${candidates.length} ${candidates.length === 1 ? 'balance' : 'balances'} you can fold in`}>
+      <Disclosure title="Unsettled from other trips" meta={otherTripsLine(candidates)}>
         <p className="px-4 pb-2 text-meta text-[var(--text-muted)]">
-          Balances left over on earlier trips. They are not part of this trip&apos;s balances or to-dos unless you fold them in.
+          Balances left over on earlier trips. They are not part of this trip&apos;s balances or to-dos unless they are added.
         </p>
         {candidates.map((c) => (
           <Row
@@ -78,13 +79,13 @@ export function OtherTripsDisclosure({
             meta={
               <>
                 {carryoverCandidateLine(c.sourceTripName, c.netAmount, formatMoney(Math.abs(c.netAmount), c.currency))}
-                {!canFold && <span className="block">An organiser can fold this in.</span>}
+                {!canFold && <span className="block">An organiser can add this to this trip.</span>}
               </>
             }
             action={
               canFold ? (
                 <Button variant="secondary" size="sm" onClick={() => onFold(c)} disabled={folding} isLoading={folding}>
-                  Fold in
+                  Add to this trip
                 </Button>
               ) : undefined
             }

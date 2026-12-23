@@ -158,7 +158,7 @@ export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person' : 'people
 /** Heading above the names on a shared organiser item: they CAN do it, none of them individually owes it. */
 export const anyOrganizerLabel = (n: number) => `Any organiser can do this (${n})`
 export const freezeBalancesTitle = 'Freeze balances so people can settle'
-export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money, but they cannot pay until you freeze balances'
+export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money. Freeze balances so everybody pays the same final amount.'
 /** A flagged payment older than this many days shows its age (organisers see it in Waiting on). */
 export const DISPUTE_AGE_NUDGE_DAYS = 3
 export const respondPaymentTitle = (receiverName: string, amount: string, ageDays: number | null = null) =>

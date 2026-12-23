@@ -14,6 +14,8 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
 import { computePairwiseBreakdown } from '../money-space/moneyPosition'
 import { BALANCE_EPSILON_MINOR } from '../lib/balances'
+import { countWaiting } from '../../../lib/money/position'
+import type { Settlement } from '../../../lib/queries/useSettlements'
 import { computeRemainingCarryoverMinor, isEligibleCarryoverSourceTrip } from './carryoverDedupe'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ExpenseWithDetails, ExpenseLineItem, ExpenseItemClaim } from '../../../lib/queries/useExpenses'
@@ -151,7 +153,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
         }))
 
         const allUserIds = (participants || []).map((p) => p.user_id)
-        const pairwise = computePairwiseBreakdown(expenses, settlementsRes.data || [], allUserIds, currentUserId, trip.base_currency)
+        const pairwise = computePairwiseBreakdown(expenses, countWaiting((settlementsRes.data || []) as unknown as Settlement[], trip.base_currency), allUserIds, currentUserId, trip.base_currency)
         const existingCarryovers = existingCarryoversRes.data || []
 
         for (const other of sharedParticipants) {

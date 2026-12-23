@@ -12,3 +12,7 @@ export function handleChangeLine(payee: Payee, payeeName: string): { text: strin
   const day = formatInstantDay(payee.changedAt, deviceZone(), { year: true })
   return { text: `${payeeName} ${verb} how they'd like to be paid on ${day}.`, recent: Date.now() - Date.parse(payee.changedAt) < DAY_MS }
 }
+
+/** Who to ask when the payee's details are not for the viewer to see (never "hasn't added any": that would be untrue). */
+export const hiddenDetailsLine = (payeeShort: string, viewerOrganises: boolean | undefined) =>
+  viewerOrganises ? `Ask ${payeeShort} how to pay.` : `Ask an organiser for ${payeeShort}'s payment details.`

@@ -9,7 +9,7 @@ import { CopyButton } from './CopyButton'
 import { PayLine, PayText } from './PayText'
 import { amountText, paymentReference, payOptions, unusableProviders, type PayOption } from './providers'
 import type { Payee } from './usePayees'
-import { handleChangeLine, TRUST_LINE } from './changeLine'
+import { handleChangeLine, hiddenDetailsLine, TRUST_LINE } from './changeLine'
 import { OUTLINED_LINK } from '../../../../components/ui/Button/linkStyles'
 
 export interface PayOptionsProps {
@@ -28,6 +28,8 @@ export interface PayOptionsProps {
   onRemember?: () => void
   /** Whose first name the reference starts with. */
   payerName?: string
+  /** The viewer organises the trip: with details they still may not see, there is no organiser to send them to. */
+  viewerOrganises?: boolean
 }
 
 /** A link drawn as an outlined button. */
@@ -35,7 +37,7 @@ const LINK_CLASS = `${OUTLINED_LINK} w-full`
 
 const COPY_LABEL: Record<string, string> = { wise: 'Copy Wise email', fps: 'Copy FPS ID', uk_bank: 'Copy bank details' }
 
-export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, onStart, onRemember, payerName }: PayOptionsProps) {
+export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency, tripName, canPay, onStart, onRemember, payerName, viewerOrganises }: PayOptionsProps) {
   if (amountMinor <= 0) return null
   const reference = paymentReference(tripName, payerName)
   const all = payOptions(payee.handles, amountMinor, currency, reference)
@@ -46,6 +48,27 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
   const change = handleChangeLine(payee, payeeName)
   const money = formatMoneyMinor(amountMinor, currency)
   const short = payeeShort || payeeName.split(' ')[0]
+
+  const copies = (
+    <div className="space-y-2">
+      <p className="break-words text-meta text-[var(--text-secondary)]">
+        <PayLine label="Reference" value={reference} />
+      </p>
+      <CopyButton label={`Copy amount ${money}`} text={amountText(amountMinor, currency)} onCopy={onRemember} />
+      <CopyButton label="Copy reference" text={reference} onCopy={onRemember} />
+    </div>
+  )
+
+  if (payee.visible === false) {
+    if (!canPay) return null
+    return (
+      <div className="space-y-2" data-testid="pay-options">
+        <p className="text-meta text-[var(--text-muted)]">{hiddenDetailsLine(short, viewerOrganises)}</p>
+        {copies}
+        <p className="text-meta text-[var(--text-muted)]">{TRUST_LINE}</p>
+      </div>
+    )
+  }
 
   if (all.length === 0 && !hasOther) {
     if (!canPay) return change ? <p className="text-meta text-[var(--text-muted)]">{change.text}</p> : null
@@ -95,13 +118,7 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
 
       {canPay && (
         <>
-          <div className="space-y-2">
-            <p className="break-words text-meta text-[var(--text-secondary)]">
-              <PayLine label="Reference" value={reference} />
-            </p>
-            <CopyButton label={`Copy amount ${money}`} text={amountText(amountMinor, currency)} onCopy={onRemember} />
-            <CopyButton label="Copy reference" text={reference} onCopy={onRemember} />
-          </div>
+          {copies}
           <p className="text-meta text-[var(--text-muted)]">These open another app or copy details. {TRUST_LINE}</p>
         </>
       )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { settleUpPrimary, type SettlePrimary, type SettlePrimaryState } from './settleUpPrimary'
+import { owesByHeadline, settleUpPrimary, type SettlePrimary, type SettlePrimaryState } from './settleUpPrimary'
 
 const none: SettlePrimaryState = { toConfirm: false, payQuestion: false, iOwe: false, canMarkPaid: false, canSayPaid: false, canRecord: false, canFreezeAfterTrip: false }
 
@@ -23,5 +23,19 @@ describe('the one filled button on Settle up', () => {
   ]
   it.each(table)('%s', (_name, state, expected) => {
     expect(settleUpPrimary({ ...none, ...state })).toBe(expected)
+  })
+})
+
+describe('which headlines mean "I owe"', () => {
+  it.each([
+    ['owe', 'record'],
+    ['overpaid', 'none'],
+    ['sent_waiting', 'none'],
+    ['owed', 'none'],
+    ['confirm_receipt', 'none'],
+    ['settled', 'none'],
+    ['stale', 'none'],
+  ] as const)('%s', (kind, expected) => {
+    expect(settleUpPrimary({ ...none, iOwe: owesByHeadline(kind), canRecord: true })).toBe(expected)
   })
 })

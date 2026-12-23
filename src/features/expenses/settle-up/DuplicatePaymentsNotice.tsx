@@ -5,6 +5,7 @@ import { useRemoveDuplicateSettlement } from '../../../lib/queries/useSettlement
 import { formatMoney } from '../lib/formatMoney'
 import type { DuplicatePaymentGroup } from './settleUpLogic'
 import { canRemoveAsDuplicate } from './settlementFreeze'
+import { countedOnceLine } from './countedOnce'
 
 export interface DuplicatePaymentsNoticeProps {
   groups: DuplicatePaymentGroup[]
@@ -14,6 +15,9 @@ export interface DuplicatePaymentsNoticeProps {
   /** The trip's base currency (settlements with no currency are in it). */
   baseCurrency: string
   nameOf: (userId: string) => string
+  viewerId?: string
+  /** First names, for the sentence that says one of the two is counted. */
+  shortNameOf?: (userId: string) => string
 }
 
 const STATUS_LABELS: Record<string, string> = { marked_paid: 'marked paid', confirmed: 'confirmed' }
@@ -35,7 +39,7 @@ function formatDate(iso: string | null | undefined): string {
  * The settlements query is invalidated on success, which refreshes Settle up,
  * the Money header and the "Confirm X paid you" to-dos together.
  */
-export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf }: DuplicatePaymentsNoticeProps) {
+export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrency, nameOf, viewerId, shortNameOf = nameOf }: DuplicatePaymentsNoticeProps) {
   const { showToast } = useToast()
   const deleteSettlement = useRemoveDuplicateSettlement(tripId)
   // Chosen row per group key; default is the earlier one (rows are oldest first).
@@ -63,7 +67,7 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
   }
 
   return (
-    <Card className="space-y-4" id="duplicate-payments">
+    <Card className="space-y-4" id="duplicate-payments" tabIndex={-1}>
       <div>
         <h3 className="text-body font-semibold text-[var(--text-primary)]">These look like the same payment recorded twice</h3>
         <p className="text-meta text-[var(--text-muted)]">
@@ -77,11 +81,13 @@ export function DuplicatePaymentsNotice({ groups, canRemove, tripId, baseCurrenc
         const removableRows = g.rows.filter((r) => removable(g, r))
         // Earliest removable row by default (rows are oldest first); the organiser can pick the other.
         const selectedId = chosen[g.key] ?? removableRows[0]?.id ?? ''
+        const counted = countedOnceLine(g, baseCurrency, viewerId, shortNameOf)
         return (
           <div key={g.key} className="space-y-2" data-testid="duplicate-payment-group">
             <p className="break-words text-body font-medium text-[var(--text-primary)]">
               {nameOf(g.from)} paid {nameOf(g.to)} · {formatMoney(g.amount, g.currency)}
             </p>
+            {counted && <p className="text-meta text-[var(--text-secondary)]">{counted}</p>}
             <ul className="space-y-1">
               {g.rows.map((r) => (
                 <li key={r.id}>

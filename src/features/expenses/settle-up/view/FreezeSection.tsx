@@ -1,5 +1,5 @@
 /** Freezing: the organiser's button (and why it can't be used right now), and what the screen says while balances are frozen. */
-import { Banner, Button, Card, SegmentedControl } from '../../../../components/ui'
+import { Banner, Button, Card } from '../../../../components/ui'
 import { DISPUTED_PAYMENT_PAUSE } from '../paymentDispute'
 import { UNFREEZE_BLOCKED_BY_DUPLICATES } from '../settlementFreeze'
 import { whoFreezesLine } from '../messages'
@@ -21,8 +21,6 @@ export function FreezeSection({
   onAskThem,
   bare = false,
   filled,
-  simplify,
-  onSimplify,
   onFreeze,
   freezing,
   disabled,
@@ -37,8 +35,6 @@ export function FreezeSection({
   /** Inside the closing card: no box of its own. */
   bare?: boolean
   filled: boolean
-  simplify: boolean
-  onSimplify: (on: boolean) => void
   onFreeze: () => void
   freezing: boolean
   disabled: boolean
@@ -50,24 +46,9 @@ export function FreezeSection({
   return (
     <Box className="space-y-3">
       {canManageTrip ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-body text-[var(--text-primary)]">Fewest payments</span>
-            <SegmentedControl
-              aria-label="Fewest payments"
-              value={simplify ? 'on' : 'off'}
-              onChange={(v) => onSimplify(v === 'on')}
-              options={[
-                { value: 'on', label: 'On' },
-                { value: 'off', label: 'Off' },
-              ]}
-            />
-          </div>
-          <p className="text-meta text-[var(--text-muted)]">Fewer transfers. Nobody&apos;s total changes.</p>
-          <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={onFreeze} disabled={disabled || freezing} isLoading={freezing}>
-            Freeze balances
-          </Button>
-        </>
+        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={onFreeze} disabled={disabled || freezing} isLoading={freezing} aria-haspopup="dialog">
+          Freeze balances
+        </Button>
       ) : (
         <div className="space-y-1">
           <p className="text-meta text-[var(--text-muted)]">{whoFreezesLine(organiserNames)}</p>

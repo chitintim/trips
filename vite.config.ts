@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { createHash } from 'node:crypto'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -22,9 +22,9 @@ const base = process.env.VITE_BASE ?? '/'
 function rewriteBaseInStaticFiles() {
   return {
     name: 'rewrite-base-in-static-files',
-    writeBundle() {
+    writeBundle(options: { dir?: string }) {
       for (const file of ['manifest.webmanifest', 'sw.js']) {
-        const path = resolve(process.cwd(), 'dist', file)
+        const path = resolve(process.cwd(), options.dir ?? 'dist', file)
         const contents = readFileSync(path, 'utf-8')
         const rewritten = rewriteBase(contents, base)
         if (rewritten !== contents) writeFileSync(path, rewritten)
@@ -48,13 +48,39 @@ function resolveBuildId(): string {
 const buildId = resolveBuildId()
 const builtAt = new Date().toISOString()
 
-// Emits dist/version.json ({build, builtAt}). It is a plain static file: public/sw.js caches nothing and
-// ignores GET, so nothing stands between the app's no-store fetch and the host.
+// Emits dist/version.json ({build, builtAt}). It is a plain static file: public/sw.js never keeps or answers it,
+// so nothing stands between the app's no-store fetch and the host.
 function emitVersionJson() {
   return {
     name: 'emit-version-json',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: buildId, builtAt }) + '\n' })
+    },
+  }
+}
+
+// Emits dist/offline-files.json ({build, entry, files}): what public/sw.js keeps so that the app opens with no signal. Every file of the build
+// except the HEIC photo converter (large, and only for uploading, which needs a connection) and source maps. index.html is not listed: the worker
+// fetches it itself, last. To switch the kept copy off for everybody, deploy this file holding {"off": true}.
+function emitOfflineFiles(): Plugin {
+  const publicFiles = (dir: string, root = dir): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = resolve(dir, name)
+      return statSync(path).isDirectory() ? publicFiles(path, root) : [relative(root, path).split(sep).join('/')]
+    })
+  return {
+    name: 'emit-offline-files',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle)
+      const entry = chunks.find((c) => c.type === 'chunk' && c.isEntry)?.fileName
+      const built = chunks
+        .filter((c) => !(c.type === 'chunk' && c.moduleIds.some((id) => id.includes('node_modules/heic-to'))))
+        .map((c) => c.fileName)
+        .filter((f) => f !== 'index.html' && f !== 'version.json' && !f.endsWith('.map'))
+      const still = publicFiles(resolve(process.cwd(), 'public')).filter((f) => !['sw.js', '404.html', 'offline-files.json'].includes(f) && !f.startsWith('.'))
+      this.emitFile({ type: 'asset', fileName: 'offline-files.json', source: JSON.stringify({ build: buildId, entry, files: [...built, ...still].sort() }) + '\n' })
     },
   }
 }
@@ -84,27 +110,11 @@ function contentSecurityPolicy(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), rewriteBaseInStaticFiles(), emitVersionJson(), contentSecurityPolicy()],
+  plugins: [react(), rewriteBaseInStaticFiles(), emitVersionJson(), emitOfflineFiles(), contentSecurityPolicy()],
   base,
   define: {
     __APP_BUILD__: JSON.stringify(buildId),
   },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          // react-markdown + remark-gfm/remark-breaks (and their
-          // micromark/mdast/unified transitive tree) are used eagerly by
-          // several always-mounted screens (Home/brief, notes, FAQ,
-          // confirmation settings) so they can't be React.lazy-deferred
-          // without a loading flash on the most common landing tab. Splitting
-          // them into their own vendor chunk (WSH perf pass, plan §16)
-          // doesn't reduce total bytes shipped on first load, but keeps them
-          // out of the main app chunk so the two cache independently --
-          // markdown-renderer code changes far less often than app code.
-          markdown: ['react-markdown', 'remark-gfm', 'remark-breaks'],
-        },
-      },
-    },
-  },
+  // No manualChunks: naming the Markdown libraries there also pulled React's JSX runtime into that chunk, so every page (sign-in included)
+  // downloaded all of it. Left to itself, Rollup puts Markdown in a chunk that only the screens showing notes ask for.
 })

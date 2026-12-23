@@ -62,9 +62,11 @@ export function laterSheet<P extends SheetProps>(
     const [keptClosed] = useState(!open)
     const [used, setUsed] = useState(open)
     if (open && !used) setUsed(true)
-    const [C] = useState(() => ready())
-    if (!used) return null
-    const Component = C ?? Fetched
+    // Chosen at the first opening, not when the page mounted this: by then the code is usually here and no skeleton is needed.
+    const [picked, setPicked] = useState<{ C: ComponentType<P> | null } | null>(() => (open ? { C: ready() } : null))
+    if (open && !picked) setPicked({ C: ready() })
+    if (!used || !picked) return null
+    const Component = picked.C ?? Fetched
     const inSheet = (children: ReactNode) =>
       open ? (
         <Modal isOpen onClose={props.onClose} {...frame}>
@@ -74,7 +76,7 @@ export function laterSheet<P extends SheetProps>(
     return (
       <ErrorBoundary label={frame.title} resetKey={String(open)} frame={inSheet}>
         <Suspense fallback={inSheet(<Skeleton variant="list" lines={4} />)}>
-          {keptClosed ? <ThenOpen C={Component} props={props} /> : <Component {...props} />}
+          {keptClosed && picked.C ? <ThenOpen C={Component} props={props} /> : <Component {...props} />}
         </Suspense>
       </ErrorBoundary>
     )

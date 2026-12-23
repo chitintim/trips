@@ -14,7 +14,7 @@ const T = `/${ID.tripPlan}`
 const FIRST_LOAD_KB = 462
 
 /** The chunks that only a tab or a sheet needs. */
-const LATER = /\/assets\/(PlanTab|MoneySpace|PeopleTab|OrganizerConsole|ActionsSheet|SearchSheet|TravelDetailsSheet|AnswerFlow|NewTodoSheet|QuestionManageSheet|ProfileModal|MarkPaidSheet|AssistantTripSettings)-[\w-]+\.js$/
+const LATER = /\/assets\/(PlanTab|MoneySpace|PeopleTab|OrganizerConsole|ActionsSheet|SearchSheet|TravelDetailsSheet|AnswerFlow|QuestionManageSheet|ProfileModal|MarkPaidSheet|AssistantTripSettings)-[\w-]+\.js$/
 
 function scripts(page: Page) {
   const seen = new Set<string>()
@@ -41,7 +41,7 @@ test.describe('what is fetched', () => {
     expect(kb, `first load of a trip, kB gzip: ${first.join(' ')}`).toBeLessThanOrEqual(FIRST_LOAD_KB * 1.05)
     expect(first.filter((p) => LATER.test(p))).toEqual([])
     // Once the page is idle they all come, without a tap.
-    await expect.poll(() => [...seen].filter((p) => LATER.test(p)).length, { timeout: 15_000 }).toBe(13)
+    await expect.poll(() => [...seen].filter((p) => LATER.test(p)).length, { timeout: 15_000 }).toBe(12)
   })
 
   test('with data saving on, nothing is fetched ahead of a tap', async ({ page, mock }) => {
@@ -73,7 +73,7 @@ test.describe('what is fetched', () => {
     await page.goto(T)
     await drawn(page)
     await tab(page, 'People').click()
-    await expect(page.locator('main [aria-busy="true"], main .animate-pulse').first()).toBeVisible({ timeout: 1000 })
+    await expect(page.locator('main').getByRole('status', { name: 'Loading' }).first()).toBeVisible({ timeout: 1000 })
     release()
     await expect(page.getByRole('heading', { name: /^Going/ }).first()).toBeVisible()
   })
@@ -96,7 +96,8 @@ test.describe('what is fetched', () => {
   test('a sheet whose code cannot be fetched says so in a sheet, which closes back to the trip', async ({ page, mock }) => {
     await signIn(page, mock)
     await page.route('**/assets/SearchSheet-*.js', (route) => route.abort('failed'))
-    await page.route('**/version.json*', (route) => route.abort('failed'))
+    // The server does not answer the check either, so the app does not refresh the page by itself (updates.spec.ts) and the sheet has to say it.
+    await page.route('**/', (route) => (route.request().method() === 'HEAD' ? route.abort('failed') : route.fallback()))
     await page.goto(T)
     await drawn(page)
     await openTripMenuItem(page, /^Search this trip/)

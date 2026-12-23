@@ -55,10 +55,13 @@ import type { AddIntent, PlanFocus } from '../features/plan'
 import { StatusModal } from '../features/people'
 import { preloadWhenIdle } from '../components/ui/later'
 import {
-  LATER, PlanTab, MoneySpace, PeopleTab, OrganizerConsole, QuickCaptureSheet, AddToPlanSheet, ActionsSheet, NewTodoSheet, AnswerFlow,
+  LATER, PlanTab, MoneySpace, PeopleTab, OrganizerConsole, AddToPlanSheet, ActionsSheet, AnswerFlow,
   QuestionManageSheet, MarkPaidSheet, SearchSheet, TravelDetailsSheet, ConfirmationSettingsSheet, AssistantTripSettings, CreateTripWizard,
   AddParticipantModal, ProfileModal,
 } from './TripDetailLater'
+// Part of the page: an expense or a to-do can be started the moment signal goes, and each is small.
+import { QuickCaptureSheet } from '../features/expenses/quick-capture/QuickCaptureSheet'
+import { NewTodoSheet } from '../features/actions/components/NewTodoSheet'
 import { OPEN_QUICK_CAPTURE_EVENT } from '../features/timeline'
 import type { ConsoleView } from '../features/organizer/components/OrganizerConsole'
 import { NoteComposer } from '../features/notes'

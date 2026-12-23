@@ -35,6 +35,13 @@ const ASSETS_PATH = '/trips/assets/'
 const PAGE_WAIT_MS = 4000
 const KEPT_AT = 'x-trips-kept-at'
 
+// Whether there is a kept copy at all. Until there is, asset requests are not touched: the browser handles them as if there were no worker.
+let keeping = false
+const noteKept = (value) => {
+  keeping = value
+}
+if (self.caches && self.caches.keys) appCaches().then((names) => noteKept(names.length > 0), () => {})
+
 self.addEventListener('install', (event) => {
   // Activate immediately: hashed files never change under an open tab, and pages come from the network first.
   self.skipWaiting()
@@ -55,7 +62,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method === 'GET') {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE_PATH) || url.pathname === FILES_PATH || url.pathname === VERSION_PATH) return
     if (event.request.mode === 'navigate') event.respondWith(page(event))
-    else if (url.pathname.startsWith(ASSETS_PATH)) event.respondWith(asset(event.request))
+    else if (keeping && url.pathname.startsWith(ASSETS_PATH)) event.respondWith(asset(event.request))
     return
   }
   if (event.request.method !== 'POST' || url.pathname !== SHARE_TARGET_PATH) return
@@ -161,6 +168,7 @@ async function appCaches() {
 }
 
 async function deleteAppCaches() {
+  noteKept(false)
   await Promise.all((await appCaches()).map((name) => caches.delete(name)))
 }
 
@@ -221,6 +229,7 @@ async function keepApp(build) {
   // A page from another build (a stale host, a deploy half way) must not complete this cache.
   if (!html.includes(list.entry)) return
   await cache.put(INDEX_PATH, new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', [KEPT_AT]: String(Date.now()) } }))
+  noteKept(true)
 
   const complete = []
   for (const other of await appCaches()) {
@@ -254,6 +263,8 @@ async function keptPage() {
     if (found && (!newest || found.at > newest.at)) newest = found
   }
   if (!newest) return null
+  // Its files are asked for next.
+  noteKept(true)
   return new Response(newest.html.replace('<head>', '<head><meta name="trips-kept-page" content="1">'), { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }
 

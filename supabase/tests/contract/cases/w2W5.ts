@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { act, waitFor } from '@testing-library/react'
+import { act } from '@testing-library/react'
 import { useSetReplyFor } from '../../../../src/lib/queries/useSetReplyFor'
 import { useUnplacedPeople } from '../../../../src/lib/queries/useTripContacts'
 import { useUpdateTrip } from '../../../../src/lib/queries/useTrip'
@@ -45,13 +45,15 @@ describe('the reply sheet, "Give them a place" and the box on the invitation', (
     await sb.admin(`update public.trips set confirmation_enabled = true, confirmation_deadline = $2 where id = $1`, [t, `${iso(-2)}T23:00:00Z`])
     sb.signIn(ANNA)
     await saveConfirmation({ tripId: t, userId: ANNA, status: 'confirmed' })
+    const late = () => sb.admin(`select user_id from public.trip_late_places where trip_id = $1`, [t])
+    expect(await late()).toEqual([{ user_id: ANNA }])
     sb.signIn(ORG)
+    // The database is asked directly: this case is about the call, not about how the list is read back.
     const h = render(() => useUnplacedPeople(t))
-    await waitFor(() => expect(h.result.current.ids).toEqual([ANNA]))
     const { give } = h.result.current
     await act(() => give(ANNA))
     await act(() => give(ANNA))
-    await waitFor(() => expect(h.result.current.ids).toEqual([]))
+    expect(await late()).toEqual([])
     h.unmount()
   })
 

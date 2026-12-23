@@ -9,6 +9,9 @@ interface InviteLinkPanelProps {
   tripName: string
   /** First name of the signed-in organiser, for the message that goes with the link. */
   inviterName?: string | null
+  /** The trip asks "Are you coming?". Off, the words say so and offer to switch it on. */
+  asking?: boolean
+  onAskThem?: () => void
 }
 
 /**
@@ -17,7 +20,7 @@ interface InviteLinkPanelProps {
  * Older links are listed underneath with a switch-off button; the site admin sees every link in the admin list as well.
  */
 // one-primary: "Make an invite link" shows only when there is no link; Share or Copy only when there is one.
-export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPanelProps) {
+export function InviteLinkPanel({ tripId, tripName, inviterName, asking = true, onAskThem }: InviteLinkPanelProps) {
   const { showToast } = useToast()
   const { data: links, isLoading, isError, refetch } = useTripInvitations(tripId, true)
   const create = useCreateTripInvitation(tripId)
@@ -45,7 +48,7 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
   const share = async (l: TripInvitation) => {
     const url = urlFor(l)
     try {
-      await navigator.share({ title: tripName, text: inviteShareText({ tripName, inviterName, url }), url })
+      await navigator.share({ title: tripName, text: inviteShareText({ tripName, inviterName, url, asking }), url })
     } catch (err) {
       // Closing the share sheet is not an error.
       if (err instanceof DOMException && err.name === 'AbortError') return
@@ -85,6 +88,16 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
 
   return (
     <div className="space-y-3">
+      {!asking && (
+        <div className="space-y-2">
+          <p className="text-body text-[var(--text-secondary)]">Anyone with this link can join the trip. You aren&apos;t asking if people are coming.</p>
+          {onAskThem && (
+            <Button variant="secondary" size="sm" onClick={onAskThem}>
+              Ask them
+            </Button>
+          )}
+        </div>
+      )}
       {main ? (
         <div className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-4">
           <p className="select-all break-all text-body text-[var(--text-primary)]" data-testid="invite-link-url">
@@ -105,7 +118,7 @@ export function InviteLinkPanel({ tripId, tripName, inviterName }: InviteLinkPan
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-body text-[var(--text-secondary)]">Make a link and send it to your friends. Anyone with the link can join this trip and say if they&apos;re coming.</p>
+          {asking && <p className="text-body text-[var(--text-secondary)]">Make a link and send it to your friends. Anyone with the link can join this trip and say if they&apos;re coming.</p>}
           <Button fullWidth onClick={make} isLoading={create.isPending}>
             Make an invite link
           </Button>

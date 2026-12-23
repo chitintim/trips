@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import {
   Modal,
@@ -6,11 +6,10 @@ import {
   Button,
   Input,
   OptionCard,
+  Chip,
   TextArea,
   ConfirmationStatusBadge,
-  ConditionalDependencyDisplay,
   useToast,
-  Stepper,
   ConfirmDiscardSheet,
 } from '../../../components/ui'
 import ReactMarkdown from 'react-markdown'
@@ -21,7 +20,9 @@ import type { Trip } from '../../../types'
 import { useUpdateConfirmationStatus, ConfirmationStatus, ConditionalType } from '../../../lib/queries/useConfirmations'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
-import { deviceZone, formatDateRange, formatInstantDay, todayLocal } from '../../../lib/time'
+import { deviceZone, formatDateRange, formatDeadline, formatInstantDay, todayLocal, tripToday, tripZone, useNow } from '../../../lib/time'
+import { useBookings } from '../../../lib/queries/useBookings'
+import { BookedForYou } from './BookedForYou'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import {
   resolveImIn,
@@ -30,7 +31,6 @@ import {
   answerFromStatus,
   waitingOnFromStatus,
   type RsvpAnswer,
-  type WaitingOnAnswer,
 } from '../lib/rsvpAnswers'
 import { buildRsvpCostLine } from '../lib/roughCost'
 import { replyByWords } from '../lib/peopleWords'
@@ -39,7 +39,8 @@ import { joinBlockedByWaitlist, PLACE_HELD_TEXT, tripPlaces } from '../lib/rsvpS
 import { statusAfterImIn, toRulePeople } from '../lib/capacityRule'
 import { rsvpOutcomeToast } from '../lib/rsvpOutcome'
 import { RSVP_PROMPT, RSVP_BUTTON_LABELS, rsvpStatusLabel } from '../lib/rsvpLabels'
-import { BOOKED_COSTS_STAND, COMMITMENT_TERMS, IM_IN_MEANS } from '../lib/rsvpTerms'
+import { BOOKED_COSTS_STAND, LATE_REPLY_NOTE, NOTE_IS_SHARED, SHARE_STANDS } from '../lib/rsvpTerms'
+import { confirmationDeadlineDate } from '../lib/rsvpStanding'
 
 // ============================================================================
 // CONFIG
@@ -54,20 +55,23 @@ import { BOOKED_COSTS_STAND, COMMITMENT_TERMS, IM_IN_MEANS } from '../lib/rsvpTe
  * 7-status fidelity — this is presentation-layer only, same
  * table, same enum.
  */
-function rsvpAnswerOptions(hasCapacityLimit: boolean): Array<{ value: RsvpAnswer; label: string; description: string }> {
+function rsvpAnswerOptions(hasCapacityLimit: boolean, inMeans: string): Array<{ value: RsvpAnswer; label: string; description: string }> {
   return [
-    { value: 'in', label: RSVP_BUTTON_LABELS.in, description: IM_IN_MEANS },
+    { value: 'in', label: RSVP_BUTTON_LABELS.in, description: inMeans },
     { value: 'cant-say-yet', label: RSVP_BUTTON_LABELS['cant-say-yet'], description: hasCapacityLimit ? "Your place isn't held." : 'Nothing is booked for you yet.' },
     { value: 'out', label: RSVP_BUTTON_LABELS.out, description: "The group won't count on you." },
   ]
 }
 
-const WAITING_ON_OPTIONS: Array<{ value: WaitingOnAnswer; label: string; description: string }> = [
-  { value: 'date', label: 'A specific date', description: "I'll know by a certain date" },
-  { value: 'someone', label: 'Someone else', description: "I'll say I'm in once specific people are in" },
-  { value: 'both', label: 'Both', description: 'A date AND specific people' },
-  { value: 'just-thinking', label: 'Just thinking it over', description: "Nothing specific — I just need more time" },
-]
+/** The end of a live offer of a freed place, or null. */
+function liveOfferOf(p: ParticipantWithUser | null | undefined, now: number): string | null {
+  const ends = p?.confirmation_status === 'waitlist' ? p.waitlist_offer_expires_at : null
+  return ends && new Date(ends).getTime() > now ? ends : null
+}
+
+/** What a reply amounts to, to tell whether somebody else changed it while the sheet was open. */
+const replySignature = (p: ParticipantWithUser | null | undefined): string =>
+  p ? JSON.stringify([p.confirmation_status ?? 'pending', p.confirmation_note ?? null, p.conditional_type ?? 'none', p.conditional_date ?? null, p.conditional_user_ids ?? null]) : ''
 
 // ============================================================================
 // COMPONENT
@@ -118,10 +122,11 @@ interface StatusModalProps {
  * closing on the optimistic value.
  */
 interface StatusFormValues {
-  /** The step-1 human answer. Null until the participant picks one (or one is inferred from an existing record on open). */
+  /** The human answer. Null until the participant picks one (or one is inferred from an existing record on open). */
   answer: RsvpAnswer | null
-  /** The "Can't say yet" follow-up choice. */
-  waitingOn: WaitingOnAnswer | null
+  /** "Not sure yet": the two optional things somebody can be waiting on. */
+  waitDate: boolean
+  waitPeople: boolean
   conditionalDate: string
   conditionalUserIds: string[]
   note: string
@@ -131,9 +136,11 @@ interface StatusFormValues {
 function seedFromParticipant(participant: ParticipantWithUser | null, initialAnswer?: RsvpAnswer): StatusFormValues {
   const status = (participant?.confirmation_status as ConfirmationStatus) || 'pending'
   const conditionalType = (participant?.conditional_type as ConditionalType) || 'none'
+  const waitingOn = waitingOnFromStatus(status, conditionalType)
   return {
     answer: initialAnswer ?? answerFromStatus(status),
-    waitingOn: initialAnswer ? null : waitingOnFromStatus(status, conditionalType),
+    waitDate: waitingOn === 'date' || waitingOn === 'both',
+    waitPeople: waitingOn === 'someone' || waitingOn === 'both',
     conditionalDate: participant?.conditional_date || '',
     conditionalUserIds: participant?.conditional_user_ids || [],
     note: participant?.confirmation_note || '',
@@ -141,20 +148,26 @@ function seedFromParticipant(participant: ParticipantWithUser | null, initialAns
   }
 }
 
-/** Resolves the form's current answer/waitingOn selection into the actual status + conditionalType to write. */
+/** Resolves the form into the status and conditionalType to write. A chip with nothing filled in under it counts as nothing. */
 function resolveStatus(values: StatusFormValues, wasConfirmed: boolean): { status: ConfirmationStatus; conditionalType: ConditionalType } {
   if (values.answer === 'in') return resolveImIn()
   if (values.answer === 'out') return resolveImOut(wasConfirmed)
-  if (values.answer === 'cant-say-yet' && values.waitingOn) return resolveCantSayYet(values.waitingOn)
-  return { status: 'pending', conditionalType: 'none' }
+  if (values.answer !== 'cant-say-yet') return { status: 'pending', conditionalType: 'none' }
+  const date = values.waitDate && !!values.conditionalDate
+  const people = values.waitPeople && values.conditionalUserIds.length > 0
+  return resolveCantSayYet(date && people ? 'both' : date ? 'date' : people ? 'someone' : 'just-thinking')
 }
 
-type Step = 'answer' | 'waiting-on' | 'condition-detail' | 'review'
+type Step = 'offer' | 'answer' | 'not-sure' | 'review'
 
-/** Opened with an answer already given (Today's "I'm in"), the sheet starts at the second step. A held place keeps "I'm in" on the first, which says why. */
-function firstStep(initialAnswer: RsvpAnswer | undefined, inBlocked: boolean): Step {
-  if (!initialAnswer || (initialAnswer === 'in' && inBlocked)) return 'answer'
-  return initialAnswer === 'cant-say-yet' ? 'waiting-on' : 'review'
+/**
+ * Opened with an answer already given (Today's "I'm in"), the sheet starts at the second step. A held place keeps "I'm in" on the first, which says
+ * why. Somebody holding an offer starts on the offer itself.
+ */
+function firstStep(initialAnswer: RsvpAnswer | undefined, inBlocked: boolean, offered: boolean): Step {
+  if (!initialAnswer) return offered ? 'offer' : 'answer'
+  if (initialAnswer === 'in' && inBlocked) return 'answer'
+  return initialAnswer === 'cant-say-yet' ? 'not-sure' : 'review'
 }
 
 /**
@@ -174,6 +187,7 @@ function StatusModalWithCost({ trip, ...props }: Omit<StatusModalProps, 'yourCos
   return <StatusModalBody {...props} yourCostText={yourCostText} roughConversion={roughConversion} />
 }
 
+// one-primary: the offer step has its own filled button and no footer; every other step has only the footer's.
 function StatusModalBody({
   isOpen,
   onClose,
@@ -194,7 +208,14 @@ function StatusModalBody({
   const updateStatus = useUpdateConfirmationStatus(tripId)
   const { showToast } = useToast()
 
-  const [step, setStep] = useState<Step>(() => firstStep(initialAnswer, inBlocked))
+  const now = useNow()
+  // The newest copy of the person's own row: the one handed in may be the copy taken when the sheet was opened.
+  const current = participants.find((p) => p.user_id === participant?.user_id) ?? participant
+  // What the sheet was opened on, to say so when the offer ends or somebody else changes the reply meanwhile.
+  const [opened, setOpened] = useState(() => ({ signature: replySignature(current), offer: liveOfferOf(current, Date.now()) }))
+  const submitting = useRef(false)
+
+  const [step, setStep] = useState<Step>(() => firstStep(initialAnswer, inBlocked, !!opened.offer))
 
   // This modal always edits the current user's own participant record (no
   // create mode) -- draft persistence is disabled so a stale autosave from
@@ -208,10 +229,9 @@ function StatusModalBody({
     seedFromParticipant(participant, initialAnswer),
     { enabled: false }
   )
-  const { answer, waitingOn, conditionalDate, conditionalUserIds, note, agreedToTerms } = values
+  const { answer, waitDate, waitPeople, conditionalDate, conditionalUserIds, note, agreedToTerms } = values
 
   const setAnswer = (v: RsvpAnswer) => updateField('answer', v)
-  const setWaitingOn = (v: WaitingOnAnswer) => updateField('waitingOn', v)
   const setConditionalDate = (v: string) => updateField('conditionalDate', v)
   const setConditionalUserIds = (updater: (prev: string[]) => string[]) =>
     setValues((prev) => ({ ...prev, conditionalUserIds: updater(prev.conditionalUserIds) }))
@@ -228,7 +248,10 @@ function StatusModalBody({
   // line of defense for the "same session, app-switched" case).
   useEffect(() => {
     if (isOpen && participant) {
-      setStep(firstStep(initialAnswer, inBlocked))
+      const offer = liveOfferOf(current, Date.now())
+      submitting.current = false
+      setOpened({ signature: replySignature(current), offer })
+      setStep(firstStep(initialAnswer, inBlocked, !!offer))
       setValues(seedFromParticipant(participant, initialAnswer))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,7 +275,35 @@ function StatusModalBody({
      
   }, [isOpen, participant?.user_id])
 
+  const { data: bookings } = useBookings(isOpen ? tripId : undefined)
+
   if (!participant) return null
+
+  const tracking = trip?.confirmation_enabled === true
+  const zone = tripZone(trip)
+  const liveOffer = liveOfferOf(current, now.getTime())
+  // While saving, the reply on screen is already the new one: the offer is still the one being answered.
+  const offer = updateStatus.isPending ? opened.offer : liveOffer
+  const offerEnded = !!opened.offer && !offer && current?.confirmation_status === 'waitlist'
+  const changedElsewhere = !submitting.current && !updateStatus.isPending && replySignature(current) !== opened.signature
+  const shownStep: Step = step === 'offer' && !offer ? 'answer' : step
+
+  // The terms say only what is true for this trip.
+  const committed = !!bookings?.some((b) => (b.status as string) !== 'cancelled') || (tracking && !!trip?.confirmation_message?.trim())
+  const deadline = tracking ? (trip?.confirmation_deadline ?? null) : null
+  const replyByDay = trip && deadline ? confirmationDeadlineDate(deadline, zone) : null
+  const lateNote = !!trip && !!replyByDay && replyByDay >= tripToday(trip, now) && (trip.capacity_limit ?? capacityLimit) != null && !offer
+  const replyByText = trip && deadline && !offer ? `${replyByWords(deadline, trip, now)}`.replace(/\.?$/, '.') : null
+
+  const bookedForYou = (
+    <BookedForYou
+      tripId={tripId}
+      userId={participant.user_id}
+      activeUserIds={participants.filter((p) => p.active !== false).map((p) => p.user_id)}
+      baseCurrency={trip?.base_currency ?? 'GBP'}
+      frozen={trip?.settlement_snapshot != null}
+    />
+  )
 
   // The same rule the database applies (capacityRule.ts): would "I'm in" be turned into the waitlist?
   const capacityWillWaitlist =
@@ -290,10 +341,21 @@ function StatusModalBody({
             </div>
           )}
           <Banner tone="warn" title="Need to back out?">
-            You can cancel your spot yourself below. The organiser is told either way. {BOOKED_COSTS_STAND}
+            <div className="space-y-2">
+              <p>You can cancel your place yourself below. The organiser is told either way.</p>
+              {bookedForYou}
+            </div>
           </Banner>
-          <Button variant="danger-quiet" fullWidth onClick={() => setShowCancelFlow(true)}>
-            Can't make it: cancel my spot
+          <Button
+            variant="danger-quiet"
+            fullWidth
+            onClick={() => {
+              setShowCancelFlow(true)
+              setAnswer('out')
+              setStep('review')
+            }}
+          >
+            Can't make it: cancel my place
           </Button>
         </div>
       </Modal>
@@ -315,44 +377,26 @@ function StatusModalBody({
     setConditionalUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
   }
 
-  const needsDetail = (w: WaitingOnAnswer | null) => w === 'date' || w === 'someone' || w === 'both'
-  const needsConditionDetail = answer === 'cant-say-yet' && needsDetail(waitingOn)
-
-  // Tapping an answer moves on: there is no "Next" on the two card steps, and nothing is saved until the review.
+  // Tapping an answer moves on: there is no "Next", and nothing is saved until the next screen's button.
   const chooseAnswer = (value: RsvpAnswer) => {
     setAnswer(value)
-    setStep(value === 'cant-say-yet' ? 'waiting-on' : 'review')
-  }
-  const chooseWaitingOn = (value: WaitingOnAnswer) => {
-    setWaitingOn(value)
-    setStep(needsDetail(value) ? 'condition-detail' : 'review')
+    setStep(value === 'cant-say-yet' ? 'not-sure' : 'review')
   }
 
-  const detailMissing =
-    (waitingOn === 'date' || waitingOn === 'both') && !conditionalDate
-      ? { text: 'Choose a date.', field: 'conditional-date' }
-      : (waitingOn === 'date' || waitingOn === 'both') && conditionalDate < todayLocal()
-        ? { text: 'Pick today or a later day.', field: 'conditional-date' }
-        : (waitingOn === 'someone' || waitingOn === 'both') && conditionalUserIds.length === 0
-        ? { text: 'Choose at least one person.', field: 'rsvp-people' }
-        : null
+  const dateMissing =
+    answer === 'cant-say-yet' && waitDate && conditionalDate && conditionalDate < todayLocal() ? { text: 'Pick today or a later day.', field: 'conditional-date' } : null
   const termsMissing = status === 'confirmed' && !agreedToTerms ? { text: "Tick the box to say you understand.", field: 'rsvp-agree' } : null
 
   const handleBack = () => {
-    if (step === 'review') {
-      if (answer === 'cant-say-yet') setStep(needsConditionDetail ? 'condition-detail' : 'waiting-on')
-      else setStep('answer')
-    } else if (step === 'condition-detail') {
-      setStep('waiting-on')
-    } else if (step === 'waiting-on') {
-      setStep('answer')
-    }
+    if (step === 'review' && offer && opened.offer) setStep('offer')
+    else setStep('answer')
   }
 
   const handleSubmit = async () => {
     // The button says what is missing; this keeps any other way in from saving without the tick.
     if (status === 'confirmed' && !agreedToTerms) return
 
+    submitting.current = true
     try {
       const outcome = await updateStatus.mutateAsync({
         tripId,
@@ -360,8 +404,8 @@ function StatusModalBody({
         status,
         note: note.trim() || null,
         conditionalType: status === 'conditional' ? conditionalType : 'none',
-        conditionalDate: status === 'conditional' ? conditionalDate || null : null,
-        conditionalUserIds: status === 'conditional' ? (conditionalUserIds.length ? conditionalUserIds : null) : null,
+        conditionalDate: status === 'conditional' && waitDate ? conditionalDate || null : null,
+        conditionalUserIds: status === 'conditional' && waitPeople && conditionalUserIds.length ? conditionalUserIds : null,
       })
 
       // Reconciliation: the capacity trigger decides, so the message comes from the reply the database stored (read back after the write),
@@ -371,64 +415,78 @@ function StatusModalBody({
       setShowCancelFlow(false)
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't save your answer", description: (err as Error).message })
+      submitting.current = false
+      showToast({ type: 'error', message: "Couldn't save your reply", description: (err as Error).message })
     }
   }
 
   // Editing an existing reply (the form is prefilled from it on purpose): say so in the title.
   const hasExistingReply = (!!participant?.confirmation_status && participant.confirmation_status !== 'pending') || !!participant?.confirmation_note
+  const offerReply = !!offer && !!opened.offer
   const stepTitles: Record<Step, string> = {
-    answer: hasExistingReply ? 'Update my answer' : RSVP_PROMPT,
-    'waiting-on': "What are you waiting on?",
-    'condition-detail': 'A few more details',
-    review: 'Review your answer',
+    offer: 'A place is yours',
+    answer: hasExistingReply ? 'Change my reply' : RSVP_PROMPT,
+    'not-sure': RSVP_BUTTON_LABELS['cant-say-yet'],
+    review: status === 'cancelled' ? 'Cancel my place' : offerReply && answer === 'in' ? 'Take the place' : offerReply && answer === 'out' ? 'No thanks' : 'Check your reply',
   }
 
-  const stepperSteps = [
-    { key: 'answer', label: 'Answer' },
-    { key: 'waiting-on', label: 'Waiting on' },
-    ...(needsConditionDetail ? [{ key: 'condition-detail', label: 'Details' }] : []),
-    { key: 'review', label: 'Review' },
-  ]
-
-  const tripLine = trip
-    ? [`${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`, trip.confirmation_deadline ? `${replyByWords(trip.confirmation_deadline, trip)}`.replace(/\.?$/, '.') : null]
-        .filter(Boolean)
-        .join(' ')
-    : null
+  const tripLine = trip ? [`${trip.name}, ${formatDateRange(trip.start_date, trip.end_date)}.`, replyByText].filter(Boolean).join(' ') : null
   const nameOf = (p: ParticipantWithUser) => personName(p.user)
   const peopleShown = selectableParticipants.filter((p) => p.confirmation_status !== 'confirmed' || conditionalUserIds.includes(p.user_id))
 
   const footer =
-    step === 'answer' ? undefined : (
+    shownStep === 'answer' || shownStep === 'offer' ? undefined : (
       <div className="flex items-start justify-between gap-3">
         <Button variant="secondary" onClick={handleBack} disabled={updateStatus.isPending}>
           Back
         </Button>
-        {step === 'condition-detail' && (
-          <Button missing={detailMissing} onClick={() => setStep('review')}>
-            Next
+        {shownStep === 'not-sure' && (
+          <Button write onClick={handleSubmit} isLoading={updateStatus.isPending} missing={dateMissing}>
+            Save
           </Button>
         )}
-        {step === 'review' && (
-          <Button onClick={handleSubmit} isLoading={updateStatus.isPending} missing={termsMissing} variant={status === 'cancelled' ? 'danger' : 'primary'}>
-            {status === 'confirmed' ? RSVP_BUTTON_LABELS.in : status === 'cancelled' ? 'Cancel my spot' : 'Save answer'}
+        {shownStep === 'review' && (
+          <Button write onClick={handleSubmit} isLoading={updateStatus.isPending} missing={termsMissing} variant={status === 'cancelled' ? 'danger' : 'primary'}>
+            {status === 'cancelled'
+              ? 'Cancel my place'
+              : status === 'confirmed'
+                ? offerReply
+                  ? 'Take the place'
+                  : RSVP_BUTTON_LABELS.in
+                : offerReply && answer === 'out'
+                  ? 'No thanks'
+                  : 'Save reply'}
           </Button>
         )}
       </div>
     )
 
+  const noteField = (
+    <div>
+      <TextArea label="Add a note (optional)" value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={500} showCount />
+      <p className="text-meta text-[var(--text-muted)]">{NOTE_IS_SHARED}</p>
+    </div>
+  )
+
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="lg" title={stepTitles[step]} footer={footer}>
       <div className="space-y-4">
-        {/* Only the "not sure" path is long enough to need a map of itself. */}
-        {answer === 'cant-say-yet' && step !== 'answer' && <Stepper steps={stepperSteps} current={step} size="sm" />}
-
-        {wasConfirmed && step !== 'review' && (
-          <Banner tone="warn">You're currently going: continuing will cancel your spot. {BOOKED_COSTS_STAND}</Banner>
+        {changedElsewhere && (
+          <Banner tone="warn" role="status">
+            Your reply was changed while you had this open. It now says {rsvpStatusLabel(current?.confirmation_status)}. Saving here replaces it.
+          </Banner>
+        )}
+        {offerEnded && (
+          <Banner tone="warn" role="status">
+            That offer has ended. You're still on the waitlist.
+          </Banner>
         )}
 
-        {capacityWillWaitlist && step !== 'answer' && (
+        {wasConfirmed && shownStep !== 'review' && (
+          <Banner tone="warn">You're currently going: continuing will cancel your place. {BOOKED_COSTS_STAND}</Banner>
+        )}
+
+        {capacityWillWaitlist && shownStep !== 'answer' && shownStep !== 'offer' && (
           <Banner tone="warn">
             {participant.confirmation_status === 'waitlist'
               ? "No place is free for you yet, so you'll stay on the waitlist. If a place is offered to you, you'll have 48 hours to take it."
@@ -436,12 +494,28 @@ function StatusModalBody({
           </Banner>
         )}
 
+        {shownStep === 'offer' && offer && (
+          <div className="space-y-4">
+            <p className="text-body text-[var(--text-primary)]">Take it by {formatDeadline(offer, zone, { now, viewerTz: deviceZone() })}, or it goes to the next person.</p>
+            <Button fullWidth onClick={() => chooseAnswer('in')}>
+              Take the place
+            </Button>
+            <div className="space-y-2">
+              <Button fullWidth variant="secondary" onClick={() => chooseAnswer('out')}>
+                No thanks
+              </Button>
+              <p className="text-center text-meta text-[var(--text-muted)]">You'll leave the waitlist.</p>
+            </div>
+          </div>
+        )}
+
         {/* Step: the three big answers */}
-        {step === 'answer' && (
+        {shownStep === 'answer' && (
           <div className="space-y-3">
             {tripLine && <p className="text-body text-[var(--text-primary)]">{tripLine}</p>}
-            <p className="text-body font-semibold text-[var(--text-primary)]">Tap an answer to see what happens next. Nothing is saved until you confirm there.</p>
-            {rsvpAnswerOptions(!!capacityLimit).map((option) => {
+            {lateNote && <p className="text-meta text-[var(--text-secondary)]">{LATE_REPLY_NOTE}</p>}
+            <p className="text-body font-semibold text-[var(--text-primary)]">Nothing is saved until you confirm on the next screen.</p>
+            {rsvpAnswerOptions(!!capacityLimit, committed ? SHARE_STANDS : 'The group will count on you.').map((option) => {
               const blocked = option.value === 'in' && inBlocked
               return (
                 <OptionCard
@@ -451,7 +525,7 @@ function StatusModalBody({
                   disabled={blocked}
                   onClick={() => chooseAnswer(option.value)}
                   title={option.label}
-                  // What "I'm in" commits to is a full sentence about money: it is read at the body size.
+                  // What "I'm in" commits to is about money: it is read at the body size.
                   meta={blocked && inBlockedText ? inBlockedText : option.value === 'in' ? <span className="block text-body">{option.description}</span> : option.description}
                 />
               )
@@ -459,30 +533,27 @@ function StatusModalBody({
           </div>
         )}
 
-        {/* Step: "Not sure yet" follow-up */}
-        {step === 'waiting-on' && (
-          <div className="space-y-3">
-            <p className="text-body text-[var(--text-secondary)]">No pressure. What's holding things up?</p>
-            {WAITING_ON_OPTIONS.map((option) => (
-              <OptionCard
-                key={option.value}
-                kind="go"
-                selected={waitingOn === option.value}
-                onClick={() => chooseWaitingOn(option.value)}
-                title={option.label}
-                meta={option.description}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Step: condition detail (date / people pickers) */}
-        {step === 'condition-detail' && (
+        {/* "Not sure yet": one screen, everything on it optional */}
+        {shownStep === 'not-sure' && (
           <div className="space-y-4">
-            {(waitingOn === 'date' || waitingOn === 'both') && (
+            <div role="group" aria-labelledby="rsvp-waiting-label" className="space-y-2">
+              <p id="rsvp-waiting-label" className="text-body font-medium text-[var(--text-primary)]">
+                What are you waiting on? <span className="font-normal text-[var(--text-muted)]">(optional)</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Chip selected={waitDate} onClick={() => updateField('waitDate', !waitDate)}>
+                  A date
+                </Chip>
+                <Chip selected={waitPeople} onClick={() => updateField('waitPeople', !waitPeople)}>
+                  Someone else
+                </Chip>
+              </div>
+            </div>
+
+            {waitDate && (
               <Input
                 id="conditional-date"
-                label="I'll know by this date"
+                label="I'll know by this date (optional)"
                 type="date"
                 value={conditionalDate}
                 onChange={(e) => setConditionalDate(e.target.value)}
@@ -490,10 +561,10 @@ function StatusModalBody({
               />
             )}
 
-            {(waitingOn === 'someone' || waitingOn === 'both') && (
-              <div id="rsvp-people" tabIndex={-1} role="group" aria-labelledby="rsvp-people-label" className="space-y-3">
+            {waitPeople && (
+              <div id="rsvp-people" role="group" aria-labelledby="rsvp-people-label" className="space-y-3">
                 <p id="rsvp-people-label" className="text-body font-medium text-[var(--text-primary)]">
-                  I'll say I'm in once these people are in
+                  I'll say I'm in once these people are in (optional)
                 </p>
                 {confirmedParticipants.length > 0 && (
                   <p className="text-meta text-[var(--text-secondary)]">Already going: {confirmedParticipants.map(nameOf).join(', ')}</p>
@@ -521,16 +592,18 @@ function StatusModalBody({
                 })}
               </div>
             )}
+
+            {noteField}
           </div>
         )}
 
         {/* Step: review */}
-        {step === 'review' && (
+        {shownStep === 'review' && (
           <div className="space-y-4">
             {status === 'confirmed' && (
               <div className="rounded-card bg-[var(--surface-warn-soft)] p-4 text-[var(--text-primary)]">
                 <h3 className="mb-2 text-heading">What "I'm in" means</h3>
-                {trip?.confirmation_enabled === true && trip.confirmation_message && (
+                {tracking && trip?.confirmation_message && (
                   <div className="mb-3 space-y-2 break-words text-body">
                     <ReactMarkdown remarkPlugins={[remarkBreaks]}>{trip.confirmation_message}</ReactMarkdown>
                   </div>
@@ -541,10 +614,9 @@ function StatusModalBody({
                       <strong>{costLine.label}</strong> {costLine.figure} {costLine.note}
                     </li>
                   )}
-                  {trip?.confirmation_enabled === true && trip.confirmation_deadline && <li>{`${replyByWords(trip.confirmation_deadline, trip)}`.replace(/\.?$/, '.')}</li>}
-                  {COMMITMENT_TERMS.map((term) => (
-                    <li key={term}>{term}</li>
-                  ))}
+                  {committed && <li>{SHARE_STANDS}</li>}
+                  {replyByText && <li>{replyByText}</li>}
+                  {lateNote && <li>{LATE_REPLY_NOTE}</li>}
                 </ul>
                 <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-[var(--border-default)] pt-3">
                   <input
@@ -560,38 +632,24 @@ function StatusModalBody({
             )}
 
             {status === 'cancelled' && (
-              <Banner tone="danger" title="You're cancelling your spot">
-                {BOOKED_COSTS_STAND} This cannot be undone from here.
+              <Banner tone="danger" title="You're cancelling your place">
+                <div className="space-y-2">
+                  {bookedForYou}
+                  <p>This cannot be undone from here.</p>
+                </div>
               </Banner>
             )}
 
-            <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-4">
-              <p className="text-meta font-medium text-[var(--text-secondary)]">Your answer</p>
-              <ConfirmationStatusBadge status={status} size="md" />
-              {status === 'conditional' && conditionalType !== 'none' && (
-                <ConditionalDependencyDisplay
-                  conditionalType={conditionalType}
-                  conditionalDate={conditionalDate}
-                  conditionalUserIds={conditionalUserIds}
-                  participants={participants.map((p) => ({
-                    user_id: p.user_id,
-                    confirmation_status: p.confirmation_status ?? undefined,
-                    user: p.user ? { id: p.user.id, full_name: p.user.full_name ?? undefined, email: p.user.email ?? undefined, avatar_data: p.user.avatar_data } : undefined,
-                  }))}
-                  size="sm"
-                />
-              )}
-            </div>
+            {offerReply && answer === 'out' ? (
+              <p className="text-body text-[var(--text-primary)]">You'll leave the waitlist.</p>
+            ) : (
+              <div className="space-y-2 rounded-card bg-[var(--surface-sunken)] p-4">
+                <p className="text-meta font-medium text-[var(--text-secondary)]">Your reply</p>
+                <ConfirmationStatusBadge status={status} size="md" />
+              </div>
+            )}
 
-            <TextArea
-              label="Add a note (optional)"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Let everyone know why, or any other details..."
-              rows={3}
-              maxLength={500}
-              showCount
-            />
+            {noteField}
           </div>
         )}
       </div>

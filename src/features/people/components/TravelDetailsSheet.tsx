@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Modal, Button, Icon, Input, SheetForm, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
-import { useTrip } from '../../../lib/queries/useTrip'
+import { useTrip, useParticipants } from '../../../lib/queries/useTrip'
+import { isConfirmationEnabled } from '../../../lib/tripStatus'
+import { sameDayLine } from '../lib/arrivals'
+import { travelPeople } from '../lib/travelPeople'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
@@ -170,6 +173,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
   const queryClient = useQueryClient()
   const { data: trip } = useTrip(tripId)
   const { data: events = [], isSuccess: timelineReady } = useTimeline(tripId)
+  const { data: participants } = useParticipants(isOpen ? tripId : undefined)
 
   const [saving, setSaving] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -288,6 +292,9 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
     )
   }
 
+  const others = travelPeople(participants ?? [], isConfirmationEnabled(trip), true)
+  const sameDay = (date: string, airport: string) => (user?.id ? sameDayLine(events, others, user.id, date, airport) : null)
+
   const renderMain = (direction: TravelDirection) => {
     const m = safeValues[direction]
     const arrival = direction === 'arrival'
@@ -319,6 +326,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
           />
         </div>
         {renderNote(m.date)}
+        {arrival && user?.id && sameDay(m.date, m.airportCode) && <p className="text-meta text-[var(--text-secondary)]">{sameDay(m.date, m.airportCode)}</p>}
         {justAfterMidnight(m.date, m.time) && <p className="text-meta text-[var(--text-secondary)]">{justAfterMidnight(m.date, m.time)}</p>}
         <div className="grid grid-cols-2 gap-3">
           <Input

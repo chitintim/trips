@@ -11,6 +11,7 @@ import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
 import { everyoneGoing } from './whoWasThere'
+import { MINUS_ON_NEW, type MoneyBack } from './moneyBack'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
@@ -59,6 +60,10 @@ export interface OneScreenFormProps {
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** A saved expense only: lower it by what came back. `itemised`: its total belongs to the items. */
+  moneyBack?: { itemised: boolean; text: string; result: MoneyBack; onChange: (text: string) => void }
+  /** The rate a saved expense is stored with: shown until its date, currency, amount or rate is changed. */
+  storedRate?: { currency: string; date: string; amount: number; rate: number | null }
   /** A new plain expense with no signal (or no answer): it can be written down on this phone. */
   keep?: { offline: boolean; onKeep: () => void; onTryAgain: () => void }
   /** No signal, and this cannot be kept. */
@@ -89,6 +94,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const formId = useId()
   const [touched, setTouched] = useState({ title: false, amount: false })
   const [open, setOpen] = useState<OpenLine>(null)
+  const [refunding, setRefunding] = useState(false)
   // True once the person picks a category themselves (an existing expense counts as picked). The mealtime default and scan guess do not.
   const [categoryPicked, setCategoryPicked] = useState(isEdit)
 
@@ -112,10 +118,16 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const [buttonLabel, each] = isEdit ? [primaryButtonLabel(draft, isEdit), undefined] : primaryButtonLabel(draft, isEdit).split(' · ')
 
   const full = validateForm(draft, { title: true, amount: true })
+  /** No negative amounts: money back lowers the expense it belongs to. */
+  const minus = !isEdit && /^\s*[-−–]/.test(draft.amount) ? MINUS_ON_NEW : undefined
+  if (minus) errors.amount = full.errors.amount = minus
+  const refused = props.moneyBack?.text && !props.moneyBack.itemised && 'refusal' in props.moneyBack.result ? props.moneyBack.result.refusal : null
   const problem: MissingField | null = props.peopleLoaded === false
     ? { text: NOBODY_CHOSEN }
     : props.blocked
     ? props.blocked
+    : refused
+    ? { text: refused, field: 'expense-money-back' }
     : full.errors.amount
     ? { text: full.errors.amount, field: 'expense-amount' }
     : full.errors.title
@@ -184,11 +196,40 @@ export function OneScreenForm(props: OneScreenFormProps) {
         />
       )}
       {props.currencyQuestion}
+      {props.moneyBack &&
+        (!refunding && !props.moneyBack.text ? (
+          <Button type="button" variant="quiet" size="sm" className="-ml-3" onClick={() => setRefunding(true)}>
+            Got some money back?
+          </Button>
+        ) : props.moneyBack.itemised ? (
+          <p role="status" className="text-meta text-[var(--text-secondary)]">
+            Change the item it belongs to.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            <Input
+              id="expense-money-back"
+              label="How much came back?"
+              inputMode="decimal"
+              autoFocus
+              value={props.moneyBack.text}
+              onChange={(e) => props.moneyBack!.onChange(e.target.value)}
+              error={refused ?? undefined}
+              leftAddon={draft.currency}
+            />
+            {'sum' in props.moneyBack.result && (
+              <p role="status" className="text-body tabular-nums text-[var(--text-primary)]">
+                {props.moneyBack.result.sum}
+              </p>
+            )}
+            <p className="text-meta text-[var(--text-muted)]">Use this when the money went back to whoever paid.</p>
+          </div>
+        ))}
       {props.leftNote}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
-        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} />
+        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} stored={props.storedRate} />
       )}
       {splitProblem && open !== 'split' && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">

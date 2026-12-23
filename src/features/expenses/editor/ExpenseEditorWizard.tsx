@@ -27,6 +27,7 @@ import { newExpenseClientId } from './clientId'
 import { lastTime, namesList, notThereOn, leaveOutPatch } from './whoWasThere'
 import { keepExpense, removeKept } from '../lib/keptExpenses'
 import { useOnline } from '../../../lib/useOnline'
+import { fromNewAmount, moneyBack } from './moneyBack'
 import { answerWithin, isNoAnswer } from './noAnswer'
 import { replayDifference, type Sent } from './replay'
 import { AlreadyAdded } from './AlreadyAdded'
@@ -448,7 +449,7 @@ export function ExpenseEditorWizard({
     return JSON.stringify([s.screen, moneyKey(d), [...d.participantIds].sort(), [...peopleAtMeal(d)].sort(), lines])
   }
   const merged = theirs && editingExpense
-    ? rebase(draftOf(editingExpense), session.picked ? { ...draft, receiptPath: PICKED_HERE } : draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id), (id) => theirs.stored.people.some((p) => p.user_id === id && p.active === false))
+    ? rebase(draftOf(editingExpense), fromNewAmount(session.picked ? { ...draft, receiptPath: PICKED_HERE } : draft, draftOf(editingExpense), theirs.stored.expense), draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id), (id) => theirs.stored.people.some((p) => p.user_id === id && p.active === false))
     : null
   /** Who saved it, read as the sheet opens; the sheet never waits for this. */
   const openedAt = useRef(new Date().toISOString())
@@ -1484,6 +1485,17 @@ export function ExpenseEditorWizard({
             : undefined
         }
         baseCurrency={trip.base_currency}
+        storedRate={editingExpense ? { currency: editingExpense.currency, date: editingExpense.payment_date, amount: Number(editingExpense.amount), rate: editingExpense.fx_rate } : undefined}
+        moneyBack={
+          editingExpense && !moneyLocked && draft.currency === editingExpense.currency && !(wasItemized && draft.splitMode !== 'itemized')
+            ? {
+                itemised: wasItemized,
+                text: draft.moneyBack ?? '',
+                result: moneyBack(Number(editingExpense.amount), draft.moneyBack ?? '', draft.currency),
+                onChange: (text: string) => run({ type: 'moneyBack', from: Number(editingExpense.amount), text }),
+              }
+            : undefined
+        }
         currencyChips={isEditMode ? [] : currencyChips(draft.currency, remembered, trip.base_currency)}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}

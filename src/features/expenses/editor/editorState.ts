@@ -20,6 +20,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { getCurrencyExponent } from '../../../lib/money'
 import { startsDirty } from './expenseFormLogic'
 import { savedPeople } from './people'
+import { moneyBack } from './moneyBack'
 import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held, isAmbiguous } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
@@ -278,6 +279,8 @@ export type EditorEvent =
   /** The person typed, emptied or chose something on the form. */
   | { type: 'rebase'; draft: ExpenseWizardDraft; keepScreen?: boolean; saved: { lines: number; claims: number; rate: { currency: string; rate: string | null }; items: ItemizedDraft | undefined } }
   | { type: 'edit'; patch: Partial<ExpenseWizardDraft> }
+  /** "How much came back?". `from` is the saved amount. */
+  | { type: 'moneyBack'; from: number; text: string }
   /** A scan was read into the open form. `newId` is used when the form was restored and nobody has touched it: its own id may already have been saved. */
   | { type: 'scan'; parsed: ParsedReceiptData; receipt: ReceiptParseResult | null; path: string | null; blank: ExpenseWizardDraft; newId: string }
   /** A photo attached without being read ("Just attach it", or a scan that failed). */
@@ -403,6 +406,10 @@ function run(state: EditorState, event: EditorEvent): Step {
         const figures = f && f.currency === next.currency ? { ...f, kept: held.minor ? held : undefined } : f
         next = { ...next, amount, money: held, figures, removed: typedSince(next.removed) }
       }
+      // A figure typed over, or another currency, is no longer the saved amount less what came back.
+      if (amount !== undefined || currency !== undefined) {
+        next = { ...next, moneyBack: undefined }
+      }
       if (splitEntries !== undefined) {
         next = {
           ...next,
@@ -426,6 +433,12 @@ function run(state: EditorState, event: EditorEvent): Step {
           splitChosen: session.splitChosen || split,
         },
       }
+    }
+    case 'moneyBack': {
+      const back = moneyBack(event.from, event.text, draft.currency)
+      // Exactly the event of typing that figure; refused or emptied, the saved one is back.
+      const next = run(state, { type: 'edit', patch: { amount: 'amount' in back ? back.amount : heldNumber(event.from, draft.currency).text } })
+      return { ...next, draft: { ...next.draft, moneyBack: event.text || undefined } }
     }
     case 'readAs': {
       const box = event.userId ? draft.splitEntries.find((e) => e.userId === event.userId) : undefined

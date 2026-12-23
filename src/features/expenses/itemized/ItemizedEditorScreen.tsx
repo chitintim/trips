@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -114,6 +114,10 @@ export function ItemizedEditorScreen({
   const [saveError, setSaveError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
+  // Each step starts at its top, not where the last one was left.
+  useEffect(() => {
+    rootRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [tab])
 
   const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
 

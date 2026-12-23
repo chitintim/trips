@@ -13,6 +13,8 @@ export interface FxCardProps {
   baseCurrency: string
   /** It is being written down on the phone: no rate is looked for now. */
   later?: boolean
+  /** The rate a saved expense was stored with. */
+  stored?: { currency: string; date: string; amount: number; rate: number | null }
 }
 
 /**
@@ -20,7 +22,7 @@ export interface FxCardProps {
  * the trip's: rate at the payment date, and "Change the rate" for a manual
  * override that writes rate_source='manual'.
  */
-export function FxCard({ draft, onChange, baseCurrency, later }: FxCardProps) {
+export function FxCard({ draft, onChange, baseCurrency, later, stored }: FxCardProps) {
   const amountMajor = draftAmountMajor(draft)
   const sameCurrency = draft.currency === baseCurrency
   const [autoRate, setAutoRate] = useState<number | null>(sameCurrency ? 1 : null)
@@ -56,7 +58,9 @@ export function FxCard({ draft, onChange, baseCurrency, later }: FxCardProps) {
 
   const overrideParse = draft.fxRateOverride ? parseDecimalInput(draft.fxRateOverride, { maxDecimals: 8 }) : null
   const overrideRate = overrideParse?.ok && overrideParse.value > 0 ? overrideParse.value : null
-  const effectiveRate = draft.fxRateOverride ? overrideRate : autoRate
+  // While nothing that moves the rate has changed, a save sends none: the stored one is the truth. (A new amount fetches it again, see fxForExpenseEdit.)
+  const kept = stored && draft.currency === stored.currency && draft.paymentDate === stored.date && amountMajor === stored.amount ? stored.rate : null
+  const effectiveRate = draft.fxRateOverride ? overrideRate : (kept ?? autoRate)
   const baseCurrencyAmount = effectiveRate != null ? amountMajor * effectiveRate : null
 
   if (sameCurrency) return null
@@ -66,7 +70,7 @@ export function FxCard({ draft, onChange, baseCurrency, later }: FxCardProps) {
 
   return (
     <div className="space-y-2">
-      {loadingRate ? (
+      {loadingRate && kept === null ? (
         <Skeleton variant="text" lines={1} />
       ) : (
         <div className="flex flex-wrap items-center gap-x-2">

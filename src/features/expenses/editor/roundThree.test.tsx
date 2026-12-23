@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
 import { ToastProvider } from '../../../components/ui'
 import { ExpenseEditorWizard } from './ExpenseEditorWizard'
+import { LineItemEditor } from '../itemized/LineItemEditor'
+import { emptyItemizedDraft } from '../itemized/itemizedState'
 import { convertWrite, reitemiseWrite, updateWrite } from './testWrites'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -91,6 +93,7 @@ const submitForm = async () => {
   await settle()
 }
 
+const splitAmong = (ids: string[], split_type: string) => ids.map((user_id) => ({ user_id, split_type, amount: 189 / ids.length, percentage: null, shares: null }))
 const today = () => new Date().toISOString().slice(0, 10)
 
 describe('the currency you are in', () => {
@@ -267,5 +270,65 @@ describe('without signal', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(12_000)))
     await click('Keep on this phone')
     expect(kept()).toEqual([`trips.kept-expense.u1.t1.${id}`])
+  })
+})
+
+describe('money back, a minus, and the stored rate', () => {
+  const open = async (expense?: ExpenseWithDetails) => {
+    server.expense = expense ?? null
+    renderWithProviders(
+      <ToastProvider>
+        <ExpenseEditorWizard isOpen onClose={() => {}} trip={trip} participants={roster} allExpenses={[]} draftOwnerId="u1" editingExpense={expense} />
+      </ToastProvider>
+    )
+    await settle()
+  }
+  const plain = () => saved({ amount: 189, splits: splitAmong(['u1', 'u2'], 'equal') })
+  const type = async (name: string, value: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+    await settle()
+  }
+
+  it('lowers the amount by what came back, states the sum, and saves only at Save', async () => {
+    await open(plain())
+    await click('Got some money back?')
+    await type('How much came back?', '40')
+    expect(screen.getByText('£189.00 − £40.00 = £149.00')).toBeTruthy()
+    expect(screen.getByText('Use this when the money went back to whoever paid.')).toBeTruthy()
+    expect(writes.update).not.toHaveBeenCalled()
+    await submitForm()
+    // Others owe less: the ordinary edit asks, as it does for a typed figure.
+    await click('Save anyway')
+    expect(writes.update.mock.calls[0][0].expense).toMatchObject({ amount: 149 })
+  })
+
+  it.each([
+    ['189', 'Delete the expense instead. You can undo that.'],
+    ['200', 'That is more than the expense was.'],
+  ])('refuses %s with words, and writes nothing', async (back, words) => {
+    await open(plain())
+    await click('Got some money back?')
+    await type('How much came back?', back)
+    expect(screen.getAllByText(words).length).toBeGreaterThan(0)
+    await submitForm()
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
+  it('a minus on a new expense says where money back goes', async () => {
+    await open()
+    await type('Amount', '-5')
+    expect(screen.getAllByText('For money back, open the expense it belongs to and tap "Got some money back?".').length).toBeGreaterThan(0)
+  })
+
+  it('a saved foreign expense shows the rate it is stored with', async () => {
+    await open(saved({ currency: 'EUR', fx_rate: 0.8123, rate_source: 'frankfurter', splits: splitAmong(['u1', 'u2'], 'equal') }))
+    expect(screen.getByText(/1 EUR = 0\.8123 GBP/)).toBeTruthy()
+  })
+})
+
+describe('a line added by hand', () => {
+  it('is never said to be unclear on a receipt', async () => {
+    renderWithProviders(<LineItemEditor draft={emptyItemizedDraft('GBP')} printed={emptyItemizedDraft('GBP')} onChange={() => {}} />)
+    expect(screen.queryByText(/Unclear which field was printed/)).toBeNull()
   })
 })

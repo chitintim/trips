@@ -269,7 +269,7 @@ export function rebase(
       apart: (a, b) => tellApart(a, b, mine, theirs, person),
     })
     if (from === 'theirs') {
-      take(['amount', 'money', 'currency', 'figures', 'splitMode', 'splitEntries', 'nightsWeightingApplied', 'participantIds', 'atMeal', 'items'])
+      take(['amount', 'money', 'currency', 'figures', 'splitMode', 'splitEntries', 'nightsWeightingApplied', 'participantIds', 'atMeal', 'items', 'moneyBack'])
     } else if (draft.items) {
       // A line of mine that is no longer saved goes in as a new one: its id is gone.
       const still = new Set(theirs.items?.lineItems.map((l) => l.existingLineItemId))

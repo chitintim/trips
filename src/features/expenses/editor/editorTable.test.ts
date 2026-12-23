@@ -28,6 +28,7 @@ import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type 
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
 import { openingCurrency, currencyChips } from './opening'
+import { moneyBack, fromNewAmount } from './moneyBack'
 import { replayDifference, type Sent, type StoredExpense } from './replay'
 import { keepExpense, listKept, removeKept, KEPT_LIMIT } from '../lib/keptExpenses'
 import { purgeExpiredDrafts } from '../../../lib/forms/useFormDraft'
@@ -1747,6 +1748,102 @@ const roundThreeEvents = (): Record<string, Apply> =>
       },
     ]),
   )
+
+// ---- money back on a saved expense, and somebody else changing its amount meanwhile ------------------------------------------------------------
+const offersMoneyBack = (w: World) => !!w.editing && !w.frozen && draftOf(w).currency === w.editing.currency && w.editing.line_items.length === 0
+const back = (text: string): Apply =>
+  onForm((w) => {
+    if (!offersMoneyBack(w)) return null
+    const from = Number(w.editing!.amount)
+    const next = run(w, { type: 'moneyBack', from, text })
+    // Exactly what typing the figure does.
+    const result = moneyBack(from, text, w.editing!.currency)
+    const typed = step(w.state, { type: 'edit', patch: { amount: 'amount' in result ? result.amount : String(from) } }).draft
+    expect({ ...draftOf(next), moneyBack: undefined }, 'money back is not the same as typing the figure').toEqual({ ...typed, moneyBack: undefined })
+    const mine = { ...next.mine }
+    delete mine.amount
+    return { ...next, mine }
+  })
+/** Somebody else saves another amount; the person answers the usual question one way. */
+const theyChange = (side: 'mine' | 'theirs', amount: number): Apply =>
+  onForm((w) => {
+    if (!w.editing || w.frozen || w.editing.line_items.length > 0 || Number(w.editing.amount) === amount) return null
+    const stored = { ...w.editing, amount, splits: w.editing.splits.map((x) => ({ ...x, amount: amount / w.editing!.splits.length })) } as ExpenseWithDetails
+    const [base, theirs] = [opened(w.editing), opened(stored)]
+    const merged = rebase(base, fromNewAmount(draftOf(w), base, stored), theirs, { money: side }, (id) => id)
+    const next = run(w, { type: 'rebase', draft: merged.draft, saved: { lines: 0, claims: 0, rate: { currency: stored.currency, rate: theirs.fxRateOverride }, items: theirs.items } })
+    const d = draftOf(next)
+    if (d.moneyBack && 'amount' in moneyBack(amount, d.moneyBack, d.currency)) expect(held(d), 'the sum starts from the new amount').toBe(amount - Number(d.moneyBack))
+    if (side === 'theirs' && draftOf(w).moneyBack) expect([held(d), d.moneyBack], 'their figure, and no sum of mine').toEqual([amount, undefined])
+    const mine = { ...next.mine }
+    delete mine.amount
+    delete mine.currency
+    delete mine.shares
+    return { ...next, editing: stored, mine }
+  })
+const refund: Record<string, Apply> = {
+  backSome: back('40'),
+  backAll: back('3000'),
+  backTooMuch: back('5000'),
+  backNothing: back(''),
+  theyChangeMine: theyChange('mine', 4000),
+  theyChangeTheirs: theyChange('theirs', 4000),
+  theyChangeBelow: theyChange('theirs', 30),
+}
+/** The amount with money back on the form is always the saved one less that: never a sum from an older figure. */
+function checkBack(next: World, name: string) {
+  const d = draftOf(next)
+  if (!next.editing || !d.moneyBack || next.done) return
+  const result = moneyBack(Number(next.editing.amount), d.moneyBack, d.currency)
+  if ('amount' in result) expect(held(d), `the sum and the box disagree after ${name}`).toBe(Number(result.amount))
+}
+const splitSaved = (split_type: 'equal' | 'custom' | 'shares') => {
+  const e = { ...savedExpense({}), splits: [{ user_id: 'u1', split_type, amount: 2000, shares: split_type === 'shares' ? 2 : null }, { user_id: 'u2', split_type, amount: 1000, shares: split_type === 'shares' ? 1 : null }] } as unknown as ExpenseWithDetails
+  return world(opened(e), { editing: e })
+}
+const REFUND_STARTS: Record<string, () => World> = { equal: () => splitSaved('equal'), exact: () => splitSaved('custom'), shares: () => splitSaved('shares'), receipt: () => after(editWorld({ lines: 1 }), 'back') }
+
+describe('money back: equal, exact, shares and a receipt, in yen on a trip in pounds, with freezing and somebody else changing it', () => {
+  const events = (): Record<string, Apply> =>
+    Object.fromEntries(
+      Object.entries({ ...Object.fromEntries(['typeAmount', 'emptyAmount', 'typeTitle', 'chooseGBP', 'chooseJPY', 'splitEqual', 'splitShares', 'splitCustom', 'tickOnForm', 'close', 'closeAndDiscard', 'save'].map((n) => [n, EVENTS[n]])), ...refund, freeze: lost.freeze }).map(([name, apply]) => [
+        name,
+        (w: World) => {
+          if (w.frozen && name === 'save') return null
+          const next = apply(w)
+          if (next) checkBack(next, name)
+          return next
+        },
+      ]),
+    )
+  it.each(Object.keys(REFUND_STARTS))('%s', (start) => {
+    const out: Walk = { found: [], seen: new Map() }
+    const sequences = walk(REFUND_STARTS[start](), DEPTH, [start], out, events())
+    const rules = new Map<string, string>()
+    for (const f of [...out.found].sort((a, b) => a.sequence.length - b.sequence.length)) if (!rules.has(f.rule)) rules.set(f.rule, f.sequence.join(' > '))
+    expect([...rules]).toEqual([])
+    expect(sequences).toBeGreaterThan(50)
+  }, 900_000)
+
+  it('property: money back of x saves what typing the lower amount saves, to the yen and the penny', () => {
+    const rand = random(7)
+    for (let i = 0; i < 2000; i++) {
+      const currency = ['GBP', 'JPY', 'KWD', 'EUR'][i % 4]
+      const places = currency === 'JPY' ? 0 : 2
+      const unit = 10 ** places
+      const from = (2 + Math.floor(rand() * 1_000_000)) / unit
+      const x = (1 + Math.floor(rand() * (from * unit - 1))) / unit
+      const e = { ...savedExpense({}), currency, amount: from, splits: [{ user_id: 'u1', split_type: 'equal', amount: from }] } as unknown as ExpenseWithDetails
+      const w = world(opened(e), { editing: e })
+      const lower = (Math.round((from - x) * unit) / unit).toFixed(places)
+      const byBack = step(w.state, { type: 'moneyBack', from, text: x.toFixed(places) }).draft
+      const byHand = step(w.state, { type: 'edit', patch: { amount: lower } }).draft
+      const fx = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+      const write = (d: ExpenseWizardDraft) => [buildExpensePayload(d, draftAmountMajor(d), null, null), buildSplitRows(d, draftAmountMajor(d), fx)]
+      expect(write(byBack), `${from} ${currency} less ${x}`).toEqual(write(byHand))
+    }
+  })
+})
 
 const ROUND3_STARTS: Record<string, () => World> = {
   inYen: () => world(openedIn('JPY')),

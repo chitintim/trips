@@ -35,6 +35,8 @@ export interface ItemizedLineItemDraft {
   printedField: LineItem['printed_field']
   /** Id of the saved expense_line_items row this line continues (edit mode only); lets a re-save keep that row's claims. */
   existingLineItemId?: string
+  /** Added here by hand: nothing was read off a receipt, so nothing about it is unclear. */
+  byHand?: boolean
 }
 
 export interface ItemizedDraft {
@@ -135,7 +137,7 @@ export function setPrintedTotal(draft: ItemizedDraft, text: string): ItemizedDra
 }
 
 function emptyLineItem(lineNumber: number): ItemizedLineItemDraft {
-  return { lineNumber, nameOriginal: '', nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '', printedField: 'ambiguous' }
+  return { lineNumber, nameOriginal: '', nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '', printedField: 'ambiguous', byHand: true }
 }
 
 export function emptyItemizedDraft(currency: string): ItemizedDraft {

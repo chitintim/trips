@@ -141,6 +141,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [leavePrompt, setLeavePrompt] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
   const doneRef = useRef<HTMLButtonElement>(null)
 
   const localRef = useRef(local)
@@ -454,6 +455,12 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
         </p>
       </Card>
 
+      {lineItems.some((li) => !!li.name_english && !!li.name_original && li.name_original !== li.name_english) && (
+        <Button variant="quiet" size="sm" aria-pressed={showOriginal} onClick={() => setShowOriginal((v) => !v)}>
+          {showOriginal ? 'Hide the original' : 'Show the original'}
+        </Button>
+      )}
+
       <Card noPadding>
         <ul className="divide-y divide-[var(--border-subtle)]">
           {lineItems.map((li) => {
@@ -475,7 +482,7 @@ export function WhoHadWhat({ expense, lineItems, claims, participants, disabled:
                     <span className="block break-words text-body font-semibold text-[var(--text-primary)]">
                       <span className="font-normal tabular-nums text-[var(--text-muted)]">{li.line_number}.</span> {name}
                     </span>
-                    {li.name_english && li.name_original && li.name_original !== li.name_english && (
+                    {showOriginal && li.name_english && li.name_original && li.name_original !== li.name_english && (
                       <span className="block break-words text-meta text-[var(--text-secondary)]">{li.name_original}</span>
                     )}
                     {li.quantity !== 1 && <span className="block text-meta text-[var(--text-muted)]">× {li.quantity}</span>}

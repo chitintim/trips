@@ -136,7 +136,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       if (!field) return
       const ids = () => (field.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== noteId)
       field.setAttribute('aria-describedby', [...ids(), noteId].join(' '))
+      // The line is showing as an error, so the field says it is wrong too.
+      const entry = field.matches('input, select, textarea')
+      if (entry) field.setAttribute('aria-invalid', 'true')
       return () => {
+        // The shared fields draw their own error under `<id>-error`: while that shows, the field stays marked.
+        if (entry) field.setAttribute('aria-invalid', String(!!document.getElementById(`${markedField}-error`)))
         const rest = ids().join(' ')
         if (rest) field.setAttribute('aria-describedby', rest)
         else field.removeAttribute('aria-describedby')

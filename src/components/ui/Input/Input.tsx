@@ -145,12 +145,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             required={required}
             disabled={disabled}
             className={inputClasses}
-            aria-invalid={hasError}
             aria-describedby={
               hasError ? errorId : helperText ? helperId : undefined
             }
             {...inputHints(props)}
             {...props}
+            // After the caller's own: an error on screen is always said.
+            aria-invalid={hasError || props['aria-invalid'] || false}
             data-empty={empty || undefined}
             onChange={(e) => {
               if (dateLike) setTyped(e.target.value)

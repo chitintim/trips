@@ -58,6 +58,8 @@ export interface MyTrip {
   /** A "coming if…" reply: what kind, and the date if it has one. */
   your_reply_condition: { type: string; date: string | null } | null
   still_on_the_trip: boolean
+  /** When an organiser last put your reply in for you; left out when it is your own, or the server does not say. */
+  reply_put_in_by_an_organiser_on?: string
   /** Null when you are no longer on the trip (its money is no longer visible to you). */
   your_money: { you_paid: number; your_share: number; balance: number; balance_means: string } | null
   expenses: MyExpense[]
@@ -81,6 +83,11 @@ export interface MyData {
   calendar_links: { for: string; made_at: string | null; last_read_at: string | null }[]
   your_receipt_files: { file: string; link: string | null; link_expires_after_days: number }[]
   your_picture_files: { file: string; link: string }[]
+  /** Files you attached to bookings. */
+  your_booking_files: { file: string; link: string | null; link_expires_after_days: number }[]
+  /** Essentials and group updates you wrote; left out while the server has no such thing. */
+  essentials_you_wrote?: Row[]
+  group_updates_you_wrote?: Row[]
 }
 
 const pick = (row: Row, keys: string[]): Row => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]))
@@ -88,6 +95,17 @@ const pick = (row: Row, keys: string[]): Row => Object.fromEntries(keys.map((k) 
 /** Every row of one query, page by page. `build` must order by something unique. */
 function all(build: () => Query): Promise<Row[]> {
   return fetchAll<Row>((from, to) => build().range(from, to) as PromiseLike<PageResult<Row>>)
+}
+
+/** Rows of a table that may not exist yet on this server: then nothing, never an error. */
+async function allIfThere(build: () => Query): Promise<Row[] | null> {
+  try {
+    return await all(build)
+  } catch (e) {
+    const code = (e as { code?: string } | null)?.code
+    if (code === 'PGRST205' || code === '42P01') return null
+    throw e
+  }
 }
 
 const RECEIPT_PAGE = 1000
@@ -199,6 +217,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
       reminders_off_for_this_trip: !!m.reminders_muted,
       your_reply_condition: m.conditional_type && m.conditional_type !== 'none' ? { type: m.conditional_type, date: m.conditional_date ?? null } : null,
       still_on_the_trip: active,
+      ...(m.reply_set_at ? { reply_put_in_by_an_organiser_on: m.reply_set_at as string } : {}),
       your_money: money?.money ?? null,
       expenses: money?.expenses ?? [],
       payments: money?.payments ?? [],
@@ -229,17 +248,28 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   if (calendarLinks.error) throw calendarLinks.error
   const tripName = new Map(memberships.map((m) => [m.trip_id as string, (tripOf(m).name ?? 'a trip') as string]))
 
-  // the list comes a page at a time
-  const paths: string[] = []
-  for (let offset = 0; ; offset += RECEIPT_PAGE) {
-    const listed = await supabase.storage.from('receipts').list(me, { limit: RECEIPT_PAGE, offset })
-    if (listed.error) throw listed.error
-    paths.push(...(listed.data ?? []).filter((f) => f.id !== null).map((f) => `${me}/${f.name}`))
-    if ((listed.data ?? []).length < RECEIPT_PAGE) break
+  // each list comes a page at a time
+  const listOwn = async (folder: string) => {
+    const found: string[] = []
+    for (let offset = 0; ; offset += RECEIPT_PAGE) {
+      const listed = await supabase.storage.from('receipts').list(folder, { limit: RECEIPT_PAGE, offset })
+      if (listed.error) throw listed.error
+      found.push(...(listed.data ?? []).filter((f) => f.id !== null).map((f) => `${folder}/${f.name}`))
+      if ((listed.data ?? []).length < RECEIPT_PAGE) return found
+    }
   }
+  const receiptPaths = await listOwn(me)
+  const bookingPaths = await listOwn(`${me}/bookings`)
+  const paths = [...receiptPaths, ...bookingPaths]
   const signed = paths.length ? await supabase.storage.from('receipts').createSignedUrls(paths, RECEIPT_LINK_SECONDS) : { data: [], error: null }
   if (signed.error) throw signed.error
   const links = new Map((signed.data ?? []).map((s) => [s.path, s.signedUrl || null]))
+
+  const files = (list: string[]) => list.map((p) => ({ file: p.slice(p.lastIndexOf('/') + 1), link: links.get(p) ?? null, link_expires_after_days: RECEIPT_LINK_SECONDS / 86400 }))
+
+  const essentials = await allIfThere(() => table('trip_essentials').select('trip_id, kind, label, value, updated_at').eq('created_by', me).order('id'))
+  const updates = await allIfThere(() => table('trip_updates').select('trip_id, kind, body, created_at').eq('author', me).order('id'))
+  const ofTrip = (r: Row) => tripName.get(r.trip_id) ?? 'a trip'
 
   const pictures = await supabase.storage.from('avatars').list(me, { limit: 1000 })
   if (pictures.error) throw pictures.error
@@ -255,6 +285,8 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
     },
     profile: {
       ...pick(profileRows[0] ?? {}, ['full_name', 'first_name', 'last_name', 'email', 'avatar_url', 'avatar_data', 'payment_details', 'time_zone', 'email_notifications_enabled', 'created_at']),
+      // the second email switch, once the server has it
+      ...(profileRows[0]?.personal_emails_enabled === undefined ? {} : { personal_emails_enabled: profileRows[0].personal_emails_enabled }),
       payment_handles: handles.data?.handles ?? null,
     },
     trips,
@@ -275,7 +307,10 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
       made_at: l.created_at ?? null,
       last_read_at: l.last_fetched_at ?? null,
     })),
-    your_receipt_files: paths.map((p) => ({ file: p.slice(p.indexOf('/') + 1), link: links.get(p) ?? null, link_expires_after_days: RECEIPT_LINK_SECONDS / 86400 })),
+    your_receipt_files: files(receiptPaths),
+    your_booking_files: files(bookingPaths),
+    ...(essentials ? { essentials_you_wrote: essentials.map((r) => ({ trip: ofTrip(r), ...pick(r, ['kind', 'label', 'value', 'updated_at']) })) } : {}),
+    ...(updates ? { group_updates_you_wrote: updates.map((r) => ({ trip: ofTrip(r), ...pick(r, ['kind', 'body', 'created_at']) })) } : {}),
     your_picture_files: pictureFiles,
   }
 }

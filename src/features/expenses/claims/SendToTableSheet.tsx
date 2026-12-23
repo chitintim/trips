@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Button, Chip, Input, Modal } from '../../../components/ui'
 import { useSendToTable, useSetReceiptNotices } from '../../../lib/queries/useReceiptTable'
 import type { Expense } from '../../../types'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { tripZone } from '../../../lib/time/tripToday'
 import { DEADLINE_CHOICES, formatDeadline, pickDeadline, type DeadlineChoice } from '../../receipts/receiptFormat'
 import { describeSendReason, failedLine, sentLine, toTellLine, type SendOutcome } from './receiptTable'
 
@@ -24,6 +26,8 @@ export interface SendToTableSheetProps {
  */
 // one-primary: "Done" (sent) and "Send to the table" (not yet) are two different views of this sheet
 export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, noticesEnabled, canManageTrip }: SendToTableSheetProps) {
+  const { data: trip } = useTrip(tripId)
+  const tripClock = trip ? tripZone(trip) : null
   const send = useSendToTable(tripId)
   const setNotices = useSetReceiptNotices(tripId)
   const [choice, setChoice] = useState<DeadlineChoice>('three_days')
@@ -89,7 +93,7 @@ export function SendToTableSheet({ isOpen, onClose, expense, tripId, toTell, not
                 ))}
               </div>
               {choice === 'custom' && <Input type="datetime-local" aria-label="Reply by date and time" value={custom} onChange={(e) => setCustom(e.target.value)} />}
-              <p className="text-meta text-[var(--text-muted)]">{picked.ok ? `Reply by ${formatDeadline(picked.iso)}` : picked.error}</p>
+              <p className="text-meta text-[var(--text-muted)]">{picked.ok ? `Reply by ${formatDeadline(picked.iso, undefined, tripClock)}` : picked.error}</p>
             </div>
 
             <div className="space-y-2 rounded-control border border-[var(--border-subtle)] p-3">

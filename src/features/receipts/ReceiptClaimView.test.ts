@@ -15,7 +15,7 @@ const ready = (over: Record<string, unknown> = {}, hint: 'done' | 'not_there' | 
   notice: null,
 })
 const html = (state: PageState, a = api()) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ReceiptClaimView, { state, api: a })))
-const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ')
+const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
 
 describe('public receipt page', () => {
   it('shows the trip, receipt, payer, the items with ÷3, amounts, total and the deadline', () => {
@@ -29,7 +29,9 @@ describe('public receipt page', () => {
     expect(t).toContain('£10.00')
     expect(t).toContain('Red wine')
     expect(t).toContain('£42.00')
-    expect(t).toMatch(/Reply by .*18:00 UTC/) // the reader's clock first, UTC in brackets (or plain UTC on a UTC device)
+    expect(t).toMatch(/Tap what you had, then "That.*s everything". On \w{3} 2\d Nov, what's left is shared out./) // the day on the reader's clock
+    expect(t).toContain('How sharing works')
+    expect(t).not.toContain('UTC')
     expect(t).toContain('Bread') // an unassigned item they may tick
     expect(t).toContain("That's everything")
     expect(t).toContain("I wasn't there")
@@ -48,12 +50,13 @@ describe('public receipt page', () => {
     expect(count(t)).toBe(1) // only the rule sentence, no button
     expect(t).toContain('Change my answer')
     const both = text(html(ready({}, 'done')))
-    expect(count(both)).toBe(2)
+    expect(count(both)).toBe(2) // the rule and the button
     expect(both).toContain("I wasn't there")
   })
   it('the payer is not offered "I wasn\'t there"', () => {
     const t = text(html(ready({ me: { user_id: 'p', first_name: 'Tim', is_payer: true } })))
-    expect(t).toContain("That's everything")
+    // Neither button, and not the rule that names one: they have nothing to finish.
+    expect(t).not.toContain("That's everything")
     expect(t).not.toContain("I wasn't there")
   })
   it('after done: thanks with the share and Undo', () => {

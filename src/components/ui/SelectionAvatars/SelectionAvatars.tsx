@@ -51,6 +51,9 @@ export interface SelectionAvatarsProps extends HTMLAttributes<HTMLDivElement> {
    * @default 'selected this'
    */
   entityLabel?: string
+
+  /** The spoken name of the button that opens the list. Give it where several stand on one screen. @default 'View all selections' */
+  label?: string
 }
 
 // ============================================================================
@@ -90,6 +93,7 @@ export function SelectionAvatars({
   size = 'md',
   showLabels = false,
   entityLabel = 'selected this',
+  label = 'View all selections',
   className = '',
   ...props
 }: SelectionAvatarsProps) {
@@ -219,7 +223,7 @@ export function SelectionAvatars({
         type="button"
         className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-[var(--text-secondary)] -space-x-2 cursor-pointer hover:opacity-80 transition-opacity"
         onClick={() => setShowPopover((open) => !open)}
-        aria-label="View all selections"
+        aria-label={label}
         aria-expanded={showPopover}
       >
         {visibleSelections.map((selection) => {
@@ -290,7 +294,7 @@ export function SelectionAvatars({
                   className="px-4 py-3"
                 >
                   <div className="flex items-center gap-3">
-                    <UserAvatar avatarData={user} alt={displayName} size="md" className="flex-shrink-0" />
+                    <UserAvatar avatarData={user} alt="" size="md" className="flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <div className="break-words text-body font-medium text-[var(--text-primary)]">
                         {displayName}

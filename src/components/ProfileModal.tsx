@@ -1,5 +1,7 @@
 import { saveProfile } from '../features/account/lib/profileWrites'
-import { useState, FormEvent } from 'react'
+import { useEffect, useState, FormEvent } from 'react'
+import { useLocation } from 'react-router-dom'
+import { WhatOthersSee } from '../features/account/components/WhatOthersSee'
 import { Modal, SheetDone, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
 import { HomeScreenHelp } from './HomeScreenHelp'
@@ -40,6 +42,9 @@ function initialTabFor(user: User): AvatarTab {
   return 'emoji'
 }
 
+/** The visit (history entry) whose `?profile=emails` has already opened the sheet: closing it must not bring it back. */
+let emailsOpenedFor: string | null = null
+
 /** True only for the legacy pre-v2 shape: an emoji avatar with no photo. */
 function isLegacyEmojiOnly(user: User): boolean {
   const resolved = resolveAvatar({ avatarUrl: user.avatar_url, avatarData: user.avatar_data })
@@ -48,9 +53,16 @@ function isLegacyEmojiOnly(user: User): boolean {
 
 export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalProps) {
   // Each of these opens as its own sheet, on top of the profile.
-  const [sheet, setSheet] = useState<'email' | 'emails' | 'payment' | 'calendar' | null>(null)
+  const [sheet, setSheet] = useState<'email' | 'emails' | 'payment' | 'calendar' | 'seen' | null>(null)
   const closeSheet = () => setSheet(null)
   const [pictureOpen, setPictureOpen] = useState(false)
+  // `/?profile=emails` (the link in the emails): Profile opens straight onto Emails and reminders.
+  const { key: visit, search } = useLocation()
+  useEffect(() => {
+    if (!isOpen || emailsOpenedFor === visit || new URLSearchParams(search).get('profile') !== 'emails') return
+    emailsOpenedFor = visit
+    setSheet('emails')
+  }, [isOpen, visit, search])
   const [firstName, setFirstName] = useState(user.first_name || '')
   const [lastName, setLastName] = useState(user.last_name || '')
 
@@ -214,6 +226,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           <Row leading={<Icon name="cash" />} title="How you'd like to be paid" meta="Edit payment details: Monzo, PayPal, bank and more" aria-haspopup="dialog" onClick={() => setSheet('payment')} />
           {/* One private calendar link for every trip (each trip also has its own, in the trip menu) */}
           <Row leading={<Icon name="plan" />} title="Calendar link for all your trips" aria-haspopup="dialog" onClick={() => setSheet('calendar')} />
+          <Row leading={<Icon name="people" />} title="What others can see" aria-haspopup="dialog" onClick={() => setSheet('seen')} />
           <HomeScreenHelp />
         </Card>
 
@@ -229,6 +242,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           <SheetDone onDone={closeSheet} />
         </Modal>
       )}
+      {sheet === 'seen' && <WhatOthersSee onClose={closeSheet} />}
       <PaymentDetailsSheet isOpen={sheet === 'payment'} onClose={closeSheet} />
       <CalendarLinkSheet tripId={null} isOpen={sheet === 'calendar'} onClose={closeSheet} />
 

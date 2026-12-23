@@ -117,11 +117,12 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           maxLength={maxLength}
           value={value}
           className={textareaClasses}
-          aria-invalid={hasError}
           aria-describedby={
             hasError ? errorId : helperText ? helperId : undefined
           }
           {...props}
+          // After the caller's own: an error on screen is always said.
+          aria-invalid={hasError || props['aria-invalid'] || false}
         />
 
         {shouldShowCount && (

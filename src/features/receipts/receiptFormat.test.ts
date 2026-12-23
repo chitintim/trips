@@ -2,13 +2,16 @@ import { describe, it, expect } from 'vitest'
 import { formatDeadline, formatDeadlineDay, pickDeadline, replyByLine, eveningUtc } from './receiptFormat'
 
 describe('formatDeadline', () => {
-  it('shows the reader’s clock first and the UTC time in brackets', () => {
-    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/Paris')).toBe('Fri 20 Nov, 19:00 (18:00 UTC)')
-    expect(replyByLine('2026-11-20T18:00:00Z', 'Europe/Paris')).toBe('Reply by Fri 20 Nov, 19:00 (18:00 UTC)')
+  it('is on the reader’s clock, with no UTC', () => {
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/Paris')).toBe('Fri 20 Nov, 19:00')
+    expect(replyByLine('2026-11-20T18:00:00Z', 'Europe/Paris')).toBe('Reply by Fri 20 Nov, 19:00')
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'UTC')).toBe('Fri 20 Nov, 18:00')
   })
-  it('names the UTC day too when it is another day, and shows plain UTC for a UTC reader', () => {
-    expect(formatDeadline('2026-11-20T18:00:00Z', 'Asia/Tokyo')).toBe('Sat 21 Nov, 03:00 (Fri 20 Nov, 18:00 UTC)')
-    expect(formatDeadline('2026-11-20T18:00:00Z', 'UTC')).toBe('Fri 20 Nov, 18:00 UTC')
+  it('adds the trip’s time, named, only when that clock differs, with its day when it is another one', () => {
+    expect(formatDeadline('2026-11-20T10:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 10:00 (19:00 Tokyo time)')
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 18:00 (Sat 21 Nov, 03:00 Tokyo time)')
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'Asia/Seoul', 'Asia/Tokyo')).toBe('Sat 21 Nov, 03:00')
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/London', null)).toBe('Fri 20 Nov, 18:00')
   })
   it('gives nothing for a bad date', () => expect(formatDeadline('nope')).toBe(''))
 })

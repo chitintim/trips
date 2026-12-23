@@ -12,6 +12,7 @@ import { canWithdrawSuggestion, suggestedByLabel, suggestedSourceUrl } from '../
 import { SuggestedMeta } from './SuggestionMeta'
 import { TitleLink } from './TitleLink'
 import type { AnswerPlan } from '../lib/answerModel'
+import { speakable } from '../../../components/ui/priceTagText'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
 
@@ -105,7 +106,15 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
     return p ? <PriceTag price={p} /> : null
   }
 
-  const voters = (ids: string[]): ReactNode => {
+  // The price as it goes into the option's spoken name. A caller that draws its own price says it in its own way.
+  const spokenPrice = (optionId: string): string | null => {
+    const option = optionsById.get(optionId)
+    if (!option || renderPrice) return null
+    const p = priceOf(option)
+    return p?.headline ? speakable(p.headline) : null
+  }
+
+  const voters = (ids: string[], title: string): ReactNode => {
     if (hideResults || ids.length === 0) return null
     const people = (participants ?? []) as ParticipantWithUser[]
     return (
@@ -128,6 +137,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
           maxAvatars={4}
           size="sm"
           entityLabel="answered with this"
+          label={`Who chose ${title} (${ids.length})`}
         />
       </div>
     )
@@ -180,7 +190,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
       ) : (
         <div role={control.mode === 'single' ? 'radiogroup' : 'group'} aria-label={instruction} className="space-y-2">
           {control.rows.map((row) => {
-            const who = voters(row.voterIds)
+            const who = voters(row.voterIds, row.dateLabel ?? row.title)
             const suggested = suggestionMeta(row.optionId)
             const link = titleLink(row.optionId)
             return (
@@ -191,6 +201,7 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
                   hideResults={!!hideResults}
                   onPick={() => run({ type: 'pick', optionId: row.optionId })}
                   price={price(row.optionId)}
+                  spokenPrice={spokenPrice(row.optionId)}
                   footer={
                     who || suggested || link ? (
                       <>
@@ -234,12 +245,21 @@ export function AnswerControl({ trip, section, closed, renderPrice, hideInstruct
 
 const KIND = { single: 'one', any: 'many', ranked: 'rank', own: 'many' } as const
 
-function GroupRow({ row, mode, hideResults, onPick, price, footer }: { row: AnswerRow; mode: AnswerControlModel['mode']; hideResults: boolean; onPick: () => void; price: ReactNode; footer?: ReactNode }) {
+function GroupRow({ row, mode, hideResults, onPick, price, spokenPrice, footer }: { row: AnswerRow; mode: AnswerControlModel['mode']; hideResults: boolean; onPick: () => void; price: ReactNode; spokenPrice: string | null; footer?: ReactNode }) {
   const chose = !hideResults && row.countLabel ? `${row.countLabel} chose this` : null
   const second = row.dateLabel && row.title !== row.dateLabel ? row.title : null
   const locked = row.disabled && row.disabledReason === GATE_REASON.locked ? row.disabledReason : null
+  const spokenName = [
+    row.dateLabel ?? row.title,
+    mode === 'ranked' && row.selected ? `ranked ${row.marker}` : null,
+    spokenPrice,
+    chose ? `chosen by ${row.voterIds.length}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ')
   return (
     <OptionCard
+      label={spokenName}
       kind={KIND[mode]}
       selected={row.selected}
       rank={row.rank ?? undefined}
@@ -285,7 +305,7 @@ function OwnChoice({
   pending: boolean
   disabled: boolean
   secondary: boolean
-  voters?: (ids: string[]) => ReactNode
+  voters?: (ids: string[], title: string) => ReactNode
   focusOptionId?: string | null
   titleLink: (optionId: string) => ReactNode
   onSave: (rows: OwnRow[]) => void
@@ -334,7 +354,7 @@ function OwnChoice({
               </span>
             </label>
             {titleLink(row.optionId)}
-            {voters?.(row.voterIds)}
+            {voters?.(row.voterIds, row.title)}
 
             {row.checked && (
               <div className="space-y-3">

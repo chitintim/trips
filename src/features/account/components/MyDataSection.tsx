@@ -80,7 +80,7 @@ export function MyDataSection({ userId }: { userId: string }) {
         >
           <div className="space-y-4">
             <p className="text-body text-[var(--text-secondary)]">
-              One file with your profile, trips, replies, expenses, payments, answers, to-dos, travel, notes, assistant chat and drafts, reminders and links to the pictures and receipts you uploaded (receipt links work for 7 days).
+              One file with your profile, trips, replies, expenses, payments, answers, to-dos, travel, notes, assistant chat and drafts, reminders and links to the pictures, receipts and booking files you uploaded (receipt and booking links work for 7 days).
             </p>
             {error && <Banner tone="danger" role="alert">{error}</Banner>}
             {data && (

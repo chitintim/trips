@@ -4,6 +4,8 @@
  * 'not_there', 'undo_done' and 'toggle' act and are only ever sent from a visible tap.
  */
 
+import { isValidZone } from '../../lib/time/zones'
+
 export type Action = 'done' | 'not_there' | 'undo_done' | 'toggle'
 /** The answer the link hinted at (`a=done|not_there`). Only a pre-selection: nothing is sent until a button is tapped. */
 export type Hint = 'done' | 'not_there'
@@ -30,6 +32,8 @@ export interface AvailableItem {
 export interface ReceiptView {
   tripId: string
   tripName: string
+  /** The trip's clock, when the server says (it does not yet): the reply-by time then names it. */
+  tripZone?: string | null
   expenseId: string
   title: string
   currency: string
@@ -83,6 +87,7 @@ export function parseReceipt(raw: unknown): ReceiptView | null {
   return {
     tripId: str(expense.trip_id),
     tripName: str(expense.trip_name),
+    ...(str(expense.trip_time_zone) && isValidZone(expense.trip_time_zone) ? { tripZone: str(expense.trip_time_zone) } : {}),
     expenseId: str(expense.id),
     title: str(expense.title),
     currency: str(expense.currency),

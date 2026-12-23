@@ -208,3 +208,53 @@ describe('collectMyData: trips I am no longer on', () => {
     expect((await collectMyData(ME)).trips[0].name).toBe('A trip you left')
   })
 })
+
+describe('collectMyData: what newer servers also hold', () => {
+  const missing = (name: string) => {
+    const real = supabaseMock.from.getMockImplementation()!
+    supabaseMock.from.mockImplementation((t: string) => {
+      if (t !== name) return real(t)
+      const q: Record<string, unknown> = {}
+      q.select = q.eq = q.order = () => q
+      q.range = async () => ({ data: null, error: { code: 'PGRST205', message: 'no such table' } })
+      return q
+    })
+  }
+
+  it('skips a table the server does not have, without an error', async () => {
+    fakeTables(tables)
+    missing('trip_essentials')
+    const data = await collectMyData(ME)
+    expect(data).not.toHaveProperty('essentials_you_wrote')
+    expect(data.group_updates_you_wrote).toEqual([])
+    expect(data.profile).not.toHaveProperty('personal_emails_enabled')
+  })
+
+  it('holds the second switch, my essentials and group updates, the reply put in for me and my booking files', async () => {
+    fakeTables({
+      ...tables,
+      users: [person(ME, { personal_emails_enabled: false })],
+      trip_participants: [{ ...tables.trip_participants[0], reply_set_at: '2026-12-20T10:00:00Z', reply_set_by: BOB }],
+      trip_essentials: [
+        { trip_id: 't1', created_by: ME, kind: 'wifi', label: 'Lodge', value: 'snow', updated_at: 'x' },
+        { trip_id: 't1', created_by: BOB, kind: 'door', label: 'bob door', value: '0000', updated_at: 'x' },
+      ],
+      trip_updates: [
+        { trip_id: 't1', author: ME, kind: 'plan', body: 'Dinner at eight', created_at: 'x' },
+        { trip_id: 't1', author: BOB, kind: 'plan', body: 'bob update', created_at: 'x' },
+      ],
+    })
+    const storage = supabaseMock.storage.from()
+    supabaseMock.storage.from.mockReturnValue({
+      ...storage,
+      list: async (folder: string) => ({ data: folder === ME ? [{ id: '1', name: 'r.jpg' }, { id: null, name: 'bookings' }] : folder === `${ME}/bookings` ? [{ id: '2', name: 'ticket.pdf' }] : [], error: null }),
+    })
+    const data = await collectMyData(ME)
+    expect(data.profile.personal_emails_enabled).toBe(false)
+    expect(data.trips[0].reply_put_in_by_an_organiser_on).toBe('2026-12-20T10:00:00Z')
+    expect(data.essentials_you_wrote).toEqual([{ trip: 'Japow 2027', kind: 'wifi', label: 'Lodge', value: 'snow', updated_at: 'x' }])
+    expect(data.group_updates_you_wrote).toEqual([{ trip: 'Japow 2027', kind: 'plan', body: 'Dinner at eight', created_at: 'x' }])
+    expect(data.your_receipt_files.map((f) => f.file)).toEqual(['r.jpg'])
+    expect(data.your_booking_files).toEqual([{ file: 'ticket.pdf', link: `https://signed.invalid/${ME}/bookings/ticket.pdf`, link_expires_after_days: 7 }])
+  })
+})

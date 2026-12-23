@@ -270,7 +270,7 @@ for (const [width, scheme] of [
     await expect(done).toBeInViewport({ ratio: 1 })
     await expect(sheet.getByText('Changes save as you make them.')).toBeInViewport()
     expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    await sheet.getByRole('checkbox', { name: /^Email notifications/ }).click()
+    await sheet.getByRole('checkbox', { name: /^All emails from Trips/ }).click()
     await expect(sheet.getByText('Saved', { exact: true })).toBeVisible()
     const saved = mock.writesTo('rest/users').length
     expect(saved).toBe(1)

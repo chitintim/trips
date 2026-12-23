@@ -3,6 +3,8 @@ import { Button, Chip, Input, Modal, useToast } from '../../../components/ui'
 import { useExtendDeadline, useReopenClaims, useSendToTable } from '../../../lib/queries/useReceiptTable'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Expense } from '../../../types'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { tripZone } from '../../../lib/time/tripToday'
 import { DEADLINE_CHOICES, formatDeadline, formatDeadlineDay, pickDeadline, type DeadlineChoice } from '../../receipts/receiptFormat'
 import { ShareRestNowSheet } from './ShareRestNowSheet'
 import { describeSendReason, describeTableError, failedLine, REPLY_LABEL, sentLine, STATUS_COPY, type ReceiptColumns, type ReplySummary } from './receiptTable'
@@ -26,6 +28,8 @@ export interface ReceiptTableStatusProps {
 // one-primary: "Reopen" (closed receipt) and "Extend" (open one) are never shown together, and each is its own sheet
 export function ReceiptTableStatus({ expense, tripId, columns, replies, participants, leftoversText, frozen = false }: ReceiptTableStatusProps) {
   const { showToast } = useToast()
+  const { data: trip } = useTrip(tripId)
+  const tripClock = trip ? tripZone(trip) : null
   const extend = useExtendDeadline(tripId)
   const resend = useSendToTable(tripId)
   const reopen = useReopenClaims(tripId)
@@ -137,7 +141,7 @@ export function ReceiptTableStatus({ expense, tripId, columns, replies, particip
         <p className="text-body font-medium text-[var(--text-primary)]" role="status">
           {line}
         </p>
-        {deadline && <p className="text-meta text-[var(--text-muted)]">Reply by {formatDeadline(deadline)}</p>}
+        {deadline && <p className="text-meta text-[var(--text-muted)]">Reply by {formatDeadline(deadline, undefined, tripClock)}</p>}
       </div>
 
       {replies.rows.length > 0 && (

@@ -119,6 +119,9 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
       shrink-0
     `
 
+    // `alt=""`: the name is written beside it, so the picture is decoration and says nothing.
+    const spoken = alt === '' ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt }
+
     const combinedClasses = `
       ${baseStyles}
       ${sizeStyles[size]}
@@ -156,8 +159,7 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
         <div
           className={`${combinedClasses} ${DISC}`}
           style={softDisc(resolved.bgColor)}
-          role="img"
-          aria-label={alt}
+          {...spoken}
         >
           <Icon className="w-[60%] h-[60%]" />
         </div>
@@ -169,8 +171,7 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
         <div
           className={`${combinedClasses} ${DISC} flex-col`}
           style={softDisc(resolved.bgColor)}
-          role="img"
-          aria-label={alt}
+          {...spoken}
         >
           {resolved.accessory && (
             <span className="leading-none -mb-1" style={{ fontSize: '0.6em' }} aria-hidden="true">
@@ -185,7 +186,7 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(
     const showFallback = !src || imageError
 
     return (
-      <div className={`${combinedClasses} ${NO_COLOUR}`}>
+      <div className={`${combinedClasses} ${NO_COLOUR}`} aria-hidden={alt === '' || undefined}>
         {showFallback ? (
           <span>{initial(fallback || alt)}</span>
         ) : (
@@ -222,6 +223,8 @@ export interface UserAvatarProps extends HTMLAttributes<HTMLDivElement> {
 
 export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className = '', ...props }: UserAvatarProps) {
   const alt = givenAlt ?? 'Avatar'
+  // `alt=""`: the name is written beside it, so the picture is decoration and says nothing.
+  const spoken = givenAlt === '' ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt }
   const resolved = resolveAvatar({ avatarData })
   const sizeAndShape = `${sizeStyles[size ?? 'md']} rounded-full flex shrink-0 ${className}`
 
@@ -239,8 +242,7 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
       <div
         className={`${sizeAndShape} ${DISC} items-center justify-center text-[var(--text-primary)]`}
         style={softDisc(resolved.bgColor)}
-        role="img"
-        aria-label={alt}
+        {...spoken}
         {...props}
       >
         <Icon className="w-[60%] h-[60%]" />
@@ -253,8 +255,7 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
       <div
         className={`${sizeAndShape} ${DISC} flex-col items-center justify-center font-semibold text-[var(--text-primary)]`}
         style={softDisc(resolved.bgColor)}
-        role="img"
-        aria-label={alt}
+        {...spoken}
         {...props}
       >
         {resolved.accessory && (
@@ -272,8 +273,7 @@ export function UserAvatar({ avatarData, size = 'md', alt: givenAlt, className =
   return (
     <div
       className={`${sizeAndShape} ${NO_COLOUR} items-center justify-center text-[var(--text-primary)] font-semibold select-none`}
-      role="img"
-      aria-label={alt}
+      {...spoken}
       {...props}
     >
       {name ? <span>{initial(name)}</span> : <Glyph name="person" size={size === 'xs' || size === 'sm' ? 20 : 24} />}

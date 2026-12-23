@@ -6,9 +6,8 @@
   "scope": "/trips/",
   "id": "/trips/",
   "display": "standalone",
-  "orientation": "portrait-primary",
   "background_color": "#faf9f7",
-  "theme_color": "#1f9d90",
+  "theme_color": "#ffffff",
   "share_target": {
     "action": "/trips/share-target",
     "method": "POST",

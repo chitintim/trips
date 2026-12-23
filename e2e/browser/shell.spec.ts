@@ -53,6 +53,41 @@ test('the header holds one line of the trip name at 390 and 320px, and the menu 
   }
 })
 
+test('the dates under the name fit one line at 390px, leave the year out until the trip is over, and are never cut at 320px', async ({ page, mock, isMobile }) => {
+  test.skip(!isMobile, 'phone widths')
+  mock.clock = '2027-01-08T03:00:00Z'
+  await signIn(page, mock)
+  const forms = [
+    ['2027-01-08', '2027-01-24', '2027-01-31', 'booking_details', '24–31 Jan · 16 days to go'],
+    ['2026-08-30', '2026-12-28', '2027-01-04', 'booking_details', '28 Dec – 4 Jan · 120 days to go'],
+    ['2027-01-24', '2027-01-24', '2027-01-31', 'booking_details', '24–31 Jan · starts today'],
+    ['2027-01-08', '2027-01-24', '2027-01-31', 'trip_ongoing', '24–31 Jan · Happening now'],
+  ] as const
+  for (const [now, start, end, status, words] of forms) {
+    mock.clock = `${now}T03:00:00Z`
+    await page.clock.setFixedTime(new Date(mock.clock))
+    Object.assign(trip(mock), { start_date: start, end_date: end, status })
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 700 })
+      await page.goto(T)
+      const header = page.locator('[data-trip-header]')
+      await expect(header.getByRole('heading', { level: 1 })).toBeVisible()
+      const onToday = (await header.boundingBox())!.height
+      for (const path of ['plan', 'money', 'people']) {
+        await page.goto(`${T}/${path}`)
+        const line = header.locator('p')
+        await expect(line).toHaveText(words)
+        const fit = await line.evaluate((el) => ({ lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), over: el.scrollWidth - el.clientWidth, overflow: getComputedStyle(el).textOverflow }))
+        expect({ over: fit.over, overflow: fit.overflow }, `${words} ${width}px`).toEqual({ over: 0, overflow: 'clip' })
+        if (width === 390) {
+          expect(fit.lines, `${path}: ${words}`).toBe(1)
+          expect((await header.boundingBox())!.height).toBe(onToday)
+        } else expect(fit.lines).toBeLessThanOrEqual(2)
+      }
+    }
+  }
+})
+
 test('at the bottom of every tab nothing is behind the bar', async ({ page, mock, isMobile }) => {
   test.skip(!isMobile, 'the bar is for phones')
   await signIn(page, mock)
@@ -233,7 +268,7 @@ test('Plan, Money and People say the trip’s dates under its name; Today does n
       const line = header.locator('p')
       if (!space) await expect(line).toHaveCount(0)
       else {
-        await expect(line).toHaveText(/\d{4} · \d+ days? to go$/)
+        await expect(line).toHaveText(/^\d+(–\d+)?( [A-Z][a-z]{2})( – \d+ [A-Z][a-z]{2})? · \d+ days? to go$/)
         const seen = await line.evaluate((el) => ({ size: getComputedStyle(el).fontSize, over: el.scrollWidth - el.clientWidth, cut: getComputedStyle(el).textOverflow }))
         expect(seen).toMatchObject({ size: '14px', cut: 'clip' })
         expect(seen.over).toBeLessThanOrEqual(0)

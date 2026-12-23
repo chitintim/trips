@@ -3,11 +3,12 @@
  * touched (`preloadExpenseEditor`). Without signal it comes from the app's kept files (public/sw.js). Until it is there a sheet of the form's size
  * stands in; a chunk that will not come says so, and nothing typed or kept is lost (the form holds none of it).
  */
-import { Component, Suspense, useState, type ComponentType, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Button, Modal, Skeleton } from '../../../components/ui'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { appIsKept } from '../../../lib/offline/keepApp'
 import { reportError } from '../../../lib/reportError'
+import { markUnsaved } from '../../../lib/unfinishedWork'
 import type { ExpenseEditorWizardProps } from './ExpenseEditorWizard'
 
 export const FORM_FAILED = "Couldn't open the form. Try again."
@@ -47,6 +48,8 @@ class Failure extends Component<{ children: ReactNode; fallback: ReactNode; onEr
 }
 
 function Waiting({ props, children }: { props: ExpenseEditorWizardProps; children: ReactNode }) {
+  // A chunk that fails asks for a reload (lib/chunkRecovery.ts). Not under this sheet: it says so itself, and the reload is offered instead.
+  useEffect(() => markUnsaved(), [])
   return (
     <Modal isOpen onClose={props.onClose} title={props.editingExpense ? 'Edit expense' : 'Add expense'} size="lg">
       <div className="min-h-[70dvh] space-y-4">{children}</div>

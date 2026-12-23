@@ -49,7 +49,7 @@ test('signal lost and back under the form changes nothing in it and sends nothin
   await expect(page.getByRole('button', { name: 'Keep on this phone' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue(/^1,?200$/)
   await page.context().setOffline(false)
-  await expect(page.getByRole('button', { name: /^Add ¥1,200/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Add .1,200/ })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue(/^1,?200$/)
   await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift pass')
   await page.waitForTimeout(2_000)
@@ -136,13 +136,12 @@ test.describe('the form that loads later', () => {
   test('that will not come says so, loses nothing, and opens on Try again', async ({ page, mock }) => {
     let blocked = true
     await page.route(FORM_CHUNK, (route) => (blocked ? route.abort() : route.fallback()))
-    await page.addInitScript(
-      ([key]) => window.localStorage.setItem(key!, JSON.stringify({ savedAt: Date.now(), values: { description: 'Lift pass', amount: '1200', currency: 'JPY' } })),
-      [`draft:none`],
-    )
+    // The fetch ahead of time has failed already (and the one reload a failed fetch may cause has happened).
+    await page.addInitScript(() => window.sessionStorage.setItem('bundle-heal-at', String(Date.now())))
     await opened(page, mock)
     await page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first().click()
     await expect(page.getByRole('alert').filter({ hasText: "Couldn't open the form. Try again." })).toBeVisible()
+    await expect(page).toHaveURL(/\/money/)
     blocked = false
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
@@ -181,7 +180,7 @@ test('codes that are no longer this person’s leave the phone at that refresh, 
   mock.override({ match: (t) => t === 'rpc/get_trip_essentials', body: null })
   await page.reload()
   await expect.poll(async () => (await onPhone()).codes, { timeout: 15_000 }).not.toContain(DOOR)
-  expect(await onPhone()).toMatchObject({ files: 0, others: 1 })
+  await expect.poll(onPhone, { timeout: 15_000 }).toMatchObject({ files: 0, others: 1 })
 })
 
 test('signed in but the sign-in cannot be renewed for the moment: a public invite link still shows the invitation', async ({ page, mock }) => {

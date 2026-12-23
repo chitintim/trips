@@ -27,6 +27,8 @@ const MESSAGES: Record<string, string> = {
   bad_input: "One of the amounts is too large or isn't a valid number. Check the prices.",
   not_found: "This receipt can't be found any more.",
   reload: 'This copy of the app is out of date. Reload the page, then try again.',
+  // the database's own sentence, the same one a stale `save_expense` shows
+  stale: 'Someone else changed this expense while you were editing it. Reload it and make your change again.',
 }
 const GENERIC = "We couldn't save the changes to this receipt. Try again."
 
@@ -90,6 +92,8 @@ export interface ReitemizeOutcome {
   leftoversCleared: boolean
   /** The expense had no allocation link: the CLIENT creates it (the code is client-generated). */
   needsLink: boolean
+  /** The expense's version after a real save; absent for a preview. */
+  updatedAt?: string
 }
 
 export function parseReitemizeResult(data: unknown): ReitemizeOutcome {
@@ -99,6 +103,7 @@ export function parseReitemizeResult(data: unknown): ReitemizeOutcome {
   return {
     reconfirmUserIds: reconfirm,
     needsLink: d.needs_link === true,
+    ...(typeof d.updated_at === 'string' ? { updatedAt: d.updated_at } : {}),
     keptClaims: typeof d.kept_claims === 'number' ? d.kept_claims : 0,
     clearedClaims: typeof d.cleared_claims === 'number' ? d.cleared_claims : ids.length,
     clearedUserIds: ids,
@@ -113,7 +118,11 @@ export interface ReitemizeArgs {
   /** The whole itemised header payload (amount = sum of the lines, status 'unallocated', ...). */
   expense: Record<string, unknown>
   lineItems: ItemizedSaveLine[]
+  /** The `updated_at` the form was opened with: the database refuses (`stale`) if the expense changed since. */
+  expectedUpdatedAt?: string | null
 }
+
+const versionArg = (args: ReitemizeArgs) => (args.expectedUpdatedAt ? { p_expected_updated_at: args.expectedUpdatedAt } : {})
 
 /** Refuses, with a plain message, a write the database would reject (zero total, over-long text). */
 function assertWritable(args: ReitemizeArgs): void {
@@ -133,6 +142,7 @@ export async function previewReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise
     p_header: toRpcHeader(args.expense),
     p_lines: toRpcLines(args.lineItems),
     p_preview: true,
+    ...versionArg(args),
   })
   if (error) throw toReitemizeError(error)
   return parseReitemizeResult(data)
@@ -149,6 +159,7 @@ export interface ReitemizeSaveResult {
   /** true = no allocation link exists yet; the caller creates one. */
   needsLink: boolean
   leftoversCleared: boolean
+  updatedAt?: string
 }
 
 export async function runReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise<ReitemizeSaveResult> {
@@ -158,8 +169,9 @@ export async function runReitemize(rpc: RpcFn, args: ReitemizeArgs): Promise<Rei
     p_header: toRpcHeader(args.expense),
     p_lines: toRpcLines(args.lineItems),
     p_preview: false,
+    ...versionArg(args),
   })
   if (error) throw toReitemizeError(error)
   const o = parseReitemizeResult(data)
-  return { clearedClaims: o.clearedClaims, clearedUserIds: o.clearedUserIds, reconfirmUserIds: o.reconfirmUserIds, needsLink: o.needsLink, leftoversCleared: o.leftoversCleared }
+  return { clearedClaims: o.clearedClaims, clearedUserIds: o.clearedUserIds, reconfirmUserIds: o.reconfirmUserIds, needsLink: o.needsLink, leftoversCleared: o.leftoversCleared, ...(o.updatedAt ? { updatedAt: o.updatedAt } : {}) }
 }

@@ -178,6 +178,28 @@ for (let it = 0; it < ITER; it++) {
     const res = await race('record x record unasked', [], [bob, sql, [t, org, bob]], [org, sql, [t, org, bob]])
     ok('record x record unasked: both recorded', res.every(r => r.ok) && (await count(`select count(*)::int n from settlements where trip_id = $1`, [t])) === 2, res)
   }
+  { // 10. two editors re-itemise from the same version, and 11. an items save against the words-only save of the same version: exactly one of each pair is written
+    const t = await newTrip([[org2, 'organizer'], [bob]]), id = await uuid()
+    const line = (name, total) => ({ name_original: name, quantity: 1, unit_price: total, subtotal: total, total_amount: total })
+    const made = await tx(conns[0], org, `select create_itemised_expense($1::jsonb, $2::jsonb, $3, $4::uuid) j`,
+      [JSON.stringify({ trip_id: t, paid_by: org, currency: 'GBP', description: 'race', payment_date: '2026-12-20' }), JSON.stringify([line('a', 10)]), 'RC' + String(100000 + it), id])
+    if (!made.ok) throw new Error('setup: ' + made.msg)
+    const stamp = async () => (await q1(`select updated_at::text u from expenses where id = $1`, [id])).u
+    const RE = `select reitemize_expense($1, '{}'::jsonb, $2::jsonb, false, $3::timestamptz) j`
+    let at = await stamp()
+    let res = await race('reitemise x reitemise', ['stale'], [org, RE, [id, JSON.stringify([line('first', 11)]), at]], [org2, RE, [id, JSON.stringify([line('second', 12)]), at]])
+    const rows = await q(`select name_original n from expense_line_items where expense_id = $1`, [id])
+    ok('reitemise x reitemise: exactly one written, and the items are its items', res.filter(r => r.ok).length === 1 && res.filter(r => r.hint === 'stale').length === 1 && rows.length === 1 && rows[0].n === (res[0].ok ? 'first' : 'second'), { res, rows })
+    at = await stamp()
+    res = await race('reitemise x save', ['stale'], [org, RE, [id, JSON.stringify([line('third', 13)]), at]], [org2, SAVE, ['{"description":"words"}', null, id, at]])
+    ok('reitemise x save: exactly one written', res.filter(r => r.ok).length === 1 && res.filter(r => r.hint === 'stale').length === 1, res)
+    at = await stamp()
+    const lineId = (await q1(`select id::text from expense_line_items where expense_id = $1`, [id])).id
+    res = await race('reitemise x claim', ['stale', 'bad_line', 'overclaimed'], [org, RE, [id, JSON.stringify([line('fourth', 14)]), at]],
+      [bob, `select set_my_receipt_claims($1, $2::jsonb) j`, [id, JSON.stringify([{ line_item_id: lineId, quantity: 1 }])]])
+    const claims = await count(`select count(*)::int n from expense_item_claims where expense_id = $1`, [id])
+    ok('reitemise x claim: a claim that went in first is never cleared by a save that had not seen it', res[1].ok ? (res[0].hint === 'stale' && claims === 1) : (res[0].ok && claims === 0), { res, claims })
+  }
 }
 console.log('refusals', JSON.stringify(seen))
 console.log(`\n${pass} passed, ${fail} failed${REAL ? '' : ' (SEQUENTIAL smoke run on PGlite: no real interleaving)'}`)

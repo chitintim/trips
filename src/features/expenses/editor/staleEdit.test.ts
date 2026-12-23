@@ -56,3 +56,20 @@ describe('useStaleEditBase', () => {
     expect(result.current.waitingForReload).toBe(false)
   })
 })
+
+describe('items, claims and the form’s own writes', () => {
+  const line = { id: 'l1', name_original: 'Beer', quantity: 3, total_amount: 10 }
+  it('names a changed item and a changed claim', () => {
+    const before = exp({ line_items: [line], claims: [] } as unknown as Partial<ExpenseWithDetails>)
+    expect(describeExpenseChanges(before, exp({ line_items: [{ ...line, total_amount: 12 }], claims: [] } as unknown as Partial<ExpenseWithDetails>))).toEqual(['the items'])
+    expect(describeExpenseChanges(before, exp({ line_items: [line], claims: [{ line_item_id: 'l1', user_id: 'b', quantity_claimed: 1 }] } as unknown as Partial<ExpenseWithDetails>))).toEqual(['who had what'])
+  })
+
+  it('moves the version after this form’s own write, without a notice', () => {
+    const opened = exp()
+    const { result } = renderHook(() => useStaleEditBase(opened, [opened]))
+    act(() => result.current.noteOwnWrite('2026-09-01T12:00:00Z'))
+    expect(result.current.base?.updated_at).toBe('2026-09-01T12:00:00Z')
+    expect(result.current.notice).toBeNull()
+  })
+})

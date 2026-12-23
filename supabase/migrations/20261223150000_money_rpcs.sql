@@ -15,6 +15,11 @@ SET LOCAL statement_timeout = '120s';
 --   save_expense          REPLACED (wave-1 body + the owner's rule): only the payer, the creator or an organiser may change amount, currency, exchange rate or payer;
 --                         an itemised total cannot be changed on its own.
 --   _receipt_begin, reitemize_expense, respond_to_receipt, _receipt_token_lookup   REPLACED (live bodies + one check): a person taken off the trip can no longer act.
+--   reitemize_expense     also takes p_expected_updated_at (default NULL): when given and somebody else changed the expense since, it refuses with hint stale, like save_expense. Left out, as by
+--                         a tab open on today's front end, it behaves as before. The 4-argument signature is dropped (one function only: PostgREST chooses by argument names). A real (not preview)
+--                         answer now carries the new updated_at.
+--   _touch_expense_version + triggers on expense_item_claims, expense_line_items, expense_claim_responses, expense_splits: anything that changes what people owe on an expense moves
+--                         expenses.updated_at in the same transaction (claims, "That's everything" answers, shared or cleared leftovers ...), so the version check sees it.
 --   DELETED ACCOUNTS are not this file's job: 20261223120000_data_rights guards the money tables themselves (users.deleted_at), so every function here and every direct write is covered. Without
 --                         that file no account can be deleted.
 --   record_payment        REPLACED (live body + one argument, p_ask_duplicate, default false): when true and the same payment was recorded in the last 10 minutes it writes NOTHING and refuses
@@ -29,10 +34,15 @@ DECLARE
 BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY[
       'public.save_expense(jsonb,jsonb,uuid,timestamptz)', 'public.restore_expense(uuid)',
-      'public._receipt_begin(uuid,boolean)', 'public.reitemize_expense(uuid,jsonb,jsonb,boolean)', 'public.respond_to_receipt(uuid,text)', 'public._receipt_token_lookup(text)',
+      'public._receipt_begin(uuid,boolean)', 'public.respond_to_receipt(uuid,text)', 'public._receipt_token_lookup(text)',
       'public._reitemize_num(jsonb,text,integer,numeric)', 'public._expense_may_change_payer(uuid,uuid)', 'public._expense_creator(uuid)', 'public._trip_frozen_raw(uuid)',
       'public._settlement_can_manage(uuid,uuid)', 'public.is_trip_participant(uuid,uuid)', 'public.is_trip_organizer(uuid,uuid)', 'public.can_view_trip(uuid,uuid)',
-      'public.currency_exponent(text)', 'public.count_client_direct_write()', 'public.guard_settlement_party_update()']) AS s WHERE to_regprocedure(s) IS NULL;
+      'public.currency_exponent(text)', 'public.count_client_direct_write()', 'public.guard_settlement_party_update()', 'public._bump_row_version()']) AS s WHERE to_regprocedure(s) IS NULL;
+  -- reitemize_expense: the live 4-argument one on a first run, this file's 5-argument one when it is run again
+  IF to_regprocedure('public.reitemize_expense(uuid,jsonb,jsonb,boolean)') IS NULL
+     AND to_regprocedure('public.reitemize_expense(uuid,jsonb,jsonb,boolean,timestamptz)') IS NULL THEN
+    v_missing := concat_ws(', ', v_missing, 'public.reitemize_expense');
+  END IF;
   -- record_payment: the 9-argument one of 20261222180000 on a first run, this file's 10-argument one when it is run again
   IF to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean)') IS NULL
      AND to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)') IS NULL THEN
@@ -461,7 +471,8 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION public.reitemize_expense(p_expense_id uuid, p_header jsonb, p_lines jsonb, p_preview boolean DEFAULT false)
+DROP FUNCTION IF EXISTS public.reitemize_expense(uuid, jsonb, jsonb, boolean);
+CREATE OR REPLACE FUNCTION public.reitemize_expense(p_expense_id uuid, p_header jsonb, p_lines jsonb, p_preview boolean DEFAULT false, p_expected_updated_at timestamptz DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -535,6 +546,13 @@ BEGIN
   SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Expense not found' USING ERRCODE = 'P0002', HINT = 'not_found';
+  END IF;
+  -- the version check: the two locks above queue every claim, answer and line change; the row lock also queues save_expense, which takes neither
+  IF p_expected_updated_at IS NOT NULL THEN
+    SELECT * INTO v_exp FROM public.expenses WHERE id = p_expense_id FOR NO KEY UPDATE;
+    IF NOT FOUND OR v_exp.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+      RAISE EXCEPTION 'Someone else changed this expense while you were editing it. Reload it and make your change again.' USING ERRCODE = 'P0001', HINT = 'stale';
+    END IF;
   END IF;
   SELECT t.settlement_snapshot IS NOT NULL INTO v_frozen FROM public.trips t WHERE t.id = v_exp.trip_id;
   IF coalesce(v_frozen, false) THEN
@@ -840,6 +858,9 @@ BEGIN
     WHEN numeric_value_out_of_range THEN
       RAISE EXCEPTION 'An amount is too large' USING ERRCODE = '22023', HINT = 'bad_input';
   END;
+  IF NOT coalesce(p_preview, false) THEN
+    v_result := v_result || jsonb_build_object('updated_at', (SELECT e.updated_at FROM public.expenses e WHERE e.id = p_expense_id));
+  END IF;
   RETURN v_result;
 END
 $function$;
@@ -1479,6 +1500,45 @@ END
 $fn$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- The expense's version (updated_at) moves with everything that changes what people owe on it. Once per statement; zz_row_version keeps it strictly increasing. An UPDATE that changes
+-- nothing but a time stamp (the same answer given again) does not count. Runs as the owner: it is not a client's write to expenses, and the freeze guards on expenses let it through.
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._touch_expense_version()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_stamps constant text[] := ARRAY['updated_at', 'claimed_at', 'responded_at', 'created_at'];
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    UPDATE public.expenses e SET updated_at = now() WHERE e.id IN (SELECT n.expense_id FROM new_rows n);
+  ELSIF TG_OP = 'DELETE' THEN
+    UPDATE public.expenses e SET updated_at = now() WHERE e.id IN (SELECT o.expense_id FROM old_rows o);
+  ELSE
+    UPDATE public.expenses e SET updated_at = now() WHERE e.id IN (
+      SELECT d.expense_id FROM (SELECT n.expense_id, to_jsonb(n) - v_stamps FROM new_rows n EXCEPT SELECT o.expense_id, to_jsonb(o) - v_stamps FROM old_rows o) d);
+  END IF;
+  RETURN NULL;
+END
+$$;
+DO $$
+DECLARE
+  v_tab text;
+BEGIN
+  FOREACH v_tab IN ARRAY ARRAY['expense_item_claims', 'expense_line_items', 'expense_claim_responses', 'expense_splits'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_ins ON public.%I', v_tab);
+    EXECUTE format('CREATE TRIGGER trg_touch_expense_ins AFTER INSERT ON public.%I REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public._touch_expense_version()', v_tab);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_upd ON public.%I', v_tab);
+    EXECUTE format('CREATE TRIGGER trg_touch_expense_upd AFTER UPDATE ON public.%I REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public._touch_expense_version()', v_tab);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_del ON public.%I', v_tab);
+    EXECUTE format('CREATE TRIGGER trg_touch_expense_del AFTER DELETE ON public.%I REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public._touch_expense_version()', v_tab);
+  END LOOP;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- Count the direct writes to the other four money tables (the three receipt/split tables have been counted since 20261128100000)
 -- ---------------------------------------------------------------------------------------------------------------------
 DROP TRIGGER IF EXISTS trg_count_direct_expenses ON public.expenses;
@@ -1495,6 +1555,9 @@ CREATE TRIGGER trg_count_direct_carryovers AFTER INSERT OR UPDATE OR DELETE ON p
 -- ---------------------------------------------------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public._removed_from_trip(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._removed_from_trip(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public._touch_expense_version() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.reitemize_expense(uuid, jsonb, jsonb, boolean, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reitemize_expense(uuid, jsonb, jsonb, boolean, timestamptz) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.save_expense(jsonb, jsonb, uuid, timestamptz) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.save_expense(jsonb, jsonb, uuid, timestamptz) TO authenticated;
 REVOKE ALL ON FUNCTION public.create_itemised_expense(jsonb, jsonb, text, uuid) FROM PUBLIC, anon;

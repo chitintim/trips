@@ -12,6 +12,7 @@ import {
   useCreateItemizedExpense,
   useConvertFromItemizedExpense,
   useDeleteExpense,
+  refreshAfterSaveError,
 } from '../../../lib/queries/useExpenses'
 import { reportError } from '../../../lib/reportError'
 import { useTimeline } from '../../../lib/queries/useTimeline'
@@ -534,15 +535,28 @@ export function ExpenseEditorWizard({
     // not change it, the stored value (often NULL = the default people) stays.
     const roster = new Set(participants.map((p) => p.user_id))
     const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
-    const participantIds = changed ? params.participantIds : editingExpense?.participant_ids ?? null
+    const participantIds = changed ? params.participantIds : (saveBase ?? editingExpense)?.participant_ids ?? null
     return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
+  }
+
+  /** After a refused (stale) save the form re-bases on the reloaded expense: an item somebody else removed meanwhile is then sent as a new one, not by an id that is gone. */
+  const stillThere = (lines: ItemizedSaveParams['lineItems']) => {
+    const known = new Set((saveBase?.line_items ?? []).map((l) => l.id))
+    return lines.map((l) => (l.keepFromLineItemId && !known.has(l.keepFromLineItemId) ? { ...l, keepFromLineItemId: null } : l))
   }
 
   /** At Save time on a saved itemised receipt: whose claims would this clear? */
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
     if (!editingExpense || !wasItemized) return null
     const expense = await buildItemizedWrite(params, draft.receiptPath)
-    const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: params.lineItems })
+    let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
+    try {
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: stillThere(params.lineItems), expectedUpdatedAt: (saveBase ?? editingExpense).updated_at })
+    } catch (err) {
+      stale.onSaveError(err)
+      refreshAfterSaveError(queryClient, trip.id, err)
+      throw err
+    }
     return preview.clearedUserIds.length > 0 || preview.reconfirmUserIds.length > 0
       ? { userIds: preview.clearedUserIds, reconfirmUserIds: preview.reconfirmUserIds, claimCount: preview.clearedClaims, leftoversCleared: preview.leftoversCleared }
       : null
@@ -597,8 +611,10 @@ export function ExpenseEditorWizard({
         const result = await reitemizeExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: itemizedExpensePayload,
-          lineItems: params.lineItems,
+          lineItems: stillThere(params.lineItems),
           allocationCode: code,
+          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+          onWritten: stale.noteOwnWrite,
         })
         // A receipt already out at the table: the people whose claims were cleared must look again, so ask for the "what changed" email for
         // them (the function enforces the caps) and tell the payer what happened.
@@ -802,6 +818,7 @@ export function ExpenseEditorWizard({
   if (screen === 'itemized') {
     return (
       <Modal isOpen={isOpen} onClose={requestClose} title="Itemise receipt" size="lg">
+        {staleNoticeEl && <div className="mb-3">{staleNoticeEl}</div>}
         <ItemizedEditorScreen
           initialDraft={itemizedSeed}
           noItemsParsedNotice={noItemsParsedNotice}

@@ -389,6 +389,20 @@ BEGIN
 END
 $function$;
 
+-- the version triggers go first, then the 5-argument reitemize_expense, so that PostgREST is left with one function
+DO $$
+DECLARE
+  v_tab text;
+BEGIN
+  FOREACH v_tab IN ARRAY ARRAY['expense_item_claims', 'expense_line_items', 'expense_claim_responses', 'expense_splits'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_ins ON public.%I', v_tab);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_upd ON public.%I', v_tab);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_touch_expense_del ON public.%I', v_tab);
+  END LOOP;
+END
+$$;
+DROP FUNCTION IF EXISTS public._touch_expense_version();
+DROP FUNCTION IF EXISTS public.reitemize_expense(uuid,jsonb,jsonb,boolean,timestamptz);
 CREATE OR REPLACE FUNCTION public.reitemize_expense(p_expense_id uuid, p_header jsonb, p_lines jsonb, p_preview boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -768,6 +782,8 @@ BEGIN
   RETURN v_result;
 END
 $function$;
+REVOKE ALL ON FUNCTION public.reitemize_expense(uuid,jsonb,jsonb,boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reitemize_expense(uuid,jsonb,jsonb,boolean) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.respond_to_receipt(p_expense_id uuid, p_response text)
  RETURNS jsonb

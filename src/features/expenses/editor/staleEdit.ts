@@ -8,6 +8,10 @@ export function describeExpenseChanges(before: ExpenseWithDetails, after: Expens
   if (before.description !== after.description) out.push('what it was for')
   if (before.paid_by !== after.paid_by) out.push('who paid')
   if (before.payment_date !== after.payment_date) out.push('the date')
+  const items = (e: ExpenseWithDetails) => JSON.stringify([...(e.line_items ?? [])].map((l) => [l.id, l.name_original, l.quantity, l.total_amount]).sort())
+  if (items(before) !== items(after)) out.push('the items')
+  const claims = (e: ExpenseWithDetails) => JSON.stringify([...(e.claims ?? [])].map((c) => [c.line_item_id, c.user_id, c.quantity_claimed]).sort())
+  if (claims(before) !== claims(after)) out.push('who had what')
   const split = (e: ExpenseWithDetails) => JSON.stringify([...(e.splits ?? [])].map((s) => [s.user_id, s.amount]).sort())
   if (split(before) !== split(after)) out.push('the split')
   return out
@@ -43,5 +47,7 @@ export function useStaleEditBase(editing: ExpenseWithDetails | null, live: Expen
     if (hint === 'stale') setWaiting(true)
   }, [])
   const clearNotice = useCallback(() => setNotice(null), [])
-  return { base: base ?? editing, notice, onSaveError, clearNotice, waitingForReload: waiting }
+  /** This form's own write moved the version (and the form stays open): the next save is checked against it. */
+  const noteOwnWrite = useCallback((updatedAt: string) => setBase((b) => (b ? { ...b, updated_at: updatedAt } : b)), [])
+  return { base: base ?? editing, notice, onSaveError, noteOwnWrite, clearNotice, waitingForReload: waiting }
 }

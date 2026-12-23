@@ -144,7 +144,12 @@ test.describe('the form that loads later', () => {
     await expect(page).toHaveURL(/\/money/)
     blocked = false
     await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
+    // Chromium remembers a file that would not load, so trying again reloads the page; the form then opens as usual.
+    await page.waitForFunction(() => !document.body.innerText.includes("Couldn't open the form"))
+    const amount = page.getByRole('textbox', { name: 'Amount' })
+    await expect(amount.or(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true })).first()).toBeVisible()
+    if (!(await amount.isVisible())) await openAddExpense(page)
+    await expect(amount).toBeVisible()
   })
 })
 

@@ -5,6 +5,7 @@
  */
 import { Component, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Button, Modal, Skeleton } from '../../../components/ui'
+import { isSiteReachable } from '../../../lib/chunkRecovery'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
 import { appIsKept } from '../../../lib/offline/keepApp'
 import { reportError } from '../../../lib/reportError'
@@ -25,7 +26,7 @@ const load = () =>
     return { default: m.ExpenseEditorWizard as Form }
   })
 
-/** A lazy component that has failed stays failed, so "Try again" takes a new one. */
+/** A lazy component that has failed stays failed, so each try takes a new one. */
 let waiting = lazyWithRetry(load)
 
 export function preloadExpenseEditor(): Promise<void> {
@@ -70,7 +71,15 @@ function Loading(props: ExpenseEditorWizardProps) {
       {notKept && <p className="text-body text-[var(--text-secondary)]">{FORM_NOT_KEPT}</p>}
       <Button
         fullWidth
-        onClick={() => {
+        onClick={async () => {
+          try {
+            await load()
+          } catch {
+            // The browser remembers a file that would not load: only a fresh page asks for it again. Nothing is in the form to lose; what was
+            // typed or kept is in storage. With no server, the sheet stays.
+            if (await isSiteReachable()) window.location.reload()
+            return
+          }
           waiting = lazyWithRetry(load)
           setView(() => arrived ?? waiting)
           setAttempt((n) => n + 1)

@@ -1,7 +1,6 @@
 // Every message Settle up writes, in full, and none of them carries anybody's bank details or email address.
 import { describe, expect, it } from 'vitest'
-import { freezeRequestMessage, reminderMessage, whoFreezesLine, whoPaysWhomMessage } from './messages'
-import { otherTripsLine } from './view/OtherTrips'
+import { freezeRequestMessage, otherTripsLine, reminderMessage, whoFreezesLine, whoPaysWhomMessage } from './messages'
 
 const link = 'https://example.test/t1?open=settle'
 const all = [

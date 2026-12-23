@@ -21,7 +21,7 @@ import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
 import { paymentSentence } from './paymentSentence'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
-export const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
+const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
 
 export interface PaymentContext {
   tripId: string

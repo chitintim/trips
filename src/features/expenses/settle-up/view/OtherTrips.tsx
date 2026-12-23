@@ -2,9 +2,9 @@
 import { Badge, Button, Card, Disclosure, Row, Section } from '../../../../components/ui'
 import type { SettlementCarryover } from '../../../../lib/queries/useSettlements'
 import type { partitionCarryovers } from '../../lib/balances'
-import { fromMinorUnits, toMinorUnits } from '../../../../lib/money/minorUnits'
 import { formatMoney } from '../../lib/formatMoney'
 import { carryoverCandidateLine, carryoverSentence } from '../freezeRefusals'
+import { otherTripsLine } from '../messages'
 import type { useCarryoverCandidates } from '../useCarryoverCandidates'
 
 type Candidate = NonNullable<ReturnType<typeof useCarryoverCandidates>['data']>[number]
@@ -53,16 +53,6 @@ export function CarriedOver({
       </p>
     </Section>
   )
-}
-
-/** "£265.00 owed to you from other trips". Candidates are only offered in this trip's own currency, so they can be added up. */
-export function otherTripsLine(candidates: ReadonlyArray<{ netAmount: number; currency: string }>): string {
-  const currency = candidates[0]?.currency ?? 'GBP'
-  const sum = (sign: 1 | -1) => fromMinorUnits(candidates.reduce((t, c) => t + Math.max(0, sign * toMinorUnits(c.netAmount, currency)), 0), currency)
-  const owed = sum(1)
-  const owe = sum(-1)
-  const parts = [owed > 0 ? `${formatMoney(owed, currency)} owed to you` : '', owe > 0 ? `${formatMoney(owe, currency)} you owe` : ''].filter(Boolean)
-  return `${parts.join(', ')} from other trips`
 }
 
 export function OtherTripsDisclosure({

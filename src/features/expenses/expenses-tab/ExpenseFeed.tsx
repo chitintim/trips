@@ -28,12 +28,12 @@ export interface ExpenseFeedProps {
 
 export const EXPENSES_PER_PAGE = 20
 
-function dayHeading(date: string, start: string, end: string): string {
+/** "Before the trip" and "After the trip" are said once, on the first of their days. */
+function dayHeading(date: string, previous: string | undefined, start: string, end: string): string {
   const kind = classifyDayLabel(date, start, end)
   const label = formatDay(date)
-  if (kind === 'pre-trip') return `Before the trip · ${label}`
-  if (kind === 'post-trip') return `After the trip · ${label}`
-  return label
+  if (kind === 'in-trip' || (previous && classifyDayLabel(previous, start, end) === kind)) return label
+  return `${kind === 'pre-trip' ? 'Before' : 'After'} the trip · ${label}`
 }
 
 /** Days newest first and open; 20 expenses, then "Show earlier". */
@@ -41,16 +41,16 @@ export function ExpenseFeed({ grouped, participantsByUserId, baseCurrency, curre
   const [limit, setLimit] = useState(EXPENSES_PER_PAGE)
 
   if (grouped.length === 0) {
-    return <EmptyState compact title="No expenses yet" description="Add the first one and Trips works out who owes what." action={onAddExpense ? <Button write onClick={onAddExpense}>Add expense</Button> : undefined} />
+    return <EmptyState compact title="No expenses yet" description="Add the first one and Trips works out who owes what." action={onAddExpense ? <Button onClick={onAddExpense}>Add expense</Button> : undefined} />
   }
 
   const { shown, more } = pageFeed(grouped, limit)
 
   return (
     <div className="space-y-4">
-      {shown.map((day) => (
+      {shown.map((day, i) => (
         <div key={day.date}>
-          <h3 className="pb-2 text-meta font-semibold text-[var(--text-muted)]">{dayHeading(day.date, tripStartDate, tripEndDate)}</h3>
+          <h3 className="pb-2 text-meta font-semibold text-[var(--text-muted)]">{dayHeading(day.date, shown[i - 1]?.date, tripStartDate, tripEndDate)}</h3>
           <Card noPadding>
             {day.expenses.map((expense) => (
               <ExpenseRow

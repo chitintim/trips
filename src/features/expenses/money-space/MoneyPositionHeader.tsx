@@ -1,8 +1,11 @@
 import { formatDateShort } from '../../../lib/time'
 import { useMemo, useState } from 'react'
+import { useTrips } from '../../../lib/queries/useTrip'
 import { Banner, Button, Card, Icon, Modal, Row, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { withMoneyParticipants } from '../lib/balances'
+import { expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
+import { positionSentence } from './positionSentence'
+import { myPayments, paymentWords } from './myPayments'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
@@ -31,12 +34,16 @@ export interface MoneyPositionHeaderProps {
   onRecordPayment?: (() => void) | null
   /** The "recorded twice" hint: open Settle up scrolled to the duplicate-payments notice. */
   onSeeDuplicates?: () => void
-  /** "See what's in it": pushes My Spending as a screen. */
+  /** "By category and day": pushes My Spending as a screen. */
   onSeeMyBreakdown: () => void
   /** A payment is waiting to be confirmed above: "Settle up" steps back to outlined. */
   settleIsSecondary?: boolean
   /** The trip is over (and not frozen): the line under the amount says to settle up. */
   tripOver?: boolean
+  /** One of "The biggest parts" was tapped: open that expense to read. */
+  onOpenExpense?: (expenseId: string) => void
+  /** source trip id -> name, for money carried over from another trip. */
+  tripNames?: Readonly<Record<string, string>>
 }
 
 /** Short human date for a ledger entry line ("1 Jul"). */
@@ -52,11 +59,21 @@ function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string):
 }
 
 /**
- * The top of Money: what you owe (plain ink) or are owed (green), one line under it and "Settle up", then "How this adds up"
- * (the sum, the per-person list, each person's ledger, and "See what's in it") and "Record a payment". Built on the same
- * balance maths as every other money surface.
+ * The top of Money: what you owe (plain ink) or are owed (green), the sentence that adds it up, "Settle up" with "Record a payment", then
+ * "How this adds up" (the sum, the biggest parts, person by person with who to pay, and "By category and day"). Built on the same balance
+ * maths as every other money surface.
  */
-export function MoneyPositionHeader({
+export function MoneyPositionHeader(props: MoneyPositionHeaderProps) {
+  // The trips list is read only where a debt carried over from another trip has to be named.
+  return props.carryovers?.length ? <WithTripNames {...props} /> : <PositionCard {...props} />
+}
+
+function WithTripNames(props: MoneyPositionHeaderProps) {
+  const { data: trips = [] } = useTrips()
+  return <PositionCard {...props} tripNames={Object.fromEntries(trips.map((t) => [t.id, t.name]))} />
+}
+
+function PositionCard({
   expenses,
   settlements,
   carryovers = [],
@@ -72,6 +89,8 @@ export function MoneyPositionHeader({
   onSeeMyBreakdown,
   settleIsSecondary = false,
   tripOver = false,
+  onOpenExpense,
+  tripNames,
 }: MoneyPositionHeaderProps) {
   const [sumOpen, setSumOpen] = useState(false)
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null)
@@ -86,12 +105,11 @@ export function MoneyPositionHeader({
   const byUserId = new Map([...allParticipants, ...participants].map((p) => [p.user_id, p]))
   // The headline and the "how it adds up" rows: same ledger maths as Settle up
   // (explainMoneyPosition wraps computeBalances), plus payments by status.
-  const view = useMemo(() => {
+  const explained = useMemo(() => {
     if (!currentUserId) return null
     const names: Record<string, string> = {}
     for (const p of [...allParticipants, ...participants]) names[p.user_id] = p.user?.full_name || p.user?.email || 'someone'
-    return buildMoneyPositionView(
-      explainMoneyPosition({
+    const equation = explainMoneyPosition({
         expenses,
         settlements,
         participantUserIds: participants.map((p) => p.user_id),
@@ -101,9 +119,34 @@ export function MoneyPositionHeader({
         frozen,
         inputsSettled,
         names,
-      })
-    )
-  }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled])
+        carryoverTripNames: tripNames,
+    })
+    return { equation, view: buildMoneyPositionView(equation) }
+  }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled, tripNames])
+  const view = explained?.view ?? null
+  const equation = explained?.equation
+  const sentence = equation ? positionSentence(equation) : null
+  // The sentence already says what is waiting. The headline's second line stays where it says more: sent too much, "hasn't arrived", changed since frozen.
+  const noteAddsSomething =
+    !!equation && (equation.stale || equation.overpaid > 0 || [...equation.sentPayments, ...equation.receivedPayments].some((p) => p.disputed))
+
+  const nameOf = (id: string) => byUserId.get(id)?.user?.full_name || byUserId.get(id)?.user?.email || 'Former member'
+  const toPayWords =
+    sumOpen && currentUserId
+      ? paymentWords(
+          myPayments({ expenses, settlements, carryovers, active: participants, all: allParticipants, me: currentUserId, baseCurrency, frozen }),
+          currentUserId,
+          nameOf
+        )
+      : null
+  const biggest =
+    sumOpen && currentUserId
+      ? expenses
+          .map((e) => ({ expense: e, minor: expenseLedgerLines(e, baseCurrency)?.owed.get(currentUserId) ?? 0 }))
+          .filter((x) => x.minor > 0)
+          .sort((a, b) => b.minor - a.minor)
+          .slice(0, 3)
+      : []
 
   // Frozen and square: the pair figures are routing and old rounding, not debts, so none are listed (see visiblePairRows).
   const perPerson = visiblePairRows(position.perPerson, { frozen, square: !!view?.square, toleranceMinor: 0 })
@@ -125,8 +168,6 @@ export function MoneyPositionHeader({
   const square = view?.square ?? position.kind === 'settled'
   // "You owe £1,205.45" reads as two lines: the words, then the figure. Longer headlines stay one sentence.
   const parts = view && !square ? /^(You owe|You're owed) (.+)$/.exec(view.headline) : null
-  const rowAmount = (key: string) => view?.rows.find((r) => r.key === key)?.amount
-  const sumMeta = rowAmount('paid') && rowAmount('share') ? `You paid ${rowAmount('paid')}, your share is ${rowAmount('share')}` : undefined
   // Nothing was ever recorded and there is nobody to pay: no rows about paying.
   const alone = expenses.length + settlements.length + carryovers.length === 0 && !participants.some((p) => p.user_id !== currentUserId)
   // Settle up (statement, past payments, export) is always one tap away: a row when square, where there is no button.
@@ -135,17 +176,15 @@ export function MoneyPositionHeader({
     <>
       <span className="text-[var(--text-primary)]">Balances are frozen.</span> <span className="text-[var(--text-muted)]">Expenses can’t be added or changed while people settle up.</span>
     </>
-  ) : square
-      ? expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
-      : tripOver
-        ? 'The trip is over. Settle up while everyone remembers.'
-        : parts?.[1] === 'You owe'
-          ? 'Your share, less what you’ve paid.'
-          : parts
-            ? 'What you’ve paid, less your share.'
-            : null
-  const hasSum = !!view && (view.rows.length > 0 || perPerson.length > 0)
+  ) : square ? (
+    expenses.length > 0 ? 'Nobody owes you, and you owe nothing.' : 'Nothing to settle yet.'
+  ) : tripOver ? (
+    'The trip is over. Settle up while everyone remembers.'
+  ) : null
+  // "Record a payment" sits beside "Settle up", so the list starts higher; where there is no button it is a row.
+  const canRecord = !alone && onRecordPayment !== null
   const missing = position.expensesMissingRate.length
+  const hasSum = !!view && (view.rows.length > 0 || perPerson.length > 0 || expenses.length > missing)
 
   return (
     <Card noPadding>
@@ -164,7 +203,8 @@ export function MoneyPositionHeader({
             )}
           </h2>
           {line && <p className="text-meta text-[var(--text-secondary)]">{line}</p>}
-          {view?.note && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
+          {!square && sentence && <p className="text-meta text-[var(--text-secondary)]" data-testid="position-sentence">{sentence}</p>}
+          {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
         </div>
 
         {missing > 0 && (
@@ -174,9 +214,16 @@ export function MoneyPositionHeader({
         )}
 
         {!square && (
-          <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} fullWidth onClick={onSettleUp}>
-            Settle up
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} className="flex-1" onClick={onSettleUp}>
+              Settle up
+            </Button>
+            {canRecord && (
+              <Button write variant="quiet" className="flex-1 whitespace-nowrap" onClick={onRecordPayment ?? onSettleUp}>
+                Record a payment
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -201,10 +248,9 @@ export function MoneyPositionHeader({
             onClick={view.unclaimedNotice.receipts.length > 1 ? () => setSumOpen(true) : undefined}
           />
         )}
-        {hasSum && <Row title="How this adds up" meta={sumMeta} onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
-        {expenses.length > missing && <Row title="By category and day" meta="What you paid and owe" onClick={onSeeMyBreakdown} aria-haspopup="dialog" />}
+        {hasSum && <Row title="How this adds up" onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
         {openRow && <Row write title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
-        {!alone && onRecordPayment !== null && <Row write title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
+        {square && canRecord && <Row write title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
       </div>
 
       <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">
@@ -236,16 +282,40 @@ export function MoneyPositionHeader({
             {view.footnote && <p className="text-meta text-[var(--text-muted)]">{view.footnote}</p>}
             {view.foreignNote && <p className="text-meta text-[var(--text-muted)]">{view.foreignNote}</p>}
 
+            {biggest.length > 0 && (
+              <section>
+                <h3 className="pb-1 text-body font-semibold text-[var(--text-primary)]">The biggest parts</h3>
+                <div className="-mx-4">
+                  {biggest.map(({ expense, minor }) => (
+                    <Row
+                      key={expense.id}
+                      title={expense.description}
+                      trailing={formatMoneyMinor(minor, baseCurrency)}
+                      onClick={onOpenExpense ? () => onOpenExpense(expense.id) : undefined}
+                      aria-haspopup="dialog"
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
             {perPerson.length > 0 && (
+              <section>
+              <h3 className="text-body font-semibold text-[var(--text-primary)]">Where it comes from, person by person</h3>
+              <p className="pb-1 text-meta text-[var(--text-secondary)]">
+                This isn't who to pay.{toPayWords ? ` To settle up, ${toPayWords}.` : ' There is nothing left to pay.'}
+              </p>
               <div className="-mx-4">
                 {perPerson.map((row) => {
                   const person = byUserId.get(row.userId)
                   const personName = person?.user?.full_name || person?.user?.email || 'Former member'
                   const theyOweMe = row.netMinor > 0
                   const isOpen = expandedPersonId === row.userId
-                  const ledger = isOpen
+                  const all = isOpen
                     ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency)
                     : []
+                  // Payments nobody has confirmed are not counted, so they are not lines here; the note below says so.
+                  const ledger = all.filter((e) => !e.pending)
                   return (
                     <div key={row.userId} className="row-line">
                       <Row
@@ -266,7 +336,6 @@ export function MoneyPositionHeader({
                               <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]">
                                 {entry.kind === 'expense' ? entry.label : ledgerEntryLabel(entry, personName)}
                                 {entry.note && <span className="text-[var(--text-muted)]"> · {entry.note}</span>}
-                                {entry.pending && <span className="text-[var(--text-warn)]"> · pending</span>}
                               </span>
                               <span className={`shrink-0 font-medium tabular-nums ${entry.amountMinor >= 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
                                 {entry.amountMinor >= 0 ? '+' : '−'}
@@ -275,19 +344,23 @@ export function MoneyPositionHeader({
                             </div>
                           ))}
                           <p className="text-meta text-[var(--text-muted)]">
-                            + raises what {personName} owes you · − lowers it{ledger.some((e) => e.pending) ? ' · pending payments not counted yet' : ''}
+                            + raises what {personName} owes you · − lowers it
                           </p>
+                          {all.length > ledger.length && <p className="text-meta text-[var(--text-muted)]">Payments still to confirm are not in these lines.</p>}
                         </div>
                       )}
                     </div>
                   )
                 })}
               </div>
+              </section>
             )}
 
-            <Button variant="secondary" fullWidth onClick={onSeeMyBreakdown}>
-              See what's in it
-            </Button>
+            {expenses.length > missing && (
+              <Button variant="secondary" fullWidth onClick={onSeeMyBreakdown} aria-haspopup="dialog">
+                By category and day
+              </Button>
+            )}
           </div>
         )}
       </Modal>

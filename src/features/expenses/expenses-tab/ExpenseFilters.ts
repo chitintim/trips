@@ -12,6 +12,10 @@ export interface ExpenseFilterState {
   personId: string | null
   currency: string | null
   unclaimedOnly: boolean
+  /** "Paid by me". */
+  paidById?: string | null
+  /** "My part": expenses I have a share of. */
+  partOfId?: string | null
 }
 
 export const EMPTY_FILTERS: ExpenseFilterState = { category: null, personId: null, currency: null, unclaimedOnly: false }
@@ -27,6 +31,8 @@ export function applyExpenseFilters(expenses: ExpenseWithDetails[], filters: Exp
         e.claims.some((c) => c.user_id === filters.personId)
       if (!involved) return false
     }
+    if (filters.paidById && e.paid_by !== filters.paidById) return false
+    if (filters.partOfId && !e.splits.some((s) => s.user_id === filters.partOfId) && !e.claims.some((c) => c.user_id === filters.partOfId)) return false
     if (filters.unclaimedOnly) {
       if (!isItemizedExpense(e)) return false
       const progress = summarizeOverallProgress(e.line_items, e.claims)
@@ -34,6 +40,23 @@ export function applyExpenseFilters(expenses: ExpenseWithDetails[], filters: Exp
     }
     return true
   })
+}
+
+/** Lower case with the accents off, so "yildiz" finds "Yıldız" and "cafe" finds "Café". */
+const plain = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/ı/g, 'i')
+    .replace(/ø/g, 'o')
+    .replace(/ł/g, 'l')
+
+/** "Find an expense": the words are looked for in the title, the shop and the payer's name. An empty search matches everything. */
+export function searchExpenses(expenses: ExpenseWithDetails[], query: string, nameOf: (userId: string) => string): ExpenseWithDetails[] {
+  const wanted = plain(query.trim())
+  if (!wanted) return expenses
+  return expenses.filter((e) => [e.description, e.vendor_name ?? '', nameOf(e.paid_by)].some((text) => plain(text).includes(wanted)))
 }
 
 // Day-grouping for the feed lives in lib/settlementFeed.ts

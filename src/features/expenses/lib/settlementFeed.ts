@@ -50,7 +50,10 @@ export function applySettlementFilters(
   baseCurrency: string
 ): Settlement[] {
   if (filters.category || filters.unclaimedOnly) return []
+  // "My part" is about shares of expenses; a payment has none.
+  if (filters.partOfId) return []
   return settlements.filter((s) => {
+    if (filters.paidById && s.from_user_id !== filters.paidById) return false
     if (filters.personId && s.from_user_id !== filters.personId && s.to_user_id !== filters.personId) return false
     if (filters.currency && (s.currency || baseCurrency) !== filters.currency) return false
     return true

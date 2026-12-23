@@ -74,14 +74,14 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
       // so the two figures are never read as one amount that disagrees with itself.
       const rest = Math.round((eq.unclaimed.pendingInShare - eq.unclaimed.amount) * 100) / 100
       if (rest > 0) {
-        rows.push({ key: 'share-pending', label: 'includes items nobody has claimed yet, counted as yours', amount: money(eq.unclaimed.amount), sign: '' })
+        rows.push({ key: 'share-pending', label: 'includes items nobody has claimed yet, so it counts as yours for now', amount: money(eq.unclaimed.amount), sign: '' })
         rows.push({ key: 'share-pending-rest', label: 'and receipt totals that are on no item (service, rounding)', amount: money(rest), sign: '' })
       } else {
-        rows.push({ key: 'share-pending', label: 'includes receipts not claimed yet, counted as yours', amount: money(eq.unclaimed.pendingInShare), sign: '' })
+        rows.push({ key: 'share-pending', label: 'includes receipts nobody has claimed yet, so it counts as yours for now', amount: money(eq.unclaimed.pendingInShare), sign: '' })
       }
     }
-    if (eq.sentConfirmed > 0) rows.push({ key: 'sent', label: 'Payments you sent (received)', amount: money(eq.sentConfirmed), sign: '+' })
-    if (eq.receivedConfirmed > 0) rows.push({ key: 'received', label: 'Payments to you (received)', amount: money(eq.receivedConfirmed), sign: '−' })
+    if (eq.sentConfirmed > 0) rows.push({ key: 'sent', label: 'You paid back', amount: money(eq.sentConfirmed), sign: '+' })
+    if (eq.receivedConfirmed > 0) rows.push({ key: 'received', label: 'Paid back to you', amount: money(eq.receivedConfirmed), sign: '−' })
 
     for (const c of eq.carriedOver) {
       rows.push({
@@ -96,7 +96,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     const hasWaiting = eq.sentWaiting > 0 || eq.receivedWaiting > 0
     if (eq.kind === 'owe') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you owed' : 'So far you owe', amount: money(eq.ledgerAmount), sign: '=', strong: true })
     else if (eq.kind === 'owed') rows.push({ key: 'ledger', label: hasWaiting ? 'Before the payments still to confirm, you were owed' : "So far you're owed", amount: money(eq.ledgerAmount), sign: '=', strong: true })
-    else rows.push({ key: 'ledger', label: 'Square on received payments', amount: null, sign: '=', strong: true })
+    else rows.push({ key: 'ledger', label: 'All square', amount: null, sign: '=', strong: true })
   }
 
   const waitingOn = eq.sentPayments.filter((p) => p.status === 'marked_paid').map((p) => p.counterpartyName)

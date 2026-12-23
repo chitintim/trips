@@ -53,20 +53,23 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
           {difference && <p>{difference.text}</p>}
         </Banner>
       )}
-      {/* one-primary: the caller fills only the first card */}
-      <Button write variant={primary ? 'primary' : 'secondary'} fullWidth isLoading={updateStatus.isPending} onClick={confirm}>
-        Confirm received
-      </Button>
-      {canDispute && (
-        <Button write
-          variant="quiet"
-          fullWidth
-          isLoading={dispute.isPending}
-          onClick={() => dispute.mutate(settlement.id, { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) })}
-        >
-          It hasn't arrived
+      {/* Side by side where they fit, so the list below starts higher. */}
+      <div className="flex flex-wrap gap-2">
+        {/* one-primary: the caller fills only the first card */}
+        <Button write variant={primary ? 'primary' : 'secondary'} className="flex-1 whitespace-nowrap" isLoading={updateStatus.isPending} onClick={confirm}>
+          Confirm received
         </Button>
-      )}
+        {canDispute && (
+          <Button write
+            variant="quiet"
+            className="flex-1 whitespace-nowrap"
+            isLoading={dispute.isPending}
+            onClick={() => dispute.mutate(settlement.id, { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) })}
+          >
+            It hasn't arrived
+          </Button>
+        )}
+      </div>
     </Card>
   )
 }

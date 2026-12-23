@@ -216,3 +216,43 @@ test('signed in but the sign-in cannot be renewed for the moment: a public invit
   await page.goto('/join/ABCDEFGH')
   await expect(page.getByText('Alpine Planning').first()).toBeVisible({ timeout: 45_000 })
 })
+
+test('without signal the stay’s address is there when it is saved on the booking’s place and typed nowhere else', async ({ page, mock }) => {
+  const ADDRESS = '7 Cedar Way, Testville'
+  await duringTrip(page, mock)
+  const event = mock.db.trip_timeline_events[0]
+  Object.assign(event, { title: 'Snow Lodge', category: 'accommodation', location: null, place_id: null })
+  mock.db.places.push({ ...mock.db.places[0], id: '00000000-0000-4000-8000-000000000901', name: 'Snow Lodge', address: ADDRESS })
+  mock.db.bookings.push({
+    id: ID.booking, trip_id: ID.tripPlan, title: 'Snow Lodge', vendor: null, confirmation_ref: 'ZZ-1', timeline_event_id: event.id, option_id: null,
+    place_id: '00000000-0000-4000-8000-000000000901', expense_id: null, amount: null, currency: null, booked_by: ID.olive, booking_date: null,
+    cancellation_deadline: null, refundable: false, notes: null, document_url: null, status: 'confirmed', created_at: event.created_at, updated_at: event.updated_at,
+  })
+  await signIn(page, mock, 'participant')
+  await page.goto(T)
+  await expect(page.getByText(ADDRESS).first()).toBeVisible()
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<string>((resolve) => {
+              const open = indexedDB.open('trips-saved', 1)
+              open.onupgradeneeded = () => open.result.createObjectStore('copies')
+              open.onsuccess = () => {
+                const all = open.result.transaction('copies').objectStore('copies').getAll()
+                all.onsuccess = () => {
+                  open.result.close()
+                  resolve(JSON.stringify(all.result))
+                }
+              }
+            }),
+        ),
+      { timeout: 15_000 },
+    )
+    .toContain(ADDRESS)
+  await page.route(`${SUPABASE_URL}/**`, (route) => route.abort())
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false, configurable: true }))
+  await page.goto(T)
+  await expect(page.getByText(ADDRESS).first()).toBeVisible()
+})

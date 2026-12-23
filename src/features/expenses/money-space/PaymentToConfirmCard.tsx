@@ -40,7 +40,7 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
     )
 
   return (
-    <Card className="space-y-3">
+    <Card className="space-y-2 py-3">
       <div>
         <p className="break-words text-body font-semibold text-[var(--text-primary)]">
           {payerName} says they paid you {formatMoney(settlement.amount, currency)}
@@ -48,7 +48,14 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
         <p className="text-meta text-[var(--text-muted)]">{settlement.payment_method ? `By ${settlement.payment_method} on ${day}` : `On ${day}`}</p>
       </div>
       {/* A part payment with no note is one quiet line; a box only for a note or a mismatch. */}
-      {!settlement.notes && difference?.partOnly && <p className="text-body text-[var(--text-secondary)]">{difference.text}</p>}
+      {!settlement.notes && difference?.partOnly && (
+        // Its two sentences, each on its own, so neither is a long run of small text and the list below starts no lower.
+        <div className="text-meta text-[var(--text-secondary)]">
+          {difference.text.split(/(?<= to settle up\.) /).map((sentence) => (
+            <p key={sentence}>{sentence}</p>
+          ))}
+        </div>
+      )}
       {(settlement.notes || (difference && !difference.partOnly)) && (
         <Banner tone={difference && !difference.partOnly ? 'warn' : 'neutral'}>
           {settlement.notes && <p>Note from {payerName}: "{settlement.notes}"</p>}

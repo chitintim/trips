@@ -1,10 +1,10 @@
 import { formatDateShort } from '../../../lib/time'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { Banner, Button, Card, Icon, Modal, Row, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
-import { positionSentence } from './positionSentence'
+import { positionParagraphs } from './positionSentence'
 import { myPayments, paymentWords } from './myPayments'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
@@ -131,7 +131,7 @@ function PositionCard({
   }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled, tripNames])
   const view = explained?.view ?? null
   const equation = explained?.equation
-  const sentence = equation ? positionSentence(equation) : null
+  const sentence = equation ? positionParagraphs(equation) : []
   // The sentence already says what is waiting. The headline's second line stays where it says more: sent too much, "hasn't arrived", changed since
   // frozen, a payment waiting the other way ("Confirm it first."), and a payment that looks recorded twice.
   const noteAddsSomething =
@@ -201,7 +201,7 @@ function PositionCard({
 
   return (
     <Card noPadding>
-      <div className="space-y-3 p-4">
+      <div className="space-y-2 px-4 py-3">
         <div>
           <h2 className="break-words text-[var(--text-primary)]">
             {square ? (
@@ -216,7 +216,16 @@ function PositionCard({
             )}
           </h2>
           {line && <p className="text-meta text-[var(--text-secondary)]">{line}</p>}
-          {!square && sentence && <p className="text-body text-[var(--text-secondary)]" data-testid="position-sentence">{sentence}</p>}
+          {!square && sentence.length > 0 && (
+            <div className="text-meta text-[var(--text-secondary)]" data-testid="position-sentence">
+              {sentence.map((p, i) => (
+                <Fragment key={p}>
+                  {i > 0 && ' '}
+                  <p>{p}</p>
+                </Fragment>
+              ))}
+            </div>
+          )}
           {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
         </div>
 

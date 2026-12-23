@@ -7,6 +7,12 @@ import { fromMinorUnits, toMinorUnits } from '../../../lib/money/minorUnits'
 import type { MoneyEquation } from '../../../lib/cost/moneyEquation'
 
 export function positionSentence(eq: MoneyEquation): string | null {
+  const parts = positionParagraphs(eq)
+  return parts.length > 0 ? parts.join(' ') : null
+}
+
+/** The same sentence as short paragraphs (what made the figure, what is waiting, what was carried over), so none is a long run of small text. */
+export function positionParagraphs(eq: MoneyEquation): string[] {
   const cur = eq.currency
   const minor = (v: number) => toMinorUnits(v, cur)
   const money = (m: number) => formatMoney(fromMinorUnits(m, cur), cur, { mode: 'exact' })
@@ -23,8 +29,11 @@ export function positionSentence(eq: MoneyEquation): string | null {
   else if (share) out.push(`Your part is ${money(share)}.`)
   if (paidBackToYou) out.push(`${money(paidBackToYou)} has been paid back to you.`)
   if (paidBack) out.push(`You have paid back ${money(paidBack)}.`)
+  const beforeWaiting = out.length
   if (received) out.push(`${money(received)}${paidBackToYou ? ' more' : ''} is waiting for you to confirm.`)
   if (sent) out.push(`${money(sent)} you sent is waiting to be confirmed.`)
+
+  const afterWaiting = out.length
 
   // Carried over: one sentence per trip and direction.
   const carried = new Map<string, { label: string; owe: boolean; total: number }>()
@@ -40,5 +49,5 @@ export function positionSentence(eq: MoneyEquation): string | null {
     const left = minor(eq.net) + sent - received
     if (left !== 0) out.push(`${money(Math.abs(left))} ${left > 0 ? 'owed to you' : 'you owe'} is left from rounding when balances were frozen.`)
   }
-  return out.length > 0 ? out.join(' ') : null
+  return [out.slice(0, beforeWaiting), out.slice(beforeWaiting, afterWaiting), out.slice(afterWaiting)].filter((p) => p.length > 0).map((p) => p.join(' '))
 }

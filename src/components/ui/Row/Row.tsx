@@ -57,15 +57,16 @@ export function Row({ title, meta, metaTone = 'muted', leading, control, trailin
   const body = (
     <>
       {leading && <span className="flex shrink-0 items-center text-[var(--text-muted)]">{leading}</span>}
-      <span className="min-w-0 flex-1">
+      {/* With something on the right, a name keeps room for its longest word: on a narrow phone the amount goes under it instead. */}
+      <span className={`flex-1 ${trailing ? 'min-w-[min(6rem,100%)]' : 'min-w-0'}`}>
         <span className="block break-words text-body font-medium text-[var(--text-primary)]">{typeof title === 'string' ? keepHyphenated(title) : title}</span>
         {meta && <span className={`block break-words text-pretty text-meta ${TONE[metaTone]}`}>{typeof meta === 'string' ? <MetaText text={meta} /> : meta}</span>}
       </span>
-      {trailing && <span className="shrink-0 text-right text-body font-medium tabular-nums text-[var(--text-primary)]">{trailing}</span>}
+      {trailing && <span className="ml-auto shrink-0 text-right text-body font-medium tabular-nums text-[var(--text-primary)]">{trailing}</span>}
       {showChevron && <Icon name="forward" size={20} className="text-[var(--text-muted)]" />}
     </>
   )
-  const inner = `flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
+  const inner = `flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 ${trailing ? 'flex-wrap' : ''} text-left ${control ? '' : 'pl-4'} ${action ? '' : 'pr-4'}`
   const target = `${inner} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)] ${opens ? 'hover:bg-[var(--surface-sunken)]' : ''} disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`
   const aria = { 'aria-label': label, 'aria-expanded': rest['aria-expanded'], 'aria-haspopup': rest['aria-haspopup'] }
   return (

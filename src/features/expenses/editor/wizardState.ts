@@ -141,7 +141,8 @@ export function seedParticipantIds(
   expense: Pick<ExpenseWithDetails, 'participant_ids' | 'splits' | 'line_items'>,
   defaultTaggedIds: string[]
 ): string[] {
-  if (expense.participant_ids) return expense.participant_ids
+  // An empty stored list means the same as none to the database (everyone), so the default people are shown rather than nobody.
+  if (expense.participant_ids?.length) return expense.participant_ids
   if (expense.line_items.length === 0 && expense.splits.length > 0) return expense.splits.map((s) => s.user_id)
   return defaultTaggedIds
 }

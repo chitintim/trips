@@ -116,12 +116,13 @@ export function ItemizedEditorScreen({
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
   // Only people still on the trip can be chosen: a list with none of them would be read as everyone.
-  const noOneChosen = nobodyChosen(participantIds, participants.map((p) => p.user_id))
+  const noOneChosen = participants.length === 0 || nobodyChosen(participantIds, participants.map((p) => p.user_id))
+  const noLines = draft.lineItems.length === 0
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
   const unreadable = adjustmentProblems(draft)
-  const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal
+  const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal || noLines
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
 
   const goEditItems = () => {
@@ -220,7 +221,7 @@ export function ItemizedEditorScreen({
         </div>
       )}
 
-      {mismatch.kind !== 'match' && (
+      {!noLines && mismatch.kind !== 'match' && (
         <Banner tone="warn" role="status">
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -275,9 +276,9 @@ export function ItemizedEditorScreen({
           Fix the items marked above to save.
         </p>
       )}
-      {zeroTotal && (
+      {(zeroTotal || noLines) && (
         <p role="alert" className="text-meta text-[var(--text-danger)]">
-          {bigDiscount ?? ZERO_TOTAL_MESSAGE}
+          {noLines ? 'Add at least one item before you save.' : (bigDiscount ?? ZERO_TOTAL_MESSAGE)}
         </p>
       )}
       {[...unreadable, ...headerProblems].map((m) => (

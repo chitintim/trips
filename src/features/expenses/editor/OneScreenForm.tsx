@@ -10,6 +10,7 @@ import { NOBODY_CHOSEN } from './people'
 import { isAmbiguous, readHeld, askedOf } from './heldMoney'
 import type { AnswerId, Question } from './readCurrency'
 import { FxCard } from './FxCard'
+import { everyoneGoing } from './whoWasThere'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
@@ -58,6 +59,12 @@ export interface OneScreenFormProps {
   formerPayer?: ParticipantWithUser
   /** Said where somebody ticked has left the trip. */
   leftNote?: ReactNode
+  /** The people going: listed first, and what "Everyone going" ticks. */
+  goingIds?: string[]
+  /** A chip naming who the last expense was split between, where that is another set. */
+  lastTime?: { label: string; onUse: () => void } | null
+  /** Somebody ticked who was not there on the day. */
+  awayNote?: { text: string; button: string; onLeaveOut: () => void } | null
   /** False until the trip's people have arrived: nothing saves before that. */
   peopleLoaded?: boolean
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
@@ -231,6 +238,27 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {isEdit ? titleBlock : amountBlock}
       {isEdit ? amountBlock : titleBlock}
 
+      {props.awayNote && (
+        <Banner
+          role="status"
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={props.awayNote.onLeaveOut}>
+              {props.awayNote.button}
+            </Button>
+          }
+        >
+          {props.awayNote.text}
+        </Banner>
+      )}
+      {props.lastTime && (
+        <div>
+          <p className="mb-1 text-meta font-semibold text-[var(--text-secondary)]">Same as last time</p>
+          <Chip aria-label={`Same as last time: ${props.lastTime.label}`} aria-pressed={undefined} onClick={props.lastTime.onUse}>
+            {props.lastTime.label}
+          </Chip>
+        </div>
+      )}
+
       <div className="-mx-4">
         {line(
           'payer',
@@ -268,7 +296,17 @@ export function OneScreenForm(props: OneScreenFormProps) {
           <div className="space-y-4">
             <div>
               <p className="block text-meta font-semibold text-[var(--text-secondary)] mb-2">Who is it split between?</p>
-              <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
+              {props.goingIds && (
+                <div className="-mx-3 mb-2 flex flex-wrap">
+                  <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: everyoneGoing(props.goingIds!, draft.participantIds, participants.filter((p) => p.active !== false).map((p) => p.user_id)) })}>
+                    Everyone going
+                  </Button>
+                  <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ participantIds: [] })}>
+                    Clear
+                  </Button>
+                </div>
+              )}
+              <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} goingIds={props.goingIds} />
               {errors.people && (
                 <p className="text-meta text-[var(--text-danger)] mt-1" role="alert">
                   {errors.people}

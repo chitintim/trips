@@ -130,3 +130,39 @@ describe('the currency you are in', () => {
     expect(inCurrency('JPY')).toBeTruthy()
   })
 })
+
+describe('who was in it', () => {
+  const add = async (over: { people?: ParticipantWithUser[]; expenses?: ExpenseWithDetails[] } = {}) => {
+    renderWithProviders(
+      <ToastProvider>
+        <ExpenseEditorWizard isOpen onClose={() => {}} trip={{ ...trip, confirmation_enabled: true } as Trip} participants={over.people ?? roster} allExpenses={over.expenses ?? []} draftOwnerId="u1" />
+      </ToastProvider>
+    )
+    await settle()
+  }
+  const chip = (name: RegExp) => screen.getByRole('button', { name })
+
+  it('people going come first, the others under their own heading with a status word; Clear and Everyone going', async () => {
+    const unsure = { ...person('u3', 'Cal'), confirmation_status: 'interested' } as ParticipantWithUser
+    await add({ people: [unsure, roster[0], roster[1]] })
+    await click(/^Split equally between 2 people/)
+    expect(screen.getByText('Not going, or not sure yet')).toBeTruthy()
+    expect(chip(/Cal · Not sure/).getAttribute('aria-pressed')).toBe('false')
+    await click('Clear')
+    expect(screen.getByText('Pick at least one person to split it with')).toBeTruthy()
+    await click('Everyone going')
+    expect(chip(/Alex/).getAttribute('aria-pressed')).toBe('true')
+    expect(chip(/Cal/).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('same as last time names them and sets their shares, and only on a tap', async () => {
+    const last = saved({ splits: [{ user_id: 'u1', split_type: 'shares', shares: 1, amount: 10 }, { user_id: 'u2', split_type: 'shares', shares: 0.5, amount: 5 }] })
+    await add({ expenses: [last] })
+    expect(screen.getByRole('button', { name: /^Split equally between 3 people/ })).toBeTruthy()
+    await click('Same as last time: You and Bea')
+    expect(screen.getByRole('button', { name: /^Split by shares between 2 people/ })).toBeTruthy()
+    await click(/^Split by shares/)
+    expect(screen.getByText('half')).toBeTruthy()
+    expect(screen.getByText('Paying for a guest as well? Give yourself 2 shares.')).toBeTruthy()
+  })
+})

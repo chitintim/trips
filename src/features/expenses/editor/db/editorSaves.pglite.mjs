@@ -585,6 +585,17 @@
     ok('editor: and the two modes differ by a penny on the server', JSON.stringify(others(shownPlain)) !== JSON.stringify(others(shownItems)), [others(shownPlain), others(shownItems)])
   }
 
+  // ---- half shares, through the real save --------------------------------------------------------------------------------------------------------
+  {
+    await setActive(CY, true)
+    const draft = { ...BLANK(EVERY.slice(0, 3).map(U)), amount: '100', description: 'half', splitMode: 'shares', splitEntries: [ME, BO, CY].map((n, i) => ({ userId: U(n), value: ['1', '1', '0.5'][i] })) }
+    const none = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+    const splits = PAY.buildSplitRows(draft, 100, none)
+    const out = await call(ME, `select save_expense($1::jsonb,$2::jsonb,gen_random_uuid(),null) j`, [JSON.stringify({ trip_id: TRIP, ...PAY.buildExpensePayload(draft, 100, null, none) }), JSON.stringify(splits)])
+    ok('editor: a split of 1, 1 and a half is saved', !out.e, out.e?.message)
+    eq('editor: with the shares and amounts shown', (await q(`select user_id::text u, amount::float a, shares::float s from expense_splits where expense_id=$1 order by user_id`, [out.r?.j.id])).map(r => [r.u, r.a, r.s]), [[U(ME), 40, 1], [U(BO), 40, 1], [U(CY), 20, 0.5]])
+  }
+
   await setActive(CY, true)
   await vite.close()
 }

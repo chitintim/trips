@@ -24,6 +24,7 @@ import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
+import { lastTime, namesList, notThereOn, leaveOutPatch } from './whoWasThere'
 import { openingCurrency, currencyChips, lastCurrency, rememberCurrency } from './opening'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
@@ -475,6 +476,10 @@ export function ExpenseEditorWizard({
   )
   /** A save that moves what other people owe, said before it is made. */
   const [confirming, setConfirming] = useState<(Owed & { go: () => void }) | null>(null)
+
+  // Offered on a new expense only, and never applied by itself.
+  const again = isEditMode || !user ? null : lastTime(allExpenses, user.id, active, seen.participantIds)
+  const away = isEditMode ? null : notThereOn(timelineEvents, draft.paymentDate, seen.participantIds, draft.leftOutAsked)
 
   const duplicates = useMemo(
     () =>
@@ -1339,6 +1344,9 @@ export function ExpenseEditorWizard({
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}
         participants={shownPeople}
+        goingIds={defaultTaggedIds}
+        lastTime={again && { label: namesList(again.ids, user!.id, nameOf), onUse: () => patchDraft(again.patch) }}
+        awayNote={away && { text: away.words(plainName(nameOf(away.userId))), button: `Leave ${plainName(nameOf(away.userId))} out`, onLeaveOut: () => patchDraft(leaveOutPatch(draft, away.userId)) }}
         formerPayer={
           formerPayer
             ? { ...(everyone.find((p) => p.user_id === formerPayer) ?? ({ user_id: formerPayer, user: { id: formerPayer, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }

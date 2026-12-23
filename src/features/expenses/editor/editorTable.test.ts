@@ -28,6 +28,7 @@ import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type 
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
 import { openingCurrency, currencyChips } from './opening'
+import { everyoneGoing, lastTime, notThereOn, leaveOutPatch, stepShares } from './whoWasThere'
 import {
   adjustmentProblems,
   addLineItem,
@@ -803,7 +804,7 @@ const world = (draft = BLANK(), over: Partial<World> = {}, restoredDraft = false
   editing: null, stored: restoredDraft ? draft : null, mine: {}, confirmed: [], scans: 0, ids: 0, roster: ['u1', 'u2'], deleted: [], former: [], unticked: [], done: false, ...over,
 })
 const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
-  const next = EVENTS[n](v)
+  const next = (EVENTS[n] ?? ROUND3[n])(v)
   if (!next) throw new Error(`${n} is not offered here`)
   check(v, next, n)
   return next
@@ -1603,7 +1604,68 @@ const chip = (which: 'last' | 'trip'): Apply =>
     return currencyChips(draftOf(w).currency, 'JPY', 'GBP').includes(code) ? choose(code)(w) : null
   })
 
+/** The last plain expense here: split 1 and ½ between Alex and Sam, or Alex alone. */
+const lastExpense = (ids: string[], shares?: number[]) => [{ paid_by: 'u1', created_at: '1', line_items: [], splits: ids.map((user_id, i) => ({ user_id, split_type: shares ? 'shares' : 'equal', shares: shares?.[i] ?? null })) }] as never
+const sameAsLast = (ids: string[], shares?: number[]): Apply =>
+  onForm((w) => {
+    if (w.editing) return null
+    const again = lastTime(lastExpense(ids, shares), 'u1', w.roster, asSeen(draftOf(w), allowedIn(w)).participantIds)
+    if (!again) return null
+    if (splitLocked(draftOf(w), w.state.session.claimed)) return null
+    const next = run(w, { type: 'edit', patch: again.patch })
+    const got = asSeen(draftOf(next), allowedIn(next)).participantIds
+    expect([...got].sort(), 'same as last time ticks the people it named').toEqual([...again.ids].sort())
+    expect(got.every((id) => w.roster.includes(id)), 'same as last time names somebody who has left').toBe(true)
+    if (shares) expect(draftOf(next).splitMode).toBe('shares')
+    const mine = { ...next.mine }
+    delete mine.atMeal
+    if (shares) delete mine.shares
+    return { ...next, mine, unticked: untickedAfter(w, asSeen(draftOf(w), allowedIn(w)).participantIds, got) }
+  })
+/** Sam flies in after the day on the form. */
+const TRAVEL = [{ id: 't', category: 'flight', event_date: '2026-03-03', participant_ids: ['u2'], metadata: { travel_details: true, direction: 'arrival' }, title: 'Sam arrives', updated_at: '1' }] as never
+const tick = (ids: (w: World) => string[]): Apply =>
+  onForm((w) => {
+    const was = asSeen(draftOf(w), allowedIn(w)).participantIds
+    const next = run(w, { type: 'edit', patch: { participantIds: ids(w) } })
+    const mine = { ...next.mine }
+    delete mine.atMeal
+    return { ...next, mine, unticked: untickedAfter(w, was, asSeen(draftOf(next), allowedIn(next)).participantIds) }
+  })
+const shareStep = (by: 1 | -1): Apply =>
+  onForm((w) => {
+    if (draftOf(w).splitMode !== 'shares') return null
+    const entries = draftOf(w).splitEntries
+    const now = Number(entries.find((e) => e.userId === 'u2')?.value ?? '1')
+    const value = String(stepShares(now, by))
+    const next = run(w, { type: 'edit', patch: { splitEntries: [...entries.filter((e) => e.userId !== 'u2'), { userId: 'u2', value }] } })
+    expect(Number(value) % 0.5, 'shares go in halves').toBe(0)
+    const mine = { ...next.mine }
+    delete mine.shares
+    return { ...next, mine }
+  })
+
 const ROUND3: Record<string, Apply> = {
+  everyoneGoing: onForm((w) => {
+    const before = draftOf(w).participantIds
+    const next = tick((x) => everyoneGoing(x.roster.filter((id) => !x.deleted.includes(id)), draftOf(x).participantIds, x.roster))(w)!
+    for (const id of before.filter((x) => !w.roster.includes(x))) expect(draftOf(next).participantIds, '"Everyone going" unticked somebody who has left').toContain(id)
+    return next
+  }),
+  clearPeople: tick(() => []),
+  sameAsLastAlone: sameAsLast(['u1']),
+  sameAsLastShares: sameAsLast(['u1', 'u2'], [1, 0.5]),
+  leaveSamOut: onForm((w) => {
+    if (w.editing) return null
+    const away = notThereOn(TRAVEL, draftOf(w).paymentDate, asSeen(draftOf(w), allowedIn(w)).participantIds, draftOf(w).leftOutAsked)
+    if (!away) return null
+    const next = tick((x) => leaveOutPatch(draftOf(x), away.userId).participantIds!)(w)!
+    const marked = run(next, { type: 'edit', patch: { leftOutAsked: leaveOutPatch(draftOf(w), away.userId).leftOutAsked } })
+    expect(notThereOn(TRAVEL, draftOf(marked).paymentDate, ['u1', 'u2'], draftOf(marked).leftOutAsked), 'asked again after it was answered').toBeNull()
+    return marked
+  }),
+  fewerShares: shareStep(-1),
+  moreShares: shareStep(1),
   chooseByLastChip: chip('last'),
   chooseByTripChip: chip('trip'),
 }
@@ -1626,6 +1688,16 @@ describe('the third round: every order of its events', () => {
     expect([...rules]).toEqual([])
     expect(sequences).toBeGreaterThan(50)
   }, 900_000)
+
+  it('clear leaves nobody and nothing saves; same as last time and halves are what the screen states', () => {
+    const none = after(world(), 'typeAmount', 'typeTitle', 'clearPeople')
+    expect(EVENTS.save(none)).toBeNull()
+    expect(ROUND3.sameAsLastAlone(editWorld({}))).toBeNull()
+    const shares = after(world(), 'typeAmount', 'typeTitle', 'clearPeople', 'sameAsLastShares', 'fewerShares')
+    expect(draftOf(shares).splitEntries.find((e) => e.userId === 'u2')?.value).toBe('0.5')
+    expect([stepShares(1, -1), stepShares(2, -1), stepShares(3, -1), stepShares(1.5, 1), stepShares(2, 1)]).toEqual([0.5, 1.5, 2, 2, 3])
+    expect(after(world(), 'typeAmount', 'typeTitle', 'leaveSamOut').state.draft.participantIds).toEqual(['u1'])
+  })
 
   it('the currency it opens in: last used, else the newest expense while the trip is on, else the trip\'s; a scan and a restored draft win', () => {
     expect(ROUND3_STARTS.inYen().state.draft.currency).toBe('JPY')

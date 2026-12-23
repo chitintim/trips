@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { Skeleton, ToastProvider } from './components/ui'
 import { authRoutes } from './features/auth/routes'
 import { AnnouncementGate } from './features/announcements'
+import { SavedCopyGate } from './lib/offline/SavedCopyGate'
 import { lazyWithRetry } from './lib/lazyWithRetry'
 
 // Each screen is its own chunk, fetched when its route is first opened. The trip page (plan, money, people, organiser
@@ -17,6 +18,8 @@ const ReceiptClaimPage = lazyWithRetry(() => import('./features/receipts').then(
 const UnsubscribePage = lazyWithRetry(() => import('./features/unsubscribe/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })))
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
 const TripDetail = lazyWithRetry(() => import('./pages/TripDetail').then((m) => ({ default: m.TripDetail })))
+const EmailReplyPage = lazyWithRetry(() => import('./features/email-reply/EmailReplyPage').then((m) => ({ default: m.EmailReplyPage })))
+const AdminPage = lazyWithRetry(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })))
 const SharePage = lazyWithRetry(() => import('./pages/SharePage').then((m) => ({ default: m.SharePage })))
 
 function RouteFallback() {
@@ -61,16 +64,31 @@ function App() {
             {/* Public: "stop these emails" in reminder emails (token is the credential; opening it changes nothing) */}
             <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
+            {/* Public: "reply from the email" (token is the credential) */}
+            <Route path="/reply" element={<EmailReplyPage />} />
+
             {/* Protected Routes */}
             <Route
               path="/"
               element={
                 <ProtectedRoute>
-                  <Dashboard />
+                  <SavedCopyGate page="list">
+                    <Dashboard />
+                  </SavedCopyGate>
                 </ProtectedRoute>
               }
             />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
+
+            {/* The site admin's console. Before /:tripId, which would take "admin" for a trip. */}
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute>
+                  <AdminPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Claim Items Route (owned by the expenses feature) */}
             <Route
@@ -98,7 +116,9 @@ function App() {
               path="/:tripId/:space?"
               element={
                 <ProtectedRoute>
-                  <TripDetail />
+                  <SavedCopyGate page="trip">
+                    <TripDetail />
+                  </SavedCopyGate>
                 </ProtectedRoute>
               }
             />

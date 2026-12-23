@@ -13,6 +13,8 @@ export interface NudgeDraftSheetProps {
   targetUserId: string
   targetName: string
   blocker: Blocker
+  /** Everything the person still owes, for one message about all of it (P10 writes it); `blocker` is then the first. Until then only `blocker` is used. */
+  blockers?: ReadonlyArray<Blocker>
 }
 
 /** The server's own plain sentence when it sent one (a person who has already voted, a daily limit...); otherwise a general one. */

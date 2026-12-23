@@ -37,6 +37,14 @@ export interface TripWithCount extends Trip {
    * database function is not there yet), 0 = nothing.
    */
   attention_count?: number
+  /** What those things are, for the words on the card (P13). Absent until the database says so: the card then says only "Needs you". */
+  attention_items?: AttentionItem[]
+}
+
+export type AttentionKind = 'offer' | 'reply' | 'confirm_payment' | 'pay' | 'questions' | 'receipts' | 'todos' | 'offer_place'
+export interface AttentionItem {
+  kind: AttentionKind
+  n: number
 }
 
 /** One element of what `my_dashboard()` returns. */
@@ -49,6 +57,7 @@ export interface DashboardRow {
   participant_count: number
   capacity: number | null
   attention: number
+  attention_items?: AttentionItem[]
   /** Added by 20261223110000; absent before it. */
   hidden?: boolean
 }
@@ -62,6 +71,7 @@ export function tripFromDashboardRow(row: DashboardRow): TripWithCount {
     is_member: row.is_member,
     my_role: row.my_role,
     attention_count: row.attention,
+    ...(row.attention_items && { attention_items: row.attention_items }),
     ...(row.hidden && { hidden: true }),
   }
 }

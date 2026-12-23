@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Card, Modal, Section, Skeleton } from '../../../components/ui'
 import { PaymentToConfirmCard } from './PaymentToConfirmCard'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
+import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
@@ -175,6 +176,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           mismatch={mismatches.get(s.id)}
         />
       ))}
+
+      <KeptExpensesRow trip={trip} />
 
       <MoneyPositionHeader
         expenses={expenses}

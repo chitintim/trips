@@ -14,6 +14,8 @@ import { setOffLine } from '../../people/lib/setOffLine'
 import { earliestOwnTravelDate } from '../../people/lib/travelDetails'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { usePlanItems } from '../../plan'
+import { OnTripEssentials } from '../../essentials'
+import { KeptExpensesRow } from '../../expenses/quick-capture/KeptExpensesRow'
 import { LeftoverNoticeCard } from '../../organizer'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useTodos } from '../../../lib/queries/useTodos'
@@ -32,6 +34,8 @@ import { MightCostSection } from './MightCostSection'
 import { NowNextCard } from './NowNextCard'
 import { OrganisingSection } from './OrganisingSection'
 import { RecentActivitySection } from './RecentActivitySection'
+import { SetupList } from './SetupList'
+import { SinceYouLooked } from './SinceYouLooked'
 import { MoneyNowSection, SettleStatusCard } from './SettleStatusCard'
 import { TripTop } from './TripTop'
 import { YourCostCard } from './YourCostCard'
@@ -170,11 +174,13 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         {standingCard}
         <NowNextCard trip={trip} />
         <TodayItemsRow trip={trip} onOpenPlan={() => onNavigate('plan')} />
+        <OnTripEssentials trip={trip} onOpenPlan={() => onNavigate('plan')} />
         {!write.moneyLocked && (
           <Button write fullWidth variant={confirmFilled ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
             Add expense
           </Button>
         )}
+        <KeptExpensesRow trip={trip} />
         {todos}
         <MoneyNowSection trip={trip} position={position} onNavigate={onNavigate} />
         <YourCostCard trip={trip} />
@@ -208,6 +214,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
     body = (
       <>
         {standingCard}
+        {organiser && <SetupList trip={trip} readOnly={readOnly} />}
         {todos}
         {organising}
         {message}
@@ -227,6 +234,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
     <div className="mx-auto max-w-2xl space-y-6">
       <TripTop trip={trip} stage={effectiveStage} setOff={setOff} />
       {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
+      <SinceYouLooked trip={trip} />
       {body}
 
       {me && (

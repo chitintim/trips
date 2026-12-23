@@ -6,7 +6,7 @@
  *   functions only allow the headers listed in supabase/functions/_shared/cors.ts, and a new one would fail every browser call.
  * - Every build also writes `version.json` ({build, builtAt}) next to index.html. An open tab fetches it (never cached: `cache: 'no-store'`
  *   plus a throwaway query string, because the host serves static files with a short max-age) and compares it with its own `APP_BUILD`.
- *   public/sw.js caches nothing and ignores GET requests, so the service worker cannot serve a stale copy either. Applying the update
+ *   public/sw.js asks the network first for the app's files, so the service worker does not serve a stale copy while there is signal. Applying the update
  *   (service-worker check, cache-bypassing refresh, single reload) lives in src/lib/appUpdate.ts.
  *
  * The check never reloads anything: the banner (src/components/NewVersionBanner.tsx) offers "Reload", and a reload with an unsaved

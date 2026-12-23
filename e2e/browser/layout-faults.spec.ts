@@ -81,7 +81,7 @@ for (const width of [390, 320]) {
     await signIn(page, mock)
     await page.goto(`${T}/plan`)
     await page.getByRole('button', { name: /^Where are we staying\?/ }).click()
-    const trigger = page.getByRole('button', { name: 'View all selections' }).first()
+    const trigger = page.getByRole('button', { name: /^Who chose / }).first()
     await trigger.scrollIntoViewIfNeeded()
     const size = await box(trigger)
     expect(size.width).toBeGreaterThanOrEqual(43.5)

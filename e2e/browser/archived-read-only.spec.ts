@@ -83,7 +83,7 @@ for (const who of ['organiser', 'participant'] as Who[]) {
     expect((await writeControls(page)).filter((c) => !c.startsWith('radio')), 'Settle up').toEqual([])
     await close(page)
     await page.getByRole('button', { name: /How this adds up/ }).click()
-    await page.getByRole('button', { name: 'See what\'s in it' }).click()
+    await page.getByRole('button', { name: 'By category and day' }).click()
     await expect(page.getByRole('dialog', { name: 'What you paid and owe' })).toBeVisible()
     expect(await writeControls(page), 'My breakdown').toEqual([])
     await page.keyboard.press('Escape')

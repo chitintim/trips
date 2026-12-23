@@ -48,6 +48,9 @@ const SKIP_REASONS: Record<string, string> = {
   muted: 'They muted this trip',
   no_provider: "Email isn't set up yet",
   paused: 'Reminders are paused for this trip',
+  personal_off: 'They turned these emails off',
+  no_email: 'They have no email address',
+  not_joined: 'They haven’t joined the trip yet',
 }
 
 export function emailLogStatus(n: Pick<EmailLogRow, 'status' | 'channel' | 'detail'>): EmailLogStatusInfo {

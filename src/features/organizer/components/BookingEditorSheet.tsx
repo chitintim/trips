@@ -391,7 +391,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
         logActivity({ verb: 'booking_added', entity: { type: 'booking', id: result.id, label: title } })
         showToast({
           type: 'success',
-          message: 'Booking tracked',
+          message: 'Booking added',
           description:
             result.timeline_event_id && result.expense_id
               ? 'Added to the plan and expense created too.'

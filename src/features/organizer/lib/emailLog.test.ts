@@ -94,3 +94,13 @@ describe('pickLeftoverNotices', () => {
     expect(out.map((o) => o.id)).toEqual(['new'])
   })
 })
+
+describe('the server’s newer skip reasons', () => {
+  it.each([
+    ['personal_off', 'They turned these emails off'],
+    ['no_email', 'They have no email address'],
+    ['not_joined', 'They haven’t joined the trip yet'],
+  ])('%s', (detail, words) => {
+    expect(emailLogStatus({ status: 'skipped', channel: 'skipped', detail }).reason).toBe(words)
+  })
+})

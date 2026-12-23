@@ -7,7 +7,7 @@
 import { formatMoney } from '../../../lib/money'
 
 export const ROUGH_COST_LABEL = 'Rough cost per person (optional) — shown until the plan has real prices'
-export const ROUGH_COST_HELP = 'People see this as an estimate, never a final price. It is saved even if confirmation tracking is off.'
+export const ROUGH_COST_HELP = 'People see this as an estimate, never a final price. It is saved even if you don’t ask people if they’re coming.'
 
 /**
  * The organizer's rough figure, worded identically on Today and in the RSVP step: the entered figure first,

@@ -5,6 +5,7 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useNotes, useDeleteNote } from '../../../lib/queries/useNotes'
 import { NoteCard, NoteComposer, sortNotesForDisplay } from '../../notes'
 import type { Trip, TripNoteWithUser } from '../../../types'
+import { NOTES_ANCHOR } from '../../search/showNotes'
 
 export interface AnnouncementsSectionProps {
   trip: Trip
@@ -111,7 +112,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
   if (lookingBack) {
     if (!isLoading && !isError && sorted.length === 0 && !composerOpen) return null
     return (
-      <div className="row-line">
+      <div id={NOTES_ANCHOR} className="row-line">
         <Disclosure
           title={
             <span className="flex items-center gap-3">
@@ -134,6 +135,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
 
   return (
     <Section
+      id={NOTES_ANCHOR}
       title={pinned.length > 0 ? 'Pinned notes' : 'Latest note'}
       action={
         sorted.length > top.length ? (

@@ -222,7 +222,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
         // Hidden from screen readers: the name is read from the row's title.
         leading={
           <span aria-hidden="true" className="flex">
-            <UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} alt={name} size="md" />
+            <UserAvatar avatarData={{ avatar_url: info?.avatarUrl, avatar_data: info?.avatarData }} alt="" size="md" />
           </span>
         }
         title={name}

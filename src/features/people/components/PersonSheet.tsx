@@ -68,7 +68,7 @@ export function PersonSheet(props: PersonSheetProps) {
     <Modal isOpen onClose={onClose} size="md" title={isSelf ? `${name} (you)` : name}>
       <div className="space-y-6">
         <div className="flex items-center gap-3">
-          <UserAvatar avatarData={participant.user} size="md" />
+          <UserAvatar avatarData={participant.user} size="md" alt="" />
           <div className="min-w-0 flex-1">
             <p className="break-words text-body font-semibold text-[var(--text-primary)]">
               {[participant.role === 'organizer' ? 'Organiser' : null, chip].filter(Boolean).join(' · ') || 'On the trip'}

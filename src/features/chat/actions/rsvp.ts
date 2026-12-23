@@ -80,7 +80,7 @@ export const rsvpModule: ActionModule = {
     if (params.user_id !== live.userId) return 'This suggestion was made for a different account.'
     if (live.finished) return 'This trip has finished.'
     if (!live.trip || !live.participants) return null
-    if (live.trip.confirmation_enabled !== true) return 'This trip no longer tracks replies.'
+    if (live.trip.confirmation_enabled !== true) return 'This trip isn’t asking for replies any more.'
     const me = meOf(live)
     if (!me || me.active === false) return 'You’re no longer on this trip.'
     const current = me.confirmation_status ?? 'pending'

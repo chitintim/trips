@@ -246,7 +246,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         {!values.confirmationEnabled && trip?.confirmation_enabled && waitlistQuestion && (
           <label className="flex cursor-pointer items-start gap-3 text-body text-[var(--text-primary)]">
             <input type="checkbox" className="h-6 w-6 shrink-0 accent-[var(--action)]" checked={moveWaitlistChoice} onChange={(e) => setMoveWaitlistChoice(e.target.checked)} />
-            <span>{waitlistQuestion} Places are not counted while reply tracking is off, so they would otherwise stay queued with no way to be offered a place.</span>
+            <span>{waitlistQuestion} Places are not counted while people aren’t asked if they’re coming, so they would otherwise stay queued with no way to be offered a place.</span>
           </label>
         )}
 

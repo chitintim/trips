@@ -83,7 +83,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **Organising** | Organiser summary, Organiser actions, Admin | The organiser's list on Today. |
 | **After you reply** | Held, Later, Blocked | Where to-dos wait until you say whether you are coming: "6 to-dos are waiting. They only matter if you're coming." |
 | **Trip menu** | Settings, More, Actions | The sheet behind the header's menu button. |
-| **Reply tracking** | Confirmation settings, RSVP settings | The organiser's settings for who is asked to reply, and by when. |
+| **Replies and places** | Reply tracking, Confirmation settings, RSVP settings | The organiser's settings for who is asked to reply, and by when. |
 | **Reset replies** | Reset confirmations | The organiser's button that asks everyone to reply again. |
 | **Pinned** | Announcement (inside a trip) | A note kept at the top. |
 | **Profile** | Account, My account, Settings (for yourself) | Everything about you. |

@@ -6,6 +6,7 @@ import { useBriefData, OrganizerMessageCard, WhosInRow } from '../../brief'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useAuth } from '../../../hooks/useAuth'
 import { StatusModal } from '../../people'
+import { PlanNextTripRow } from '../../organizer'
 import { useMyRsvpStanding } from '../../people/lib/useRsvpStanding'
 import { standingReplacesAnswerButton } from '../../people/lib/peopleSummary'
 import { RsvpStandingNotice } from '../../people/components/RsvpStandingNotice'
@@ -279,7 +280,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         {standingCard}
         <NowNextCard trip={trip} />
         {!write.moneyLocked && (
-          <Button write fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
+          <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
             Add expense
           </Button>
         )}
@@ -312,6 +313,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         <Section title="Looking back">
           <Card noPadding>
             <Row leading={<Icon name="flag" />} title="The recap is ready" meta="Totals, superlatives and the story of the trip" onClick={onOpenRecap} />
+            <PlanNextTripRow trip={trip} bare />
             <AnnouncementsSection trip={trip} isOrganizer={organiser} lookingBack />
             <Row data-testid="all-todos-row" leading={<Icon name="todos" />} title="Shared to-do history" onClick={() => onOpenActions('actions')} />
           </Card>

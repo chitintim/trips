@@ -181,7 +181,7 @@ test('an archived trip has no Add and no Ask, and the tabs do not move', async (
   const menu = page.getByRole('dialog', { name: 'Trip menu' })
   await expect(menu.getByRole('button', { name: 'Unarchive trip' })).toBeVisible()
   await expect(menu.getByRole('button', { name: 'Edit trip' })).toHaveCount(0)
-  await expect(menu.getByRole('button', { name: 'Reply tracking' })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: 'Replies and places' })).toHaveCount(0)
 })
 
 test('Back closes the Add sheet and the menu, and focus goes back where it was', async ({ page, mock }) => {

@@ -142,6 +142,13 @@ const VERB_TEMPLATES: Record<ActivityVerb, VerbTemplate> = {
   proposal_auto_applied: { icon: 'done', phrase: (e) => `auto-applied${e ? ` "${e}"` : ' a suggested change'} from their own upload` },
 }
 
+/** "put Sam down as going", for a reply an organiser wrote for somebody. */
+function putDownPhrase(who: string, status: string | null): string {
+  if (status === 'waitlist') return `put ${who} down for the waitlist`
+  const word = status === 'confirmed' ? 'going' : status === 'interested' ? 'not sure' : status === 'declined' ? 'not going' : null
+  return word ? `put ${who} down as ${word}` : `put down a reply for ${who}`
+}
+
 export interface RenderedActivity {
   /** A meaning from the one icon set: draw it with <Icon name={icon} />. */
   icon: IconName
@@ -163,6 +170,11 @@ export function renderActivity(entry: ActivityFeedEntry, actorName: string, name
     const winner = typeof meta.decided_option_title === 'string' && meta.decided_option_title ? meta.decided_option_title : null
     const text = `${label ? `"${label}"` : 'A question'} was decided automatically when answers closed${winner ? `: ${winner}` : ''}`
     return { icon: 'flag', text, actorName }
+  }
+  // An organiser wrote down somebody else's reply (`set_reply_for` puts that person in `metadata.for`; `entity.label` is the stored status).
+  if (entry.verb === 'rsvp_changed' && typeof meta?.for === 'string') {
+    const who = nameOf?.(meta.for) || 'someone'
+    return { icon: 'person', text: `${actorName} ${putDownPhrase(who, label)}`, actorName }
   }
   // "Tim added Sam to the trip": the row is written by the person who added (actor) with the ADDED
   // person's id in entity.id and their role in the label. A person joining themselves keeps "joined the trip".
@@ -231,6 +243,7 @@ const NOTIFICATION_KIND_LABELS: Record<string, NotificationKindInfo> = {
   t1_checkin: { icon: 'depart', label: 'Flight check-in reminder' },
   decision: { icon: 'done', label: 'We have an answer' },
   digest: { icon: 'mail', label: 'Daily email' },
+  group_update: { icon: 'mail', label: 'Message from an organiser' },
   receipt_table: { icon: 'receipt', label: 'Receipt sent to the table' },
   receipt_reminder: { icon: 'clock', label: 'Receipt deadline reminder' },
   receipt_result: { icon: 'receipt', label: 'Receipt result (leftovers)' },

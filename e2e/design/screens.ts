@@ -82,10 +82,20 @@ async function openDays(ctx: Ctx) {
   for (let i = 0; i < 5 && (await shown(earlier)); i++) await tap(ctx, 'Show earlier', earlier)
   await ctx.page.evaluate(() => window.scrollTo(0, 0))
 }
-async function editExpense(ctx: Ctx, title: string) {
+/** A row opens the expense to read. */
+async function openExpense(ctx: Ctx, title: string) {
   await openDays(ctx)
   await tap(ctx, `the row "${title}"`, button(ctx.page, new RegExp(title)))
   await sheet(ctx)
+}
+/** The form: "Edit" on the read view, where there is one (an archived or frozen trip has none, and reads). */
+async function editExpense(ctx: Ctx, title: string) {
+  await openExpense(ctx, title)
+  const edit = button(dialog(ctx.page), 'Edit')
+  if (await shown(edit)) {
+    await tap(ctx, 'Edit', edit)
+    await sheet(ctx)
+  }
 }
 async function addByHand(ctx: Ctx) {
   await tap(ctx, 'Add expense', button(ctx.page, 'Add expense'))
@@ -349,7 +359,7 @@ export const SCREENS: Screen[] = [
   },
   { nn: 39, screen: 'people', state: 'full-trip-not-replied', viewer: 'newcomer', url: `${J}/people` },
   // ----------------------------------------------------------- people
-  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people`, act: async (c) => expect(button(c.page, /^Reply tracking/)).toBeVisible() },
+  { nn: 40, screen: 'people', state: 'list', viewer: 'organiser', url: `${J}/people`, act: async (c) => expect(button(c.page, /^Replies and places/)).toBeVisible() },
   { nn: 41, screen: 'people', state: 'list', viewer: 'participant', url: `${J}/people` },
   {
     nn: 42,
@@ -369,7 +379,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'Who’s waiting on whom', button(c.page, /waiting on whom/i))
+      await tap(c, 'Replies that depend on others', button(c.page, /depend on others/i))
       await sheet(c)
     },
   },
@@ -393,7 +403,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'Manage a person', button(c.page, /^(Manage|More).*Alexander/))
+      await tap(c, 'a person’s name', c.page.getByTestId('person-row').filter({ hasText: 'Alexander' }).first())
       await sheet(c)
     },
   },
@@ -405,7 +415,7 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'the Reply tracking row', button(c.page, /^Reply tracking/))
+      await tap(c, 'the Replies and places row', button(c.page, /^Replies and places/))
       await sheet(c)
     },
   },
@@ -426,7 +436,7 @@ export const SCREENS: Screen[] = [
       await sheet(c)
     },
   },
-  { nn: 54, screen: 'money', state: 'expense-detail-plain', viewer: 'organiser', url: `${J}/money`, act: (c) => editExpense(c, 'Goggles bulk order') },
+  { nn: 54, screen: 'money', state: 'expense-detail-plain', viewer: 'organiser', url: `${J}/money`, act: (c) => openExpense(c, 'Goggles bulk order') },
   { nn: 55, screen: 'money', state: 'expense-detail-itemised', viewer: 'organiser', url: `${J}/money?editExpense=${D.expDinnerItem}`, act: sheet },
   {
     nn: 56,
@@ -624,7 +634,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       await sheet(c)
       await tap(c, 'Bookings view', choice(dialog(c.page), /Bookings/))
-      await tap(c, 'track a booking', button(dialog(c.page), /track/i))
+      await tap(c, 'add a booking', button(dialog(c.page), /add a booking/i))
       await sheet(c)
     },
   },
@@ -641,7 +651,7 @@ export const SCREENS: Screen[] = [
       screen: 'admin',
       state,
       viewer: 'organiser',
-      url: '/',
+      url: '/admin',
       desktop: true,
       act: async (c) => {
         await tap(c, `${state} tab`, c.page.getByRole('tab', { name }))
@@ -677,7 +687,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       c.steps.push('go offline after the page has loaded')
       await c.page.context().setOffline(true)
-      await expect(c.page.getByText(/offline/i).first()).toBeVisible()
+      await expect(c.page.getByText(/no signal/i).first()).toBeVisible()
     },
   },
   { nn: 97, screen: 'state', state: 'loading-trip', viewer: 'participant', url: J, busy: true, before: (c) => hold(c, 'rest/trips'), act: async (c) => c.page.waitForTimeout(1500) },
@@ -690,10 +700,10 @@ export const SCREENS: Screen[] = [
     url: `${J}/money`,
     act: async (c) => {
       await addByHand(c)
-      c.steps.push('type 12.50 and a description, save while the connection drops')
+      c.steps.push('type 12.50 and a description, save while the database refuses it')
       await c.page.getByRole('textbox', { name: 'Amount' }).fill('12.50')
       await c.page.getByRole('textbox', { name: 'What was it for?' }).fill('Lift passes')
-      c.mock.override({ match: (t, m) => t === 'rpc/save_expense' && m === 'POST', abort: true })
+      c.mock.override({ match: (t, m) => t === 'rpc/save_expense' && m === 'POST', status: 400, body: { message: 'refused' } })
       await dialog(c.page).locator('button[type="submit"]').click()
       await expect(button(c.page, 'Dismiss notification')).toBeVisible()
     },
@@ -848,7 +858,8 @@ export const SCREENS: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await openMenu(c, /Reply tracking/)
+      await openMenu(c, /Replies and places/)
+      await tap(c, 'More', button(dialog(c.page), 'More'))
       await tap(c, 'Reset replies', button(c.page, 'Reset replies'))
       await sheet(c)
     },
@@ -943,7 +954,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       c.steps.push('go offline after the page has loaded')
       await c.page.context().setOffline(true)
-      await expect(c.page.getByText(/offline/i).first()).toBeVisible()
+      await expect(c.page.getByText(/no signal/i).first()).toBeVisible()
     },
   },
   // ----------------------------------------------------------- the screens the first pictures missed
@@ -1088,7 +1099,7 @@ export const SCREENS: Screen[] = [
     screen: 'admin',
     state: 'invitations',
     viewer: 'organiser',
-    url: '/',
+    url: '/admin',
     desktop: true,
     before: (c) => answer(c, 'rpc/get_invitation_admin_details', invitationRows()),
     act: async (c) => {

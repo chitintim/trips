@@ -45,20 +45,10 @@ const FORMS: Array<{ nn: number; button: RegExp; line: string; done?: RegExp; da
       for (const share of await top(p).getByRole('textbox', { name: /^Amount for / }).all()) await share.fill('2300')
     },
   },
-  {
-    nn: 65,
-    button: /^Record (payment|that)/,
-    line: 'Choose who you paid.',
-    complete: async (p) => {
-      await top(p).getByRole('combobox', { name: /Who did you pay/ }).selectOption({ index: 1 })
-      await box(p, /^Amount/).fill('10')
-      await expect(box(p, /^Amount/)).toHaveValue('10')
-    },
-  },
   { nn: 72, button: /^Add to-do$/, line: 'Add a title.', complete: (p) => box(p, 'Title').fill('Book the bus') },
   { nn: 74, button: /^Save travel$/, line: 'Add an arrival or departure date.', complete: (p) => top(p).getByLabel('Arrive on').fill('2027-01-24') },
   { nn: 81, button: /^Post$/, line: 'Write a message first.', complete: (p) => box(p, 'Message').fill('Bring goggles') },
-  { nn: 86, button: /^Track booking$/, line: 'Say what you booked.', complete: (p) => box(p, /What did you book/).fill('Minibus') },
+  { nn: 86, button: /^Add booking$/, line: 'Say what you booked.', complete: (p) => box(p, /What did you book/).fill('Minibus') },
   { nn: 106, button: /^Delete for ever$/, line: "Type the trip's name to confirm.", danger: true, complete: (p) => box(p, /to confirm/).fill('Croatia Sailing 2027') },
   { nn: 109, button: /^Delete my account$/, line: 'Type the words above to confirm.', danger: true, complete: (p) => box(p, /to confirm/).fill('delete my account') },
   {

@@ -106,7 +106,7 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
                   recipient ? (
                     // Hidden from screen readers: the name is read from the row's title.
                     <span aria-hidden="true" className="flex">
-                      <UserAvatar avatarData={recipient} alt={recipient.name} size="sm" />
+                      <UserAvatar avatarData={recipient} alt="" size="sm" />
                     </span>
                   ) : (
                     <Icon name={icon} />

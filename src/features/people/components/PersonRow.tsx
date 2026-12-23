@@ -18,7 +18,7 @@ export function PersonRow({ participant, isSelf, lines = [], tone, onSelect }: P
   return (
     <Row
       data-testid="person-row"
-      leading={<UserAvatar avatarData={participant.user} size="md" />}
+      leading={<UserAvatar avatarData={participant.user} size="md" alt="" />}
       title={
         <>
           {personName(participant.user)}

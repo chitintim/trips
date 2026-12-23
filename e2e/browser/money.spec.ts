@@ -601,7 +601,7 @@ for (const [choice, currency, shown] of [
     await expect(itemise(page)).toHaveAttribute('data-tonal', '')
     await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/Itemise/)])
     await itemise(page).click()
-    await expect(editor(page).getByRole('alert').filter({ hasText: 'Choose the currency first.' })).toBeVisible()
+    await expect(editor(page).getByRole('alert').filter({ hasText: 'Answer the question above first.' })).toBeVisible()
     await expect(editor(page).getByRole('button', { name: /^Use £2,000\.00 / })).toBeFocused()
     expect(mock.writesTo('rpc/create_itemised_expense')).toHaveLength(0)
 

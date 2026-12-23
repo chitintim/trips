@@ -34,7 +34,7 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
         const words = paymentSentence(t.fromName, t.toName, fromMe, toMe, false)
         return (
           <div key={`${t.from}:${t.to}`}>
-            <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt={person.name} />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
+            <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
             {fromMe && (
               <div className="space-y-2 px-4 pb-3 empty:hidden">
                 {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}

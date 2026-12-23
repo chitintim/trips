@@ -33,7 +33,7 @@ for (const [name, path, text] of signedOut) {
 
 const signedIn: Array<[string, Who, string, RegExp]> = [
   ['dashboard', 'participant', '/', /Alpine Planning/],
-  ['admin dashboard', 'organiser', '/', /Reminder emails/],
+  ['admin dashboard', 'organiser', '/admin', /Reminder emails/],
   ['today', 'organiser', `/${ID.tripPlan}`, /Alpine Planning/],
   ['plan', 'organiser', `/${ID.tripPlan}/plan`, /Where are we staying/],
   ['money', 'organiser', `/${ID.tripPlan}/money`, /Welcome dinner/],
@@ -97,8 +97,9 @@ test('money: expense detail and the receipt PDF', async ({ page, mock, problems 
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}/money`)
   await openDayGroups(page)
-  // The row opens the expense.
+  // The row opens the expense to read, and "Edit" opens the form.
   await page.getByRole('button', { name: /Welcome dinner/ }).first().click()
+  await page.getByRole('dialog', { name: 'Expense' }).getByRole('button', { name: 'Edit' }).click()
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Welcome dinner')
   await clean(page, mock, problems, 'expense detail')
   await page.keyboard.press('Escape')
@@ -139,7 +140,7 @@ test('no script is refused by the policy when the app starts', async ({ page, mo
 for (const tab of ['Health', 'Assistant']) {
   test(`admin ${tab} tab`, async ({ page, mock, problems }) => {
     await signIn(page, mock)
-    await page.goto('/')
+    await page.goto('/admin')
     await page.getByRole('tab', { name: new RegExp(tab) }).click()
     await expect(page.getByText(tab === 'Health' ? 'Reminder emails' : /Harbour Settled|Alpine Planning/).filter({ visible: true }).first()).toBeVisible()
     await clean(page, mock, problems, `admin ${tab}`)

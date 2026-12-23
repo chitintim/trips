@@ -105,7 +105,7 @@ export function describeAction(action: ProposedAction, ctx: DescribeContext = {}
     case 'create_booking_draft':
       return {
         icon: 'ticket',
-        title: 'Track booking',
+        title: 'Add a booking',
         summary: `"${action.title}"${action.vendor ? ` via ${action.vendor}` : ''}${action.amount != null ? ` — ${action.currency ? formatMoney(action.amount, action.currency) : action.amount}` : ''}`,
         target: 'Bookings',
         isDelete: false,

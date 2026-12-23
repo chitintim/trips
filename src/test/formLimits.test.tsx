@@ -98,25 +98,26 @@ describe('limits the browser used to hold', () => {
   })
 
   it.each([
-    [/capacity limit/i, '0', 'Capacity: a whole number, 1 or more.'],
-    [/capacity limit/i, '2.5', 'Capacity: a whole number, 1 or more.'],
+    [/^places/i, '0', 'Places: a whole number, 1 or more.'],
+    [/^places/i, '2.5', 'Places: a whole number, 1 or more.'],
     [/rough cost/i, '-1', 'The rough cost can’t be negative.'],
   ])('reply tracking %s = "%s"', (label, value, text) => {
     open(<ConfirmationSettingsSheet isOpen onClose={vi.fn()} tripId="trip-1" isOrganizer />)
+    if (String(label).includes('rough')) press(/^more$/i)
     type(label, value)
     refused(/^save/i, text)
   })
 
   it('a booking needs a title, an amount of 0 or more in pennies, and an end date on or after the start', () => {
     open(<BookingEditorSheet isOpen onClose={vi.fn()} trip={tripRow as unknown as Trip} booking={null} />)
-    const save = /track booking/i
+    const save = /add booking/i
     refused(save, 'Say what you booked.')
     type(/what did you book/i, 'Chalet')
-    type(/amount paid/i, '-5')
+    type(/^amount$/i, '-5')
     refused(save, 'The amount can’t be negative.')
-    type(/amount paid/i, '1.234')
+    type(/^amount$/i, '1.234')
     refused(save, 'Use at most 2 decimal places.')
-    type(/amount paid/i, '1.20')
+    type(/^amount$/i, '1.20')
     type(/^end date/i, '2027-01-11')
     refused(save, 'Add a start date before the end date.')
     type(/^date of stay \/ travel/i, '2027-01-12')
@@ -172,10 +173,10 @@ describe('limits the browser used to hold', () => {
     open(<StatusModal isOpen onClose={vi.fn()} tripId="trip-1" participant={me as never} participants={[me as never]} capacityLimit={null} />)
     fireEvent.click(screen.getByText(/not sure yet/i))
     fireEvent.click(screen.getByText(/a date/i, { selector: 'button *' }))
-    press(/^next$/i)
+    type(/know by this date/i, '2020-01-01')
+    press(/^save$/i)
     expect(screen.getByRole('alert').textContent).toBe('Pick today or a later day.')
     type(/know by this date/i, '2999-01-01')
-    press(/^next$/i)
     expect(screen.queryByText('Pick today or a later day.')).toBeNull()
   })
 

@@ -443,7 +443,9 @@ for (const width of [390, 320]) {
       expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
 
       await tools.getByRole('tab', { name: 'Bookings' }).click()
-      await expect.poll(() => filledIn(tools)).toEqual(['Track your first booking'])
+      // The pointer is left on the tab: whatever draws under it must not be read in its hover colour.
+      await page.mouse.move(0, 0)
+      await expect.poll(() => filledIn(tools)).toEqual(['Add a booking'])
     })
 
     test(`a booking at ${width}px, ${colorScheme}: its own "Edit", and short lines of detail`, async ({ page, mock }) => {
@@ -463,7 +465,7 @@ for (const width of [390, 320]) {
       await page.goto(`${T}?tab=console`)
       const tools = page.getByRole('dialog', { name: 'Organiser tools' })
       await tools.getByRole('tab', { name: 'Bookings' }).click()
-      await expect.poll(() => filledIn(tools)).toEqual(['Track booking'])
+      await expect.poll(() => filledIn(tools)).toEqual(['Add a booking'])
       const rows = tools.locator('[data-row]')
       await expect(rows).toHaveCount(3)
       const details = await rows.evaluateAll((list) =>

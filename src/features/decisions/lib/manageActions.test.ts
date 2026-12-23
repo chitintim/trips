@@ -67,7 +67,7 @@ describe('getManageActions', () => {
     expect(ids({ stage: 'decided', hasWinner: false })).toEqual(['answers', 'settings', 'reopen', 'delete'])
   })
 
-  it('decided offers Mark booked, plus Track booking only when a booking row exists', () => {
+  it('decided offers Mark booked, plus Booking details only when a booking row exists', () => {
     expect(ids({ stage: 'decided', hasWinner: true })).toContain('mark_booked')
     expect(ids({ stage: 'decided', hasWinner: true })).not.toContain('booking')
     expect(ids({ stage: 'decided', hasWinner: true, hasBooking: true })).toEqual(['answers', 'schedule', 'add_todo', 'mark_booked', 'booking', 'settings', 'reopen', 'delete'])

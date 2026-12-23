@@ -41,7 +41,7 @@ export function DependencyGraph({ participants }: DependencyGraphProps) {
         {waiters.map((p) => (
           <Row
             key={p.user_id}
-            leading={<UserAvatar avatarData={p.user} size="md" />}
+            leading={<UserAvatar avatarData={p.user} size="md" alt="" />}
             title={personName(p.user)}
             meta={`Waiting on ${names((graph.nodes.get(p.user_id)?.dependsOn ?? []).map(nameOf))}`}
           />

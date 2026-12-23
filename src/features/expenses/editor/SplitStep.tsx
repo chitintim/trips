@@ -188,7 +188,7 @@ export function SplitStep({
           const computed = preview.find((s) => s.userId === p.user_id)
           return (
             <div key={p.user_id} className="flex flex-wrap items-center gap-2">
-              <UserAvatar avatarData={p.user} size="xs" alt={p.user.full_name ?? p.user.email} />
+              <UserAvatar avatarData={p.user} size="xs" alt="" />
               <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
                 {p.user.full_name || p.user.email}
                 {p.active === false && ' (left the trip)'}

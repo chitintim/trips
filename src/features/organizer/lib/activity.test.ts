@@ -42,3 +42,25 @@ describe('describeNotificationKind', () => {
     expect(renderActivity(e('settlement_retracted'), 'Sam').text).toContain('marked as paid')
   })
 })
+
+describe('a reply an organiser wrote for somebody (set_reply_for)', () => {
+  const row = (label: string) => ({ verb: 'rsvp_changed', entity: { type: 'confirmation', id: 'u2', label }, metadata: { for: 'u2' }, actor: 'u1' }) as never
+  const names: Record<string, string> = { u2: 'Salim' }
+  const text = (label: string) => renderActivity(row(label), 'Tim', (id) => names[id]).text
+
+  it('says who was put down, and as what', () => {
+    expect(text('confirmed')).toBe('Tim put Salim down as going')
+    expect(text('interested')).toBe('Tim put Salim down as not sure')
+    expect(text('declined')).toBe('Tim put Salim down as not going')
+    expect(text('waitlist')).toBe('Tim put Salim down for the waitlist')
+    expect(renderActivity(row('confirmed'), 'Tim').text).toBe('Tim put someone down as going')
+  })
+
+  it('a person’s own reply keeps its words', () => {
+    expect(renderActivity({ verb: 'rsvp_changed', entity: { label: 'confirmed' }, actor: 'u1' } as never, 'Tim').text).toBe('Tim updated their reply to Are you coming?: confirmed')
+  })
+
+  it('names the message an organiser sent the group in the email list', () => {
+    expect(describeNotificationKind('group_update').label).toBe('Message from an organiser')
+  })
+})

@@ -181,7 +181,7 @@ for (const [width, scheme] of [
     await page.emulateMedia({ colorScheme: scheme })
     await signIn(page, mock, 'organiser')
     adminData(mock)
-    await page.goto('/')
+    await page.goto('/admin')
     const open = (name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
     const phone = width < 768
 
@@ -216,7 +216,7 @@ test('a test account is removed only after its email is typed', async ({ page, m
   for (const u of mock.db.users) Object.assign(u, { is_test: false, deleted_at: null })
   mock.db.users.push({ ...mock.db.users[0], id: '00000000-0000-4000-8000-0000000000aa', full_name: 'Test account with quite a long name', email, role: 'user', is_test: true })
   mock.override({ match: (t) => t === 'functions/delete-account', body: { success: true } })
-  await page.goto('/')
+  await page.goto('/admin')
   await page.getByRole('tab', { name: /^Users/ }).click()
   await page.getByRole('button', { name: `Remove the test account ${email}` }).click()
   const sheet = page.getByRole('dialog', { name: 'Remove a test account' })

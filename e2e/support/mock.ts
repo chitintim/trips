@@ -535,6 +535,8 @@ export class MockBackend {
     const write = () => this.writes.push({ method: 'POST', target: `rpc/${name}`, body: args })
     const ok = (body: unknown) => this.json(route, body)
     switch (name) {
+      case 'get_trip_essentials':
+        return ok(null)
       case 'my_dashboard':
         return ok(
           db.trips

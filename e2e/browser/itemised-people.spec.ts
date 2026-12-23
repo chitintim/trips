@@ -14,6 +14,7 @@ async function openEdit(page: Page, mock: MockBackend, description: string) {
   await page.goto(`/${ID.tripPlan}/money`)
   await openDayGroups(page)
   await page.getByRole('button', { name: new RegExp(description) }).filter({ visible: true }).first().click()
+  await page.getByRole('dialog', { name: 'Expense' }).getByRole('button', { name: 'Edit' }).click()
 }
 /** The list each save sends: 'kept' = none, so the database keeps the stored one. */
 const savedPeople = (mock: MockBackend) => mock.writesTo('rpc/reitemize_expense').filter((w) => !w.body.p_preview).map((w) => w.body.p_header.participant_ids ?? 'kept')

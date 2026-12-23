@@ -57,7 +57,7 @@ const SHEETS: Sheet[] = [
     fill: async (page) => {
       await page.goto(`${T}?tab=console`)
       await dialog(page).getByRole('tab', { name: /Bookings/ }).click()
-      await dialog(page).getByRole('button', { name: /track/i }).first().click()
+      await dialog(page).getByRole('button', { name: /add a booking/i }).first().click()
       await dialog(page).getByRole('textbox', { name: /What did you book/ }).fill('Lodge deposit')
       return dialog(page).getByRole('button', { name: /^(save|add|track)/i }).last()
     },

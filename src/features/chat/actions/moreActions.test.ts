@@ -170,7 +170,7 @@ describe('Are you coming?', () => {
     expect(mod('rsvp').recheck(a, full())).toBeNull()
     expect(mod('rsvp').recheck(a, live({ participants: participants({ confirmation_status: 'declined' }) }))).toMatch(/changed/)
     expect(mod('rsvp').recheck(a, live({ participants: participants({ confirmation_status: 'pending' }) }))).toMatch(/place is free/)
-    expect(mod('rsvp').recheck(a, live({ trip: trip({ confirmation_enabled: false }) }))).toMatch(/no longer tracks/)
+    expect(mod('rsvp').recheck(a, live({ trip: trip({ confirmation_enabled: false }) }))).toMatch(/isn’t asking for replies/)
     expect(mod('rsvp').recheck(envelope('rsvp', { ...params, user_id: SAM }, { basis }), full())).toMatch(/different account/)
   })
 })

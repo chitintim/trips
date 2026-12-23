@@ -118,7 +118,7 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
                     <div className="flex flex-wrap justify-center gap-4">
                       {participants.map((participant) => (
                         <div key={participant.user.id} className="flex max-w-full flex-col items-center gap-1">
-                          <UserAvatar avatarData={participant.user} size="sm" alt={getDisplayName(participant.user)} />
+                          <UserAvatar avatarData={participant.user} size="sm" alt="" />
                           <span className="break-all text-meta text-[var(--text-secondary)]">{getDisplayName(participant.user)}</span>
                         </div>
                       ))}

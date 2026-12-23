@@ -6,10 +6,10 @@
  *     Decide, See everyone's answers, Nudge, Question settings, Add option, Delete question
  *   Decided
  *     See everyone's answers, Put it on the plan (only when not on the plan yet), Add a to-do,
- *     Mark booked (+ Track booking when a booking row exists), Question settings, Reopen, Delete question
+ *     Mark booked (+ Booking details when a booking row exists), Question settings, Reopen, Delete question
  *   Finished trip (any state): See everyone's answers, Reopen (decided/booked only), Delete question
  *   Booked / Done
- *     See everyone's answers, Track booking, Not booked after all, Reopen  (read-only summary)
+ *     See everyone's answers, Booking details, Not booked after all, Reopen  (read-only summary)
  *
  * Participants (not `canManage`) get nothing at all.
  */
@@ -91,7 +91,7 @@ export const MANAGE_COPY = {
   markBookedHint: 'Record the booking, the reference and what was paid.',
   unmarkBooked: 'Not booked after all',
   unmarkBookedHint: 'Undo Booked. The booking is cancelled and the to-do to book it comes back.',
-  trackBooking: 'Track booking',
+  trackBooking: 'Booking details',
   trackBookingHint: 'See or update the booking details.',
   reopen: 'Reopen',
   reopenHint: 'Open the question again. Answers are kept.',

@@ -197,7 +197,7 @@ test('on the trip: the day bar under "Day 2 of 8", and the order: now and next, 
   await expect(bar.locator('xpath=..')).toHaveAttribute('aria-hidden', 'true')
   expect((await bar.boundingBox())!.width).toBeGreaterThan(100)
   const cost = today(page).getByRole('region', { name: 'Your cost' })
-  await expect(cost).toContainText('Planned for you')
+  await expect(cost).toContainText('Your part of what’s been logged.')
   await expect(cost.getByRole('button', { name: 'What’s in it' })).toHaveAttribute('aria-expanded', 'true')
   const headings = await today(page).getByRole('heading', { level: 2 }).allInnerTexts()
   const order = ['Now and next', 'Money', 'Your to-dos', 'Latest note', 'Your cost'].map((h) => headings.findIndex((x) => x.startsWith(h))).filter((i) => i >= 0)

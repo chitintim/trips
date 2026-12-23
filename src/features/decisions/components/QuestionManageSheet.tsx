@@ -58,7 +58,7 @@ type View = 'home' | 'answers' | 'nudge'
  *
  *   Open     Decide · See everyone's answers · Nudge · Question settings · Add option · Delete
  *   Decided  outcome · Put it on the plan · Add a to-do · Mark booked · Settings · Reopen · Delete
- *   Booked   read-only summary · See everyone's answers · Track booking · Not booked after all · Reopen
+ *   Booked   read-only summary · See everyone's answers · Booking details · Not booked after all · Reopen
  *
  * Renders nothing for people who cannot manage the trip.
  */

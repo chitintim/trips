@@ -153,7 +153,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   return (
     <div id={`settlement-${s.id}`}>
       <Row
-        leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt={person.name} />}
+        leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />}
         title={words.who}
         meta={words.does}
         trailing={

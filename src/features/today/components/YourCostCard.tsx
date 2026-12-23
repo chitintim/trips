@@ -92,7 +92,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
       : { title: loggedFigure(logged, model.currency), meta: 'Your part of what’s been logged.', onClick: openSpending }
   } else if (rough) {
     figure = { title: ROUGH_ESTIMATE_LABEL, meta: view.subline ?? undefined, amount: formatRoughEstimate(rough.native.low, rough.native.currency, model.currency, rough.low) }
-  } else if (view.headline) {
+  } else if (view.headline && effectiveTripStage(trip) !== 'trip_ongoing') {
     figure = { title: plannedFigure(model), meta: ['From what’s planned so far.', finished ? view.subline : model.note, view.basis].filter(Boolean).join(' ') }
   } else if (view.empty) {
     figure = { title: view.empty.title, meta: view.empty.body }

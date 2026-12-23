@@ -46,6 +46,8 @@ const PHRASES: Record<string, (label: string | null) => string> = {
   receipt_table_share_changed: () => 'had a share of a receipt item change',
 }
 
+const REPLY_WORDS: Record<string, string> = { confirmed: 'going', interested: 'not sure', declined: 'not going', waitlist: 'waitlist' }
+
 const Schema = z.object({ since: z.enum(['last_visit', '7d', '30d']) })
 const MAX_ROWS = 60
 
@@ -101,7 +103,12 @@ export const getChangesTool: ToolModule = readTool({
         did = `${label ? `"${label}"` : 'A question'} was decided automatically when answers closed${winner ? `: ${winner}` : ''}`
         return { when: dateWords(r.created_at.slice(0, 10)), line: did }
       }
-      if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
+      // An organiser wrote down somebody else's reply: only the person is read from metadata, and the status is one of four fixed words.
+      if (r.verb === 'rsvp_changed' && typeof meta?.for === 'string') {
+        const word = REPLY_WORDS[typeof r.entity?.label === 'string' ? r.entity.label : ''] ?? null
+        const name = personName(ctx, meta.for)
+        did = word === 'waitlist' ? `put ${name} down for the waitlist` : word ? `put ${name} down as ${word}` : `put down a reply for ${name}`
+      } else if (r.verb === 'participant_joined' && r.entity?.id && r.actor && r.entity.id !== r.actor) {
         did = `added ${personName(ctx, r.entity.id)} to the trip`
       } else {
         const phrase = PHRASES[r.verb]

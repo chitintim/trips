@@ -4,7 +4,8 @@ import { formatDateRange } from '../../../lib/time'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 import { KeptOnPhone } from './KeptOnPhone'
-import { TripMark, datesUndecided } from './TripMark'
+import { TripMark } from './TripMark'
+import { datesUndecided } from '../lib/datesUndecided'
 
 interface TripRowProps {
   trip: TripWithCount

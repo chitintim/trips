@@ -1,12 +1,7 @@
 import { DateTile, Icon } from '../../../components/ui'
-import { parseDatesPending } from '../../today/lib/datePoll'
+import { datesUndecided } from '../lib/datesUndecided'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 import { tripHueStyle } from '../../../lib/tripColour'
-
-/** True while the group is still choosing the dates: the trip's stored dates are a placeholder and are not shown. */
-export function datesUndecided(trip: Pick<TripWithCount, 'chase_settings'>): boolean {
-  return parseDatesPending(trip.chase_settings).pending
-}
 
 /** The trip's tile: its first day, or, while there is none yet, the same tile with a calendar in it. */
 export function TripMark({ trip }: { trip: TripWithCount }) {

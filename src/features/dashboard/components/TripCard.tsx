@@ -6,7 +6,8 @@ import { formatDateRange, useTripToday } from '../../../lib/time'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
 import { attentionLine } from '../lib/attention'
 import { KeptOnPhone } from './KeptOnPhone'
-import { TripMark, datesUndecided } from './TripMark'
+import { TripMark } from './TripMark'
+import { datesUndecided } from '../lib/datesUndecided'
 
 interface TripCardProps {
   trip: TripWithCount

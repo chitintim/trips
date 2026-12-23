@@ -252,7 +252,6 @@ export function Signup() {
     if (authLoading || user || !codeInUrl || step !== 'checking' || checkedFromUrl.current) return
     checkedFromUrl.current = true
     void checkCode(codeInUrl.toUpperCase())
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user, codeInUrl, step])
 
   /**

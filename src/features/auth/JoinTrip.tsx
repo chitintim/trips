@@ -92,8 +92,9 @@ export function JoinTrip() {
     })
   }
 
-  // `?auto=1` (the sign-up page sends a brand-new person back here once they are signed in): join without another tap.
-  const autoJoin = searchParams.get('auto') === '1'
+  // `?auto=1` joins without another tap, ONLY for somebody who signed up with this very code on this device: an address anybody can send must not put a signed-in person
+  // on a trip with one click (that would open their address and payment details to whoever made the trip).
+  const autoJoin = searchParams.get('auto') === '1' && readPendingSignup()?.code?.trim().toUpperCase() === code.toUpperCase()
   const autoJoinStarted = useRef(false)
   useEffect(() => {
     if (!autoJoin || !user || !preview || autoJoinStarted.current) return

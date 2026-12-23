@@ -78,6 +78,14 @@ jobs:
         run: node supabase/tests/concurrency/third.mjs
         env:
           TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: Two-connection races of replying for someone (last place, the same row, an offer ending)
+        run: node supabase/tests/concurrency/replies.mjs
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: Two-connection races of Tell the group and the two email switches
+        run: node supabase/tests/concurrency/emails.mjs
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
       - name: The pglite suites, phase 2 on REAL Postgres (informational, does not fail the job)
         # phase1 and the rehearsal dry runs always use PGlite (they open their own in-memory database); only the shared-bootstrap suites honour TEST_PG_URL.
         # Both suites ALWAYS run (no early exit) and every failing check name is printed.

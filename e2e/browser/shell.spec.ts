@@ -242,7 +242,7 @@ test('the trip menu lists what an organiser and a member each may do', async ({ 
   await page.getByRole('button', { name: 'Trip menu' }).click()
   const menu = page.getByRole('dialog', { name: 'Trip menu' })
   const rows = () => menu.locator('[data-row] button .font-medium').allTextContents()
-  expect(await rows()).toEqual(['Add to your calendar', 'Profile', 'Leave trip'])
+  expect(await rows()).toEqual(['Search this trip', 'Add to your calendar', 'Profile', 'Leave trip'])
   await menu.getByRole('button', { name: 'Close' }).click()
   await expectPageFree(page)
 })

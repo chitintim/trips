@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Banner, Button, Modal, useToast } from '../../../components/ui'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { formatMoneyMinor } from '../../../lib/money'
@@ -39,12 +40,16 @@ function useOpenBalances({ tripId, baseCurrency = 'GBP', participants = [], froz
 
 /** Confirms archiving (or unarchiving). Reversible, and says so. */
 export function ArchiveTripSheet(props: Props) {
-  const { tripId, tripName, archived, onClose } = props
+  const { tripId, tripName, onClose } = props
+  // What the person opened the sheet to do. Somebody else may do it first: the button must not then turn into its opposite.
+  const [archived] = useState(props.archived)
+  const alreadyDone = props.archived !== archived
   const { open, unconfirmed } = useOpenBalances(props)
   const { showToast } = useToast()
   const set = useSetTripArchived(tripId)
 
   const run = async () => {
+    if (alreadyDone) return onClose()
     try {
       await set.mutateAsync(!archived)
       showToast({ type: 'success', message: archived ? `${tripName} is back` : `${tripName} is archived` })
@@ -61,6 +66,11 @@ export function ArchiveTripSheet(props: Props) {
       size="sm"
       title={archived ? 'Unarchive this trip?' : 'Archive this trip?'}
       footer={
+        alreadyDone ? (
+          <Button type="button" variant="secondary" fullWidth onClick={onClose}>
+            Close
+          </Button>
+        ) : (
         <div className="flex gap-3">
           <Button type="button" variant="secondary" fullWidth onClick={onClose} disabled={set.isPending}>
             Not now
@@ -69,15 +79,21 @@ export function ArchiveTripSheet(props: Props) {
             {archived ? 'Unarchive' : 'Archive'}
           </Button>
         </div>
+        )
       }
     >
       <div className="space-y-4">
-        {archived ? (
+        {alreadyDone ? (
+          <p role="status" className="text-body text-[var(--text-primary)]">
+            Somebody else has just {archived ? 'unarchived' : 'archived'} {tripName}. There is nothing left to do.
+          </p>
+        ) : archived ? (
           <p className="text-body text-[var(--text-secondary)]">
             {tripName} goes back to everyone’s list and can be changed again. Reminder emails carry on where they are switched on.
           </p>
         ) : (
           <>
+          <p className="text-body text-[var(--text-primary)]">Everybody can still read the trip. Nobody can change it, and it leaves the list.</p>
           {open.length > 0 && (
             <Banner tone="warn" role="alert" title="Money is still owed on this trip.">
               {open.map((b) => (
@@ -88,10 +104,9 @@ export function ArchiveTripSheet(props: Props) {
             </Banner>
           )}
           <ul className="list-disc space-y-1 pl-6 text-body text-[var(--text-secondary)]">
-            <li>It moves to everyone’s “Archived” list and can still be read, money included.</li>
-            <li>Nothing can be added or changed: no expenses, answers, plans, invites or new payments. A payment already marked as paid can still be confirmed.</li>
+            <li>A payment already marked as paid can still be confirmed.</li>
             <li>No reminder emails are sent.</li>
-            <li>An organiser can unarchive it at any time.</li>
+            <li>An organiser can find it under “Archived” and unarchive it at any time.</li>
           </ul>
           </>
         )}

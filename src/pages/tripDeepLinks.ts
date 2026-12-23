@@ -64,9 +64,13 @@ export type OpenTarget =
   | { kind: 'actions'; segment: 'actions' | 'bring' }
   /** Opens the trip assistant (chat). */
   | { kind: 'ask' }
+  /** One expense, open to read on Money. */
+  | { kind: 'expense'; id: string }
+  /** Profile, at the email choices. */
+  | { kind: 'emails' }
 
 /** Values that carry an id after a colon: `question:<id>` etc. */
-const ID_KINDS = ['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book'] as const
+const ID_KINDS = ['question', 'todo', 'bring', 'payment', 'item', 'claim', 'decide', 'book', 'expense'] as const
 type IdKind = (typeof ID_KINDS)[number]
 
 const BARE_KINDS: Record<string, OpenTarget> = {
@@ -79,6 +83,7 @@ const BARE_KINDS: Record<string, OpenTarget> = {
   waitlist: { kind: 'waitlist' },
   people: { kind: 'people' },
   ask: { kind: 'ask' },
+  emails: { kind: 'emails' },
   // Older links (action notes, emails sent before the to-dos engine).
   actions: { kind: 'actions', segment: 'actions' },
   // The whole grouped To-dos sheet (Today's "All to-dos" row, emails, the console).
@@ -113,6 +118,7 @@ export function formatOpenParam(target: OpenTarget): string {
     case 'claim':
     case 'decide':
     case 'book':
+    case 'expense':
       return `${target.kind}:${target.id}`
     default:
       return target.kind
@@ -178,6 +184,8 @@ export type DeepLinkSheet =
   | { sheet: 'add-to-plan'; asQuestion?: boolean }
   | { sheet: 'scroll-todos' }
   | { sheet: 'ask' }
+  | { sheet: 'expense'; id: string }
+  | { sheet: 'emails' }
 
 export interface DeepLinkPlan {
   space: SpaceId
@@ -186,7 +194,12 @@ export interface DeepLinkPlan {
   toast?: string
   /** A place on the space to land on (People scrolls to '#waitlist'). */
   hash?: string
+  /** What the link names is not in what was read (Money says so itself): not to be believed of a saved copy. */
+  missing?: boolean
 }
+
+/** Shown in place of "it isn't there" while what is on screen is a saved copy and there is no signal. */
+export const NEEDS_SIGNAL_TOAST = "That needs signal."
 
 /** Shown when a link points at something that no longer exists, or the data never loaded. */
 export const DEEP_LINK_GONE_TOAST = "That's no longer available."
@@ -221,7 +234,11 @@ const soft = (toast: string): DeepLinkPlan => ({ space: 'today', toast })
  * Today and say so. `todos` still just scrolls to the card.
  */
 export function fallbackDeepLinkPlan(target: OpenTarget): DeepLinkPlan {
-  return target.kind === 'todos' ? { space: 'today', open: { sheet: 'scroll-todos' } } : soft(DEEP_LINK_GONE_TOAST)
+  if (target.kind === 'todos') return { space: 'today', open: { sheet: 'scroll-todos' } }
+  // Neither needs the trip's data: Money reads the expense itself, and Profile is the person's own.
+  if (target.kind === 'expense') return { space: 'money', open: { sheet: 'expense', id: target.id } }
+  if (target.kind === 'emails') return { space: 'today', open: { sheet: 'emails' } }
+  return soft(DEEP_LINK_GONE_TOAST)
 }
 
 /** Where a parsed `?open=` target lands, given the current data. Pure; unknown/stale ids fail soft to Today + toast. */
@@ -229,6 +246,12 @@ export function planDeepLink(target: OpenTarget, ctx: DeepLinkContext): DeepLink
   switch (target.kind) {
     case 'todos':
       return { space: 'today', open: { sheet: 'scroll-todos' } }
+
+    case 'expense':
+      return { space: 'money', open: { sheet: 'expense', id: target.id }, ...(ctx.expenses.some((e) => e.id === target.id) ? {} : { missing: true }) }
+
+    case 'emails':
+      return { space: 'today', open: { sheet: 'emails' } }
 
     // The assistant opens over whatever space the person is on; `space` is only the type's required field.
     case 'ask':

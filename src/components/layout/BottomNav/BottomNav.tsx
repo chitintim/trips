@@ -1,6 +1,5 @@
 import { HTMLAttributes, ButtonHTMLAttributes, forwardRef, type ReactNode } from 'react'
 import { Icon } from '../../ui'
-import { useOnline } from '../../../lib/useOnline'
 import { countText, countTone } from '../countBadge'
 
 // ============================================================================
@@ -25,6 +24,9 @@ export type BottomNavAddProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'c
 
 const SLOT =
   'relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-control text-label focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]'
+
+/** A tab's word stops growing at what its fifth of a narrow phone can hold (large text), rather than running into the next one. */
+const LABEL_CAP = 'text-[length:min(0.75rem,3.6vw)] leading-4'
 
 // ============================================================================
 // COMPONENT
@@ -60,34 +62,21 @@ const BottomNavItem = forwardRef<HTMLButtonElement, BottomNavItemProps>(
           {countText(count)}
         </span>
       )}
-      <span>{label}</span>
+      <span className={LABEL_CAP}>{label}</span>
     </button>
   )
 )
 BottomNavItem.displayName = 'BottomNav.Item'
 
-/** The middle slot: always "Add", always the same sheet. */
-const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', onClick, ...props }, ref) => {
-  const online = useOnline()
-  return (
-    <button
-      ref={ref}
-      type="button"
-      data-add=""
-      data-write=""
-      aria-haspopup="dialog"
-      aria-disabled={!online || undefined}
-      onClick={online ? onClick : undefined}
-      className={`${SLOT} font-medium text-[var(--text-secondary)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${className}`.trim()}
-      {...props}
-    >
-      <span aria-hidden="true" data-nav-icon="" className="inline-flex h-6 w-9 items-center justify-center rounded-full border border-[var(--border-control)]">
-        <Icon name="add" size={20} />
-      </span>
-      <span>Add</span>
-    </button>
-  )
-})
+/** The middle slot: always "Add", always the same sheet. It opens without signal too: the sheet says which rows need it. */
+const BottomNavAdd = forwardRef<HTMLButtonElement, BottomNavAddProps>(({ className = '', ...props }, ref) => (
+  <button ref={ref} type="button" data-add="" aria-haspopup="dialog" className={`${SLOT} font-medium text-[var(--text-secondary)] ${className}`.trim()} {...props}>
+    <span aria-hidden="true" data-nav-icon="" className="inline-flex h-6 w-9 items-center justify-center rounded-full border border-[var(--border-control)]">
+      <Icon name="add" size={20} />
+    </span>
+    <span className={LABEL_CAP}>Add</span>
+  </button>
+))
 BottomNavAdd.displayName = 'BottomNav.Add'
 
 /** Keeps the bar at five slots when there is nothing to add, so the tabs do not move. */

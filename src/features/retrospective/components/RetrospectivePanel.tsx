@@ -239,7 +239,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
           <Section title="Who paid">
             <Card noPadding>
               {stats.byPerson.map((p) => (
-                <Row key={p.userId} leading={<UserAvatar avatarData={avatarsById.get(p.userId)} size="sm" />} title={nameOf(p.userId)} trailing={money(p.amountMinor)} />
+                <Row key={p.userId} leading={<UserAvatar avatarData={avatarsById.get(p.userId)} size="sm" alt="" />} title={nameOf(p.userId)} trailing={money(p.amountMinor)} />
               ))}
             </Card>
           </Section>

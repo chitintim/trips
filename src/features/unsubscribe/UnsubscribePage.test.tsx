@@ -48,8 +48,24 @@ describe('UnsubscribePage', () => {
   it('words the everything scope', async () => {
     replies = [reply('confirm', 'all', null), reply('confirm', 'all', null)]
     open()
+    expect(await screen.findByText('Stop all emails from Trips?')).toBeTruthy()
+    // With one switch on the server, stopping it stops these too: said before the button.
+    expect(screen.getByText('Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Stop these emails' })).toBeTruthy()
+  })
+
+  it('once the server has two switches, says what still comes, and warns for the money and places one', async () => {
+    const split = (scope: string): Reply => ({ status: 200, body: { ok: true, state: 'confirm', scope, tripName: null, split: true } })
+    replies = [split('all'), split('all')]
+    open()
     expect(await screen.findByText('Stop all reminder emails?')).toBeTruthy()
-    expect(screen.getByText('You will get no more reminder emails from any trip.')).toBeTruthy()
+    expect(screen.getByText('Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
+    cleanup()
+    window.history.replaceState(null, '', '/unsubscribe#t=tok-2')
+    replies = [split('personal'), split('personal')]
+    open()
+    expect(await screen.findByText('Stop emails about your money and your place?')).toBeTruthy()
+    expect(screen.getByText('You could miss a place, or be given a share of what nobody claimed.')).toBeTruthy()
   })
 
   it.each([

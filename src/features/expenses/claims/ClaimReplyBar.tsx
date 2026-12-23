@@ -1,6 +1,8 @@
+import { createPortal } from 'react-dom'
 import { Button, Card, useToast } from '../../../components/ui'
+import { SharingRule } from '../../receipts/SharingRule'
 import { useReplyToReceipt } from '../../../lib/queries/useReceiptTable'
-import { formatDeadlineDay, LEFTOVER_RULE, replyByLine } from '../../receipts/receiptFormat'
+import { formatDeadlineDay, replyByLine } from '../../receipts/receiptFormat'
 import { describeTableError, type ReceiptColumns } from './receiptTable'
 
 export interface ClaimReplyBarProps {
@@ -29,6 +31,12 @@ export interface ClaimReplyBarProps {
   saveFirst?: () => Promise<boolean>
   /** The items are being saved. */
   saving?: boolean
+  /** The page's foot: "That's everything" is drawn there, filled, so the page has one button at a time. Null = not mounted yet. */
+  footerSlot?: HTMLElement | null
+  /** Something is waiting to be saved: the foot holds "Save my items" instead. */
+  hideDone?: boolean
+  /** The trip's clock, so the reply-by time can name it when it differs from the phone's. */
+  tripZone?: string | null
 }
 
 /**
@@ -36,7 +44,7 @@ export interface ClaimReplyBarProps {
  * with Undo. Your own item changes keep your reply; if SOMEONE ELSE changes your items the database deletes it (the screen refetches and shows
  * whatever the server says). The payer is done by definition when they send the receipt, so they get no "That's everything".
  */
-export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, primary = false, saveFirst, saving = false }: ClaimReplyBarProps) {
+export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, isPayer, hasOwnItems, putDownLine, canReply, deadlinePassed = false, frozen, payerName, primary = false, saveFirst, saving = false, footerSlot, hideDone = false, tripZone }: ClaimReplyBarProps) {
   const { showToast } = useToast()
   const reply = useReplyToReceipt(tripId)
   const closed = !!columns.claimsClosedAt
@@ -72,45 +80,57 @@ export function ClaimReplyBar({ tripId, expenseId, userId, columns, response, is
   }
   if (!canReply || isPayer) return null
 
+  const inFoot = footerSlot !== undefined
+  const doneButton = (
+    <Button variant={primary ? 'primary' : 'secondary'} fullWidth={inFoot} onClick={done} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={busy}>
+      That's everything
+    </Button>
+  )
+  const rule = response === null && !!columns.claimDeadline
+  const notThere = response === null && !hasOwnItems && !frozen
+  const card = rule || !!putDownLine || !!columns.claimDeadline || response !== null || notThere || (!inFoot && !frozen)
+
   return (
-    <Card className="space-y-3">
-      {putDownLine && <p className="text-body font-medium text-[var(--text-primary)]">{putDownLine}</p>}
-      {columns.claimDeadline && (
-        <div>
-          <p className="text-body text-[var(--text-primary)]">{replyByLine(columns.claimDeadline)}</p>
-          {response === null && <p className="text-body text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
-        </div>
-      )}
-      {response === 'done' && (
-        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
-          You said that's everything
-        </p>
-      )}
-      {response === 'not_there' && (
-        <p className="text-body font-medium text-[var(--text-primary)]" role="status">
-          You said you weren't there.
-        </p>
-      )}
-      {!frozen && (
-        <div className="flex flex-wrap gap-2">
-          {response === null ? (
-            <>
-              <Button variant={primary ? 'primary' : 'secondary'} onClick={done} isLoading={reply.isPending && reply.variables?.response === 'done'} disabled={busy}>
-                That's everything
-              </Button>
-              {!hasOwnItems && (
-                <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={busy}>
-                  I wasn't there
+    <>
+      {card && (
+        <Card className="space-y-3">
+          {putDownLine && <p className="text-body font-medium text-[var(--text-primary)]">{putDownLine}</p>}
+          {rule ? (
+            <SharingRule deadline={columns.claimDeadline as string} tripZone={tripZone} />
+          ) : (
+            columns.claimDeadline && <p className="text-body text-[var(--text-primary)]">{replyByLine(columns.claimDeadline, undefined, tripZone)}</p>
+          )}
+          {response === 'done' && (
+            <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+              You said that's everything
+            </p>
+          )}
+          {response === 'not_there' && (
+            <p className="text-body font-medium text-[var(--text-primary)]" role="status">
+              You said you weren't there.
+            </p>
+          )}
+          {!frozen && (response !== null || !inFoot || notThere) && (
+            <div className="flex flex-wrap gap-2">
+              {response === null ? (
+                <>
+                  {!inFoot && doneButton}
+                  {!hasOwnItems && (
+                    <Button variant="secondary" onClick={() => set('not_there')} isLoading={reply.isPending && reply.variables?.response === 'not_there'} disabled={busy}>
+                      I wasn't there
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Button variant="secondary" onClick={() => set(null)} isLoading={reply.isPending}>
+                  Undo
                 </Button>
               )}
-            </>
-          ) : (
-            <Button variant="secondary" onClick={() => set(null)} isLoading={reply.isPending}>
-              Undo
-            </Button>
+            </div>
           )}
-        </div>
+        </Card>
       )}
-    </Card>
+      {footerSlot && !hideDone && !frozen && response === null && createPortal(doneButton, footerSlot)}
+    </>
   )
 }

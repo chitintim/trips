@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 
 export interface OptionCardProps {
@@ -17,15 +17,18 @@ export interface OptionCardProps {
   /** Shown under the text inside the outline, not part of the button (who chose it, a link). */
   footer?: ReactNode
   id?: string
+  /** One clean spoken name ("Kappa-tei, £38 each, chosen by 5"); `meta` is then read as the description. */
+  label?: string
 }
 
 /** A choice you tap: answers to a question, "Are you coming?". One outline, one mark, whole card is the target. */
-export function OptionCard({ title, meta, kind, selected = false, rank, onClick, disabled, footer, id }: OptionCardProps) {
+export function OptionCard({ title, meta, kind, selected = false, rank, onClick, disabled, footer, id, label }: OptionCardProps) {
+  const metaId = useId()
   const mark = kind === 'one' || kind === 'many' || kind === 'rank'
   const aria = kind === 'one' ? { role: 'radio', 'aria-checked': selected } : kind === 'many' ? { role: 'checkbox', 'aria-checked': selected } : kind === 'go' ? {} : { 'aria-pressed': selected }
   return (
     <div id={id} className={`rounded-card outline -outline-offset-1 ${selected ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : `outline-1 ${kind === 'none' ? 'outline-[var(--border-default)]' : 'outline-[var(--border-control)]'}`}`}>
-      <button type="button" {...aria} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" {...aria} aria-label={label} aria-describedby={label && meta ? metaId : undefined} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
         {mark && (
           <span
             aria-hidden="true"
@@ -36,7 +39,7 @@ export function OptionCard({ title, meta, kind, selected = false, rank, onClick,
         )}
         <span className="min-w-0 flex-1 self-center">
           <span className={`block break-words text-body ${kind === 'none' ? 'text-[var(--text-secondary)]' : 'font-semibold text-[var(--text-primary)]'}`}>{title}</span>
-          {meta && <span className="block break-words text-meta text-[var(--text-secondary)]">{meta}</span>}
+          {meta && <span id={metaId} className="block break-words text-meta text-[var(--text-secondary)]">{meta}</span>}
         </span>
         {kind === 'go' && <Icon name="forward" size={20} className="self-center text-[var(--text-muted)]" />}
       </button>

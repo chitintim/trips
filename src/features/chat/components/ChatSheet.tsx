@@ -394,7 +394,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
           <div className={mineBubble}>{msg.content}</div>
         ) : isUser ? (
           <div className="flex items-end gap-2">
-            <UserAvatar avatarData={sender ?? null} size="xs" />
+            <UserAvatar avatarData={sender ?? null} size="xs" alt={sender ? '' : undefined} />
             <div className={`${bubble} bg-[var(--surface-sunken)] text-[var(--text-primary)]`}>
               {sender && <span className="block text-meta font-semibold text-[var(--text-muted)]">{sender.name}</span>}
               {msg.content}

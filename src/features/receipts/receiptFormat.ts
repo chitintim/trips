@@ -1,11 +1,10 @@
 import { formatDay, formatTime } from '../../lib/time/format'
 import { addDays } from '../../lib/time/ymd'
-import { deviceZone, fromZonedInput, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
+import { deviceZone, fromZonedInput, sameClock, todayInZone, wallClock, wallTimeToInstant, zoneTimeLabel } from '../../lib/time/zones'
 /**
  * Wording and dates shared by the public receipt page (/receipt) and the signed-in screens.
- * ONE RULE for the reader: the deadline is shown on THEIR clock, with the UTC time in brackets (the deadline is a UTC instant: the trip has
- * no timezone). So the same deadline never reads as two different days on two screens. Emails cannot know the reader's zone and spell the
- * day in UTC; the to-dos (src/lib/todos/copy.ts) use the reader's local day too.
+ * ONE RULE for the reader: the deadline is shown on THEIR clock, the same day the to-dos show (src/lib/todos/copy.ts). When the trip's clock differs,
+ * the trip's time follows in brackets and is named. No "UTC". The emails word their own times.
  */
 
 function parts(date: Date, timeZone: string | undefined): { day: string; time: string } {
@@ -14,20 +13,21 @@ function parts(date: Date, timeZone: string | undefined): { day: string; time: s
 }
 
 /**
- * "Sat 21 Nov, 07:00 (Fri 20 Nov, 18:00 UTC)" on the reader's clock; "Fri 20 Nov, 19:00 (18:00 UTC)" when the UTC time is on the same day;
- * just "Fri 20 Nov, 18:00 UTC" when the reader is on UTC. `localZone` is only for tests; the default is the device's own zone.
+ * "Fri 20 Nov, 10:00" on the reader's clock; "Fri 20 Nov, 10:00 (19:00 Tokyo time)" when the trip's clock differs, with the trip's day too when it is
+ * another day. `localZone` is only for tests; the default is the device's own zone. `tripZone` is left out where the trip's clock is not known.
  */
-export function formatDeadline(iso: string, localZone?: string): string {
+export function formatDeadline(iso: string, localZone?: string, tripZone?: string | null): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  const utc = parts(date, 'UTC')
   const local = parts(date, localZone)
-  if (local.day === utc.day && local.time === utc.time) return `${utc.day}, ${utc.time} UTC`
-  return `${local.day}, ${local.time} (${local.day === utc.day ? utc.time : `${utc.day}, ${utc.time}`} UTC)`
+  const line = `${local.day}, ${local.time}`
+  if (!tripZone || sameClock(date, tripZone, localZone ?? deviceZone())) return line
+  const there = parts(date, tripZone)
+  return `${line} (${there.day === local.day ? there.time : `${there.day}, ${there.time}`} ${zoneTimeLabel(tripZone)})`
 }
 
-/** "Reply by Sat 21 Nov, 07:00 (Fri 20 Nov, 18:00 UTC)". */
-export const replyByLine = (iso: string, localZone?: string): string => `Reply by ${formatDeadline(iso, localZone)}`
+/** "Reply by Fri 20 Nov, 10:00 (19:00 Tokyo time)". */
+export const replyByLine = (iso: string, localZone?: string, tripZone?: string | null): string => `Reply by ${formatDeadline(iso, localZone, tripZone)}`
 
 /** "Sat 21 Nov": the reader's own day, for short lines (the same day the to-dos show). */
 export function formatDeadlineDay(iso: string, localZone?: string): string {

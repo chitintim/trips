@@ -5,7 +5,10 @@ import { formatMoney } from '../../lib/money/format'
 import { applyNoReferrer, safeSessionStorage } from '../payments/paymentTokenStore'
 import { COPY, screenOf, shareLabel, type PageState, type ReceiptView } from './receiptClaimState'
 import { captureToken, cleanReceiptPath, forgetHint } from './receiptTokenStore'
-import { formatDeadlineDay, LEFTOVER_RULE, replyByLine } from './receiptFormat'
+import { formatDeadlineDay, replyByLine } from './receiptFormat'
+import { SharingRule } from './SharingRule'
+import { OfflineBanner } from '../../components/layout/OfflineBanner'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useReceiptClaim } from './useReceiptClaim'
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -52,7 +55,13 @@ export function ReceiptClaimPage() {
   }, [fromUrl])
   useEffect(() => applyNoReferrer(document), [])
   const { state, ...actions } = useReceiptClaim(token, hint, () => forgetHint(safeSessionStorage()))
-  return <ReceiptClaimView state={state} api={actions} />
+  useDocumentTitle(state.kind === 'ready' ? `${state.receipt.title} – ${state.receipt.tripName}` : null)
+  return (
+    <>
+      <OfflineBanner />
+      <ReceiptClaimView state={state} api={actions} />
+    </>
+  )
 }
 
 // one-primary: "That's everything" and "I wasn't there" (pre-selected) are two different states of the page
@@ -138,10 +147,11 @@ export function ReceiptClaimView({ state, api }: { state: PageState; api: Receip
       )}
 
       {editable && r.deadline && (
-        <div className="space-y-1">
-          <p className="text-body font-semibold text-[var(--text-primary)]">{replyByLine(r.deadline)}</p>
-          {screen === 'open' && <p className="text-body text-[var(--text-muted)]">{LEFTOVER_RULE}</p>}
-        </div>
+        screen === 'open' && canSayDone ? (
+          <SharingRule deadline={r.deadline} tripZone={r.tripZone} />
+        ) : (
+          <p className="text-body font-semibold text-[var(--text-primary)]">{replyByLine(r.deadline, undefined, r.tripZone)}</p>
+        )
       )}
 
       {showItems && (

@@ -6,22 +6,28 @@ import { PublicShell } from '../auth/PublicShell'
 import { PLAIN_LINK } from '../auth/linkStyles'
 import { applyNoReferrer, safeSessionStorage } from '../payments/paymentTokenStore'
 import { captureUnsubscribeToken } from './unsubscribeToken'
+import { EMAIL_WORDS } from '../account/lib/emailWords'
 import { useUnsubscribe, type UnsubscribeState } from './useUnsubscribe'
 
+/** What is still sent once reminders alone are stopped. */
+const STILL_SENT = 'Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.'
+
 function words(state: UnsubscribeState): { title: string; detail?: string } {
+  if (state.kind === 'confirm' || state.kind === 'stopped' || state.kind === 'resumed') {
+    const about = state.scope === 'trip' ? ` about ${state.tripName ?? 'this trip'}` : ''
+    // Which emails the link is about. With one switch on the server, "everything" is exactly that.
+    const what = state.scope === 'personal' ? 'emails about your money and your place' : state.scope === 'all' && !state.split ? 'emails from Trips' : 'reminder emails'
+    if (state.kind === 'stopped') return { title: `Done. No more ${what}${about}.` }
+    if (state.kind === 'resumed') return { title: `${what[0].toUpperCase()}${what.slice(1)}${about} are on again.` }
+    if (state.scope === 'trip') return { title: `Stop reminder emails about ${state.tripName ?? 'this trip'}?` }
+    if (state.scope === 'personal') return { title: `Stop ${what}?`, detail: EMAIL_WORDS.personalOff }
+    return { title: `Stop all ${what}?`, detail: state.split ? STILL_SENT : EMAIL_WORDS.allDetail }
+  }
   switch (state.kind) {
-    case 'confirm':
-      return state.scope === 'all'
-        ? { title: 'Stop all reminder emails?', detail: 'You will get no more reminder emails from any trip.' }
-        : { title: `Stop reminder emails about ${state.tripName ?? 'this trip'}?` }
-    case 'stopped':
-      return { title: `Done. No more reminder emails${state.scope === 'trip' ? ` about ${state.tripName ?? 'this trip'}` : ''}.` }
-    case 'resumed':
-      return { title: `Reminder emails${state.scope === 'trip' ? ` about ${state.tripName ?? 'this trip'}` : ''} are on again.` }
     case 'invalid':
-      return { title: 'This link is not valid.', detail: 'It may have been copied incompletely. You can turn reminder emails off in your profile instead.' }
+      return { title: 'This link is not valid.', detail: 'It may have been copied incompletely. You can turn emails off in your profile instead.' }
     case 'unavailable':
-      return { title: 'This page is not switched on yet.', detail: 'Please turn reminder emails off in your profile.' }
+      return { title: 'This page is not switched on yet.', detail: 'Please turn emails off in your profile.' }
     case 'error':
       return { title: "Couldn't save that. Try again." }
     case 'loading':

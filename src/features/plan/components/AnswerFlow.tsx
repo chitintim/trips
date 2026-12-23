@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Modal, Badge, Button, ProgressBar } from '../../../components/ui'
 import { readableTitle } from '../../../lib/readableTitle'
 import { AnswerControl, HOW_TO_ANSWER, SHAPE_LABEL, useQuestionAnswers, type AnswerMode } from '../../decisions'
@@ -49,6 +49,9 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
   const [index, setIndex] = useState(0)
   const [done, setDone] = useState(false)
   const [records, setRecords] = useState<Record<string, StepRecord>>({})
+  // Set by Next, Back and Finish: the button just tapped is gone, so the focus goes to the heading that took its place.
+  const [moved, setMoved] = useState(false)
+  const doneRef = useRef<HTMLHeadingElement>(null)
 
   const total = steps.length
   const current = steps[Math.min(index, Math.max(total - 1, 0))]
@@ -58,7 +61,12 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
     setRecords((prev) => (prev[id]?.state === next.state && prev[id]?.closed === next.closed ? prev : { ...prev, [id]: next }))
   }, [])
 
+  useEffect(() => {
+    if (finished && moved) doneRef.current?.focus({ preventScroll: true })
+  }, [finished, moved])
+
   const goNext = () => {
+    setMoved(true)
     if (index >= total - 1) setDone(true)
     else setIndex((i) => i + 1)
   }
@@ -80,6 +88,7 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
         <Button
           onClick={() => {
             setIndex(Math.max(0, steps.findIndex((s) => s.id === summary.skippedIds[0])))
+            setMoved(true)
             setDone(false)
           }}
         >
@@ -96,9 +105,12 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
   return (
     <Modal isOpen onClose={onClose} size="lg" title="Your answers" footer={footer}>
       {finished ? (
-        <div className="space-y-2 py-6 text-center" role="status">
-          <h3 className="text-heading text-[var(--text-primary)]">{summary.headline}</h3>
-          {summary.detail && <p className="text-body text-[var(--text-secondary)]">{summary.detail}</p>}
+        // Focus reads the words after a step; a live region as well would say them twice.
+        <div className="space-y-2 py-6 text-center" role={moved ? undefined : 'status'}>
+          <h3 ref={doneRef} tabIndex={-1} aria-describedby={summary.detail ? 'answer-flow-detail' : undefined} className="text-heading text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)]">
+            {summary.headline}
+          </h3>
+          {summary.detail && <p id="answer-flow-detail" className="text-body text-[var(--text-secondary)]">{summary.detail}</p>}
         </div>
       ) : (
         current && (
@@ -109,7 +121,15 @@ function AnswerFlowSession({ onClose, trip, sections }: Pick<AnswerFlowProps, 'o
             progress={progressLabel(index, total)}
             fraction={(index + 1) / total}
             onRecord={record}
-            onBack={index === 0 ? undefined : () => setIndex((i) => Math.max(0, i - 1))}
+            takeFocus={moved}
+            onBack={
+              index === 0
+                ? undefined
+                : () => {
+                    setMoved(true)
+                    setIndex((i) => Math.max(0, i - 1))
+                  }
+            }
           />
         )
       )}
@@ -124,13 +144,17 @@ interface QuestionStepProps {
   fraction: number
   onRecord: (id: string, record: StepRecord) => void
   onBack?: () => void
+  /** This step was moved to (not the one the sheet opened on): its heading takes the focus. */
+  takeFocus: boolean
 }
 
-function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: QuestionStepProps) {
+function QuestionStep({ trip, section, progress, fraction, onRecord, onBack, takeFocus }: QuestionStepProps) {
   const { control, card } = useQuestionAnswers(trip, section)
   const state = control.myState
   const closed = !control.gate.canAnswer
   const topRef = useRef<HTMLDivElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const progressId = useId()
 
   // Report this step's state up; the control itself keeps the data in sync.
   useEffect(() => {
@@ -140,6 +164,9 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
   // A new step starts at its top, whatever the last one was scrolled to.
   useEffect(() => {
     topRef.current?.scrollIntoView?.({ block: 'nearest' })
+    if (takeFocus) headingRef.current?.focus({ preventScroll: true })
+    // On arrival only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const info = [card.shape === 'own' ? 'Your own choice' : SHAPE_LABEL.group, card.counts.label, card.deadline?.label, control.gate.disabledLabel].filter(Boolean).join(' · ')
@@ -153,7 +180,7 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
       <div className="space-y-2">
         <div className="flex min-h-11 items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="text-meta text-[var(--text-secondary)]" aria-live="polite">
+            <p id={progressId} className="text-meta text-[var(--text-secondary)]">
               Question {progress}
             </p>
             {chip && <Badge variant={chip.tone}>{chip.label}</Badge>}
@@ -169,7 +196,9 @@ function QuestionStep({ trip, section, progress, fraction, onRecord, onBack }: Q
       </div>
 
       <div className="space-y-1">
-        <h3 className="break-words text-heading text-[var(--text-primary)]">{readableTitle(section.title).text}</h3>
+        <h3 ref={headingRef} tabIndex={-1} aria-describedby={progressId} className="break-words text-heading text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)]">
+          {readableTitle(section.title).text}
+        </h3>
         {section.description && <p className="break-words text-body text-[var(--text-secondary)]">{section.description}</p>}
         <p className="text-meta text-[var(--text-muted)]">{info}</p>
       </div>

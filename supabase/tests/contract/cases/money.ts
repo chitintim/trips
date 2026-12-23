@@ -15,6 +15,7 @@ import { waitFor } from '@testing-library/react'
 import type { ItemizedSaveLine } from '../../../../src/features/expenses/itemized/itemizedState'
 import { ANNA, BEN, CAT, ORG, one, sb, seedTrip, uuid, iso } from '../world'
 import { mutate, refused, render } from '../harness'
+import { moneyOf } from '../live'
 
 export const draftFor = (payer: string, people: string[], over: Partial<ExpenseWizardDraft> = {}): ExpenseWizardDraft => ({
   ...emptyWizardDraft({ today: iso(0), baseCurrency: 'GBP', currentUserId: payer, allParticipantIds: people }),
@@ -111,6 +112,54 @@ describe('expenses: plain splits', () => {
     const h = render(() => useMoneyLock({ id: made.id, paid_by: ANNA }, { userId: BEN, isTripOrganizer: false, isSiteAdmin: false }))
     await waitFor(() => expect(h.result.current).toBe(true))
     await refused(() => mutate(() => useDeleteExpense(trip), made.id), 'not_allowed')
+  })
+})
+
+/** The editor's own extras: it hands the hooks the copy stored now (only what differs is sent) and says whether the split was touched. */
+describe('expenses: the editor sends only what changed', () => {
+  const stored = async (trip: string, id: string) => (await moneyOf(trip)).expenses.find((e) => e.id === id)!
+  const same = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+
+  it('a title: that column alone, and the shares stay as they are', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const made = await addPlain(trip)
+    const was = await stored(trip, made.id)
+    const draft = draftFor(ANNA, [ANNA, BEN, CAT], { description: 'Supper', paymentDate: was.payment_date! })
+    await mutate(() => useUpdateExpense(trip), { kind: 'plain', expenseId: made.id, draft, amountMajor: 60, receiptUrl: null, fx: { send: null, forSplits: same }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: was.updated_at, stored: was, sharing: false })
+    expect(sb.calls.filter((c) => c.name === 'save_expense').at(-1)!.args).toMatchObject({ p_expense: { description: 'Supper' } })
+    expect((await row(made.id)).description).toBe('Supper')
+    expect((await splits(made.id)).map((s) => Number(s.amount))).toEqual([20, 20, 20])
+  })
+
+  it('a new rate with the shares untouched: the stored shares are converted again', async () => {
+    const trip = await seedTrip()
+    sb.signIn(BEN)
+    const made = await addPlain(trip, BEN, [BEN, CAT], { currency: 'EUR', fxRateOverride: '0.85' })
+    const was = await stored(trip, made.id)
+    const draft = draftFor(BEN, [BEN, CAT], { currency: 'EUR', paymentDate: was.payment_date! })
+    const next = { fx_rate: 0.9, fx_rate_date: null, base_currency_amount: 54, rate_source: 'manual' as const }
+    await mutate(() => useUpdateExpense(trip), { kind: 'plain', expenseId: made.id, draft, amountMajor: 60, receiptUrl: null, fx: { send: next, forSplits: next }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: was.updated_at, stored: was, sharing: false })
+    expect(Number((await row(made.id)).fx_rate)).toBe(0.9)
+    expect((await splits(made.id)).map((s) => Number(s.amount))).toEqual([30, 30])
+  })
+
+  it('an itemised receipt\'s header and details, then its items with only the changed header keys', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const made = await addItemised(trip)
+    let was = await stored(trip, made.id)
+    const draft = draftFor(ANNA, [ANNA, BEN, CAT], { splitMode: 'itemized', description: 'New title', paymentDate: was.payment_date!, vendorName: was.vendor_name!, category: was.category })
+    await mutate(() => useUpdateExpense(trip), { kind: 'itemizedHeader', expenseId: made.id, draft, receiptUrl: null, includeParticipantIds: false, expectedUpdatedAt: was.updated_at, stored: was })
+    expect(sb.calls.filter((c) => c.name === 'save_expense').at(-1)!.args).toMatchObject({ p_expense: { description: 'New title' } })
+    was = await stored(trip, made.id)
+    await mutate(() => useUpdateExpense(trip), { kind: 'details', expenseId: made.id, draft: { ...draft, description: 'Words' }, receiptUrl: null, expectedUpdatedAt: was.updated_at, stored: was })
+    was = await stored(trip, made.id)
+    const changed = [line('Pizza', 2, 30, was.line_items![0].id)]
+    const input = { ...itemisedInput({ ...draft, description: 'Words' }, changed, 30, []), participantIds: 'keep' as const }
+    await previewReitemizeExpense({ expenseId: made.id, input, lineItems: changed, stored: was, expectedUpdatedAt: was.updated_at })
+    await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, input, lineItems: changed, stored: was, allocationCode: code(), expectedUpdatedAt: was.updated_at })
+    expect(Number((await row(made.id)).amount)).toBe(30)
   })
 })
 

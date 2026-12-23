@@ -1,7 +1,7 @@
 /** Profile, sign-up, time zone, calendar link, data export reads, account deletion check, announcements and the site admin's functions. */
 import { describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
-import { saveProfile, saveTimeZone } from '../../../../src/features/account/lib/profileWrites'
+import { saveEmailSwitch, saveProfile, saveTimeZone } from '../../../../src/features/account/lib/profileWrites'
 import { readMyCalendarLinks, readPastTrips } from '../../../../src/features/account/lib/myData'
 import { useTrips } from '../../../../src/lib/queries/useTrip'
 import { reportError } from '../../../../src/lib/reportError'
@@ -30,6 +30,13 @@ describe('account', () => {
       expect((await saveProfile(ANNA, update)).error).toBeNull()
       expect(await me(ANNA)).toMatchObject({ first_name: 'Anna', ...(update.avatar_url === undefined ? {} : { avatar_url: update.avatar_url }) })
     }
+    expect((await me(ANNA)).email_notifications_enabled).toBe(false)
+    // the switch in "Emails and reminders", and a profile save from a form that has no switch of its own
+    for (const on of [true, false]) {
+      expect((await saveEmailSwitch(ANNA, on)).error).toBeNull()
+      expect((await me(ANNA)).email_notifications_enabled).toBe(on)
+    }
+    expect((await saveProfile(ANNA, buildProfileUpdate({ ...form, emailNotificationsEnabled: undefined, avatarTab: 'icons' }))).error).toBeNull()
     expect((await me(ANNA)).email_notifications_enabled).toBe(false)
     expect(await finalizeSignup({ userId: ANNA, profileUpdate: { first_name: 'Anna', last_name: 'Able', full_name: 'Anna Able' } })).toMatchObject({ ok: true })
     sb.calls = sb.calls.filter((c) => !(c.name === 'log_client_error'))

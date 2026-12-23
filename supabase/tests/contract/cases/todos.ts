@@ -6,7 +6,7 @@ import { claimChecklistItem, createChecklistItem, toggleChecklistItem, useClaimC
 import { useCreateNote, useDeleteNote } from '../../../../src/lib/queries/useNotes'
 import { buildNoteInput } from '../../../../src/features/notes/lib/noteInput'
 import { useLogActivity } from '../../../../src/lib/queries/useActivityFeed'
-import { ANNA, BEN, ORG, iso, one, sb, seedTrip } from '../world'
+import { ANNA, BEN, ORG, iso, one, sb, seedTrip, uuid } from '../world'
 import { mutate } from '../harness'
 
 describe('to-dos', () => {
@@ -48,6 +48,15 @@ describe('to-dos', () => {
     expect(await one(`select title, done, assigned_to from public.trip_checklists where id = $1`, [id])).toEqual({ title: 'Big speaker', done: false, assigned_to: null })
     sb.signIn(ORG)
     await mutate(() => useDeleteChecklistItem(trip), id)
+  })
+
+  it('adds something to bring with the id the form made, so the new row can be opened', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const id = uuid()
+    const cols = buildChecklistColumns({ ...EMPTY_TODO_FORM, title: 'Charger', bring: true, mode: 'anyone' })
+    await mutate(() => useCreateChecklistItem(trip), { ...cols, id, created_by: ANNA })
+    expect(await one(`select title from public.trip_checklists where id = $1`, [id])).toEqual({ title: 'Charger' })
   })
 
   it('claims, gives back and ticks through the client-side stand-ins (used only while claim_todo is missing)', async () => {

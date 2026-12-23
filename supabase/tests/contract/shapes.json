@@ -8,6 +8,14 @@
  "src/features/account/lib/myData.ts#readPastTrips rpc my_past_trips": [
   "sent:object"
  ],
+ "src/features/account/lib/profileWrites.ts#saveEmailSwitch table users.update": [
+  "sent.values:array",
+  "sent.values[].email_notifications_enabled:boolean",
+  "sent.values[]:object",
+  "sent.where:array",
+  "sent.where[]:string",
+  "sent:object"
+ ],
  "src/features/account/lib/profileWrites.ts#saveProfile table users.update": [
   "sent.values:array",
   "sent.values[].avatar_data.accessory:null",

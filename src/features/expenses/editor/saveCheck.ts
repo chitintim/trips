@@ -69,8 +69,8 @@ export function changedSince(opened: Snapshot, now: Snapshot | null, me: string,
   const active = (s: Snapshot) => s.people.filter((p) => p.active !== false).map((p) => p.user_id)
   const left = active(opened).filter((id) => !active(now).includes(id))
   for (const id of others(left)) notices.push(`${nameOf(id)} left the trip while you were editing.`)
-  const table = (s: Snapshot) => sorted((s.expense.line_items ?? []).filter((l) => l.shared_by_all).map((l) => l.id))
-  if (table(opened) !== table(now)) notices.push('Which items the whole table shares was changed while you were editing.')
+  const wholeTable = (s: Snapshot) => sorted((s.expense.line_items ?? []).filter((l) => l.shared_by_all).map((l) => l.id))
+  if (wholeTable(opened) !== wholeTable(now)) notices.push('Which items the whole table shares was changed while you were editing.')
   return { blocked: null, notices }
 }
 

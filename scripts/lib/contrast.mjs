@@ -335,6 +335,10 @@ export function checkTripTiles(indexCss, tilesCss) {
         if (theme === 'dark') {
           const card = ratio(rgb, resolveColor('var(--surface-raised)', vars))
           if (card < 1.5) fail(`${tile} against the card`, card, 1.5)
+          // The edge drawn round a dark tile (--edge-mix of white in the tile's own colour) is what shows its shape.
+          const mix = parseFloat(own['--edge-mix'] ?? '0') / 100
+          const edge = ratio(rgb.map((c) => Math.round(c + (255 - c) * mix)), resolveColor('var(--surface-raised)', vars))
+          if (edge < 3) fail(`${tile}'s edge against the card`, edge, 3)
         }
       }
       summary.push({ set, theme, pair, taken, excepted })

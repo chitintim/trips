@@ -87,6 +87,9 @@ describe('which screen', () => {
     const r = view()
     expect(shareLabel(r.myItems[0])).toBe('÷3')
     expect(shareLabel(r.myItems[1])).toBeNull()
+    // One of five portions each is not an equal split of the line.
+    expect(shareLabel({ total: 9000, myAmount: 1800, others: ['Alexander'], sharedByAll: false })).toBe('Alexander had some too')
+    expect(shareLabel({ total: 9000, myAmount: 4500, others: ['Alexander'], sharedByAll: false })).toBe('÷2')
   })
 })
 

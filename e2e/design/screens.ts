@@ -863,7 +863,7 @@ export const SCREENS: Screen[] = [
     viewer: 'participant',
     url: '/',
     before: ({ mock }) => {
-      mock.db.site_announcements = [{ id: 'announcement-1', title: 'New look', body_md: 'Trips has a **new design**. Everything is where it was, with one Add button in the bottom bar.', created_by: P.olivia, created_at: at(-1), starts_at: at(-1), ends_at: at(7) }]
+      mock.db.site_announcements = [{ id: 'announcement-1', title: 'New look', body_md: 'Trips has a **new design**. There is now one Add button in the bottom bar, and Sign out has moved to Profile.', created_by: P.olivia, created_at: at(-1), starts_at: at(-1), ends_at: at(7) }]
       mock.db.announcement_dismissals = []
     },
     act: sheet,

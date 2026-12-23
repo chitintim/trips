@@ -204,10 +204,15 @@ export function screenOf(r: ReceiptView): ScreenKind {
   return 'open'
 }
 
-/** "÷3" when the item is shared with others (the person plus the others named). */
-export function shareLabel(item: Pick<MyItem, 'others' | 'sharedByAll'>): string | null {
+/**
+ * "÷3" only when the person's amount really is one third of the line. Two people who each had one of five portions are not "÷2": the label then says
+ * who else is on the line.
+ */
+export function shareLabel(item: Pick<MyItem, 'others' | 'sharedByAll' | 'total' | 'myAmount'>): string | null {
   const n = item.others.length + 1
-  return n > 1 ? `÷${n}` : item.sharedByAll ? '÷ everyone' : null
+  if (n === 1) return item.sharedByAll ? '÷ everyone' : null
+  const equal = Math.abs(item.myAmount - item.total / n) <= Math.max(0.01, item.total * 0.01)
+  return equal ? `÷${n}` : `${item.others.join(', ')} had some too`
 }
 
 export const COPY = {

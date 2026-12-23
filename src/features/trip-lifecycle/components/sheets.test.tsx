@@ -41,6 +41,12 @@ describe('ArchiveTripSheet with money still owed', () => {
   const dinner = { id: 'e1', trip_id: 't1', paid_by: 'a', amount: 30, currency: 'GBP', fx_rate: null, splits: [{ user_id: 'a', amount: 15 }, { user_id: 'b', amount: 15 }], line_items: [], claims: [], ai_parsed: false, status: 'confirmed' }
   const sheet = <ArchiveTripSheet tripId="t1" tripName="Ski" archived={false} onClose={vi.fn()} baseCurrency="GBP" participants={[who('a', 'Ann'), who('b', 'Bob')]} />
 
+  it('says that a payment only marked as paid is not counted', () => {
+    money.data = { expenses: [dinner], settlements: [{ id: 's1', trip_id: 't1', from_user_id: 'b', to_user_id: 'a', amount: 5, currency: 'GBP', status: 'marked_paid' }] }
+    renderWithProviders(sheet)
+    expect(screen.getByRole('alert').textContent).toContain('not yet confirmed are not counted here')
+  })
+
   it('says who owes what and that no payment can be recorded until it is unarchived', () => {
     money.data = { expenses: [dinner], settlements: [] }
     renderWithProviders(sheet)

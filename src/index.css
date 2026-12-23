@@ -310,6 +310,7 @@
  * ====================================================================== */
 [data-trip-hue] {
   --trip: var(--trip-tile);
+  border: 1px solid color-mix(in srgb, var(--trip), #ffffff var(--edge-mix, 0%));
 }
 
 /* ====================================================================== */
@@ -546,10 +547,10 @@ html .leaflet-container {
   background: var(--surface-sunken);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) img.leaflet-tile { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
+  :root:not(.light) img.leaflet-tile { filter: invert(1) hue-rotate(180deg) brightness(1.7) contrast(.85); }
 }
 :root.dark img.leaflet-tile {
-  filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);
+  filter: invert(1) hue-rotate(180deg) brightness(1.7) contrast(.85);
 }
 html .leaflet-popup-content-wrapper,
 html .leaflet-popup-tip {

@@ -1,5 +1,5 @@
 /**
- * One to-do count: the number on the Today tab and what Today shows ("Your to-dos" plus the to-do rows under "Organising") come from
+ * One to-do count: the number on the Today tab and what Today shows (the first card, "Your to-dos" and the to-do rows under "Organising") come from
  * the same selector (useTodos) and must agree; so must "N to-dos are waiting" and the sheet's "After you reply". Your trips shows
  * "Needs you" (yes or no, from the database), not a number.
  */
@@ -21,17 +21,18 @@ test.describe('the to-do count', () => {
       const badge = Number((await tab.getAttribute('aria-label'))!.match(/, (\d+) to-dos?/)![1])
 
       const main = page.locator('#root main')
-      const part = async (name: RegExp) => {
-        const heading = main.getByRole('heading', { name })
-        return (await heading.count()) ? Number((await heading.first().textContent())!.match(/\d+/)?.[0] ?? 0) : 0
+      // What the first card stands for, the "Your to-dos" heading and the organiser's to-do rows add up to the tab.
+      const shown = async () => {
+        const card = main.getByTestId('where-you-stand')
+        const inCard = (await card.count()) ? Number(await card.getAttribute('data-todo-count')) : 0
+        const heading = main.getByRole('heading', { name: /^Your to-dos/ })
+        const yours = (await heading.count()) ? Number((await heading.first().textContent())!.match(/\d+/)?.[0] ?? 0) : 0
+        const organising = main.getByRole('region', { name: 'Organising' })
+        const jobs = (await organising.count()) ? await organising.getByRole('button', { name: /^(Decide|Book|Invite|Ask the group|Freeze|Close answers|Tie|A place is free)/ }).count() : 0
+        return inCard + yours + jobs
       }
-      await expect.poll(async () => (await part(/^Your to-dos/)) + (await part(/^Organising/)), { message: 'what Today shows adds up to the tab' }).toBe(badge)
-
-      // Where the two parts are not one number, Today says how they add up to the tab's.
-      const yours = await part(/^Your to-dos/)
-      const line = main.getByText(/to-dos in all:/)
-      if (badge > yours && yours > 0) await expect(line).toHaveText(`${badge} to-dos in all: ${yours} here and ${badge - yours} under Organising.`)
-      else await expect(line).toHaveCount(0)
+      await expect.poll(shown, { message: 'what Today shows adds up to the tab' }).toBe(badge)
+      await expect(main.getByText(/to-dos in all:/)).toHaveCount(0)
 
       // The sheet is the shared to-dos only (questions and payments live on their own screens), so "Yours" is part of the number, never more.
       await page.goto(`${screen.url}?open=todos-all`)

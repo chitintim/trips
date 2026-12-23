@@ -7,6 +7,7 @@
 export { NoteCard } from './components/NoteCard'
 export type { NoteCardProps } from './components/NoteCard'
 
+export { TellTheGroup } from './components/TellTheGroup'
 export { NoteComposer } from './components/NoteComposer'
 export type { NoteComposerProps } from './components/NoteComposer'
 

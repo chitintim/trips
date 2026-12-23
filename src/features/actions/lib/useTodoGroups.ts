@@ -7,7 +7,7 @@ import { useActions, useSectionVoters } from '../../../lib/queries/useActions'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useChecklists } from '../../../lib/queries/useChecklists'
 import { isTripFinished } from '../../../lib/answers/answers'
-import { isHoldingTodos } from '../../../lib/todos/heldTodos'
+import { holdReason } from '../../../lib/todos/heldTodos'
 import { countsTowardActions } from './actionStatus'
 import { buildTodoViews, groupTodos } from './todoModel'
 
@@ -52,10 +52,14 @@ export function useTodoGroups(tripId: string) {
   // show a list, or the word "overdue", before it knows.
   // Nobody can reply on an archived trip, so nothing there is waiting for a reply.
   const archived = !!tripWriteState(trip).readOnly
-  const holding = !archived && !!trip && !!participants && !!user && isHoldingTodos({ trip, participants }, user.id)
+  const reason = !archived && !!trip && !!participants && !!user ? holdReason({ trip, participants }, user.id) : null
+  const holding = reason === 'reply'
+  const waitingFor = reason && reason !== 'reply' ? reason : null
 
   return {
     holding,
+    /** On the waitlist or not sure: only the to-dos for everyone wait. */
+    waitingFor,
     views,
     groups,
     finished,

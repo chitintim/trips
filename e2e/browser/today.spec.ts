@@ -126,7 +126,7 @@ test('coming: questions on one button, tick a to-do and undo it', async ({ page,
   await page.goto(T)
   const tick = todos(page).getByRole('checkbox', { name: 'Mark done: Bring your passport details' })
   await expect(tick).toBeVisible()
-  expect(await filled(page)).toEqual([expect.stringMatching(/^Answer( all \(\d+\))?$/)])
+  expect(await filled(page)).toEqual([expect.stringMatching(/^Answer \d+ questions?$/)])
   await expect(page.getByRole('heading', { name: 'Organising' })).toHaveCount(0)
   await fits(page)
 
@@ -156,17 +156,19 @@ test('organiser: own to-dos, then the Organising list, and the two counts add up
   })
   await page.goto(T)
   const organising = today(page).getByRole('region', { name: /^Organising/ })
-  await expect(organising.getByRole('button', { name: /free cancellation ends/ })).toContainText('1 day left')
+  // The same words as on Bookings, and first because it is due within 3 days.
+  await expect(organising.getByRole('button').first()).toContainText(/free cancellation ends.*19\shours left|free cancellation ends.*20\shours left/)
   await expect(organising.getByRole('button', { name: /Organiser tools/ })).toBeVisible()
+  await expect(today(page).getByText(/to-dos in all/)).toHaveCount(0)
   expect((await filled(page)).length).toBeLessThanOrEqual(1)
 
-  const number = async (name: RegExp) => {
-    const heading = today(page).getByRole('heading', { name })
-    return (await heading.count()) ? Number((await heading.innerText()).match(/\d+/)?.[0] ?? 0) : 0
-  }
-  const total = (await number(/^Your to-dos/)) + (await number(/^Organising/))
-  const shown = page.getByRole('button', { name: new RegExp(`\\b${total} to-dos?\\b`) })
-  if (total > 0) await expect(shown.filter({ visible: true }).first()).toBeVisible()
+  // What the first card stands for, what "Your to-dos" counts and the organiser's to-do rows are the tab's number.
+  const card = Number(await page.getByTestId('where-you-stand').getAttribute('data-todo-count'))
+  const heading = today(page).getByRole('heading', { name: /^Your to-dos/ })
+  const mine = (await heading.count()) ? Number((await heading.innerText()).match(/\d+/)?.[0] ?? 0) : 0
+  const orgRows = await organising.getByRole('button', { name: /^(Decide|Book|Invite|Ask the group|Freeze|Close answers|Tie|A place is free)/ }).count()
+  const total = card + mine + orgRows
+  if (total > 0) await expect(page.getByRole('button', { name: new RegExp(`\\b${total} to-dos?\\b`) }).filter({ visible: true }).first()).toBeVisible()
   await fits(page)
 
   await organising.getByRole('button', { name: /Waiting on \d+/ }).click()
@@ -185,7 +187,7 @@ test('on the trip: now and next, then Add expense as the one filled button', asy
   await fits(page)
 })
 
-test('on the trip: the day bar under "Day 2 of 8", and what is planned for you after Money', async ({ page, mock }) => {
+test('on the trip: the day bar under "Day 2 of 8", and the order: now and next, money, to-dos, notes, cost', async ({ page, mock }) => {
   await duringTrip(page, mock)
   await signIn(page, mock, 'participant')
   await page.goto(T)
@@ -198,7 +200,10 @@ test('on the trip: the day bar under "Day 2 of 8", and what is planned for you a
   await expect(cost).toContainText('Planned for you')
   await expect(cost.getByRole('button', { name: 'What’s in it' })).toHaveAttribute('aria-expanded', 'true')
   const headings = await today(page).getByRole('heading', { level: 2 }).allInnerTexts()
-  expect(headings.indexOf('Your cost')).toBe(headings.indexOf('Money') + 1)
+  const order = ['Now and next', 'Money', 'Your to-dos', 'Latest note', 'Your cost'].map((h) => headings.findIndex((x) => x.startsWith(h))).filter((i) => i >= 0)
+  expect(order).toEqual([...order].sort((a, b) => a - b))
+  await expect(today(page).getByRole('region', { name: 'Where you stand' })).toBeVisible()
+  await expect(today(page).getByRole('region', { name: 'Money' })).toContainText(/You owe £[\d,.]+ to Olive|All square|You're owed/)
   await fits(page)
 })
 
@@ -212,7 +217,7 @@ test('finished and square: one statement, and no "You’re all set" beside it', 
   await expect(today(page).getByText('You\'re all set')).toHaveCount(0)
 })
 
-test('latest note: how many there are, the type label like a field label, and a long address wraps without cutting words', async ({ page, mock }) => {
+test('latest note: how many there are, a composer with no types, and a long address wraps without cutting words', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   const address = `https://example.com/${'b'.repeat(70)}`
   const contents = ['One', 'Two', 'Three', `Read [the very comprehensive accommodation handbook](https://example.com/handbook) and ${address}`]
@@ -227,7 +232,8 @@ test('latest note: how many there are, the type label like a field label, and a 
   expect(links).toEqual(['normal', 'normal'])
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   await note.getByRole('button', { name: 'Post a note' }).click()
-  await expect(page.getByRole('dialog').getByText('Type', { exact: true })).toHaveCSS('font-weight', '600')
+  await expect(page.getByRole('dialog').getByRole('checkbox', { name: 'Keep at the top' })).not.toBeChecked()
+  await expect(page.getByRole('dialog').getByText('Type', { exact: true })).toHaveCount(0)
 })
 
 test('bookings: a pending one says so, with or without a free-cancellation date', async ({ page, mock }) => {
@@ -319,7 +325,7 @@ for (const [count, open] of [[3, 'true'], [5, 'false']] as const) {
 
 for (const width of [390, 320]) {
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`nothing waiting at ${width}px, ${colorScheme}: "You're all set", and that an email will follow`, async ({ page, mock }) => {
+    test(`nothing waiting at ${width}px, ${colorScheme}: the first card says so, and promises an email only with reminders on`, async ({ page, mock }) => {
       Object.assign(mock.db, { planning_sections: [], options: [], option_votes: [], trip_actions: [], trip_checklists: [], expenses: [], expense_splits: [], expense_line_items: [], expense_allocation_links: [] })
       // Far enough off that nobody is asked for travel times yet.
       Object.assign(planTrip(mock), { status: 'confirming_participants', start_date: day(400), end_date: day(407) })
@@ -327,15 +333,21 @@ for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 700 })
       await signIn(page, mock, 'participant')
       await page.goto(T)
-      await expect(todos(page).getByText("You're all set", { exact: true })).toBeVisible()
-      await expect(todos(page).getByText("Nothing needs you right now. We'll email you if that changes.")).toBeVisible()
-      await expect(todos(page)).not.toContainText('✓')
+      const card = page.getByTestId('where-you-stand')
+      await expect(card).toContainText("You're going")
+      await expect(card.getByText('Nothing needs you right now.', { exact: true })).toBeVisible()
+      await expect(today(page)).not.toContainText("We'll email you")
+      await expect(today(page)).not.toContainText("You're all set")
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      planTrip(mock).chase_settings = { enabled: true }
+      await page.reload()
+      await expect(card).toContainText("We'll email you if that changes.")
     })
   }
 }
 
-test('finished and square: the one statement also says that an email will follow', async ({ page, mock }) => {
+test('finished and square: the one statement also says that an email will follow, with reminders on', async ({ page, mock }) => {
+  mock.db.trips.find((t) => t.id === ID.tripDone)!.chase_settings = { enabled: true }
   await signIn(page, mock, 'participant')
   await page.goto(DONE)
   await expect(page.getByTestId('settle-status-card')).toContainText("We'll email you if that changes.")

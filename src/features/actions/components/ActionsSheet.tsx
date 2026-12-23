@@ -6,6 +6,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useActions, useClaimAction, useDeleteAction, useTodoWhoSupport, useToggleActionDone } from '../../../lib/queries/useActions'
 import { shouldLogChecklistCompletion, useChecklists, useClaimChecklistItem, useDeleteChecklistItem, useToggleChecklistItem } from '../../../lib/queries/useChecklists'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
+import { HELD_HEADING } from '../../../lib/todos/heldTodos'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { ARCHIVED_BANNER } from '../../trip-lifecycle/lib/tripWritable'
 import { useTodoGroups } from '../lib/useTodoGroups'
@@ -13,6 +14,7 @@ import { useTodos } from '../../../lib/queries/useTodos'
 import type { Todo } from '../../../lib/todos/types'
 import { TODO_ICON, todoTitle } from '../../today/lib/todoRows'
 import type { SavedTodo } from '../lib/useTodoForm'
+import { keepFocusWhenItLeaves } from '../lib/keepFocus'
 import { TodoRow } from './TodoRow'
 import { TodoDetailSheet } from './TodoDetailSheet'
 import { TodoFormModal } from './TodoFormModal'
@@ -64,10 +66,10 @@ const LIST = '-mx-4'
  * (`children`); the questions that wait with them have no to-do of their own, so each is a row that opens it. (Travel details are only
  * asked of somebody who is coming, so they never wait.)
  */
-function AfterReplySection({ questions, shared, onOpen, children }: { questions: Todo[]; shared: number; onOpen: (todo: Todo) => void; children: ReactNode }) {
+function AfterReplySection({ id = 'todo-section-yours', title = SECTION_AFTER_REPLY, questions, shared, onOpen, children }: { id?: string; title?: string; questions: Todo[]; shared: number; onOpen: (todo: Todo) => void; children: ReactNode }) {
   if (shared + questions.length === 0) return null
   return (
-    <Section id="todo-section-yours" level={3} title={SECTION_AFTER_REPLY} count={shared + questions.length}>
+    <Section id={id} level={3} title={title} count={shared + questions.length}>
       <p className="mb-2 text-meta text-[var(--text-muted)]">{AFTER_REPLY_HINT}</p>
       <Card noPadding className={LIST}>
         {questions.map((t) => (
@@ -109,9 +111,13 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   const toggleItem = useToggleChecklistItem(tripId)
   const claimItem = useClaimChecklistItem(tripId)
 
-  const { views, groups, finished, archived, holding, isParticipant, today, isLoading, isError } = useTodoGroups(tripId)
+  const { views, groups, finished, archived, holding, waitingFor, isParticipant, today, isLoading, isError } = useTodoGroups(tripId)
   const todos = useTodos(tripId)
   const heldQuestions = holding ? todos.held.filter((t) => t.kind === 'answer') : []
+
+  // On the waitlist or not sure: the to-dos for everyone wait in their own group; their own stay under "Yours".
+  const waitingViews = waitingFor ? groups.yours.filter((v) => v.mode === 'everyone') : []
+  const yours = waitingFor ? groups.yours.filter((v) => v.mode !== 'everyone') : groups.yours
 
   // One sheet at a time: this one closes (taking `?sheet=todos` with it) before the question opens, and Back from the question is the trip.
   const openQuestion = (todo: Todo) => {
@@ -186,6 +192,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
 
   const handleTick = (view: TodoView, done: boolean) => {
     if (!user) return
+    keepFocusWhenItLeaves()
     const onError = (err: unknown) => showToast({ type: 'error', message: "Couldn't update this to-do", description: (err as Error).message })
     if (view.source === 'action') {
       toggleAction.mutate(
@@ -244,7 +251,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         view={view}
         participants={participants ?? []}
         viewer={viewer}
-        holding={holding}
+        holding={holding || (waitingFor ? 'everyone' : false)}
         busy={busyKeys.has(view.key)}
         onTick={(done) => handleTick(view, done)}
         onClaim={() => handleClaim(view, true)}
@@ -303,7 +310,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
         ) : (
           <>
             {mayCreate && newButton}
-            {!finished && !holding && groups.yours.length === 0 && (
+            {!finished && !holding && yours.length === 0 && waitingViews.length === 0 && (
               <Section level={3} title={SECTION_YOURS}>
                 <p className="text-meta text-[var(--text-muted)]">{YOURS_EMPTY}</p>
               </Section>
@@ -313,7 +320,12 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
                 {rows(groups.yours)}
               </AfterReplySection>
             ) : (
-              section('todo-section-yours', SECTION_YOURS, groups.yours)
+              section('todo-section-yours', SECTION_YOURS, yours)
+            )}
+            {waitingFor && (
+              <AfterReplySection id="todo-section-waiting" title={HELD_HEADING[waitingFor]} questions={[]} shared={waitingViews.length} onOpen={openQuestion}>
+                {rows(waitingViews)}
+              </AfterReplySection>
             )}
             {section('todo-section-everyone', SECTION_EVERYONE, groups.everyone)}
             {section('todo-section-others', SECTION_OTHERS, groups.others)}
@@ -337,7 +349,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
           view={opened}
           participants={participants ?? []}
           viewer={viewer}
-          holding={holding}
+          holding={holding || (waitingFor ? 'everyone' : false)}
           busy={busyKeys.has(opened.key)}
           onClose={() => setOpenKey(null)}
           onUnclaim={() => {

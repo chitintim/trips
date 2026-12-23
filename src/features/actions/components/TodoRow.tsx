@@ -11,7 +11,7 @@ export interface TodoRowProps {
   participants: ParticipantWithUser[]
   viewer: Viewer
   /** The viewer's own to-dos wait for their reply: those are not called overdue. */
-  holding?: boolean
+  holding?: boolean | 'everyone'
   /** This row has a write in flight: its controls are disabled (other rows stay live). */
   busy?: boolean
   onTick: (done: boolean) => void
@@ -51,7 +51,7 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
   ) : (
     who
   )
-  const left = leftLabel(whoIsLeft(view, viewer, holding).map((id) => firstNameIn(participants, id) ?? 'Someone'))
+  const left = leftLabel(whoIsLeft(view, viewer, holding === true).map((id) => firstNameIn(participants, id) ?? 'Someone'))
 
   return (
     <Row

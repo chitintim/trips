@@ -11,12 +11,14 @@ export interface AnnouncementsSectionProps {
   isOrganizer: boolean
   /** The trip is over: the notes are history, so they are a closed row inside "Looking back" instead of a section. */
   lookingBack?: boolean
+  /** The trip is under way: every pinned note shows, each with a "Copy". */
+  onTrip?: boolean
 }
 
 /**
- * "Latest note" with "All notes", and the composer. Announcements pin first via sortNotesForDisplay.
+ * "Latest note" (on the trip: every pinned note) with "All notes", and the composer. Pinned notes come first via sortNotesForDisplay.
  */
-export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }: AnnouncementsSectionProps) {
+export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, onTrip = false }: AnnouncementsSectionProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
   const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
@@ -40,7 +42,9 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
   const [pendingDelete, setPendingDelete] = useState<TripNoteWithUser | null>(null)
 
   const sorted = useMemo(() => sortNotesForDisplay(notes ?? []), [notes])
-  const visible = showAll || lookingBack ? sorted : sorted.slice(0, 1)
+  const pinned = onTrip ? sorted.filter((n) => n.note_type === 'announcement') : []
+  const top = pinned.length > 0 ? pinned : sorted.slice(0, 1)
+  const visible = showAll || lookingBack ? sorted : top
 
   const handleDelete = async () => {
     if (!pendingDelete) return
@@ -76,13 +80,15 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
   ) : sorted.length === 0 ? (
     <p className="p-4 text-body text-[var(--text-muted)]">Nothing posted yet.</p>
   ) : (
-    visible.map((note) => <NoteCard key={note.id} note={note} canDelete={!readOnly && (user?.id === note.user_id || isOrganizer)} onDelete={setPendingDelete} />)
+    visible.map((note) => (
+      <NoteCard key={note.id} note={note} copy={onTrip && note.note_type === 'announcement'} canDelete={!readOnly && (user?.id === note.user_id || isOrganizer)} onDelete={setPendingDelete} />
+    ))
   )
 
   const sheets = (
     <>
       {composerOpen && (
-        <NoteComposer tripId={trip.id} defaultType="announcement" onPosted={() => setComposerOpen(false)} onCancel={() => setComposerOpen(false)} />
+        <NoteComposer tripId={trip.id} onPosted={() => setComposerOpen(false)} onCancel={() => setComposerOpen(false)} />
       )}
       {pendingDelete && (
         <Modal isOpen onClose={() => setPendingDelete(null)} size="sm" title="Delete this note?">
@@ -128,11 +134,11 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false }:
 
   return (
     <Section
-      title="Latest note"
+      title={pinned.length > 0 ? 'Pinned notes' : 'Latest note'}
       action={
-        sorted.length > 1 ? (
+        sorted.length > top.length ? (
           <Button size="sm" variant="quiet" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'Latest only' : `All notes (${sorted.length})`}
+            {showAll ? (pinned.length > 0 ? 'Pinned only' : 'Latest only') : `All notes (${sorted.length})`}
           </Button>
         ) : undefined
       }

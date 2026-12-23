@@ -225,7 +225,7 @@ describe('one count on every surface', () => {
         expect(row?.count ?? 0).toBe(header.todos.length + header.held.length)
         expect(waitingOn.byUser.get(p.user_id) ?? []).toEqual(header.allTodos)
         expect(new Set([...header.todos, ...header.held])).toEqual(new Set(header.allTodos))
-        if (!header.holding) expect(header.held).toEqual([])
+        if (!header.holding && !header.waitingFor) expect(header.held).toEqual([])
         expect(todoCountLabel(badge ?? 0)).toBe(todoCountLabel(header.count ?? 0))
       }
       expect(waitingOn.totalTodos).toBe(waitingOn.byPerson.reduce((n, r) => n + r.count, 0))

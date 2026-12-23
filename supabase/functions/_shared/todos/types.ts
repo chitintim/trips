@@ -202,7 +202,7 @@ export interface TripSnapshot {
   settlements: ReadonlyArray<SnapshotSettlement>
   /**
    * Net balance per user in base-currency MAJOR units (negative = owes money).
-   * Computed by the caller with `computeBalances`; only read on Finished trips.
+   * Each person's position (`positions`, lib/money/position.ts: waiting payments counted); only read on Finished trips.
    */
   balances?: Readonly<Record<string, number>>
   /** Timeline events (travel-details events are recognised by metadata). */
@@ -307,7 +307,7 @@ export interface WaitingOnItem {
   userIds: string[]
   /** userId -> that person's `Todo.id` for this item (an item can group different to-do ids). */
   todoIds: Record<string, string>
-  /** Optional secondary line ("6 people can't settle until then", "4 payments to confirm"). */
+  /** Optional secondary line ("6 people still owe money", "4 payments to confirm"). */
   detail?: string
   /** For the organiser's freeze item: how many people it unblocks (the number behind `detail`). */
   unblocks?: number

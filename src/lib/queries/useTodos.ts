@@ -10,7 +10,7 @@ import { useClaimResponses, withClaimResponses } from './useClaimResponses'
 import { useSettlements, useSettlementCarryovers } from './useSettlements'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../../features/expenses/lib/balances'
+import { positions } from '../money/position'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
@@ -91,23 +91,14 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
   const timelineData = timeline.data
   const bookingData = bookings.data
 
-  // Net balances (base-currency major units, negative = owes) are only read on
+  // Each person's position (base-currency major units, negative = owes; waiting payments counted) is only read on
   // Finished trips, so only pay for the maths there.
   const balances = useMemo(() => {
     if (!tripData || !participantData || !rawExpenseList || !settlementList || !carryoverData) return undefined
     if (!isTripFinished(tripData)) return undefined
     const base = tripData.base_currency
-    const ids = withMoneyParticipants(
-      participantData.map((p) => p.user_id),
-      rawExpenseList,
-      settlementList,
-      base,
-      carryoverData
-    )
-    const { balances: raw } = computeBalances(rawExpenseList, settlementList, ids, base, carryoverData)
-    // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
-    const result = tripData.settlement_snapshot != null ? settleFrozenDrift(raw, rawExpenseList, settlementList, base) : raw
-    return Object.fromEntries(result.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
+    const at = positions({ expenses: rawExpenseList, settlements: settlementList, participantIds: participantData.map((p) => p.user_id), baseCurrency: base, carryovers: carryoverData, frozen: tripData.settlement_snapshot != null })
+    return Object.fromEntries([...at].map(([id, minor]) => [id, fromMinorUnits(minor, base)]))
   }, [tripData, participantData, rawExpenseList, settlementList, carryoverData])
 
   const passesPending = questionPasses.isPending || claimResponses.isPending

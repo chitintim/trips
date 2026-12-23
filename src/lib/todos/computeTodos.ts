@@ -478,15 +478,12 @@ function disambiguatePayments(todos: Todo[], settlements: ReadonlyArray<Snapshot
   return retitled.size === 0 ? todos : todos.map((t) => (retitled.has(t) ? { ...t, title: distinguishedTitle(t.title, retitled.get(t)!) } : t))
 }
 
-/** What a person still owes on a finished trip (base currency, major units), net of payments awaiting confirmation. */
+/**
+ * What a person still owes on a finished trip (base currency, major units). `balances` is each person's position (lib/money/position.ts): payments
+ * waiting to be confirmed are already in it, in both directions, and are added or taken off nowhere else (review 115 section 1).
+ */
 function settleOwed(ctx: Ctx, userId: string): number {
-  const { settlements, trip } = ctx.s
-  const balance = ctx.s.balances?.[userId] ?? 0
-  // Only payments in the trip's base currency reduce a base-currency balance.
-  const awaitingConfirmation = settlements
-    .filter((st) => st.from_user_id === userId && st.status === 'marked_paid' && (st.currency ?? trip.base_currency) === trip.base_currency)
-    .reduce((sum, st) => sum + st.amount, 0)
-  return -balance - awaitingConfirmation
+  return -(ctx.s.balances?.[userId] ?? 0)
 }
 
 /**
@@ -752,7 +749,7 @@ function payerReceiptTodos(ctx: Ctx, userId: string): Todo[] {
   return candidates.slice(0, MAX_PAYER_RECEIPT_TODOS).map((c) => finish(ctx, userId, c.draft))
 }
 
-/** Organiser: the trip is over and someone owes money, but balances are not frozen so nobody can pay yet. */
+/** Organiser: the trip is over and someone owes money, and balances are not frozen, so the final amounts are not fixed yet. */
 function freezeTodos(ctx: Ctx, userId: string): Todo[] {
   if (!ctx.finished || ctx.frozen || !ctx.organiserIds.has(userId)) return []
   const unblocks = ctx.s.participants.filter((p) => p.active !== false && settleOwed(ctx, p.user_id) >= BALANCE_EPSILON).length
@@ -1029,8 +1026,8 @@ function allTodosFor(ctx: Ctx, userId: string): Todo[] {
 }
 
 /**
- * Non-counting lines for `userId`: things blocked on someone else, so not
- * something THIS person can act on now. Never in the pill, Today's count,
+ * Non-counting lines for `userId`: what they may do but need not yet (paying
+ * before balances are frozen is a choice), so not a to-do. Never in the pill, Today's count,
  * the dashboard, Waiting on, nudges or emails.
  */
 export function computeInfo(snapshot: TripSnapshot, userId: string, now: Date = new Date()): TodoInfo[] {

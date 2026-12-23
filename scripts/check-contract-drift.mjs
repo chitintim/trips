@@ -73,6 +73,13 @@ const FILE_PAIRS = [
     '../tripStatus': './deps/tripStatus',
   }],
   ['src/lib/todos/copy.ts', 'supabase/functions/_shared/todos/copy.ts', 'todos', {}],
+  // where a person stands (review 115 section 1): in the money mirror directory, but it reaches into src/features, so it is compared here
+  ['src/lib/money/position.ts', 'supabase/functions/_shared/money/position.ts', 'money-position', {
+    '../../features/expenses/lib/balances': './balances',
+    './minorUnits': './minorUnits',
+    '../queries/useExpenses': './balanceTypes',
+    '../queries/useSettlements': './balanceTypes',
+  }],
   ['src/lib/todos/computeTodos.ts', 'supabase/functions/_shared/todos/computeTodos.ts', 'todos', {
     '../tripStage': './deps/tripStage',
     '../../features/people/lib/inScopePeople': './deps/inScopePeople',
@@ -218,7 +225,8 @@ for (const [frontendRel, edgeRel, label] of MIRROR_PAIRS) {
     infoOnly.push(`[${label}] ${edgeRel}/${f} has no source in ${frontendRel}/ (edge-only file, or the frontend original was removed/renamed)`)
   }
 
-  const shared = [...frontendFiles].filter((f) => edgeFiles.has(f))
+  // a file with its own entry in FILE_PAIRS (imports spelled differently) is compared there
+  const shared = [...frontendFiles].filter((f) => edgeFiles.has(f) && !FILE_PAIRS.some(([front]) => front === `${frontendRel}/${f}`))
   for (const f of shared) {
     checkedCount++
     const frontendSrc = readFileSync(join(frontendDir, f), 'utf8')

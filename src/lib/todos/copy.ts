@@ -149,16 +149,16 @@ export function taskSubtitle(who: 'Everyone' | 'You', due: string | null, overdu
 export const bringTitle = (item: string) => `🎒 Bring: ${item}`
 export const payTitle = (toName: string, amount: string) => `Pay ${toName} ${amount}`
 export const settleUpTitle = (amount: string) => `Settle up: you owe ${amount}`
-/** Informational line (NOT a to-do): the person owes money but nobody can pay until balances are frozen. */
-export const settleUpInfoText = (amount: string) => `You'll be able to settle up (you owe ${amount}) once the organiser finalizes balances`
+/** Informational line (NOT a to-do): the person owes money before balances are frozen. Paying now is their choice. */
+export const settleUpInfoText = (amount: string) => `You owe ${amount}. Pay any time, or once the organiser freezes balances.`
 export const confirmPaymentGroupTitle = (fromName: string) => `Confirm payment from ${fromName}`
 export const confirmPaymentGroupDetail = (n: number) => `${n} payments to confirm`
-/** Detail line of the organiser's freeze item: who is BLOCKED (not who can act). */
-export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can't settle until then`
+/** Detail line of the organiser's freeze item: how many still owe (not who can act). */
+export const unblocksLabel = (n: number) => `${n} ${n === 1 ? 'person still owes' : 'people still owe'} money`
 /** Heading above the names on a shared organiser item: they CAN do it, none of them individually owes it. */
 export const anyOrganizerLabel = (n: number) => `Any organiser can do this (${n})`
-export const freezeBalancesTitle = 'Freeze balances so people can settle'
-export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money, but they cannot pay until you freeze balances'
+export const freezeBalancesTitle = 'Freeze balances'
+export const FREEZE_BALANCES_SUBTITLE = 'The trip is over and people owe money. Freeze balances so everybody pays the same final amount.'
 /** A flagged payment older than this many days shows its age (organisers see it in Waiting on). */
 export const DISPUTE_AGE_NUDGE_DAYS = 3
 export const respondPaymentTitle = (receiverName: string, amount: string, ageDays: number | null = null) =>

@@ -3,7 +3,7 @@
  * touched (loadExpenseEditor.ts). Without signal it comes from the app's kept files (public/sw.js). Until it is there a sheet of the form's size
  * stands in; a chunk that will not come says so, and nothing typed or kept is lost (the form holds none of it).
  */
-import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button, Modal, Skeleton } from '../../../components/ui'
 import { isSiteReachable } from '../../../lib/chunkRecovery'
 import { lazyWithRetry } from '../../../lib/lazyWithRetry'
@@ -44,19 +44,27 @@ function Waiting({ props, children }: { props: ExpenseEditorWizardProps; childre
 }
 
 /**
- * After the form in the same Suspense: the field the form focused as it arrived keeps the focus. (The sheet that stood in closes in the same
- * commit and would hand the focus back to the button underneath, after the form had taken it.)
+ * After the form in the same Suspense: the field the form focused as it arrived keeps the focus. The sheet that stood in closes in the same
+ * commit and would hand the focus back to the button underneath, after the form had taken it.
  */
-function KeepFocus() {
-  const taken = useRef<HTMLElement | null>(null)
-  useLayoutEffect(() => {
-    const active = document.activeElement
-    taken.current = active instanceof HTMLElement && active.matches('input, textarea, select') ? active : null
-  }, [])
+function KeepFocus({ field }: { field: RefObject<HTMLElement | null> }) {
   useEffect(() => {
-    taken.current?.focus({ preventScroll: true })
-  }, [])
+    field.current?.focus({ preventScroll: true })
+  }, [field])
   return null
+}
+
+/** The first field to take the focus while the form is on its way. */
+function useFirstField() {
+  const field = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const taken = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target.matches('input, textarea, select')) field.current ??= e.target
+    }
+    document.addEventListener('focusin', taken)
+    return () => document.removeEventListener('focusin', taken)
+  }, [])
+  return field
 }
 
 function Loading(props: ExpenseEditorWizardProps) {
@@ -64,6 +72,7 @@ function Loading(props: ExpenseEditorWizardProps) {
   const [View, setView] = useState<Form>(() => expenseEditorIfHere() ?? waiting)
   const [attempt, setAttempt] = useState(0)
   const [notKept, setNotKept] = useState(false)
+  const field = useFirstField()
   const failed = (
     <Waiting props={props}>
       <p role="alert" className="text-body text-[var(--text-primary)]">
@@ -106,7 +115,7 @@ function Loading(props: ExpenseEditorWizardProps) {
         }
       >
         <View {...props} />
-        <KeepFocus />
+        <KeepFocus field={field} />
       </Suspense>
     </Failure>
   )

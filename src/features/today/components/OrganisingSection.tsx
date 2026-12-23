@@ -10,6 +10,7 @@ import { cancellationsSoon } from '../lib/useUrgentOrganiserRow'
 import { organisingList, type ConsoleViewName, type OrganisingAction } from '../lib/organisingList'
 import { useDatesWinner } from '../lib/useDatesWinner'
 import { useStageSuggestion } from '../lib/useStageSuggestion'
+import { OrganiserCodesRow } from '../../essentials/components/OrganiserCodesRow'
 import type { Trip, TripStatus } from '../../../types'
 
 export interface OrganisingSectionProps {
@@ -19,6 +20,8 @@ export interface OrganisingSectionProps {
   onOpenConsole: (view?: ConsoleViewName) => void
   /** Rows "Where you stand" stands for, or that "Set up the trip" covers: left out here. */
   omit?: ReadonlyArray<string>
+  /** "Add door codes and Wi-Fi", for an active organiser while "Good to have" is not on their Today yet. */
+  codes?: boolean
 }
 
 /** A change to the trip asks first: one filled button and "Not now". */
@@ -48,7 +51,7 @@ function ConfirmSheet({ title, confirm, pending, onConfirm, onNotNow, onClose, c
   )
 }
 
-export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsole, omit = [] }: OrganisingSectionProps) {
+export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsole, omit = [], codes = false }: OrganisingSectionProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { todos } = useTodos(trip.id)
@@ -90,6 +93,7 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
             aria-haspopup={row.action.type === 'link' ? undefined : 'dialog'}
           />
         ))}
+        {codes && <OrganiserCodesRow trip={trip} />}
       </Card>
       {sheet === 'dates' && winner && (
         <ConfirmSheet

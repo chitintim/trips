@@ -166,6 +166,18 @@ export function bookingsSoon(views: ReadonlyArray<BookingView>, today: string): 
   return views.filter((v) => v.reference && (days.includes(v.date ?? '') || days.includes(v.endDate ?? '')))
 }
 
+/** The first day "Good to have" shows: a week before the start, or the day before the person's own arrival when that is earlier. */
+export function essentialsFrom(startDate: string, ownArrival: string | null = null): string {
+  const weekBefore = addDays(startDate.slice(0, 10), -7)
+  const dayBefore = ownArrival ? addDays(ownArrival.slice(0, 10), -1) : null
+  return dayBefore && dayBefore < weekBefore ? dayBefore : weekBefore
+}
+
+/** To the end of the last day. `today` is the trip's own day (`tripToday`). */
+export function showsEssentials(trip: { start_date: string; end_date: string }, today: string, ownArrival: string | null = null): boolean {
+  return today >= essentialsFrom(trip.start_date, ownArrival) && today <= trip.end_date.slice(0, 10)
+}
+
 export interface TomorrowLine {
   text: string
   note: string | null
@@ -183,7 +195,10 @@ export function tomorrowLine(input: {
   loose: ReadonlyArray<{ date: string | null; title: string; isStay: boolean }>
   today: string
   userId: string | null
+  /** The day the trip (or the person's own earlier journey) starts: nothing is said about "tomorrow" before the day before it. */
+  firstDay?: string
 }): TomorrowLine | null {
+  if (input.firstDay && input.today < addDays(input.firstDay, -1)) return null
   const date = addDays(input.today, 1)
   const events = new Map(input.events.map((e) => [e.id, e]))
   const mine = input.items.filter((i) => {

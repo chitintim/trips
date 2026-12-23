@@ -6,6 +6,8 @@ import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useCreateNote } from '../../../lib/queries/useNotes'
 import { useTrip } from '../../../lib/queries/useTrip'
 import { tripLink } from '../../../lib/share/tripLinks'
+import { holdsSecret, looksLikeCode } from '../../../lib/share/secrets'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
 import { setGroupMessage } from '../lib/tellGroup'
 import type { NoteType } from '../../../types'
@@ -44,6 +46,11 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const isDirty = values.content.trim().length > 0 || pinned !== pinnedByDefault
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isDirty)
 
+  // A note is read by everyone on the trip: say so when it looks as if it holds a code. A warning only, never a stop.
+  const secrets = useTripSecrets(tripId)
+  const saved = holdsSecret(values.content, secrets)
+  const warn = saved || looksLikeCode(values.content)
+
   const trimmedLength = values.content.trim().length
   const canPost = trimmedLength > 0 && trimmedLength <= NOTE_CONTENT_MAX_LENGTH
   const missing = canPost
@@ -62,7 +69,8 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
       await createNote.mutateAsync(buildNoteInput(user.id, { noteType: (pinned ? 'announcement' : 'note') as NoteType, content }))
       clearDraft()
       const tell = () => {
-        setGroupMessage({ tripId, message: `${content}\n\n${tripLink(tripId)}` })
+        // A message leaves the trip: a note with a saved code or reference is pointed to, not copied.
+        setGroupMessage({ tripId, message: saved ? `There's a new note on ${trip?.name ?? 'the trip'}: ${tripLink(tripId)}` : `${content}\n\n${tripLink(tripId)}` })
         // Today draws the sheet.
         if (window.location.pathname.replace(/\/$/, '').split('/').pop() !== tripId) navigate(`/${tripId}`)
       }
@@ -89,6 +97,12 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             showCount
             autoFocus
           />
+          {warn && (
+            <p role="status" className="text-meta text-[var(--text-warn)]">
+              This looks like a code or a password. Everyone on the trip can read a note, people who aren't coming included.
+              {canManageTrip && ' Codes are safer under Good to have.'}
+            </p>
+          )}
           <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input type="checkbox" checked={pinned} onChange={(e) => updateField('pinned', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
             <span className="text-body text-[var(--text-primary)]">Keep at the top</span>

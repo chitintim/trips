@@ -33,7 +33,7 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
         {/* A web address may break anywhere it has to; a link made of words breaks between them, like any words. */}
         <Markdown className="break-words text-body text-[var(--text-primary)] [&_a]:[overflow-wrap:anywhere] [&_a]:[word-break:normal]">{note.content}</Markdown>
         {copy && (
-          <div className="-ml-3">
+          <div className="-ml-3 !mt-2">
             <CopyText text={note.content} what="note" />
           </div>
         )}

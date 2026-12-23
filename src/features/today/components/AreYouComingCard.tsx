@@ -2,6 +2,7 @@ import { Button, Card } from '../../../components/ui'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
 import { RSVP_BUTTON_LABELS, RSVP_PROMPT } from '../../people/lib/rsvpLabels'
 import { replyByLine } from '../../people/lib/peopleWords'
+import { LATE_REPLY_NOTE } from '../../people/lib/rsvpTerms'
 import { useNow, type TripZoneSource } from '../../../lib/time'
 
 export interface AreYouComingCardProps {
@@ -35,6 +36,7 @@ export function AreYouComingCard({ tripName, deadline, trip, late, places, youSa
           <p className="text-body text-[var(--text-secondary)]">Your answer helps the organiser plan.</p>
           {replyBy && <p className={`text-meta font-medium ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{replyBy.text}</p>}
           {places && <p className="text-meta text-[var(--text-muted)]">{places}</p>}
+          {replyBy?.text.startsWith('Reply by') && places && <p className="text-meta text-[var(--text-muted)]">{LATE_REPLY_NOTE}</p>}
         </div>
         <Button write fullWidth onClick={() => onAnswer('in')}>
           {RSVP_BUTTON_LABELS.in}

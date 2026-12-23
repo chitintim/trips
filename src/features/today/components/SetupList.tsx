@@ -39,9 +39,12 @@ export function SetupList({ trip, readOnly }: SetupListProps) {
               />
             ))}
           </Card>
-          <Button variant="quiet" size="sm" onClick={() => hideSetupList(user?.id ?? '', trip.id)}>
-            Hide this
-          </Button>
+          {/* 8px under the card's last row. */}
+          <div className="pt-2">
+            <Button variant="quiet" size="sm" onClick={() => hideSetupList(user?.id ?? '', trip.id)}>
+              Hide this
+            </Button>
+          </div>
         </Section>
       )}
       {/* The sheets stay open when the last row ticks and the list goes. */}

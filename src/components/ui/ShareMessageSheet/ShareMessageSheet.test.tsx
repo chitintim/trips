@@ -62,3 +62,38 @@ describe('ShareMessageSheet', () => {
     expect(send).toHaveBeenCalledWith('Dinner is at 20:00')
   })
 })
+
+describe('a code in a message', () => {
+  const WARNING = 'This looks like a code or a password. Everyone who gets this message can read it.'
+  const type = (value: string) => fireEvent.change(screen.getByLabelText('Message'), { target: { value } })
+
+  it('warns for a saved code or a guess, and still lets it be sent', () => {
+    show({ secrets: ['ZX81QQ'] })
+    expect(screen.queryByText(WARNING)).toBeNull()
+    type('Desk wants zx81 qq')
+    expect(screen.getByText(WARNING)).toBeTruthy()
+    type('Door code is 4471')
+    expect(screen.getByText(WARNING)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy message' }).getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('a link is not a code: an invite link, or a trip address with the digits of a door code', () => {
+    show({ secrets: ['4471'], message: 'Join us: https://trips.example.test/join/t?code=AB12CD34 and https://trips.example.test/0000-4471' })
+    expect(screen.queryByText(WARNING)).toBeNull()
+  })
+
+  it('a refusal from the daily email is said beside the button, and the text stays', async () => {
+    const refusal = 'That message has a saved code or number in it. Take it out: people who are going can see it on Today.'
+    // somebody else saved the code while this was open: only the server knows
+    const send = vi.fn().mockRejectedValueOnce(new Error(refusal)).mockResolvedValue(undefined)
+    const { onClose, onSent } = show({ emailGroup: { send } })
+    type('Gate is 9931')
+    fireEvent.click(screen.getByRole('button', { name: 'Put it in the next daily email' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(refusal))
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Gate is 9931')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onSent).not.toHaveBeenCalled()
+    type('See Today for the gate')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

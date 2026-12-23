@@ -15,7 +15,8 @@
  * All are transactional (not gated by the trip's reminder switch) and are
  * outside the daily digest and its one-email-per-day cap.
  */
-import { renderBrandedEmail, renderSecondaryButton, escapeHtml, BRAND_NAME } from './emailTemplate.ts'
+import { renderBrandedEmail, renderSecondaryButton, escapeHtml, footerText, BRAND_NAME, type EmailFooterLinks } from './emailTemplate.ts'
+import { wantsPersonal } from './paymentNoticeSwitches.ts'
 import { formatMoneyExact } from './paymentMoney.ts'
 
 export const PAID_NOTICE_KIND = 'payment_paid_notice'
@@ -80,8 +81,12 @@ export function mayRequestDisputedNotice(input: { callerId: string; receiverId: 
 
 export interface RecipientFacts {
   email: string | null | undefined
-  /** users.email_notifications_enabled: only an explicit false opts out. */
+  /** users.email_notifications_enabled: the reminder switch, and the only switch before the second one exists. */
   emailNotificationsEnabled: boolean | null | undefined
+  /** users.personal_emails_enabled: money and place. undefined = the column is not there yet. Only an explicit false opts out. */
+  personalEmailsEnabled?: boolean | null
+  /** users.deleted_at: a deleted account gets nothing. */
+  deletedAt?: string | null
   /** An email provider (Resend/Brevo) is configured. */
   channelAvailable: boolean
 }
@@ -113,7 +118,8 @@ const skip = (reason: NoticeSkipReason): NoticeDecision => ({ send: false, reaso
 
 /** Same order of checks as decideEmailSuppression in auto-chase (opt-out first, then address, then provider). */
 export function recipientDecision(r: RecipientFacts): NoticeDecision {
-  if (r.emailNotificationsEnabled === false) return skip('opt_out')
+  const user = { email_notifications_enabled: r.emailNotificationsEnabled, personal_emails_enabled: r.personalEmailsEnabled, deleted_at: r.deletedAt }
+  if (!wantsPersonal(user)) return skip('opt_out')
   if (!r.email || !r.email.trim()) return skip('no_email')
   if (!r.channelAvailable) return skip('no_channel')
   return SEND
@@ -297,7 +303,7 @@ const INK = '#1c1917'
 const MUTED = '#78716c'
 const BRAND = '#0f766e'
 
-const OFF_LINE = 'To turn emails off, open your profile and go to Email notifications.'
+const OFF_LINE = 'To change which emails you get, open Emails and reminders in your profile.'
 
 export interface PaidNoticeInput {
   receiverFirstName: string
@@ -314,6 +320,8 @@ export interface PaidNoticeInput {
   /** `/confirm-payment#t=<token>&a=no` (secondary button). */
   confirmNoUrl: string
   appUrl: string
+  /** Stop and profile links under the email. */
+  footer?: EmailFooterLinks
 }
 
 export function paidNoticeSubject(i: Pick<PaidNoticeInput, 'payerName' | 'amount' | 'currency' | 'tripName'>): string {
@@ -333,7 +341,7 @@ function renderReceiptRequest(i: PaidNoticeInput, lead: string, footerLine: stri
     ${note ? `<p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(noteLabel)}: &ldquo;${escapeHtml(note)}&rdquo;</p>` : ''}
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(ASK_LINE)}</p>`
   const after = `${renderSecondaryButton(NO_LABEL, i.confirmNoUrl)}<p style="margin:12px 0 0;text-align:center;font-size:13px;line-height:1.5;color:${MUTED};">Prefer to sign in? <a href="${escapeHtml(i.appUrl)}" style="color:${BRAND};">Open this payment in the app</a>.</p>`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: YES_LABEL, ctaUrl: i.confirmYesUrl, footerLine, afterCtaHtml: after })
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: YES_LABEL, ctaUrl: i.confirmYesUrl, footerLine, afterCtaHtml: after, footer: i.footer })
   const text = [
     `Hi ${i.receiverFirstName},`,
     '',
@@ -346,7 +354,7 @@ function renderReceiptRequest(i: PaidNoticeInput, lead: string, footerLine: stri
     `${NO_LABEL}: ${i.confirmNoUrl}`,
     `Or open this payment in the app: ${i.appUrl}`,
     '',
-    footerLine,
+    footerText(footerLine, i.footer),
   ].join('\n')
   return { subject, html, text }
 }
@@ -380,6 +388,7 @@ export interface RetractedNoticeInput {
   currency: string
   tripName: string
   tripUrl: string
+  footer?: EmailFooterLinks
 }
 
 export function retractedNoticeSubject(i: Pick<RetractedNoticeInput, 'payerName' | 'amount' | 'currency' | 'tripName'>): string {
@@ -393,8 +402,8 @@ export function renderRetractedNotice(i: RetractedNoticeInput): RenderedNotice {
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.receiverFirstName)},</p>
     <p style="margin:0;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>`
   const footerLine = `You're getting this because ${i.payerName} had told you they paid you on ${i.tripName}. ${OFF_LINE}`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine })
-  const text = [`Hi ${i.receiverFirstName},`, '', lead, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerLine].join('\n')
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine, footer: i.footer })
+  const text = [`Hi ${i.receiverFirstName},`, '', lead, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: retractedNoticeSubject(i), html, text }
 }
 
@@ -406,6 +415,7 @@ export interface ConfirmedNoticeInput {
   tripName: string
   square: boolean
   tripUrl: string
+  footer?: EmailFooterLinks
 }
 
 export function confirmedNoticeSubject(i: Pick<ConfirmedNoticeInput, 'receiverName' | 'amount' | 'currency' | 'tripName'>): string {
@@ -421,8 +431,8 @@ export function renderConfirmedNotice(i: ConfirmedNoticeInput): RenderedNotice {
     <p style="margin:0 0 12px;font-size:15px;color:${INK};">Hi ${escapeHtml(i.payerFirstName)},</p>
     <p style="margin:0;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>`
   const footerLine = `You're getting this because you paid ${i.receiverName} on ${i.tripName}. ${OFF_LINE}`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine })
-  const text = [`Hi ${i.payerFirstName},`, '', lead, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerLine].join('\n')
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine, footer: i.footer })
+  const text = [`Hi ${i.payerFirstName},`, '', lead, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: confirmedNoticeSubject(i), html, text }
 }
 
@@ -433,6 +443,7 @@ export interface DisputedNoticeInput {
   currency: string
   tripName: string
   tripUrl: string
+  footer?: EmailFooterLinks
 }
 
 export function disputedNoticeSubject(i: Pick<DisputedNoticeInput, 'receiverName' | 'amount' | 'currency'>): string {
@@ -448,8 +459,8 @@ export function renderDisputedNotice(i: DisputedNoticeInput): RenderedNotice {
     <p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:${INK};font-weight:600;">${escapeHtml(lead)}</p>
     <p style="margin:0;font-size:14px;line-height:1.5;color:${MUTED};">${escapeHtml(hint)}</p>`
   const footerLine = `You're getting this because you paid ${i.receiverName} on ${i.tripName}. ${OFF_LINE}`
-  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine })
-  const text = [`Hi ${i.payerFirstName},`, '', lead, hint, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerLine].join('\n')
+  const html = renderBrandedEmail({ bodyHtml: body, ctaLabel: `Open ${i.tripName}`, ctaUrl: i.tripUrl, footerLine, footer: i.footer })
+  const text = [`Hi ${i.payerFirstName},`, '', lead, hint, '', `Open ${i.tripName}: ${i.tripUrl}`, '', footerText(footerLine, i.footer)].join('\n')
   return { subject: disputedNoticeSubject(i), html, text }
 }
 

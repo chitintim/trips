@@ -78,6 +78,15 @@ export async function readClosedSectionIds(db: Db, sectionIds: string[]): Promis
   return new Set(rows.filter((s) => isSectionClosed(s)).map((s) => s.id))
 }
 
+/** On the waitlist or not sure, on a trip that asks and has not started: a to-do for everyone is not theirs yet (the app holds it too). */
+export function waitsToBeSure(
+  trip: { confirmation_enabled?: boolean | null; start_date?: string | null; today: string },
+  p: { confirmation_status?: string | null },
+): boolean {
+  if (trip.confirmation_enabled !== true || (trip.start_date && trip.start_date.slice(0, 10) <= trip.today)) return false
+  return ['waitlist', 'interested', 'conditional'].includes(p.confirmation_status ?? '')
+}
+
 export async function collectActions({ db, now, appBaseUrl, trip, participants }: CollectCtx): Promise<ChaseItem[]> {
   if (!chaseScopes(trip, now).planning) return []
   const actions = await readWithFallback<ActionRow>(
@@ -106,6 +115,8 @@ export async function collectActions({ db, now, appBaseUrl, trip, participants }
   const chaseableIds = chaseable.map((p) => p.user_id)
   const joinedAt = new Map(chaseable.map((p) => [p.user_id, p.created_at ?? null]))
   const organisers = participants.filter((p) => p.role === 'organizer').map((p) => p.user_id)
+  // As in the app: a to-do for everyone waits for somebody who may not come (their own to-dos do not).
+  const everyoneIds = chaseable.filter((p) => !waitsToBeSure(trip, p)).map((p) => p.user_id)
 
   const out: ChaseItem[] = []
   for (const { action: a, dueDate, stage } of staged) {
@@ -124,7 +135,7 @@ export async function collectActions({ db, now, appBaseUrl, trip, participants }
       continue
     }
     if (a.assigned_to && !chaseableIds.includes(a.assigned_to)) continue
-    const targets = a.assigned_to ? [a.assigned_to] : chaseableIds
+    const targets = a.assigned_to ? [a.assigned_to] : everyoneIds
     const completedBy = completedByAction.get(a.id) ?? new Set<string>()
     for (const uid of outstandingTargets(targets, a.section_id, completedBy, sectionVoters, closedSectionIds)) {
       if (alreadySent.has(`${a.id}:${uid}:${stage}`)) continue
@@ -132,6 +143,7 @@ export async function collectActions({ db, now, appBaseUrl, trip, participants }
       if (stage === 'overdue' && joinedAfterDueDate(joinedAt.get(uid), dueDate, trip.zone)) continue
       out.push(makeItem(trip, uid, stageKind(stage), 'trip_action', a.id, actionDescription(chip, a.title, trip.name, deadlineLabel), emailLink(appBaseUrl, trip.id, DEEP_LINKS.todo(a.id)), {
         title: `${chip}: ${a.title}`,
+        day: dueDate,
         actionReminder: { actionId: a.id, stage, title: a.title, deadlineLabel, chipLabel: chip, chipTone: stageChipTone(stage) },
       }))
     }

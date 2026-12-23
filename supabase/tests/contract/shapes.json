@@ -1234,6 +1234,14 @@
   "sent.p_section_id:string",
   "sent:object"
  ],
+ "src/lib/queries/useEmailChoices.ts#useEmailChoices.setPersonal table users.update": [
+  "sent.values:array",
+  "sent.values[].personal_emails_enabled:boolean",
+  "sent.values[]:object",
+  "sent.where:array",
+  "sent.where[]:string",
+  "sent:object"
+ ],
  "src/lib/queries/useExpenseUndo.ts#restoreExpense rpc restore_expense": [
   "sent.p_expense_id:string",
   "sent:object"
@@ -1372,6 +1380,17 @@
   "sent.p_mode:string",
   "sent.p_preview:boolean",
   "sent.p_user_id:null",
+  "sent:object"
+ ],
+ "src/lib/queries/useGroupUpdate.ts#useGroupUpdate.emailGroup.send rpc tell_group": [
+  "sent.p_body:string",
+  "sent.p_client_id:string",
+  "sent.p_kind:string",
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useGroupUpdate.ts#useGroupUpdate.queryFn rpc group_updates_go_out": [
+  "sent.p_trip_id:string",
   "sent:object"
  ],
  "src/lib/queries/useInvitationAdminAccounts.ts#useInvitationAdminDetails.queryFn rpc get_invitation_admin_details": [

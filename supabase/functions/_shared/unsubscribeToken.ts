@@ -1,13 +1,14 @@
 /**
  * Signed links for "stop these emails". A token is `base64url(JSON payload) + '.' + base64url(HMAC-SHA256(secret, payloadB64))`.
- * It names one person and one scope: every reminder email ('all') or one trip's ('trip'). It does not expire: an unsubscribe link
+ * It names one person and one scope: every reminder email ('all'), one trip's ('trip'), or the emails about
+ * their money and their place ('personal'). A link only ever names what it stops; no scope is ever widened or reused for another. It does not expire: an unsubscribe link
  * in an old email must keep working. The secret is the function secret UNSUBSCRIBE_SECRET; without it no link is made and the
  * callers leave the header and the footer links out.
  */
 
 export interface UnsubscribeClaims {
   userId: string
-  scope: 'all' | 'trip'
+  scope: 'all' | 'trip' | 'personal'
   tripId?: string
   /** Epoch seconds. */
   issuedAt: number
@@ -66,9 +67,9 @@ export async function verifyUnsubscribeToken(token: string, secret: string): Pro
     const p = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>
     if (typeof p.u !== 'string' || !UUID_RE.test(p.u)) return null
     if (typeof p.i !== 'number' || !Number.isFinite(p.i)) return null
-    if (p.s === 'all') {
+    if (p.s === 'all' || p.s === 'personal') {
       if (p.t !== undefined) return null
-      return { userId: p.u.toLowerCase(), scope: 'all', issuedAt: p.i }
+      return { userId: p.u.toLowerCase(), scope: p.s, issuedAt: p.i }
     }
     if (p.s === 'trip') {
       if (typeof p.t !== 'string' || !UUID_RE.test(p.t)) return null
@@ -107,6 +108,8 @@ export function functionsBaseUrl(): string | null {
 export async function unsubscribeUrlFor(args: {
   userId: string
   tripId?: string
+  /** 'personal' for the emails about money and place; otherwise 'all', or 'trip' when a tripId is given. */
+  scope?: 'personal'
   secret?: string | null
   functionsBaseUrl?: string | null
   now?: Date
@@ -117,7 +120,7 @@ export async function unsubscribeUrlFor(args: {
   if (!base) return null
   const issuedAt = args.now ? Math.floor(args.now.getTime() / 1000) : 0
   const token = await signUnsubscribeToken(
-    args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : { userId: args.userId, scope: 'all', issuedAt },
+    args.tripId ? { userId: args.userId, scope: 'trip', tripId: args.tripId, issuedAt } : { userId: args.userId, scope: args.scope ?? 'all', issuedAt },
     secret,
   )
   return `${base.replace(/\/+$/, '')}/email-unsubscribe?t=${token}`

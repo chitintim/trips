@@ -2,7 +2,7 @@ import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@st
 import { allowedOrigins, isAllowedOrigin } from './paymentNoticeCore.ts'
 import {
   DONE_LABEL,
-  RULE_SENTENCE,
+  ruleSentence,
   assignedFingerprint,
   claimEmailSubject,
   decideReceiptNotice,
@@ -244,12 +244,14 @@ const claimInput = (over: Partial<ClaimEmailInput> = {}): ClaimEmailInput => ({
 Deno.test('table email: subject, items with amounts and ÷, total, deadline, rule, three links, app link', () => {
   const m = renderClaimEmail(claimInput())
   assertEquals(m.subject, 'Tim put you down for £42.00 — Le Bistrot · La Tania')
-  for (const s of ['Steak frites', '£24.00', 'Wine (÷3)', '£18.00', 'Bread (shared by everyone)', 'Your total', '£42.00', 'Reply by Fri 20 Nov, 18:00 UTC.', RULE_SENTENCE]) {
+  for (const s of ['Steak frites', '£24.00', 'Wine (÷3)', '£18.00', 'Bread (shared by everyone)', 'Your total', '£42.00', 'Reply by Fri 20 Nov, 18:00 (UK time).', "Tap what you had. On Fri 20 Nov, what's left is shared out."]) {
     assertStringIncludes(m.text, s)
   }
-  assertStringIncludes(m.html, RULE_SENTENCE)
-  assertStringIncludes(m.html, 'Reply by Fri 20 Nov, 18:00 UTC.')
-  assertEquals(RULE_SENTENCE, "Anything nobody claims by then is split between people who haven't said 'That's everything' (never more than an even share each), and the rest is shared by everyone.")
+  assertStringIncludes(m.html, 'Tap what you had. On Fri 20 Nov, what&#39;s left is shared out.'.replace('&#39;', "'"))
+  assertStringIncludes(m.html, 'Reply by Fri 20 Nov, 18:00 (UK time).')
+  assert(!m.text.includes('UTC'))
+  assertEquals(ruleSentence('2027-01-11T18:00:00Z', 'Europe/London'), "Tap what you had. On Mon 11 Jan, what's left is shared out.")
+  assertEquals(ruleSentence('2027-01-11T18:00:00Z', 'Asia/Hong_Kong'), "Tap what you had. On Tue 12 Jan, what's left is shared out.")
   for (const url of [`/receipt#t=${TOKEN}&a=done`, `/receipt#t=${TOKEN}&a=not_there`, `/receipt#t=${TOKEN}\n`, '/t1?open=claim:e1']) {
     assertStringIncludes(m.text + '\n', url)
   }
@@ -273,7 +275,7 @@ Deno.test('table email for somebody put down for nothing: "tell us what you had"
 
 Deno.test('reminder email: names the deadline in the subject, same links, no payer-assigned wording', () => {
   const m = renderClaimEmail(claimInput({ variant: 'reminder', deadlineIso: '2026-11-18T10:00:00Z' }))
-  assertEquals(m.subject, 'Reminder: Le Bistrot closes Wed 18 Nov, 10:00 UTC · La Tania')
+  assertEquals(m.subject, 'Reminder: Le Bistrot closes Wed 18 Nov, 10:00 (UK time) · La Tania')
   assertStringIncludes(m.text, "You're down for £42.00 so far.")
   assertStringIncludes(m.text, `/receipt#t=${TOKEN}&a=done`)
   const empty = renderClaimEmail(claimInput({ variant: 'reminder', items: [], totalMinor: 0 }))

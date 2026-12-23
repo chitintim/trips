@@ -1,4 +1,4 @@
-import { assertEquals } from 'jsr:@std/assert@1'
+import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { signUnsubscribeToken } from '../_shared/unsubscribeToken.ts'
 import { handleUnsubscribe, type UnsubscribeStore } from './handler.ts'
 
@@ -13,6 +13,8 @@ function fakeStore(over: Partial<UnsubscribeStore> = {}) {
     tripName: () => Promise.resolve('Japan <b>2027</b>'),
     setAllEmails: (u, e) => { calls.push(`all:${u}:${e}`); return Promise.resolve(true) },
     setTripMuted: (t, u, m) => { calls.push(`trip:${t}:${u}:${m}`); return Promise.resolve('ok') },
+    setPersonalEmails: (u, e) => { calls.push(`personal:${u}:${e}`); return Promise.resolve('ok') },
+    choices: () => Promise.resolve({ reminders: true, personal: true }),
     ...over,
   }
   return { store, calls }
@@ -44,7 +46,9 @@ Deno.test('the page asks first ("check" changes nothing), then stops and resumes
     assertEquals([res.status, res.headers.get('access-control-allow-origin')], [200, '*'])
     return await res.json()
   }
-  assertEquals(await ask('check'), { ok: true, state: 'confirm', scope: 'trip', tripName: 'Japan <b>2027</b>' })
+  const { stillComes: still, ...first } = await ask('check')
+  assertEquals(first, { ok: true, state: 'confirm', scope: 'trip', tripName: 'Japan <b>2027</b>' })
+  assert(still.includes('somebody says they paid you'))
   assertEquals(calls, [])
   assertEquals((await ask('stop')).state, 'stopped')
   assertEquals((await ask('resume')).state, 'resumed')
@@ -89,4 +93,45 @@ Deno.test('store problems: missing column is 503, not a member is 400, a thrown 
   assertEquals((await run({ setTripMuted: () => Promise.resolve('not_member') })).status, 400)
   const boom = await run({ setTripMuted: () => Promise.reject(new Error('db down with sam@example.invalid')) })
   assertEquals([boom.status, await boom.text()], [500, '{"ok":false,"state":"error"}'])
+})
+
+Deno.test('every answer says what still comes, for each scope and switch', async () => {
+  const still = async (scope: 'all' | 'trip' | 'personal', now: { reminders: boolean; personal: boolean | null }) => {
+    const t = await tok(scope === 'trip' ? { userId: U, scope, tripId: T, issuedAt: 1 } : { userId: U, scope, issuedAt: 1 })
+    const res = await handleUnsubscribe(json({ t, action: 'stop' }), deps(fakeStore({ choices: () => Promise.resolve(now) }).store))
+    return (await res.json()).stillComes as string
+  }
+  assertEquals(await still('all', { reminders: false, personal: true }), 'Emails still come when somebody says they paid you, when there is a receipt to fill in and when a place is offered to you. Sign-in emails always come.')
+  assertEquals(await still('all', { reminders: false, personal: false }), 'Sign-in emails always come.')
+  assertEquals(await still('all', { reminders: false, personal: null }), 'Sign-in emails always come.') // before the second switch
+  assertEquals(await still('personal', { reminders: true, personal: false }), 'Reminder emails still come, one a day at most. Sign-in emails always come.')
+  assertEquals(await still('personal', { reminders: false, personal: false }), 'Sign-in emails always come.')
+  assert((await still('trip', { reminders: true, personal: true })).includes('other trips'))
+})
+
+Deno.test('a link changes only its own switch, and no old link turns a switch on', async () => {
+  const all = await tok({ userId: U, scope: 'all', issuedAt: 1 })
+  const trip = await tok({ userId: U, scope: 'trip', tripId: T, issuedAt: 1 })
+  const personal = await tok({ userId: U, scope: 'personal', issuedAt: 1 })
+  const form = (t: string, body: string) => new Request(`${BASE}?t=${t}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body })
+  for (const t of [all, trip, personal]) {
+    const { store, calls } = fakeStore()
+    for (const req of [
+      new Request(`${BASE}?t=${t}`), new Request(`${BASE}?t=${t}`, { method: 'HEAD' }), json({ t, action: 'check' }), oneClick(t),
+      form(t, 'action=resume'), form(t, 'List-Unsubscribe=One-Click&action=resume'), form(t, ''),
+    ]) await handleUnsubscribe(req, deps(store))
+    assert(calls.length > 0 && calls.every((c) => (c.startsWith('trip:') ? c.endsWith(':true') : c.endsWith(':false'))), `only stops: ${calls}`)
+    assert(calls.every((c) => c.startsWith(t === all ? 'all:' : t === trip ? 'trip:' : 'personal:')), `only its own switch: ${calls}`)
+  }
+  // the page's "Turn them back on" is the one way back, and an old stop-everything link still reaches only the reminder switch
+  const { store, calls } = fakeStore()
+  await handleUnsubscribe(json({ t: all, action: 'resume' }), deps(store))
+  assertEquals(calls, [`all:${U}:true`])
+})
+
+Deno.test('the personal link before the column exists says "unavailable" and changes nothing else', async () => {
+  const t = await tok({ userId: U, scope: 'personal', issuedAt: 1 })
+  const { store, calls } = fakeStore({ setPersonalEmails: () => Promise.resolve('unavailable') })
+  assertEquals((await handleUnsubscribe(json({ t, action: 'stop' }), deps(store))).status, 503)
+  assertEquals(calls, [])
 })

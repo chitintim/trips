@@ -88,6 +88,8 @@ export interface ChaseItem {
   maxReminders: number
   /** The trip's own settings (quiet hours). */
   settings: ChaseSettings
+  /** The calendar day the item is about (YYYY-MM-DD), for the subject: reply-by, answer-by, due day. */
+  day?: string
   /** True when the sentence carries a clock time (the email then says which zone the times are in). */
   hasTime?: boolean
   decision?: { headline: string; details: string[] }

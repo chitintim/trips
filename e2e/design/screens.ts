@@ -1050,9 +1050,10 @@ export const SCREENS: Screen[] = [
       await c.page.getByRole('button', { name: 'Currency: GBP' }).click()
       await c.page.getByRole('button', { name: 'JPY', exact: true }).click()
       await idle(c.page)
-      const question = c.page.getByText('Which did you mean by 12.505?')
+      const question = c.page.getByRole('group', { name: 'Which amount did you mean?' })
       await expect(question).toBeVisible()
-      await question.scrollIntoViewIfNeeded()
+      // Both choices and, above them, the box they are about.
+      await question.getByRole('button').last().scrollIntoViewIfNeeded()
     },
   },
   {
@@ -1114,6 +1115,8 @@ export const SCREENS: Screen[] = [
       await tap(c, 'save', dialog(c.page).locator('button[type="submit"]'))
       await expect(c.page.getByText(/Someone else changed this/).first()).toBeVisible()
       await idle(c.page)
+      // The two choices, whole, with the buttons under them.
+      await button(dialog(c.page), 'Not now').scrollIntoViewIfNeeded()
     },
   },
 ]

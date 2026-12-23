@@ -76,6 +76,7 @@ export function CurrencyQuestion({ question, onAnswer }: CurrencyQuestionProps) 
         <p className="font-semibold" role="status">
           {question.text}
         </p>
+        <p className="text-meta">No exchange rate is applied. Each answer is what would be saved.</p>
         <div className="mt-2 flex flex-col gap-2">{question.answers.map(answer)}</div>
       </Banner>
     </div>

@@ -307,14 +307,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <Button type="button" variant="primary" fullWidth missing={props.blocked ?? null} aria-describedby={`${formId}-items`} onClick={props.choice.onItemise}>
               {props.choice.label}
             </Button>
-            <p id={`${formId}-items`} className="mb-2 text-center text-meta text-[var(--text-muted)]">
-              Check the items and save. Everyone picks what they had.
+            <p id={`${formId}-items`} className="mb-4 mt-1 text-center text-meta text-[var(--text-muted)]">
+              Opens the items for you to check and save. Then everyone picks what they had.
             </p>
             <Button type="button" variant="secondary" fullWidth aria-describedby={`${formId}-total`} onClick={props.choice.onJustSplit}>
               {draft.splitMode === 'equal' ? 'Split the total equally' : 'Just split the total'}
             </Button>
-            <p id={`${formId}-total`} className="text-center text-meta text-[var(--text-muted)]">
-              One amount for everyone ticked. You add it next.
+            <p id={`${formId}-total`} className="mt-1 text-center text-meta text-[var(--text-muted)]">
+              Stays here, split between everyone ticked. Nothing is saved until you tap Add expense.
             </p>
           </div>
         ) : (

@@ -112,6 +112,10 @@ const type = async (box: HTMLElement, value: string) => {
   fireEvent.change(box, { target: { value } })
   await settle()
 }
+/** The rows of "what others owe": each person's name, what it was and what it will be. */
+const owedRows = () => screen.getAllByRole('listitem').map((li) => li.textContent)
+/** One thing the other person changed, as [its lines before, its lines now]. */
+const theirChange = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('p')].map((p) => [...p.querySelectorAll('span > span')].map((s) => s.textContent))
 const amountBox = () => screen.getByRole('textbox', { name: /^amount$/i }) as HTMLInputElement
 const submit = async () => {
   fireEvent.submit(amountBox().closest('form')!)
@@ -297,7 +301,7 @@ describe('what the component saves, path by path', () => {
     expect(screen.getByText('Saving like this removes the 1 item saved on this expense.')).toBeTruthy()
     await submit()
     // It gives the others a share they did not have: said first.
-    expect(screen.getByText(/What others owe on this changes: Sam ¥0 becomes ¥1,500\./)).toBeTruthy()
+    expect(owedRows()).toContain('Sam was ¥0, now ¥1,500')
     await click('Save anyway')
     expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000 }, splits: [{ amount: 1500 }, { amount: 1500 }] })
     // The database sets these two itself and refuses them from the app.
@@ -318,7 +322,7 @@ describe('what the component saves, path by path', () => {
     editor({ editingExpense: savedTaxi() })
     await type(amountBox(), '20')
     await submit()
-    expect(screen.getByText('What others owe on this changes: Sam £6.00 becomes £10.00.')).toBeTruthy()
+    expect(owedRows()).toContain('Sam was £6.00, now £10.00')
     await click('Save anyway')
     expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 20 }, splits: [{ amount: 10 }, { amount: 10 }] })
   })
@@ -373,7 +377,7 @@ describe('what the component saves, path by path', () => {
     await type(amountBox(), '20')
     await submit()
     await click('Save anyway')
-    expect(screen.getByText('What it was for: was "Taxi", now "Cab".')).toBeTruthy()
+    expect(theirChange('What it was for')).toEqual([['"Taxi"'], ['"Cab"']])
     await click('Continue editing')
     expect((screen.getByRole('textbox', { name: 'What was it for?' }) as HTMLInputElement).value).toBe('Cab')
     await submit()
@@ -563,8 +567,8 @@ describe('third review', () => {
     await pickCurrency('GBP', 'JPY')
     await chooseItemised()
     expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('Which did you mean by 12.505?')).toBeTruthy()
-    await click('£12,505.00')
+    expect(screen.getByText(/^Did you mean 12,505 or 12\.51\?$/)).toBeTruthy()
+    await click('¥12,505')
     expect((screen.getByRole('textbox', { name: 'Line total' }) as HTMLInputElement).value).toBe('12505')
   })
 
@@ -576,8 +580,8 @@ describe('third review', () => {
     expect(screen.queryByRole('button', { name: /Add ¥/ })).toBeNull()
     await submit()
     expect(writes.plain).not.toHaveBeenCalled()
-    expect(screen.getByText('Which did you mean by 12.505?')).toBeTruthy()
-    await click('£12,505.00')
+    expect(screen.getByText(/^Did you mean 12,505 or 12\.51\?$/)).toBeTruthy()
+    await click('¥12,505')
     await submit()
     expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 12505, draft: { currency: 'JPY' } })
   })
@@ -694,7 +698,7 @@ describe('fourth review: who is charged', () => {
     await chooseItemised()
     fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
     await settle()
-    await click('£1,234.00')
+    await click('¥1,234')
     expect((screen.getByRole('textbox', { name: 'Tip' }) as HTMLInputElement).value).toBe('1234')
   })
 
@@ -741,7 +745,8 @@ describe('fifth review: people who have left keep their charge', () => {
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
     await click('Save, then who had what')
     expect(writes.reitemise).not.toHaveBeenCalled()
-    expect(screen.getByText(/Sam's share of the leftovers will be reset\. What they owe on this: Sam ¥1,500 becomes ¥0\./)).toBeTruthy()
+    expect(screen.getByText("Sam's share of the leftovers will be reset.")).toBeTruthy()
+    expect(owedRows()).toContain('Sam was ¥1,500, now ¥0')
     await click('Save anyway')
     expect(writes.reitemise).toHaveBeenCalledTimes(1)
   })
@@ -792,7 +797,8 @@ describe('sixth review', () => {
     server.now = { expense: { claims: [claim('u2', 3000, { leftover_quantity: 1, leftover_amount: 3000 })] } }
     writes.preview.mockResolvedValue({ clearedUserIds: [], reconfirmUserIds: [], clearedClaims: 0, leftoversCleared: true })
     await tip()
-    expect(screen.getByText(/The leftovers were shared out again while you were editing\..*Sam ¥3,000 becomes ¥0/)).toBeTruthy()
+    expect(screen.getByText('The leftovers were shared out again while you were editing.')).toBeTruthy()
+    expect(owedRows()).toContain('Sam was ¥3,000, now ¥0')
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -800,7 +806,8 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { claims: [claim('u2', 3000)] } }
     await tip()
-    expect(screen.getByText(/Sam claimed an item while you were editing\..*Sam ¥3,000 becomes ¥3,300/)).toBeTruthy()
+    expect(screen.getByText('Sam claimed an item while you were editing.')).toBeTruthy()
+    expect(owedRows()).toContain('Sam was ¥3,000, now ¥3,300')
     expect(writes.reitemise).not.toHaveBeenCalled()
     await click('Save anyway')
     expect(writes.reitemise).toHaveBeenCalledTimes(1)
@@ -837,7 +844,7 @@ describe('sixth review', () => {
     editor({ editingExpense: savedDinner() })
     server.now = { expense: { description: 'Lunch' } }
     await tip()
-    expect(screen.getByText('What it was for: was "Dinner", now "Lunch".')).toBeTruthy()
+    expect(theirChange('What it was for')).toEqual([['"Dinner"'], ['"Lunch"']])
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -857,7 +864,7 @@ describe('sixth review', () => {
       await type(amountBox(), '66')
       await submit()
       expect(writes.update).not.toHaveBeenCalled()
-      expect(screen.getByText(new RegExp(`What others owe on this changes: Sam ${words}`))).toBeTruthy()
+      expect(owedRows()).toContain(`Sam was ${words.replace(' becomes ', ', now ')}`)
       await click('Save anyway')
       expect(writes.update).toHaveBeenCalledTimes(1)
     },
@@ -868,7 +875,8 @@ describe('sixth review', () => {
     await click(/Mar|Today/)
     await type(screen.getByLabelText('Date'), '2026-03-05')
     await submit()
-    expect(screen.getByText(/In GBP: Sam £3\.00 becomes £6\.00\./)).toBeTruthy()
+    expect(screen.getByText('The exchange rate changes.')).toBeTruthy()
+    expect(owedRows()).toContainEqual(expect.stringContaining('Sam was £3.00, now £6.00'))
     expect(writes.update).not.toHaveBeenCalled()
   })
 
@@ -880,7 +888,8 @@ describe('sixth review', () => {
     await type(screen.getByLabelText('Date'), '2026-03-05')
     await chooseItemised()
     await click('Save, then who had what')
-    expect(screen.getByText(/The exchange rate changes, so what people owe in GBP changes: Sam £15\.00 becomes £3,000\.00\./)).toBeTruthy()
+    expect(screen.getByText('The exchange rate changes.')).toBeTruthy()
+    expect(owedRows()).toContain('Sam was £15.00, now £3,000.00¥3,000 on the receipt, as before')
     expect(writes.reitemise).not.toHaveBeenCalled()
   })
 
@@ -918,7 +927,10 @@ describe('seventh review: a save writes only what this person changed, relative 
     refuseOnce(theirs)
     await rename('Cab')
     await submit()
-    expect(screen.getByText(/Amount and split: was £60\.00: Alex £20\.00, Sam £20\.00, Cy £20\.00, now £60\.00: Alex £30\.00, Sam £10\.00, Cy £20\.00\./)).toBeTruthy()
+    expect(theirChange('Amount and split')).toEqual([
+      ['£60.00 in total', 'Alex £20.00', 'Sam £20.00', 'Cy £20.00'],
+      ['£60.00 in total', 'Alex £30.00', 'Sam £10.00', 'Cy £20.00'],
+    ])
     await click('Continue editing')
     await submit()
     const sent = writes.update.mock.calls[1][0]
@@ -936,10 +948,10 @@ describe('seventh review: a save writes only what this person changed, relative 
     expect(writes.update).not.toHaveBeenCalled()
     await click('Continue editing')
     expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    await click(/^Keep yours: £66/)
+    await click(/^Use my £66\.00 split/)
     await click('Continue editing')
     await submit()
-    expect(screen.getByText(/What others owe on this changes: Sam £10\.00 becomes £22\.00/)).toBeTruthy()
+    expect(owedRows()).toContain('Sam was £10.00, now £22.00')
     await click('Save anyway')
     expect(writes.update.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 66 } })
   })
@@ -950,7 +962,7 @@ describe('seventh review: a save writes only what this person changed, relative 
     server.now = { expense: { paid_by: 'u2' } }
     await rename('Cab')
     await submit()
-    expect(screen.getByText('Who paid: was Alex, now Sam.')).toBeTruthy()
+    expect(theirChange('Who paid')).toEqual([['Alex'], ['Sam']])
     await click('Continue editing')
     await submit()
     expect(writes.update.mock.calls[0][0].expense).toEqual({ description: 'Cab' })
@@ -966,15 +978,15 @@ describe('seventh review: a save writes only what this person changed, relative 
   }
 
   it.each([
-    ['a line they added is kept', { amount: 3900, line_items: [ramen, dessert] }, /Added: Dessert ¥900\./, ['Saved ramen', 'Dessert']],
-    ['a price they changed is kept', { amount: 4000, line_items: [{ ...ramen, unit_price: 4000, subtotal: 4000, total_amount: 4000 }] }, /Saved ramen: was Saved ramen ¥3,000, now Saved ramen ¥4,000\./, ['Saved ramen']],
-    ['their payer is kept', { paid_by: 'u2' }, /Who paid: was Alex, now Sam\./, ['Saved ramen']],
-  ])('items, changed before the first read: %s', async (_name, change, words, names) => {
+    ['a line they added is kept', { amount: 3900, line_items: [ramen, dessert] }, ['Added: Dessert', [['not there'], ['Dessert ¥900']]], ['Saved ramen', 'Dessert']],
+    ['a price they changed is kept', { amount: 4000, line_items: [{ ...ramen, unit_price: 4000, subtotal: 4000, total_amount: 4000 }] }, ['Saved ramen', [['Saved ramen ¥3,000'], ['Saved ramen ¥4,000']]], ['Saved ramen']],
+    ['their payer is kept', { paid_by: 'u2' }, ['Who paid', [['Alex'], ['Sam']]], ['Saved ramen']],
+  ])('items, changed before the first read: %s', async (_name, change, [what, rows], names) => {
     editor({ editingExpense: savedDinner() })
     server.early = true
     server.now = { expense: change }
     await tipAndSave()
-    expect(screen.getByText(words)).toBeTruthy()
+    expect(theirChange(what as string)).toEqual(rows)
     expect(writes.reitemise).not.toHaveBeenCalled()
     await click('Continue editing')
     await click('Save, then who had what')
@@ -1040,7 +1052,7 @@ describe('eighth review', () => {
     server.now = theirAmount
     await typeItems()
     await save()
-    await click(/^Keep yours: £12\.00 by items \(Cab there £12\.00\)/)
+    await click(/^Use my £12\.00 items/)
     await click('Continue editing')
     await save()
     await confirmIfAsked()
@@ -1053,7 +1065,7 @@ describe('eighth review', () => {
     server.now = theirAmount
     await typeItems()
     await save()
-    await click(/^Use theirs: £20\.00/)
+    await click(/^Keep the new £20\.00 split/)
     await click('Continue editing')
     await submit()
     expect(screen.getByText('Nothing to change')).toBeTruthy()
@@ -1077,7 +1089,7 @@ describe('eighth review', () => {
     })
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
     await save()
-    expect(screen.getByText('What it was for: was "Dinner", now "Lunch".')).toBeTruthy()
+    expect(theirChange('What it was for')).toEqual([['"Dinner"'], ['"Lunch"']])
     expect(screen.queryByText('Itemised expense updated')).toBeNull()
   })
 
@@ -1111,7 +1123,7 @@ describe('eighth review', () => {
 describe('ninth review', () => {
   const theirAmount = { expense: { amount: 20, splits: [{ user_id: 'u1', split_type: 'equal', amount: 10 }, { user_id: 'u2', split_type: 'equal', amount: 10 }], updated_at: 'z' } }
   const keepMine = async () => {
-    await click(/^Keep yours:/)
+    await click(/^Use my /)
     await click('Continue editing')
   }
   const typeItems = async (total: string) => {
@@ -1131,7 +1143,7 @@ describe('ninth review', () => {
     if (screen.queryByRole('button', { name: /^Discard/ })) await click(/^Discard/)
     await submit()
     expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    expect(screen.getByText(/now £20\.00: Alex £10\.00, Sam £10\.00\./)).toBeTruthy()
+    expect(theirChange('Amount and split')[1]).toEqual(['£20.00 in total', 'Alex £10.00', 'Sam £10.00'])
     expect(writes.update).not.toHaveBeenCalled()
     await click('Continue editing')
     await submit()
@@ -1149,7 +1161,7 @@ describe('ninth review', () => {
     await type(amountBox(), '34')
     await submit()
     expect(screen.getByText('Someone else changed this')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Keep yours: £34\.00/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Use my £34\.00 split/ })).toBeTruthy()
     await keepMine()
     await submit()
     await click('Save anyway')

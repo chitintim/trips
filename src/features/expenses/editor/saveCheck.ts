@@ -8,6 +8,7 @@ import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
 import { receiptEffects, type PersonChange, type TripPerson } from '../itemized/receiptEffects'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Owed, OwedRow } from './OwedList'
 
 /** A saved expense as it stands at one moment. */
 export interface Snapshot {
@@ -119,6 +120,8 @@ export interface Check {
   text: string | null
   /** What everybody but the person saving should owe on this afterwards. */
   expected: Record<string, number>
+  /** The same, to be shown as a list. */
+  owed?: Owed
   /** `updated_at` of what this was worked out from (claims, answers and shared leftovers move it). */
   at?: string
 }
@@ -177,7 +180,54 @@ export function checkReceiptSave(input: {
     nameOf,
   })
   const text = [...since.notices, changesText(changes, write.header.currency, nameOf), rate].filter(Boolean).join(' ')
-  return { blocked: null, notices: since.notices, changes, text: text || null, expected, at: e.updated_at }
+  const owed = owedList({
+    people: now.people,
+    payer: write.header.paid_by,
+    nameOf,
+    currency: write.header.currency,
+    baseCurrency: input.baseCurrency,
+    oldRate: e.fx_rate,
+    newRate: write.header.fx_rate === undefined ? e.fx_rate : write.header.fx_rate,
+    amounts: Object.entries(expected).map(([userId, after]) => ({ userId, was: owedBy(e)[userId] ?? 0, now: after })),
+  })
+  const names = (pick: (c: PersonChange) => boolean) => changes.filter(pick).map((c) => nameOf(c.userId))
+  const notes = [...since.notices]
+  if (names((c) => c.leftovers).length) notes.push(`${theirs(names((c) => c.leftovers))} of the leftovers will be reset.`)
+  if (names((c) => c.table).length) notes.push('Items shared by the whole table will be split again.')
+  if (rate) notes.push('The exchange rate changes.')
+  return { blocked: null, notices: since.notices, changes, text: text || null, owed: { rows: owed, notes }, expected, at: e.updated_at }
+}
+
+/** One row per person whose figure moves: in the trip's currency where there is a rate, with the expense's own beside it. Amounts are minor units. */
+export function owedList(input: {
+  amounts: Array<{ userId: string; was: number; now: number }>
+  people: TripPerson[]
+  payer: string
+  nameOf: NameOf
+  currency: string
+  wasCurrency?: string
+  baseCurrency: string
+  oldRate?: number | null
+  newRate?: number | null
+}): OwedRow[] {
+  const { amounts, people, payer, nameOf, currency, baseCurrency, oldRate, newRate } = input
+  const wasCurrency = input.wasCurrency ?? currency
+  const rows: OwedRow[] = []
+  for (const a of amounts) {
+    const left = people.some((p) => p.user_id === a.userId && p.active === false)
+    const name = `${nameOf(a.userId)}${a.userId === payer ? ' (paid)' : ''}${left ? ' (left the trip)' : ''}`
+    const own = { was: formatMoneyMinor(a.was, wasCurrency), now: formatMoneyMinor(a.now, currency) }
+    const inTrip = (minor: number, from: string, rate: number | null | undefined) => (from === baseCurrency ? minor : rate ? convertToBaseMinor(minor, from, baseCurrency, rate) : null)
+    const was = inTrip(a.was, wasCurrency, oldRate)
+    const is = inTrip(a.now, currency, newRate)
+    const moved = a.was !== a.now || (wasCurrency !== currency && a.now !== 0)
+    if (currency === baseCurrency || was === null || is === null) {
+      if (moved) rows.push({ userId: a.userId, name, ...own })
+    } else if (moved || was !== is) {
+      rows.push({ userId: a.userId, name, was: formatMoneyMinor(was, baseCurrency), now: formatMoneyMinor(is, baseCurrency), also: moved ? `On the receipt: was ${own.was}, now ${own.now}` : `${own.now} on the receipt, as before` })
+    }
+  }
+  return rows
 }
 
 /** Claims the database cleared that nobody was told about: made between the check and the write. */

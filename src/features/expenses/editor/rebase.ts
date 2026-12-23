@@ -32,6 +32,17 @@ export interface Conflict {
   label: string
   yours: string
   theirs: string
+  /** The two cards: what each will save. */
+  mineTitle: string
+  theirsTitle: string
+  mineLines?: string[]
+  theirsLines?: string[]
+}
+/** One thing the other person changed: what it was and what it is, or (where both read the same) only that it was saved again. */
+export interface ChangedRow {
+  name: string
+  was?: string[]
+  now?: string[]
 }
 export type Choices = Record<string, 'mine' | 'theirs'>
 export interface Rebased {
@@ -40,6 +51,8 @@ export interface Rebased {
   conflicts: Conflict[]
   /** What the other person changed, in words. */
   changes: string[]
+  /** The same, as rows to show. */
+  rows: ChangedRow[]
   /** How it is split now comes from their copy, not from what this person had on screen. */
   theirSplit: boolean
 }
@@ -76,19 +89,50 @@ function moneyWords(d: ExpenseWizardDraft, lines: boolean, nameOf: NameOf): stri
   return `${total}: ${rows.map((r) => `${nameOf(r.user_id)} ${formatMoney(r.amount, d.currency)}`).join(', ')}`
 }
 
+/** The amount and who has what, a line each. */
+function moneyLines(d: ExpenseWizardDraft, lines: boolean, nameOf: NameOf): string[] {
+  const words = moneyWords(d, lines, nameOf)
+  if (lines) {
+    const items = d.items?.lineItems ?? []
+    return [`${words.slice(0, words.indexOf(' by items'))} by items`, ...items.map((l) => lineWords(l, d.currency)), `For ${peopleAtMeal(d).map(nameOf).join(', ')}`]
+  }
+  const at = words.indexOf(': ')
+  return at < 0 ? [words] : [`${words.slice(0, at)} in total`, ...words.slice(at + 2).split(', ')]
+}
+
+/** What a header field is called on a card. */
+const THING: Record<string, string> = { description: 'title', vendorName: 'shop', category: 'category', paymentDate: 'date', paidBy: 'payer', receiptPath: 'photo', fxRateOverride: 'rate', people: 'list of people' }
+
 export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, theirs: ExpenseWizardDraft, choices: Choices, nameOf: NameOf): Rebased {
   const conflicts: Conflict[] = []
   const changes: string[] = []
+  const rows: ChangedRow[] = []
+  const row = (name: string, was: string[], now: string[]) => rows.push(was.join('\n') === now.join('\n') ? { name } : { name, was, now })
   let draft: ExpenseWizardDraft = { ...mine }
 
   /** Which side a group of fields comes from. */
-  const side = (id: string, label: string, key: (d: ExpenseWizardDraft) => string, words: (d: ExpenseWizardDraft) => string): 'mine' | 'theirs' => {
+  const side = (
+    id: string,
+    label: string,
+    key: (d: ExpenseWizardDraft) => string,
+    words: (d: ExpenseWizardDraft) => string,
+    card?: { lines: (d: ExpenseWizardDraft) => string[]; title: (d: ExpenseWizardDraft, whose: 'mine' | 'theirs') => string },
+  ): 'mine' | 'theirs' => {
     const [was, me, them] = [key(base), key(mine), key(theirs)]
     if (them === was) return 'mine'
     const [before, now] = [words(base), words(theirs)]
     changes.push(before === now ? `${label}: changed by them.` : `${label}: was ${before}, now ${now}.`)
+    row(label, card ? card.lines(base) : [words(base)], card ? card.lines(theirs) : [words(theirs)])
     if (me === was || me === them) return 'theirs'
-    conflicts.push({ id, label, yours: words(mine), theirs: words(theirs) })
+    conflicts.push({
+      id,
+      label,
+      yours: words(mine),
+      theirs: words(theirs),
+      mineTitle: card ? card.title(mine, 'mine') : `Use my ${THING[id] ?? label}: ${words(mine)}`,
+      theirsTitle: card ? card.title(theirs, 'theirs') : `Keep the new ${THING[id] ?? label}: ${words(theirs)}`,
+      ...(card && { mineLines: card.lines(mine), theirsLines: card.lines(theirs) }),
+    })
     return choices[id] ?? 'theirs'
   }
   const take = <K extends keyof ExpenseWizardDraft>(fields: K[]) => {
@@ -112,7 +156,13 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
     const typed = (d: ExpenseWizardDraft) => (hasItems(d.items) ? itemsKey(d) : null)
     const byLines = (d: ExpenseWizardDraft) => hasItems(d.items) && (d.splitMode === 'itemized' || typed(d) !== typed(base))
     const key = (d: ExpenseWizardDraft) => json([moneyKey(d), peopleKey(d), typed(d)])
-    const from = side('money', 'Amount and split', key, (d) => moneyWords(d, byLines(d), nameOf))
+    const from = side('money', 'Amount and split', key, (d) => moneyWords(d, byLines(d), nameOf), {
+      lines: (d) => moneyLines(d, byLines(d), nameOf),
+      title: (d, whose) => {
+        const total = moneyLines(d, byLines(d), nameOf)[0].replace(/ (in total|by items)$/, '')
+        return `${whose === 'mine' ? 'Use my' : 'Keep the new'} ${total} ${byLines(d) ? 'items' : 'split'}`
+      },
+    })
     if (from === 'theirs') {
       take(['amount', 'money', 'currency', 'figures', 'splitMode', 'splitEntries', 'nightsWeightingApplied', 'participantIds', 'atMeal', 'items'])
     } else if (draft.items) {
@@ -120,7 +170,7 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
       const still = new Set(theirs.items?.lineItems.map((l) => l.existingLineItemId))
       draft.items = { ...draft.items, lineItems: draft.items.lineItems.map((l) => (l.existingLineItemId && !still.has(l.existingLineItemId) ? { ...l, existingLineItemId: undefined } : l)) }
     }
-    return { draft: { ...draft, removed: undefined }, conflicts, changes, theirSplit: from === 'theirs' }
+    return { draft: { ...draft, removed: undefined }, conflicts, changes, rows, theirSplit: from === 'theirs' }
   }
 
   if (side('people', "Who it's for", peopleKey, (d) => peopleAtMeal(d).map(nameOf).join(', ')) === 'theirs') take(['participantIds', 'atMeal'])
@@ -135,8 +185,17 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
     const [ka, kb, kc] = [a, b, c].map((l) => (l ? lineKey(l) : null))
     if (kc === ka) return b
     changes.push(c ? (a ? `${a.nameOriginal}: was ${lineWords(a, cur)}, now ${lineWords(c, cur)}.` : `Added: ${lineWords(c, cur)}.`) : `Deleted: ${lineWords(a, cur)}.`)
+    const name = (a ?? c)!.nameOriginal || 'Item'
+    row(c ? (a ? name : `Added: ${name}`) : `Deleted: ${name}`, a ? [lineWords(a, cur)] : ['not there'], c ? [lineWords(c, cur)] : ['deleted'])
     if (kb === ka || kb === kc) return c
-    conflicts.push({ id, label: (a ?? c)!.nameOriginal || 'Item', yours: lineWords(b, cur), theirs: lineWords(c, cur) })
+    conflicts.push({
+      id,
+      label: name,
+      yours: lineWords(b, cur),
+      theirs: lineWords(c, cur),
+      mineTitle: b ? `Use my ${lineWords(b, cur)}` : `Delete ${name}, as I did`,
+      theirsTitle: c ? `Keep the new ${lineWords(c, cur)}` : `Delete ${name}, as they did`,
+    })
     return choices[id] === 'mine' ? b : c
   }
   for (const l of them.lineItems) {
@@ -157,9 +216,10 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
   if (adjustKey(them) !== adjustKey(was)) {
     const words = (d: ItemizedDraft) => `tip ${formatMoney(d.adjustments.tipMinor / 100, cur)}, discount ${formatMoney(d.adjustments.discountMinor / 100, cur)}`
     changes.push('Tax, service, tip or discount changed.')
+    row('Tax, service, tip and discount', [words(was)], [words(them)])
     if (adjustKey(me) === adjustKey(was)) adjust = them
     else if (adjustKey(me) !== adjustKey(them)) {
-      conflicts.push({ id: 'adjustments', label: 'Tax, service, tip and discount', yours: words(me), theirs: words(them) })
+      conflicts.push({ id: 'adjustments', label: 'Tax, service, tip and discount', yours: words(me), theirs: words(them), mineTitle: `Use my ${words(me)}`, theirsTitle: `Keep the new ${words(them)}` })
       if (choices.adjustments !== 'mine') adjust = them
     }
   }
@@ -182,7 +242,7 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
     },
     removed: undefined,
   }
-  return { draft, conflicts, changes, theirSplit: false }
+  return { draft, conflicts, changes, rows, theirSplit: false }
 }
 
 const norm = (v: unknown) => (v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v.trim() : v)

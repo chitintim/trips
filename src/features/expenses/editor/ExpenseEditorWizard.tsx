@@ -21,7 +21,7 @@ import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '..
 import { todayLocal } from '../../../lib/localDate'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { toMinorUnits } from '../../../lib/money'
+import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
 import { createSubmitGuard } from './submitGuard'
@@ -34,9 +34,9 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
-import { checkReceiptSave, checkSplitSave, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { checkReceiptSave, checkSplitSave, owedList, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
 import { readFresh } from './freshReceipt'
-import { toItemsWarning } from './conversionWarning'
+import { OwedList, type Owed } from './OwedList'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -441,7 +441,7 @@ export function ExpenseEditorWizard({
     />
   )
   /** A save that moves what other people owe, said before it is made. */
-  const [confirming, setConfirming] = useState<{ text: string; go: () => void } | null>(null)
+  const [confirming, setConfirming] = useState<(Owed & { go: () => void }) | null>(null)
 
   const duplicates = useMemo(
     () =>
@@ -598,7 +598,26 @@ export function ExpenseEditorWizard({
           })
         : null
       if (warning && !agreed) {
-        setConfirming({ text: warning, go: () => void handleSubmit(true) })
+        const minor = (list: Array<{ user_id: string; amount: number }>, id: string, currency: string) => toMinorUnits(Number(list.find((s) => s.user_id === id)?.amount ?? 0), currency)
+        const ids = [...new Set([...(was.splits ?? []), ...splitRows].map((s) => s.user_id))]
+        const amounts = ids.map((userId) => ({ userId, was: minor(was.splits ?? [], userId, was.currency), now: minor(splitRows, userId, seen.currency) }))
+        const listed = owedList({
+          amounts: amounts.filter((a) => a.userId !== user.id),
+          people: stored.people,
+          payer: seen.paidBy,
+          nameOf,
+          wasCurrency: was.currency,
+          currency: seen.currency,
+          baseCurrency: trip.base_currency,
+          oldRate: was.fx_rate,
+          newRate: fx.forSplits.fx_rate,
+        })
+        const mine = amounts.find((a) => a.userId === user.id && a.was !== a.now)
+        const notes = [
+          was.fx_rate && fx.forSplits.fx_rate && Number(was.fx_rate) !== Number(fx.forSplits.fx_rate) ? 'The exchange rate changes.' : null,
+          mine ? `Your share was ${formatMoney(fromMinorUnits(mine.was, was.currency), was.currency)}, now ${formatMoney(fromMinorUnits(mine.now, seen.currency), seen.currency)}.` : null,
+        ].filter((n): n is string => !!n)
+        setConfirming({ rows: listed, notes, go: () => void handleSubmit(true) })
         return
       }
       if (path === 'convert') {
@@ -747,9 +766,19 @@ export function ExpenseEditorWizard({
     if (check.blocked) throw Object.assign(new Error(check.blocked), { plain: true })
     if (!wasItemized) {
       // A plain split turned into items: nobody owes anything for it until they say what they had.
-      const warning = toItemsWarning((now.expense.splits ?? []).filter((r) => r.user_id !== user.id), now.expense.currency, nameOf)
-      const detail = [...check.notices, warning].filter(Boolean).join(' ')
-      return detail ? { userIds: [], detail } : null
+      const others = (now.expense.splits ?? []).filter((r) => r.user_id !== user.id)
+      const rows = owedList({
+        amounts: others.map((r) => ({ userId: r.user_id, was: toMinorUnits(Number(r.amount), now.expense.currency), now: 0 })),
+        people: now.people,
+        payer: header.paid_by,
+        nameOf,
+        currency: now.expense.currency,
+        baseCurrency: trip.base_currency,
+        oldRate: now.expense.fx_rate,
+        newRate: now.expense.fx_rate,
+      })
+      const notes = [...check.notices, rows.length ? 'This replaces the split: they will owe nothing for it until they say what they had.' : null].filter((n): n is string => !!n)
+      return rows.length || notes.length ? { userIds: [], owed: { rows, notes } } : null
     }
     said.current = check
     let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
@@ -766,8 +795,9 @@ export function ExpenseEditorWizard({
     const reconfirmUserIds = preview.reconfirmUserIds.filter((id) => id !== user.id)
     // The database says leftovers go: said even where the figures above name nobody for it.
     const unnamed = preview.leftoversCleared && !check.changes.some((c) => c.leftovers) && (now.expense.claims ?? []).some((c) => c.user_id !== user.id && Number(c.leftover_quantity ?? 0) + Number(c.leftover_amount ?? 0) > 0)
-    const detail = [check.text, unnamed ? 'Shared leftovers will be reset.' : null].filter(Boolean).join(' ')
-    return userIds.length > 0 || reconfirmUserIds.length > 0 || detail ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, detail } : null
+    const tell = check.text || unnamed
+    const owed = tell && check.owed ? { rows: check.owed.rows, notes: [...check.owed.notes, ...(unnamed ? ['Shared leftovers will be reset.'] : [])] } : null
+    return userIds.length > 0 || reconfirmUserIds.length > 0 || owed ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, owed } : null
   }
 
   const handleItemizedSave = async (params: ItemizedSaveParams): Promise<boolean> => {
@@ -1296,14 +1326,13 @@ export function ExpenseEditorWizard({
       {rebaseSheet}
 
       {confirming && (
-        <Modal isOpen onClose={() => setConfirming(null)} title="Change what people owe?" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
-          <p className="text-body text-[var(--text-secondary)]">{confirming.text}</p>
-          <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirming(null)}>
-              Keep editing
-            </Button>
+        <Modal isOpen onClose={() => setConfirming(null)} title="This changes what others owe" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+          <OwedList rows={confirming.rows} notes={confirming.notes} />
+          <div className="mt-4 flex flex-col gap-2">
             <Button
               variant="danger"
+              fullWidth
+              write
               onClick={() => {
                 const { go } = confirming
                 setConfirming(null)
@@ -1311,6 +1340,9 @@ export function ExpenseEditorWizard({
               }}
             >
               Save anyway
+            </Button>
+            <Button variant="ghost" fullWidth onClick={() => setConfirming(null)}>
+              Keep editing
             </Button>
           </div>
         </Modal>

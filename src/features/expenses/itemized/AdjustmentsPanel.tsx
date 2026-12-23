@@ -4,7 +4,7 @@ import { fromMinorUnits } from '../../../lib/money'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { computeDraftReconciliation, type ItemizedDraft } from './itemizedState'
+import { computeDraftReconciliation, setPrintedTotal, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
 export interface AdjustmentsPanelProps {
@@ -26,7 +26,17 @@ const MODE_OPTIONS: Array<{ value: AdjustmentMode; label: string }> = [
  */
 export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
   const reconciliation = computeDraftReconciliation(draft)
+  const printedRead = draft.printedTotal.trim() === '' || (draft.printed?.text === draft.printedTotal && draft.printed.minor !== null) ? null : parseMoneyInput(draft.printedTotal, draft.currency)
+  const printedProblem = printedRead && !printedRead.ok ? printedRead.reason : undefined
 
+  /** A money box's edit: its amount, or, when it cannot be read, its text kept (and nothing saves until it is put right). */
+  const commit = (field: AdjustmentField, next: ItemizedDraft, text: string | null) => {
+    const unreadable = { ...next.unreadable }
+    if (text === null) delete unreadable[field]
+    else unreadable[field] = text
+    onChange({ ...next, unreadable: Object.keys(unreadable).length ? unreadable : undefined })
+  }
+  const box = (field: AdjustmentField) => ({ currency: draft.currency, unreadable: draft.unreadable?.[field] })
   const updateTax = (patch: Partial<ItemizedDraft['adjustments']['tax']>) =>
     onChange({ ...draft, adjustments: { ...draft.adjustments, tax: { ...draft.adjustments.tax, ...patch } } })
 
@@ -53,29 +63,19 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
 
       {/* Tip + discount */}
       <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput
-          label="Tip"
-          currency={draft.currency}
-          minor={draft.adjustments.tipMinor}
-          onCommit={(tipMinor) => onChange({ ...draft, adjustments: { ...draft.adjustments, tipMinor } })}
-        />
-        <FlatMinorInput
-          label="Discount"
-          currency={draft.currency}
-          minor={draft.adjustments.discountMinor}
-          onCommit={(discountMinor) => onChange({ ...draft, adjustments: { ...draft.adjustments, discountMinor } })}
-        />
+        <FlatMinorInput label="Tip" {...box('tip')} minor={draft.adjustments.tipMinor} onCommit={(tipMinor, text) => commit('tip', { ...draft, adjustments: { ...draft.adjustments, tipMinor } }, text)} />
+        <FlatMinorInput label="Discount" {...box('discount')} minor={draft.adjustments.discountMinor} onCommit={(discountMinor, text) => commit('discount', { ...draft, adjustments: { ...draft.adjustments, discountMinor } }, text)} />
       </div>
 
       {/* Flat amounts printed on the receipt (no percent): added on top of the items. */}
       <div className="grid grid-cols-2 gap-3">
-        <FlatMinorInput label="Service (amount)" currency={draft.currency} minor={draft.flatServiceMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatServiceMinor: m })} />
-        <FlatMinorInput label="Tax (amount)" currency={draft.currency} minor={draft.flatTaxMinor ?? 0} onCommit={(m) => onChange({ ...draft, flatTaxMinor: m })} />
+        <FlatMinorInput label="Service (amount)" {...box('service')} minor={draft.flatServiceMinor ?? 0} onCommit={(m, text) => commit('service', { ...draft, flatServiceMinor: m }, text)} />
+        <FlatMinorInput label="Tax (amount)" {...box('tax')} minor={draft.flatTaxMinor ?? 0} onCommit={(m, text) => commit('tax', { ...draft, flatTaxMinor: m }, text)} />
         <FlatMinorInput
           label="Rounding"
-          currency={draft.currency}
+          {...box('rounding')}
           minor={draft.roundingMinor ?? 0}
-          onCommit={(m) => onChange({ ...draft, roundingMinor: m })}
+          onCommit={(m, text) => commit('rounding', { ...draft, roundingMinor: m }, text)}
           allowNegative
           helperText="Can be negative"
         />
@@ -85,7 +85,8 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
         label="Printed total (from receipt)"
         inputMode="decimal"
         value={draft.printedTotal}
-        onChange={(e) => onChange({ ...draft, printedTotal: e.target.value })}
+        onChange={(e) => onChange(setPrintedTotal(draft, e.target.value))}
+        error={printedProblem}
       />
 
       {/* Live reconciliation bar */}
@@ -151,13 +152,15 @@ function PercentQuickSelects({ value, onChange }: { value: number; onChange: (pe
 
 /**
  * Money field in minor units with its own text state, so half-typed values
- * ("1.", "-") are not rewritten under the user's fingers. Resets from the
- * outside only when the committed amount changes (e.g. a one-tap fix).
+ * ("1.", "-") are not rewritten under the user's fingers. The text is read once,
+ * as it is typed; it is rewritten from outside only when the held amount (or
+ * its currency) changes, e.g. by a one-tap fix.
  */
 function FlatMinorInput({
   label,
   currency,
   minor,
+  unreadable,
   onCommit,
   allowNegative,
   helperText,
@@ -165,32 +168,33 @@ function FlatMinorInput({
   label: string
   currency: string
   minor: number
-  onCommit: (minor: number) => void
+  unreadable?: string
+  /** `text` is set when what was typed cannot be read as an amount. */
+  onCommit: (minor: number, text: string | null) => void
   allowNegative?: boolean
   helperText?: string
 }) {
   const format = (m: number) => (m === 0 ? '' : String(fromMinorUnits(m, currency)))
-  const parse = (t: string) => {
+  const read = (t: string) => {
     const negative = allowNegative && /^\s*[-−–]/.test(t)
-    const r = parseMoneyInput(t.replace(/^\s*[-−–+]/, ''), currency)
-    return r.ok ? (negative ? -r.minor : r.minor) : 0
+    const r = parseMoneyInput(allowNegative ? t.replace(/^\s*[-−–+]/, '') : t, currency)
+    return { minor: r.ok ? (negative ? -r.minor : r.minor) : 0, problem: r.ok || r.empty || (allowNegative && t.trim() === '-') ? null : r.reason }
   }
-  const [text, setText] = useState(() => format(minor))
-  useEffect(() => {
-    setText((current) => (parse(current) === minor ? current : format(minor)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [minor, currency])
+  const [held, setHeld] = useState(() => ({ text: unreadable ?? format(minor), minor, currency }))
+  if (held.minor !== minor || held.currency !== currency) setHeld({ text: unreadable ?? format(minor), minor, currency })
   return (
     <Input
       label={label}
       inputMode={allowNegative ? 'text' : 'decimal'}
-      value={text}
+      value={held.text}
       onChange={(e) => {
-        setText(e.target.value)
-        onCommit(parse(e.target.value))
+        const next = read(e.target.value)
+        setHeld({ text: e.target.value, minor: next.minor, currency })
+        onCommit(next.minor, next.problem ? e.target.value : null)
       }}
       placeholder="0.00"
       helperText={helperText}
+      error={unreadable !== undefined ? (read(unreadable).problem ?? undefined) : undefined}
     />
   )
 }

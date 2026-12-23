@@ -20,22 +20,22 @@ import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '..
 import { todayLocal } from '../../../lib/localDate'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
+import { toMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
-import { useFormDraft, useUnsavedChangesGuard, loadDraft, saveDraft, clearDraft as clearStoredDraft } from '../../../lib/forms'
+import { useFormDraft, useUnsavedChangesGuard, loadDraft, clearDraft as clearStoredDraft } from '../../../lib/forms'
 import { findDuplicateCandidates } from '../lib/duplicateDetection'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { stillOffered } from './mergeScan'
-import { step, newSession, dropsItems, type EditorEvent, type EditorState, type DropItems } from './editorState'
+import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
-import { pendingFigures, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID } from './readCurrency'
+import { currencyQuestion, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID, type AnswerId } from './readCurrency'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
 import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
@@ -44,13 +44,13 @@ import { queryKeys } from '../../../lib/queries/queryKeys'
 import { restoreExpense, restoreRefusalMessage } from '../../../lib/queries/useExpenseUndo'
 import { ExpenseHistoryNote } from './ExpenseHistoryNote'
 import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type SendOutcome } from '../claims/receiptTable'
-import { itemiseChoice, isFrozen, pickEditorScreen, startsDirty, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
+import { itemiseChoice, isFrozen, pickEditorScreen, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
-import { itemsSeed, itemsNeedAsking, relabelCurrency, draftTotalMinor, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
+import { emptyWizardDraft, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
+import { fromReceiptParseResult, emptyItemizedDraft, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -143,13 +143,14 @@ export function ExpenseEditorWizard({
   const itemizedDraftKey = `${draftKey}:itemized`
   /** Opened from a scan (or with the photo of a failed one): what the person just produced wins over anything stored. */
   const hasScanData = !!(initialReceiptPath || initialParsedData || initialParsedReceipt)
-  // Items left over from an earlier receipt must not turn up under this one. Once, before the itemised screen can read them.
-  useState(() => {
-    if (isOpen && !isEditMode && hasScanData) clearStoredDraft(itemizedDraftKey)
+  // Items are part of the draft. Older versions of the app kept them apart: such a copy is adopted once below, unless a scan has just replaced it.
+  const [olderItems] = useState(() => {
+    if (!isOpen || isEditMode) return null
+    const older = hasScanData ? null : loadDraft<ItemizedDraft>(itemizedDraftKey)
+    const stored = older && Array.isArray(older.lineItems) ? older : null
+    clearStoredDraft(itemizedDraftKey)
+    return stored
   })
-  const dropStoredItems = (which: DropItems) => {
-    if (dropsItems(which, loadDraft<ItemizedDraft>(itemizedDraftKey))) clearStoredDraft(itemizedDraftKey)
-  }
 
   // Itemized-ness of the RECORD being edited (constant for this editing
   // session, independent of whatever the user does with the split-mode
@@ -159,12 +160,7 @@ export function ExpenseEditorWizard({
   const existingClaimCount = editingExpense?.claims.length ?? 0
   const wasItemized = isEditMode && existingLineItemCount > 0
 
-  const withScanPrefill = (blank: ExpenseWizardDraft): ExpenseWizardDraft => {
-    const hour = new Date().getHours()
-    const atMealtime = (hour >= 7 && hour < 10) || (hour >= 12 && hour < 15) || (hour >= 18 && hour < 22)
-    const withCategory = atMealtime ? { ...blank, category: 'food' } : blank
-    return initialParsedData ? draftFromParsedReceipt(withCategory, initialParsedData, initialReceiptPath) : withCategory
-  }
+  const scannedReceipt = initialParsedReceipt ?? initialParsedData?.v2?.receipt ?? null
 
   // Confirmed people (everyone if nobody has confirmed yet): declined or
   // pending people are not pre-tagged into an expense or auto-chased. A saved
@@ -172,18 +168,18 @@ export function ExpenseEditorWizard({
   const defaultTaggedIds = defaultTaggedParticipantIds(participants, isConfirmationEnabled(trip))
 
   const initialValue = useMemo(
-    () =>
-      isEditMode && editingExpense
-        ? {
-            ...draftFromExpense(editingExpense, defaultTaggedIds),
-            figures: wasItemized ? { currency: editingExpense.currency, total: editingExpense.amount, scanned: false } : undefined,
-          }
-        : withScanPrefill(emptyWizardDraft({
-            today: todayLocal(),
-            baseCurrency: trip.base_currency,
-            currentUserId: user?.id ?? '',
-            allParticipantIds: defaultTaggedIds,
-          })),
+    () => {
+      const hour = new Date().getHours()
+      return openingDraft({
+        editing: editingExpense,
+        blank: emptyWizardDraft({ today: todayLocal(), baseCurrency: trip.base_currency, currentUserId: user?.id ?? '', allParticipantIds: defaultTaggedIds }),
+        defaultTagged: defaultTaggedIds,
+        parsed: initialParsedData,
+        receipt: scannedReceipt,
+        receiptPath: initialReceiptPath,
+        mealtime: (hour >= 7 && hour < 10) || (hour >= 12 && hour < 15) || (hour >= 18 && hour < 22),
+      })
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   )
@@ -193,48 +189,49 @@ export function ExpenseEditorWizard({
   // (MoneySpace keeps one mounted) neither reads nor writes: its blank form
   // used to overwrite the next scan's pre-fill. A scan is saved as it is
   // typed over, but never replaced by an older stored draft.
-  const seededInitialValue = initialReceiptPath ? { ...initialValue, receiptPath: initialReceiptPath } : initialValue
   const {
     values: draft,
     setValues: setDraft,
     clearDraft,
     isRestored,
-  } = useFormDraft<ExpenseWizardDraft>(draftKey, seededInitialValue, {
+  } = useFormDraft<ExpenseWizardDraft>(draftKey, initialValue, {
     enabled: isOpen && !isEditMode,
     restore: !hasScanData,
-    shouldPersist: hasDraftContent,
+    shouldPersist: (d) => storedDraft(d) !== null,
   })
   // What is known only in this sitting. Every change to it, and to the form, is one step of editorState.
   const [session, setSession] = useState(() =>
-    newSession(isRestored, !isEditMode && (initialParsedData || initialParsedReceipt) ? { parsed: initialParsedData, receipt: initialParsedReceipt ?? initialParsedData?.v2?.receipt ?? null } : null)
+    openingSession({ editing: editingExpense, initial: initialValue, restored: isRestored, parsed: initialParsedData, receipt: scannedReceipt, receiptPath: initialReceiptPath })
   )
   const latest = useRef<EditorState>({ draft, session })
   latest.current = { draft, session }
   const run = (event: EditorEvent) => {
     const next = step(latest.current, event)
     latest.current = { draft: next.draft, session: next.session }
-    if (next.dropItems) dropStoredItems(next.dropItems)
     setDraft(next.draft)
     setSession(next.session)
     return next
   }
 
+  useEffect(() => {
+    if (olderItems) run({ type: 'adoptOlderItems', items: olderItems })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [olderItems])
+
   // The signed-in user can arrive after the first render (the draft is seeded once): default the payer to them, never over a choice.
   useEffect(() => {
     if (isEditMode || !user?.id) return
-    setDraft((prev) => withDefaultPayer(prev, user.id))
-  }, [isEditMode, user?.id, setDraft])
+    run({ type: 'payerKnown', userId: user.id })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditMode, user?.id])
 
-  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  /** The file itself; whether the form holds one is the session's (`picked`). */
+  const [pickedFile, setReceiptFile] = useState<File | null>(null)
+  const receiptFile = session.picked ? pickedFile : null
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null)
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
-  // Starts already in the itemized screen when editing a record that's
-  // already itemized -- otherwise "Itemized" would show selected in the
-  // segmented control but land the user on the regular stepper (which has
-  // no per-participant inputs for that mode).
-  const [showItemized, setShowItemized] = useState(() => initialValue.splitMode === 'itemized')
-  // A scan pre-fills the form, so closing it is already a discard (and costs the scan).
-  const [isDirty, setIsDirty] = useState(() => isRestored || startsDirty({ parsedData: initialParsedData, parsedReceipt: initialParsedReceipt, receiptPath: initialReceiptPath }))
+  const showItemized = session.screen === 'items'
+  const [confirmingBack, setConfirmingBack] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -251,43 +248,19 @@ export function ExpenseEditorWizard({
   }, [receiptFile])
 
   const patchDraft = (patch: Partial<ExpenseWizardDraft>) => {
-    setIsDirty(true)
     run({ type: 'edit', patch })
   }
 
   /** Unanswered "which currency?": saving and itemising wait for the answer. */
-  const unanswered = pendingFigures(draft)
-  const blocked = unanswered ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
+  const question = currencyQuestion(draft, { claimedItems: existingClaimCount, nameOf: (id) => participants.find((p) => p.user_id === id)?.user.full_name || 'A share' })
+  const blocked = question ? { text: CURRENCY_FIRST, field: CURRENCY_ANSWER_ID } : null
   const showQuestion = () => document.getElementById(CURRENCY_ANSWER_ID)?.focus()
-  /** The manual rate belonging to `currency`: the saved expense's own, otherwise none (one typed for another currency would be wrong by far). */
-  const rateFor = (currency: string) => (isEditMode && initialValue.currency === currency ? initialValue.fxRateOverride : null)
-
-  const patchForm = (patch: Partial<ExpenseWizardDraft>) => {
-    if (patch.currency && patch.currency !== draft.currency && draft.figures) patchDraft({ ...patch, fxRateOverride: rateFor(patch.currency) })
-    else patchDraft(patch)
+  const answer = (id: AnswerId, agreed?: string) => {
+    run({ type: 'answer', id, agreed })
   }
 
-  const storedItems = () => (isEditMode ? null : loadDraft<ItemizedDraft>(itemizedDraftKey))
-
-  /** "The receipt is in pounds: keep the numbers": the same figures, now in the chosen currency, including items already stored. */
-  const keepNumbers = () => {
-    const items = storedItems()
-    if (items) saveDraft(itemizedDraftKey, relabelCurrency(items, draft.currency))
-    setIsDirty(true)
-    run({ type: 'keepNumbers' })
-  }
-
-  const keepFiguresCurrency = () => {
-    setIsDirty(true)
-    const currency = draft.figures?.currency
-    run({ type: 'keepFiguresCurrency' })
-    if (currency) setDraft((prev) => ({ ...prev, fxRateOverride: rateFor(currency) }))
-  }
-
-  /** Items typed on the items screen are figures in its currency. */
-  const noteItems = (items?: ItemizedDraft) => {
-    setIsDirty(true)
-    if (items) run({ type: 'items', currency: items.currency, total: fromMinorUnits(draftTotalMinor(items), items.currency) })
+  const undoRemove = () => {
+    run({ type: 'undoRemove' })
   }
 
   // A scan read while the form is open is merged into it, once per photo. (A form opened with one already starts from it.)
@@ -303,8 +276,6 @@ export function ExpenseEditorWizard({
       blank: withDefaultPayer(initialValue, user?.id),
       newId: newExpenseClientId(),
     })
-    setReceiptFile(null)
-    setIsDirty(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialParsedData, initialReceiptPath])
 
@@ -315,16 +286,11 @@ export function ExpenseEditorWizard({
     if (!attachedPath) return
     takenScan.current = null
     run({ type: 'attachUnread', path: attachedPath })
-    setReceiptFile(null)
-    setIsDirty(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attachedPath])
 
   const handleClosed = () => {
     clearDraft()
-    if (!isEditMode) clearStoredDraft(itemizedDraftKey)
-    setIsDirty(false)
-    setShowItemized(false)
     onClose()
   }
 
@@ -332,11 +298,9 @@ export function ExpenseEditorWizard({
   const discardRestored = () => {
     clearDraft()
     run({ type: 'discard', blank: withDefaultPayer(initialValue, user?.id) })
-    setReceiptFile(null)
-    setIsDirty(false)
   }
 
-  const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty && !isSaving)
+  const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && closeAsks({ draft, session }) && !isSaving)
   const requestClose = () => confirmClose(handleClosed)
 
   const amountMajor = draftAmountMajor(draft)
@@ -383,7 +347,7 @@ export function ExpenseEditorWizard({
 
   const submitExpense = async () => {
     if (!user) return
-    if (unanswered) return showQuestion()
+    if (question) return showQuestion()
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -398,7 +362,8 @@ export function ExpenseEditorWizard({
       // excluded them entirely). fetchRate's memory cache makes this an
       // instant re-read of the rate the preview just fetched; on fetch
       // failure the fields stay null (previous behavior, warning stays).
-      if (isEditMode && editingExpense && wasItemized && draft.splitMode === 'itemized') {
+      const path = formSavePath(draft, session)
+      if (editingExpense && (path === 'details' || path === 'choose-items')) {
         // The record IS (and still will be) itemized -- the user backed
         // out of the itemized screen without changing the split method, so
         // this is a header-field edit (description/payer/date/receipt/etc).
@@ -406,7 +371,7 @@ export function ExpenseEditorWizard({
         // Line items/claims/allocation link are untouched; expense_splits
         // don't apply to itemized expenses.
         // No currency is sent here either, so a changed one would be dropped without a word: it has to be saved with the items.
-        if (draft.currency !== editingExpense.currency) {
+        if (path === 'choose-items') {
           showToast({ type: 'error', message: "Couldn't save expense", description: `To change this to ${currencyWords(draft.currency)}, choose Itemised and save the items.` })
           return
         }
@@ -422,7 +387,7 @@ export function ExpenseEditorWizard({
         return
       }
 
-      if (!editingExpense) {
+      if (path === 'create' || !editingExpense) {
         // A new plain-split expense: the same shared function the trip assistant runs when its suggestion is confirmed, so the
         // screen and the chat write exactly the same rows (FX fields, expense row, split rows, rollback on a split failure).
         let created: Awaited<ReturnType<typeof createExpenseWithSplits>>
@@ -455,7 +420,7 @@ export function ExpenseEditorWizard({
       const splitRows = buildSplitRows(draft, amountMajor, fx.forSplits, trip.base_currency)
       const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
 
-      if (wasItemized && draft.splitMode !== 'itemized') {
+      if (path === 'convert') {
         // The record WAS itemized but the user switched the split mode
         // away from itemized in this session -- convert it back (clean
         // up line items/allocation link, write real expense_splits).
@@ -679,50 +644,43 @@ export function ExpenseEditorWizard({
     }
   }
 
-  // Itemized draft seed: an already-itemized record being re-edited, else the receipt the form holds, else a blank one. Recomputed only when those
-  // change, so in-progress edits inside ItemizedEditorScreen aren't clobbered by unrelated draft field changes.
   const parsedData = session.scan?.parsed ?? null
   const parsedReceipt: ReceiptParseResult | null = session.scan?.receipt ?? null
-  const answered = draft.figures?.currency
-  const itemizedSeed = useMemo(
+  /** What the items screen shows: the draft's items, or a blank one. */
+  const items = useMemo(() => shownItems(draft), [draft])
+  /** The prices as they were read, for the words "as printed". */
+  const printed = useMemo(
     () =>
-      itemsSeed({
-        saved: wasItemized && editingExpense ? { lines: editingExpense.line_items, currency: editingExpense.currency, total: editingExpense.amount } : null,
-        receipt: isEditMode ? null : parsedReceipt,
-        currency: draft.currency,
-        answered,
-      }),
-    [wasItemized, editingExpense, isEditMode, parsedReceipt, draft.currency, answered]
+      wasItemized && initialValue.items
+        ? initialValue.items
+        : parsedReceipt && parsedReceipt.line_items.length > 0 ? fromReceiptParseResult(parsedReceipt) : emptyItemizedDraft(items.currency),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wasItemized, parsedReceipt]
   )
-
   /** The only way into the items screen from the form: never with figures in one currency and the form in another. */
   const openItemized = () => {
-    if (unanswered) return showQuestion()
-    // Opening the items changes nothing on the form unless the receipt's amount and currency are taken.
-    const next = run({ type: 'itemise' })
-    if (next.draft !== draft) setIsDirty(true)
-    const items = storedItems() ?? itemsSeed({
-      saved: wasItemized && editingExpense ? { lines: editingExpense.line_items, currency: editingExpense.currency, total: editingExpense.amount } : null,
-      receipt: isEditMode ? null : parsedReceipt,
-      currency: next.draft.currency,
-      answered: next.draft.figures?.currency,
-    })
-    if (itemsNeedAsking(items, next.draft.currency)) {
-      run({ type: 'askItems', currency: items.currency, total: fromMinorUnits(draftTotalMinor(items), items.currency) })
-      return
-    }
-    setShowItemized(true)
+    if (question) return showQuestion()
+    run({ type: 'openItems' })
   }
   // Back to the form as it was: the items are in the receipt's currency, so undoing also leaves the items screen.
   const undoItemiseTake = () => {
     run({ type: 'undoItemise' })
-    setShowItemized(false)
   }
-
+  const editItems = (next: ItemizedDraft) => {
+    run({ type: 'items', items: next })
+  }
+  const leaveItems = () => {
+    run({ type: 'back' })
+  }
   const noItemsParsedNotice = !isEditMode && !!parsedReceipt && parsedReceipt.line_items.length === 0
 
   const closedAt = isEditMode ? receiptColumnsOf(editingExpense)?.claimsClosedAt ?? null : null
   const screen = pickEditorScreen(isFrozen(trip), showItemized, !!closedAt)
+
+  const itemWord = (n: number) => `${n} item${n === 1 ? '' : 's'}`
+  const lineCount = (held: ItemizedDraft | undefined) => (hasItems(held) ? held.lineItems.length : 0)
+  const scannedLines = !isEditMode && draft.items?.fromScan !== false ? lineCount(draft.items) : 0
+  const typedItems = !isEditMode && draft.items?.fromScan === false && hasItems(draft.items)
 
   const pickInput = useRef<HTMLInputElement>(null)
   const receiptSlot = (
@@ -737,8 +695,7 @@ export function ExpenseEditorWizard({
           const file = e.target.files?.[0]
           e.target.value = ''
           if (!file) return
-          setIsDirty(true)
-          run({ type: 'pickFile' })
+          run({ type: 'pickFile', name: file.name })
           setReceiptFile(file)
         }}
       />
@@ -762,24 +719,24 @@ export function ExpenseEditorWizard({
           }
           title={receiptFile.name}
           meta="Attached when you save"
-          action={<IconButton icon="delete" label="Remove receipt" onClick={() => setReceiptFile(null)} />}
+          action={<IconButton icon="delete" label="Remove receipt" onClick={() => run({ type: 'removePickedFile' })} />}
         />
       ) : draft.receiptPath ? (
         <Row
           leading={<Icon name="receipt" />}
           title="View receipt"
-          meta="Receipt attached"
+          meta={scannedLines > 0 ? `Receipt attached. Removing or replacing it also removes its ${itemWord(scannedLines)}.` : 'Receipt attached'}
           onClick={() => setShowReceiptLightbox(true)}
           chevron={false}
           action={
             <>
               <IconButton icon="upload" label="Replace receipt" onClick={() => pickInput.current?.click()} />
-              <IconButton icon="delete" label="Remove receipt" onClick={() => { setIsDirty(true); run({ type: 'removeReceipt' }) }} className="ml-2" />
+              <IconButton icon="delete" label="Remove receipt" onClick={() => run({ type: 'removeReceipt' })} className="ml-2" />
             </>
           }
         />
       ) : scan ? (
-        <Row leading={<Icon name="camera" />} title="Scan or attach a receipt" meta="A scan fills in the amount and the items" onClick={scan.onScan} />
+        <Row leading={<Icon name="camera" />} title="Scan or attach a receipt" meta={typedItems ? 'A scan replaces the items you typed' : 'A scan fills in the amount and the items'} onClick={scan.onScan} />
       ) : (
         <Row leading={<Icon name="camera" />} title="Attach a receipt" onClick={() => pickInput.current?.click()} />
       )}
@@ -861,9 +818,10 @@ export function ExpenseEditorWizard({
     return (
       <Modal isOpen={isOpen} onClose={requestClose} title="Itemise receipt" size="lg">
         <ItemizedEditorScreen
-          initialDraft={itemizedSeed}
+          items={items}
+          printed={printed}
+          onChange={editItems}
           noItemsParsedNotice={noItemsParsedNotice}
-          expenseCurrency={draft.currency}
           notice={
             session.beforeItemise ? (
               <Banner
@@ -882,29 +840,32 @@ export function ExpenseEditorWizard({
           // entirely (a direct setShowItemized(false)) -- route it through
           // the same confirmClose the modal's own onClose uses, so
           // in-progress itemized edits get the same discard confirmation.
-          onBack={() => confirmClose(() => setShowItemized(false))}
+          onBack={() => (backDiscards({ draft, session }) ? setConfirmingBack(true) : leaveItems())}
           onSave={handleItemizedSave}
           onPreviewClear={handlePreviewClear}
           isSaving={isSaving}
-          // Audit #3a: bridges this screen's local draft edits up into the
-          // wizard's own isDirty so the guard above actually fires.
-          onDirty={noteItems}
-          // Audit #3c: sessionStorage draft persistence, disabled in edit
-          // mode so re-editing an already-itemized expense always seeds
-          // from the saved line items (Form & Flow Standard point 2).
-          draftKey={itemizedDraftKey}
-          draftEnabled={!isEditMode}
+          // Who is unticked is this screen's own, and counts as something to lose.
+          participantIds={session.atMeal ?? draft.participantIds}
+          onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
           // leaving this screen.
           receiptPath={receiptFile ? null : draft.receiptPath}
           participants={participants}
-          initialParticipantIds={draft.participantIds}
           existingLineItems={wasItemized ? editingExpense?.line_items : undefined}
           existingCurrency={editingExpense?.currency}
-          headerProblems={[...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
+          headerProblems={[...itemsLimits(draft, items), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
           existingClaims={wasItemized ? editingExpense?.claims : undefined}
           // claimDeadlineSlot: Phase 2 supplies the "Claim by ..." line here.
+        />
+        <ConfirmDiscardSheet
+          isOpen={confirmingBack}
+          message="Your changes to the items will be discarded."
+          onKeep={() => setConfirmingBack(false)}
+          onDiscard={() => {
+            setConfirmingBack(false)
+            leaveItems()
+          }}
         />
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
       </Modal>
@@ -913,13 +874,14 @@ export function ExpenseEditorWizard({
 
   const parsedCount = parsedLineCount(parsedData) || (parsedReceipt?.line_items.length ?? 0)
   const choice = itemiseChoice(parsedCount)
-  const scanRead = !isEditMode && !!session.scan && choice.show
+  const aside = !!draft.figures?.aside
+  const receiptRead = scanRead({ draft, session })
   // While the question stands, the two answers are pinned at the foot and there is no "Add": one filled button, and it is the question's.
-  const showChoice = scanRead && !session.itemiseDismissed
+  const showChoice = choiceShown({ draft, session })
   const reconciled = showChoice && parsedData?.v2?.reconciliation?.reconciled
   const choiceSlot = showChoice ? (
     <div className="space-y-2">
-      <p className="text-body text-[var(--text-secondary)]">We read this receipt. Everyone can pick what they had, or you can split the total.</p>
+      <p className="text-body text-[var(--text-secondary)]">We read this receipt. How should it be split?</p>
       {reconciled && (
         <p className="text-meta text-[var(--text-muted)]" role="status">
           Items add up to the printed total
@@ -950,7 +912,7 @@ export function ExpenseEditorWizard({
         tone="warn"
         role="status"
         action={
-          <Button type="button" variant="secondary" size="sm" onClick={() => { setIsDirty(true); run({ type: 'useReceiptValues' }) }}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => run({ type: 'useReceiptValues' })}>
             Use receipt values
           </Button>
         }
@@ -964,6 +926,38 @@ export function ExpenseEditorWizard({
       This photo wasn't read, so the first receipt's items and notes were cleared.
     </Banner>
   ) : null
+  const undoNotice = (words: string, onUndo: () => void) => (
+    <Banner
+      role="status"
+      action={
+        <Button type="button" variant="quiet" size="sm" onClick={onUndo}>
+          Undo
+        </Button>
+      }
+    >
+      {words}
+    </Banner>
+  )
+  const asideLines = lineCount(draft.items)
+  const asideSlot = aside
+    ? undoNotice(
+        asideLines > 0 ? `The ${itemWord(asideLines)} in ${currencyWords(draft.figures!.currency)} ${asideLines === 1 ? 'is' : 'are'} left out.` : `The receipt's ${currencyWords(draft.figures!.currency)} total is left out.`,
+        () => run({ type: 'undoAside' }),
+      )
+    : null
+  const gone = draft.removed?.items?.lineItems.length ?? 0
+  const removedWords = [gone > 0 ? `The earlier ${itemWord(gone)} ${gone === 1 ? 'was' : 'were'} removed.` : null, draft.removed?.cleared ? "The receipt's amount went with it." : null]
+  const removedSlot = draft.removed ? undoNotice(removedWords.filter(Boolean).join(' ') || 'The earlier receipt was removed.', undoRemove) : null
+  const discardedSlot = session.discarded
+    ? undoNotice(session.discarded.was === 'discarded' ? 'The restored expense was discarded.' : 'What you typed since was set aside.', () => run({ type: 'undoDiscard' }))
+    : null
+  const savedLines = wasItemized && draft.splitMode !== 'itemized' ? existingLineItemCount : 0
+  const convertSlot =
+    savedLines > 0 ? (
+      <Banner tone="warn" role="status">
+        Saving like this removes the {itemWord(savedLines)} saved on this expense.
+      </Banner>
+    ) : null
   const restoredSlot = session.showRestored ? (
     <Banner
       role="status"
@@ -977,13 +971,17 @@ export function ExpenseEditorWizard({
     </Banner>
   ) : null
   const topSlot =
-    staleNoticeEl || scanNoteSlot || offerSlot || droppedSlot || choiceSlot || restoredSlot ? (
+    staleNoticeEl || scanNoteSlot || offerSlot || droppedSlot || asideSlot || removedSlot || discardedSlot || convertSlot || choiceSlot || restoredSlot ? (
       <div className="space-y-3">
         {restoredSlot}
         {staleNoticeEl}
         {scanNoteSlot}
         {offerSlot}
         {droppedSlot}
+        {asideSlot}
+        {removedSlot}
+        {discardedSlot}
+        {convertSlot}
         {choiceSlot}
       </div>
     ) : undefined
@@ -992,8 +990,8 @@ export function ExpenseEditorWizard({
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
         draft={draft}
-        onChange={patchForm}
-        currencyQuestion={unanswered ? <CurrencyQuestion figures={unanswered} chosen={draft.currency} onKeepNumbers={keepNumbers} onKeepCurrency={keepFiguresCurrency} /> : null}
+        onChange={patchDraft}
+        currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}
         participants={participants}
         baseCurrency={trip.base_currency}
@@ -1030,7 +1028,7 @@ export function ExpenseEditorWizard({
         }
         topSlot={topSlot}
         choice={showChoice ? { label: choice.label, onItemise: openItemized, onJustSplit: () => run({ type: 'justSplit' }) } : undefined}
-        itemiseRow={scanRead && !showChoice ? { label: choice.label, onClick: openItemized } : undefined}
+        itemiseRow={receiptRead && !showChoice ? { label: choice.label, onClick: openItemized } : undefined}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}
         currentUserId={user?.id ?? ''}
       />

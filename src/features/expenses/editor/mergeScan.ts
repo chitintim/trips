@@ -11,7 +11,8 @@
  *
  * Where the receipt says something else about a field of theirs, `offer` carries its values so the form can offer them ("Use receipt values").
  */
-import { moneyToMajor } from '../../../lib/money/parseMoneyInput'
+import { toMinorUnits } from '../../../lib/money'
+import { minorIn } from './heldMoney'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { draftFromParsedReceipt, type ExpenseWizardDraft } from './wizardState'
 
@@ -87,6 +88,6 @@ export function stillOffered(draft: ExpenseWizardDraft, offer: ReceiptOffer): Re
 }
 
 /** Is the amount on the form another amount from the receipt's? */
-export function differs(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency'>, amount: string, currency: string): boolean {
-  return draft.currency !== currency || moneyToMajor(draft.amount, currency) !== Number(amount)
+export function differs(draft: Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'money'>, amount: string, currency: string): boolean {
+  return draft.currency !== currency || minorIn(draft.amount, draft.money, currency) !== toMinorUnits(Number(amount), currency)
 }

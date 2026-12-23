@@ -1,0 +1,486 @@
+// @vitest-environment happy-dom
+/**
+ * What the component does around the state module, through the real editor: the faults of the adversarial review, then each save path and each child with
+ * state of its own.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderWithProviders } from '../../../test/renderWithProviders'
+import { ToastProvider } from '../../../components/ui'
+import { ExpenseEditorWizard } from './ExpenseEditorWizard'
+import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
+import { emptyWizardDraft, type ExpenseWizardDraft } from './wizardState'
+import { saveDraft, loadDraft } from '../../../lib/forms'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { ParsedReceiptData } from '../../../lib/receiptParsing'
+import type { Trip } from '../../../types'
+
+const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn(), preview: vi.fn(), send: vi.fn() }))
+
+vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
+vi.mock('react-router-dom', async (original) => ({ ...(await original<typeof import('react-router-dom')>()), useNavigate: () => vi.fn() }))
+vi.mock('../../../hooks/useAuth', () => {
+  const user = { id: 'u1' }
+  return { useAuth: () => ({ user }) }
+})
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ isTripOrganizer: false, isSiteAdmin: false }) }))
+vi.mock('../../../lib/queries/useTimeline', () => ({ useTimeline: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useExpenses', () => ({
+  createExpenseWithSplits: writes.plain,
+  invalidateAfterCreateExpense: vi.fn(),
+  refreshAfterCreateExpenseError: vi.fn(),
+  useUpdateExpense: () => ({ mutateAsync: writes.update }),
+  useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised }),
+  useConvertFromItemizedExpense: () => ({ mutateAsync: writes.convert }),
+  useDeleteExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: writes.reitemise }), previewReitemizeExpense: writes.preview }))
+vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: writes.send }) }))
+vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
+vi.mock('../../../lib/fx/resolveExpenseFxFields', async (original) => {
+  const real = await original<typeof import('../../../lib/fx/resolveExpenseFxFields')>()
+  const fields = vi.fn(async (input: { manualRate: number | null }) => ({ fx_rate: input.manualRate ?? 1, fx_rate_date: '2026-03-02', base_currency_amount: 1, rate_source: input.manualRate ? 'manual' : 'auto', lookupFailed: false }))
+  return { ...real, resolveExpenseFxFields: fields, fxForExpenseEdit: vi.fn(async (input: { manualRate: number | null }) => ({ send: await fields(input), forSplits: await fields(input) })) }
+})
+vi.mock('../../../lib/receiptUpload', async (original) => ({
+  ...(await original<typeof import('../../../lib/receiptUpload')>()),
+  // Every upload gets its own path, as the real one does.
+  uploadReceipt: vi.fn(async () => ({ path: `u1/scan-${++uploads.n}.pdf` })),
+  getReceiptUrl: vi.fn(async () => 'blob:receipt'),
+}))
+
+const line = { name_original: 'Ramen', name_english: null, quantity: 1, unit_price: 2000, line_total: 2000, discounts: [], printed_field: 'both' }
+const receipt = { vendor_name: 'Izakaya Hana', currency: 'JPY', total: 2000, subtotal: 2000, tip: null as number | null, rounding_adjustment: null, tax: [], discounts: [], service_charge: null, line_items: [line] }
+const uploads = vi.hoisted(() => ({ n: 0 }))
+const reading = vi.hoisted(() => ({ next: null as unknown }))
+const scanOf = (patch: Partial<typeof receipt> = {}) => {
+  const r = { ...receipt, ...patch }
+  return { vendor_name: r.vendor_name, total: r.total, currency: r.currency, receipt_date: '2026-03-02', expense_category: 'food', v2: { receipt: r, reconciliation: { reconciled: true } } } as unknown as ParsedReceiptData
+}
+vi.mock('../../../lib/receiptParsing', async (original) => ({ ...(await original<typeof import('../../../lib/receiptParsing')>()), parseReceipt: vi.fn(async () => reading.next) }))
+
+const trip = { id: 't1', base_currency: 'GBP', start_date: '2026-03-01', end_date: '2026-03-10' } as unknown as Trip
+const participants = [{ user_id: 'u1', user: { id: 'u1', full_name: 'Alex' } }, { user_id: 'u2', user: { id: 'u2', full_name: 'Sam' } }] as unknown as ParticipantWithUser[]
+const KEY = 'expense-draft:u1:t1:new'
+
+function memoryStorage(): Storage {
+  const m = new Map<string, string>()
+  return {
+    get length() { return m.size },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => void m.set(k, String(v)),
+    removeItem: (k) => void m.delete(k),
+    clear: () => m.clear(),
+  }
+}
+
+const ui = (el: React.ReactNode) => renderWithProviders(<ToastProvider>{el}</ToastProvider>)
+const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(400)))
+const click = async (name: string | RegExp) => {
+  const found = screen.getAllByRole('button', { name })
+  fireEvent.click(found[found.length - 1])
+  await settle()
+}
+const type = async (box: HTMLElement, value: string) => {
+  fireEvent.change(box, { target: { value } })
+  await settle()
+}
+const amountBox = () => screen.getByRole('textbox', { name: /^amount$/i }) as HTMLInputElement
+const submit = async () => {
+  fireEvent.submit(amountBox().closest('form')!)
+  await settle()
+}
+const pickCurrency = async (from: string, to: string) => {
+  await click(new RegExp(`^Currency: ${from}`))
+  await type(screen.getByRole('textbox', { name: 'Search currency' }), to)
+  await click(new RegExp(`^${to}`))
+}
+const openSplit = async () => {
+  if (!screen.queryByText('Itemised')) await click(/^(Split|Itemised between)/)
+}
+const chooseItemised = async () => {
+  await openSplit()
+  fireEvent.click(screen.getByText('Itemised'))
+  await settle()
+}
+const itemNames = () => screen.getAllByRole('textbox', { name: 'Item name' }).map((i) => (i as HTMLInputElement).value)
+const question = () => screen.queryByRole('group', { name: 'Which currency?' })
+const answers = () => [...question()!.querySelectorAll('button')].map((b) => b.textContent)
+
+const closed = vi.fn()
+const editor = (props: Partial<Parameters<typeof ExpenseEditorWizard>[0]> = {}) =>
+  ui(<ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={props.editingExpense ? [props.editingExpense] : []} draftOwnerId="u1" {...props} />)
+
+const savedDinner = (patch: Record<string, unknown> = {}) =>
+  ({
+    id: 'e1', description: 'Dinner', vendor_name: null, amount: 3000, currency: 'JPY', payment_date: '2026-03-02', category: 'food',
+    participant_ids: null, receipt_url: 'u1/dinner.pdf', paid_by: 'u1', splits: [], claims: [], rate_source: null, fx_rate: null, fx_rate_date: null, base_currency_amount: null,
+    updated_at: 'x', allocation_link: { code: 'c' },
+    line_items: [{ id: 'l1', line_number: 1, name_original: 'Saved ramen', name_english: null, quantity: 1, unit_price: 3000, subtotal: 3000, tax_amount: 0, service_amount: 0, total_amount: 3000 }],
+    ...patch,
+  }) as unknown as ExpenseWithDetails
+const savedTaxi = (patch: Record<string, unknown> = {}) =>
+  savedDinner({ description: 'Taxi', amount: 12, currency: 'GBP', line_items: [], receipt_url: null, splits: [{ user_id: 'u1', split_type: 'equal', amount: 6 }, { user_id: 'u2', split_type: 'equal', amount: 6 }], ...patch })
+
+const openCapture = async () => {
+  ui(<QuickCaptureSheet isOpen onClose={closed} trip={trip} participants={participants} allExpenses={[]} />)
+  await settle()
+}
+/** A scan from the form that is open. */
+async function scanHere(result: ParsedReceiptData) {
+  reading.next = result
+  fireEvent.click(screen.getByText('Scan or attach a receipt'))
+  const input = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]
+  fireEvent.change(input, { target: { files: [new File(['%PDF'], 'r.pdf', { type: 'application/pdf' })] } })
+  await settle()
+}
+async function scan(result: ParsedReceiptData = scanOf()) {
+  await openCapture()
+  await scanHere(result)
+}
+
+const restoredDraft = (patch: Partial<ExpenseWizardDraft> = {}) =>
+  saveDraft(KEY, { ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'u1', allParticipantIds: ['u1', 'u2'] }), description: 'Lift passes', amount: '55.20', ...patch })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  sessionStorage.clear()
+  vi.stubGlobal('localStorage', memoryStorage())
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+  closed.mockReset()
+  for (const w of Object.values(writes)) w.mockReset().mockResolvedValue({ id: 'e9', description: 'x', code: 'c', clearedUserIds: [], reconfirmUserIds: [], userIds: [] })
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('faults found in review', () => {
+  it.each(['Remove receipt', 'Replace receipt'])('a saved itemised expense keeps its items and their ids through "%s"', async (how) => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    if (how === 'Remove receipt') await click(how)
+    else {
+      fireEvent.change(screen.getByLabelText('Receipt'), { target: { files: [new File(['%PDF'], 'new.pdf', { type: 'application/pdf' })] } })
+      await settle()
+    }
+    await chooseItemised()
+    expect(itemNames()).toEqual(['Saved ramen'])
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000 }, lineItems: [{ name_original: 'Saved ramen', total_amount: 3000, keepFromLineItemId: 'l1' }] })
+  })
+
+  it('removing the last item of a receipt with a tip leaves the screen standing', async () => {
+    await scan(scanOf({ total: 2100, tip: 100 }))
+    await click(/^Itemise · /)
+    await click('Remove line item')
+    expect(screen.getByRole('button', { name: 'Save, then who had what' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('after "keep the numbers", the next question does not say the receipt was read that way', async () => {
+    await scan()
+    await pickCurrency('JPY', 'GBP')
+    await click(/keep the numbers/)
+    await pickCurrency('GBP', 'EUR')
+    expect(question()!.textContent).toContain('These numbers are in pounds now. You chose euros.')
+    expect(question()!.textContent).not.toContain('read as')
+  })
+
+  it('a removed receipt takes its figures with it: no question, and what is typed is what is saved', async () => {
+    await scan()
+    await pickCurrency('JPY', 'GBP')
+    await click('Remove receipt')
+    expect(question()).toBeNull()
+    expect(amountBox().value).toBe('')
+    await type(amountBox(), '15')
+    expect(question()).toBeNull()
+    await click('Split the total equally').catch(() => {})
+    await submit()
+    expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 15 })
+  })
+
+  it('Undo after removing the receipt puts its amount and its question back', async () => {
+    await scan()
+    await pickCurrency('JPY', 'GBP')
+    await click('Remove receipt')
+    await click('Undo')
+    expect(amountBox().value.replace(',', '')).toBe('2000')
+    expect(question()!.textContent).toContain('The receipt was read as ¥2,000. You chose pounds.')
+  })
+
+  it('Discard, Undo, Close asks first and keeps the draft', async () => {
+    restoredDraft()
+    editor()
+    await click('Discard')
+    await click('Undo')
+    await click('Close')
+    expect(closed).not.toHaveBeenCalled()
+    await click('Keep editing')
+    expect(loadDraft<ExpenseWizardDraft>(KEY)?.amount).toBe('55.20')
+  })
+
+  it('the discarded expense can be brought back after something else was typed, and that is set aside, not lost', async () => {
+    restoredDraft()
+    editor()
+    await click('Discard')
+    await type(amountBox(), '7')
+    await click('Undo')
+    expect(amountBox().value).toBe('55.20')
+    await click('Undo')
+    expect(amountBox().value).toBe('7')
+  })
+})
+
+describe('what the component saves, path by path', () => {
+  it('a new plain expense', async () => {
+    editor()
+    await type(amountBox(), '9.50')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Coffee')
+    await submit()
+    expect(writes.plain.mock.calls[0][1]).toMatchObject({ amountMajor: 9.5, draft: { currency: 'GBP' } })
+    expect(loadDraft(KEY)).toBeNull()
+  })
+
+  it('a saved itemised expense, details only: no amount or currency is sent', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Ramen night')
+    await submit()
+    const sent = writes.update.mock.calls[0][0]
+    expect(sent).toMatchObject({ skipSplits: true, expectedUpdatedAt: 'x', expense: { description: 'Ramen night' } })
+    expect(Object.keys(sent.expense)).not.toContain('amount')
+    expect(Object.keys(sent.expense)).not.toContain('currency')
+  })
+
+  it('a saved itemised expense split equally instead: converted, and it says the items go', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    await openSplit()
+    await click('Equal')
+    expect(screen.getByText('Saving like this removes the 1 item saved on this expense.')).toBeTruthy()
+    await submit()
+    expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000, status: null }, splits: [{ amount: 1500 }, { amount: 1500 }] })
+  })
+
+  it('a saved itemised expense with claims cannot leave "Itemised"', async () => {
+    editor({ editingExpense: savedDinner({ claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1 }] }) })
+    await click('Back')
+    await openSplit()
+    await click('Equal')
+    expect(screen.getByRole('button', { name: /^Itemised between/ })).toBeTruthy()
+    expect(screen.queryByText(/removes the 1 item/)).toBeNull()
+  })
+
+  it('a saved plain expense: updated with its splits', async () => {
+    editor({ editingExpense: savedTaxi() })
+    await type(amountBox(), '20')
+    await submit()
+    expect(writes.update.mock.calls[0][0]).toMatchObject({ expense: { amount: 20 }, splits: [{ amount: 10 }, { amount: 10 }] })
+  })
+
+  it('a manual rate goes with its own currency: gone when another is chosen, back with it', async () => {
+    editor({ editingExpense: savedTaxi({ currency: 'EUR', rate_source: 'manual', fx_rate: 0.8 }) })
+    await pickCurrency('EUR', 'USD')
+    expect(screen.queryByDisplayValue('0.8')).toBeNull()
+    await pickCurrency('USD', 'EUR')
+    expect(screen.getByDisplayValue('0.8')).toBeTruthy()
+  })
+
+  it('a re-itemise that would clear claims is shown first, then saved, and the person told is emailed', async () => {
+    writes.preview.mockResolvedValue({ clearedUserIds: ['u2'], reconfirmUserIds: [], clearedClaims: 1, leftoversCleared: false })
+    writes.reitemise.mockResolvedValue({ code: 'c', clearedUserIds: ['u2'], reconfirmUserIds: [] })
+    writes.send.mockResolvedValue({ ok: true, sent: 1, failed: 0 })
+    editor({ editingExpense: savedDinner({ claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1 }], claims_sent_at: 'y', claim_deadline: null, claims_closed_at: null }) })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3100')
+    await click('Save, then who had what')
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    expect(screen.getByText(/1 person's claim will be cleared: Sam/)).toBeTruthy()
+    await click('Clear those claims and save')
+    expect(writes.reitemise).toHaveBeenCalledTimes(1)
+    expect(writes.send).toHaveBeenCalledWith({ expenseId: 'e1', resendUserIds: ['u2'] })
+  })
+
+  it('who was at the meal goes with an itemised save; untouched, the stored "everyone" stays', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[0][0].expense.participant_ids).toBeNull()
+    cleanup()
+    editor({ editingExpense: savedDinner() })
+    await click(/^Sam/)
+    await click('Save, then who had what')
+    expect(writes.reitemise.mock.calls[1][0].expense.participant_ids).toEqual(['u1'])
+  })
+
+  it('unticking somebody on the items screen is something to lose', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click(/^Sam/)
+    await click('Close')
+    expect(screen.getByText('Discard changes?')).toBeTruthy()
+  })
+
+  it('a refused save because the expense changed keeps what was typed and re-bases', async () => {
+    writes.update.mockRejectedValueOnce({ hint: 'stale', message: 'stale' })
+    const first = savedTaxi()
+    const view = editor({ editingExpense: first })
+    await type(amountBox(), '20')
+    await submit()
+    view.rerender(<ToastProvider><ExpenseEditorWizard isOpen onClose={closed} trip={trip} participants={participants} allExpenses={[savedTaxi({ updated_at: 'z', description: 'Cab' })]} draftOwnerId="u1" editingExpense={first} /></ToastProvider>)
+    await settle()
+    await submit()
+    expect(writes.update.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'z', expense: { amount: 20 } })
+  })
+
+  it('a frozen trip saves details only', async () => {
+    editor({ editingExpense: savedDinner(), trip: { ...trip, settlement_snapshot: {} } as unknown as Trip })
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Ramen night')
+    await click('Save details')
+    expect(Object.keys(writes.update.mock.calls[0][0].expense).sort()).toEqual(['category', 'description', 'receipt_url', 'vendor_name'])
+  })
+})
+
+describe('children with state of their own', () => {
+  it('an adjustment that cannot be read is kept as typed and stops the save', async () => {
+    await scan()
+    await click(/^Itemise · /)
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    await type(screen.getByRole('textbox', { name: 'Tip' }), '-5')
+    expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('tab', { name: 'Line items' }))
+    await settle()
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    expect((screen.getByRole('textbox', { name: 'Tip' }) as HTMLInputElement).value).toBe('-5')
+  })
+
+  it('a category the person picked survives a title that would guess another', async () => {
+    editor()
+    await click(/^(Other|Food)/)
+    await click('Transport')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Dinner')
+    expect(screen.getByRole('button', { name: /^Transport/ })).toBeTruthy()
+  })
+
+  it('choosing one reading of an ambiguous amount fills the box with it', async () => {
+    editor()
+    await type(amountBox(), '12.505')
+    await click('£12,505.00')
+    expect(amountBox().value.replace(',', '')).toBe('12505.00')
+  })
+
+  it('a rounding agreed to for one list is asked again for another', async () => {
+    editor()
+    await type(amountBox(), '12.50')
+    await pickCurrency('GBP', 'JPY')
+    await click(/keep the numbers/)
+    expect(answers()).toContain('Yes, round them: ¥13')
+    await pickCurrency('JPY', 'GBP')
+    await type(amountBox(), '7.50')
+    await pickCurrency('GBP', 'JPY')
+    expect(answers().some((a) => a!.startsWith('Yes, round'))).toBe(false)
+  })
+
+  it('a double tap on Add saves once', async () => {
+    let done: (v: unknown) => void = () => {}
+    writes.plain.mockReturnValue(new Promise((resolve) => (done = resolve)))
+    editor()
+    await type(amountBox(), '9')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Coffee')
+    const form = amountBox().closest('form')!
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await act(async () => done({ id: 'e9', description: 'Coffee' }))
+    expect(writes.plain).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('second review: each of the six', () => {
+  it('Undo after a second receipt brings back the first with its own amount, and keeps the second to hand', async () => {
+    await scan()
+    await click('Remove receipt')
+    await scanHere(scanOf({ total: 900, line_items: [] }))
+    expect(amountBox().value.replace(',', '')).toBe('900')
+    await click('Undo')
+    expect(amountBox().value.replace(',', '')).toBe('2000')
+    // The newer receipt is set aside, not lost.
+    await click('Undo')
+    expect(amountBox().value.replace(',', '')).toBe('900')
+  })
+
+  it('Undo of the receipt amount leaves shares typed since', async () => {
+    await openCapture()
+    await type(amountBox(), '20')
+    await openSplit()
+    await click('Custom')
+    await scanHere(scanOf())
+    await click(/^Itemise · /)
+    await click('Back')
+    await openSplit()
+    await click('Custom')
+    await type(screen.getByRole('textbox', { name: 'Amount for Alex' }), '1200')
+    await chooseItemised()
+    await click('Undo')
+    await openSplit()
+    expect((screen.getByRole('textbox', { name: 'Amount for Alex' }) as HTMLInputElement).value.replace(',', '')).toBe('1200')
+  })
+
+  it('a draft typed in the live app is not said to have been read off a receipt', async () => {
+    restoredDraft({ amount: '12' })
+    saveDraft(`${KEY}:itemized`, { vendorName: '', currency: 'JPY', lineItems: [{ lineNumber: 1, nameOriginal: 'Fare', nameEnglish: '', quantity: '1', unitPrice: '', lineTotal: '500', printedField: 'ambiguous' }], adjustments: { tax: { mode: 'none', percent: 0 }, service: { mode: 'none', percent: 0 }, tipMinor: 0, discountMinor: 0 }, printedTotal: '' })
+    editor()
+    await settle()
+    await chooseItemised()
+    expect(question()!.textContent).toContain('The items were entered as ¥500. You chose pounds.')
+  })
+
+  it('"Weight by nights" on a claimed receipt says why it cannot be used', async () => {
+    editor({ editingExpense: savedDinner({ category: 'accommodation', claims: [{ line_item_id: 'l1', user_id: 'u2', quantity_claimed: 1 }] }) })
+    await click('Back')
+    await openSplit()
+    expect((screen.getByRole('button', { name: /Weight by nights/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('People have claimed items, so this stays split by its items.')).toBeTruthy()
+  })
+
+  it('an item removed in yen cannot be put back into a form in pounds', async () => {
+    editor()
+    await pickCurrency('GBP', 'JPY')
+    await type(amountBox(), '2000')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '2000')
+    await click('Remove line item')
+    await click('Back')
+    await pickCurrency('JPY', 'GBP')
+    await chooseItemised()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.getByText('Removed Udon. To put it back, change the expense to yen.')).toBeTruthy()
+  })
+
+  it('Back from a new expense\'s items discards nothing, so asks nothing', async () => {
+    editor()
+    await type(amountBox(), '9')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    await click('Back')
+    expect(screen.queryByText('Discard changes?')).toBeNull()
+    await chooseItemised()
+    expect(itemNames()).toEqual(['Udon'])
+  })
+
+  it('Back from a saved receipt asks only when something would go, and then it goes', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    expect(screen.queryByText('Discard changes?')).toBeNull()
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Other')
+    await click('Back')
+    await click('Discard draft')
+    await chooseItemised()
+    expect(itemNames()).toEqual(['Saved ramen'])
+  })
+})

@@ -1,7 +1,7 @@
 import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
-import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { addLineItem, removeLineItem, validateDraftLines, type ItemizedDraft } from './itemizedState'
+import { currencyWords } from '../editor/readCurrency'
+import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
 
 export interface LineItemEditorProps {
   draft: ItemizedDraft
@@ -35,10 +35,8 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
   const problemFor = (lineNumber: number, field: 'name' | 'quantity' | 'unitPrice' | 'lineTotal') =>
     problems.find((p) => p.lineNumber === lineNumber && p.field === field)?.message
 
-  const itemsTotalMinor = draft.lineItems.reduce((sum, l) => {
-    const parsed = parseMoneyInput(l.lineTotal, draft.currency)
-    return sum + (parsed.ok ? parsed.minor : 0)
-  }, 0)
+  const itemsTotalMinor = draftItemSubtotalsMinor(draft).reduce((sum, v) => sum + v, 0)
+  const removed = draft.removed?.[draft.removed.length - 1]
 
   return (
     <div className="space-y-3">
@@ -77,7 +75,7 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               label="Unit price"
               inputMode="decimal"
               value={line.unitPrice}
-              onChange={(e) => updateLine(line.lineNumber, { unitPrice: e.target.value })}
+              onChange={(e) => onChange(setLineAmount(draft, line.lineNumber, 'unitPrice', e.target.value))}
               error={problemFor(line.lineNumber, 'unitPrice')}
               helperText={asPrinted(line, 'unitPrice')}
             />
@@ -85,7 +83,7 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               label="Line total"
               inputMode="decimal"
               value={line.lineTotal}
-              onChange={(e) => updateLine(line.lineNumber, { lineTotal: e.target.value })}
+              onChange={(e) => onChange(setLineAmount(draft, line.lineNumber, 'lineTotal', e.target.value))}
               error={problemFor(line.lineNumber, 'lineTotal')}
               helperText={asPrinted(line, 'lineTotal')}
             />
@@ -96,6 +94,20 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
           )}
         </div>
       ))}
+
+      {removed && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-meta text-[var(--text-secondary)]">
+            Removed {removed.line.nameEnglish || removed.line.nameOriginal || 'an item'}.
+            {removed.currency !== draft.currency && ` To put it back, change the expense to ${currencyWords(removed.currency)}.`}
+          </p>
+          {removed.currency === draft.currency && (
+            <Button variant="quiet" size="sm" onClick={() => onChange(restoreLineItem(draft))}>
+              Undo
+            </Button>
+          )}
+        </div>
+      )}
 
       <Button variant="secondary" size="sm" onClick={() => onChange(addLineItem(draft))} leftIcon={<Icon name="add" size={20} />}>
         Add item

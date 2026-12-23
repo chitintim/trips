@@ -99,4 +99,44 @@ test.describe('one filled button at most', () => {
       }
     })
   }
+
+  // The step after a scan is choosing how to split it (60: "Itemise" filled, "Split the total equally" beside it). What each way leads to, and the
+  // question a currency change raises on the way, keep to the same rule.
+  test('60, then on: each way out of the choice has at most one filled button, and ends in one', async ({ page, mock }) => {
+    test.slow()
+    await openScreen(page, mock, SCREENS.find((s) => s.nn === 60)!)
+    const d = page.getByRole('dialog').last()
+    const one = async (name: RegExp | null) => {
+      await page.setViewportSize(WIDTHS[0])
+      for (const { at, found } of await sweep(page)) {
+        const top = judged(found)
+        expect(top.length, `${at}: ${top.join(' | ')}`).toBeLessThanOrEqual(1)
+        if (name) expect(top.join(' | '), at).toMatch(name)
+      }
+      await page.setViewportSize(WIDTHS[0])
+    }
+    await d.getByRole('button', { name: 'Split the total equally' }).click()
+    await expect(d.locator('button[type="submit"]')).toHaveText(/^Add ¥/)
+    // Not complete, "Add" is in the soft tone and names what is missing; complete, it is filled.
+    const title = d.getByRole('textbox', { name: 'What was it for?' })
+    const was = await title.inputValue()
+    await title.fill('')
+    await expect(d.locator('button[type="submit"]')).toHaveAttribute('data-tonal', '')
+    await title.fill(was)
+    await expect(d.locator('button[type="submit"]')).not.toHaveAttribute('data-tonal', '')
+    await page.mouse.move(0, 0)
+    await one(/^Add ¥/)
+    // The currency question: its answers are equal and unfilled; "Add" waits, tonal.
+    await d.getByRole('button', { name: /^Currency: JPY/ }).click()
+    await d.getByRole('textbox', { name: 'Search currency' }).fill('GBP')
+    await d.getByRole('button', { name: /^GBP/ }).last().click()
+    await expect(d.getByRole('group', { name: 'Which currency?' })).toBeVisible()
+    await page.mouse.move(0, 0)
+    await one(null)
+    await d.getByRole('button', { name: /^Keep it in yen/ }).click()
+    await d.getByRole('button', { name: /^Itemise · / }).click()
+    await expect(d.getByRole('button', { name: 'Save, then who had what' })).toBeVisible()
+    await page.mouse.move(0, 0)
+    await one(/^Save, then who had what/)
+  })
 })

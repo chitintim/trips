@@ -106,8 +106,8 @@ const nothingWritten = () => {
   for (const w of Object.values(writes)) expect(w).not.toHaveBeenCalled()
 }
 const QUESTION = 'The receipt was read as ¥2,000. You chose pounds.'
-const KEEP_NUMBERS = 'The receipt is in pounds: keep the numbers'
-const KEEP_YEN = 'Keep it in yen'
+const KEEP_NUMBERS = /^The receipt is in pounds: keep the numbers — £/
+const KEEP_YEN = /^Keep it in yen — ¥/
 
 async function scanThenChoosePounds() {
   ui(<QuickCaptureSheet isOpen onClose={() => {}} trip={trip} participants={participants} allExpenses={[]} />)
@@ -164,7 +164,7 @@ describe('a scanned receipt whose currency is then changed', () => {
     expect(currencyButton('JPY')).toBeTruthy()
     // The 10 was typed as pounds: it does not stay as yen.
     expect(amountBox().value.replace(',', '')).toBe('2000')
-    await click('Just split the total')
+    await click('Split the total equally')
     await submit()
     expect(writes.plain.mock.calls[0][1].draft.currency).toBe('JPY')
     expect(writes.plain.mock.calls[0][1].amountMajor).toBe(2000)
@@ -202,7 +202,7 @@ describe('items entered in one currency', () => {
     await submit()
     nothingWritten()
 
-    await click('The items are in pounds: keep the numbers')
+    await click(/^The items are in pounds: keep the numbers — £/)
     await chooseItemised()
     await click('Save, then who had what')
     expect(savedItemised().expense).toMatchObject({ amount: 12, currency: 'GBP' })

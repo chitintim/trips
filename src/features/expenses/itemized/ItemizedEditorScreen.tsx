@@ -1,13 +1,12 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
-import { useFormDraft } from '../../../lib/forms'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
-import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, itemsInCurrency, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
+import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, adjustmentProblems, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
@@ -34,9 +33,11 @@ export interface ItemizedSaveParams {
 }
 
 export interface ItemizedEditorScreenProps {
-  initialDraft: ItemizedDraft
-  /** The currency on the expense form. This screen is only opened with items in it (the form asks first), and blank items follow it. */
-  expenseCurrency: string
+  /** The items, in the form's currency. They are part of the form's draft: every change goes to `onChange`. */
+  items: ItemizedDraft
+  /** The items as they were read, for the words "as printed". */
+  printed: ItemizedDraft
+  onChange: (next: ItemizedDraft) => void
   onBack: () => void
   onSave: (params: ItemizedSaveParams) => Promise<boolean>
   /** Asked at Save time on a receipt that already has items: whose claims would be cleared? Null/empty = none. Without it the editor works it out from `existingClaims` alone. */
@@ -46,28 +47,13 @@ export interface ItemizedEditorScreenProps {
   noItemsParsedNotice?: boolean
   /** Something the form wants said at the top of this screen. */
   notice?: ReactNode
-  /**
-   * Bridges edits made in here up to the parent wizard's own `isDirty`
-   * (audit finding #3a) -- without this, itemizing a receipt and then
-   * backing out or closing the modal never triggered the unsaved-changes
-   * guard because the wizard had no idea this screen's local draft state
-   * had changed.
-   */
-  onDirty?: (items?: ItemizedDraft) => void
-  /**
-   * sessionStorage draft-persistence key + enable flag, mirroring the outer
-   * wizard's useFormDraft usage (audit finding #3c) -- disabled in edit mode
-   * so re-editing an already-itemized expense always seeds from the saved
-   * line items, never a stale autosave (Form & Flow Standard point 2).
-   */
-  draftKey: string
-  draftEnabled?: boolean
   /** Storage path of the source receipt, if any -- lets the user double-check ambiguous fields against the original image without leaving this screen (audit finding #3d). */
   receiptPath?: string | null
   /** Everyone who can be on the receipt (the trip's active participants). */
   participants: ParticipantWithUser[]
-  /** Who is ticked in "Who was at this meal?" to start with. */
-  initialParticipantIds: string[]
+  /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
+  participantIds: string[]
+  onParticipants: (ids: string[]) => void
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
   existingLineItems?: Array<{ id: string; name_original: string; quantity: number; subtotal: number; total_amount: number }>
   /** Currency the saved expense is in (a change leaves no claim unchanged). */
@@ -88,54 +74,43 @@ export interface ItemizedEditorScreenProps {
  * save that would clear people's claims.
  */
 export function ItemizedEditorScreen({
-  initialDraft,
-  expenseCurrency,
+  items: draft,
+  printed,
+  onChange,
   onBack,
   onSave,
   onPreviewClear,
   isSaving,
   noItemsParsedNotice,
   notice,
-  onDirty,
-  draftKey,
-  draftEnabled = true,
   receiptPath,
   participants,
-  initialParticipantIds,
+  participantIds,
+  onParticipants,
   existingLineItems,
   existingCurrency,
   existingClaims,
   claimDeadlineSlot,
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
-  const { values: held, setValues: setDraft, clearDraft } = useFormDraft<ItemizedDraft>(draftKey, initialDraft, { enabled: draftEnabled })
-  const draft = useMemo(() => itemsInCurrency(held, expenseCurrency), [held, expenseCurrency])
   const { showToast } = useToast()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
-  const [participantIds, setParticipantIds] = useState<string[]>(initialParticipantIds)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
   const [checking, setChecking] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
 
-  const handleDraftChange = (next: ItemizedDraft) => {
-    setDraft(next)
-    onDirty?.(next)
-  }
-
-  const toggleParticipant = (userId: string) => {
-    setParticipantIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
-    onDirty?.()
-  }
+  const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
   const noOneChosen = participantIds.length === 0
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
-  const hasProblems = problems.length > 0 || headerProblems.length > 0 || zeroTotal
+  const unreadable = adjustmentProblems(draft)
+  const hasProblems = problems.length > 0 || unreadable.length > 0 || headerProblems.length > 0 || zeroTotal
   const hasClaimData = existingLineItems !== undefined && existingLineItems.length > 0
 
   const goEditItems = () => {
@@ -168,11 +143,8 @@ export function ItemizedEditorScreen({
   }
 
   const runSave = async () => {
-    // onSave reports success/failure explicitly (rather than throwing) so
-    // the draft is only cleared once the save actually lands -- a failed
-    // save must leave the in-progress itemization intact (audit #3c).
-    const ok = await onSave(buildParams())
-    if (ok) clearDraft()
+    // A failed save leaves the items as they are (audit #3c): the form clears its draft only once the save lands.
+    await onSave(buildParams())
   }
 
   const handleSaveClick = () =>
@@ -237,12 +209,12 @@ export function ItemizedEditorScreen({
           <p className="font-medium">{mismatch.message}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {mismatch.kind === 'short' && (
-              <Button size="sm" variant="secondary" onClick={() => handleDraftChange(addGapAsService(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => onChange(addGapAsService(draft))}>
                 Add {mismatch.deltaText} as service
               </Button>
             )}
             {mismatch.kind === 'over' && (
-              <Button size="sm" variant="secondary" onClick={() => handleDraftChange(addGapAsDiscount(draft))}>
+              <Button size="sm" variant="secondary" onClick={() => onChange(addGapAsDiscount(draft))}>
                 Add {mismatch.deltaText} discount
               </Button>
             )}
@@ -263,7 +235,7 @@ export function ItemizedEditorScreen({
         fullWidth
       />
       <div id={panelId} role="tabpanel" aria-label={tab === 'items' ? 'Line items' : 'Tax & service'}>
-        {tab === 'items' ? <LineItemEditor draft={draft} printed={initialDraft} onChange={handleDraftChange} /> : <AdjustmentsPanel draft={draft} onChange={handleDraftChange} />}
+        {tab === 'items' ? <LineItemEditor draft={draft} printed={printed} onChange={onChange} /> : <AdjustmentsPanel draft={draft} onChange={onChange} />}
       </div>
 
       <section aria-labelledby="itemized-who-heading" className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
@@ -291,7 +263,7 @@ export function ItemizedEditorScreen({
           {bigDiscount ?? ZERO_TOTAL_MESSAGE}
         </p>
       )}
-      {headerProblems.map((m) => (
+      {[...unreadable, ...headerProblems].map((m) => (
         <p key={m} role="alert" className="text-meta text-[var(--text-danger)]">
           {m}
         </p>

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Chip, Input, Button, Icon, Row, UserAvatar } from '../../../components/ui'
 import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defaultEntriesForSplitMode } from './computeSplits'
 import { formatMoney } from '../lib/formatMoney'
-import { splitGap } from './expenseFormLogic'
+import { splitGap, draftAmountMajor } from './expenseFormLogic'
+import { splitLocked } from './editorState'
 import { groupedAmount } from '../components/groupedAmount'
-import { moneyToMajor, decimalOr } from '../../../lib/money/parseMoneyInput'
+import { decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { TimelineEvent } from '../../../types'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
@@ -69,7 +70,8 @@ export function SplitStep({
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
-  const amountMajor = moneyToMajor(draft.amount, draft.currency)
+  const amountMajor = draftAmountMajor(draft)
+  const locked = splitLocked(draft, existingItemizedInfo?.claimCount ?? 0)
 
   const updateEntry = (userId: string, value: string) => {
     const next = draft.splitEntries.some((e) => e.userId === userId)
@@ -158,9 +160,12 @@ export function SplitStep({
       </div>
 
       {draft.category === 'accommodation' && (
-        <Button variant="secondary" size="sm" onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
-          Weight by nights present
-        </Button>
+        <div className="space-y-1">
+          <Button variant="secondary" size="sm" disabled={locked} onClick={applyNightsWeighting} leftIcon={<Icon name="night" size={20} />}>
+            Weight by nights present
+          </Button>
+          {locked && <p className="text-meta text-[var(--text-muted)]">People have claimed items, so this stays split by its items.</p>}
+        </div>
       )}
 
       {draft.nightsWeightingApplied && draft.splitMode === 'shares' && (

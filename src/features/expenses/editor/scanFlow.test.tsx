@@ -187,8 +187,8 @@ describe('the currency of the items (N11)', () => {
   })
 
   it.each([
-    ['Keep it in yen', 'JPY'],
-    ['The receipt is in pounds: keep the numbers', 'GBP'],
+    [/^Keep it in yen — ¥/, 'JPY'],
+    [/^The receipt is in pounds: keep the numbers — £/, 'GBP'],
   ])('"%s" saves what the screen shows', async (choice, currency) => {
     await changedToPounds()
     await click(choice)

@@ -20,7 +20,7 @@ const b = fs.readFileSync(rel('supabase/migrations/20261223160000_money_lockdown
 guardMigration(a); guardMigration(b)
 const tpl = fs.readFileSync(rel('supabase/rehearsal/rehearsal_money_lockdown.template.sql'), 'utf8')
 for (const tag of ['@@MIGRATION_A@@', '@@MIGRATION_B@@', '@@MIN_STEPS@@']) if (!tpl.includes(tag)) throw new Error('rehearsal_money_lockdown.template.sql lacks ' + tag)
-for (const [out, second, minSteps] of [['20261223150000_money_rpcs_rehearsal.sql', '-- (not part of this rehearsal)', 40], ['20261223160000_money_lockdown_rehearsal.sql', b.trimEnd(), 90]]) {
+for (const [out, second, minSteps] of [['20261223150000_money_rpcs_rehearsal.sql', '-- (not part of this rehearsal)', 56], ['20261223160000_money_lockdown_rehearsal.sql', b.trimEnd(), 106]]) {
   const text = tpl.replace('@@MIGRATION_A@@', () => a.trimEnd()).replace('@@MIGRATION_B@@', () => second).replace('@@MIN_STEPS@@', String(minSteps))
   fs.writeFileSync(rel('supabase/rehearsal/' + out), text)
   console.log(JSON.stringify({ out: 'supabase/rehearsal/' + out, bytes: text.length }))

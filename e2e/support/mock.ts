@@ -611,6 +611,7 @@ export class MockBackend {
         const existing = db.expenses.find((e) => e.id === args.p_client_id)
         const stamp = now()
         if (existing && !args.p_expected_updated_at) return ok({ id: existing.id, created: false, replayed: true, updated_at: existing.updated_at })
+        if (existing && args.p_expected_updated_at !== existing.updated_at) return this.stale(route)
         if (existing) Object.assign(existing, args.p_expense, { updated_at: stamp })
         else db.expenses.push({ status: null, receipt_url: null, option_id: null, currency: 'GBP', category: 'other', ...args.p_expense, id: args.p_client_id, created_at: stamp, updated_at: stamp })
         if (args.p_splits) {
@@ -633,6 +634,55 @@ export class MockBackend {
         }
         return ok({ id, code: args.p_code, description: args.p_expense.description, created: !replayed, replayed, updated_at: stamp })
       }
+      // The writes that move an expense's version (`updated_at`), and the two that refuse an old one, as the database does.
+      case 'set_my_receipt_claims': {
+        write()
+        for (const l of args.p_lines as Row[]) {
+          db.expense_item_claims = db.expense_item_claims.filter((c) => !(c.line_item_id === l.line_item_id && c.user_id === me))
+          const item = db.expense_line_items.find((x) => x.id === l.line_item_id)!
+          if (l.quantity > 0) db.expense_item_claims.push({ id: newId(), expense_id: args.p_expense_id, line_item_id: l.line_item_id, user_id: me, quantity_claimed: l.quantity, amount_owed: (item.total_amount / item.quantity) * l.quantity, leftover_quantity: 0, leftover_amount: 0, source: 'self', created_by: me, claimed_at: now() })
+        }
+        this.touch(args.p_expense_id)
+        return ok({ expense_id: args.p_expense_id })
+      }
+      case 'respond_to_receipt': {
+        write()
+        db.expense_claim_responses = db.expense_claim_responses.filter((r) => !(r.expense_id === args.p_expense_id && r.user_id === me))
+        if (args.p_response !== 'undo') db.expense_claim_responses.push({ expense_id: args.p_expense_id, user_id: me, response: args.p_response, responded_at: now() })
+        this.touch(args.p_expense_id)
+        return ok({ expense_id: args.p_expense_id, response: args.p_response })
+      }
+      case 'share_receipt_leftovers': {
+        if (!args.p_preview) {
+          write()
+          Object.assign(db.expenses.find((e) => e.id === args.p_expense_id)!, { leftover_mode: args.p_mode })
+          this.touch(args.p_expense_id)
+        }
+        return ok({ expense_id: args.p_expense_id, unclaimed_total: 40, even_share: 20, people: [] })
+      }
+      case 'reitemize_expense': {
+        const e = db.expenses.find((x) => x.id === args.p_expense_id)!
+        if (args.p_expected_updated_at && args.p_expected_updated_at !== e.updated_at) return this.stale(route)
+        const out = { expense_id: e.id, cleared_user_ids: [], reconfirm_user_ids: [], cleared_claims: 0, kept_claims: 0, leftovers_cleared: false, needs_link: false }
+        if (args.p_preview) return ok(out)
+        write()
+        this.touch(e.id)
+        return ok({ ...out, updated_at: e.updated_at })
+      }
+      case 'convert_to_plain_expense': {
+        const e = db.expenses.find((x) => x.id === args.p_expense_id)!
+        if (args.p_expected_updated_at !== e.updated_at) return this.stale(route)
+        // As `save_expense`, which it hands the header to: a key it does not save is refused.
+        const unknown = ['status', 'ai_parsed'].find((k) => k in args.p_expense)
+        if (unknown) return this.json(route, { code: '22023', hint: 'bad_expense', message: `That expense has a field this version cannot save (${unknown}). Reload the page and try again.`, details: null }, 400)
+        write()
+        db.expense_line_items = db.expense_line_items.filter((l) => l.expense_id !== e.id)
+        Object.assign(e, args.p_expense)
+        this.touch(e.id)
+        return ok({ id: e.id, updated_at: e.updated_at })
+      }
+      case 'ensure_claim_link':
+        return ok({ code: db.expense_allocation_links.find((l) => l.expense_id === args.p_expense_id)?.code ?? args.p_code, created: false })
       case 'delete_expense': {
         write()
         const had = db.expenses.some((e) => e.id === args.p_expense_id)
@@ -704,6 +754,15 @@ export class MockBackend {
         this.unhandled.push(`rpc ${name}`)
         return this.json(route, { code: 'PGRST202', message: `Could not find the function public.${name}(args) in the schema cache` }, 404)
     }
+  }
+
+  private touch(expenseId: string) {
+    const e = this.db.expenses.find((x) => x.id === expenseId)!
+    e.updated_at = new Date(Math.max(Date.now(), Date.parse(e.updated_at) + 1)).toISOString()
+  }
+
+  private stale(route: Route) {
+    return this.json(route, { code: 'P0001', hint: 'stale', message: 'Someone else changed this expense while you were editing it. Reload it and make your change again.', details: null }, 400)
   }
 
   /** Rows of deleted expenses, so `restore_expense` can put them back. */

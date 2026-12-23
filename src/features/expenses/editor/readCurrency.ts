@@ -126,7 +126,9 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
 
   // What the button states: the amount it leaves; with no amount on the form (only shares are in question), what the shares come to.
   const sharesIn = (list: SplitEntry[]) => sumMinorUnits(list.filter((e) => stranded.some((s) => s.userId === e.userId)).map((e) => e.money!.minor!)) || 0
-  const shown = amount ?? (box.minor !== null && box.currency === to ? box : heldMinor(sharesIn(entries), to))
+  // (An amount of 0 says nothing: then it is the shares that are in question.)
+  const boxed = amount ?? (box.minor !== null && box.currency === to ? box : null)
+  const shown = boxed && (boxed.minor ?? 0) > 0 ? boxed : stranded.length > 0 ? heldMinor(sharesIn(entries), to) : (boxed ?? heldMinor(0, to))
   const lead = f ? (f.scanned ? 'The receipt is in' : 'The items are in') : own ? 'The amount is in' : 'The amounts are in'
   // Every answer states an amount in a currency. One that would leave nothing is not offered.
   const some = (h: Held) => (h.minor ?? 0) > 0
@@ -145,7 +147,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
 
   // "keep it in yen": the currency goes back, with the amount it had.
   const back = own ?? moveHeld(draft.amount, box, to, from) ?? box
-  const backShown = back.currency === from && back.minor !== null ? back : heldMinor(sharesIn(draft.splitEntries), from)
+  const backShown = back.currency === from && (back.minor ?? 0) > 0 ? back : heldMinor(sharesIn(draft.splitEntries), from)
   const keepCurrency: Answer = {
     id: 'keepCurrency',
     label: `Keep it in ${currencyWords(from)} — ${words(backShown)}`,

@@ -76,3 +76,33 @@ describe('refuses writes the database would reject', () => {
     await expect(runReitemize(rpcOk({}), { expenseId: 'e1', expense: { description: 'D', amount: 5 }, lineItems: [line('n'.repeat(201))] })).rejects.toBeInstanceOf(ReitemizeError)
   })
 })
+
+describe('the version the form was opened with', () => {
+  const at = '2026-12-20T10:00:00.000001+00:00'
+  const args = { expenseId: 'e1', expense: {}, lineItems: [line('A', 'l1')] }
+  const sent = (rpc: RpcFn) => (rpc as ReturnType<typeof vi.fn>).mock.calls[0][1]
+
+  it('goes with the preview and with the save, and the new one comes back', async () => {
+    const p = rpcOk({})
+    await previewReitemize(p, { ...args, expectedUpdatedAt: at })
+    expect(sent(p).p_expected_updated_at).toBe(at)
+    const s = rpcOk({ updated_at: '2026-12-20T10:00:01+00:00' })
+    const out = await runReitemize(s, { ...args, expectedUpdatedAt: at })
+    expect(sent(s).p_expected_updated_at).toBe(at)
+    expect(out.updatedAt).toBe('2026-12-20T10:00:01+00:00')
+  })
+
+  it('is left out when there is none', async () => {
+    const rpc = rpcOk({})
+    await runReitemize(rpc, args)
+    expect(sent(rpc)).not.toHaveProperty('p_expected_updated_at')
+  })
+
+  it('a stale refusal keeps its hint and reads like the one from save_expense', async () => {
+    const rpc: RpcFn = async () => ({ data: null, error: { code: 'P0001', hint: 'stale', message: 'x' } })
+    await expect(runReitemize(rpc, { ...args, expectedUpdatedAt: at })).rejects.toMatchObject({
+      hint: 'stale',
+      message: 'Someone else changed this expense while you were editing it. Reload it and make your change again.',
+    })
+  })
+})

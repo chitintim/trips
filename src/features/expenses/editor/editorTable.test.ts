@@ -20,6 +20,11 @@ import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Quest
 import { emptyWizardDraft, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildSplitRows } from './expenseSavePayload'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
+import { asSeen, itemisedPeople, nobodyChosen, onTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
+import { participantSelectionChanged } from './wizardState'
+import { rebase, changedOnly, moneyKey } from './rebase'
+import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
+import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
 import {
   adjustmentProblems,
@@ -59,6 +64,13 @@ interface World {
   confirmed: string[]
   scans: number
   ids: number
+  /** Who is on the trip now, and whose account has been deleted (they stay on the trip's list, and are offered to nobody new). */
+  roster: string[]
+  deleted: string[]
+  /** People with no record on the trip at all (a saved expense may still name them). */
+  former: string[]
+  /** Everyone they have unticked by name. */
+  unticked: string[]
   /** Saved or closed: nothing more happens. */
   done: boolean
 }
@@ -137,6 +149,7 @@ const split = (patch: Partial<ExpenseWizardDraft>): Apply =>
 const type = (amount: string) => edit({ amount }, { amount })
 const choose = (currency: string): Apply =>
   onForm((w) => {
+    expect(CURRENCY_LIST.map((c) => c.code), 'a currency the picker does not offer').toContain(currency)
     const after = edit({ currency }, { currency })(w)
     if (!after) return null
     // Where the decimals differ the box is rewritten from the held number (the number itself is checked below).
@@ -165,10 +178,13 @@ const answer = (id: AnswerId, agreed: boolean): Apply =>
     // The words on the button are what the answer does: its amount, in its currency.
     const d = draftOf(next)
     const box = heldOf(d.amount, d.money, d.currency)
-    if (box.minor !== null && box.currency === d.currency) expect(a.label, 'the answer states the amount it leaves').toContain(formatMoneyMinor(box.minor, d.currency))
+    // (With the amount at 0 it is the shares that are in question, and the button states what they come to.)
+    if (box.minor !== null && box.minor > 0 && box.currency === d.currency) expect(a.label, 'the answer states the amount it leaves').toContain(formatMoneyMinor(box.minor, d.currency))
     expect(pendingCurrency(d)?.kind ?? null, 'an answer answers').not.toBe('figures')
     const confirmed = id === 'keepNumbers' ? [...new Set([...w.confirmed, `${questionOf(w)!.from}>${before.currency}`])] : w.confirmed
     const mine = { ...next.mine }
+    // An answer is the person's: shares they agreed to round, or to put back, are what they are now.
+    if (id !== 'useTyped') delete mine.shares
     if (id !== 'useTyped') {
       delete mine.amount
       delete mine.currency
@@ -195,19 +211,42 @@ function save(w: World): World | null {
   const draft = draftOf(w)
   // Nothing saves until the currency question is answered.
   if (pendingCurrency(draft)) return null
+  // The component's own rules for who is on the trip.
+  const itemisedRecord = !!w.editing && w.editing.line_items.length > 0
+  const allowed = allowedIn(w)
+  const seen = asSeen(draft, allowed)
+  const seeded = w.editing ? savedPeople(w.editing, ['u1', 'u2'], ['u1', 'u2']) : []
+  const changed = !!w.editing && participantSelectionChanged(onTrip(draft.participantIds, allowed), onTrip(seeded, allowed))
+  const hadShares = w.editing?.splits.map((x) => x.user_id) ?? []
+  const former = retainedPeople(w.editing, w.roster).filter((id) => w.former.includes(id))
+  /** On the saved expense, no longer on the trip, and never unticked: nothing may take their charge away. */
+  const leavers = retainedPeople(w.editing, w.roster).filter((id) => !w.unticked.includes(id))
   const receipt = w.state.session.picked ?? draft.receiptPath
   let expense: { amount?: number; currency?: string; receipt_url: string | null }
   if (screenOf(w) === 'items') {
     const items = itemsOf(w)
     if (validateDraftLines(items).length > 0 || adjustmentProblems(items).length > 0 || itemsLimits(draft, items).length > 0 || draftTotalMinor(items) <= 0) return null
     if (!draft.paidBy || !(draft.description.trim() || draft.vendorName)) return null
+    // With nobody to charge, Save is disabled.
+    const ticked = onTrip(peopleAtMeal(draft), allowed)
+    if (nobodyChosen(peopleAtMeal(draft), allowed)) return null
     const { lines, totalMinor } = buildSaveLines(items)
-    const itemised = buildItemizedExpensePayload(draft, { currency: items.currency, totalMajor: fromMinorUnits(totalMinor, items.currency), lineItems: lines }, null, peopleAtMeal(draft), receipt)
-    expense = itemised
-    // (c) who is charged is who the screen shows ticked, which is who they left ticked.
-    expect(itemised.participant_ids, 'who was at the meal').toEqual(w.mine.atMeal ?? peopleAtMeal(draft))
-    for (const line of lines) expect(line.total_amount, 'a line below nothing').toBeGreaterThanOrEqual(0)
-    for (const l of items.lineItems) expect([l.lineTotal, l.total?.minor ?? heldOf(l.lineTotal, l.total, items.currency).minor], 'a box saved before anybody said what it means').not.toEqual(['12.505', null])
+    const stored = w.editing?.participant_ids ?? null
+    const defaults = w.roster.filter((id) => !w.deleted.includes(id))
+    const people = itemisedPeople({ ticked, allowed, saved: itemisedRecord ? { seeded, stored } : null, defaults: w.editing ? savedPeople({ ...w.editing, participant_ids: null }, defaults, w.roster) : defaults })
+    if (refusedPeople({ named: people, hadShares, active: w.roster, former, nameOf: (id) => id })) return null
+    const written = buildItemizedExpensePayload(draft, { currency: items.currency, totalMajor: fromMinorUnits(totalMinor, items.currency), lineItems: lines }, null, people, receipt)
+    expense = written
+    // (c) who is charged is who the screen states: those ticked, or (left as it was) the saved receipt's own list.
+    const charged = written.participant_ids ?? stored ?? savedPeople(w.editing!, defaults, w.roster)
+    if (written.participant_ids) expect([...written.participant_ids].sort(), 'who is charged').toEqual([...ticked].sort())
+    else expect(onTrip([...charged].sort(), allowed).every((id) => ticked.includes(id) || stored !== null), 'who is charged').toBe(true)
+    expect(charged.length, 'nobody, which the server reads as everyone').toBeGreaterThan(0)
+    if (written.participant_ids) expect(written.participant_ids.filter((id) => !w.roster.includes(id) && !retainedPeople(w.editing, w.roster).includes(id)), 'somebody who has left is newly added').toEqual([])
+    // Somebody who left and was not unticked by name stays on the receipt.
+    const named = w.editing?.participant_ids ?? []
+    for (const id of leavers.filter((x) => named.includes(x) || w.editing?.claims.some((c) => c.user_id === x))) expect(charged, `${id} lost their place without being unticked`).toContain(id)
+    if (w.mine.atMeal) expect(ticked, 'their ticks').toEqual(onTrip(w.mine.atMeal, allowed))
     // (a) the items are in the expense's currency and add up to its total.
     expect(expense.currency, 'items saved in the currency they were shown in').toBe(items.currency)
     expect(expense.currency, 'the items are in the form\'s currency').toBe(draft.currency)
@@ -226,20 +265,36 @@ function save(w: World): World | null {
       if (read && read !== expense.currency) expect(reaches(w.confirmed, read, expense.currency!), `an item read in ${read} saved as ${expense.currency} without being asked`).toBe(true)
     }
   } else {
-    if (choiceShown(w.state) || !validateForm(draft, { title: true, amount: true }).canSubmit) return null
+    if (choiceShown(w.state) || !validateForm(seen, { title: true, amount: true }).canSubmit) return null
     const path = formSavePath(draft, w.state.session)
     if (path === 'choose-items') return null
-    if (path === 'details') expense = buildItemizedHeaderEditPayload(draft, receipt)
-    else {
+    if (path === 'details') {
+      if (changed && seen.participantIds.length === 0) return null
+      expense = buildItemizedHeaderEditPayload(seen, receipt, { includeParticipantIds: changed })
+      const sent = (expense as { participant_ids?: string[] }).participant_ids
+      if (sent) {
+        expect(sent.length, 'who was there').toBeGreaterThan(0)
+        for (const id of leavers.filter((x) => (w.editing!.participant_ids ?? []).includes(x))) expect(sent, `${id} lost their place without being unticked`).toContain(id)
+      }
+    } else {
       const amount = draftAmountMajor(draft)
-      expense = buildExpensePayload(draft, amount, receipt, null)
+      expense = buildExpensePayload(seen, amount, receipt, null)
       // (c) what the box says, read in the currency beside it, is what is saved.
       const box = parseMoneyInput(draft.amount, draft.currency)
       expect([box.ok && box.value, draft.currency], 'the amount and currency on the form are saved').toEqual([expense.amount, expense.currency])
-      expect((expense as { participant_ids?: string[] }).participant_ids, 'who it is split between').toEqual(draft.participantIds)
+      // A share for somebody who has left can only be one they already had: otherwise the screen says why and nothing is written.
+      if (refusedPeople({ shares: seen.participantIds, hadShares, active: w.roster, former, nameOf: (id) => id })) return null
+      // Who it is split between is who the form states, never nobody.
+      const sent = (expense as { participant_ids?: string[] }).participant_ids!
+      expect(sent, 'who it is split between').toEqual(seen.participantIds)
+      expect(sent.length, 'nobody').toBeGreaterThan(0)
+      expect(sent.filter((id) => !w.roster.includes(id) && !retainedPeople(w.editing, w.roster).includes(id)), 'somebody who has left is newly charged').toEqual([])
+      const shares = buildSplitRows(seen, amount, { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null })
+      expect(shares.every((x) => sent.includes(x.user_id)), 'a share for somebody not stated').toBe(true)
+      // Somebody who left and was not unticked by name keeps a share.
+      for (const id of leavers.filter((x) => hadShares.includes(x))) expect(shares.map((x) => x.user_id), `${id} lost their share without being unticked`).toContain(id)
       expect(heldOf(draft.amount, draft.money, draft.currency).currency, 'an unread box saved').toBe(draft.currency)
       if (draft.splitMode === 'custom') {
-        const shares = buildSplitRows(draft, amount, { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null })
         expect(shares.reduce((sum, s) => sum + toMinorUnits(s.amount, draft.currency), 0), 'the shares add up').toBe(toMinorUnits(amount, draft.currency))
       }
     }
@@ -258,6 +313,18 @@ function reaches(pairs: string[], from: string, to: string, seen = new Set<strin
   return pairs.some((p) => p.startsWith(`${from}>`) && !seen.has(p.slice(4)) && reaches(pairs, p.slice(4), to, seen))
 }
 
+/** Whom the screen shows as chips: those on the trip, and those who have left but are on this expense. */
+const allowedIn = (w: World) => allowedPeople(w.editing, w.roster)
+/** The next choice of people: everyone shown, the first alone, the last alone (those who have left have chips too). */
+function nextTicks(now: string[], w: World): string[] {
+  const offered = allowedIn(w).filter((id) => !w.deleted.includes(id) || now.includes(id))
+  const choices = [offered, offered.slice(0, 1), offered.slice(-1)]
+  const at = choices.findIndex((c) => [...c].sort().join() === [...now].sort().join())
+  return choices[(at + 1) % choices.length]
+}
+/** What a tick changes, by name. */
+const untickedAfter = (w: World, was: string[], next: string[]) => [...new Set([...w.unticked.filter((id) => !next.includes(id)), ...was.filter((id) => !next.includes(id))])]
+
 const EVENTS: Record<string, Apply> = {
   typeAmount: type('20'),
   /** An amount that yen cannot hold without becoming nothing. */
@@ -265,6 +332,25 @@ const EVENTS: Record<string, Apply> = {
   typeFraction: type('12.50'),
   typeComma: type('1,234'),
   emptyAmount: type(''),
+  typeZero: type('0'),
+  /** Sam is taken off the trip; Sam deletes their account; Cy is added. Each can happen while the form is open or shut. */
+  removeSam: (w) => (w.done || !w.roster.includes('u2') ? null : { ...w, roster: w.roster.filter((id) => id !== 'u2') }),
+  deleteSam: (w) => (w.done || w.deleted.includes('u2') || !w.roster.includes('u2') ? null : { ...w, deleted: ['u2'] }),
+  /** One tap on Sam's chip, on whichever screen is up: nobody else's tick moves. */
+  toggleSam: (w) => {
+    if (w.done || !allowedIn(w).includes('u2')) return null
+    const items = screenOf(w) === 'items'
+    const was = items ? onTrip(peopleAtMeal(draftOf(w)), allowedIn(w)) : asSeen(draftOf(w), allowedIn(w)).participantIds
+    const ids = was.includes('u2') ? was.filter((id) => id !== 'u2') : [...was, 'u2']
+    const next = run(w, items ? { type: 'atMeal', ids } : { type: 'edit', patch: { participantIds: ids } })
+    const mine = { ...next.mine }
+    if (items) mine.atMeal = ids
+    else delete mine.atMeal
+    return { ...next, mine, unticked: untickedAfter(w, was, ids) }
+  },
+  /** Sam's record on the trip is deleted outright. */
+  wipeSam: (w) => (w.done || !w.roster.includes('u2') ? null : { ...w, roster: w.roster.filter((id) => id !== 'u2'), former: ['u2'] }),
+  addCy: (w) => (w.done || w.roster.includes('u3') ? null : { ...w, roster: [...w.roster, 'u3'] }),
   /** "£12,505.00 or £12.51?" */
   typeAmbiguous: type('12.505'),
   /** The person taps one of the two readings of a box that kept its question. */
@@ -279,12 +365,14 @@ const EVENTS: Record<string, Apply> = {
   chooseGBP: choose('GBP'),
   chooseEUR: choose('EUR'),
   chooseJPY: choose('JPY'),
-  /** Four decimals: the currency most likely to round to nothing. */
-  chooseCLF: choose('CLF'),
+  /** Three decimals, the most the picker offers. */
+  chooseKWD: choose('KWD'),
   /** Somebody unticked (or ticked again) on the form's "Who is it split between?". */
   tickOnForm: onForm((w) => {
-    const ids = draftOf(w).participantIds.length > 1 ? ['u1'] : ['u1', 'u2']
-    const next = run(w, { type: 'edit', patch: { participantIds: ids } })
+    // The chips offer whoever is on the trip: everybody, only Alex, only Sam, in turn.
+    const shownNow = asSeen(draftOf(w), allowedIn(w)).participantIds
+    const ids = nextTicks(shownNow, w)
+    const next = { ...run(w, { type: 'edit', patch: { participantIds: ids } }), unticked: untickedAfter(w, shownNow, ids) }
     const mine = { ...next.mine }
     delete mine.atMeal
     return { ...next, mine }
@@ -297,6 +385,12 @@ const EVENTS: Record<string, Apply> = {
     if (draftOf(w).splitMode !== 'custom') return null
     const next = run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '1200' }, { userId: 'u2', value: '800' }] } })
     return { ...next, mine: { ...next.mine, shares: [1200, 800] } }
+  }),
+  /** Amounts yen cannot hold. */
+  typeSharesFraction: onForm((w) => {
+    if (draftOf(w).splitMode !== 'custom' || !['GBP', 'EUR'].includes(draftOf(w).currency)) return null
+    const next = run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '6.25' }, { userId: 'u2', value: '6.25' }] } })
+    return { ...next, mine: { ...next.mine, shares: [6.25, 6.25] } }
   }),
   /** "Weight by nights present": offered wherever the button is not disabled. */
   weighByNights: split({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '3' }, { userId: 'u2', value: '2' }] }),
@@ -374,8 +468,9 @@ const EVENTS: Record<string, Apply> = {
   }),
   /** Somebody unticked (or ticked again) in "Who was at this meal?". */
   untick: onItems((w) => {
-    const ids = peopleAtMeal(draftOf(w)).length > 1 ? ['u1'] : ['u1', 'u2']
-    const next = run(w, { type: 'atMeal', ids })
+    const shownNow = onTrip(peopleAtMeal(draftOf(w)), allowedIn(w))
+    const ids = nextTicks(shownNow, w)
+    const next = { ...run(w, { type: 'atMeal', ids }), unticked: untickedAfter(w, shownNow, ids) }
     return { ...next, mine: { ...next.mine, atMeal: ids } }
   }),
   /** A discount as large as the items. */
@@ -496,7 +591,7 @@ function check(before: World, after: World, name: string) {
     if (held(was) !== null && draft.amount !== '' && name !== 'reopen') expect(held(draft), 'the number a box holds').toBe(held(was))
   }
   // A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseCLF', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
+  const relabels = ['chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && was.amount.trim() !== '' && draft.amount === was.amount) {
@@ -557,12 +652,20 @@ function check(before: World, after: World, name: string) {
   if (!name.startsWith('type') && !['emptyAmount', 'readAmount', 'discard', 'undoDiscard', 'undoRemove', 'undoItemise', 'keepCurrency', 'keepNumbers', 'confirmRounding'].includes(name) && unread(was.money) && draft.amount === was.amount) {
     expect(draft.money?.minor ?? null, `the amount was read by ${name}`).toBeNull()
   }
-  if (name !== 'readLine' && name !== 'discard' && name !== 'undoDiscard') {
+  if (!name.startsWith('type') && !['readLine', 'discard', 'undoDiscard', 'discountAndRound', 'addItem'].includes(name)) {
     for (const l of was.items?.lineItems ?? []) {
       if (!unread(l.total)) continue
       const now = draft.items?.lineItems.find((x) => x.nameOriginal === l.nameOriginal && x.lineTotal === l.lineTotal)
       if (now) expect(now.total?.minor ?? null, `a line was read by ${name}`).toBeNull()
     }
+  }
+
+  // Whatever waits for an answer has one.
+  if (pendingCurrency(draft)) expect(questionOf(after)?.answers.length ?? 0, 'a question with no answers').toBeGreaterThan(0)
+  // Undo twice is where you started: the same photo and the same items.
+  if (name === 'undoRemove' && draft.removed && draft.removed !== was.removed!.earlier) {
+    const twice = step(after.state, { type: 'undoRemove' }).draft
+    expect([twice.receiptPath, who(twice.items)], 'the second Undo').toEqual([was.receiptPath, who(was.items)])
   }
 
   // Scanned figures are only ever held with their own photo.
@@ -594,7 +697,7 @@ function check(before: World, after: World, name: string) {
     }
   }
   // Undo puts back the same items, in the same order, with the same ids.
-  if (name === 'undoRemove') expect(who(draft.items), 'Undo restores the items').toEqual(who(was.removed!.items ?? (was.items?.fromScan === false ? was.items : undefined)))
+  if (name === 'undoRemove') expect(who(draft.items), 'Undo restores the items').toEqual(who(was.removed!.items ?? (!was.removed!.whole && was.items?.fromScan === false ? was.items : undefined)))
   if (name === 'useTyped' || name === 'undoAside') expect(draft.items, 'left aside, not changed').toEqual(was.items)
   if (name === 'undoRemoveItem') {
     const stack = was.items!.removed!
@@ -625,11 +728,11 @@ function check(before: World, after: World, name: string) {
 // ---------------------------------------------------------------------------
 
 const opened = (e: ExpenseWithDetails) =>
-  openingDraft({ editing: e, blank: BLANK(), defaultTagged: ['u1', 'u2'], parsed: null, receipt: null, receiptPath: null })
+  openingDraft({ editing: e, blank: BLANK(), defaultTagged: ['u1', 'u2'], parsed: null, receipt: null, receiptPath: null, active: ['u1', 'u2'] })
 
 const world = (draft = BLANK(), over: Partial<World> = {}, restoredDraft = false): World => ({
   state: { draft, session: openingSession({ editing: over.editing ?? null, initial: draft, restored: restoredDraft, parsed: null, receipt: null, receiptPath: null }) },
-  editing: null, stored: restoredDraft ? draft : null, mine: {}, confirmed: [], scans: 0, ids: 0, done: false, ...over,
+  editing: null, stored: restoredDraft ? draft : null, mine: {}, confirmed: [], scans: 0, ids: 0, roster: ['u1', 'u2'], deleted: [], former: [], unticked: [], done: false, ...over,
 })
 const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
   const next = EVENTS[n](v)
@@ -638,13 +741,13 @@ const after = (w: World, ...names: string[]) => names.reduce((v, n) => {
   return next
 }, w)
 
-interface Saved { lines?: number; claims?: number; receipt?: boolean; rate?: boolean }
-const savedExpense = ({ lines = 0, claims = 0, receipt = false, rate = false }: Saved) => {
+interface Saved { lines?: number; claims?: number; receipt?: boolean; rate?: boolean; people?: string[] | null; split?: boolean; claimedBy?: string; leftover?: boolean }
+const savedExpense = ({ lines = 0, claims = 0, receipt = false, rate = false, people = ['u1', 'u2'], split = false, claimedBy = 'u2', leftover = false }: Saved) => {
   const each = lines > 1 ? 1500 : 3000
   return {
-    id: 'id-0', description: 'Saved dinner', vendor_name: null, amount: 3000, currency: 'JPY', payment_date: '2026-02-01', category: 'food', participant_ids: ['u1', 'u2'],
-    receipt_url: receipt ? 'photo-0' : null, paid_by: 'u1', splits: [], rate_source: rate ? 'manual' : null, fx_rate: rate ? 0.005 : null,
-    claims: Array.from({ length: claims }, (_, i) => ({ line_item_id: `l${i + 1}`, user_id: 'u2', quantity_claimed: 1 })),
+    id: 'id-0', description: 'Saved dinner', vendor_name: null, amount: 3000, currency: 'JPY', payment_date: '2026-02-01', category: 'food', participant_ids: people,
+    receipt_url: receipt ? 'photo-0' : null, paid_by: 'u1', splits: split ? ['u1', 'u2', 'u3'].map((user_id) => ({ user_id, split_type: 'equal', amount: 1000 })) : [], rate_source: rate ? 'manual' : null, fx_rate: rate ? 0.005 : null,
+    claims: Array.from({ length: claims }, (_, i) => ({ line_item_id: `l${i + 1}`, user_id: claimedBy, quantity_claimed: 1, amount_owed: each, leftover_quantity: leftover ? 1 : 0, leftover_amount: leftover ? each : 0 })),
     line_items: Array.from({ length: lines }, (_, i) => ({ id: `l${i + 1}`, line_number: i + 1, name_original: `Saved dish ${i + 1}`, name_english: null, quantity: 1, unit_price: each, subtotal: each, tax_amount: 0, service_amount: 0, total_amount: each })),
   } as unknown as ExpenseWithDetails
 }
@@ -692,6 +795,18 @@ const STARTS: Record<string, () => World> = {
   savedReceiptClaimed: () => editWorld({ lines: 2, claims: 2, receipt: true }),
   savedPlainReceipt: () => editWorld({ receipt: true }),
   savedRate: () => editWorld({ rate: true }),
+  // Rosters that have changed since: nobody stored a list; a list and a split that name Cy, who has left.
+  savedNullList: () => editWorld({ lines: 1, people: null }),
+  savedWithLeaver: () => editWorld({ lines: 1, people: ['u1', 'u2', 'u3'] }),
+  savedSplitWithLeaver: () => editWorld({ people: ['u1', 'u2', 'u3'], split: true }),
+  // Somebody who has left: holding claims with no list stored; holding only leftovers; the only person named; with no record at all.
+  savedLeaverClaims: () => editWorld({ lines: 1, people: null, claims: 1, claimedBy: 'u3' }),
+  savedLeaverLeftover: () => editWorld({ lines: 1, people: null, claims: 1, claimedBy: 'u3', leftover: true }),
+  savedOnlyLeaver: () => editWorld({ lines: 1, people: ['u3'] }),
+  savedFormer: () => ({ ...editWorld({ lines: 1, people: ['u1', 'u3'] }), former: ['u3'] }),
+  // Typed items replaced by a scan, then every line of the scan taken out.
+  scanOverTyped: () => after(world(), 'typeTitle', 'itemise', 'typeItem', 'back', 'scan', 'itemise', 'removeItem', 'back'),
+  onlySamTicked: () => after(world(), 'typeAmount', 'typeTitle', 'itemise', 'typeItem', 'untick', 'untick', 'back'),
   // The same receipts, from the form: an itemised record opens on its items.
   savedReceiptOnForm: () => after(editWorld({ lines: 1, receipt: true }), 'back'),
   savedPartlyOnForm: () => after(editWorld({ lines: 2, claims: 1, receipt: true }), 'back'),
@@ -949,6 +1064,39 @@ describe('named sequences', () => {
     expect(computeDraftLines(itemsOf(w)).some((l) => l.totalMinor < 0)).toBe(true)
     expect(EVENTS.save(w)).toBeNull()
   })
+
+  it('the only person ticked leaves and the form is reloaded: nothing saves, never "everyone"', () => {
+    const w = after(STARTS.onlySamTicked(), 'removeSam', 'reopen', 'itemise')
+    expect(onTrip(peopleAtMeal(draftOf(w)), w.roster)).toEqual([])
+    expect(EVENTS.save(w)).toBeNull()
+  })
+
+  it('somebody who has left keeps their place through a tick on somebody else, on either screen', () => {
+    const items = after(STARTS.savedWithLeaver(), 'untick')
+    expect(peopleAtMeal(draftOf(items))).toEqual(['u1'])
+    const form = after(STARTS.savedWithLeaver(), 'back', 'tickOnForm')
+    expect(EVENTS.save(form)).not.toBeNull()
+  })
+
+  it('an expense that names only people who have left can still be saved', () => {
+    expect(EVENTS.save(STARTS.savedOnlyLeaver())).not.toBeNull()
+  })
+
+  it('an emptied amount with shares the currency cannot hold still has an answer', () => {
+    const w = after(world(), 'typeFraction', 'splitCustom', 'typeSharesFraction', 'typeZero', 'chooseJPY')
+    expect(answers(w)!.length).toBeGreaterThan(0)
+  })
+
+  it('Undo and Undo again never leaves typed items under the newer receipt', () => {
+    const w = after(STARTS.scanOverTyped(), 'removePhoto', 'scanNoItems', 'undoRemove', 'undoRemove')
+    expect(who(draftOf(w).items)).toEqual([])
+  })
+
+  it('Undo and Undo again comes back to exactly what was there', () => {
+    const w = after(world(), 'scan', 'removePhoto', 'scanNoItems', 'undoRemove')
+    const there = who(draftOf(w).items)
+    expect(who(draftOf(after(w, 'undoRemove', 'undoRemove')).items)).toEqual(there)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1001,4 +1149,319 @@ describe('the same rules over long random sequences', () => {
     expect([...rules]).toEqual([])
     if (env.EDITOR_TABLE_COUNT) process.stdout.write(`walks ${WALKS} steps ${steps}\n`)
   }, 900_000)
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else acts between opening the form and saving it
+// ---------------------------------------------------------------------------
+
+describe('another person acts between open and save', () => {
+  type Row = { id: string; line_item_id: string; user_id: string; quantity_claimed: number; amount_owed: number; leftover_quantity: number; leftover_amount: number }
+  const line = (id: string, n: number, total: number, table = false) => ({ id, line_number: n, name_original: id, quantity: 1, subtotal: total, total_amount: total, shared_by_all: table })
+  const claim = (line_item_id: string, user_id: string, amount: number, spare = 0): Row => ({ id: `${line_item_id}-${user_id}`, line_item_id, user_id, quantity_claimed: 1, amount_owed: amount, leftover_quantity: spare ? 1 : 0, leftover_amount: spare })
+  const opened = (): Snapshot => ({
+    expense: {
+      id: 'e', amount: 90, currency: 'GBP', paid_by: 'me', description: 'Dinner', payment_date: '2026-03-04', category: 'food', vendor_name: null, participant_ids: ['me', 'bo', 'cy'], fx_rate: null, splits: [], updated_at: 't0',
+      line_items: [line('wine', 1, 60), line('bread', 2, 30)], claims: [],
+    } as unknown as Snapshot['expense'],
+    people: ['me', 'bo', 'cy'].map((user_id) => ({ user_id, active: true })),
+    done: [],
+    notThere: [],
+  })
+  const rows = (s: Snapshot) => s.expense.claims as unknown as Row[]
+  const set = (s: Snapshot, claims: Row[]) => ({ ...s, expense: { ...s.expense, claims: claims as never } })
+  const ACTS: Record<string, (s: Snapshot) => Snapshot | null> = {
+    boClaims: (s) => (rows(s).some((c) => c.user_id === 'bo') ? null : set(s, [...rows(s), claim('wine', 'bo', 60)])),
+    cyClaims: (s) => (rows(s).some((c) => c.user_id === 'cy') ? null : set(s, [...rows(s), claim('bread', 'cy', 30)])),
+    boUnclaims: (s) => (rows(s).some((c) => c.user_id === 'bo') ? set(s, rows(s).filter((c) => c.user_id !== 'bo')) : null),
+    sharesLeftovers: (s) => (rows(s).some((c) => c.leftover_amount) ? null : set(s, [...rows(s).filter((c) => c.line_item_id !== 'bread'), claim('bread', 'cy', 30, 30)])),
+    boSaysDone: (s) => (s.done.includes('bo') ? null : { ...s, done: [...s.done, 'bo'] }),
+    cyWasNotThere: (s) => (s.notThere.includes('cy') ? null : { ...s, notThere: [...s.notThere, 'cy'] }),
+    boEdits: (s) => (s.expense.description === 'Lunch' ? null : { ...s, expense: { ...s.expense, description: 'Lunch' } }),
+    cyLeaves: (s) => (s.people.some((p) => p.user_id === 'cy' && p.active === false) ? null : { ...s, people: s.people.map((p) => (p.user_id === 'cy' ? { ...p, active: false } : p)) }),
+    boDeletes: () => null,
+  }
+  const saveLine = (id: string, total: number) => ({ name_original: id, name_english: null, quantity: 1, unit_price: total, subtotal: total, tax_amount: 0, service_amount: 0, line_discount_amount: null, total_amount: total, keepFromLineItemId: id })
+  const MINE: Record<string, () => ReceiptWrite> = {
+    nothing: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 60), saveLine('bread', 30)] }),
+    tip: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 66), saveLine('bread', 33)] }),
+    wineDearer: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 66), saveLine('bread', 30)] }),
+    breadGone: () => ({ header: { currency: 'GBP', paid_by: 'me' }, lines: [saveLine('wine', 60)] }),
+    cyUnticked: () => ({ header: { currency: 'GBP', paid_by: 'me', participant_ids: ['me', 'bo'] }, lines: [saveLine('wine', 60), saveLine('bread', 30)] }),
+  }
+  const owes = (s: Snapshot) => Object.fromEntries(rows(s).map((c) => [c.user_id, Math.round(c.amount_owed * 100)]))
+
+  it('every act of others, in every order up to three, before every save: said or refused, and never silently', () => {
+    let sequences = 0
+    const bad: string[] = []
+    const names = Object.keys(ACTS)
+    const visit = (now: Snapshot | null, did: string[]) => {
+      for (const [mine, write] of Object.entries(MINE)) {
+        sequences += 1
+        const before = opened()
+        const check = checkReceiptSave({ opened: before, now, write: write(), me: 'me', baseCurrency: 'GBP', confirmationEnabled: false, nameOf: (id) => id })
+        const where = `${did.join(' > ') || 'nobody'} / ${mine}`
+        const changed = JSON.stringify(now) !== JSON.stringify(before)
+        if (!now || now.expense.description !== 'Dinner') {
+          if (!check.blocked) bad.push(`${where}: saved over another person's edit or deletion`)
+          continue
+        }
+        if (check.blocked) {
+          bad.push(`${where}: refused: ${check.blocked}`)
+          continue
+        }
+        if (changed && check.notices.length === 0) bad.push(`${where}: nothing said about what others did`)
+        if (!changed && check.notices.length > 0) bad.push(`${where}: said something happened when nothing did`)
+        // Anybody whose money differs from what is stored now is named with both figures.
+        for (const id of ['bo', 'cy']) {
+          const was = owes(now)[id] ?? 0
+          const after = check.expected[id] ?? 0
+          if (was !== after && !check.changes.some((c) => c.userId === id && c.before === was && c.after === after)) bad.push(`${where}: ${id} ${was} to ${after} not named`)
+          if (was !== after && !check.text?.includes(id)) bad.push(`${where}: ${id} not in the words`)
+        }
+        // The write lands as said: nothing to report. One claim more in between: reported.
+        const written = set(now, rows(now).flatMap((c) => (check.expected[c.user_id] ? [{ ...c, amount_owed: check.expected[c.user_id] / 100 }] : [])))
+        if (differsFromSaid(check.expected, written, 'me', (id) => id)) bad.push(`${where}: reported a difference where there is none`)
+        const raced = set(written, [...rows(written).filter((c) => c.user_id !== 'bo'), claim('wine', 'bo', 99)])
+        if (!differsFromSaid(check.expected, raced, 'me', (id) => id)) bad.push(`${where}: a change during the write went unreported`)
+      }
+      if (did.length === 3) return
+      for (const act of names) {
+        const next = act === 'boDeletes' ? null : now && ACTS[act](now)
+        if (!now || (act !== 'boDeletes' && !next)) continue
+        visit(next, [...did, act])
+      }
+    }
+    visit(opened(), [])
+    expect(bad.slice(0, 8)).toEqual([])
+    expect(sequences).toBeGreaterThan(1500)
+    if (env.EDITOR_TABLE_COUNT) console.log(`another person acts: ${sequences} sequences`)
+    expect(clearedUnsaid([], ['bo'], 'me', (id) => id)).toContain('bo')
+    expect(checkSplitSave({ before: [{ user_id: 'bo', amount: 20 }], after: [{ user_id: 'bo', amount: 20 }], me: 'me', wasCurrency: 'GBP', currency: 'GBP', baseCurrency: 'GBP', nameOf: (id) => id })).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Somebody else SAVES while the form is open: a save writes only what this person changed
+// ---------------------------------------------------------------------------
+
+describe('a save writes only what this person changed, relative to what is stored', () => {
+  const PEOPLE = ['me', 'bo', 'cy']
+  const row = (id: string, n: number, name: string, total: number) => ({ id, line_number: n, name_original: name, name_english: null, quantity: 1, unit_price: total, subtotal: total, tax_amount: 0, service_amount: 0, total_amount: total })
+  const shares = (amounts: number[], type: string) => PEOPLE.map((user_id, i) => ({ user_id, amount: amounts[i], split_type: type, percentage: null, shares: null }))
+  const stored = (items: boolean) =>
+    ({
+      id: 'e', description: 'Dinner', vendor_name: null, amount: 60, currency: 'GBP', payment_date: '2026-03-02', category: 'food', participant_ids: PEOPLE, receipt_url: null, paid_by: 'me',
+      splits: items ? [] : shares([20, 20, 20], 'equal'), claims: [], rate_source: null, fx_rate: null, fx_rate_date: null, base_currency_amount: null, updated_at: 't',
+      line_items: items ? [row('a', 1, 'soup', 10), row('b', 2, 'fish', 20), row('c', 3, 'wine', 30)] : [],
+    }) as unknown as ExpenseWithDetails
+  const formOf = (e: ExpenseWithDetails) => openingDraft({ editing: e, blank: emptyWizardDraft({ today: '2026-03-02', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: PEOPLE }), defaultTagged: PEOPLE, parsed: null, receipt: null, receiptPath: null, active: PEOPLE })
+  const on = (e: ExpenseWithDetails, draft: ExpenseWizardDraft, event: EditorEvent) => step({ draft, session: openingSession({ editing: e, initial: draft, restored: false, parsed: null, receipt: null, receiptPath: null }) }, event).draft
+  type Edit = (e: ExpenseWithDetails, d: ExpenseWizardDraft, who: 'my' | 'their') => ExpenseWizardDraft
+  const field = (patch: (who: 'my' | 'their') => Partial<ExpenseWizardDraft>): Edit => (e, d, who) => on(e, d, { type: 'edit', patch: patch(who) })
+  const COMMON: Record<string, Edit> = {
+    nothing: (_e, d) => d,
+    title: field((who) => ({ description: `${who} title` })),
+    payer: field((who) => ({ paidBy: who === 'my' ? 'cy' : 'bo' })),
+    date: field((who) => ({ paymentDate: who === 'my' ? '2026-03-04' : '2026-03-03' })),
+    category: field((who) => ({ category: who === 'my' ? 'other' : 'transport' })),
+  }
+  const PLAIN: Record<string, Edit> = {
+    ...COMMON,
+    amount: field((who) => ({ amount: who === 'my' ? '66' : '90' })),
+    split: (e, d, who) => {
+      const a = Number(d.amount) / 3
+      const x = who === 'my' ? 5 : 10
+      return on(e, on(e, d, { type: 'edit', patch: { splitMode: 'custom' } }), { type: 'edit', patch: { splitEntries: PEOPLE.map((userId, i) => ({ userId, value: String(i === 0 ? a + x : i === 1 ? a - x : a) })) } })
+    },
+  }
+  const items = (e: ExpenseWithDetails, d: ExpenseWizardDraft, next: ItemizedDraft) => on(e, d, { type: 'items', items: next })
+  const priced = (at: number): Edit => (e, d, who) => {
+    const line = shownItems(d).lineItems[at]
+    return line ? items(e, d, setLineAmount(shownItems(d), line.lineNumber, 'lineTotal', who === 'my' ? '27' : '25')) : d
+  }
+  const ITEMS: Record<string, Edit> = {
+    ...COMMON,
+    price: priced(1),
+    otherPrice: priced(0),
+    tip: (e, d, who) => items(e, d, { ...shownItems(d), adjustments: { ...shownItems(d).adjustments, tipMinor: who === 'my' ? 900 : 600 } }),
+    add: (e, d, who) => {
+      const more = addLineItem(shownItems(d))
+      const last = more.lineItems[more.lineItems.length - 1]
+      return items(e, d, setLineAmount({ ...more, lineItems: more.lineItems.map((l) => (l === last ? { ...l, nameOriginal: `${who} dessert` } : l)) }, last.lineNumber, 'lineTotal', '9'))
+    },
+    drop: (e, d) => (shownItems(d).lineItems[1] ? items(e, d, removeLineItem(shownItems(d), shownItems(d).lineItems[1].lineNumber)) : d),
+  }
+
+  /** What the database holds once `draft` is written over `was`: only the keys sent are written. */
+  function write(was: ExpenseWithDetails, draft: ExpenseWizardDraft, byItems: boolean) {
+    const figures = byItems ? buildSaveLines(shownItems(draft)) : null
+    const full = figures
+      ? buildItemizedExpensePayload(draft, { currency: draft.currency, totalMajor: fromMinorUnits(figures.totalMinor, draft.currency), lineItems: figures.lines }, null, 'keep', was.receipt_url)
+      : buildExpensePayload(draft, Number(draft.amount), was.receipt_url, null, { includeParticipantIds: false })
+    const sent: Record<string, unknown> = changedOnly(full, was)
+    delete sent.ai_parsed
+    delete sent.status
+    const next = { ...was, ...sent } as ExpenseWithDetails
+    if (figures) next.line_items = figures.lines.map((l, i) => ({ ...l, id: l.keepFromLineItemId ?? `new-${l.name_original}`, line_number: i + 1 })) as never
+    else if (moneyKey(draft) !== moneyKey(formOf(was))) next.splits = buildSplitRows(draft, Number(draft.amount), { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }, 'GBP') as never
+    return { sent, next }
+  }
+
+  const facts = (d: ExpenseWizardDraft) => ({
+    description: d.description,
+    paidBy: d.paidBy,
+    paymentDate: d.paymentDate,
+    category: d.category,
+  })
+  const lines = (d: ExpenseWizardDraft) => new Map(shownItems(d).lineItems.filter((l) => l.existingLineItemId).map((l) => [l.existingLineItemId!, JSON.stringify([l.nameOriginal, Number(l.lineTotal)])]))
+  const added = (d: ExpenseWizardDraft) => shownItems(d).lineItems.filter((l) => !l.existingLineItemId).map((l) => JSON.stringify([l.nameOriginal, Number(l.lineTotal)]))
+
+  /** The rule, said without the code: mine where I changed it (and kept mine where they did too), otherwise theirs. */
+  function expected(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, theirs: ExpenseWizardDraft, side: 'mine' | 'theirs', byItems: boolean) {
+    const pick = <T,>(b: T, m: T, t: T): T => (m === b ? t : t === b || t === m ? m : side === 'mine' ? m : t)
+    const out: Record<string, unknown> = {}
+    for (const k of Object.keys(facts(base)) as Array<keyof ReturnType<typeof facts>>) out[k] = pick(facts(base)[k], facts(mine)[k], facts(theirs)[k])
+    if (!byItems) out.money = pick(moneyKey(base), moneyKey(mine), moneyKey(theirs))
+    else {
+      const [b, m, t] = [lines(base), lines(mine), lines(theirs)]
+      const all: string[] = []
+      for (const id of new Set([...b.keys(), ...t.keys()])) {
+        const v = b.has(id) ? pick(b.get(id), m.get(id), t.get(id)) : t.get(id)
+        if (v) all.push(v)
+      }
+      out.lines = [...all, ...added(mine)].sort()
+      out.tip = pick(shownItems(base).adjustments.tipMinor, shownItems(mine).adjustments.tipMinor, shownItems(theirs).adjustments.tipMinor)
+    }
+    return out
+  }
+  const got = (e: ExpenseWithDetails, byItems: boolean) => {
+    const d = formOf(e)
+    return byItems
+      ? { ...facts(d), lines: [...lines(d).values(), ...added(d)].sort(), tip: shownItems(d).adjustments.tipMinor }
+      : { ...facts(d), money: moneyKey(d) }
+  }
+
+  it.each([
+    ['header and plain split', false],
+    ['items', true],
+  ])('%s: their save before my change, after it, and during the retry', (_name, byItems) => {
+    const acts = byItems ? ITEMS : PLAIN
+    const bad: string[] = []
+    let sequences = 0
+    for (const [myName, mineEdit] of Object.entries(acts)) {
+      for (const [first, a] of Object.entries(acts)) {
+        for (const second of [null, ...Object.keys(acts)]) {
+          for (const side of ['mine', 'theirs'] as const) {
+            for (const mineAfter of [false, true]) {
+              sequences += 1
+              const where = `mine ${myName}${mineAfter ? ' (made after the first rebase)' : ''} | theirs ${first} then ${second} | ${side}`
+              let row0 = stored(byItems)
+              let base = formOf(row0)
+              let mine = mineAfter ? base : mineEdit(row0, base, 'my')
+              let wanted: Record<string, unknown> | null = null
+              for (const theirEdit of [a, second ? acts[second] : null]) {
+                if (!theirEdit) continue
+                const now = write(row0, theirEdit(row0, formOf(row0), 'their'), byItems).next
+                const theirs = formOf(now)
+                const choices = Object.fromEntries(['description', 'paidBy', 'paymentDate', 'category', 'money', 'people', 'adjustments', 'a', 'b', 'c', ...now.line_items.map((l) => l.id)].map((k) => [k, side]))
+                const merged = rebase(base, mine, theirs, choices, (id) => id)
+                wanted = expected(base, mine, theirs, side, byItems)
+                // Everything asked about is something both changed; nothing is asked where only one did.
+                if (merged.conflicts.length && merged.changes.length === 0) bad.push(`${where}: asked about a change it does not name`)
+                row0 = now
+                base = theirs
+                mine = merged.draft
+              }
+              if (mineAfter) {
+                mine = mineEdit(row0, mine, 'my')
+                wanted = expected(base, mine, base, side, byItems)
+              }
+              // Items that would not save at all (nothing left) are refused on screen.
+              if (byItems && (shownItems(mine).lineItems.length === 0 || validateDraftLines(shownItems(mine)).length > 0)) continue
+              const { sent, next } = write(row0, mine, byItems)
+              const result = JSON.stringify(got(next, byItems))
+              if (result !== JSON.stringify(wanted && orderLike(got(next, byItems), wanted))) bad.push(`${where}: ${result} is not ${JSON.stringify(wanted)}`)
+              for (const key of ['description', 'paid_by', 'payment_date', 'category', 'amount'] as const) {
+                if (key in sent && String(sent[key]) === String(row0[key])) bad.push(`${where}: sent ${key} unchanged`)
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([])
+    expect(sequences).toBeGreaterThan(1000)
+    if (env.EDITOR_TABLE_COUNT) console.log(`somebody else saves, ${_name}: ${sequences} sequences`)
+  })
+  const orderLike = (shape: object, value: Record<string, unknown>) => Object.fromEntries(Object.keys(shape).map((k) => [k, value[k]]))
+
+  // ---- a change of split in progress, when somebody else saves ---------------------------------------------------------------------------------
+  const open = (e: ExpenseWithDetails): EditorState => {
+    const draft = formOf(e)
+    return { draft, session: openingSession({ editing: e, initial: draft, restored: false, parsed: null, receipt: null, receiptPath: null }) }
+  }
+  const after = (state: EditorState, event: EditorEvent): EditorState => step(state, event)
+  const typed = (state: EditorState, rows: Array<[string, string]>) =>
+    rows.reduce((acc, [name, total]) => {
+      const shown = shownItems(acc.draft)
+      const blank = shown.lineItems.length === 1 && !shown.lineItems[0].lineTotal
+      const next = blank ? shown : addLineItem(shown)
+      const last = next.lineItems[next.lineItems.length - 1]
+      return after(acc, { type: 'items', items: setLineAmount({ ...next, lineItems: next.lineItems.map((l) => (l === last ? { ...l, nameOriginal: name } : l)) }, last.lineNumber, 'lineTotal', total) })
+    }, state)
+  /** Every state a change of split can be in: from which stored kind, and what the person has done. */
+  const PENDING: Record<string, [boolean, (e: ExpenseWithDetails) => EditorState]> = {
+    'split, on the items screen, nothing typed': [false, (e) => after(open(e), { type: 'openItems' })],
+    'split, one item typed': [false, (e) => typed(after(open(e), { type: 'openItems' }), [['mine one', '60']])],
+    'split, two items typed': [false, (e) => typed(after(open(e), { type: 'openItems' }), [['mine one', '40'], ['mine two', '20']])],
+    'items, switched to an even split': [true, (e) => after(after(open(e), { type: 'back' }), { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } })],
+    'items, switched to shares': [true, (e) => after(after(open(e), { type: 'back' }), { type: 'edit', patch: { splitMode: 'shares', splitEntries: PEOPLE.map((userId) => ({ userId, value: '1' })) } })],
+  }
+  const onScreen = (s: EditorState) =>
+    s.session.screen === 'items'
+      ? JSON.stringify(['items', shownItems(s.draft).lineItems.filter((l) => l.nameOriginal || l.lineTotal).map((l) => [l.nameOriginal, Number(l.lineTotal)])])
+      : JSON.stringify(['form', s.draft.splitMode, moneyKey(s.draft)])
+
+  it('a change of split in progress × their save × each choice: what is on screen is kept, or the person chose theirs', () => {
+    const bad: string[] = []
+    let sequences = 0
+    for (const [name, [byItems, build]] of Object.entries(PENDING)) {
+      const row0 = stored(byItems)
+      for (const [theirName, theirEdit] of Object.entries(byItems ? ITEMS : PLAIN)) {
+        for (const theirConversion of [false, true]) {
+          for (const side of ['mine', 'theirs'] as const) {
+            sequences += 1
+            const where = `${name} | theirs ${theirName}${theirConversion ? ' and converted' : ''} | ${side}`
+            const mine = build(row0)
+            let now = write(row0, theirEdit(row0, formOf(row0), 'their'), byItems).next
+            if (theirConversion)
+              now = (byItems ? { ...now, line_items: [], splits: shares([20, 20, 20], 'equal') } : { ...now, splits: [], line_items: [row('t', 1, 'theirs', 90)], amount: 90 }) as unknown as ExpenseWithDetails
+            const theirs = formOf(now)
+            const merged = rebase(formOf(row0), mine.draft, theirs, Object.fromEntries(['description', 'paidBy', 'paymentDate', 'category', 'money', 'people', 'adjustments', 'a', 'b', 'c'].map((k) => [k, side])), (id) => id)
+            const next = step(mine, { type: 'rebase', draft: merged.draft, keepScreen: !merged.theirSplit, saved: { lines: now.line_items.length, claims: 0, rate: { currency: 'GBP', rate: null }, items: theirs.items } })
+            const theyMovedIt = moneyKey(theirs) !== moneyKey(formOf(row0)) || theirs.splitMode !== formOf(row0).splitMode || JSON.stringify(lines(theirs).size ? [...lines(theirs).values()] : []) !== JSON.stringify(lines(formOf(row0)).size ? [...lines(formOf(row0)).values()] : [])
+            const iMovedIt = onScreen(mine) !== onScreen(open(row0)) && !name.endsWith('nothing typed')
+            if (iMovedIt && theyMovedIt && !merged.conflicts.some((c) => c.id === 'money')) bad.push(`${where}: both changed the split and it was not asked`)
+            if (iMovedIt && !(theyMovedIt && side === 'theirs') && onScreen(next) !== onScreen(mine)) bad.push(`${where}: lost ${onScreen(mine)}, now ${onScreen(next)}`)
+            if (iMovedIt && theyMovedIt && side === 'theirs' && (moneyKey(next.draft) !== moneyKey(theirs) || next.session.screen !== (theirs.splitMode === 'itemized' ? 'items' : 'form'))) bad.push(`${where}: chose theirs and did not get it`)
+            for (const c of merged.changes) {
+              const was = /: was (.*), now (.*)\.$/.exec(c)
+              if (was && was[1] === was[2]) bad.push(`${where}: a row where was and now are the same: ${c}`)
+            }
+          }
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([])
+    expect(sequences).toBeGreaterThan(150)
+    if (env.EDITOR_TABLE_COUNT) console.log(`a change of split in progress: ${sequences} sequences`)
+  })
+})
+
+it("a scan's offer is still there after somebody else's change is taken in", () => {
+  const start = openingDraft({ editing: null, blank: emptyWizardDraft({ today: '2026-03-02', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: ['me'] }), defaultTagged: ['me'], parsed: null, receipt: null, receiptPath: null })
+  const session = { ...openingSession({ editing: null, initial: start, restored: false, parsed: null, receipt: null, receiptPath: null }), offer: { amount: '12', currency: 'GBP' } as never }
+  const next = step({ draft: start, session }, { type: 'rebase', draft: start, keepScreen: true, saved: { lines: 0, claims: 0, rate: { currency: 'GBP', rate: null }, items: undefined } })
+  expect(next.session.offer).toEqual(session.offer)
 })

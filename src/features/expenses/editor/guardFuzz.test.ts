@@ -8,7 +8,7 @@ import { itemizedCurrencyProblem } from './readCurrency'
 import { heldMinor, convertRounded } from './heldMoney'
 import { buildSaveLines, computeDraftLines, convertItems, draftTotalMinor, emptyItemizedDraft, validateDraftLines, type ItemizedDraft } from '../itemized/itemizedState'
 
-const CODES = ['GBP', 'EUR', 'JPY', 'KRW', 'CHF', 'KWD', 'BHD', 'CLF', 'HUF', 'USD']
+const CODES = ['GBP', 'EUR', 'JPY', 'KRW', 'CHF', 'KWD', 'BHD', 'OMR', 'HUF', 'USD']
 const DRAFTS = 100_000
 
 /** A small seeded generator, so a failure can be repeated. */

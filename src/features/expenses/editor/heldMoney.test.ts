@@ -12,7 +12,8 @@ import { draftAmountMajor, validateForm } from './expenseFormLogic'
 import { askedOf } from './heldMoney'
 import { emptyWizardDraft } from './wizardState'
 
-const CODES = [...new Set([...CURRENCY_LIST.map((c) => c.code), 'CLF', 'KRW', 'TND'])]
+// The picker's currencies. None has four decimals.
+const CODES = CURRENCY_LIST.map((c) => c.code)
 const TYPINGS = [
   '1,234', '1.234', '1.234,56', '1,234.56', '1 234', '1\u00a0234', "1'234", '1’234', '1,234,567', '1.234.567', '1234', '1234.5', '12,50', '12.50', '12.505', '12,505',
   '£1,234', '¥2000', '1234€', 'GBP 12', ' 1234 ', '  12.50\t', '0', '0.00', '-5', '−5', '+5', '', ' ', '1,23.4', '12.3456', '999999999999', 'twelve',
@@ -42,7 +43,7 @@ describe('an amount is read once', () => {
           const context = `${JSON.stringify(text)} typed in ${from}, then ${to}`
           if (!read.ok && read.ambiguous) {
             // Never read by another currency's rules, there or in a third: only the person says which amount it means.
-            for (const d of [moved, choose(choose(typed, to), 'CLF').draft]) {
+            for (const d of [moved, choose(choose(typed, to), 'KWD').draft]) {
               expect([d.amount, d.money?.minor, draftAmountMajor(d), validateForm(d, { title: true, amount: true }).canSubmit], context).toEqual([text, null, 0, false])
             }
             if (to !== from) {

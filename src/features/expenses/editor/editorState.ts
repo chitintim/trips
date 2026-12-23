@@ -19,6 +19,7 @@ import { draftTotalMinor, computeDraftLines, itemsAsk, fromReceiptParseResult, f
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { getCurrencyExponent } from '../../../lib/money'
 import { startsDirty } from './expenseFormLogic'
+import { savedPeople } from './people'
 import { heldOf, heldNumber, moveHeld, readHeld, askedOf, type Held } from './heldMoney'
 import { fieldsChanged, mergeScanIntoDraft, stillOffered, differs, type OwnedField, type ReceiptOffer } from './mergeScan'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId } from './readCurrency'
@@ -104,13 +105,16 @@ export function openingDraft(source: {
   receiptPath: string | null
   /** The form opened at a mealtime, so a new expense starts as food. */
   mealtime?: boolean
+  /** Who is on the trip now: somebody who has left and is on a saved expense is ticked as it opens. */
+  active?: string[]
 }): ExpenseWizardDraft {
-  const { editing, blank, defaultTagged, parsed, receipt, receiptPath, mealtime } = source
+  const { editing, blank, defaultTagged, parsed, receipt, receiptPath, mealtime, active = [] } = source
   if (editing) {
     const money = heldNumber(editing.amount, editing.currency)
     const itemised = editing.line_items.length > 0
     return {
       ...draftFromExpense(editing, defaultTagged),
+      participantIds: savedPeople(editing, defaultTagged, active),
       amount: money.text,
       money,
       figures: itemised ? { currency: editing.currency, total: editing.amount, scanned: false } : undefined,
@@ -262,6 +266,7 @@ function drop(state: EditorState): { draft: ExpenseWizardDraft; session: EditorS
 
 export type EditorEvent =
   /** The person typed, emptied or chose something on the form. */
+  | { type: 'rebase'; draft: ExpenseWizardDraft; keepScreen?: boolean; saved: { lines: number; claims: number; rate: { currency: string; rate: string | null }; items: ItemizedDraft | undefined } }
   | { type: 'edit'; patch: Partial<ExpenseWizardDraft> }
   /** A scan was read into the open form. `newId` is used when the form was restored and nobody has touched it: its own id may already have been saved. */
   | { type: 'scan'; parsed: ParsedReceiptData; receipt: ReceiptParseResult | null; path: string | null; blank: ExpenseWizardDraft; newId: string }
@@ -498,11 +503,12 @@ function run(state: EditorState, event: EditorEvent): Step {
       const scanned = !!draft.items && draft.items.fromScan !== false
       const itemsMove = !!back.items || scanned
       const moving = itemsMove && hasItems(draft.items) ? draft.items : undefined
-      const another = (!!draft.receiptPath && draft.receiptPath !== back.receiptPath) || !!session.scan || !!draft.figures?.scanned || !!moving
+      const another = !!back.whole || (!!draft.receiptPath && draft.receiptPath !== back.receiptPath) || !!session.scan || !!draft.figures?.scanned || !!moving
+      // What is kept in its place is the whole of what stands now, so that the next Undo brings back exactly this.
       const now: RemovedReceipt | undefined = another
-        ? { receiptPath: draft.receiptPath, scan: session.scan, items: moving, figures: draft.figures?.scanned || moving ? draft.figures : undefined, box: boxOf(draft), earlier: back.earlier }
+        ? { receiptPath: draft.receiptPath, scan: session.scan, items: draft.items, figures: draft.figures?.scanned || moving ? draft.figures : undefined, box: boxOf(draft), earlier: back.earlier, whole: true }
         : back.earlier
-      const items = back.items ? itemsInCurrency(back.items, draft.currency) : scanned ? undefined : draft.items
+      const items = back.items ? itemsInCurrency(back.items, draft.currency) : scanned || back.whole ? undefined : draft.items
       let figures = back.figures
         ? { ...back.figures, ask: back.figures.currency !== draft.currency, aside: false }
         : draft.figures?.scanned || back.items ? undefined : draft.figures
@@ -601,6 +607,22 @@ function run(state: EditorState, event: EditorEvent): Step {
       if (draft.figures?.scanned) return { draft: { ...kept, items }, session: to }
       return { draft: { ...kept, items, figures: itemFigures(draft, items, items.currency !== draft.currency) }, session: to }
     }
+    case 'rebase':
+      // Somebody else saved: the form now sits on top of what is stored, on whichever screen that is split.
+      return {
+        draft: event.draft,
+        session: {
+          // What a scan brought and offers stands: only the undo of an earlier "take" would now restore old figures.
+          ...session,
+          beforeItemise: null,
+          savedLines: event.saved.lines,
+          claimed: event.saved.claims,
+          savedRate: event.saved.rate,
+          atOpen: event.saved.items ?? (event.keepScreen ? session.atOpen : undefined),
+          screen: event.keepScreen ? session.screen : event.draft.splitMode === 'itemized' ? 'items' : 'form',
+          dirty: true,
+        },
+      }
     case 'atMeal':
       return { draft: { ...draft, atMeal: event.ids }, session }
     case 'adoptOlderItems':

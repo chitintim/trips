@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Card, Modal, Section, Skeleton } from '../../../components/ui'
 import { PaymentToConfirmCard } from './PaymentToConfirmCard'
@@ -98,16 +99,31 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     return computePendingMismatches(settlements, computeSuggestedPayments(expenses, settlements, people, trip.base_currency, true, carryovers), trip.base_currency)
   }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants])
 
+  // An expense is edited against the version the editor opens on, so it never opens on the cached list: the person's own claim, answer or leftover
+  // share (here, on Who had what, or from an email link) may have moved it since, and their first save would then be refused as somebody else's change.
+  // Offline, or if the read fails, the copy on screen is used: the database still refuses a stale save.
+  const [opening, setOpening] = useState(false)
+  const latestRequest = useRef(0)
+  const openExpense = async (expense: { id: string }) => {
+    const request = ++latestRequest.current
+    const listed = expenses.find((e) => e.id === expense.id)
+    if (moneyLocked) return setReading(listed ?? null)
+    setOpening(true)
+    const rows = onlineManager.isOnline() ? (await refetch()).data?.expenses ?? expenses : expenses
+    if (request !== latestRequest.current) return
+    setOpening(false)
+    const found = rows.find((e) => e.id === expense.id)
+    if (!found) return
+    setEditingExpense(found)
+    setEditorKey((k) => k + 1)
+    setEditorOpen(true)
+  }
+
   // ?editExpense=<id> (from "Edit items" on Who had what) opens that expense in the editor once the list has loaded.
   const editRequest = searchParams.get('editExpense')
   useEffect(() => {
     if (!editRequest || !data) return
-    const found = expenses.find((e) => e.id === editRequest)
-    if (found && !moneyLocked) {
-      setEditingExpense(found)
-      setEditorKey((k) => k + 1)
-      setEditorOpen(true)
-    }
+    void openExpense({ id: editRequest })
     const next = new URLSearchParams(searchParams)
     next.delete('editExpense')
     setSearchParams(next, { replace: true })
@@ -120,14 +136,10 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const asking = !archived && !!pendingPayment && toConfirm.length === 0
 
   const openAdd = () => {
+    latestRequest.current++ // an edit still being fetched must not open over the new expense
+    setOpening(false)
     setAddKey((k) => k + 1)
     setAdding(true)
-  }
-  const openExpense = (expense: ExpenseWithDetails) => {
-    if (moneyLocked) return setReading(expense)
-    setEditingExpense(expense)
-    setEditorKey((k) => k + 1)
-    setEditorOpen(true)
   }
 
   if (isLoading) {
@@ -188,6 +200,12 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         onSeeMyBreakdown={() => setMySpendingOpen(true)}
       />
 
+      {opening && (
+        <p role="status" className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit rounded-badge bg-[var(--surface-sheet)] px-4 py-2 text-meta text-[var(--text-secondary)] shadow-float">
+          Opening the expense…
+        </p>
+      )}
+
       <Section
         title="Expenses"
         action={
@@ -211,7 +229,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
               currentUserId={user?.id}
               tripStartDate={trip.start_date}
               tripEndDate={trip.end_date}
-              onOpen={openExpense}
+              onOpen={(e) => void openExpense(e)}
               onOpenClaim={(code) => navigate(`/claim/${code}`)}
               locked={!!moneyLocked}
               onAddExpense={moneyLocked ? undefined : openAdd}

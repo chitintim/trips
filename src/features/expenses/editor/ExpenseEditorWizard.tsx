@@ -15,10 +15,11 @@ import {
   useDeleteExpense,
 } from '../../../lib/queries/useExpenses'
 import { reportError } from '../../../lib/reportError'
+import { useAllParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
-import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
+import { resolveExpenseFxFields, fxForExpenseEdit, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
@@ -32,6 +33,10 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
+import { asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
+import { checkReceiptSave, checkSplitSave, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { readFresh } from './freshReceipt'
+import { toItemsWarning } from './conversionWarning'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -47,9 +52,10 @@ import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type
 import { itemiseChoice, isFrozen, pickEditorScreen, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
-import { useStaleEditBase } from './staleEdit'
+import { rebase, changedOnly, contentKey, moneyKey, type Choices } from './rebase'
+import { RebaseSheet } from './RebaseSheet'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, parsedLineCount, scanNotes, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { fromReceiptParseResult, emptyItemizedDraft, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -108,11 +114,18 @@ export function ExpenseEditorWizard({
   participants,
   allExpenses,
   draftOwnerId,
-  editingExpense = null,
+  editingExpense: listed = null,
   initialReceiptPath = null,
   initialParsedReceipt = null,
   initialParsedData = null,
 }: ExpenseEditorWizardProps) {
+  /**
+   * The saved expense the form sits on: the copy it opened with, however the list behind it moves on, until somebody else's change is taken into the
+   * form. Every "was" below is this one.
+   */
+  const [held, setHeld] = useState(listed)
+  if (!held && listed) setHeld(listed)
+  const editingExpense = held ?? listed
   const { user } = useAuth()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -129,15 +142,6 @@ export function ExpenseEditorWizard({
   const moneyLocked = useMoneyLock(editingExpense, { userId: user?.id, isTripOrganizer, isSiteAdmin })
   /** One save at a time: a double tap (two clicks before the screen re-renders) can never start two saves. */
   const saveGuard = useRef(createSubmitGuard()).current
-  /** After a `stale` refusal the form re-bases on the freshly loaded expense (keeping what was typed) so Save can work again. */
-  const stale = useStaleEditBase(editingExpense, allExpenses)
-  const saveBase = stale.base ?? editingExpense
-  const staleNoticeEl = stale.notice ? (
-    <Banner tone="warn" role="status">
-      {stale.notice}
-    </Banner>
-  ) : null
-
   const isEditMode = !!editingExpense
   const draftKey = `expense-draft:${draftOwnerId ?? 'anon'}:${trip.id}:${editingExpense?.id ?? 'new'}`
   const itemizedDraftKey = `${draftKey}:itemized`
@@ -174,6 +178,7 @@ export function ExpenseEditorWizard({
         editing: editingExpense,
         blank: emptyWizardDraft({ today: todayLocal(), baseCurrency: trip.base_currency, currentUserId: user?.id ?? '', allParticipantIds: defaultTaggedIds }),
         defaultTagged: defaultTaggedIds,
+        active: participants.map((p) => p.user_id),
         parsed: initialParsedData,
         receipt: scannedReceipt,
         receiptPath: initialReceiptPath,
@@ -311,11 +316,132 @@ export function ExpenseEditorWizard({
   // Whether the person changed who was there. If not, an edit leaves the
   // stored list (usually NULL = "the default people") alone.
   const seededParticipantIds = useMemo(
-    () => (editingExpense ? seedParticipantIds(editingExpense, defaultTaggedIds) : []),
+    () => (editingExpense ? savedPeople(editingExpense, defaultTaggedIds, participants.map((p) => p.user_id)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [editingExpense?.id]
+    [editingExpense]
   )
-  const participantsChanged = isEditMode && participantSelectionChanged(draft.participantIds, seededParticipantIds)
+  /** Who is on the trip now, and who has left but is on this expense: those are shown, marked, and kept unless unticked. */
+  const active = participants.map((p) => p.user_id)
+  const allowed = allowedPeople(editingExpense, active)
+  const { data: everyone = [] } = useAllParticipants(trip.id)
+  /** On the expense with no record on the trip at all any more. */
+  const former = everyone.length ? retainedPeople(editingExpense, active).filter((id) => !everyone.some((p) => p.user_id === id)) : []
+  /** A payer who has left stays choosable on their own expense. */
+  const formerPayer = editingExpense && active.length && !active.includes(editingExpense.paid_by) ? editingExpense.paid_by : null
+  const shownPeople: ParticipantWithUser[] = [
+    ...participants,
+    ...retainedPeople(editingExpense, active).map((id) => {
+      const known = everyone.find((p) => p.user_id === id)
+      return { ...(known ?? ({ user_id: id, user: { id, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
+    }),
+  ]
+  const nameOf = (id: string) => shownPeople.find((p) => p.user_id === id)?.user.full_name || everyone.find((p) => p.user_id === id)?.user.full_name || 'Someone'
+  const seen = asSeen(draft, allowed)
+  const participantsChanged = isEditMode && participantSelectionChanged(onTrip(draft.participantIds, allowed), onTrip(seededParticipantIds, allowed))
+  const hadShares = (editingExpense?.splits ?? []).map((s) => s.user_id)
+  /** A new expense only: somebody ticked who left before it was saved. */
+  const leftOut = leftTheTrip(draft.participantIds, allowed)
+  /** Why the database would refuse the split on the form, said as soon as it is so. */
+  const splitRefusal = draft.splitMode === 'itemized' ? null : refusedPeople({ shares: seen.participantIds, hadShares, active, former, nameOf })
+  /** Who an itemised save names for these ticks. */
+  const itemisedFor = (ticked: string[]) =>
+    itemisedPeople({
+      ticked,
+      allowed,
+      saved: wasItemized && editingExpense ? { seeded: seededParticipantIds, stored: editingExpense.participant_ids ?? null } : null,
+      defaults: editingExpense ? savedPeople({ ...editingExpense, participant_ids: null }, defaultTaggedIds, active) : defaultTaggedIds,
+    })
+  const itemsRefusal = refusedPeople({ named: itemisedFor(onTrip(peopleAtMeal(draft), allowed)), hadShares, active, former, nameOf })
+  const formerTicked = former.filter((id) => (session.screen === 'items' ? peopleAtMeal(draft) : draft.participantIds).includes(id))
+  const peopleNote = (
+    <>
+      {leftOut.length > 0 && (
+        <p role="status" className="text-meta text-[var(--text-secondary)]">
+          {leftOut.map(nameOf).join(' and ')} {leftOut.length === 1 ? 'is' : 'are'} no longer on this trip and {leftOut.length === 1 ? 'is' : 'are'} left out.
+        </p>
+      )}
+      {session.screen === 'form' && splitRefusal && (
+        <p role="alert" className="text-meta text-[var(--text-danger)]">
+          {splitRefusal}
+        </p>
+      )}
+      {formerTicked.length > 0 && (
+        <p role="status" className="text-meta text-[var(--text-secondary)]">
+          Former member is no longer in this trip's records. Unticking them moves their share of anything shared to the others.
+        </p>
+      )}
+    </>
+  )
+  /** The saved expense as it stood when the form opened, to say what others have done since. */
+  const opened = useRef<Promise<Snapshot | null> | null>(null)
+  if (isOpen && editingExpense && !opened.current) opened.current = readFresh(editingExpense.id, trip.id).catch(() => null)
+  /** What others should owe after the receipt save now being made. */
+  const said = useRef<Check | null>(null)
+  const openedSnapshot = async (now: Snapshot): Promise<Snapshot> => {
+    const at = await opened.current
+    // Without that first read, the copy the form opened with stands in (and nobody can be said to have answered since).
+    return at ?? { expense: editingExpense!, people: now.people, done: now.done, notThere: now.notThere }
+  }
+  /** What a receipt's warning was worked out from: checked again before the write. */
+  const checked = useRef<string | null>(null)
+  /** Somebody else's saved change, waiting to be taken into the form. */
+  const [theirs, setTheirs] = useState<{ stored: Snapshot; choices: Choices } | null>(null)
+  const draftOf = (expense: ExpenseWithDetails) =>
+    openingDraft({ editing: expense, blank: initialValue, defaultTagged: defaultTaggedIds, active: participants.map((p) => p.user_id), parsed: null, receipt: null, receiptPath: null })
+  /** The expense as stored this moment; null (and the other person's change put up) when somebody has saved it since. */
+  const readStored = async (): Promise<Snapshot | null> => {
+    const now = await readFresh(editingExpense!.id, trip.id)
+    if (!now) throw Object.assign(new Error(GONE), { plain: true })
+    const about = chosen.current
+    const moved = !!about && shapeOf(latest.current) !== about.shape
+    if (!moved && contentKey(now.expense) === contentKey(editingExpense!)) return now
+    // What "keep yours" was said about is no longer what is on the screen: compare from before that choice, with what is stored now.
+    if (moved) setHeld(about.base)
+    chosen.current = null
+    setConfirming(null)
+    setTheirs({ stored: now, choices: {} })
+    return null
+  }
+  /** A save that did not go through. Refused as out of date (somebody acted between the last read and the write): theirs is put up at once. */
+  const saveFailed = async (err: unknown, message: string) => {
+    const stale = (err as { hint?: unknown } | null)?.hint === 'stale' && !!editingExpense
+    const now = stale ? await readStored().catch(() => undefined) : undefined
+    if (now === null) return // what they saved is on the screen
+    showToast({ type: 'error', message, description: now ? CHANGED_WHILE_DECIDING : errorText(err) })
+  }
+  const stateKey = (s: Snapshot) =>
+    JSON.stringify([contentKey(s.expense), s.expense.updated_at, (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.amount_owed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort(), s.people.filter((p) => p.active !== false).map((p) => p.user_id).sort()])
+  /** "Keep yours" on the amount or split: what it was said about, and the copy the form sat on before. Anything else on screen is a new question. */
+  const chosen = useRef<{ base: ExpenseWithDetails; shape: string } | null>(null)
+  const shapeOf = ({ draft: d, session: s }: EditorState) => {
+    const lines = shownItems(d).lineItems.filter((l) => l.nameOriginal || l.lineTotal).map((l) => [l.nameOriginal, Number(l.lineTotal)])
+    return JSON.stringify([s.screen, moneyKey(d), [...d.participantIds].sort(), [...peopleAtMeal(d)].sort(), lines])
+  }
+  const merged = theirs && editingExpense ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id)) : null
+  /** The form now sits on `next`, holding `values`. `keepScreen`: the person stays where they are (their own split is kept). */
+  const sitOn = (next: ExpenseWithDetails, values: ExpenseWizardDraft, keepScreen: boolean) => {
+    const shape = draftOf(next)
+    run({ type: 'rebase', draft: values, keepScreen, saved: { lines: next.line_items.length, claims: next.claims.length, rate: { currency: next.currency, rate: shape.fxRateOverride }, items: shape.items } })
+    setHeld(next)
+  }
+  const takeTheirs = () => {
+    if (!theirs || !merged || !editingExpense) return
+    const keptMine = theirs.choices.money === 'mine' && merged.conflicts.some((c) => c.id === 'money')
+    sitOn({ ...editingExpense, ...theirs.stored.expense }, merged.draft, !merged.theirSplit)
+    chosen.current = keptMine ? { base: editingExpense, shape: shapeOf(latest.current) } : null
+    setTheirs(null)
+  }
+  const rebaseSheet = merged && theirs && (
+    <RebaseSheet
+      result={{ ...merged, changes: merged.changes }}
+      choices={theirs.choices}
+      onChoose={(id, side) => setTheirs({ ...theirs, choices: { ...theirs.choices, [id]: side } })}
+      onApply={takeTheirs}
+      onClose={() => setTheirs(null)}
+    />
+  )
+  /** A save that moves what other people owe, said before it is made. */
+  const [confirming, setConfirming] = useState<{ text: string; go: () => void } | null>(null)
 
   const duplicates = useMemo(
     () =>
@@ -341,11 +467,18 @@ export function ExpenseEditorWizard({
     }
   }
 
-  const handleSubmit = async () => {
-    await saveGuard.run(submitExpense)
+  /** Nothing differs from what is stored: nothing is written, and nothing is called saved. */
+  const closeUnchanged = () => {
+    showToast({ type: 'info', message: 'Nothing to change' })
+    clearDraft()
+    handleClosed()
   }
 
-  const submitExpense = async () => {
+  const handleSubmit = async (agreed = false) => {
+    await saveGuard.run(() => submitExpense(agreed))
+  }
+
+  const submitExpense = async (agreed = false) => {
     if (!user) return
     if (question) return showQuestion()
     setIsSaving(true)
@@ -375,10 +508,14 @@ export function ExpenseEditorWizard({
           showToast({ type: 'error', message: "Couldn't save expense", description: `To change this to ${currencyWords(draft.currency)}, choose Itemised and save the items.` })
           return
         }
+        const stored = await readStored()
+        if (!stored) return
+        const changed = changedOnly(buildItemizedHeaderEditPayload(seen, receiptUrl, { includeParticipantIds: participantsChanged }), stored.expense)
+        if (Object.keys(changed).length === 0) return closeUnchanged()
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
-          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+          expense: changed,
+          expectedUpdatedAt: stored.expense.updated_at,
           skipSplits: true,
         })
         showToast({ type: 'success', message: 'Expense updated' })
@@ -392,7 +529,7 @@ export function ExpenseEditorWizard({
         // screen and the chat write exactly the same rows (FX fields, expense row, split rows, rollback on a split failure).
         let created: Awaited<ReturnType<typeof createExpenseWithSplits>>
         try {
-          created = await createExpenseWithSplits(trip.id, { draft, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
+          created = await createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
         } catch (err) {
           refreshAfterCreateExpenseError(queryClient, trip.id, err)
           reportError(err, 'createExpense') // no longer a mutation, so the global mutation-cache reporter never sees this failure
@@ -406,10 +543,15 @@ export function ExpenseEditorWizard({
         return
       }
 
+      // Everything below is worked out against the expense as stored now, which is the one the form sits on, or nothing is written.
+      const stored = await readStored()
+      if (!stored) return
+      const was = stored.expense
+
       // Exchange-rate fields go in the save ONLY when the currency, amount, date or manual rate changed. When they did and no rate can be found the save stops
       // here with a plain message (FxLookupError): a failed lookup is never written over the stored rate.
       const fx = await fxForExpenseEdit({
-        stored: storedFxOf(saveBase ?? editingExpense),
+        stored: storedFxOf(was),
         currency: draft.currency,
         amountMajor,
         paymentDate: draft.paymentDate,
@@ -417,9 +559,46 @@ export function ExpenseEditorWizard({
         manualRate: manualRateOf(draft.fxRateOverride),
       })
 
-      const splitRows = buildSplitRows(draft, amountMajor, fx.forSplits, trip.base_currency)
-      const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
+      // The split is written only when the person changed the amount or the split, or the rate it is converted at moves; otherwise what is stored stands.
+      const sharing = path === 'convert' || participantsChanged || moneyKey(draft) !== moneyKey(draftOf(editingExpense))
+      const splitRows = sharing
+        ? buildSplitRows(seen, amountMajor, fx.forSplits, trip.base_currency)
+        : (was.splits ?? []).map((s) => ({
+            user_id: s.user_id,
+            amount: Number(s.amount),
+            split_type: s.split_type as ReturnType<typeof buildSplitRows>[number]['split_type'],
+            percentage: s.percentage,
+            shares: s.shares,
+            base_currency_amount: splitBaseCurrencyAmount(Number(s.amount), fx.forSplits, trip.base_currency),
+          }))
+      const writeSplits = sharing || !!fx.send
+      const full = buildExpensePayload(seen, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
+      const changed = changedOnly(full, was)
 
+      // A share for somebody who has left can only be kept where they already have one: the database refuses a new one.
+      const refused = writeSplits ? refusedPeople({ shares: splitRows.map((r) => r.user_id), hadShares, active, former, nameOf }) : null
+      if (refused) {
+        showToast({ type: 'error', message: "Couldn't save expense", description: refused })
+        return
+      }
+      // A saved split written again: what it does to other people's shares is said, and agreed to, first. "Was" is what is stored.
+      const warning = writeSplits
+        ? checkSplitSave({
+            before: was.splits ?? [],
+            after: splitRows,
+            me: user.id,
+            wasCurrency: was.currency,
+            currency: seen.currency,
+            baseCurrency: trip.base_currency,
+            oldRate: was.fx_rate,
+            newRate: fx.forSplits.fx_rate,
+            nameOf,
+          })
+        : null
+      if (warning && !agreed) {
+        setConfirming({ text: warning, go: () => void handleSubmit(true) })
+        return
+      }
       if (path === 'convert') {
         // The record WAS itemized but the user switched the split mode
         // away from itemized in this session -- convert it back (clean
@@ -429,17 +608,19 @@ export function ExpenseEditorWizard({
         // re-checks server-side as a defensive backstop.
         await convertFromItemizedExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: { ...expensePayload, status: null, ai_parsed: false },
+          // The database sets `status` and `ai_parsed` itself and refuses them from here.
+          expense: full,
           splits: splitRows,
-          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+          expectedUpdatedAt: was.updated_at,
         })
       } else {
         // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
+        if (Object.keys(changed).length === 0 && !writeSplits) return closeUnchanged()
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: expensePayload,
-          splits: splitRows,
-          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+          expense: changed,
+          ...(writeSplits ? { splits: splitRows } : { skipSplits: true }),
+          expectedUpdatedAt: was.updated_at,
         })
       }
 
@@ -447,8 +628,7 @@ export function ExpenseEditorWizard({
       clearDraft()
       handleClosed()
     } catch (err) {
-      stale.onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save expense", description: errorText(err) })
+      await saveFailed(err, "Couldn't save expense")
     } finally {
       setIsSaving(false)
     }
@@ -469,18 +649,21 @@ export function ExpenseEditorWizard({
     try {
       let receiptUrl = draft.receiptPath
       if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
+      const stored = await readStored()
+      if (!stored) return
+      const changed = changedOnly(buildDetailsOnlyPayload(draft, receiptUrl), stored.expense)
+      if (Object.keys(changed).length === 0) return closeUnchanged()
       await updateExpense.mutateAsync({
         expenseId: editingExpense.id,
-        expense: buildDetailsOnlyPayload(draft, receiptUrl),
-        expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+        expense: changed,
+        expectedUpdatedAt: stored.expense.updated_at,
         skipSplits: true,
       })
       showToast({ type: 'success', message: 'Details updated' })
       clearDraft()
       handleClosed()
     } catch (err) {
-      stale.onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save details", description: errorText(err) })
+      await saveFailed(err, "Couldn't save details")
     } finally {
       setIsSaving(false)
     }
@@ -500,9 +683,27 @@ export function ExpenseEditorWizard({
     }
   }
 
+  /** What the person was last told about before deleting. The delete function takes no version, so the expense is read again first. */
+  const deleteSeen = useRef<string | null>(null)
+  const [deleteNote, setDeleteNote] = useState<string | null>(null)
   const handleDelete = async () => {
     if (!editingExpense) return
     try {
+      const now = await readFresh(editingExpense.id, trip.id)
+      if (now) {
+        const at = await openedSnapshot(now)
+        const known = (s: Snapshot, expense: ExpenseWithDetails) =>
+          JSON.stringify([contentKey(expense), (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort()])
+        const seen = deleteSeen.current ?? known(at, editingExpense)
+        const stored = known(now, now.expense)
+        if (stored !== seen) {
+          deleteSeen.current = stored
+          const edited = contentKey(now.expense) === contentKey(editingExpense) ? [] : rebase(draftOf(editingExpense), draftOf(editingExpense), draftOf(now.expense), {}, nameOf).changes
+          const acted = changedSince({ ...at, expense: { ...now.expense, claims: at.expense.claims } }, now, user?.id ?? '', nameOf).notices
+          setDeleteNote([...edited, ...acted].join(' ') || 'It has changed since you opened it.')
+          return
+        }
+      }
       const deletedId = editingExpense.id
       await deleteExpense.mutateAsync(deletedId)
       // Undo: the database keeps the deleted expense (with its splits, and a receipt's items and claims) for 30 days; the toast offers it for a few seconds.
@@ -523,27 +724,62 @@ export function ExpenseEditorWizard({
     let fx: Awaited<ReturnType<typeof resolveExpenseFxFields>> | null
     if (isEditMode && editingExpense) {
       // an edit sends the rate only when the currency, total, date or manual rate changed; a failed lookup stops the save (FxLookupError)
-      fx = (await fxForExpenseEdit({ stored: storedFxOf(saveBase ?? editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
+      fx = (await fxForExpenseEdit({ stored: storedFxOf(editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
     } else {
       fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
       if (fx.lookupFailed) throw new FxLookupError()
     }
-    // "Who was at this meal?" decides the participants. On an edit that did
-    // not change it, the stored value (often NULL = the default people) stays.
-    const roster = new Set(participants.map((p) => p.user_id))
-    const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
-    const participantIds = changed ? params.participantIds : editingExpense?.participant_ids ?? null
-    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
+    // "Who was at this meal?" decides the participants, by name; a saved receipt nothing was changed on keeps its own list.
+    const people = itemisedFor(params.participantIds)
+    const refused = refusedPeople({ named: people, hadShares, active, former, nameOf })
+    if (refused) throw new Error(refused)
+    return buildItemizedExpensePayload(draft, params, fx, people, receiptUrl)
   }
 
-  /** At Save time on a saved itemised receipt: whose claims would this clear? */
+  /** At Save time on a saved expense: what have others done since it was opened, and what will this change for them? Read afresh, never from the opening copy. */
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
-    if (!editingExpense || !wasItemized || params.currency !== draft.currency) return null
-    const expense = await buildItemizedWrite(params, draft.receiptPath)
-    const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: params.lineItems })
-    return preview.clearedUserIds.length > 0 || preview.reconfirmUserIds.length > 0
-      ? { userIds: preview.clearedUserIds, reconfirmUserIds: preview.reconfirmUserIds, claimCount: preview.clearedClaims, leftoversCleared: preview.leftoversCleared }
-      : null
+    said.current = null
+    if (!editingExpense || !user || params.currency !== draft.currency) return null
+    checked.current = null
+    const now = await readStored()
+    if (!now) throw Object.assign(new Error(GONE), { silent: true })
+    checked.current = stateKey(now)
+    const at = await openedSnapshot(now)
+    const header = await buildItemizedWrite(params, draft.receiptPath)
+    const check = checkReceiptSave({
+      // What was saved by others is in the form already (readStored): only what they claimed or answered since it opened is left to say.
+      opened: { ...at, expense: { ...editingExpense, claims: at.expense.claims } },
+      now,
+      write: { header, lines: params.lineItems },
+      me: user.id,
+      baseCurrency: trip.base_currency,
+      confirmationEnabled: isConfirmationEnabled(trip),
+      nameOf,
+    })
+    if (check.blocked) throw Object.assign(new Error(check.blocked), { plain: true })
+    if (!wasItemized) {
+      // A plain split turned into items: nobody owes anything for it until they say what they had.
+      const warning = toItemsWarning((now.expense.splits ?? []).filter((r) => r.user_id !== user.id), now.expense.currency, nameOf)
+      const detail = [...check.notices, warning].filter(Boolean).join(' ')
+      return detail ? { userIds: [], detail } : null
+    }
+    said.current = check
+    let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
+    try {
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense: header, lineItems: params.lineItems, headerKeys: Object.keys(changedOnly(header, now.expense)), expectedUpdatedAt: now.expense.updated_at })
+    } catch (err) {
+      if ((err as { hint?: unknown }).hint !== 'stale') throw err
+      // Somebody acted a moment ago: what they saved is put up, or (a claim, an answer) Save is asked for again.
+      if ((await readStored()) === null) throw Object.assign(new Error(GONE), { silent: true })
+      throw Object.assign(new Error(CHANGED_WHILE_DECIDING), { plain: true })
+    }
+    // Only what happens to other people is asked about.
+    const userIds = preview.clearedUserIds.filter((id) => id !== user.id)
+    const reconfirmUserIds = preview.reconfirmUserIds.filter((id) => id !== user.id)
+    // The database says leftovers go: said even where the figures above name nobody for it.
+    const unnamed = preview.leftoversCleared && !check.changes.some((c) => c.leftovers) && (now.expense.claims ?? []).some((c) => c.user_id !== user.id && Number(c.leftover_quantity ?? 0) + Number(c.leftover_amount ?? 0) > 0)
+    const detail = [check.text, unnamed ? 'Shared leftovers will be reset.' : null].filter(Boolean).join(' ')
+    return userIds.length > 0 || reconfirmUserIds.length > 0 || detail ? { userIds, reconfirmUserIds, claimCount: preview.clearedClaims, detail } : null
   }
 
   const handleItemizedSave = async (params: ItemizedSaveParams): Promise<boolean> => {
@@ -567,6 +803,7 @@ export function ExpenseEditorWizard({
       return false
     }
     setIsSaving(true)
+    let wrote = false
     try {
       const lineItems = params.lineItems.map((li, i) => ({
         line_number: i + 1,
@@ -593,12 +830,34 @@ export function ExpenseEditorWizard({
         // items that did not change survive (reitemize_expense); the screen
         // already warned about any that will be cleared.
         const code = editingExpense.allocation_link?.code ?? generateLinkCode()
+        // The dialog may have stood open a while: what it was worked out from has to be what is still there.
+        const still = await readStored()
+        if (!still) return false
+        if (checked.current !== null && stateKey(still) !== checked.current) throw new Error(CHANGED_WHILE_DECIDING)
         const result = await reitemizeExpense.mutateAsync({
           expenseId: editingExpense.id,
           expense: itemizedExpensePayload,
           lineItems: params.lineItems,
+          headerKeys: Object.keys(changedOnly(itemizedExpensePayload, still.expense)),
+          // The version the warning was worked out from: the database refuses the write if anything has moved it since.
+          expectedUpdatedAt: still.expense.updated_at,
           allocationCode: code,
+          onWritten: () => {
+            wrote = true
+          },
         })
+        // Nothing the database takes says which state the warning was worked out from, so look at what it did.
+        if (said.current) {
+          try {
+            const saved = await readFresh(editingExpense.id, trip.id)
+            const off =
+              clearedUnsaid(said.current.changes, result.clearedUserIds, user.id, nameOf) ?? (saved && differsFromSaid(said.current.expected, saved, user.id, nameOf))
+            // Somebody's amount is not the one that was agreed to: it stays up until it is read.
+            if (off) showToast({ type: 'warning', message: 'Check what people owe', description: off, duration: 0, action: { label: 'Open the expense', onClick: () => navigate(`/claim/${encodeURIComponent(result.code)}?assign=1`) } })
+          } catch {
+            // The save is made; only the check of it was lost.
+          }
+        }
         // A receipt already out at the table: the people whose claims were cleared must look again, so ask for the "what changed" email for
         // them (the function enforces the caps) and tell the payer what happened.
         const cols = receiptColumnsOf(editingExpense)
@@ -636,8 +895,23 @@ export function ExpenseEditorWizard({
       if (goToWhoHadWhat) navigate(`/claim/${encodeURIComponent(goToWhoHadWhat)}?assign=1`)
       return true
     } catch (err) {
-      stale.onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save itemised expense", description: errorText(err) })
+      // The receipt itself was saved and a later step failed: the form now sits on what was written, or the next Save would call it somebody else's.
+      if (wrote && editingExpense) {
+        const now = await readFresh(editingExpense.id, trip.id).catch(() => null)
+        if (!now) {
+          // Saved, and it cannot be read back: the form is closed rather than left on a copy from before the write.
+          showToast({ type: 'error', message: "Couldn't open the receipt", description: errorText(err) })
+          clearDraft()
+          handleClosed()
+          return false
+        }
+        const next = { ...editingExpense, ...now.expense }
+        sitOn(next, draftOf(next), false)
+        // What that write did to claims and answers is this person's doing: "while you were editing" starts from here.
+        opened.current = Promise.resolve(now)
+        chosen.current = null
+      }
+      await saveFailed(err, "Couldn't save itemised expense")
       return false
     } finally {
       setIsSaving(false)
@@ -651,11 +925,11 @@ export function ExpenseEditorWizard({
   /** The prices as they were read, for the words "as printed". */
   const printed = useMemo(
     () =>
-      wasItemized && initialValue.items
-        ? initialValue.items
+      wasItemized && editingExpense
+        ? draftOf(editingExpense).items!
         : parsedReceipt && parsedReceipt.line_items.length > 0 ? fromReceiptParseResult(parsedReceipt) : emptyItemizedDraft(items.currency),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [wasItemized, parsedReceipt]
+    [wasItemized, parsedReceipt, editingExpense]
   )
   /** The only way into the items screen from the form: never with figures in one currency and the form in another. */
   const openItemized = () => {
@@ -758,7 +1032,6 @@ export function ExpenseEditorWizard({
           <Banner tone="warn" role="status">
             Balances are frozen while people settle up, so the amount, who paid and the split can't change. You can still fix the details below.
           </Banner>
-          {staleNoticeEl}
           <Input id="expense-title" label="What was it for?" value={draft.description} onChange={(e) => patchDraft({ description: e.target.value })} required />
           <Input label="Shop or place (optional)" value={draft.vendorName} onChange={(e) => patchDraft({ vendorName: e.target.value })} />
           <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
@@ -775,6 +1048,7 @@ export function ExpenseEditorWizard({
         </form>
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
         {showReceiptLightbox && draft.receiptPath && <ReceiptLightbox path={draft.receiptPath} title={draft.description || 'Receipt'} onClose={() => setShowReceiptLightbox(false)} />}
+        {rebaseSheet}
       </Modal>
     )
   }
@@ -842,19 +1116,21 @@ export function ExpenseEditorWizard({
           // in-progress itemized edits get the same discard confirmation.
           onBack={() => (backDiscards({ draft, session }) ? setConfirmingBack(true) : leaveItems())}
           onSave={handleItemizedSave}
-          onPreviewClear={handlePreviewClear}
+          onPreviewClear={isEditMode ? handlePreviewClear : undefined}
+          nameOf={nameOf}
           isSaving={isSaving}
           // Who is unticked is this screen's own, and counts as something to lose.
           participantIds={peopleAtMeal(draft)}
+          leftNote={peopleNote}
           onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
           // leaving this screen.
           receiptPath={receiptFile ? null : draft.receiptPath}
-          participants={participants}
+          participants={shownPeople}
           existingLineItems={wasItemized ? editingExpense?.line_items : undefined}
           existingCurrency={editingExpense?.currency}
-          headerProblems={[...itemsLimits(draft, items), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
+          headerProblems={[...itemsLimits(draft, items), ...(itemsRefusal ? [itemsRefusal] : []), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
           existingClaims={wasItemized ? editingExpense?.claims : undefined}
           // claimDeadlineSlot: Phase 2 supplies the "Claim by ..." line here.
         />
@@ -868,6 +1144,7 @@ export function ExpenseEditorWizard({
           }}
         />
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
+        {rebaseSheet}
       </Modal>
     )
   }
@@ -971,10 +1248,10 @@ export function ExpenseEditorWizard({
     </Banner>
   ) : null
   const topSlot =
-    staleNoticeEl || scanNoteSlot || offerSlot || droppedSlot || asideSlot || removedSlot || discardedSlot || convertSlot || choiceSlot || restoredSlot ? (
+    scanNoteSlot || offerSlot || droppedSlot || asideSlot || removedSlot || discardedSlot || convertSlot || choiceSlot || restoredSlot ? (
       <div className="space-y-3">
         {restoredSlot}
-        {staleNoticeEl}
+        
         {scanNoteSlot}
         {offerSlot}
         {droppedSlot}
@@ -989,11 +1266,17 @@ export function ExpenseEditorWizard({
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
-        draft={draft}
+        draft={seen}
+        leftNote={peopleNote}
         onChange={patchDraft}
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}
-        participants={participants}
+        participants={shownPeople}
+        formerPayer={
+          formerPayer
+            ? { ...(everyone.find((p) => p.user_id === formerPayer) ?? ({ user_id: formerPayer, user: { id: formerPayer, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
+            : undefined
+        }
         baseCurrency={trip.base_currency}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
@@ -1022,7 +1305,7 @@ export function ExpenseEditorWizard({
               expenseId={editingExpense.id}
               currency={editingExpense.currency}
               tripTimeZone={(trip as { time_zone?: string | null }).time_zone}
-              nameOf={(id) => participants.find((p) => p.user_id === id)?.user.full_name || 'someone'}
+              nameOf={nameOf}
             />
           ) : undefined
         }
@@ -1036,6 +1319,29 @@ export function ExpenseEditorWizard({
 
       <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
 
+      {rebaseSheet}
+
+      {confirming && (
+        <Modal isOpen onClose={() => setConfirming(null)} title="Change what people owe?" size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+          <p className="text-body text-[var(--text-secondary)]">{confirming.text}</p>
+          <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              Keep editing
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const { go } = confirming
+                setConfirming(null)
+                go()
+              }}
+            >
+              Save anyway
+            </Button>
+          </div>
+        </Modal>
+      )}
+
       {showReceiptLightbox && draft.receiptPath && (
         <ReceiptLightbox path={draft.receiptPath} title={draft.description || 'Receipt'} onClose={() => setShowReceiptLightbox(false)} />
       )}
@@ -1043,6 +1349,11 @@ export function ExpenseEditorWizard({
       {confirmingDelete && editingExpense && (
         <Modal isOpen onClose={() => setConfirmingDelete(false)} size="sm" title="Delete this expense?">
           <div className="space-y-4">
+            {deleteNote && (
+              <p role="alert" className="text-body text-[var(--text-primary)]">
+                {deleteNote} Delete it anyway?
+              </p>
+            )}
             <p className="text-body text-[var(--text-secondary)]">
               You can undo this for a few seconds afterwards.
               {existingClaimCount > 0 && ` ${existingClaimCount} item claim(s) on this expense will also be removed.`}

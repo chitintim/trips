@@ -3,7 +3,8 @@
 -- PASS is "PROBE PASS (n steps, 0 failed)". The number of steps is the same every time, except that calendar_feed_links adds 3 once 20261223100000 is in.
 -- After the money lockdown (20261223160000, a week later) the direct money writes of part A are refused by design: do not expect PASS then.
 -- Two refusals are INTENDED from 20261223150000 on (the probe expects them then, and a success before): a member who did not pay or add an expense cannot change its amount through
--- save_expense (hint money_locked), and an itemised receipt's total cannot be changed on its own (hint itemised_total).
+-- save_expense (hint money_locked), and an itemised receipt's total cannot be changed on its own (hint itemised_total). A third comes with the expense version: a save from a form
+-- opened before somebody's claim is refused (hint stale).
 -- Part A runs as a signed-in person (row security applies), on the private planning test trip: an organiser (the site admin) and one existing user added inside the transaction.
 -- Part B runs as the owner with the admin's sign-in claims, so every trigger sees a signed-in write; row security does not apply there. No names or ids are printed.
 BEGIN;
@@ -29,7 +30,7 @@ BEGIN
   IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL OR pg_temp.id('m2') IS NULL THEN
     RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and two users on neither test trip]';
   END IF;
-  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3'] LOOP
+  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3', 'es', 'esl', 'ec', 'ecl', 'ed', 'edl'] LOOP
     INSERT INTO _ids VALUES (k, gen_random_uuid());
   END LOOP;
   INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (pg_temp.id('trip'), pg_temp.id('m'), 'participant')
@@ -189,6 +190,28 @@ BEGIN
   PERFORM pg_temp.p('new.payment.nothing_written', 'owner', format('select 1 where not exists (select 1 from public.settlements where client_id = %L)', pg_temp.id('payn3')));
   PERFORM pg_temp.p('old.carryover', 'me', format('insert into public.settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values (%L,%L,%L,%L,1,''GBP'',%L)', t, pg_temp.id('src'), m, me, me));
 
+
+  -- an expense's version, and the two direct write paths of the live front end that the version triggers of 20261223150000 touch
+  -- 1. INTENDED from 20261223150000: a claim (the status stays the same) moves the version, so a form opened before it is refused; before, it saves
+  PERFORM pg_temp.p('old.version.receipt', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,30,''GBP'',''probe v'',true,''unallocated'')', pg_temp.id('es'), t, me));
+  PERFORM pg_temp.p('old.version.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',3,10,30,30)', pg_temp.id('esl'), pg_temp.id('es')));
+  PERFORM pg_temp.p('old.version.claim_1', 'm', format('select public.set_my_receipt_claims(%L::uuid, %L::jsonb)', pg_temp.id('es'), jsonb_build_array(jsonb_build_object('line_item_id', pg_temp.id('esl'), 'quantity', 1))));
+  PERFORM set_config('app.probe_stamp', (SELECT updated_at::text FROM public.expenses WHERE id = pg_temp.id('es')), true);
+  PERFORM pg_temp.p('old.version.claim_2', 'm', format('select public.set_my_receipt_claims(%L::uuid, %L::jsonb)', pg_temp.id('es'), jsonb_build_array(jsonb_build_object('line_item_id', pg_temp.id('esl'), 'quantity', 2))));
+  PERFORM pg_temp.p('new.version.form_opened_before_the_claim', 'me', format('select public.save_expense(''{"description":"probe v2"}'', null, %L::uuid, %L::timestamptz)', pg_temp.id('es'), current_setting('app.probe_stamp', true)),
+    CASE WHEN v_a THEN 'stale' END);
+  -- 2. itemised back to a plain split, written directly, on a receipt nobody has claimed
+  PERFORM pg_temp.p('old.convert.receipt', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,10,''GBP'',''probe c'',true,''unallocated'')', pg_temp.id('ec'), t, me));
+  PERFORM pg_temp.p('old.convert.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',1,10,10,10)', pg_temp.id('ecl'), pg_temp.id('ec')));
+  PERFORM pg_temp.p('old.convert.link', 'me', format('insert into public.expense_allocation_links(expense_id,trip_id,code,created_by) values (%L,%L,%L,%L)', pg_temp.id('ec'), t, upper(substr(md5(pg_temp.id('ec')::text), 1, 8)), me));
+  PERFORM pg_temp.p('old.convert.expense', 'me', format('update public.expenses set ai_parsed = false, status = null where id=%L', pg_temp.id('ec')));
+  PERFORM pg_temp.p('old.convert.unlink', 'me', format('delete from public.expense_allocation_links where expense_id=%L', pg_temp.id('ec')));
+  PERFORM pg_temp.p('old.convert.lines_gone', 'me', format('delete from public.expense_line_items where expense_id=%L', pg_temp.id('ec')));
+  PERFORM pg_temp.p('old.convert.splits', 'me', format('insert into public.expense_splits(expense_id,user_id,amount,split_type) values (%L,%L,5,''equal''), (%L,%L,5,''equal'') on conflict (expense_id,user_id) do update set amount = excluded.amount', pg_temp.id('ec'), me, pg_temp.id('ec'), m));
+  -- 3. a half-made receipt cleaned up directly (the create roll-back path)
+  PERFORM pg_temp.p('old.cleanup.receipt', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,10,''GBP'',''probe d'',true,''unallocated'')', pg_temp.id('ed'), t, me));
+  PERFORM pg_temp.p('old.cleanup.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',1,10,10,10)', pg_temp.id('edl'), pg_temp.id('ed')));
+  PERFORM pg_temp.p('old.cleanup.delete', 'me', format('delete from public.expenses where id=%L', pg_temp.id('ed')));
 END
 $$;
 

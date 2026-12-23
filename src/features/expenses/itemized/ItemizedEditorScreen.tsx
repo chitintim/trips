@@ -4,12 +4,14 @@ import { fromMinorUnits } from '../../../lib/money'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
+import { onTrip, nobodyChosen, NOBODY_CHOSEN } from '../editor/people'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
 import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, adjustmentProblems, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
 import { diffReitemise, clearedClaimsWarningText } from './reitemizeDiff'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { reitemizeErrorMessage } from '../editor/reitemizeRun'
+import { CANNOT_CHECK } from '../editor/freshReceipt'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 
 export type { ItemizedSaveLine } from './itemizedState'
@@ -22,6 +24,8 @@ export interface ClearClaimsPreview {
   claimCount?: number
   all?: boolean
   leftoversCleared?: boolean
+  /** What else changes for other people: who, and by how much. */
+  detail?: string | null
 }
 
 export interface ItemizedSaveParams {
@@ -54,6 +58,10 @@ export interface ItemizedEditorScreenProps {
   /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
   participantIds: string[]
   onParticipants: (ids: string[]) => void
+  /** A person's name, for the dialog: those who have left included. */
+  nameOf?: (userId: string) => string
+  /** Said where somebody ticked has left the trip. */
+  leftNote?: ReactNode
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
   existingLineItems?: Array<{ id: string; name_original: string; quantity: number; subtotal: number; total_amount: number }>
   /** Currency the saved expense is in (a change leaves no claim unchanged). */
@@ -87,6 +95,8 @@ export function ItemizedEditorScreen({
   participants,
   participantIds,
   onParticipants,
+  leftNote,
+  nameOf: named,
   existingLineItems,
   existingCurrency,
   existingClaims,
@@ -105,7 +115,8 @@ export function ItemizedEditorScreen({
   const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
-  const noOneChosen = participantIds.length === 0
+  // Only people still on the trip can be chosen: a list with none of them would be read as everyone.
+  const noOneChosen = nobodyChosen(participantIds, participants.map((p) => p.user_id))
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
@@ -121,14 +132,15 @@ export function ItemizedEditorScreen({
 
   const nameOf = (userId: string) => {
     const p = participants.find((x) => x.user_id === userId)
-    return p?.user.full_name || p?.user.email || 'Someone'
+    return named?.(userId) || p?.user.full_name || p?.user.email || 'Someone'
   }
+  // Whether the dialog is about claims, about people asked to check again, or only about money moving.
+  const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.detail || !pendingClear.reconfirmUserIds?.length)
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
     // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
-    const known = new Set(participants.map((p) => p.user_id))
-    const chosen = participants.length > 0 ? participantIds.filter((id) => known.has(id)) : participantIds
+    const chosen = onTrip(participantIds, participants.map((p) => p.user_id))
     return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
   }
 
@@ -150,19 +162,23 @@ export function ItemizedEditorScreen({
   const handleSaveClick = () =>
     guarded(async () => {
       if (noOneChosen || hasProblems) return
-      if (!hasClaimData) return runSave()
+      if (!hasClaimData && !onPreviewClear) return runSave()
       const params = buildParams()
       if (onPreviewClear) {
         setChecking(true)
         try {
           const preview = await onPreviewClear(params)
-          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0)) {
+          if (preview && (preview.userIds.length > 0 || (preview.reconfirmUserIds?.length ?? 0) > 0 || preview.detail)) {
             setPendingClear(preview)
             return
           }
         } catch (err) {
           // The preview itself was refused (frozen, claims closed, a bad amount): say why instead of a Save tap that does nothing.
-          showToast({ type: 'error', message: "Couldn't check this change", description: reitemizeErrorMessage(err as { hint?: string }) })
+          // The form has said it itself (somebody else changed the expense).
+          if ((err as { silent?: boolean }).silent) return
+          const plain = (err as { plain?: boolean }).plain || (err as Error).message === CANNOT_CHECK
+          showToast({ type: 'error', message: "Couldn't check this change", description: plain ? (err as Error).message : reitemizeErrorMessage(err as { hint?: string }), duration: 12000 })
+          setSaveError(plain ? (err as Error).message : null)
           return
         } finally {
           setChecking(false)
@@ -244,9 +260,10 @@ export function ItemizedEditorScreen({
         </h3>
         <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
         <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        {leftNote}
         {noOneChosen && (
           <p id="itemized-who-error" role="alert" className="text-meta text-[var(--text-danger)]">
-            Choose at least one person.
+            {NOBODY_CHOSEN}
           </p>
         )}
       </section>
@@ -299,14 +316,19 @@ export function ItemizedEditorScreen({
         <ReceiptLightbox path={receiptPath} title="Receipt" onClose={() => setShowReceiptLightbox(false)} />
       )}
 
-      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
+      <Modal isOpen={pendingClear !== null} onClose={() => setPendingClear(null)} title={pendingClear?.all ? 'Clear all claims?' : onlyMoneyMoves ? 'Change what people owe?' : pendingClear && pendingClear.userIds.length === 0 ? 'Ask people to check again?' : 'Clear some claims?'} size="sm" showCloseButton={false} closeOnBackdropClick={false}>
         <p className="text-body text-[var(--text-secondary)]">{pendingClear
-            ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
-                all: pendingClear.all,
-                claimCount: pendingClear.claimCount,
-                leftoversCleared: pendingClear.leftoversCleared,
-                reconfirmCount: pendingClear.reconfirmUserIds?.length,
-              })
+            ? [
+                pendingClear.userIds.length > 0 || pendingClear.all || pendingClear.reconfirmUserIds?.length
+                  ? clearedClaimsWarningText(pendingClear.userIds.map(nameOf), {
+                      all: pendingClear.all,
+                      claimCount: pendingClear.claimCount,
+                      leftoversCleared: pendingClear.leftoversCleared,
+                      reconfirmCount: pendingClear.reconfirmUserIds?.length,
+                    })
+                  : '',
+                pendingClear.detail ?? '',
+              ].filter(Boolean).join(' ')
             : ''}</p>
         <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <Button variant="secondary" onClick={() => setPendingClear(null)}>
@@ -320,7 +342,7 @@ export function ItemizedEditorScreen({
               void guarded(runSave)
             }}
           >
-            {pendingClear?.all ? 'Clear all claims and save' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
+            {pendingClear?.all ? 'Clear all claims and save' : onlyMoneyMoves ? 'Save anyway' : pendingClear && pendingClear.userIds.length === 0 ? 'Save and ask them to check' : 'Clear those claims and save'}
           </Button>
         </div>
       </Modal>

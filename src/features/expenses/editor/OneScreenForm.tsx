@@ -6,6 +6,7 @@ import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
 import { WhichAmount } from './WhichAmount'
+import { isAmbiguous, readHeld } from './heldMoney'
 import { FxCard } from './FxCard'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -47,6 +48,10 @@ export interface OneScreenFormProps {
   currentUserId: string
   /** The person says which amount an ambiguous box means (see WhichAmount). */
   onReadAs: (text: string, userId?: string) => void
+  /** Who paid this saved expense and has since left the trip: named, and can be chosen back. */
+  formerPayer?: ParticipantWithUser
+  /** Said where somebody ticked has left the trip. */
+  leftNote?: ReactNode
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
   /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
@@ -69,8 +74,9 @@ export function OneScreenForm(props: OneScreenFormProps) {
 
   const { errors, canSubmit } = validateForm(draft, touched)
   const lockNote = props.moneyLockedNote ?? props.amountLockedNote
-  const payer = participants.find((p) => p.user_id === draft.paidBy)
-  const payerName = draft.paidBy === currentUserId ? 'you' : payer?.user.full_name || payer?.user.email || 'someone else'
+  const payers = props.formerPayer ? [...participants.filter((p) => p.user_id !== props.formerPayer!.user_id), props.formerPayer] : participants
+  const payer = payers.find((p) => p.user_id === draft.paidBy)
+  const payerName = draft.paidBy === currentUserId ? 'you' : `${payer?.user.full_name || payer?.user.email || 'someone else'}${payer?.active === false ? ' (left the trip)' : ''}`
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
 
   const onTitle = (value: string) => {
@@ -131,8 +137,10 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
-      <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />
+      {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
+      {!isAmbiguous(readHeld(draft.amount, draft.currency)) && <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />}
       {props.currencyQuestion}
+      {props.leftNote}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
@@ -198,7 +206,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
           `Paid by ${payerName}`,
           <div role="radiogroup" aria-label="Who paid?" className="flex flex-wrap gap-2">
             {props.moneyLockedNote && <p className="w-full text-meta text-[var(--text-muted)]">{props.moneyLockedNote}</p>}
-            {offerable(participants, [draft.paidBy]).map((p) => (
+            {/* Somebody who has left is not offered as payer; one who already is stays shown. */}
+            {offerable(payers.filter((p) => p.active !== false || p.user_id === draft.paidBy || p.user_id === props.formerPayer?.user_id), [draft.paidBy, props.formerPayer?.user_id ?? '']).map((p) => (
               <button
                 key={p.user_id}
                 type="button"
@@ -215,6 +224,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
               >
                 <UserAvatar avatarData={p.user} size="xs" alt="" />
                 {p.user_id === currentUserId ? 'You' : p.user.full_name || p.user.email}
+                {p.active === false && ' (left the trip)'}
               </button>
             ))}
           </div>

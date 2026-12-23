@@ -140,8 +140,11 @@ describe('participant_ids: seed from the default, write only when changed', () =
     expect(buildExpensePayload(d, 60, null, NO_FX, { includeParticipantIds: true }).participant_ids).toEqual(ids)
     expect(buildExpensePayload(d, 60, null, NO_FX).participant_ids).toEqual(ids)
   })
-  it('the itemised header can carry NULL through unchanged', () => {
-    expect(buildItemizedExpensePayload(base({}), items(58.2), NO_FX, null).participant_ids).toBeNull()
+  it('a saved receipt\'s own list stands when none is sent, and an empty one is refused (the server reads it as everyone)', () => {
+    expect(buildItemizedExpensePayload(base({}), items(58.2), NO_FX, 'keep')).not.toHaveProperty('participant_ids')
+    expect(() => buildItemizedExpensePayload(base({}), items(58.2), NO_FX, [])).toThrow('Choose at least one person.')
+    expect(() => buildExpensePayload(base({ participantIds: [] }), 60, null, NO_FX)).toThrow('Choose at least one person.')
+    expect(() => buildItemizedHeaderEditPayload(base({ participantIds: [] }), null, { includeParticipantIds: true })).toThrow('Choose at least one person.')
   })
 })
 
@@ -177,7 +180,7 @@ describe('an edit that does not touch the exchange rate sends no rate fields', (
     expect(payload).toMatchObject({ amount: 60, currency: 'EUR', description: 'Dinner' })
   })
   it('the itemised header does the same', () => {
-    const payload = buildItemizedExpensePayload(base({ currency: 'EUR' }), items(58.2, 'EUR'), null, null)
+    const payload = buildItemizedExpensePayload(base({ currency: 'EUR' }), items(58.2, 'EUR'), null, 'keep')
     for (const key of ['fx_rate', 'fx_rate_date', 'base_currency_amount', 'rate_source']) expect(key in payload).toBe(false)
   })
   it('split base amounts are rounded once to the base currency', () => {

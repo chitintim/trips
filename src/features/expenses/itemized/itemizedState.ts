@@ -57,6 +57,8 @@ export interface ItemizedDraft {
   printed?: Held
   /** Adjustment boxes holding text that cannot be read as an amount: nothing saves until each is put right. */
   unreadable?: Partial<Record<AdjustmentField, string>>
+  /** The currency each of those was typed in: an ambiguous one is read there, by the person's choice. */
+  unreadableIn?: Partial<Record<AdjustmentField, string>>
   /** Items removed on the items screen, last one last, so that Undo can put them back where they were. */
   removed?: Array<{ line: ItemizedLineItemDraft; at: number; currency: string }>
 }
@@ -101,6 +103,22 @@ export function answerBox(draft: ItemizedDraft, lineNumber: number | null, field
   if (field === 'printedTotal') return { ...draft, printedTotal: held.text, printed: held }
   const patch = field === 'unitPrice' ? { unitPrice: held.text, unit: held } : { lineTotal: held.text, total: held }
   return { ...draft, lineItems: draft.lineItems.map((l) => (l.lineNumber === lineNumber ? { ...l, ...patch } : l)) }
+}
+
+const ADJUSTMENT_KEYS = { tip: 'tipMinor', discount: 'discountMinor' } as const
+const FLAT_KEYS = { service: 'flatServiceMinor', tax: 'flatTaxMinor', rounding: 'roundingMinor' } as const
+
+/** The person says which amount an ambiguous adjustment box means. One the items' currency cannot hold stays on the box, to be put right. */
+export function answerAdjustment(draft: ItemizedDraft, field: AdjustmentField, text: string, from: string): ItemizedDraft {
+  const held = moveBox(text, readHeld(text, from), from, draft.currency)
+  if (held.minor === null) return { ...draft, unreadable: { ...draft.unreadable, [field]: held.text }, unreadableIn: { ...draft.unreadableIn, [field]: draft.currency } }
+  const minor = field === 'rounding' && /^\s*[-−–]/.test(draft.unreadable?.[field] ?? '') ? -held.minor : held.minor
+  const unreadable = { ...draft.unreadable }
+  delete unreadable[field]
+  const next = { ...draft, unreadable: Object.keys(unreadable).length ? unreadable : undefined }
+  return field === 'tip' || field === 'discount'
+    ? { ...next, adjustments: { ...next.adjustments, [ADJUSTMENT_KEYS[field]]: minor } }
+    : { ...next, [FLAT_KEYS[field]]: minor }
 }
 
 /** Is any price box still waiting to be told which amount it means? */
@@ -796,10 +814,12 @@ export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): 
   const to = expenseCurrency
   if (from === to || hasPrices(draft)) return draft
   const unreadable = { ...draft.unreadable }
+  const unreadableIn = { ...draft.unreadableIn }
   const move = (field: AdjustmentField, minor: number): number => {
     const moved = convertExact(minor, from, to)
     if (moved !== null) return moved
     unreadable[field] = String(fromMinorUnits(minor, from))
+    unreadableIn[field] = from
     return 0
   }
   const printed = moveBox(draft.printedTotal, draft.printed, from, to)
@@ -815,5 +835,6 @@ export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): 
     printedTotal: printed.text,
     printed,
     unreadable: Object.keys(unreadable).length ? unreadable : undefined,
+    unreadableIn: Object.keys(unreadable).length ? unreadableIn : undefined,
   }
 }

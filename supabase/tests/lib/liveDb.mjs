@@ -103,6 +103,7 @@ export async function buildLiveDb({ seed = true, target, before } = {}) {
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''),'{}')::jsonb $$;
     CREATE TABLE storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now(), updated_at timestamptz default now(), metadata jsonb);
+    CREATE UNIQUE INDEX bucketid_objname ON storage.objects(bucket_id, name); -- as the platform's table: an upload with "replace" is ON CONFLICT on it
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ select (string_to_array(name,'/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
     GRANT USAGE ON SCHEMA public, auth, storage, extensions TO anon, authenticated, service_role;

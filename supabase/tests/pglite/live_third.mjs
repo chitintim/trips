@@ -103,7 +103,7 @@ const stampOf = async id => (await one(`select updated_at::text u from expenses 
   await good('stale date: the organiser can remove them', P(1), `update trip_participants set active=false where trip_id=$1 and user_id=$2`, [c, P(4)])
   const d = await trip(5, [1, 5])
   await refused('a past date still cannot be SET', P(5), '23514', `update trip_participants set conditional_date = current_date - 5 where trip_id=$1 and user_id=$2`, [d, P(5)])
-  await refused('... nor inserted', P(1), '23514', `insert into trip_participants(trip_id,user_id,conditional_date) values ($1,$2,current_date - 5)`, [d, P(6)])
+  await refused('... nor inserted (no client writes a new row at all, 20261223147000)', P(1), '42501', `insert into trip_participants(trip_id,user_id,conditional_date) values ($1,$2,current_date - 5)`, [d, P(6)])
   await good('a future date is fine', P(5), `update trip_participants set conditional_date = current_date + 5 where trip_id=$1 and user_id=$2`, [d, P(5)])
   await staleDate(d, 5)
   await good('stale date: account deletion still goes through', 'svc', `select delete_account($1, $1) j`, [P(5)])

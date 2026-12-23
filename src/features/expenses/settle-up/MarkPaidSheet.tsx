@@ -1,10 +1,10 @@
-import { deviceZone, wallTimeToInstant } from '../../../lib/time'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Select, TextArea, ConfirmDiscardSheet, useToast } from '../../../components/ui'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { useUpdateSettlementStatus, type Settlement } from '../../../lib/queries/useSettlements'
 import { todayLocal } from '../../../lib/localDate'
 import { useTripActivityLog } from '../../organizer/lib/activity'
+import { buildMarkPaidDetails } from './paymentPayloads'
 
 export interface MarkPaidSheetProps {
   isOpen: boolean
@@ -92,9 +92,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
       {
         settlementId: settlement.id,
         status: 'marked_paid',
-        payment_method: resolvedMethod || null,
-        notes: note.trim() || null,
-        settled_at: wallTimeToInstant(date, '12:00', deviceZone())?.toISOString(),
+        ...buildMarkPaidDetails(resolvedMethod, note, date),
       },
       {
         onSuccess: () => {

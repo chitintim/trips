@@ -1,0 +1,185 @@
+/** Questions, options, answers and ranking, deciding, booking, suggestions, the plan and places. */
+import { describe, expect, it } from 'vitest'
+import { saveQuestion, putOnPlan, saveBooking } from '../../../../src/lib/queries/atomicSaves'
+import { buildDecisionTodo, buildNewQuestion, buildPlanEvent, buildQuestionSettings } from '../../../../src/features/decisions/lib/payloads'
+import { buildReopenUpdate } from '../../../../src/features/decisions/lib/resolveDecision'
+import { buildPricing, emptyPricing } from '../../../../src/features/decisions/lib/optionPricingForm'
+import { useDeleteQuestion } from '../../../../src/features/decisions/lib/useDeleteQuestion'
+import { useCreateAction } from '../../../../src/lib/queries/useActions'
+import { executeAnswerPlan, useCreateOption, useCreateSection, useDeleteOption, useUpdateOption, useUpdateSection } from '../../../../src/lib/queries/usePlanning'
+import { planAnswer, answerGate, type AnswerAction } from '../../../../src/features/decisions/lib/answerModel'
+import { decideQuestionFallback, useDecideQuestion } from '../../../../src/lib/queries/useDecide'
+import { markBookedFallback, unmarkBookedFallback, useMarkBooked, useUnmarkBooked } from '../../../../src/lib/queries/useBookings'
+import { useSuggestOption, useWithdrawSuggestion } from '../../../../src/lib/queries/useSuggestions'
+import { addIdea, createHappening, createQuestionWithOptions } from '../../../../src/features/plan/lib/useAddToPlanSave'
+import { emptyHappening, emptyQuestion } from '../../../../src/features/plan/lib/addFlow'
+import { buildMilestoneEvent, buildStarterQuestion } from '../../../../src/features/plan/lib/planPayloads'
+import { saveMyPlanItem } from '../../../../src/features/plan/lib/myPlanItems'
+import { useCreateTimelineEvent, useDeleteTimelineEvent, useMaterializeMilestone, useUpdateTimelineEvent } from '../../../../src/lib/queries/useTimeline'
+import { buildEventFields } from '../../../../src/features/timeline/lib/eventFields'
+import { useCreatePlace, useUpdatePlace } from '../../../../src/lib/queries/usePlaces'
+import { placeFromLink, placeFromName, placeFromSearch } from '../../../../src/features/places/lib/placeRows'
+import { buildBookingColumns, buildBookingEvent, buildLinkedExpense } from '../../../../src/features/organizer/lib/bookingSave'
+import { ANNA, BEN, ORG, iso, one, sb, seedTrip, uuid } from '../world'
+import { mutate } from '../harness'
+import { liveOf } from '../live'
+
+const row = <T = Record<string, unknown>>(table: string, id: string) => one<{ r: T }>(`select to_jsonb(x) as r from public.${table} x where id = $1`, [id]).then((x) => x?.r)
+
+const values = { title: 'Where to stay?', description: ' near the river ', decisionShape: 'vote' as const, hideOwnChoiceAnswers: false, votingMethod: 'single' as const, hideVotesUntilClose: true, voteDeadline: `${iso(20)}T18:00`, quorum: '2' }
+
+export async function question(trip: string, over: Record<string, unknown> = {}, method: 'single' | 'approval' | 'ranked' = 'single', shape: 'vote' | 'personal' = 'vote') {
+  sb.signIn(ORG)
+  const v = { ...emptyQuestion('GBP'), title: `Q ${uuid().slice(0, 6)}`, optionsText: 'One\nTwo\nThree', method, shape, ...over }
+  const { id } = await createQuestionWithOptions(trip, v, uuid(), 'Europe/London')
+  return id
+}
+
+async function answer(trip: string, sectionId: string, userId: string, action: AnswerAction) {
+  sb.signIn(userId)
+  const live = await liveOf(trip, userId)
+  const section = live.sections.find((s) => s.id === sectionId)!
+  const gate = answerGate(section as never, { userId, tripFinished: false, out: false })
+  const res = planAnswer({ section: section as never, userId, gate, votes: live.votes, passes: live.passes }, action)
+  if (!res.ok) throw new Error(res.reason)
+  await executeAnswerPlan(res.plan)
+}
+
+const options = (sectionId: string) => sb.admin<{ id: string; title: string }>(`select id, title from public.options where section_id = $1 order by order_index, title`, [sectionId])
+
+describe('questions and answers', () => {
+  it('creates and edits a question from the settings sheet (and refuses nothing), with options', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ORG)
+    const id = uuid()
+    await saveQuestion({ clientId: id, section: buildNewQuestion(buildQuestionSettings(values, { metadata: null, writeDeadline: true, tripZone: 'Europe/London' }), trip) })
+    const made = await row<{ updated_at: string; metadata: never }>('planning_sections', id)
+    await saveQuestion({ clientId: id, section: buildQuestionSettings({ ...values, title: 'Where?', voteDeadline: '' }, { metadata: made.metadata, writeDeadline: true, tripZone: 'Europe/London' }), expectedUpdatedAt: made.updated_at })
+    expect((await row('planning_sections', id)).title).toBe('Where?')
+    const pricing = buildPricing({ ...emptyPricing('per_person'), price: '40', currency: 'EUR' } as never, null, null)
+    const opt = await mutate(() => useCreateOption(trip), { section_id: id, title: 'Hostel', description: null, ...pricing } as never)
+    await mutate(() => useUpdateOption(trip), { id: (opt as { id: string }).id, update: { title: 'Hostel 2', description: 'x', ...pricing } as never })
+    await mutate(() => useUpdateSection(trip), { id, update: { metadata: { cost_scope: 'opt_in' } } })
+    await mutate(() => useDeleteOption(trip), (opt as { id: string }).id)
+    await mutate(() => useDeleteQuestion(trip), id)
+    expect(await row('planning_sections', id)).toBeUndefined()
+  })
+
+  it('sets up starter questions and takes ideas from an organiser and a participant', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ORG)
+    await mutate(() => useCreateSection(trip), buildStarterQuestion({ title: 'Where?', section_type: 'accommodation' }, 0) as never)
+    await addIdea(trip, { title: 'Surfing', link: 'https://example.invalid/surf' }, false, [])
+    sb.signIn(ANNA)
+    await addIdea(trip, { title: 'Kayaks', link: '' }, true)
+  })
+
+  it('answers every kind of question: pick, change, pass, clear, rank, own choice', async () => {
+    const trip = await seedTrip()
+    for (const method of ['single', 'approval', 'ranked'] as const) {
+      const q = await question(trip, {}, method)
+      const [a, b] = await options(q)
+      await answer(trip, q, ANNA, { type: 'pick', optionId: a.id })
+      await answer(trip, q, ANNA, { type: 'pick', optionId: b.id })
+      await answer(trip, q, ANNA, { type: 'clear' })
+      await answer(trip, q, ANNA, { type: 'pass' })
+      await answer(trip, q, ANNA, { type: 'unpass' })
+      await answer(trip, q, BEN, { type: 'pick', optionId: a.id })
+    }
+    const own = await question(trip, {}, 'single', 'personal')
+    const [a] = await options(own)
+    await answer(trip, own, ANNA, { type: 'save_own', items: [{ optionId: a.id, checked: true, variant: null, quantity: 2 }] })
+    await answer(trip, own, ANNA, { type: 'save_own', items: [{ optionId: a.id, checked: true, variant: 'Large', quantity: 1 }] })
+    await answer(trip, own, ANNA, { type: 'save_own', items: [{ optionId: a.id, checked: false, variant: null, quantity: 1 }] })
+    await answer(trip, own, ANNA, { type: 'pass' })
+  })
+
+  it('suggests an option and takes it back', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip)
+    sb.signIn(ANNA)
+    const made = await mutate(() => useSuggestOption(trip), { sectionId: q, title: 'Mine', link: 'https://example.invalid/x', note: 'nice' })
+    await mutate(() => useWithdrawSuggestion(trip), made.option_id)
+    await mutate(() => useSuggestOption(trip), { title: 'An idea', idea: true })
+  })
+
+  it('decides with a plan entry and a to-do, marks booked and unmarks, reopens, puts on the plan, adds the follow-up to-do', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip)
+    const [a, b] = await options(q)
+    sb.signIn(ORG)
+    await mutate(() => useDecideQuestion(trip), { sectionId: q, optionId: a.id, putOnPlan: { date: iso(41), start_time: '10:00', end_time: '11:00', all_day: false }, bookTodo: { title: 'Book it', assigned_to: ANNA, due_date: iso(30) } })
+    await mutate(() => useMarkBooked(trip), { optionId: a.id, booking: { title: 'Room', vendor: 'Inn', amount: 120, currency: 'GBP', status: 'reserved', booking_date: iso(41), refundable: true } as never })
+    await mutate(() => useUnmarkBooked(trip), { optionId: a.id })
+    await mutate(() => useMarkBooked(trip), { optionId: a.id })
+    await mutate(() => useUnmarkBooked(trip), { optionId: a.id, cancelBooking: false, reopenQuestion: true })
+    await mutate(() => useDecideQuestion(trip), { sectionId: q, optionId: b.id })
+    const meta = (await row<{ metadata: never }>('planning_sections', q)).metadata
+    await putOnPlan({ optionId: b.id, clientId: uuid(), event: buildPlanEvent({ title: b.title, description: null, category: 'activity', placeId: null }, iso(42), '') })
+    await mutate(() => useCreateAction(trip), buildDecisionTodo({ title: 'Pay deposit', userId: ORG, assignedTo: '', dueDate: iso(20), sectionTitle: 'Q', winnerTitle: 'Two' }))
+    await mutate(() => useUpdateSection(trip), { id: q, update: buildReopenUpdate(meta) as never })
+    const own = await question(trip, {}, 'single', 'personal')
+    sb.signIn(ORG)
+    await mutate(() => useDecideQuestion(trip), { sectionId: own })
+    expect((await row<{ status: string }>('planning_sections', own)).status).toBe('completed')
+  })
+
+  it('still works through the client-side stand-ins for deciding and booking (used only when the database functions are missing)', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip)
+    const [a] = await options(q)
+    sb.signIn(ORG)
+    await decideQuestionFallback(trip, ORG, { sectionId: q, optionId: a.id, putOnPlan: { date: iso(41) }, bookTodo: { assigned_to: ORG } })
+    await markBookedFallback(ORG, { optionId: a.id, booking: { title: 'Room', amount: 10, currency: 'GBP', status: 'reserved' } as never })
+    await markBookedFallback(ORG, { optionId: a.id, booking: { title: 'Room 2', status: 'paid' } as never })
+    await unmarkBookedFallback(ORG, { optionId: a.id })
+    expect(await one(`select count(*)::int as n from public.bookings where option_id = $1 and status = 'cancelled'`, [a.id])).toEqual({ n: 1 })
+  })
+})
+
+describe('the plan, places and bookings', () => {
+  it('adds a happening, edits and removes entries, materialises a milestone and keeps places', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ORG)
+    const made = await createHappening(trip, ORG, { ...emptyHappening(iso(41), 'GBP'), title: 'Dinner', hasTime: true, startTime: '19:00', endTime: '21:00', notes: 'n', costAmount: '20', attendeeIds: [ORG, ANNA] }, uuid())
+    const fields = buildEventFields({ title: 'Supper', category: 'dining', eventDate: iso(42), allDay: false, startTime: '20:00', endTime: '', location: 'Here', placeId: null, description: '', participantIds: null, costAmount: '10', costCurrency: 'GBP', costBasis: 'each' } as never, null)
+    await mutate(() => useUpdateTimelineEvent(trip), { id: made.id, update: fields })
+    await mutate(() => useCreateTimelineEvent(trip), { ...fields, trip_id: trip, created_by: ORG })
+    await mutate(() => useDeleteTimelineEvent(trip), made.id)
+    await mutate(() => useMaterializeMilestone(trip), buildMilestoneEvent(trip, ORG, { title: 'Arrivals', kind: 'flight_day', date: iso(40), derivedKey: 'flight:1' }) as never)
+    const place = await mutate(() => useCreatePlace(trip), placeFromSearch({ name: 'Bar', lat: 1, lng: 2, address: 'Street' }))
+    await mutate(() => useUpdatePlace(trip), { id: (place as { id: string }).id, update: placeFromLink({ name: null, lat: 3, lng: 4 }, 'https://maps.example.invalid/x') })
+    await mutate(() => useCreatePlace(trip), placeFromName('Somewhere'))
+  })
+
+  it("keeps a member's own plan entry", async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const item = { title: 'Run', date: iso(41), startTime: '07:00:00', endTime: null, notes: 'x', placeId: null, location: null, category: 'activity' as const }
+    const made = await saveMyPlanItem(trip, null, item)
+    await saveMyPlanItem(trip, made.id, { ...item, title: 'Swim' })
+    await saveMyPlanItem(trip, made.id, null)
+  })
+
+  it('tracks a booking with a plan entry and an expense, edits it, cancels it and removes both', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ORG)
+    const form = { title: 'Villa', vendor: 'Host', confirmationRef: 'AB1', amount: '400', currency: 'EUR', bookingDate: iso(40), endDate: iso(44), cancellationDeadline: `${iso(20)}T12:00`, refundable: true, status: 'reserved', notes: 'n', optionId: '', placeId: null }
+    const clientId = uuid()
+    const expenseId = uuid()
+    const made = await saveBooking({
+      clientId,
+      booking: buildBookingColumns(form, { baseCurrency: 'GBP', tripZone: 'Europe/London', tripId: trip, editing: false, seedDeadline: '' }),
+      event: buildBookingEvent(uuid(), form, 'The place'),
+      expense: buildLinkedExpense({ id: expenseId, description: 'Villa', amount: 400, currency: 'EUR', date: iso(0), placeId: null, vendor: 'Host', paidBy: ORG, splitUserIds: [ORG, ANNA, BEN], fx: { fx_rate: 0.85, fx_rate_date: null, base_currency_amount: 340, rate_source: 'manual' } }),
+    })
+    expect(made).toMatchObject({ created: true, expense_id: expenseId })
+    await saveBooking({
+      clientId,
+      booking: buildBookingColumns({ ...form, status: 'cancelled', endDate: '', cancellationDeadline: '' }, { baseCurrency: 'GBP', tripZone: 'Europe/London', editing: true, seedDeadline: form.cancellationDeadline, seedEndDate: form.endDate }),
+      expectedUpdatedAt: made.updated_at,
+      options: { remove_expense: true, remove_event: true },
+    })
+    expect((await row('bookings', clientId)).status).toBe('cancelled')
+  })
+})

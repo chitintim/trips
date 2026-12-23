@@ -5,14 +5,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { saveQuestion } from '../../../lib/queries/atomicSaves'
 import { useTrip } from '../../../lib/queries/useTrip'
 import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
-import { fromZonedInput, toZonedInput, tripZone, zoneTimeLabel } from '../../../lib/time'
+import { toZonedInput, tripZone, zoneTimeLabel } from '../../../lib/time'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { answersFor } from '../../../lib/answers/answers'
 import { useFormDraft } from '../../../lib/forms/useFormDraft'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
+import { buildNewQuestion, buildQuestionSettings } from '../lib/payloads'
 import { getDecisionShape, type DecisionShape } from '../lib/decisionShapes'
-import { mergeSectionMetadata } from '../lib/resolveDecision'
-import { HIDE_OWN_CHOICE_ANSWERS_KEY, NEW_QUESTION_HIDE_RESULTS_DEFAULT, ownChoiceAnswersHidden } from '../lib/answerModel'
+import { NEW_QUESTION_HIDE_RESULTS_DEFAULT, ownChoiceAnswersHidden } from '../lib/answerModel'
 import { answerKindChangeWarning } from '../lib/manageActions'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { VotingMethod } from '../lib/voting'
@@ -134,23 +134,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
       return
     }
 
-    const update = {
-      title: values.title.trim(),
-      description: values.description.trim() || null,
-      // Merge, never replace: a decided question's decided_option_id / followup_action_id live here.
-      // The own-choice hide key is written only when turned on (or to switch an existing one off); group choice leaves it alone.
-      metadata: mergeSectionMetadata(section?.metadata, {
-        decision_shape: values.decisionShape,
-        ...(values.decisionShape === 'personal' && (values.hideOwnChoiceAnswers || ownChoiceAnswersHidden(section?.metadata))
-          ? { [HIDE_OWN_CHOICE_ANSWERS_KEY]: values.hideOwnChoiceAnswers }
-          : {}),
-      }),
-      voting_method: values.votingMethod,
-      hide_votes_until_close: values.hideVotesUntilClose,
-      // Written only when the person changed it (or on a new question): saving the sheet for another reason leaves the deadline exactly as it was.
-      ...(!isEditing || values.voteDeadline !== seed.voteDeadline ? { vote_deadline: values.voteDeadline ? fromZonedInput(values.voteDeadline, tz) : null } : {}),
-      quorum: values.quorum ? parseInt(values.quorum, 10) : null,
-    }
+    const update = buildQuestionSettings(values, { metadata: section?.metadata, writeDeadline: !isEditing || values.voteDeadline !== seed.voteDeadline, tripZone: tz })
 
     setSaving(true)
     try {
@@ -160,7 +144,7 @@ export function SectionEditorSheet({ isOpen, onClose, tripId, section }: Section
       } else {
         await saveQuestion({
           clientId: newId,
-          section: { ...update, trip_id: tripId, section_type: 'activities', status: 'not_started', allow_multiple_selections: false, order_index: 0 },
+          section: buildNewQuestion(update, tripId),
         })
         showToast({ type: 'success', message: 'Question created' })
       }

@@ -4,9 +4,10 @@ import { Button, Card, useToast } from '../../../components/ui'
 import { useOptimisticUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useSections, useVotes, useUpdateSection } from '../../../lib/queries/usePlanning'
 import { useTripActivityLog } from '../../organizer'
-import { parseDatesPending, computeDatePollWinner, isDatePollClosed, mergeChaseSettingsJson, TRIP_DATES_SECTION_TITLE } from '../lib/datePoll'
-import { buildDecisionMetadata, readDecidedOptionId } from '../../decisions/lib/closeDecision'
+import { parseDatesPending, computeDatePollWinner, isDatePollClosed, TRIP_DATES_SECTION_TITLE } from '../lib/datePoll'
+import { readDecidedOptionId } from '../../decisions/lib/closeDecision'
 import type { Trip } from '../../../types'
+import { buildDatePollClose, buildDatesFromWinner } from '../lib/datesFromWinner'
 
 export interface SetDatesFromWinnerCardProps {
   trip: Trip
@@ -52,17 +53,10 @@ export function SetDatesFromWinnerCard({ trip }: SetDatesFromWinnerCardProps) {
       if (section.status !== 'completed' || readDecidedOptionId(section.metadata) !== winner.optionId) {
         await updateSection.mutateAsync({
           id: section.id,
-          update: {
-            status: 'completed',
-            metadata: buildDecisionMetadata(section.metadata, { decided_option_id: winner.optionId }),
-          },
+          update: buildDatePollClose(section.metadata, winner.optionId),
         })
       }
-      await updateTrip.mutateAsync({
-        start_date: winner.range.start,
-        end_date: winner.range.end,
-        chase_settings: mergeChaseSettingsJson(trip.chase_settings, { dates_pending: null, dates_section_id: null }),
-      })
+      await updateTrip.mutateAsync(buildDatesFromWinner(trip.chase_settings, winner.range))
       logActivity({
         verb: 'poll_closed',
         entity: { type: 'section', id: section.id, label: TRIP_DATES_SECTION_TITLE },

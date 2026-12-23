@@ -34,7 +34,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { pendingFigures, itemizedCurrencyProblem, currencyWords } from './readCurrency'
-import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
+import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload, buildItemizedLineRows, buildConvertToPlainArgs } from './expenseSavePayload'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -430,12 +430,7 @@ export function ExpenseEditorWizard({
         // SplitStep's mode-change guard already refuses this switch
         // client-side when claims exist; useConvertFromItemizedExpense
         // re-checks server-side as a defensive backstop.
-        await convertFromItemizedExpense.mutateAsync({
-          expenseId: editingExpense.id,
-          expense: { ...expensePayload, status: null, ai_parsed: false },
-          splits: splitRows,
-          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
-        })
+        await convertFromItemizedExpense.mutateAsync(buildConvertToPlainArgs(editingExpense.id, expensePayload, splitRows, (saveBase ?? editingExpense).updated_at))
       } else {
         // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
         await updateExpense.mutateAsync({
@@ -583,18 +578,7 @@ export function ExpenseEditorWizard({
     }
     setIsSaving(true)
     try {
-      const lineItems = params.lineItems.map((li, i) => ({
-        line_number: i + 1,
-        name_original: li.name_original,
-        name_english: li.name_english,
-        quantity: li.quantity,
-        unit_price: li.unit_price,
-        subtotal: li.subtotal,
-        tax_amount: li.tax_amount,
-        service_amount: li.service_amount,
-        line_discount_amount: li.line_discount_amount,
-        total_amount: li.total_amount,
-      }))
+      const lineItems = buildItemizedLineRows(params.lineItems)
 
       // A receipt picked on the form but not uploaded yet goes up now.
       let receiptUrl = draft.receiptPath

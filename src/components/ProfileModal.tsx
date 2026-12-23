@@ -8,7 +8,8 @@ import { supabase } from '../lib/supabase'
 import { useUnsavedChangesGuard } from '../lib/forms'
 import { processAndUploadAvatar } from '../lib/avatarUpload'
 import { resolveAvatar, type AvatarIconName } from './ui/Avatar'
-import { AvatarData, User, UserUpdate } from '../types'
+import { AvatarData, User } from '../types'
+import { buildProfileUpdate } from '../features/account/lib/profileUpdate'
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { ProfileSettings } from '../features/account/components/ProfileSettings'
 import { MyDataSection } from '../features/account/components/MyDataSection'
@@ -117,28 +118,9 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
     setLoading(true)
 
     try {
-      const update: UserUpdate = {
-        first_name: firstName,
-        last_name: lastName,
-        full_name: `${firstName} ${lastName}`,
-        email_notifications_enabled: emailNotificationsEnabled,
-      }
-
-      if (avatarTab === 'photo' && pendingPhotoFile) {
-        // Upload happens on Save, not on file pick -- keeps a failed/slow
-        // upload from silently leaving the modal in a half-saved state.
-        const publicUrl = await processAndUploadAvatar(pendingPhotoFile, user.id)
-        update.avatar_url = publicUrl
-        // Photo keeps whatever avatar_data was already there as a fallback
-        // (per spec: "saving photo keeps avatar_data as fallback") -- don't
-        // touch it.
-      } else if (avatarTab === 'icons') {
-        update.avatar_data = { type: 'icon', icon: iconChoice.icon, bgColor: iconChoice.bgColor } as unknown as UserUpdate['avatar_data']
-        update.avatar_url = null // icon/emoji saves clear avatar_url (spec)
-      } else if (avatarTab === 'emoji') {
-        update.avatar_data = avatarData as unknown as UserUpdate['avatar_data']
-        update.avatar_url = null
-      }
+      // Upload happens on Save, not on file pick -- keeps a failed/slow upload from silently leaving the modal in a half-saved state.
+      const photoUrl = avatarTab === 'photo' && pendingPhotoFile ? await processAndUploadAvatar(pendingPhotoFile, user.id) : null
+      const update = buildProfileUpdate({ firstName, lastName, emailNotificationsEnabled, avatarTab, iconChoice, avatarData, photoUrl })
 
       const { error: updateError } = await supabase
         .from('users')

@@ -9,6 +9,7 @@ import { itemizedCurrencyProblem, type ItemizedFigures } from './readCurrency'
 import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
+import type { ItemizedSaveLine } from '../itemized/itemizedState'
 
 export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, fx: ExpenseFxFields, baseCurrency?: string): SplitRow[] {
   const splits = computeSplits({
@@ -86,6 +87,30 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
     ...participants,
     receipt_url: receiptUrl,
   }
+}
+
+/**
+ * What going from a saved itemised receipt back to a plain split sends: the plain payload only. The database resets the itemised columns
+ * (`ai_parsed`, `status`) itself and refuses a request that names them.
+ */
+export function buildConvertToPlainArgs(expenseId: string, expense: ReturnType<typeof buildExpensePayload>, splits: SplitRow[], expectedUpdatedAt: string) {
+  return { expenseId, expense, splits, expectedUpdatedAt }
+}
+
+/** The new receipt's lines as `create_itemised_expense` takes them: numbered in the order they are on the screen. */
+export function buildItemizedLineRows(lines: ReadonlyArray<ItemizedSaveLine>) {
+  return lines.map((li, i) => ({
+    line_number: i + 1,
+    name_original: li.name_original,
+    name_english: li.name_english,
+    quantity: li.quantity,
+    unit_price: li.unit_price,
+    subtotal: li.subtotal,
+    tax_amount: li.tax_amount,
+    service_amount: li.service_amount,
+    line_discount_amount: li.line_discount_amount,
+    total_amount: li.total_amount,
+  }))
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   useDeleteAnnouncement,
   useUpdateAnnouncement,
 } from '../lib/useAnnouncements'
+import { buildAnnouncementPatch, buildNewAnnouncement } from '../lib/announcementRows'
 
 const stateBadge: Record<AnnouncementState, { variant: 'success' | 'info' | 'neutral'; label: string }> = {
   active: { variant: 'success', label: 'Active' },
@@ -85,16 +86,11 @@ export function AdminAnnouncementsTab() {
       if (editing) {
         await updateAnnouncement.mutateAsync({
           id: editing.id,
-          patch: { body_md: form.body_md.trim(), ends_at: endOfDayIso(form.endDate) },
+          patch: buildAnnouncementPatch(form, endOfDayIso(form.endDate)),
         })
         showToast({ type: 'success', message: 'Announcement updated' })
       } else {
-        await createAnnouncement.mutateAsync({
-          title: form.title.trim(),
-          body_md: form.body_md.trim(),
-          ends_at: endOfDayIso(form.endDate),
-          created_by: user.id,
-        })
+        await createAnnouncement.mutateAsync(buildNewAnnouncement(form, endOfDayIso(form.endDate), user.id))
         showToast({ type: 'success', message: 'Announcement published', description: 'Everyone sees it once on their next visit.' })
       }
       closeForm()

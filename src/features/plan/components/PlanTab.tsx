@@ -21,6 +21,7 @@ import { PlanItemSheet } from './PlanItemSheet'
 import { AddToPlanSheet } from './AddToPlanSheet'
 import { OrganizeSheet } from './OrganizeSheet'
 import type { Trip } from '../../../types'
+import { buildStarterQuestion } from '../lib/planPayloads'
 
 /**
  * Starter questions offered to organizers on a completely empty plan
@@ -124,12 +125,7 @@ export function PlanTab({ trip, focus = null, onNavigate }: PlanTabProps) {
       // Each one is saved on its own: one that fails must not silently stop the others, and the person is told how it went.
       const results = await Promise.allSettled(
         STARTER_QUESTIONS.map((q, i) =>
-          createSection.mutateAsync({
-            title: q.title,
-            section_type: q.section_type,
-            status: 'in_progress',
-            order_index: i,
-          })
+          createSection.mutateAsync(buildStarterQuestion(q, i))
         )
       )
       const failed = results.filter((r) => r.status === 'rejected').length

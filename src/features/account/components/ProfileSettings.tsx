@@ -1,3 +1,4 @@
+import { buildZoneUpdate } from '../lib/zoneUpdate'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Select } from '../../../components/ui'
@@ -58,7 +59,7 @@ export function ProfileSettings({ userId }: { userId: string }) {
   const chooseZone = (value: string) =>
     save('profile-zone', () =>
       table('users')
-        .update(value ? { time_zone: value, time_zone_manual: true } : { time_zone: deviceZone(), time_zone_manual: false })
+        .update(buildZoneUpdate(value, deviceZone()))
         .eq('id', userId)
     )
 

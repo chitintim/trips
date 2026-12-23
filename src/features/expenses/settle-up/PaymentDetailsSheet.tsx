@@ -12,6 +12,7 @@ import { checkHandleForm, formatSortCode, HANDLE_KEYS, type HandleKey, type Paym
 import { fetchPayees, PAYEES_KEY, type Payee } from './pay/usePayees'
 import { TRUST_LINE } from './pay/changeLine'
 import type { Json } from '../../../types/database.types'
+import { buildOtherPaymentDetails } from './paymentPayloads'
 
 export interface PaymentDetailsSheetProps {
   isOpen: boolean
@@ -104,7 +105,7 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
         if (error) throw error
       }
       if (otherDirty) {
-        const payload = { rails: rails.filter((r) => r.label.trim() && r.value.trim()), notes: notes.trim() || undefined }
+        const payload = buildOtherPaymentDetails(rails, notes)
         const { data, error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', userId).select('id')
         if (error) throw error
         // a write row security turns away answers with no error and no rows

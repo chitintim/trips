@@ -10,6 +10,7 @@ import { followupActionTitle } from '../lib/closeDecision'
 import { addTodoAndLink, TODO_NOT_LINKED_NOTE } from '../lib/addTodo'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { buildDecisionTodo } from '../lib/payloads'
 
 export interface AddTodoSheetProps {
   isOpen: boolean
@@ -43,14 +44,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
       setLinking(true)
       const out = await addTodoAndLink({
         createAction: () =>
-          createAction.mutateAsync({
-            title: title.trim(),
-            created_by: user.id,
-            assigned_to: assignedTo || null,
-            due_date: dueDate || null,
-            deadline_kind: 'fixed',
-            notes: `From the question "${section.title}" — decided: ${winnerTitle}.`,
-          }),
+          createAction.mutateAsync(buildDecisionTodo({ title, userId: user.id, assignedTo, dueDate, sectionTitle: section.title, winnerTitle })),
         readMetadata: async () => {
           const { data, error } = await supabase.from('planning_sections').select('metadata').eq('id', section.id).single()
           if (error) throw error

@@ -15,6 +15,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { overDebtWarning, PAYMENT_CHECK_FAILED, recordPaymentErrorMessage } from '../recordPaymentLogic'
 import { refusedAnyway } from '../recordRefusal'
 import { clearPayment, usePendingPayment, type PendingPayment } from './pendingPayment'
+import { buildPayReturnDetails } from '../paymentPayloads'
 
 export function PayReturnPrompt({ tripId, userId, onDone }: { tripId: string; userId: string | undefined; onDone?: () => void }) {
   const pending = usePendingPayment(tripId, userId)
@@ -72,7 +73,7 @@ function Question({ pending, onDone }: { pending: PendingPayment; onDone?: () =>
     setError(null)
     if (settlementId) {
       updateStatus.mutate(
-        { settlementId, status: 'marked_paid', payment_method: method, notes: null, settled_at: new Date().toISOString() },
+        { settlementId, status: 'marked_paid', ...buildPayReturnDetails(method) },
         {
           onSuccess: () => {
             logTypedActivity({ verb: 'settlement_marked_paid', entity: { type: 'settlement', id: settlementId, label: `You → ${toName}` } })

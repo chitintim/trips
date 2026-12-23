@@ -6,9 +6,11 @@ import type { Page } from '@playwright/test'
 import { expect, ID, signIn, test } from '../support/test'
 import type { MockBackend } from '../support/mock'
 
-const open = async (page: Page, mock: MockBackend, who: 'participant' | 'organiser' = 'participant') => {
-  // the fixture's receipt has items nobody has claimed, which opens its own dialog before a freeze; no balance depends on it
-  mock.db.expenses = mock.db.expenses.filter((e) => e.id !== ID.expReceipt)
+/** The fixture's receipt has items nobody has claimed, which opens its own dialog before a freeze; no balance depends on it. */
+const dropReceipt = (mock: MockBackend) => void (mock.db.expenses = mock.db.expenses.filter((e) => e.id !== ID.expReceipt))
+
+const open = async (page: Page, mock: MockBackend, who: 'participant' | 'organiser' = 'participant', keepReceipt = false) => {
+  if (!keepReceipt) dropReceipt(mock)
   await signIn(page, mock, who)
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
@@ -57,6 +59,20 @@ test('the list is always fewest payments, and the choice is made in the freeze s
   await expect.poll(() => freezes(mock).length).toBe(1)
   await expect(step(page)).toHaveCount(0)
   expect(rows(mock)).toEqual(['Gina>Olive 30', 'Pat>Gina 20', 'Pat>Olive 15'])
+})
+
+test('unclaimed items are dealt with first, and then the freeze step opens with nothing frozen yet', async ({ page, mock }) => {
+  answerFreeze(mock)
+  mock.override({ match: (t) => t === 'rpc/share_receipt_leftovers', body: { shared: true } })
+  await open(page, mock, 'organiser', true)
+  await page.getByRole('dialog').getByRole('button', { name: 'Freeze balances' }).click()
+  await expect(step(page)).toHaveCount(0)
+  const leftovers = page.getByRole('dialog').filter({ hasText: 'Share leftovers and continue' }).last()
+  await leftovers.getByRole('radio').first().check()
+  dropReceipt(mock)
+  await leftovers.getByRole('button', { name: 'Share leftovers and continue' }).click()
+  await expect(step(page)).toBeVisible()
+  expect(freezes(mock)).toHaveLength(0)
 })
 
 test('somebody else freezes while the step is open: told, and nothing is written', async ({ page, mock }) => {

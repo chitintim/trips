@@ -640,7 +640,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const toConfirm = currentSettlements.filter((s) => s.to_user_id === user?.id && s.status === 'marked_paid')
   const toPay = currentSettlements.filter((s) => s.status === 'suggested').sort((a, b) => Number(b.from_user_id === user?.id) - Number(a.from_user_id === user?.id))
   const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s))
-  const myRowToPay = !archived ? toPay.find((s) => s.from_user_id === user?.id) : undefined
+  const myRowToPay = !archived ? toPay.find((s) => s.from_user_id === user?.id && !isDoubled(s.from_user_id, s.to_user_id)) : undefined
 
   // What is still to be paid, whoever it is between: the listed payments when frozen, the suggested ones otherwise.
   const openPayments = isFrozen
@@ -704,14 +704,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
+  const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : suggested.filter((t) => t.from === user?.id).map((t) => t.to)
+  const myPaymentHeld = !!user && (doubledPeople.has(user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
   const primary = settleUpPrimary({
     toConfirm: toConfirm.length > 0,
     payQuestion: !archived && !!pendingPayment,
     iOwe: owesByHeadline(equation?.headline.kind),
-    canMarkPaid: !!myRowToPay && !isDoubled(myRowToPay.from_user_id, myRowToPay.to_user_id),
+    canMarkPaid: !!myRowToPay,
     canSayPaid,
     // not while my own payment is held back: writing another one down is not the next thing to do
-    canRecord: !moneyLocked && !(user && doubledPeople.has(user.id)),
+    canRecord: !moneyLocked && !myPaymentHeld,
     canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
   })
 

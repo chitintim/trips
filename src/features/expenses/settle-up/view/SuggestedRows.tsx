@@ -15,7 +15,7 @@ export interface SuggestedRowsProps {
   context: PaymentContext
   /** "I've paid this" under each of mine; null while it is not offered (archived). */
   onPaid?: ((t: Suggestion) => void) | null
-  /** "I've paid this" on the first row is the screen's one filled button. */
+  /** "I've paid this" on the first row that offers it is the screen's one filled button. */
   filled?: boolean
   /** "Send a reminder" under each one owed to me. */
   onRemind?: (t: Suggestion) => void
@@ -27,9 +27,10 @@ const mineFirst = (suggested: Suggestion[], viewerId: string | undefined) =>
 
 export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind }: SuggestedRowsProps) {
   const ordered = mineFirst(suggested, c.viewerId)
+  const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from, t.to))
   return (
     <>
-      {ordered.map((t, i) => {
+      {ordered.map((t) => {
         const fromMe = t.from === c.viewerId
         const toMe = t.to === c.viewerId
         const person = fromMe ? { id: t.to, name: t.toName } : { id: t.from, name: t.fromName }
@@ -47,7 +48,7 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
               <div className="space-y-2 px-4 pb-3 empty:hidden">
                 {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}
                 {onPaid && (
-                  <Button write fullWidth variant={filled && i === 0 ? 'primary' : 'secondary'} onClick={() => onPaid(t)}>
+                  <Button write fullWidth variant={filled && t === firstToPay ? 'primary' : 'secondary'} onClick={() => onPaid(t)}>
                     I&apos;ve paid this
                   </Button>
                 )}

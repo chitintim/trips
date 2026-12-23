@@ -32,6 +32,7 @@ import { findDuplicateCandidates } from '../lib/duplicateDetection'
 import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
+import { ReceiptRow } from '../components/ReceiptPreview'
 import { OneScreenForm } from './OneScreenForm'
 import { NOBODY_CHOSEN, asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
 import { checkReceiptSave, checkSplitSave, owedList, plainBases, summaryLines, ownShareNote, RATE_CHANGES, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
@@ -1045,10 +1046,10 @@ export function ExpenseEditorWizard({
           action={<IconButton icon="delete" label="Remove receipt" onClick={() => run({ type: 'removePickedFile' })} />}
         />
       ) : draft.receiptPath ? (
-        <Row
-          leading={<Icon name="receipt" />}
-          title="View receipt"
-          meta={scannedLines > 0 ? `Receipt attached. Removing or replacing it also removes its ${itemWord(scannedLines)}.` : 'Receipt attached'}
+        <ReceiptRow
+          path={draft.receiptPath}
+          meta="Receipt attached"
+          warning={scannedLines > 0 ? `Receipt attached. Removing or replacing it also removes its ${itemWord(scannedLines)}.` : undefined}
           onClick={() => setShowReceiptLightbox(true)}
           chevron={false}
           action={

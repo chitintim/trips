@@ -182,6 +182,24 @@ describe('expenses: itemised receipts', () => {
     expect(Number((await row(made.id)).base_currency_amount)).toBe(51)
   })
 
+  it('saves changed items with no people list sent, and the stored list stands', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ANNA)
+    const made = await addItemised(trip, ANNA, [ANNA, BEN])
+    const draft = draftFor(ANNA, [ANNA, BEN], { splitMode: 'itemized', description: 'Dinner' })
+    const changed = [line('Pizza', 2, 30, (await lines(made.id))[0].id)]
+    const input = { ...itemisedInput(draft, changed, 30, []), participantIds: 'keep' as const }
+    const at = await stamp(made.id)
+    await previewReitemizeExpense({ expenseId: made.id, input, lineItems: changed, expectedUpdatedAt: at })
+    await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, input, lineItems: changed, allocationCode: code(), expectedUpdatedAt: at })
+    const sent = sb.calls.filter((c) => c.name === 'reitemize_expense').at(-1)!.args as { p_header: Record<string, unknown> }
+    expect(sent.p_header).toHaveProperty('description', 'Dinner')
+    expect(sent.p_header).not.toHaveProperty('participant_ids')
+    const saved = await row(made.id)
+    expect(Number(saved.amount)).toBe(30)
+    expect(saved.participant_ids).toEqual([ANNA, BEN])
+  })
+
   it('creates a foreign-currency one, edits its header only, previews and saves changed items', async () => {
     const trip = await seedTrip()
     sb.signIn(ANNA)

@@ -342,7 +342,8 @@ test.describe('receipts, settling up and the list', () => {
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Just attach it' }).click()
     await (await chooser).setFiles({ name: 'receipt.pdf', mimeType: 'application/pdf', buffer: PDF_BYTES })
-    await expect(editor(page).getByText('Receipt attached')).toBeVisible()
+    // A PDF has no picture: the row says what it is.
+    await expect(editor(page).getByRole('button', { name: /^View receipt PDF/ })).toBeVisible()
     await expect(amount(page)).toHaveValue('12')
     await submit(page).click()
     const body = await saved(mock)
@@ -771,6 +772,33 @@ test.describe('the receipt row inside an expense', () => {
       await expect(viewer).toHaveCount(0)
       await viewRow(page).click()
       await expect(viewer).toBeVisible()
+    })
+  }
+
+  for (const [what, file, state, name] of cases) {
+    test(`${what}, in the editor: the same square, and Replace and Remove beside the row`, async ({ page, mock }) => {
+      if (file === 'u/gone.png') mock.override({ match: (t) => t.includes('object/sign') && t.includes('gone'), status: 404, body: { message: 'not found' } })
+      await page.route(/object\/sign\/receipts\/u\/broken\.png\?/, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: 'not a picture', headers: { 'access-control-allow-origin': '*' } }))
+      mock.db.expenses.find((e) => e.id === ID.expDinner)!.receipt_url = file
+      await money(page, mock)
+      await openDayGroups(page)
+      await page.getByRole('button', { name: /Welcome dinner/ }).first().click()
+      // With the picture's icon buttons beside it, the row is the first button of that name.
+      const row = editor(page).getByRole('button', { name: /^View receipt/ })
+      await row.scrollIntoViewIfNeeded()
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme })
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 800 })
+          await expectSquare(page, state)
+          await expect(row).toHaveAccessibleName(name === 'View receipt' ? 'View receipt Receipt attached' : name)
+          await expect(editor(page).getByRole('button', { name: 'Replace receipt' })).toBeVisible()
+          await expect(editor(page).getByRole('button', { name: 'Remove receipt' })).toBeVisible()
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+        }
+      }
+      await row.click()
+      await expect(page.getByRole('dialog', { name: 'Welcome dinner' })).toBeVisible()
     })
   }
 

@@ -377,7 +377,7 @@ export function ExpenseEditorWizard({
         }
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
+          expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged, rosterIds: participants.map((p) => p.user_id) }),
           expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
           skipSplits: true,
         })
@@ -527,12 +527,13 @@ export function ExpenseEditorWizard({
       fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
       if (fx.lookupFailed) throw new FxLookupError()
     }
-    // "Who was at this meal?" decides the participants. On an edit that did
-    // not change it, the stored value (often NULL = the default people) stays.
-    const roster = new Set(participants.map((p) => p.user_id))
-    const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
-    const participantIds = changed ? params.participantIds : editingExpense?.participant_ids ?? null
-    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
+    // "Who was at this meal?" decides the participants. On an edit of a receipt that did not change it, the stored value (often NULL = the default
+    // people) stays. A plain split being itemised has no such answer yet (NULL would charge everyone, not the people on screen), so it is always sent.
+    const rosterIds = participants.map((p) => p.user_id)
+    const changed = !wasItemized || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => rosterIds.includes(id)))
+    const stored = editingExpense?.participant_ids
+    const participantIds = changed ? params.participantIds : stored?.length ? stored : null
+    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl, rosterIds)
   }
 
   /** At Save time on a saved itemised receipt: whose claims would this clear? */

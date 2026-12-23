@@ -231,11 +231,12 @@ export interface DraftLineAmounts {
 /** Per-line amounts; flat tax and service are shared out like their percent counterparts, and the line totals add up exactly to the draft total. */
 export function computeDraftLines(draft: ItemizedDraft): DraftLineAmounts[] {
   const subs = draftItemSubtotalsMinor(draft)
+  // With no lines there is nothing to share a tip or a discount across (and the sharing refuses to try).
+  if (subs.length === 0) return []
   const base = distributeAdjustmentsAcrossLines(subs, draft.adjustments)
-  const n = subs.length
-  const flatTax = n > 0 ? largestRemainderDistribute(draft.flatTaxMinor ?? 0, subs) : []
-  const flatService = n > 0 ? largestRemainderDistribute(draft.flatServiceMinor ?? 0, subs) : []
-  const rounding = n > 0 ? largestRemainderDistribute(draft.roundingMinor ?? 0, subs) : []
+  const flatTax = largestRemainderDistribute(draft.flatTaxMinor ?? 0, subs)
+  const flatService = largestRemainderDistribute(draft.flatServiceMinor ?? 0, subs)
+  const rounding = largestRemainderDistribute(draft.roundingMinor ?? 0, subs)
   return subs.map((subtotalMinor, i) => {
     const taxMinor = base[i].taxShareMinor + flatTax[i]
     const serviceMinor = base[i].serviceShareMinor + flatService[i]

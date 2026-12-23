@@ -186,6 +186,12 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
+    // An empty list would be read as "everyone" (the event's cost is split across the whole trip) while no name is ticked.
+    if (!memberMode && values.participantIds?.length === 0) {
+      showToast({ type: 'error', message: "Choose who it's for" })
+      return
+    }
+
     if (memberMode) {
       if (!memberMayEdit) {
         showToast({ type: 'error', message: 'Only organisers can change this one' })

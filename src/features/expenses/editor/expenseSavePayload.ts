@@ -10,6 +10,18 @@ import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/r
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
 
+export const NOBODY_CHOSEN_MESSAGE = 'Choose who was at this meal.'
+
+/**
+ * The people to store on an itemised expense: only those still on the trip (`rosterIds`, when given). The database reads an empty list there as
+ * EVERYONE on the trip, so one is refused rather than sent.
+ */
+function peopleOnItemised(ids: string[], rosterIds?: readonly string[]): string[] {
+  const kept = rosterIds ? ids.filter((id) => rosterIds.includes(id)) : ids
+  if (kept.length === 0) throw new Error(NOBODY_CHOSEN_MESSAGE)
+  return kept
+}
+
 export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, fx: ExpenseFxFields, baseCurrency?: string): SplitRow[] {
   const splits = computeSplits({
     mode: draft.splitMode,
@@ -75,8 +87,8 @@ export function buildDetailsOnlyPayload(draft: Pick<ExpenseWizardDraft, 'descrip
  * receipt, who was there). The total belongs to the items, so no amount,
  * currency or FX figure is sent: they cannot drift from the line totals.
  */
-export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receiptUrl: string | null, opts: { includeParticipantIds?: boolean } = {}) {
-  const participants = opts.includeParticipantIds ? { participant_ids: draft.participantIds } : {}
+export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receiptUrl: string | null, opts: { includeParticipantIds?: boolean; rosterIds?: readonly string[] } = {}) {
+  const participants = opts.includeParticipantIds ? { participant_ids: peopleOnItemised(draft.participantIds, opts.rosterIds) } : {}
   return {
     description: draft.description.trim(),
     category: draft.category as ExpenseWithDetails['category'],
@@ -92,7 +104,7 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
  * Header row saved for an itemised expense (line items + claims carry the split). Refuses (throws) when the items are not in the expense's currency or do
  * not add up to the total, so inconsistent rows are never written.
  */
-export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: ItemizedFigures, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
+export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: ItemizedFigures, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath, rosterIds?: readonly string[]) {
   const problem = itemizedCurrencyProblem(draft, items)
   if (problem) throw new Error(problem)
   return {
@@ -103,7 +115,8 @@ export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: It
     vendor_name: draft.vendorName.trim() || null,
     payment_date: draft.paymentDate,
     paid_by: draft.paidBy,
-    participant_ids: participantIds,
+    // null = leave the stored "default people" as it is
+    participant_ids: participantIds === null ? null : peopleOnItemised(participantIds, rosterIds),
     receipt_url: receiptUrl,
     ai_parsed: true,
     status: 'unallocated' as const,

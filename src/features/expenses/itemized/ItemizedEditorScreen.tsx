@@ -123,7 +123,14 @@ export function ItemizedEditorScreen({
   }
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
-  const noOneChosen = participantIds.length === 0
+  // Only people the chip row can show count. Someone ticked and since removed from the trip must not keep Save on: an empty list means "everyone" to the
+  // database. With the people not loaded yet nobody counts.
+  const present = useMemo(() => {
+    const known = new Set(participants.map((p) => p.user_id))
+    return participantIds.filter((id) => known.has(id))
+  }, [participants, participantIds])
+  const noOneChosen = present.length === 0
+  const noLines = draft.lineItems.length === 0
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
@@ -143,10 +150,7 @@ export function ItemizedEditorScreen({
 
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
-    // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
-    const known = new Set(participants.map((p) => p.user_id))
-    const chosen = participants.length > 0 ? participantIds.filter((id) => known.has(id)) : participantIds
-    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
+    return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: present, currency: draft.currency }
   }
 
   // Every async step reports a failure on screen: nothing here may reject unseen.
@@ -225,7 +229,7 @@ export function ItemizedEditorScreen({
         </div>
       )}
 
-      {mismatch.kind !== 'match' && (
+      {!noLines && mismatch.kind !== 'match' && (
         <div
           role="status"
           className="rounded-[var(--radius-md)] border border-[var(--border-warn-soft)] bg-[var(--surface-warn-soft)] dark:bg-warn-900 dark:border-warn-800 px-3 py-2.5 text-sm text-[var(--text-warn-on-soft)] dark:text-warn-300"
@@ -287,7 +291,7 @@ export function ItemizedEditorScreen({
       )}
       {zeroTotal && (
         <p role="alert" className="text-xs text-[var(--text-danger)]">
-          {bigDiscount ?? ZERO_TOTAL_MESSAGE}
+          {noLines ? 'Add at least one item before you save.' : (bigDiscount ?? ZERO_TOTAL_MESSAGE)}
         </p>
       )}
       {headerProblems.map((m) => (

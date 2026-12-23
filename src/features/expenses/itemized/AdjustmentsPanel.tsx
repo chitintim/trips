@@ -5,7 +5,8 @@ import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { WhichAmount } from '../editor/WhichAmount'
-import { computeDraftReconciliation, setPrintedTotal, answerBox, type AdjustmentField, type ItemizedDraft } from './itemizedState'
+import { readHeld } from '../editor/heldMoney'
+import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
 export interface AdjustmentsPanelProps {
@@ -33,9 +34,20 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
   /** A money box's edit: its amount, or, when it cannot be read, its text kept (and nothing saves until it is put right). */
   const commit = (field: AdjustmentField, next: ItemizedDraft, text: string | null) => {
     const unreadable = { ...next.unreadable }
+    const unreadableIn = { ...next.unreadableIn }
     if (text === null) delete unreadable[field]
-    else unreadable[field] = text
-    onChange({ ...next, unreadable: Object.keys(unreadable).length ? unreadable : undefined })
+    else {
+      unreadable[field] = text
+      unreadableIn[field] = next.currency
+    }
+    onChange({ ...next, unreadable: Object.keys(unreadable).length ? unreadable : undefined, unreadableIn })
+  }
+  /** An ambiguous box that has since moved to another currency: the two readings, as on every other box. */
+  const which = (field: AdjustmentField) => {
+    const text = draft.unreadable?.[field]
+    const from = draft.unreadableIn?.[field]
+    if (text === undefined || !from) return null
+    return <WhichAmount text={text} held={readHeld(text, from)} currency={draft.currency} onPick={(picked) => onChange(answerAdjustment(draft, field, picked, from))} />
   }
   const box = (field: AdjustmentField) => ({ currency: draft.currency, unreadable: draft.unreadable?.[field] })
   const updateTax = (patch: Partial<ItemizedDraft['adjustments']['tax']>) =>
@@ -68,6 +80,9 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
         <FlatMinorInput label="Discount" {...box('discount')} minor={draft.adjustments.discountMinor} onCommit={(discountMinor, text) => commit('discount', { ...draft, adjustments: { ...draft.adjustments, discountMinor } }, text)} />
       </div>
 
+      {which('tip')}
+      {which('discount')}
+
       {/* Flat amounts printed on the receipt (no percent): added on top of the items. */}
       <div className="grid grid-cols-2 gap-3">
         <FlatMinorInput label="Service (amount)" {...box('service')} minor={draft.flatServiceMinor ?? 0} onCommit={(m, text) => commit('service', { ...draft, flatServiceMinor: m }, text)} />
@@ -81,6 +96,10 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
           helperText="Can be negative"
         />
       </div>
+
+      {which('service')}
+      {which('tax')}
+      {which('rounding')}
 
       <Input
         label="Printed total (from receipt)"

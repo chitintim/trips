@@ -498,11 +498,12 @@ function run(state: EditorState, event: EditorEvent): Step {
       const scanned = !!draft.items && draft.items.fromScan !== false
       const itemsMove = !!back.items || scanned
       const moving = itemsMove && hasItems(draft.items) ? draft.items : undefined
-      const another = (!!draft.receiptPath && draft.receiptPath !== back.receiptPath) || !!session.scan || !!draft.figures?.scanned || !!moving
+      const another = !!back.whole || (!!draft.receiptPath && draft.receiptPath !== back.receiptPath) || !!session.scan || !!draft.figures?.scanned || !!moving
+      // What is kept in its place is the whole of what stands now, so that the next Undo brings back exactly this.
       const now: RemovedReceipt | undefined = another
-        ? { receiptPath: draft.receiptPath, scan: session.scan, items: moving, figures: draft.figures?.scanned || moving ? draft.figures : undefined, box: boxOf(draft), earlier: back.earlier }
+        ? { receiptPath: draft.receiptPath, scan: session.scan, items: draft.items, figures: draft.figures?.scanned || moving ? draft.figures : undefined, box: boxOf(draft), earlier: back.earlier, whole: true }
         : back.earlier
-      const items = back.items ? itemsInCurrency(back.items, draft.currency) : scanned ? undefined : draft.items
+      const items = back.items ? itemsInCurrency(back.items, draft.currency) : scanned || back.whole ? undefined : draft.items
       let figures = back.figures
         ? { ...back.figures, ask: back.figures.currency !== draft.currency, aside: false }
         : draft.figures?.scanned || back.items ? undefined : draft.figures

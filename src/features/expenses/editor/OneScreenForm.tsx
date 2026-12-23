@@ -6,6 +6,7 @@ import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
 import { WhichAmount } from './WhichAmount'
+import { isAmbiguous, readHeld } from './heldMoney'
 import { FxCard } from './FxCard'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -47,6 +48,8 @@ export interface OneScreenFormProps {
   currentUserId: string
   /** The person says which amount an ambiguous box means (see WhichAmount). */
   onReadAs: (text: string, userId?: string) => void
+  /** Said where somebody ticked has left the trip. */
+  leftNote?: ReactNode
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
   /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
@@ -131,8 +134,10 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
-      <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />
+      {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
+      {!isAmbiguous(readHeld(draft.amount, draft.currency)) && <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />}
       {props.currencyQuestion}
+      {props.leftNote}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (

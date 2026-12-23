@@ -15,6 +15,7 @@ import {
   useDeleteExpense,
 } from '../../../lib/queries/useExpenses'
 import { reportError } from '../../../lib/reportError'
+import { useAllParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
@@ -32,6 +33,8 @@ import { isConfirmationEnabled } from '../../../lib/tripStatus'
 import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
+import { asSeen, itemisedPeople, onTrip, leftTheTrip } from './people'
+import { LeftTripNote } from './LeftTripNote'
 import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
@@ -315,7 +318,14 @@ export function ExpenseEditorWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editingExpense?.id]
   )
-  const participantsChanged = isEditMode && participantSelectionChanged(draft.participantIds, seededParticipantIds)
+  /** Who is on the trip now, against who the form and the record hold. */
+  const roster = participants.map((p) => p.user_id)
+  const onRecord = isEditMode && !wasItemized ? (editingExpense?.splits ?? []).map((s) => s.user_id) : []
+  const seen = asSeen(draft, roster, onRecord)
+  const participantsChanged = isEditMode && participantSelectionChanged(onTrip(draft.participantIds, roster), onTrip(seededParticipantIds, roster))
+  const { data: everyone = [] } = useAllParticipants(trip.id)
+  const leftNames = (ids: string[]) =>
+    leftTheTrip(ids, roster).map((id) => everyone.find((p) => p.user_id === id)?.user.full_name || 'Someone who was ticked')
 
   const duplicates = useMemo(
     () =>
@@ -377,7 +387,7 @@ export function ExpenseEditorWizard({
         }
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
+          expense: buildItemizedHeaderEditPayload(seen, receiptUrl, { includeParticipantIds: participantsChanged }),
           expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
           skipSplits: true,
         })
@@ -392,7 +402,7 @@ export function ExpenseEditorWizard({
         // screen and the chat write exactly the same rows (FX fields, expense row, split rows, rollback on a split failure).
         let created: Awaited<ReturnType<typeof createExpenseWithSplits>>
         try {
-          created = await createExpenseWithSplits(trip.id, { draft, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
+          created = await createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
         } catch (err) {
           refreshAfterCreateExpenseError(queryClient, trip.id, err)
           reportError(err, 'createExpense') // no longer a mutation, so the global mutation-cache reporter never sees this failure
@@ -417,8 +427,8 @@ export function ExpenseEditorWizard({
         manualRate: manualRateOf(draft.fxRateOverride),
       })
 
-      const splitRows = buildSplitRows(draft, amountMajor, fx.forSplits, trip.base_currency)
-      const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
+      const splitRows = buildSplitRows(seen, amountMajor, fx.forSplits, trip.base_currency)
+      const expensePayload = buildExpensePayload(seen, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
 
       if (path === 'convert') {
         // The record WAS itemized but the user switched the split mode
@@ -528,12 +538,14 @@ export function ExpenseEditorWizard({
       fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
       if (fx.lookupFailed) throw new FxLookupError()
     }
-    // "Who was at this meal?" decides the participants. On an edit that did
-    // not change it, the stored value (often NULL = the default people) stays.
-    const roster = new Set(participants.map((p) => p.user_id))
-    const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
-    const participantIds = changed ? params.participantIds : editingExpense?.participant_ids ?? null
-    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
+    // "Who was at this meal?" decides the participants, by name; a saved receipt nothing was changed on keeps its own list.
+    const people = itemisedPeople({
+      ticked: params.participantIds,
+      roster,
+      saved: wasItemized && editingExpense ? { seeded: seededParticipantIds, stored: editingExpense.participant_ids ?? null } : null,
+      defaults: defaultTaggedIds,
+    })
+    return buildItemizedExpensePayload(draft, params, fx, people, receiptUrl)
   }
 
   /** At Save time on a saved itemised receipt: whose claims would this clear? */
@@ -846,6 +858,12 @@ export function ExpenseEditorWizard({
           isSaving={isSaving}
           // Who is unticked is this screen's own, and counts as something to lose.
           participantIds={peopleAtMeal(draft)}
+          leftNote={
+            <LeftTripNote
+              names={leftNames(peopleAtMeal(draft))}
+              then={wasItemized && !participantSelectionChanged(onTrip(peopleAtMeal(draft), roster), onTrip(seededParticipantIds, roster)) ? 'and stays on this receipt as it was saved.' : "and won't be asked."}
+            />
+          }
           onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
@@ -989,7 +1007,13 @@ export function ExpenseEditorWizard({
   return (
     <Modal isOpen={isOpen} onClose={requestClose} title={isEditMode ? 'Edit expense' : 'Add expense'} size="lg">
       <OneScreenForm
-        draft={draft}
+        draft={seen}
+        leftNote={
+          <LeftTripNote
+            names={leftNames(draft.participantIds)}
+            then={!isEditMode ? 'and is left out.' : wasItemized ? 'and stays on this receipt as it was saved.' : onRecord.some((id) => !roster.includes(id)) ? 'and stays in this split.' : 'and is left out.'}
+          />
+        }
         onChange={patchDraft}
         currencyQuestion={question ? <CurrencyQuestion question={question} onAnswer={answer} /> : null}
         blocked={blocked}

@@ -4,6 +4,7 @@ import { fromMinorUnits } from '../../../lib/money'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
+import { onTrip, nobodyChosen, NOBODY_CHOSEN } from '../editor/people'
 import { LineItemEditor } from './LineItemEditor'
 import { AdjustmentsPanel } from './AdjustmentsPanel'
 import { buildSaveLines, describeTotalsMismatch, addGapAsService, addGapAsDiscount, validateDraftLines, draftTotalMinor, discountProblem, adjustmentProblems, ZERO_TOTAL_MESSAGE, type ItemizedDraft, type ItemizedSaveLine } from './itemizedState'
@@ -54,6 +55,8 @@ export interface ItemizedEditorScreenProps {
   /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
   participantIds: string[]
   onParticipants: (ids: string[]) => void
+  /** Said where somebody ticked has left the trip. */
+  leftNote?: ReactNode
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
   existingLineItems?: Array<{ id: string; name_original: string; quantity: number; subtotal: number; total_amount: number }>
   /** Currency the saved expense is in (a change leaves no claim unchanged). */
@@ -87,6 +90,7 @@ export function ItemizedEditorScreen({
   participants,
   participantIds,
   onParticipants,
+  leftNote,
   existingLineItems,
   existingCurrency,
   existingClaims,
@@ -105,7 +109,8 @@ export function ItemizedEditorScreen({
   const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
-  const noOneChosen = participantIds.length === 0
+  // Only people still on the trip can be chosen: a list with none of them would be read as everyone.
+  const noOneChosen = nobodyChosen(participantIds, participants.map((p) => p.user_id))
   const problems = useMemo(() => validateDraftLines(draft), [draft])
   const zeroTotal = draftTotalMinor(draft) <= 0
   const bigDiscount = discountProblem(draft)
@@ -127,8 +132,7 @@ export function ItemizedEditorScreen({
   const buildParams = (): ItemizedSaveParams => {
     const { lines, totalMinor } = buildSaveLines(draft)
     // Only people still in the roster can be unticked, so drop ids the chip row cannot show.
-    const known = new Set(participants.map((p) => p.user_id))
-    const chosen = participants.length > 0 ? participantIds.filter((id) => known.has(id)) : participantIds
+    const chosen = onTrip(participantIds, participants.map((p) => p.user_id))
     return { lineItems: lines, totalMajor: fromMinorUnits(totalMinor, draft.currency), participantIds: chosen, currency: draft.currency }
   }
 
@@ -244,9 +248,10 @@ export function ItemizedEditorScreen({
         </h3>
         <p className="text-meta text-[var(--text-muted)]">Untick anyone who was not there. Only these people are asked to say who had what.</p>
         <ParticipantChipRow participants={participants} selectedUserIds={participantIds} onToggle={toggleParticipant} disabled={isSaving} />
+        {leftNote}
         {noOneChosen && (
           <p id="itemized-who-error" role="alert" className="text-meta text-[var(--text-danger)]">
-            Choose at least one person.
+            {NOBODY_CHOSEN}
           </p>
         )}
       </section>

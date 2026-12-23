@@ -307,7 +307,8 @@ describe('what the component saves, path by path', () => {
   it('who was at the meal goes with an itemised save; untouched, the stored "everyone" stays', async () => {
     editor({ editingExpense: savedDinner() })
     await click('Save, then who had what')
-    expect(writes.reitemise.mock.calls[0][0].expense.participant_ids).toBeNull()
+    // Nothing about who was there was changed, so no list is sent and the stored "everyone" stands.
+    expect(writes.reitemise.mock.calls[0][0].expense).not.toHaveProperty('participant_ids')
     cleanup()
     editor({ editingExpense: savedDinner() })
     await click(/^Sam/)
@@ -565,5 +566,92 @@ describe('third review', () => {
     await type(screen.getByRole('textbox', { name: 'Rounding' }), '-3.34')
     expect(screen.getByText("A discount can't be bigger than the items it applies to.")).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('fourth review: who is charged', () => {
+  const three = [...participants, { user_id: 'u3', user: { id: 'u3', full_name: 'Cy' } }] as unknown as ParticipantWithUser[]
+  const items = () => screen.getByRole('button', { name: 'Save, then who had what' }) as HTMLButtonElement
+
+  it('a saved receipt with only somebody who has left still ticked cannot be saved as everyone', async () => {
+    editor({ editingExpense: savedDinner({ participant_ids: ['u1', 'u2', 'u3'] }) })
+    await click(/^Alex/)
+    await click(/^Sam/)
+    expect(items().disabled).toBe(true)
+    expect(screen.getByText('Choose at least one person.')).toBeTruthy()
+    expect(screen.getByText(/is no longer on this trip and won't be asked\./)).toBeTruthy()
+    expect(writes.reitemise).not.toHaveBeenCalled()
+  })
+
+  it('the only person ticked leaves, the form is reloaded: nothing saves', async () => {
+    editor({ participants: three })
+    await type(amountBox(), '30')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '30')
+    await click(/^Alex/)
+    await click(/^Sam/)
+    await click('Back')
+    cleanup()
+    editor()
+    await settle()
+    await chooseItemised()
+    expect(items().disabled).toBe(true)
+    expect(screen.getByText('Choose at least one person.')).toBeTruthy()
+    expect(writes.itemised).not.toHaveBeenCalled()
+  })
+
+  it('a new plain split leaves out somebody who has left, and says so', async () => {
+    restoredDraft({ participantIds: ['u1', 'u2', 'u3'] })
+    editor()
+    await settle()
+    expect(screen.getByText(/is no longer on this trip and is left out\./)).toBeTruthy()
+    await submit()
+    expect(writes.plain.mock.calls[0][1].draft.participantIds).toEqual(['u1', 'u2'])
+  })
+
+  it('a plain split with nobody on the trip ticked is not saved', async () => {
+    restoredDraft({ participantIds: ['u3'] })
+    editor()
+    await settle()
+    await submit()
+    expect(writes.plain).not.toHaveBeenCalled()
+  })
+
+  it('an emptied amount with shares the currency cannot hold still has an answer', async () => {
+    editor()
+    await type(amountBox(), '12.50')
+    await openSplit()
+    await click('Custom')
+    await type(screen.getByRole('textbox', { name: 'Amount for Alex' }), '6.25')
+    await type(screen.getByRole('textbox', { name: 'Amount for Sam' }), '6.25')
+    await type(amountBox(), '0')
+    await pickCurrency('GBP', 'JPY')
+    expect(answers().length).toBeGreaterThan(0)
+  })
+
+  it('an ambiguous tip offers its two readings after a change of currency', async () => {
+    editor()
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    await type(screen.getByRole('textbox', { name: 'Tip' }), '1.234')
+    await click('Back')
+    await pickCurrency('GBP', 'JPY')
+    await chooseItemised()
+    fireEvent.click(screen.getByRole('tab', { name: 'Tax & service' }))
+    await settle()
+    await click('£1,234.00')
+    expect((screen.getByRole('textbox', { name: 'Tip' }) as HTMLInputElement).value).toBe('1234')
+  })
+
+  it('one set of choices for an ambiguous amount in a currency that finds it ambiguous too', async () => {
+    editor()
+    await type(amountBox(), '12.505')
+    await pickCurrency('GBP', 'EUR')
+    expect(screen.getAllByRole('group', { name: 'Which amount did you mean?' })).toHaveLength(1)
   })
 })

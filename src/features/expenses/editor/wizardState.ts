@@ -51,6 +51,8 @@ export interface RemovedReceipt {
   typedSince?: boolean
   /** What was taken off before this and is still waiting for its own Undo. */
   earlier?: RemovedReceipt
+  /** Taken by an Undo, with the items as they stood: restoring it restores exactly those (or none). */
+  whole?: boolean
 }
 
 export interface ExpenseWizardDraft {

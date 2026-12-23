@@ -5,10 +5,17 @@
  * expenseSavePayload.test.ts.
  */
 import { computeSplits } from './computeSplits'
+import { NOBODY_CHOSEN } from './people'
 import { itemizedCurrencyProblem, type ItemizedFigures } from './readCurrency'
 import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
+
+/** A list of people as it may be sent. To the database an empty one means everyone, which nobody can choose here: so it is refused. */
+function named(ids: string[]): string[] {
+  if (ids.length === 0) throw new Error(NOBODY_CHOSEN)
+  return ids
+}
 
 export function buildSplitRows(draft: ExpenseWizardDraft, amountMajor: number, fx: ExpenseFxFields, baseCurrency?: string): SplitRow[] {
   const splits = computeSplits({
@@ -42,7 +49,7 @@ export function buildExpensePayload(
 ) {
   // An edit that did not change who was there must not write the list: the
   // stored NULL means "the default people" and is worth keeping.
-  const participants = opts.includeParticipantIds === false ? {} : { participant_ids: draft.participantIds }
+  const participants = opts.includeParticipantIds === false ? {} : { participant_ids: named(draft.participantIds) }
   return {
     description: draft.description.trim(),
     amount: amountMajor,
@@ -76,7 +83,7 @@ export function buildDetailsOnlyPayload(draft: Pick<ExpenseWizardDraft, 'descrip
  * currency or FX figure is sent: they cannot drift from the line totals.
  */
 export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receiptUrl: string | null, opts: { includeParticipantIds?: boolean } = {}) {
-  const participants = opts.includeParticipantIds ? { participant_ids: draft.participantIds } : {}
+  const participants = opts.includeParticipantIds ? { participant_ids: named(draft.participantIds) } : {}
   return {
     description: draft.description.trim(),
     category: draft.category as ExpenseWithDetails['category'],
@@ -92,7 +99,7 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
  * Header row saved for an itemised expense (line items + claims carry the split). Refuses (throws) when the items are not in the expense's currency or do
  * not add up to the total, so inconsistent rows are never written.
  */
-export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: ItemizedFigures, fx: ExpenseFxFields | null, participantIds: string[] | null = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
+export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: ItemizedFigures, fx: ExpenseFxFields | null, participantIds: string[] | 'keep' = draft.participantIds, receiptUrl: string | null = draft.receiptPath) {
   const problem = itemizedCurrencyProblem(draft, items)
   if (problem) throw new Error(problem)
   return {
@@ -103,7 +110,8 @@ export function buildItemizedExpensePayload(draft: ExpenseWizardDraft, items: It
     vendor_name: draft.vendorName.trim() || null,
     payment_date: draft.paymentDate,
     paid_by: draft.paidBy,
-    participant_ids: participantIds,
+    // 'keep': no list is sent, and the saved receipt's stands (see itemisedPeople).
+    ...(participantIds !== 'keep' && { participant_ids: named(participantIds) }),
     receipt_url: receiptUrl,
     ai_parsed: true,
     status: 'unallocated' as const,

@@ -1035,6 +1035,26 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    nn: 135,
+    screen: 'money',
+    state: 'which-amount-question',
+    viewer: 'organiser',
+    url: `${J}/money`,
+    act: async (c) => {
+      await addByHand(c)
+      const d = dialog(c.page)
+      c.steps.push('type 12.505 in pounds and a description, then change to JPY')
+      await d.getByRole('textbox', { name: 'Amount' }).fill('12.505')
+      await d.getByRole('textbox', { name: 'What was it for?' }).fill('Dinner for the whole villa')
+      await c.page.getByRole('button', { name: 'Currency: GBP' }).click()
+      await c.page.getByRole('button', { name: 'JPY', exact: true }).click()
+      await idle(c.page)
+      const question = c.page.getByText('Which did you mean by 12.505?')
+      await expect(question).toBeVisible()
+      await question.scrollIntoViewIfNeeded()
+    },
+  },
+  {
     nn: 133,
     screen: 'admin',
     state: 'invitations',

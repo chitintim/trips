@@ -214,6 +214,12 @@ test('with storage full nothing breaks, and nothing is half saved', async ({ pag
 
 test('only the three trips opened last stay, and nothing older than 60 days or somebody else\'s', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
+  // Trips the person is on (a copy of a trip they are not on goes by itself).
+  const plan = mock.db.trips.find((t) => t.id === ID.tripPlan)!
+  for (let n = 1; n <= 3; n++) {
+    mock.db.trips.push({ ...plan, id: `old-${n}`, name: `Old ${n}` })
+    mock.db.trip_participants.push({ ...mock.db.trip_participants.find((p) => p.trip_id === ID.tripPlan && p.user_id === ID.pat)!, trip_id: `old-${n}` })
+  }
   await page.goto('/login')
   await savedRecords(page)
   await page.evaluate(

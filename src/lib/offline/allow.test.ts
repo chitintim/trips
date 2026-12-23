@@ -25,6 +25,7 @@ const NEVER: QueryKey[] = [
   ['siteAnnouncements', 'visible', ME], ['chatAvailability', T], ['carryoverCandidates', T, ME], ['leftoverNotices', T, ME], ['leftoversPreview', 'e1', 'm', null],
   ['applyDeadlinePreview', 'e1'], ['mayChangeExpenseMoney', 'e1', ME], ['leaveCheck', T], ['deleteCheck', T], ['profile-zone', ME], ['profile-mutes', ME],
   ['account-deletion-state', ME], ['account-deletion-check'], ['test-accounts'], ['calendar-links'], ['setTripChat'], ['fx-latest'],
+  ['email-choices', ME], ['group-update', T],
 ]
 
 describe('what may be kept on the device', () => {

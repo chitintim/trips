@@ -641,7 +641,7 @@ function check(before: World, after: World, name: string) {
     } else if (!session.kept) expect(hasDraftContent(draft), 'a draft closed away without asking').toBe(false)
   }
   // A discard can be undone until the form is closed, and what Undo brings back is kept.
-  if (before.state.session.discarded && !['undoDiscard', 'reopen'].includes(name)) expect(session.discarded, 'the discarded expense is gone').not.toBeNull()
+  if (before.state.session.discarded && !['undoDiscard', 'reopen', 'keepOnPhone'].includes(name)) expect(session.discarded, 'the discarded expense is gone').not.toBeNull()
   if (name === 'undoDiscard') {
     expect(closeAsks(after.state), 'closing after Undo asks').toBe(true)
     expect(draft, 'the discarded expense is back').toEqual(before.state.session.discarded!.state.draft)
@@ -662,8 +662,8 @@ function check(before: World, after: World, name: string) {
   if (name.startsWith('choose') || name === 'reopen' || name.startsWith('undoAside') || name === 'useTyped') {
     if (held(was) !== null && draft.amount !== '' && name !== 'reopen') expect(held(draft), 'the number a box holds').toBe(held(was))
   }
-  // A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'chooseByLastChip', 'chooseByTripChip', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
+  // A figure already on the form is not turned into another currency except by the person, on screen (their card, when somebody else saved, included).
+  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'chooseByLastChip', 'chooseByTripChip', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen', 'theyChangeMine', 'theyChangeTheirs', 'theyChangeBelow']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && was.amount.trim() !== '' && draft.amount === was.amount) {

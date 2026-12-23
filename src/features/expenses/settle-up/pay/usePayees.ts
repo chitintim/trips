@@ -13,6 +13,8 @@ export interface Payee {
   other: PaymentDetails
   addedAt: string | null
   changedAt: string | null
+  /** False: this person's details are not for the viewer to see (not the same as having none). W4 sets it from `get_payees`; until then always true. */
+  visible: boolean
 }
 
 export interface HandlesRow {
@@ -22,7 +24,7 @@ export interface HandlesRow {
   changed_at: string | null
 }
 
-export const EMPTY_PAYEE: Payee = { handles: {}, other: { rails: [] }, addedAt: null, changedAt: null }
+export const EMPTY_PAYEE: Payee = { handles: {}, other: { rails: [] }, addedAt: null, changedAt: null, visible: true }
 export const PAYEES_KEY = 'payees'
 
 export async function fetchPayees(ids: string[]): Promise<Record<string, Payee>> {
@@ -39,7 +41,7 @@ export async function fetchPayees(ids: string[]): Promise<Record<string, Payee>>
   for (const id of ids) {
     const row = rows.find((r) => r.user_id === id)
     const u = (users.data ?? []).find((x) => x.id === id)
-    out[id] = { handles: parseHandles(row?.handles), other: parsePaymentDetails(u?.payment_details), addedAt: row?.added_at ?? null, changedAt: row?.changed_at ?? null }
+    out[id] = { handles: parseHandles(row?.handles), other: parsePaymentDetails(u?.payment_details), addedAt: row?.added_at ?? null, changedAt: row?.changed_at ?? null, visible: true }
   }
   return out
 }

@@ -24,6 +24,7 @@ const payee: Payee = {
   other: { rails: [{ label: 'PayNow', value: '999' }], notes: 'Cash is fine' },
   addedAt: '2026-11-01T10:00:00Z',
   changedAt: '2026-11-01T10:00:00Z',
+  visible: true,
 }
 
 function ui(p: Payee = payee, settlementId: string | null = null, canPay = true) {

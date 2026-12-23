@@ -5,11 +5,17 @@
  */
 export const DELETED_EMAIL_DOMAIN = '@deleted.invalid'
 
-export function isDeletedMember(person: { user?: { email?: string | null } | null } | null | undefined): boolean {
-  return !!person?.user?.email?.endsWith(DELETED_EMAIL_DOMAIN)
+/** A person as a query may hand them over: `deleted_at` is what the app may read of anybody; the address is only there in older reads. */
+export interface MaybeDeleted {
+  deleted_at?: string | null
+  email?: string | null
+}
+
+export function isDeletedMember(person: { user?: MaybeDeleted | null } | null | undefined): boolean {
+  return !!person?.user?.deleted_at || !!person?.user?.email?.endsWith(DELETED_EMAIL_DOMAIN)
 }
 
 /** The people a picker may offer. `keep` = those already on the record being edited, who stay selectable (and removable). */
-export function offerable<T extends { user_id: string; user?: { email?: string | null } | null }>(people: T[], keep: ReadonlyArray<string | null | undefined> = []): T[] {
+export function offerable<T extends { user_id: string; user?: MaybeDeleted | null }>(people: T[], keep: ReadonlyArray<string | null | undefined> = []): T[] {
   return people.filter((p) => !isDeletedMember(p) || keep.includes(p.user_id))
 }

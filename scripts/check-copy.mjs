@@ -39,6 +39,9 @@ export const RULES = [
   [/\bretrospective\b/i, 'Recap', 'Plan and trip'],
   [/\bsettlement\b/i, 'Settle up / payment', 'Money'],
   [/\blog ?out\b|\bsign(ed)? off\b|\blogout\b/i, 'Sign out', 'Today, adding and the menu'],
+  [/\btrack(ed|ing)? (a )?bookings?\b|\bbooking tracked\b/i, 'Add a booking / Booking details', 'Plan and trip'],
+  [/\breply tracking\b|\bconfirmation tracking\b|\btracking replies\b/i, 'Replies and places / ask people if they are coming', 'Today, adding and the menu'],
+  [/\bfinali[sz]e[sd]? balances\b/i, 'Freeze balances', 'Money'],
   [/\b(latest|all) announcements\b|\blatest announcement\b/i, 'Latest note / All notes', 'Plan and trip'],
 ]
 // Title Case on two or more words in a button or heading, e.g. "Save Changes", "Add Participant" (known offenders only, to stay quiet).

@@ -95,7 +95,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
       for (const trip of otherTrips) {
         const { data: participants } = await supabase
           .from('trip_participants')
-          .select('user_id, user:user_id (full_name, email)')
+          .select('user_id, user:user_id (full_name)')
           .eq('trip_id', trip.id)
           .eq('active', true)
 
@@ -170,12 +170,12 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
           const remainingMinor = computeRemainingCarryoverMinor(pairNetMinor, existingCarryovers, currentUserId, other.user_id)
           if (Math.abs(remainingMinor) < BALANCE_EPSILON_MINOR) continue // nothing left to fold (or nothing was ever owed)
 
-          const userInfo = (other as unknown as { user: { full_name: string | null; email: string } }).user
+          const userInfo = (other as unknown as { user: { full_name: string | null } }).user
           candidates.push({
             sourceTripId: trip.id,
             sourceTripName: trip.name,
             otherUserId: other.user_id,
-            otherUserName: userInfo?.full_name || userInfo?.email || 'Someone',
+            otherUserName: userInfo?.full_name || 'Someone',
             netAmount: fromMinorUnits(remainingMinor, trip.base_currency),
             currency: trip.base_currency,
           })

@@ -24,7 +24,7 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
     <div className="flex items-start gap-2 row-line p-4">
       <div className="min-w-0 flex-1 space-y-1">
         <p className="break-words text-meta text-[var(--text-muted)]">
-          <span className="font-semibold text-[var(--text-primary)]">{note.user?.full_name || note.user?.email || 'Someone'}</span>
+          <span className="font-semibold text-[var(--text-primary)]">{note.user?.full_name || 'Someone'}</span>
           {' · '}
           {NOTE_TYPE_CONFIG[note.note_type].label}
           {' · '}

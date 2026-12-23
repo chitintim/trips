@@ -22,7 +22,7 @@ import { MoneyPositionHeader } from './MoneyPositionHeader'
 import { useMoneyInputsSettled } from './useMoneyInputsSettled'
 import { MoneyFilterChips } from './MoneyFilterChips'
 import { ExpenseFeed } from '../expenses-tab/ExpenseFeed'
-import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
+import { LazyExpenseEditor } from '../editor/LazyExpenseEditor'
 import { SettleUpTab } from '../settle-up/SettleUpTab'
 import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
 import { usePendingPayment } from '../settle-up/pay/pendingPayment'
@@ -105,7 +105,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const grouped = useMemo(() => groupMoneyFeedByDay(filtered, filteredSettlements), [filtered, filteredSettlements])
   // Somebody says they paid you (and you have not said it hasn't arrived): that comes first.
   const toConfirm = settlements.filter((s) => s.status === 'marked_paid' && s.to_user_id === user?.id && !isDisputed(s))
-  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || participantsByUserId[id]?.user.email || 'Someone'
+  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || 'Someone'
 
   // What Settle up would suggest now, to say when a payment waiting here no longer matches it (the same sum as on Settle up).
   const mismatches = useMemo(() => {
@@ -284,7 +284,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         <QuickCaptureSheet key={addKey} isOpen onClose={() => setAdding(false)} trip={trip} participants={participants} allExpenses={expenses} />
       )}
 
-      <ExpenseEditorWizard
+      <LazyExpenseEditor
         key={editorKey}
         isOpen={editorOpen && !archived}
         onClose={() => setEditorOpen(false)}

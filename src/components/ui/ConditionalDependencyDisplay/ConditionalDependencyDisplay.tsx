@@ -152,7 +152,7 @@ export function ConditionalDependencyDisplay({
               <div className="text-meta text-[var(--text-secondary)]">
                 {selections.map((s, i) => (
                   <span key={s.id}>
-                    {s.user?.full_name || s.user?.email || 'Unknown'}
+                    {s.user?.full_name || 'Unknown'}
                     {i < selections.length - 1 && ', '}
                   </span>
                 ))}

@@ -223,7 +223,7 @@ export function BookingEditorSheet({ isOpen, onClose, trip, booking, initialOpti
       fullWidth
       value={payerId}
       onChange={(e) => updateField('paidBy', e.target.value)}
-      options={payers.map((p) => ({ value: p.user_id, label: p.user_id === user?.id ? 'You' : p.user?.full_name || p.user?.email || 'Someone' }))}
+      options={payers.map((p) => ({ value: p.user_id, label: p.user_id === user?.id ? 'You' : p.user?.full_name || 'Someone' }))}
     />
   )
   const attached = bookingFileOf({ document_url: values.documentPath })

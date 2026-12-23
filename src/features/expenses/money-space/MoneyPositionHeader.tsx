@@ -108,7 +108,7 @@ function PositionCard({
   const explained = useMemo(() => {
     if (!currentUserId) return null
     const names: Record<string, string> = {}
-    for (const p of [...allParticipants, ...participants]) names[p.user_id] = p.user?.full_name || p.user?.email || 'someone'
+    for (const p of [...allParticipants, ...participants]) names[p.user_id] = p.user?.full_name || 'someone'
     const equation = explainMoneyPosition({
         expenses,
         settlements,
@@ -130,7 +130,7 @@ function PositionCard({
   const noteAddsSomething =
     !!equation && (equation.stale || equation.overpaid > 0 || [...equation.sentPayments, ...equation.receivedPayments].some((p) => p.disputed))
 
-  const nameOf = (id: string) => byUserId.get(id)?.user?.full_name || byUserId.get(id)?.user?.email || 'Former member'
+  const nameOf = (id: string) => byUserId.get(id)?.user?.full_name || (byUserId.get(id)?.user ? 'Someone' : 'Former member')
   const toPayWords =
     sumOpen && currentUserId
       ? paymentWords(
@@ -308,7 +308,7 @@ function PositionCard({
               <div className="-mx-4">
                 {perPerson.map((row) => {
                   const person = byUserId.get(row.userId)
-                  const personName = person?.user?.full_name || person?.user?.email || 'Former member'
+                  const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')
                   const theyOweMe = row.netMinor > 0
                   const isOpen = expandedPersonId === row.userId
                   const all = isOpen

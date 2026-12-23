@@ -86,7 +86,7 @@ export interface EveryonesAnswers {
 }
 
 export function participantName(p: EAParticipant | undefined, fallback = 'Someone'): string {
-  return p?.user?.full_name || p?.user?.email || fallback
+  return p?.user?.full_name || fallback
 }
 
 export function buildEveryonesAnswers(input: {

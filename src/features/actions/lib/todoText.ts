@@ -9,7 +9,7 @@ export function shownTitle(title: string): string {
 
 export function firstNameIn(participants: ReadonlyArray<ParticipantWithUser>, id: string | null | undefined): string | null {
   const u = id ? participants.find((p) => p.user_id === id)?.user : null
-  return ((u?.full_name || u?.email || '') as string).split(' ')[0] || null
+  return ((u?.full_name || '') as string).split(' ')[0] || null
 }
 
 /** The tick circle's name. `onBehalfOf` is set when an organiser ticks for somebody else. */

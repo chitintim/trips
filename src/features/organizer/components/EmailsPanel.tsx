@@ -31,7 +31,7 @@ export function EmailsPanel({ tripId }: EmailsPanelProps) {
     const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
     for (const p of participants ?? []) {
       map.set(p.user_id, {
-        name: p.user?.full_name || p.user?.email || 'A former member',
+        name: p.user?.full_name || (p.user ? 'Someone' : 'A former member'),
         avatar_url: p.user?.avatar_url ?? null,
         avatar_data: p.user?.avatar_data ?? null,
       })

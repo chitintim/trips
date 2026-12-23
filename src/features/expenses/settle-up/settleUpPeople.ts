@@ -26,7 +26,7 @@ export function buildSettleUpPeople(input: {
   active: ParticipantLike[]
   all: ParticipantLike[]
 }): SettleUpPerson[] {
-  const nameOf = (p: ParticipantLike | undefined) => p?.user?.full_name || p?.user?.email || 'Former member'
+  const nameOf = (p: ParticipantLike | undefined) => p?.user?.full_name || (p?.user ? 'Someone' : 'Former member')
   const allById = new Map(input.all.map((p) => [p.user_id, p]))
   const activeIds = input.active.map((p) => p.user_id)
   const activeSet = new Set(activeIds)

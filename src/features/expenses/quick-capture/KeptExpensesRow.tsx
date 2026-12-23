@@ -4,7 +4,7 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useParticipants } from '../../../lib/queries/useTrip'
 import { formatDay } from '../../../lib/time/format'
-import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
+import { LazyExpenseEditor } from '../editor/LazyExpenseEditor'
 import { draftAmountMajor } from '../editor/expenseFormLogic'
 import { formatMoney } from '../lib/formatMoney'
 import { keepExpense, removeKept, useKeptExpenses, type KeptExpense } from '../lib/keptExpenses'
@@ -14,7 +14,7 @@ import type { Trip } from '../../../types'
 function KeptEditor({ trip, kept, userId, onClose }: { trip: Trip; kept: KeptExpense; userId: string; onClose: () => void }) {
   const { data: participants = [] } = useParticipants(trip.id)
   const { data } = useExpenses(trip.id)
-  return <ExpenseEditorWizard key={kept.clientId} isOpen onClose={onClose} trip={trip} participants={participants} allExpenses={data?.expenses ?? []} draftOwnerId={userId} kept={kept.draft} />
+  return <LazyExpenseEditor key={kept.clientId} isOpen onClose={onClose} trip={trip} participants={participants} allExpenses={data?.expenses ?? []} draftOwnerId={userId} kept={kept.draft} />
 }
 
 /** "1 expense on this phone, not added yet": opens it to check and add. Draws nothing when there is none. */

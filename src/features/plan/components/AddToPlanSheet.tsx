@@ -116,7 +116,7 @@ export function AddToPlanSheet({ isOpen, onClose, trip, defaultDate, defaultIsVo
 
   const attendees = offerable(participants || [])
     .filter((p) => p.active)
-    .map((p) => ({ id: p.user_id, name: p.user?.full_name || p.user?.email || 'Someone' }))
+    .map((p) => ({ id: p.user_id, name: p.user?.full_name || 'Someone' }))
 
   // ---- Paste a link: pull title / price, review, then drop into the current form -----------------
   const handleApprovedFromLink = (draft: OptionDraft) => {

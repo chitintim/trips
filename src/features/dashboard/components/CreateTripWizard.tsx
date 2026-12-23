@@ -379,7 +379,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
         try {
           await addPerson.mutateAsync({ userId: person.user_id })
         } catch {
-          failed.push(person.user?.full_name || person.user?.email || 'somebody')
+          failed.push(person.user?.full_name || 'somebody')
         }
       }
 
@@ -594,7 +594,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                       onChange={(e) => setBring((ids) => (e.target.checked ? [...ids, p.user_id] : ids.filter((id) => id !== p.user_id)))}
                       className="h-6 w-6 shrink-0 accent-[var(--action)]"
                     />
-                    <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{p.user?.full_name || p.user?.email || 'Someone'}</span>
+                    <span className="min-w-0 break-words text-body text-[var(--text-primary)]">{p.user?.full_name || 'Someone'}</span>
                   </label>
                 ))}
               </fieldset>

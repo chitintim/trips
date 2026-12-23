@@ -41,7 +41,7 @@ export function TodoFormModal({ tripId, editing, onClose, onSaved }: TodoFormMod
       ...(allowAnyone ? [{ value: 'anyone', label: WHO_ANYONE }] : []),
       ...offerable(participants, [values.personId])
         .filter((p) => p.active !== false)
-        .map((p) => ({ value: personSelectValue(p.user_id), label: p.user?.full_name || p.user?.email || 'Unknown' })),
+        .map((p) => ({ value: personSelectValue(p.user_id), label: p.user?.full_name || 'Unknown' })),
     ],
     [participants, allowAnyone, bring, values.personId]
   )

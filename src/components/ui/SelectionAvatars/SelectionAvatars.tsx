@@ -228,7 +228,7 @@ export function SelectionAvatars({
       >
         {visibleSelections.map((selection) => {
           const user = selection.user
-          const displayName = user?.full_name || user?.email || 'Unknown'
+          const displayName = user?.full_name || 'Unknown'
 
           return (
             <UserAvatar
@@ -257,7 +257,7 @@ export function SelectionAvatars({
       {showLabels && (
         <div className={`${classes.label} text-[var(--text-secondary)]`}>
           {visibleSelections.length === 1 && selections.length === 1 ? (
-            <span>{visibleSelections[0].user?.full_name || visibleSelections[0].user?.email}</span>
+            <span>{visibleSelections[0].user?.full_name || 'Someone'}</span>
           ) : (
             <span>
               {selections.length} {selections.length === 1 ? 'person' : 'people'}
@@ -286,7 +286,7 @@ export function SelectionAvatars({
           <div className="py-2">
             {sortedSelections.map((selection) => {
               const user = selection.user
-              const displayName = user?.full_name || user?.email || 'Unknown'
+              const displayName = user?.full_name || 'Unknown'
 
               return (
                 <div

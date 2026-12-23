@@ -27,7 +27,7 @@ export function ExpenseRow({ expense, participantsByUserId, baseCurrency, curren
   const itemized = isItemizedExpense(expense)
   const isPayer = expense.paid_by === currentUserId
   const payer = participantsByUserId[expense.paid_by]
-  const paid = isPayer ? 'You paid' : `${payer?.user.full_name || payer?.user.email || 'Someone'} paid`
+  const paid = isPayer ? 'You paid' : `${payer?.user.full_name || 'Someone'} paid`
   const toClaim = !locked && computeExpenseStake(expense, currentUserId).kind === 'claim'
   const mine = expenseParts(expense, baseCurrency).parts.find((p) => p.userId === currentUserId)
   const progress = itemized ? summarizeOverallProgress(expense.line_items, expense.claims) : null

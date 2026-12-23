@@ -71,7 +71,7 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
           fullWidth
           options={offerable(participants).map((p) => ({
             value: p.user_id,
-            label: p.user?.full_name || p.user?.email || 'Unknown',
+            label: p.user?.full_name || 'Unknown',
           }))}
         />
         <Input label="Due date (optional)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} fullWidth />

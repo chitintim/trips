@@ -3,7 +3,7 @@ import { Modal, Button, Spinner, Banner, Icon } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
 import { uploadReceipt, ReceiptUploadError, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { parseReceipt, describeScanFailure, isReceiptScanCancelled, RECEIPT_SCAN_TIMEOUT_MS } from '../../../lib/receiptParsing'
-import { ExpenseEditorWizard } from '../editor/ExpenseEditorWizard'
+import { LazyExpenseEditor } from '../editor/LazyExpenseEditor'
 import { addExpenseBlockedMessage, ADD_EXPENSE_LABEL, SCAN_RECEIPT_CHOICE } from './addExpenseEntry'
 import { ReceiptScanContext } from './receiptScanContext'
 import {
@@ -313,7 +313,7 @@ export function QuickCaptureSheet({ isOpen, onClose, trip, participants, allExpe
   // one-primary: the scan sheet's states are never on screen together.
   return (
     <ReceiptScanContext.Provider value={receiptScan}>
-      <ExpenseEditorWizard
+      <LazyExpenseEditor
         isOpen={isOpen}
         onClose={resetAndClose}
         trip={trip}

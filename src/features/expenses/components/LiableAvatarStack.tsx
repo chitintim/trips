@@ -32,8 +32,8 @@ export function LiableAvatarStack({ participants, max = 4, size = 'xs', classNam
           key={p?.user_id ?? i}
           avatarData={p?.user}
           size={size}
-          alt={p?.user?.full_name ?? p?.user?.email ?? 'Participant'}
-          title={p?.user?.full_name ?? p?.user?.email ?? undefined}
+          alt={p?.user?.full_name ?? 'Participant'}
+          title={p?.user?.full_name ?? undefined}
           className="ring-2 ring-[var(--surface-raised)]"
         />
       ))}

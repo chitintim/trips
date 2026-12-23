@@ -179,7 +179,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
 
   // People I owe or who owe me first, then everybody else.
   const related = new Set(mySuggestions.map((t) => (t.from === user?.id ? t.to : t.from)))
-  const option = (p: (typeof others)[number]) => ({ value: p.user_id, label: p.user.full_name || p.user.email || 'Someone' })
+  const option = (p: (typeof others)[number]) => ({ value: p.user_id, label: p.user.full_name || 'Someone' })
   const first = others.filter((p) => related.has(p.user_id)).map(option)
   const rest = others.filter((p) => !related.has(p.user_id)).map(option)
   const personOptions = first.length > 0 && rest.length > 0 ? [...first, { value: 'someone-else', label: 'Someone else', disabled: true }, ...rest] : [...first, ...rest]

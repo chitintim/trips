@@ -102,7 +102,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const lockNote = props.moneyLockedNote ?? props.amountLockedNote
   const payers = props.formerPayer ? [...participants.filter((p) => p.user_id !== props.formerPayer!.user_id), props.formerPayer] : participants
   const payer = payers.find((p) => p.user_id === draft.paidBy)
-  const payerName = draft.paidBy === currentUserId ? 'you' : `${payer?.user.full_name || payer?.user.email || 'someone else'}${payer?.active === false ? ' (left the trip)' : ''}`
+  const payerName = draft.paidBy === currentUserId ? 'you' : `${payer?.user.full_name || 'someone else'}${payer?.active === false ? ' (left the trip)' : ''}`
   const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
 
   const onTitle = (value: string) => {
@@ -331,7 +331,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
                 }`}
               >
                 <UserAvatar avatarData={p.user} size="xs" alt="" />
-                {p.user_id === currentUserId ? 'You' : p.user.full_name || p.user.email}
+                {p.user_id === currentUserId ? 'You' : p.user.full_name || 'Someone'}
                 {p.active === false && ' (left the trip)'}
               </button>
             ))}

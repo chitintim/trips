@@ -46,7 +46,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const namesById = useMemo(() => {
     const map = new Map<string, string>()
     for (const p of participants ?? []) {
-      map.set(p.user_id, (p.user?.full_name || p.user?.email || 'Someone').split(' ')[0])
+      map.set(p.user_id, (p.user?.full_name || 'Someone').split(' ')[0])
     }
     return map
   }, [participants])

@@ -102,11 +102,10 @@ interface NameSource {
   user?: { first_name?: string | null; full_name?: string | null; email?: string | null } | null
 }
 
-/** First name for a person ("Alex"), falling back to the email's local part, then "someone". */
+/** First name for a person ("Alex"), or "someone". */
 export function firstNameOf(p: NameSource | undefined): string {
   const u = p?.user
-  const name = u?.first_name?.trim() || u?.full_name?.trim().split(/\s+/)[0] || u?.email?.split('@')[0]
-  return name || 'someone'
+  return u?.first_name?.trim() || u?.full_name?.trim().split(/\s+/)[0] || 'someone'
 }
 
 /** "Suggested by Alex" (or "Suggested by you" for the viewer), or null when this option was not suggested. */

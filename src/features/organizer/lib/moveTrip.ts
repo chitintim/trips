@@ -23,7 +23,7 @@ export interface MoveImpact {
 
 const outside = (date: string | null | undefined, d: Dates) => !!date && (date.slice(0, 10) < d.start || date.slice(0, 10) > d.end)
 
-const firstName = (p: ParticipantWithUser | undefined) => (p?.user?.full_name || p?.user?.email || 'Someone').split(' ')[0]
+const firstName = (p: ParticipantWithUser | undefined) => (p?.user?.full_name || 'Someone').split(' ')[0]
 
 export function moveImpact(
   next: Dates,

@@ -174,7 +174,7 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
     const map = new Map<string, { name: string; avatar_url: unknown; avatar_data: unknown }>()
     for (const p of participants ?? []) {
       map.set(p.user_id, {
-        name: (p.user?.full_name || p.user?.email || 'Someone').split(' ')[0],
+        name: (p.user?.full_name || 'Someone').split(' ')[0],
         avatar_url: p.user?.avatar_url ?? null,
         avatar_data: p.user?.avatar_data ?? null,
       })

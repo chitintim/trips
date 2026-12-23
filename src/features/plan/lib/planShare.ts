@@ -5,7 +5,10 @@
  */
 import { formatDay, formatTime } from '../../../lib/time/format'
 import { isTravelDetailsEvent } from '../../people/lib/travelDetails'
+import { withoutSecrets } from '../../../lib/share/secrets'
 import type { TimelineEvent } from '../../../types'
+
+export { withoutSecrets }
 
 export const LEFT_OUT = 'References are left out. Open the trip to see them.'
 
@@ -20,19 +23,6 @@ export interface ShareLine {
 /** An entry one person made or was given for themselves alone. Their journey is not one: the group meets them from it. */
 export function isJustOnePerson(event: Pick<TimelineEvent, 'participant_ids' | 'metadata'> | undefined): boolean {
   return !!event && event.participant_ids?.length === 1 && !isTravelDetailsEvent(event)
-}
-
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** Takes every reference and code out of a text. */
-export function withoutSecrets(text: string, secrets: ReadonlyArray<string | null | undefined>): string {
-  let out = text
-  for (const secret of secrets) {
-    const s = secret?.trim()
-    if (!s || s.length < 3) continue
-    out = out.replace(new RegExp(`(?<![A-Za-z0-9])(?:ref(?:erence)?[ :]+)?${escape(s)}(?![A-Za-z0-9])`, 'gi'), '')
-  }
-  return out === text ? text : out.replace(/\(\s*\)/g, '').replace(/[ \t]{2,}/g, ' ').replace(/ +([,.])/g, '$1').replace(/[ ,·:-]+$/gm, '')
 }
 
 /** "09:00 Avalanche course, Hakuba 47, 12 Snow Street". */

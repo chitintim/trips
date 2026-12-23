@@ -756,23 +756,57 @@ export class MockBackend {
       case 'group_updates_go_out':
         return ok(false)
       // Functions of the fourth batch: "not available", as a database without them answers. A test that needs one says so with an override.
+      // The five that read people (names, addresses, payment details) always answer: the app reads people through nothing else.
       case 'tell_group':
       case 'set_reply_for':
       case 'set_email_choices':
       case 'save_trip_essential':
       case 'delete_trip_essential':
-      case 'get_payees':
-      case 'get_trip_emails':
-      case 'get_my_profile':
-      case 'list_users_for_admin':
-      case 'get_trip_people':
-      case 'get_unplaced_people':
       case 'grant_trip_place':
         return this.missingFunction(route, name)
+      case 'get_my_profile':
+        return ok(db.users.filter((u) => u.id === me))
+      case 'list_users_for_admin':
+        return this.isAdmin(me) ? ok(db.users) : this.json(route, { code: '42501', hint: 'not_admin', message: 'Only a site admin can see this list.' }, 403)
+      case 'get_trip_people':
+        return ok(this.onTrip(args.p_trip_id).map(({ row, user }) => ({ user_id: user.id, full_name: user.full_name, first_name: user.first_name, last_name: user.last_name, avatar_url: user.avatar_url, avatar_data: user.avatar_data, on_trip: row.active })))
+      case 'get_trip_emails':
+        return this.isAdmin(me) || this.onTrip(args.p_trip_id).some(({ row }) => row.user_id === me && row.active && row.role === 'organizer')
+          ? ok(this.onTrip(args.p_trip_id).filter(({ row }) => row.active && !this.notJoined.has(row.user_id)).map(({ user }) => ({ user_id: user.id, email: user.email })))
+          : this.json(route, { code: '42501', hint: 'not_organizer', message: 'Only an organiser can see email addresses.' }, 403)
+      case 'get_payees':
+        return ok(
+          db.users
+            .filter((u) => args.p_ids.includes(u.id) && !this.hiddenPayees.has(u.id))
+            .map((u) => {
+              const own = ((db as Record<string, Row[]>).payment_handles ?? []).find((h) => h.user_id === u.id)
+              return { user_id: u.id, handles: own?.handles ?? null, payment_details: u.payment_details, added_at: own?.added_at ?? null, changed_at: own?.changed_at ?? null }
+            })
+        )
+      case 'get_unplaced_people':
+        return ok([...this.unplaced].map((user_id) => ({ user_id })))
       default:
         this.unhandled.push(`rpc ${name}`)
         return this.missingFunction(route, name)
     }
+  }
+
+  /** People put on a trip by somebody who never used the link or said they may come (`get_trip_emails` leaves them out). */
+  notJoined = new Set<string>()
+  /** People whose payment details the viewer may not see (`get_payees` leaves them out). */
+  hiddenPayees = new Set<string>()
+  /** Going, but without a place given by an organiser (`get_unplaced_people`). */
+  unplaced = new Set<string>()
+
+  private isAdmin(userId: string) {
+    return this.db.users.find((u) => u.id === userId)?.role === 'admin'
+  }
+
+  private onTrip(tripId: string) {
+    return this.db.trip_participants.flatMap((row) => {
+      const user = this.db.users.find((u) => u.id === row.user_id)
+      return row.trip_id === tripId && user ? [{ row, user }] : []
+    })
   }
 
   private missingFunction(route: Route, name: string) {

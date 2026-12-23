@@ -251,7 +251,7 @@ export function PlanItemSheet({
   }
 
   // Who it is for: an event names its people (nobody named means everyone); an option lists who chose it.
-  const nameOf = new Map(ledgerPeople.map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'Someone']))
+  const nameOf = new Map(ledgerPeople.map((p) => [p.user_id, p.user?.full_name || 'Someone']))
   const going = event ? (event.participant_ids ? event.participant_ids.map((id) => nameOf.get(id) ?? 'Someone').join(', ') : 'Everyone') : null
   const where = place?.name ?? event?.location ?? null
   const name = readableTitle(item.title).text

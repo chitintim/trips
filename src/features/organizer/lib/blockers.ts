@@ -302,7 +302,7 @@ export function computeBlockers(input: ComputeBlockersInput): BlockersBoardData 
     const p = byId.get(wp.userId)
     return {
       userId: wp.userId,
-      name: p?.user?.full_name || p?.user?.email || wp.name,
+      name: p?.user?.full_name || wp.name,
       avatarUrl: p?.user?.avatar_url ?? null,
       avatarData: p?.user?.avatar_data ?? null,
       blockers: wp.todos.map(todoToBlocker),

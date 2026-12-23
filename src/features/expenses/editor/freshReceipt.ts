@@ -9,7 +9,7 @@ export const CANNOT_CHECK = "We couldn't check what this changes for others. Che
 export async function readFresh(expenseId: string, tripId: string): Promise<Snapshot | null> {
   const [expense, people, responses] = await Promise.all([
     supabase.from('expenses').select('*, splits:expense_splits (*), line_items:expense_line_items (*), claims:expense_item_claims (*)').eq('id', expenseId).maybeSingle(),
-    supabase.from('trip_participants').select('user_id, active, confirmation_status, user:user_id (email)').eq('trip_id', tripId),
+    supabase.from('trip_participants').select('user_id, active, confirmation_status, user:user_id (deleted_at)').eq('trip_id', tripId),
     supabase.from('expense_claim_responses').select('user_id, response').eq('expense_id', expenseId),
   ])
   if (expense.error || people.error || responses.error) throw new Error(CANNOT_CHECK)
@@ -19,7 +19,7 @@ export async function readFresh(expenseId: string, tripId: string): Promise<Snap
   found.line_items = [...(found.line_items ?? [])].sort((a, b) => a.line_number - b.line_number)
   return {
     expense: found,
-    people: ((people.data ?? []) as unknown as Array<{ user_id: string; active: boolean | null; confirmation_status: string | null; user: { email: string | null } | null }>).map((p) => ({
+    people: ((people.data ?? []) as unknown as Array<{ user_id: string; active: boolean | null; confirmation_status: string | null; user: { deleted_at: string | null } | null }>).map((p) => ({
       user_id: p.user_id,
       active: p.active,
       confirmation_status: p.confirmation_status,

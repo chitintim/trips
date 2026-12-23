@@ -63,7 +63,7 @@ export function labelOfUser(userId: string | null | undefined, people: ReceiptPe
 }
 
 export function firstNameOf(p: ParticipantWithUser): string {
-  return p.user.full_name?.trim().split(/\s+/)[0] || p.user.email?.split('@')[0] || 'Someone'
+  return p.user.full_name?.trim().split(/\s+/)[0] || 'Someone'
 }
 
 /** Name for a user id from the participants list ("Someone" if unknown). */

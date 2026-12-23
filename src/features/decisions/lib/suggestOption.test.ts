@@ -80,10 +80,10 @@ describe('Suggested by label', () => {
     { user_id: 'b', user: { first_name: null, full_name: 'Bo Lee Jr', email: 'bo@x.com' } },
     { user_id: 'c', user: { first_name: null, full_name: null, email: 'cam@x.com' } },
   ]
-  it('uses the first name, then the full name, then the email, then "someone"', () => {
+  it('uses the first name, then the full name, then "someone", never the address', () => {
     expect(suggestedByLabel({ metadata: { suggested_by: 'a' } }, people, 'z')).toBe('Suggested by Alex')
     expect(suggestedByLabel({ metadata: { suggested_by: 'b' } }, people, 'z')).toBe('Suggested by Bo')
-    expect(suggestedByLabel({ metadata: { suggested_by: 'c' } }, people, 'z')).toBe('Suggested by cam')
+    expect(suggestedByLabel({ metadata: { suggested_by: 'c' } }, people, 'z')).toBe('Suggested by someone')
     expect(suggestedByLabel({ metadata: { suggested_by: 'gone' } }, people, 'z')).toBe('Suggested by someone')
     expect(firstNameOf(undefined)).toBe('someone')
   })

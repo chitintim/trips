@@ -21,7 +21,7 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
   const nameOf = (userId: string): string => {
     if (currentUserId && userId === currentUserId) return 'You'
     const p = participantsByUserId[userId]
-    return p?.user.full_name || p?.user.email || 'Someone'
+    return p?.user.full_name || 'Someone'
   }
 
   const pending = isPendingSettlement(settlement)

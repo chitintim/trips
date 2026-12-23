@@ -33,7 +33,7 @@ interface Inputs {
 
 /** The person's full name as the trip knows them (cards disambiguate and never shorten it; see `personName`). */
 export function fullName(p: ParticipantWithUser): string {
-  return (p.user?.full_name || p.user?.email?.split('@')[0] || 'Someone').trim()
+  return (p.user?.full_name || 'Someone').trim()
 }
 
 /** Builds the view of the app's own data the cards use. Pure. */

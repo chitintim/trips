@@ -42,6 +42,7 @@ import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { findDuplicatePayments } from '../../features/expenses/settle-up/settleUpLogic'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
+import { positions } from '../money/position'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -137,6 +138,8 @@ export interface MoneyEquation {
   /** Net from the ledger: positive = owed to you, negative = you owe. Confirmed payments only. */
   net: number
   kind: MoneyPositionKind
+  /** Where the person stands (lib/money/position, review 115): below zero = you owe, above = you are owed, waiting payments counted both ways. THE figure for every "owe" and "owed". */
+  position: number
   /** What the ledger says before pending payments are considered (amount for 'owe' / 'owed', else 0). */
   ledgerAmount: number
   /** Debts / credits carried in from other trips, described as such. */
@@ -238,6 +241,8 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
             claimCode: r.claimCode,
           })),
         }
+
+  const standsMinor = positions({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }).get(currentUserId) ?? 0
 
   const paid = fromMinorUnits(mine?.totalPaidMinor ?? 0, baseCurrency)
   const share = fromMinorUnits(mine?.totalOwedMinor ?? 0, baseCurrency)
@@ -411,6 +416,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     sentConfirmed,
     receivedConfirmed,
     net,
+    position: fromMinorUnits(standsMinor, baseCurrency),
     kind,
     ledgerAmount,
     carriedOver,

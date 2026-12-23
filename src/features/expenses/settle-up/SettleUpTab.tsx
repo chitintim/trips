@@ -587,7 +587,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             carryovers,
             frozen: isFrozen,
             inputsSettled,
-            names: Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'someone'])),
+            names: Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p.user?.full_name || 'someone'])),
           })
       : null
   const position = equation ? buildMoneyPositionView(equation) : null

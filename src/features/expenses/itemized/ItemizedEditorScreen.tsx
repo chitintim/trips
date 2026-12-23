@@ -142,7 +142,7 @@ export function ItemizedEditorScreen({
 
   const nameOf = (userId: string) => {
     const p = participants.find((x) => x.user_id === userId)
-    return named?.(userId) || p?.user.full_name || p?.user.email || 'Someone'
+    return named?.(userId) || p?.user.full_name || 'Someone'
   }
   // Whether the dialog is about claims, about people asked to check again, or only about money moving.
   const onlyMoneyMoves = !!pendingClear && !pendingClear.all && pendingClear.userIds.length === 0 && (!!pendingClear.owed?.money || !pendingClear.reconfirmUserIds?.length)

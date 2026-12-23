@@ -130,7 +130,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
     const map = new Map<string, { name: string; avatarUrl: unknown; avatarData: unknown }>()
     for (const p of participants ?? []) {
       map.set(p.user_id, {
-        name: p.user?.full_name || p.user?.email || 'Someone',
+        name: p.user?.full_name || 'Someone',
         avatarUrl: p.user?.avatar_url ?? null,
         avatarData: p.user?.avatar_data ?? null,
       })
@@ -155,7 +155,7 @@ export function WaitingOnBoard({ trip, quietNew = false }: WaitingOnBoardProps) 
       notAskingLine(
         (participants ?? []).flatMap((p) => {
           const standing = standings.get(p.user_id)
-          return standing ? [{ name: p.user?.full_name || p.user?.email || 'Someone', standing }] : []
+          return standing ? [{ name: p.user?.full_name || 'Someone', standing }] : []
         })
       ),
     [participants, standings]

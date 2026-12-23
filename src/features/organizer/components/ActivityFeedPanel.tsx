@@ -18,7 +18,7 @@ export function ActivityFeedPanel({ tripId }: ActivityFeedPanelProps) {
   const { data: entries, isLoading, isError, isFetching, refetch } = useActivityFeed(tripId, limit)
   const { data: participants } = useParticipants(tripId)
 
-  const names = useMemo(() => new Map((participants ?? []).map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'Someone'])), [participants])
+  const names = useMemo(() => new Map((participants ?? []).map((p) => [p.user_id, p.user?.full_name || 'Someone'])), [participants])
 
   if (isLoading) return <Skeleton variant="list" lines={5} />
 

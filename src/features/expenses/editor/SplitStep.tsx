@@ -190,7 +190,7 @@ export function SplitStep({
             <div key={p.user_id} className="flex flex-wrap items-center gap-2">
               <UserAvatar avatarData={p.user} size="xs" alt="" />
               <span className="wrap-names text-body font-medium text-[var(--text-primary)]">
-                {p.user.full_name || p.user.email}
+                {p.user.full_name || 'Someone'}
                 {p.active === false && ' (left the trip)'}
                 {draft.splitMode === 'shares' && computed && (
                   <span className="block text-meta font-normal text-[var(--text-secondary)] tabular-nums">{formatMoney(computed.amountMajor, draft.currency)}</span>
@@ -206,7 +206,7 @@ export function SplitStep({
               {draft.splitMode === 'custom' && (
                 <SplitAmount
                   key="box"
-                  label={`Amount for ${p.user.full_name || p.user.email}`}
+                  label={`Amount for ${p.user.full_name || 'Someone'}`}
                   currency={draft.currency}
                   value={entryValue(p.user_id)}
                   onChange={(value) => updateEntry(p.user_id, value)}
@@ -218,7 +218,7 @@ export function SplitStep({
                   {!asked && (
                     <WhichAmount
                       place="share"
-                      heading={`Which amount did you mean for ${p.user.full_name || p.user.email}?`}
+                      heading={`Which amount did you mean for ${p.user.full_name || 'Someone'}?`}
                       text={entryValue(p.user_id)}
                       held={draft.splitEntries.find((e) => e.userId === p.user_id)?.money}
                       currency={draft.currency}
@@ -231,7 +231,7 @@ export function SplitStep({
 
               {draft.splitMode === 'percentage' && (
                 <Input
-                  aria-label={`Percentage for ${p.user.full_name || p.user.email}`}
+                  aria-label={`Percentage for ${p.user.full_name || 'Someone'}`}
                   inputMode="decimal"
                   value={entryValue(p.user_id)}
                   onChange={(e) => updateEntry(p.user_id, e.target.value)}
@@ -245,7 +245,7 @@ export function SplitStep({
                 <div className="ml-auto flex items-center gap-1">
                   <button
                     type="button"
-                    aria-label={`Fewer shares for ${p.user.full_name || p.user.email}`}
+                    aria-label={`Fewer shares for ${p.user.full_name || 'Someone'}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 }) || 1
                       updateEntry(p.user_id, String(stepShares(current, -1)))
@@ -260,7 +260,7 @@ export function SplitStep({
                   </span>
                   <button
                     type="button"
-                    aria-label={`More shares for ${p.user.full_name || p.user.email}`}
+                    aria-label={`More shares for ${p.user.full_name || 'Someone'}`}
                     onClick={() => {
                       const current = decimalOr(entryValue(p.user_id), 1, { maxDecimals: 2 })
                       updateEntry(p.user_id, String(stepShares(current, 1)))

@@ -74,8 +74,8 @@ export function ClaimMatrix({ expense, lineItems, claims, participants }: ClaimM
                 <th key={p.user_id} className="px-2 py-2 font-medium text-[var(--text-secondary)]">
                   <div className="flex flex-col items-center gap-1">
                     <UserAvatar avatarData={p.user} size="xs" alt="" />
-                    <span className="text-label max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? p.user.email}>
-                      {headerLabels.get(p.user_id)?.label ?? p.user.full_name?.split(' ')[0] ?? p.user.email}
+                    <span className="text-label max-w-16 break-words text-center leading-tight" title={headerLabels.get(p.user_id)?.fullName ?? p.user.full_name ?? 'Someone'}>
+                      {headerLabels.get(p.user_id)?.label ?? p.user.full_name?.split(' ')[0] ?? 'Someone'}
                     </span>
                   </div>
                 </th>

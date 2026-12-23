@@ -53,7 +53,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
   const { title, amount } = words(position)
   const since = frozenOn(trip)
   const owe = position.kind === 'owe' && !position.view.square
-  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
+  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'Pay any time, or once the organiser freezes balances.'].filter(Boolean)
   return (
     <Card data-testid="settle-status-card">
       <div className="space-y-3">

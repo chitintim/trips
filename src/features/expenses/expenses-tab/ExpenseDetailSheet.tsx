@@ -67,7 +67,7 @@ type BodyProps = Omit<ExpenseDetailSheetProps, 'expense' | 'checking'> & {
 function ExpenseBody({ expense, trip, participantsByUserId, currentUserId, onClose, onEdit, onOpenClaim, showReceipt, setShowReceipt, asking, setAsking }: BodyProps) {
   const { data: history = [] } = useExpenseHistory(trip.id, expense.id)
   const base = trip.base_currency
-  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || participantsByUserId[id]?.user.email || 'Someone'
+  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || 'Someone'
   const { parts, unclaimedMinor } = expenseParts(expense, base)
   const itemized = isItemizedExpense(expense)
   const isPayer = expense.paid_by === currentUserId

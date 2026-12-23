@@ -31,7 +31,7 @@ export function ParticipantChipRow({ participants, selectedUserIds, onToggle, di
           disabled={disabled}
           icon={<UserAvatar avatarData={p.user} size="xs" alt="" />}
         >
-          {p.user.full_name || p.user.email}
+          {p.user.full_name || 'Someone'}
           {p.active === false ? ' (left the trip)' : status ? ` · ${rsvpStatusLabel(p.confirmation_status)}` : ''}
         </Chip>
       ))}

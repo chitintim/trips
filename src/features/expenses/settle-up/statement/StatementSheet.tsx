@@ -40,7 +40,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   const statement = useMemo(() => {
     if (isLoading) return null
     const nameById = new Map<string, string>()
-    for (const p of [...allParticipants, ...participants]) nameById.set(p.user_id, p.user?.full_name || p.user?.email || 'Someone')
+    for (const p of [...allParticipants, ...participants]) nameById.set(p.user_id, p.user?.full_name || 'Someone')
     return buildStatement({
       userId: forUserId,
       expenses: expensesData?.expenses ?? [],

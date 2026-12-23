@@ -14,15 +14,11 @@
   "src/features/admin/components/UnfinishedDeletions.tsx": [
     "users: email"
   ],
-  "src/features/expenses/editor/freshReceipt.ts": [
-    "embed: email"
-  ],
   "src/features/expenses/settle-up/pay/usePayees.ts": [
     "payment_handles: of other people",
     "users: payment_details"
   ],
   "src/features/expenses/settle-up/useCarryoverCandidates.ts": [
-    "embed: email",
     "embed: email",
     "embed: email"
   ],

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { EmptyState, Icon } from '../../../components/ui'
-import { getReceiptUrl } from '../../../lib/receiptUpload'
+import { useReceiptPicture } from '../lib/useReceiptPicture'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 
@@ -43,27 +43,8 @@ export function ReceiptGallery({ expenses }: ReceiptGalleryProps) {
  * A file that cannot be fetched keeps its tile and name and says so; a tap tries again.
  */
 function ReceiptTile({ expense, onOpen }: { expense: ExpenseWithDetails; onOpen: () => void }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  const isPdf = /\.pdf(\?|$)/i.test(expense.receipt_url ?? '')
-
-  useEffect(() => {
-    if (!expense.receipt_url) return
-    let cancelled = false
-    getReceiptUrl(expense.receipt_url)
-      .then((u) => !cancelled && setUrl(u))
-      .catch(() => !cancelled && setFailed(true))
-    return () => {
-      cancelled = true
-    }
-  }, [expense.receipt_url, attempt])
-
-  const retry = () => {
-    setFailed(false)
-    setUrl(null)
-    setAttempt((n) => n + 1)
-  }
+  const { url, isPdf, failed: broken, slow, onError, retry } = useReceiptPicture(expense.receipt_url!)
+  const failed = broken || (slow && !url)
 
   return (
     <button
@@ -78,7 +59,7 @@ function ReceiptTile({ expense, onOpen }: { expense: ExpenseWithDetails; onOpen:
           <Icon name="receipt" />
         ) : url ? (
           // The name is under the picture, so the picture says nothing more.
-          <img src={url} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+          <img src={url} alt="" className="h-full w-full object-cover" onError={onError} />
         ) : (
           <span className="h-full w-full animate-pulse" />
         )}

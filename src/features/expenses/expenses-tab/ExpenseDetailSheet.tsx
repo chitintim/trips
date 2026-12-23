@@ -4,6 +4,7 @@ import { formatDay } from '../../../lib/time'
 import { formatMoney } from '../lib/formatMoney'
 import { categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
+import { ReceiptRow } from '../components/ReceiptPreview'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 
@@ -38,7 +39,7 @@ export function ExpenseDetailSheet({ expense, participantsByUserId, baseCurrency
           {expense.splits.map((s) => (
             <Row key={s.user_id} leading={<Icon name="person" />} title={nameOf(s.user_id)} trailing={formatMoney(s.amount, expense.currency)} />
           ))}
-          {expense.receipt_url && <Row leading={<Icon name="receipt" />} title="View receipt" onClick={() => setShowReceipt(true)} />}
+          {expense.receipt_url && <ReceiptRow path={expense.receipt_url} onClick={() => setShowReceipt(true)} />}
         </div>
       </div>
       {showReceipt && expense.receipt_url && <ReceiptLightbox path={expense.receipt_url} title={expense.description} onClose={() => setShowReceipt(false)} />}

@@ -1,23 +1,19 @@
-import { Modal, SheetForm, TextArea, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
+import { useNavigate } from 'react-router-dom'
+import { Modal, SheetForm, TextArea, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useFormDraft, useUnsavedChangesGuard } from '../../../lib/forms'
 import { useAuth } from '../../../hooks/useAuth'
+import { useTripPermissions } from '../../../hooks/useTripPermissions'
 import { useCreateNote } from '../../../lib/queries/useNotes'
-import { NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
+import { useTrip } from '../../../lib/queries/useTrip'
+import { tripLink } from '../../../lib/share/tripLinks'
+import { NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
+import { setGroupMessage } from '../lib/tellGroup'
 import type { NoteType } from '../../../types'
 import { buildNoteInput } from '../lib/noteInput'
 
-/** The sheet's title for the chosen type. Inside a trip these are all notes; "announcement" is only the site-wide one (docs/GLOSSARY.md). */
-const SHEET_TITLE: Record<NoteType, string> = {
-  announcement: 'New note',
-  note: 'New note',
-  reminder: 'New reminder',
-  question: 'New discussion',
-  info: 'New note',
-}
-
 interface NoteFormValues {
-  noteType: NoteType
   content: string
+  pinned: boolean
 }
 
 export interface NoteComposerProps {
@@ -25,25 +21,27 @@ export interface NoteComposerProps {
   /** Opens as a sheet; caller controls whether the composer is shown (e.g. behind a "Post a note" button). */
   onPosted?: () => void
   onCancel?: () => void
-  /** Type pre-selected on open, e.g. "announcement" when launched from "Post a note" on Today. Defaults to "note". */
+  /** 'announcement' opens with "Keep at the top" ticked. */
   defaultType?: NoteType
 }
 
-/**
- * Note/announcement composer (Form & Flow Standard compliant): type
- * selector, 1000-char-counted content via TextArea's showCount, draft
- * persistence, dirty-close guard.
- */
+/** The note composer: one message and whether to keep it at the top. A pinned note is saved as an `announcement`, any other as a `note`. */
 export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' }: NoteComposerProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const createNote = useCreateNote(tripId)
+  const { data: trip } = useTrip(tripId)
+  const { canManageTrip } = useTripPermissions(trip)
 
+  const pinnedByDefault = defaultType === 'announcement'
   const draftKey = `note-composer:${tripId}`
-  const emptyValues: NoteFormValues = { noteType: defaultType, content: '' }
+  const emptyValues: NoteFormValues = { content: '', pinned: pinnedByDefault }
   const { values, updateField, clearDraft } = useFormDraft<NoteFormValues>(draftKey, emptyValues)
+  // A draft kept from before "Keep at the top" has no answer to it.
+  const pinned = values.pinned ?? pinnedByDefault
 
-  const isDirty = values.content.trim().length > 0 || values.noteType !== defaultType
+  const isDirty = values.content.trim().length > 0 || pinned !== pinnedByDefault
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isDirty)
 
   const trimmedLength = values.content.trim().length
@@ -60,9 +58,15 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const handleSubmit = async () => {
     if (!user || !canPost) return
     try {
-      await createNote.mutateAsync(buildNoteInput(user.id, values))
+      const content = values.content.trim()
+      await createNote.mutateAsync(buildNoteInput(user.id, { noteType: (pinned ? 'announcement' : 'note') as NoteType, content }))
       clearDraft()
-      showToast({ type: 'success', message: 'Note posted' })
+      const tell = () => {
+        setGroupMessage({ tripId, message: `${content}\n\n${tripLink(tripId)}` })
+        // Today draws the sheet.
+        if (window.location.pathname.replace(/\/$/, '').split('/').pop() !== tripId) navigate(`/${tripId}`)
+      }
+      showToast({ type: 'success', message: 'Note posted', ...(canManageTrip ? { action: { label: 'Tell the group', onClick: tell }, duration: 10_000 } : {}) })
       onPosted?.()
     } catch (err) {
       showToast({ type: 'error', message: "Couldn't post note", description: (err as Error).message })
@@ -72,19 +76,8 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   // A sheet, not an inline card: its buttons stay pinned above the phone's bottom bar and keyboard.
   return (
     <>
-      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title={SHEET_TITLE[values.noteType]}>
+      <Modal isOpen onClose={handleCancel} closeDisabled={createNote.isPending} title="New note">
         <SheetForm onSubmit={handleSubmit} submitLabel="Post" pending={createNote.isPending} missing={missing} onCancel={handleCancel}>
-          <div>
-            <span className="mb-2 block text-meta font-semibold text-[var(--text-primary)]">Type</span>
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(NOTE_TYPE_CONFIG) as NoteType[]).map((type) => (
-                <Chip key={type} selected={values.noteType === type} onClick={() => updateField('noteType', type)}>
-                  {NOTE_TYPE_CONFIG[type].label}
-                </Chip>
-              ))}
-            </div>
-          </div>
-
           <TextArea
             id="note-message"
             label="Message"
@@ -96,6 +89,10 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
             showCount
             autoFocus
           />
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+            <input type="checkbox" checked={pinned} onChange={(e) => updateField('pinned', e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
+            <span className="text-body text-[var(--text-primary)]">Keep at the top</span>
+          </label>
         </SheetForm>
       </Modal>
 

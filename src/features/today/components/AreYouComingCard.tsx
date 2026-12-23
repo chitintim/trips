@@ -14,12 +14,14 @@ export interface AreYouComingCardProps {
   late: boolean
   /** "3 of 8 places taken", when the trip has a limit. */
   places?: string
+  /** "You said 24–31 Jan works for you.": their answer to the question that decided the dates. */
+  youSaid?: string | null
   /** Opens the answer sheet with this answer chosen. */
   onAnswer: (answer: RsvpAnswer) => void
 }
 
 /** The first thing on Today for someone who has not said whether they are coming: the question and its three answers. */
-export function AreYouComingCard({ tripName, deadline, trip, late, places, onAnswer }: AreYouComingCardProps) {
+export function AreYouComingCard({ tripName, deadline, trip, late, places, youSaid, onAnswer }: AreYouComingCardProps) {
   const now = useNow()
   // A passed reply-by day has its own sentence: "Replies closed" beside it would say the opposite.
   const replyBy = late ? null : replyByLine(deadline, trip ?? {}, now)
@@ -27,6 +29,7 @@ export function AreYouComingCard({ tripName, deadline, trip, late, places, onAns
     <Card data-testid="are-you-coming-card">
       <div className="space-y-3">
         <div className="space-y-1">
+          {youSaid && <p className="text-body font-medium text-[var(--text-primary)]">{youSaid}</p>}
           <h2 className="text-title text-[var(--text-primary)]">{RSVP_PROMPT}</h2>
           {late && <p className="text-body text-[var(--text-secondary)]">The reply-by day for {tripName} has passed, but you can still tell the group.</p>}
           <p className="text-body text-[var(--text-secondary)]">Your answer helps the organiser plan.</p>

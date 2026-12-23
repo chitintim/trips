@@ -267,8 +267,10 @@ export interface DueChip {
  * Whether this to-do is one of the viewer's own that wait for their reply (the "After you reply" group). The wait is only ever the viewer's: somebody
  * else's to-do, and one nobody has taken, is overdue whoever is looking.
  */
-export function isHeldForViewer(view: Pick<TodoView, 'mode' | 'assigneeId' | 'doneForViewer'>, viewer: Pick<Viewer, 'userId'>, holding: boolean): boolean {
+export function isHeldForViewer(view: Pick<TodoView, 'mode' | 'assigneeId' | 'doneForViewer'>, viewer: Pick<Viewer, 'userId'>, holding: boolean | 'everyone'): boolean {
   if (!holding) return false
+  // On the waitlist or not sure: only the to-dos for everyone wait.
+  if (holding === 'everyone') return view.mode === 'everyone' && !view.doneForViewer
   return view.mode === 'everyone' ? !view.doneForViewer : !!viewer.userId && view.assigneeId === viewer.userId
 }
 

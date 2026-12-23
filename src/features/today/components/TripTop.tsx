@@ -1,4 +1,4 @@
-import { DateTile, ProgressBar } from '../../../components/ui'
+import { DateTile, Icon, ProgressBar } from '../../../components/ui'
 import { daysUntil } from '../../../lib/dates'
 import { formatDateLong, formatDateRange, useTripToday } from '../../../lib/time'
 import { getTripStatusLabel } from '../../../lib/tripStatus'
@@ -11,13 +11,15 @@ export interface TripTopProps {
   stage: TripStatus
   /** "You set off tomorrow", when the person's own travel starts before the trip does. */
   setOff?: string | null
+  /** The dates question is still open: no countdown and no date to count from. `line` is "2 options, answers by Fri 15 Jan". */
+  undecided?: { line: string | null } | null
 }
 
 /**
  * The top of Today: the date tile, the one line that matters about time ("16 days to go", "Day 2 of 8", the place once it is over), then place, dates
  * and stage. The trip's name is in the header above. Everything is judged on the trip's calendar, and turns at the trip's midnight.
  */
-export function TripTop({ trip, stage, setOff }: TripTopProps) {
+export function TripTop({ trip, stage, setOff, undecided = null }: TripTopProps) {
   const today = useTripToday(trip)
   const day = stage === 'trip_ongoing' ? dayNofM(today, trip.start_date, trip.end_date) : null
   const days = daysUntil(trip.start_date, today)
@@ -26,7 +28,10 @@ export function TripTop({ trip, stage, setOff }: TripTopProps) {
 
   let headline: string
   let lines: Array<string | null | undefined>
-  if (day) {
+  if (undecided && !finished) {
+    headline = 'Dates not decided'
+    lines = [undecided.line, trip.location]
+  } else if (day) {
     headline = `Day ${day.n} of ${day.m}`
     lines = [trip.location, formatDateLong(today).replace(/ \d{4}$/, '')]
   } else if (finished) {
@@ -42,7 +47,14 @@ export function TripTop({ trip, stage, setOff }: TripTopProps) {
 
   return (
     <div className="flex items-center gap-3" data-testid="trip-top">
-      <DateTile seed={trip.id} date={day ? today : trip.start_date} />
+      {undecided && !finished ? (
+        // The stored dates are only a placeholder: no date is drawn.
+        <span aria-hidden="true" className="flex h-[52px] w-12 shrink-0 items-center justify-center rounded-control bg-[var(--surface-sunken)] text-[var(--text-muted)]">
+          <Icon name="plan" />
+        </span>
+      ) : (
+        <DateTile seed={trip.id} date={day ? today : trip.start_date} />
+      )}
       <div className="min-w-0 flex-1">
         <p className="break-words text-heading text-[var(--text-primary)]">{headline}</p>
         {day && <ProgressBar size="sm" variant="neutral" value={day.n} max={day.m} aria-hidden="true" className="my-2" />}

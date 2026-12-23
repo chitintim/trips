@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** "Your to-dos": personal only, the reply listed once (by the card above), questions as one card, and no to-do rows that wait. */
+/** "Your to-dos": personal only, what is left after the card above, questions as one row, and no to-do rows that wait. */
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -35,12 +35,22 @@ const reply = todo('rsvp', 't', 'Are you coming to Japan?')
 const pay = todo('pay', 's', 'Pay Sam £10')
 
 describe('Your to-dos', () => {
-  it('leaves the reply to the card above, keeping it in the count', () => {
+  it('leaves the reply to the card above: the heading counts what is listed', () => {
     draw([reply, pay], { asking: true, shownAbove: ['rsvp'] })
     expect(screen.queryByText('Are you coming to Japan?')).toBeNull()
     expect(screen.getByText('Pay Sam £10')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 2')
-    expect(screen.getByText('Includes your reply, asked above.')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 1')
+  })
+
+  it('leaves out what "Where you stand" shows', () => {
+    draw([pay, todo('task', '1', 'Task 1', { link: '?open=todo:1' })], { cardAbove: true, taken: ['pay:s'] })
+    expect(screen.queryByText('Pay Sam £10')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your to-dos 1')
+  })
+
+  it('draws nothing, not even "all set", when the card above took the only one', () => {
+    const { container } = draw([pay], { cardAbove: true, taken: ['pay:s'] })
+    expect(container.textContent).toBe('')
   })
 
   it('says nothing at all when the reply is the only thing', () => {
@@ -67,13 +77,13 @@ describe('Your to-dos', () => {
     expect(screen.getAllByTestId('today-todo')).toHaveLength(5)
   })
 
-  it('gathers questions into one card, outlined unless it is the page’s one filled button', () => {
-    draw([todo('answer', 'a', 'Which lodge?'), todo('answer', 'b', 'Which day?')], { filled: true })
-    expect(screen.getByText('2 questions need your answer')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Answer all (2)' }).className).toContain('bg-[var(--action)]')
-    cleanup()
-    draw([todo('answer', 'a', 'Which lodge?')])
-    expect(screen.getByRole('button', { name: 'Answer' }).className).not.toContain('bg-[var(--action)]')
+  it('gathers questions into one row, after money and before the rest', () => {
+    draw([todo('task', '1', 'Task 1', { link: '?open=todo:1' }), todo('answer', 'a', 'Which lodge?'), todo('answer', 'b', 'Which day?'), pay], { cardAbove: true })
+    expect(screen.getAllByTestId('today-todo').map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Pay Sam £10'),
+      expect.stringContaining('2 questions need your answer'),
+      expect.stringContaining('Task 1'),
+    ])
   })
 
   it('has nothing to tick on an archived trip', () => {

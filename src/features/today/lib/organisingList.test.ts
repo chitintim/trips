@@ -20,7 +20,7 @@ describe('the Organising list', () => {
         stage,
         waitingPeople: 11,
       },
-      ['Villa: free cancellation ends', 'Book: Lift pass', 'Set the trip dates', 'Move the trip on to Ready to go?', 'Waiting on 11 people', 'Organiser tools'],
+      ['Villa: free cancellation ends', 'Book: Lift pass', 'Set the trip dates', 'Mark everything ready', 'Waiting on 11 people', 'Organiser tools'],
     ],
     ['one person waiting', { waitingPeople: 1 }, ['Waiting on 1 person', 'Organiser tools']],
     ['archived: nothing that changes the trip', { winningDates: '3–10 May 2027', stage, readOnly: true }, ['Organiser tools']],
@@ -30,7 +30,7 @@ describe('the Organising list', () => {
 
   it('says how long is left in amber, and opens the bookings', () => {
     const [row] = organisingList({ ...nothing, deadlines: [{ bookingId: 'b', title: 'Villa', deadline: '2027-01-11T12:00:00Z' }] })
-    expect(row).toMatchObject({ meta: '1 day left', tone: 'warn', action: { type: 'console', view: 'bookings' } })
+    expect(row).toMatchObject({ meta: '1\u00a0day left', tone: 'warn', action: { type: 'console', view: 'bookings' } })
   })
 
   it('a late organiser to-do says so and opens its own link', () => {
@@ -44,5 +44,22 @@ describe('the Organising list', () => {
   ])('%s is drawn with the %s icon', (id, icon) => {
     const rows = organisingList({ ...nothing, todos: [todo({ id, kind: 'org_setup' })] })
     expect(rows.map((r) => r.icon)).toEqual([icon, 'tools'])
+  })
+
+  it('puts whatever is due within 3 days first, the nearest first', () => {
+    const rows = organisingList({
+      ...nothing,
+      deadlines: [{ bookingId: 'far', title: 'Coach', deadline: '2027-01-16T12:00:00Z' }],
+      todos: [todo({ id: 'org_book:later' , title: 'Later' }), todo({ id: 'org_decide:q', title: 'Decide', due: '2027-01-11' })],
+    })
+    expect(rows.map((r) => r.title)).toEqual(['Decide', 'Coach: free cancellation ends', 'Later', 'Organiser tools'])
+  })
+
+  it.each([
+    ['confirming_participants', "Start asking who's coming"],
+    ['booking_details', 'Start planning'],
+    ['booked_awaiting_departure', 'Mark everything ready'],
+  ] as const)('the stage row for %s says what it does', (to, title) => {
+    expect(organisingList({ ...nothing, stage: { ...stage, to } })[0].title).toBe(title)
   })
 })

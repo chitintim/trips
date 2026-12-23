@@ -1,5 +1,5 @@
 import { computeInfo, computeTodos, hasOverdue, organiserOnlyTodos, personalTodos } from '../todos/computeTodos'
-import { isHoldingTodos, splitHeldTodos } from '../todos/heldTodos'
+import { everyoneTodoIds, holdReason, splitHeldTodos, type HoldReason } from '../todos/heldTodos'
 import type { Todo, TodoInfo, TripSnapshot } from '../todos/types'
 
 /**
@@ -15,7 +15,9 @@ export interface TodoSurfaceCore {
   todos: Todo[]
   /** True while to-dos wait for the reply to "Are you coming?" (see todos/heldTodos). */
   holding: boolean
-  /** The to-dos that wait; empty unless `holding`. Never counted, never shown as overdue. */
+  /** Somebody on the waitlist or not sure: to-dos for everyone wait in `held` (questions and money do not, and `holding` stays false). */
+  waitingFor?: Exclude<HoldReason, 'reply'>
+  /** The to-dos that wait; empty unless `holding` or `waitingFor`. Never counted, never shown as overdue. */
   held: Todo[]
   /** The engine's whole list, for links that arrive by email and must open whatever they name. Never for a count. */
   allTodos: Todo[]
@@ -30,9 +32,11 @@ export interface TodoSurfaceCore {
 export function todoSurfaceCore(snapshot: TripSnapshot | null, userId: string | null | undefined, now?: Date): TodoSurfaceCore {
   if (!snapshot || !userId) return { todos: [], holding: false, held: [], allTodos: [], count: undefined, hasOverdue: false, info: [] }
   const allTodos = computeTodos(snapshot, userId, now)
-  const holding = isHoldingTodos(snapshot, userId, now)
-  const { shown: todos, held } = splitHeldTodos(allTodos, holding)
-  return { todos, holding, held, allTodos, count: todos.length, hasOverdue: hasOverdue(todos), info: computeInfo(snapshot, userId, now) }
+  const reason = holdReason(snapshot, userId, now)
+  const holding = reason === 'reply'
+  const { shown: todos, held } = splitHeldTodos(allTodos, reason, reason ? everyoneTodoIds(snapshot.actions) : undefined)
+  const waitingFor = reason && reason !== 'reply' ? { waitingFor: reason } : {}
+  return { todos, holding, ...waitingFor, held, allTodos, count: todos.length, hasOverdue: hasOverdue(todos), info: computeInfo(snapshot, userId, now) }
 }
 
 /** The dashboard trip-card badge: the same count as the header pill. */

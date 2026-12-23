@@ -5,15 +5,20 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 const note = vi.hoisted(() => ({ pending: false }))
 vi.mock('../../../lib/queries/useNotes', () => ({ useCreateNote: () => ({ mutateAsync: () => new Promise(() => {}), isPending: note.pending }) }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: undefined }) }))
+vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: false }) }))
 
 import { NoteComposer } from './NoteComposer'
 import { ToastProvider } from '../../../components/ui'
+import { MemoryRouter } from 'react-router-dom'
 
 const open = (onCancel: () => void) => {
   render(
-    <ToastProvider>
-      <NoteComposer tripId="t1" defaultType="announcement" onCancel={onCancel} />
-    </ToastProvider>
+    <MemoryRouter>
+      <ToastProvider>
+        <NoteComposer tripId="t1" defaultType="announcement" onCancel={onCancel} />
+      </ToastProvider>
+    </MemoryRouter>
   )
   fireEvent.change(screen.getByRole('textbox', { name: /Message/ }), { target: { value: 'Boots are booked' } })
 }
@@ -25,11 +30,11 @@ afterEach(() => {
 })
 
 describe('note composer', () => {
-  it('is titled by the glossary, following the chosen type', () => {
+  it('is one message and "Keep at the top": no types to choose', () => {
     open(() => {})
     expect(screen.getByRole('dialog', { name: 'New note' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Reminder/ }))
-    expect(screen.getByRole('dialog', { name: 'New reminder' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Reminder|Discussion|Info/ })).toBeNull()
+    expect((screen.getByRole('checkbox', { name: 'Keep at the top' }) as HTMLInputElement).checked).toBe(true)
   })
 
   it('cannot be closed or discarded while the post is in flight', () => {

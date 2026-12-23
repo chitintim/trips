@@ -1,5 +1,6 @@
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button, Card, Icon, Row, Section, Skeleton } from '../../../components/ui'
 import { useBriefData, OrganizerMessageCard, WhosInRow } from '../../brief'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -13,14 +14,24 @@ import { rsvpStandingLine, tripPlaces } from '../../people/lib/rsvpStanding'
 import { setOffLine } from '../../people/lib/setOffLine'
 import { earliestOwnTravelDate } from '../../people/lib/travelDetails'
 import type { RsvpAnswer } from '../../people/lib/rsvpAnswers'
-import { usePlanItems } from '../../plan'
 import { OnTripEssentials } from '../../essentials'
 import { KeptExpensesRow } from '../../expenses/quick-capture/KeptExpensesRow'
 import { LeftoverNoticeCard } from '../../organizer'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useTodos } from '../../../lib/queries/useTodos'
 import { daysUntil } from '../../../lib/dates'
-import { useTripToday } from '../../../lib/time'
+import { tripZone, useNow, useTripToday } from '../../../lib/time'
+import { useSections, useVotes } from '../../../lib/queries/usePlanning'
+import { parseChaseSettings } from '../../organizer/lib/chaseSettings'
+import { getWaitlistQueue, type QueueParticipant } from '../../people/lib/waitlist'
+import { keepFocusWhenItLeaves } from '../../actions/lib/keepFocus'
+import { TellTheGroup } from '../../notes'
+import { datesUndecided, datesYouSaid } from '../lib/datesWords'
+import { daysToStart, nextThing, remindersReach, standingLine, type NextThing } from '../lib/whereYouStand'
+import { useSetupListShown } from '../lib/setupList'
+import { useTickTodo } from '../lib/useTickTodo'
+import { useUrgentOrganiserRow } from '../lib/useUrgentOrganiserRow'
+import { WhereYouStandCard } from './WhereYouStandCard'
 import type { Trip, TripStatus } from '../../../types'
 import { areYouComing } from '../lib/areYouComing'
 import { waitingLine } from '../lib/todoRows'
@@ -56,10 +67,9 @@ export interface TodayTabProps {
 }
 
 /**
- * Today: it opens with the one thing that matters to the person now, in one of five situations (not replied, coming, organiser, on the trip, after it),
- * with at most one filled button. The first that applies gets it: not replied and can be asked ("I'm in"); not replied but full or closed ("I'd still
- * like to come"; none while a freed place is held for the waitlist); on
- * the trip ("Add expense"); finished and owing ("Settle up"); questions to answer ("Answer all"). An archived trip has none.
+ * Today: its first card says how the person stands and the one thing to do next ("Where you stand"; while "Are you coming?" is asked, or once the trip
+ * is over, that question or the money card is it). At most one filled button: the first card's, except on the trip, where it is "Add expense" unless a
+ * place is offered or a payment waits to be confirmed. An archived trip has none.
  */
 export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpenConsole, onOpenRecap, onQuickCapture, onOpenActions }: TodayTabProps) {
   const brief = useBriefData(trip.id)
@@ -72,17 +82,41 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
-  const { todos: myTodos, held, info, isLoading: todosLoading, isError: todosError } = useTodos(trip.id)
+  const { todos: myTodos, held, info, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(trip.id)
   const position = useMoneyPosition(trip)
   const { data: events } = useTimeline(trip.id)
   const today = useTripToday(trip)
+  const now = useNow()
+  const navigate = useNavigate()
+  const { tick } = useTickTodo(trip.id)
+  const { data: sections = [] } = useSections(trip.id)
+  const { data: votes = [] } = useVotes(trip.id)
+  const setupListShown = useSetupListShown(trip)
+
+  const me = brief.myParticipant
+  // What changed while the page was open: an offer that went away, and an "I'm in" just said.
+  const liveOffer = trip.confirmation_enabled === true && me?.confirmation_status === 'waitlist' && me.active !== false && !!me.waitlist_offer_expires_at && new Date(me.waitlist_offer_expires_at) > now
+  const [hadOffer, setHadOffer] = useState(false)
+  if (liveOffer && !hadOffer) setHadOffer(true)
+  const [seenStatus, setSeenStatus] = useState<string | null | undefined>(undefined)
+  const [justJoined, setJustJoined] = useState(false)
+  if (me && (me.confirmation_status ?? null) !== seenStatus) {
+    setSeenStatus(me.confirmation_status ?? null)
+    if (seenStatus !== undefined) setJustJoined(me.confirmation_status === 'confirmed')
+  }
+
+  const underway = effectiveStage === 'trip_ongoing'
+  const finished = effectiveStage === 'trip_completed'
+  const isAsked = !underway && !finished && trip.confirmation_enabled === true && !!me && me.active !== false && (me.confirmation_status ?? 'pending') === 'pending' && (firstRun.show || (!readOnly && !!myStanding && standingReplacesAnswerButton(myStanding)))
+  // "Where you stand" is the first card on every live trip, unless the question or the money card already is.
+  const hasCard = !readOnly && !!me && !isAsked && !finished
+  const setupShown = setupListShown && organiser && !underway && !finished
+  const setupRows = setupShown ? ['org_setup:invite', 'org_setup:question'] : []
+  const urgent = useUrgentOrganiserRow(trip, hasCard && organiser, setupRows)
 
   if (brief.isLoading) return <TodaySkeleton />
 
-  const me = brief.myParticipant
   const status = me?.confirmation_status
-  const underway = effectiveStage === 'trip_ongoing'
-  const finished = effectiveStage === 'trip_completed'
   const earlyStage = effectiveStage === 'gathering_interest' || effectiveStage === 'confirming_participants'
   const bookingStage = effectiveStage === 'booking_details' || effectiveStage === 'booked_awaiting_departure'
   const tracking = trip.confirmation_enabled === true
@@ -91,26 +125,76 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
 
   const standingReplaces = !readOnly && !!myStanding && standingReplacesAnswerButton(myStanding)
   // "Are you coming?" is the thing on the page: either the question, or (full, place held, replies closed) why it is not being asked.
-  const asking = !underway && !finished && tracking && !!me && me.active !== false && (status ?? 'pending') === 'pending' && (firstRun.show || standingReplaces)
-  // The standing line: always when it takes the question's place; in the "Who's coming" stages also for the waitlist.
-  const showStanding = !readOnly && !!myStanding && (standingReplaces || (earlyStage && !!rsvpStandingLine(myStanding, trip.name)))
+  const asking = isAsked
+  // The standing line: always when it takes the question's place; in the "Who's coming" stages too, except for the waitlist, which the first card says.
+  const showStanding = !readOnly && !!myStanding && (standingReplaces || (earlyStage && !!rsvpStandingLine(myStanding, trip.name))) && !(hasCard && myStanding.kind === 'waitlist')
 
   const owes = finished && !!position && position.kind === 'owe' && !position.view.square
   // "All square" is on the page: at the top of a finished trip, and under "Money" during one.
   const saysSquare = !!position?.view.square && (finished || (underway && position.hasExpenses))
   const places = tripPlaces(trip, brief.participants)
   const placesWords = places.capacity !== null ? placesLine(places) : ''
-  // "Jun says they paid you" waits on this person and on nobody else: its Confirm takes the page's one filled button.
-  const confirmFilled = !readOnly && !asking && myTodos.some((t) => t.kind === 'confirm_payment')
-  const answerFilled = !readOnly && !asking && !underway && !owes && !confirmFilled
+  // On a finished trip, "Jun says they paid you" waits on this person and on nobody else: its Confirm takes the page's one filled button.
+  const confirmFilled = !readOnly && finished && myTodos.some((t) => t.kind === 'confirm_payment')
+
+  const offerEndsAt = liveOffer ? (me?.waitlist_offer_expires_at ?? null) : null
+  const zone = tripZone(trip)
+  const waitlisted = status === 'waitlist'
+  const offerEnded =
+    hasCard && waitlisted && !offerEndsAt && (hadOffer || !!me?.waitlist_offer_expires_at || !!(me as { waitlist_offer_lapsed_at?: string | null }).waitlist_offer_lapsed_at)
+  const willEmail = remindersReach(
+    parseChaseSettings(trip.chase_settings),
+    me as { reminders_muted?: boolean | null } | null,
+    (user as { email_notifications_enabled?: boolean | null } | null)?.email_notifications_enabled
+  )
+  const standing =
+    hasCard && me
+      ? standingLine({
+          trackingOn: tracking && me.active !== false,
+          status,
+          waitlistPosition: waitlisted ? (getWaitlistQueue(brief.participants as QueueParticipant[], now.getTime()).find((e) => e.participant.user_id === me.user_id)?.position ?? null) : null,
+          offerEndsAt,
+          tripZone: zone,
+          now,
+        })
+      : null
+  const next: NextThing | null = !hasCard
+    ? null
+    : snapshot && !todosError
+      ? nextThing({
+          todos: myTodos,
+          offer: !!offerEndsAt,
+          justJoined: justJoined && status === 'confirmed' && !underway && earliestOwnTravelDate(events ?? [], user?.id) === null,
+          daysToStart: daysToStart(today, trip.start_date),
+          organiser: urgent ? { id: urgent.id, title: urgent.title, meta: urgent.meta, button: urgent.button ?? 'Open' } : null,
+          willEmail,
+        })
+      : offerEndsAt
+        ? { kind: 'offer', ids: [] }
+        : null
+  // One filled button: on the trip it is "Add expense", except for an offer or a payment to confirm.
+  const cardFilled = !underway || !!write.moneyLocked || next?.kind === 'offer' || next?.kind === 'confirm'
+  const addOutlined = hasCard && !!next && cardFilled
 
   const ask = (answer?: RsvpAnswer) => {
     setRsvpPreset(answer)
     setRsvpOpen(true)
   }
 
+  const undecided = datesUndecided(trip.chase_settings, sections, zone)
   const setOff =
-    !underway && !finished && daysUntil(trip.start_date, today) > 0 ? setOffLine(earliestOwnTravelDate(events ?? [], user?.id), trip.start_date, today) : null
+    !underway && !finished && !undecided && daysUntil(trip.start_date, today) > 0 ? setOffLine(earliestOwnTravelDate(events ?? [], user?.id), trip.start_date, today) : null
+
+  const act = (thing: NextThing) => {
+    if (thing.kind === 'offer') ask('in')
+    else if (thing.tick) {
+      keepFocusWhenItLeaves(() => document.querySelector<HTMLElement>('[data-testid="where-you-stand"] h2, [data-testid="where-you-stand"] button'))
+      tick(thing.tick, 0)
+    } else if (thing.kind === 'organiser' && urgent) {
+      if (urgent.action.type === 'console') onOpenConsole(urgent.action.view)
+      else if (urgent.action.type === 'link') navigate({ search: urgent.action.link }, { replace: true })
+    } else if (thing.link) navigate({ search: thing.link }, { replace: true })
+  }
 
   const standingCard = showStanding && myStanding && (
     <Card data-testid="rsvp-standing-card">
@@ -123,36 +207,57 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       tripId={trip.id}
       onOpenAll={() => onOpenActions('actions')}
       asking={asking}
+      cardAbove={hasCard || asking}
       shownAbove={[...(asking && firstRun.show ? (['rsvp'] as const) : []), ...(owes ? (['pay'] as const) : [])]}
-      filled={answerFilled}
+      taken={next?.ids}
+      willEmail={willEmail}
       confirmFilled={confirmFilled}
       readOnly={readOnly}
       saysSquare={saysSquare}
     />
   )
-  const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} />
+  const organising = organiser && <OrganisingSection trip={trip} effectiveStage={effectiveStage} readOnly={readOnly} onOpenConsole={onOpenConsole} omit={[...setupRows, ...(next?.kind === 'organiser' ? next.ids : [])]} />
   const message = tracking && (asking || earlyStage) && <OrganizerMessageCard message={trip.confirmation_message} />
   const whos = (asking || earlyStage) && (
     <WhosInRow participants={brief.participants} trackingOn={tracking} onOpenPeople={() => onNavigate('people')}>
       <CapacityCard trip={trip} participants={brief.participants} myParticipant={me} confirmedCount={brief.confirmedCount} isOrganizer={organiser} onOpenStatusModal={ask} />
     </WhosInRow>
   )
-  const notes = <AnnouncementsSection trip={trip} isOrganizer={organiser} />
+  const notes = <AnnouncementsSection trip={trip} isOrganizer={organiser} onTrip={underway} />
   const travel = <YourTravelCard trip={trip} effectiveStage={effectiveStage} isComing={isComing} />
   const activity = <RecentActivitySection tripId={trip.id} />
 
+  const whereCard = hasCard && (
+    // ?open=todos lands here: the card is the top of the to-dos.
+    <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
+      <WhereYouStandCard
+        standing={standing}
+        note={offerEnded ? 'The offer of a place has ended.' : null}
+        next={next}
+        loading={todosLoading}
+        filled={cardFilled}
+        onAct={act}
+        onDeclineOffer={() => ask('out')}
+      />
+    </div>
+  )
+
+  // The first card, then what follows it: "New since you looked" goes between the two on every version.
+  let first: React.ReactNode = whereCard
   let body: React.ReactNode
   if (asking) {
+    first = (
+      // ?open=todos lands on the question: it is the to-do.
+      <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
+        {firstRun.show ? (
+          <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} youSaid={datesYouSaid(trip, sections, votes, user?.id)} onAnswer={ask} />
+        ) : (
+          standingCard
+        )}
+      </div>
+    )
     body = (
       <>
-        {/* ?open=todos lands on the question: it is the to-do. */}
-        <div id={YOUR_TODOS_ANCHOR} className="empty:hidden">
-          {firstRun.show ? (
-            <AreYouComingCard tripName={trip.name} deadline={trip.confirmation_deadline} trip={trip} late={firstRun.late} places={placesWords} onAnswer={ask} />
-          ) : (
-            standingCard
-          )}
-        </div>
         {message}
         {whos}
         <MightCostSection trip={trip} />
@@ -173,29 +278,33 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       <>
         {standingCard}
         <NowNextCard trip={trip} />
-        <TodayItemsRow trip={trip} onOpenPlan={() => onNavigate('plan')} />
-        <OnTripEssentials trip={trip} onOpenPlan={() => onNavigate('plan')} />
         {!write.moneyLocked && (
-          <Button write fullWidth variant={confirmFilled ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
+          <Button write fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
             Add expense
           </Button>
         )}
         <KeptExpensesRow trip={trip} />
-        {todos}
+        <OnTripEssentials trip={trip} onOpenPlan={() => onNavigate('plan')} />
         <MoneyNowSection trip={trip} position={position} onNavigate={onNavigate} />
-        <YourCostCard trip={trip} />
-        {organising}
+        {todos}
         {notes}
+        {organising}
+        <YourCostCard trip={trip} />
         {activity}
       </>
     )
   } else if (finished) {
-    body = (
+    first = (
       <>
         {standingCard}
         <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly && !confirmFilled} waiting={info.some((i) => i.kind === 'settle_waiting')}
           nothingLeft={!todosLoading && !todosError && myTodos.length === 0}
+          willEmail={willEmail}
         />
+      </>
+    )
+    body = (
+      <>
         {todos}
         {organising}
         {travel}
@@ -232,9 +341,10 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} />
-      {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
+      <TripTop trip={trip} stage={effectiveStage} setOff={setOff} undecided={undecided} />
+      {first}
       <SinceYouLooked trip={trip} />
+      {!readOnly && <LeftoverNoticeCard tripId={trip.id} />}
       {body}
 
       {me && (
@@ -249,6 +359,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
           initialAnswer={rsvpPreset}
         />
       )}
+      <TellTheGroup tripId={trip.id} />
     </div>
   )
 }
@@ -268,19 +379,5 @@ function TodaySkeleton() {
         <Skeleton variant="list" lines={3} />
       </Card>
     </div>
-  )
-}
-
-/** The rest of today's plan is one row under Now and next: how many things, and the way to them. */
-function TodayItemsRow({ trip, onOpenPlan }: { trip: Trip; onOpenPlan: () => void }) {
-  const { items } = usePlanItems(trip.id)
-  const iso = useTripToday(trip)
-  const count = useMemo(() => items.filter((i) => i.date === iso && (i.stage === 'decided' || i.stage === 'booked')).length, [items, iso])
-
-  if (count === 0) return null
-  return (
-    <Card noPadding>
-      <Row leading={<Icon name="plan" />} title="Today's plan" meta={`${count} ${count === 1 ? 'thing' : 'things'} today`} onClick={onOpenPlan} />
-    </Card>
   )
 }

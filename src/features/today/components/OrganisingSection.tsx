@@ -6,7 +6,7 @@ import { useBookings } from '../../../lib/queries/useBookings'
 import { useTodos, useWaitingOn } from '../../../lib/queries/useTodos'
 import { organiserOnlyTodos } from '../../../lib/todos/computeTodos'
 import { tripZone } from '../../../lib/time'
-import { upcomingCancellationDeadlines } from '../../organizer/lib/blockers'
+import { cancellationsSoon } from '../lib/useUrgentOrganiserRow'
 import { organisingList, type ConsoleViewName, type OrganisingAction } from '../lib/organisingList'
 import { useDatesWinner } from '../lib/useDatesWinner'
 import { useStageSuggestion } from '../lib/useStageSuggestion'
@@ -17,6 +17,8 @@ export interface OrganisingSectionProps {
   effectiveStage: TripStatus
   readOnly: boolean
   onOpenConsole: (view?: ConsoleViewName) => void
+  /** Rows "Where you stand" stands for, or that "Set up the trip" covers: left out here. */
+  omit?: ReadonlyArray<string>
 }
 
 /** A change to the trip asks first: one filled button and "Not now". */
@@ -46,7 +48,7 @@ function ConfirmSheet({ title, confirm, pending, onConfirm, onNotNow, onClose, c
   )
 }
 
-export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsole }: OrganisingSectionProps) {
+export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsole, omit = [] }: OrganisingSectionProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { todos } = useTodos(trip.id)
@@ -57,19 +59,15 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
   const [sheet, setSheet] = useState<'dates' | 'stage' | null>(null)
 
   const mine = organiserOnlyTodos(todos)
-  const titles = new Map(bookings.map((b) => [b.id, b.title]))
   const rows = organisingList({
-    deadlines: upcomingCancellationDeadlines(bookings, Date.now(), undefined, tripZone(trip)).map((d) => ({
-      bookingId: d.entityId as string,
-      title: titles.get(d.entityId as string) ?? 'A booking',
-      deadline: d.deadline as string,
-    })),
+    deadlines: cancellationsSoon(trip, bookings),
     todos: mine,
     winningDates: winner?.dates ?? null,
     stage: stage?.suggestion ?? null,
     waitingPeople: waitingOn?.byPerson.filter((p) => p.userId !== user?.id && p.todos.some((t) => t.group === 'personal')).length ?? 0,
     readOnly,
-  })
+    zone: tripZone(trip),
+  }).filter((r) => !omit.includes(r.id))
 
   const run = (action: OrganisingAction) => {
     if (action.type === 'console') onOpenConsole(action.view)
@@ -79,7 +77,7 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
   const close = () => setSheet(null)
 
   return (
-    <Section title="Organising" count={mine.length}>
+    <Section title="Organising">
       <Card noPadding>
         {rows.map((row) => (
           <Row

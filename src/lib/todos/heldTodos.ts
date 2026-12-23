@@ -26,9 +26,35 @@ export function isHoldingTodos(snapshot: Pick<TripSnapshot, 'trip' | 'participan
   return !standing.underway && ['open', 'late', 'no_place', 'closed'].includes(standing.kind)
 }
 
-/** Split the engine's list into what is shown now and what waits for the reply. Order is kept. */
-export function splitHeldTodos(todos: ReadonlyArray<Todo>, holding: boolean): { shown: Todo[]; held: Todo[] } {
+/**
+ * Why to-dos wait: 'reply' = never answered; 'place' = on the waitlist; 'decide' = not sure yet. For the last two only the to-dos FOR EVERYONE wait:
+ * their own to-dos, questions and money never do.
+ */
+export type HoldReason = 'reply' | 'place' | 'decide'
+
+export const HELD_HEADING: Record<HoldReason, string> = { reply: 'After you reply', place: 'If you get a place', decide: 'If you decide to come' }
+
+export function holdReason(snapshot: Pick<TripSnapshot, 'trip' | 'participants'>, userId: string, now: Date = new Date()): HoldReason | null {
+  if (isHoldingTodos(snapshot, userId, now)) return 'reply'
+  const { trip, participants } = snapshot
+  if (trip.confirmation_enabled !== true) return null
+  const person = participants.find((p) => p.user_id === userId)
+  if (!person || person.active === false) return null
+  const status = person.confirmation_status
+  const reason = status === 'waitlist' ? 'place' : status === 'interested' || status === 'conditional' ? 'decide' : null
+  if (!reason) return null
+  const stage = effectiveTripStage(trip, now)
+  return stage === 'trip_ongoing' || stage === 'trip_completed' ? null : reason
+}
+
+/** The ids of the to-dos that are asked of everyone (a checklist item always has a name on it). */
+export function everyoneTodoIds(actions: TripSnapshot['actions']): Set<string> {
+  return new Set(actions.filter((a) => !a.assigned_to).map((a) => `task:${a.id}`))
+}
+
+/** Split the engine's list into what is shown now and what waits. Order is kept. */
+export function splitHeldTodos(todos: ReadonlyArray<Todo>, holding: boolean | HoldReason | null, everyone: ReadonlySet<string> = new Set()): { shown: Todo[]; held: Todo[] } {
   if (!holding) return { shown: [...todos], held: [] }
-  const waits = (t: Todo) => t.group === 'personal' && WAITS_FOR_REPLY.has(t.kind)
+  const waits = (t: Todo) => t.group === 'personal' && (holding === true || holding === 'reply' ? WAITS_FOR_REPLY.has(t.kind) : everyone.has(t.id))
   return { shown: todos.filter((t) => !waits(t)), held: todos.filter(waits) }
 }

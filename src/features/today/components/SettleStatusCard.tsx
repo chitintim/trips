@@ -4,6 +4,7 @@ import { formatMoney } from '../../../lib/money/format'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
+import { usePayees } from '../lib/usePayees'
 import type { Trip } from '../../../types'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 
@@ -27,8 +28,13 @@ function words({ view, kind, amount, currency }: MoneyPosition): { title: string
 
 /** During the trip: one row under "Money". */
 export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCardProps) {
+  const payees = usePayees(trip)
   if (!position || (position.view.square && !position.hasExpenses)) return null
-  const { title, amount } = words(position)
+  const said = words(position)
+  // What you owe is one sentence with who it goes to: "You owe £1,205.45 to Olivia".
+  const owing = position.kind === 'owe' && !position.view.square && said.amount
+  const title = owing ? `${said.title} ${said.amount}${payees.length === 1 ? ` to ${payees[0]}` : payees.length > 1 ? ` to ${payees.length} people` : ''}` : said.title
+  const amount = owing ? null : said.amount
   const since = frozenOn(trip)
   const meta = [position.view.note, position.view.settleHint, since && `Balances frozen since ${since}`].filter(Boolean).join(' · ')
   return (
@@ -41,13 +47,13 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
 }
 
 /** A finished trip: what you owe or are owed, said once, at the top. Money you owe is in normal ink. */
-export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean }) {
+export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false, willEmail = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean; willEmail?: boolean }) {
   const navigate = useNavigate()
   if (!position) return null
   const { title, amount } = words(position)
   const since = frozenOn(trip)
   const owe = position.kind === 'owe' && !position.view.square
-  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${tripWriteState(trip).readOnly ? '' : " We'll email you if that changes."}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
+  const notes = [position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`, position.view.note, position.view.settleHint, since && `Balances are final since ${since}`, owe && waiting && 'You can pay once the organiser finalises balances'].filter(Boolean)
   return (
     <Card data-testid="settle-status-card">
       <div className="space-y-3">

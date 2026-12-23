@@ -115,13 +115,19 @@ test('before replying, to-dos wait under "After you reply", nothing is called ov
   await expect.poll(() => mock.writesTo('rest/trip_action_completions').length).toBe(1)
 })
 
-test('"Not sure yet" is a reply: the same to-do is then yours, and overdue', async ({ page, mock }) => {
+test('"Not sure yet" is a reply: your own to-do is then yours and overdue; one for everyone waits under "If you decide to come"', async ({ page, mock }) => {
   addTodo(mock, 602, 'Send your passport number', { due_date: day(-5) })
+  addTodo(mock, 604, 'Return the spare key', { due_date: day(-5), assigned_to: ID.nora, who_mode: 'one' })
   mock.db.trip_participants.find((p) => p.user_id === ID.nora)!.confirmation_status = 'interested'
   await signIn(page, mock, 'nora')
   await page.goto(`${T}?open=todos-all`)
-  const yours = todosSheet(page).getByRole('region', { name: /^Yours/ })
+  const sheet = todosSheet(page)
+  const yours = sheet.getByRole('region', { name: /^Yours/ })
   await expect(yours.getByText(/Overdue by 5\sdays/)).toBeVisible()
+  await expect(yours).not.toContainText('Send your passport number')
+  const waiting = sheet.getByRole('region', { name: /If you decide to come/ })
+  await expect(waiting.getByText('Send your passport number')).toBeVisible()
+  await expect(waiting).not.toContainText(/overdue/i)
 })
 
 test('20 to-dos on a 320px phone: nothing under 44px, nothing closer than 8px, no sideways scroll', async ({ page, mock }) => {

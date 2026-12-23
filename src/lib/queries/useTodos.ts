@@ -163,6 +163,8 @@ export interface UseTodosResult {
   todos: Todo[]
   /** True while to-dos wait for the reply to "Are you coming?" (lib/todos/heldTodos). */
   holding: boolean
+  /** Why to-dos for everyone wait although they have replied: on the waitlist, or not sure. */
+  waitingFor?: 'place' | 'decide'
   /** The to-dos that wait. Not in `todos`, `count` or `hasOverdue`. */
   held: Todo[]
   /** The engine's whole list, for deep links only (an emailed link must open whatever it names). */

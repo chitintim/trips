@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isHoldingTodos, splitHeldTodos } from './heldTodos'
+import { everyoneTodoIds, holdReason, isHoldingTodos, splitHeldTodos } from './heldTodos'
 import type { SnapshotParticipant, SnapshotTrip, Todo, TodoKind, TripSnapshot } from './types'
 
 const NOW = new Date('2027-01-08T12:00:00Z')
@@ -49,4 +49,20 @@ describe('splitHeldTodos', () => {
     expect(held.map((t) => t.kind)).toEqual(['answer', 'task', 'travel'])
   })
   it('changes nothing when not holding', () => expect(splitHeldTodos(all, false)).toEqual({ shown: all, held: [] }))
+})
+
+describe('to-dos for everyone also wait on the waitlist or while not sure', () => {
+  const reason = (status: string, over: Partial<SnapshotTrip> = {}) => holdReason(snap({ confirmation_status: status }, over), 'me', NOW)
+  it('names why', () => {
+    expect([reason('pending'), reason('waitlist'), reason('interested'), reason('conditional'), reason('confirmed'), reason('declined')]).toEqual(['reply', 'place', 'decide', 'decide', null, null])
+    expect(reason('waitlist', { confirmation_enabled: false })).toBeNull()
+    expect(reason('interested', { start_date: '2027-01-07' })).toBeNull()
+  })
+  it('holds only what is for everyone: their own to-dos, questions and money never wait', () => {
+    const t = (id: string, kind: TodoKind) => ({ id, kind, group: 'personal' }) as Todo
+    const all = [t('task:everyone', 'task'), t('task:mine', 'task'), t('answer:q', 'answer'), t('pay:s', 'pay')]
+    const everyone = everyoneTodoIds([{ id: 'everyone', assigned_to: null }, { id: 'mine', assigned_to: 'me' }] as unknown as TripSnapshot['actions'])
+    expect(splitHeldTodos(all, 'place', everyone).held.map((x) => x.id)).toEqual(['task:everyone'])
+    expect(splitHeldTodos(all, 'decide', everyone).shown.map((x) => x.id)).toEqual(['task:mine', 'answer:q', 'pay:s'])
+  })
 })

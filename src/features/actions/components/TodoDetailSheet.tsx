@@ -11,7 +11,7 @@ export interface TodoDetailSheetProps {
   view: TodoView
   participants: ParticipantWithUser[]
   viewer: Viewer
-  holding: boolean
+  holding: boolean | 'everyone'
   busy: boolean
   onClose: () => void
   onUnclaim: () => void

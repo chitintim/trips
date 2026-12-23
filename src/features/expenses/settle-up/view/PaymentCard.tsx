@@ -2,6 +2,7 @@
  * One payment row on Settle up, read as a sentence: who, "pays you", how much. Everything that belongs to it sits under it: pay buttons,
  * what happened, "It hasn't arrived". The `confirm` variant is the card for a payment waiting for the viewer's "Confirm received".
  */
+import { pendingDifference } from '../pendingDifference'
 import type { ReactNode } from 'react'
 import { Badge, Banner, Button, Row, UserAvatar } from '../../../../components/ui'
 import { deviceZone, formatInstantDay } from '../../../../lib/time'
@@ -79,6 +80,11 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
     caption = 'Received — payment complete.'
   }
 
+  const difference =
+    s.status === 'marked_paid' && mismatchAmount !== undefined
+      ? pendingDifference({ payerName: fromName, receiver: toMe ? 'you' : toName, paid: s.amount, suggested: mismatchAmount, currency })
+      : null
+
   const showNote = !!s.notes && (c.canManageTrip || fromMe || toMe)
   const paidVia = (s.payment_method || s.notes) && s.status !== 'suggested' && !(variant === 'confirm' && !showNote)
   const menu = <OnBehalfMenu paymentLabel={`${fromName} to ${toName}`} actions={behalfActions} disabled={c.behalfBusy} onSelect={(a) => c.onBehalf(s, a)} />
@@ -116,12 +122,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
           {line}
         </p>
       ))}
-      {s.status === 'marked_paid' && mismatchAmount !== undefined && (
-        <Banner tone="warn">
-          Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatchAmount, currency)} instead of {amount}. This record is
-          kept — an organiser should review before confirming.
-        </Banner>
-      )}
+      {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
       {!c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid

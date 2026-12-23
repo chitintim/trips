@@ -27,6 +27,12 @@ test.describe('the to-do count', () => {
       }
       await expect.poll(async () => (await part(/^Your to-dos/)) + (await part(/^Organising/)), { message: 'what Today shows adds up to the tab' }).toBe(badge)
 
+      // Where the two parts are not one number, Today says how they add up to the tab's.
+      const yours = await part(/^Your to-dos/)
+      const line = main.getByText(/to-dos in all:/)
+      if (badge > yours && yours > 0) await expect(line).toHaveText(`${badge} to-dos in all: ${yours} here and ${badge - yours} under Organising.`)
+      else await expect(line).toHaveCount(0)
+
       // The sheet is the shared to-dos only (questions and payments live on their own screens), so "Yours" is part of the number, never more.
       await page.goto(`${screen.url}?open=todos-all`)
       const sheet = page.getByRole('dialog').last()

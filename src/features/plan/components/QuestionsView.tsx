@@ -174,8 +174,9 @@ export function QuestionsView({
         </Section>
       )}
 
+      {/* With some under "Needs your answer" these are the rest, and the number must not read as all that are open. */}
       {open.length > 0 ? (
-        <Section title={GROUP_HEADINGS.open} count={open.length}>
+        <Section title={needs.length ? GROUP_HEADINGS.alsoOpen : GROUP_HEADINGS.open} count={open.length}>
           <Card noPadding>{open.map((e) => row(e))}</Card>
         </Section>
       ) : (

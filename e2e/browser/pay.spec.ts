@@ -156,12 +156,12 @@ for (const width of [390, 320]) {
   })
 }
 
-test('a payment marked paid before the expenses changed carries a warning notice', async ({ page, mock }) => {
+test('a payment marked paid that is not what would be asked for now carries a notice saying both amounts', async ({ page, mock }) => {
   mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-8000-000000000501', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 150, status: 'marked_paid' })
   await signIn(page, mock, 'organiser')
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
-  const warning = page.getByRole('dialog').getByText('Expenses changed since this was marked paid')
+  const warning = page.getByRole('dialog').getByText(/^Without this payment, /)
   await expect(warning).toBeVisible()
   // drawn as the shared notice: its own tinted box with an icon
   expect(await warning.evaluate((el) => getComputedStyle(el.closest('.rounded-card.flex')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')

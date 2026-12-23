@@ -419,11 +419,11 @@ test.describe('receipts, settling up and the list', () => {
     await expect(sheet.getByRole('button', { name: /CSV|Export/i }).first()).toBeVisible()
   })
 
-  test('a payment to confirm shows the note and that the balance changed', async ({ page, mock }) => {
+  test('a payment to confirm shows the note and what would be asked for without it', async ({ page, mock }) => {
     mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-9000-000000000001', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 400, status: 'marked_paid', notes: 'Sent from the airport' })
     await money(page, mock)
     await expect(page.getByText('Note from Pat Participant: "Sent from the airport"')).toBeVisible()
-    await expect(page.getByText(/Expenses changed since this was marked paid — the current balance suggests £[\d.,]+ instead of £400/)).toBeVisible()
+    await expect(page.getByText(/Without this payment, .+ £[\d.,]+.*(to settle up|anything)/)).toBeVisible()
     await expect(page.getByText(/not in the balances yet/)).toBeVisible()
   })
 

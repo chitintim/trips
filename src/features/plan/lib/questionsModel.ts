@@ -126,7 +126,7 @@ export function showAnswerAll(needsAnswerCount: number): boolean {
 export const ANSWER_ALL_SEARCH = '?open=answer-all'
 
 /** Group headings, matched to what each group holds. */
-export const GROUP_HEADINGS = { open: 'Open', decided: 'Decided', booked: 'Booked', closed: 'Closed with no answer' } as const
+export const GROUP_HEADINGS = { open: 'Open', alsoOpen: 'Also open', decided: 'Decided', booked: 'Booked', closed: 'Closed with no answer' } as const
 
 export function groupHeading(label: string, count: number): string {
   return `${label} (${count})`

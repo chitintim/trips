@@ -128,6 +128,12 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], asking = fal
         <Section title="Your to-dos" count={personal.length}>
           <div className="space-y-3">
             {note && <p className="text-meta text-[var(--text-muted)]">{note}</p>}
+            {/* The tab counts the organiser's jobs too: say so, or its number and this heading read as two counts of one thing. */}
+            {todos.length > personal.length && (
+              <p className="text-meta text-[var(--text-muted)]">
+                {todos.length} to-dos in all: {personal.length} here and {todos.length - personal.length} under Organising.
+              </p>
+            )}
             {card && (
               <Card>
                 <div className="space-y-3">

@@ -4,6 +4,7 @@ import { useTripActivityLog } from '../../organizer/lib/activity'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { formatMoney } from '../lib/formatMoney'
+import { pendingDifference } from '../settle-up/pendingDifference'
 
 export interface PaymentToConfirmCardProps {
   tripId: string
@@ -28,6 +29,7 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
   const day = formatInstantDay(settlement.settled_at, deviceZone())
 
   const currency = settlement.currency || baseCurrency
+  const difference = mismatch === undefined ? null : pendingDifference({ payerName, receiver: 'you', paid: settlement.amount, suggested: mismatch, currency })
   const confirm = () =>
     updateStatus.mutate(
       { settlementId: settlement.id, status: 'confirmed' },
@@ -45,14 +47,10 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
         </p>
         <p className="text-meta text-[var(--text-muted)]">{settlement.payment_method ? `By ${settlement.payment_method} on ${day}` : `On ${day}`}</p>
       </div>
-      {(settlement.notes || mismatch !== undefined) && (
-        <Banner tone={mismatch === undefined ? 'neutral' : 'warn'}>
+      {(settlement.notes || difference) && (
+        <Banner tone={difference && !difference.partOnly ? 'warn' : 'neutral'}>
           {settlement.notes && <p>Note from {payerName}: "{settlement.notes}"</p>}
-          {mismatch !== undefined && (
-            <p>
-              Expenses changed since this was marked paid — the current balance suggests {formatMoney(mismatch, currency)} instead of {formatMoney(settlement.amount, currency)}. This record is kept — an organiser should review before confirming.
-            </p>
-          )}
+          {difference && <p>{difference.text}</p>}
         </Banner>
       )}
       {/* one-primary: the caller fills only the first card */}

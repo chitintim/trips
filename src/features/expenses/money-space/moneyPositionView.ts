@@ -70,7 +70,15 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     rows.push({ key: 'share', label: 'Your share of everything', amount: money(eq.share), sign: '−' })
     // Already inside the share above: a memo line, not a second cost.
     if (eq.unclaimed && eq.unclaimed.pendingInShare > 0) {
-      rows.push({ key: 'share-pending', label: 'includes receipts not claimed yet, counted as yours', amount: money(eq.unclaimed.pendingInShare), sign: '' })
+      // The notice gives the unclaimed items alone. What else of a receipt is on nobody (a total above its items, rounding) has its own line,
+      // so the two figures are never read as one amount that disagrees with itself.
+      const rest = Math.round((eq.unclaimed.pendingInShare - eq.unclaimed.amount) * 100) / 100
+      if (rest > 0) {
+        rows.push({ key: 'share-pending', label: 'includes items nobody has claimed yet, counted as yours', amount: money(eq.unclaimed.amount), sign: '' })
+        rows.push({ key: 'share-pending-rest', label: 'and receipt totals that are on no item (service, rounding)', amount: money(rest), sign: '' })
+      } else {
+        rows.push({ key: 'share-pending', label: 'includes receipts not claimed yet, counted as yours', amount: money(eq.unclaimed.pendingInShare), sign: '' })
+      }
     }
     if (eq.sentConfirmed > 0) rows.push({ key: 'sent', label: 'Payments you sent (received)', amount: money(eq.sentConfirmed), sign: '+' })
     if (eq.receivedConfirmed > 0) rows.push({ key: 'received', label: 'Payments to you (received)', amount: money(eq.receivedConfirmed), sign: '−' })

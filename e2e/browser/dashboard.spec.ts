@@ -270,7 +270,7 @@ for (const [name, path, heading] of [
 
 test('the admin frame: 44px targets, no emoji in the tabs, no sideways scroll of the page', async ({ page, mock }) => {
   await signIn(page, mock)
-  await page.goto('/')
+  await page.goto('/admin')
   for (const name of ['Trips', 'Users', 'Invitations']) {
     await page.getByRole('tab', { name: name === 'Invitations' ? /^Invit/ : name, exact: true }).click()
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
@@ -323,7 +323,7 @@ test('admin Trips, Users and Invitations: rows on a phone, a table from 768px, n
       },
     ],
   })
-  await page.goto('/')
+  await page.goto('/admin')
   const wider = () =>
     page.evaluate(() => ({
       page: document.documentElement.scrollWidth - document.documentElement.clientWidth,

@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
-import { Badge, DateTile, Row } from '../../../components/ui'
+import { Badge, Row } from '../../../components/ui'
 import { formatDateRange } from '../../../lib/time'
 import { confirmedCountLabel } from '../lib/confirmedLabel'
 import type { TripWithCount } from '../../../lib/queries/useTrip'
+import { KeptOnPhone } from './KeptOnPhone'
+import { TripMark, datesUndecided } from './TripMark'
 
 interface TripRowProps {
   trip: TripWithCount
@@ -19,7 +21,7 @@ export function TripRow({ trip, tile = true, going = false, action }: TripRowPro
   return (
     <Row
       to={`/${trip.id}`}
-      leading={tile ? <DateTile seed={trip.id} date={trip.start_date} /> : undefined}
+      leading={tile ? <TripMark trip={trip} /> : undefined}
       title={
         <span role="heading" aria-level={3}>
           {trip.name}
@@ -28,7 +30,7 @@ export function TripRow({ trip, tile = true, going = false, action }: TripRowPro
       meta={
         <>
           <span className="block">{trip.location}</span>
-          <span className="block">{formatDateRange(trip.start_date, trip.end_date)}</span>
+          <span className="block">{datesUndecided(trip) ? 'Dates not decided yet' : formatDateRange(trip.start_date, trip.end_date)}</span>
           {(needsYou || going) && (
             <span className="flex flex-wrap items-center gap-x-2" data-testid="trip-status">
               {needsYou && (
@@ -39,6 +41,7 @@ export function TripRow({ trip, tile = true, going = false, action }: TripRowPro
               {going && <span>{confirmedCountLabel(trip)}</span>}
             </span>
           )}
+          <KeptOnPhone tripId={trip.id} />
         </>
       }
       action={action}

@@ -1,18 +1,23 @@
 // one-primary: the header button is filled only with no current trip, and never shows beside the empty state button
-import { useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
-import { Banner, Button, Card, EmptyState, Section, Skeleton } from '../../../components/ui'
+import { Banner, Button, Card, EmptyState, Section, Skeleton, useToast } from '../../../components/ui'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { TripCard } from './TripCard'
 import { TripRow } from './TripRow'
-import { CreateTripWizard } from './CreateTripWizard'
 import { PutAwayTrips } from './PutAwayTrips'
 import { isArchived } from '../../trip-lifecycle/lib/lifecycle'
 import { isMyTrip, orderDashboardTrips } from '../lib/landing'
 import { tripToday, useClockKey } from '../../../lib/time'
+import { lazyWithRetry } from '../../../lib/lazyWithRetry'
+import { whenIdle } from '../lib/whenIdle'
+
+// The wizard reaches into Today, People and Expenses, so it is not part of the page: fetched once the page is idle, or on "New trip".
+const importWizard = () => import('./CreateTripWizard')
+const CreateTripWizard = lazyWithRetry(() => importWizard().then((m) => ({ default: m.CreateTripWizard })))
 
 /**
- * "Your trips", for somebody who is not the site admin: the next trip first (under way, else the nearest upcoming one),
+ * "Your trips", for everybody: the next trip first (under way, else the nearest upcoming one),
  * then the other current trips, then past trips, always visible. A card is the way into its trip, so "New trip" is
  * outlined while a current trip is listed and filled only when there is none. Nothing here moves the person on by itself.
  */
@@ -20,6 +25,23 @@ export function MemberDashboard() {
   const { user } = useAuth()
   const { data: trips, isLoading, isError, refetch } = useTrips()
   const [createOpen, setCreateOpen] = useState(false)
+  // The wizard is mounted from the first time it is asked for, and stays, so that closing it works as before.
+  const [wizardUsed, setWizardUsed] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const { showToast } = useToast()
+  useEffect(() => whenIdle(() => void importWizard().catch(() => {})), [])
+  const newTrip = async () => {
+    setOpening(true)
+    try {
+      await importWizard()
+      setWizardUsed(true)
+      setCreateOpen(true)
+    } catch {
+      showToast({ type: 'error', message: "Couldn't open the new trip form. Check your connection and try again." })
+    } finally {
+      setOpening(false)
+    }
+  }
 
   // Re-sorts when any listed trip's own date turns (midnight there), not every minute.
   const dayKey = useClockKey(useCallback((nowMs: number) => (trips ?? []).map((t) => tripToday(t, nowMs)).join(), [trips]))
@@ -59,7 +81,7 @@ export function MemberDashboard() {
           <h2 className="text-title text-[var(--text-primary)]">Your trips</h2>
           {/* With no trips at all the empty state holds the button. */}
           {!isLoading && !(noTrips && !putAway) && (
-            <Button size="sm" variant={ordered.active.length > 0 ? 'secondary' : 'primary'} onClick={() => setCreateOpen(true)}>
+            <Button size="sm" variant={ordered.active.length > 0 ? 'secondary' : 'primary'} onClick={() => void newTrip()} isLoading={opening}>
               New trip
             </Button>
           )}
@@ -90,7 +112,7 @@ export function MemberDashboard() {
           </Card>
         ) : noTrips ? (
           <Card>
-            <EmptyState compact title="No trips yet" description="Start one, then invite your friends." action={<Button onClick={() => setCreateOpen(true)}>New trip</Button>} />
+            <EmptyState compact title="No trips yet" description="Start one, then invite your friends." action={<Button onClick={() => void newTrip()} isLoading={opening}>New trip</Button>} />
           </Card>
         ) : (
           ordered.active.map((trip) => <TripCard key={trip.id} trip={trip} />)
@@ -124,7 +146,11 @@ export function MemberDashboard() {
         </div>
       )}
 
-      <CreateTripWizard isOpen={createOpen} onClose={() => setCreateOpen(false)} />
+      {wizardUsed && (
+        <Suspense fallback={null}>
+          <CreateTripWizard isOpen={createOpen} onClose={() => setCreateOpen(false)} />
+        </Suspense>
+      )}
     </div>
   )
 }

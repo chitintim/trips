@@ -69,13 +69,16 @@ interface Entry extends SearchResult {
   hidden?: (string | null | undefined)[]
 }
 
-/** Lower case without accents, one character at a time so that a match can be put back on the original text. */
+const ASCII = /^[\x00-\x7f]*$/
+const plainText = (text: string) => (ASCII.test(text) ? text : text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')).toLowerCase()
+
+/** Lower case without accents, one character at a time so that a match can be put back on the original text (marking only: searching uses `plainText`). */
 export function fold(text: string): { folded: string; from: number[] } {
   let folded = ''
   const from: number[] = []
   let at = 0
   for (const ch of text) {
-    const plain = ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase()
+    const plain = plainText(ch)
     for (let i = 0; i < plain.length; i++) from.push(at)
     folded += plain
     at += ch.length
@@ -84,7 +87,7 @@ export function fold(text: string): { folded: string; from: number[] } {
   return { folded, from }
 }
 
-export const queryWords = (query: string): string[] => fold(query).folded.split(/\s+/).filter(Boolean)
+export const queryWords = (query: string): string[] => plainText(query).split(/\s+/).filter(Boolean)
 
 const BEFORE_A_WORD = /[^\p{L}\p{N}]/u
 function startsAWord(haystack: string, word: string): boolean {
@@ -242,14 +245,14 @@ export function searchTrip(query: string, data: SearchData): SearchMatches[] {
   if (words.length === 0) return []
   const found: { entry: Entry; result: SearchResult; start: boolean; far: number }[] = []
   for (const entry of searchEntries(data)) {
-    const haystack = fold(entry.fields.join('\n')).folded
+    const haystack = plainText(entry.fields.join('\n'))
     if (!words.every((w) => haystack.includes(w))) continue
     const result = row(entry)
     // A word found only in something the row does not show: show that too, so the row says why it is there.
-    const shown = fold(`${result.title}\n${result.meta}`).folded
+    const shown = plainText(`${result.title}\n${result.meta}`)
     const unseen = words.filter((w) => !shown.includes(w))
     if (unseen.length > 0) {
-      const extra = (entry.hidden ?? []).find((f) => !!f && unseen.some((w) => fold(f).folded.includes(w)))
+      const extra = (entry.hidden ?? []).find((f) => !!f && unseen.some((w) => plainText(f).includes(w)))
       if (extra) result.meta = join(result.meta, extra)
     }
     const far = entry.date ? Math.abs(diffDays(data.today, entry.date) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER

@@ -33,7 +33,7 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { stillOffered } from './mergeScan'
-import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, type EditorEvent, type EditorState } from './editorState'
+import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { currencyQuestion, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID, type AnswerId } from './readCurrency'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
@@ -845,7 +845,7 @@ export function ExpenseEditorWizard({
           onPreviewClear={handlePreviewClear}
           isSaving={isSaving}
           // Who is unticked is this screen's own, and counts as something to lose.
-          participantIds={session.atMeal ?? draft.participantIds}
+          participantIds={peopleAtMeal(draft)}
           onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
@@ -1027,6 +1027,7 @@ export function ExpenseEditorWizard({
           ) : undefined
         }
         topSlot={topSlot}
+        onReadAs={(text, userId) => run({ type: 'readAs', text, userId })}
         choice={showChoice ? { label: choice.label, onItemise: openItemized, onJustSplit: () => run({ type: 'justSplit' }) } : undefined}
         itemiseRow={receiptRead && !showChoice ? { label: choice.label, onClick: openItemized } : undefined}
         duplicateNote={duplicates.length > 0 ? `Possible duplicate: "${duplicates[0].expense.description}" on the same day for a similar amount.` : null}

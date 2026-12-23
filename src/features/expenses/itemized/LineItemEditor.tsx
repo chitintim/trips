@@ -1,7 +1,8 @@
 import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { currencyWords } from '../editor/readCurrency'
-import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
+import { WhichAmount } from '../editor/WhichAmount'
+import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, answerBox, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
 
 export interface LineItemEditorProps {
   draft: ItemizedDraft
@@ -88,6 +89,9 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
               helperText={asPrinted(line, 'lineTotal')}
             />
           </div>
+
+          <WhichAmount text={line.unitPrice} held={line.unit} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, line.lineNumber, 'unitPrice', text, line.unit!.currency))} />
+          <WhichAmount text={line.lineTotal} held={line.total} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, line.lineNumber, 'lineTotal', text, line.total!.currency))} />
 
           {line.printedField === 'ambiguous' && (
             <Badge variant="warning" wrap>Unclear which field was printed. Please check.</Badge>

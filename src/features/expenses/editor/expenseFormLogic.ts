@@ -6,11 +6,11 @@ import { formatDay } from '../../../lib/time/format'
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney as formatHeadline } from '../../../lib/money'
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
-import { minorIn, heldOf } from './heldMoney'
+import { minorIn, heldOf, askedOf } from './heldMoney'
 import { getCurrencyExponent } from '../../../lib/money'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
-import { headerTextProblems } from '../itemized/itemizedState'
+import { headerTextProblems, itemsAsk } from '../itemized/itemizedState'
 
 const CATEGORY_WORDS: Array<[string, RegExp]> = [
   ['accommodation', /\b(hotel|hostel|airbnb|apartment|chalet|lodge|b&b|campsite|accommodation|rent)\b/i],
@@ -69,7 +69,8 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   const amountMajor = draftAmountMajor(draft)
   // The text is read here only for the words that say why a box could not be read.
   const why = held.minor === null ? parseMoneyInput(draft.amount, draft.currency) : null
-  const amountProblem = (why && !why.ok && !why.empty ? why.reason : null) ?? unsavableAmount(amountMajor, draft.currency)
+  const stillAsked = askedOf(draft.amount, draft.money, draft.currency) ? `Say which amount ${draft.amount} means.` : null
+  const amountProblem = stillAsked ?? (why && !why.ok && !why.empty ? why.reason : null) ?? unsavableAmount(amountMajor, draft.currency)
   const errors: FormErrors = {}
   const hard: boolean[] = []
   const titleBad = draft.description.trim().length === 0
@@ -88,6 +89,11 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   if (amountBad && touched.amount) errors.amount = 'Enter an amount greater than 0'
   if (amountProblem) {
     errors.amount = amountProblem
+    hard.push(true)
+  }
+  // Nothing saves while any box is waiting to be told which amount it means.
+  if (draft.items && itemsAsk(draft.items)) {
+    errors.split = 'An item price could mean two amounts. Open Itemised and say which.'
     hard.push(true)
   }
   if (draft.participantIds.length === 0) {

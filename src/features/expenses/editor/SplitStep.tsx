@@ -4,6 +4,7 @@ import { computeSplits, validateSplitSum, computeNightsWeightSplitEntries, defau
 import { formatMoney } from '../lib/formatMoney'
 import { splitGap, draftAmountMajor } from './expenseFormLogic'
 import { splitLocked } from './editorState'
+import { WhichAmount } from './WhichAmount'
 import { groupedAmount } from '../components/groupedAmount'
 import { decimalOr } from '../../../lib/money/parseMoneyInput'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -19,6 +20,7 @@ export interface SplitStepProps {
   tripStartDate: string
   tripEndDate: string
   onGoToItemized: () => void
+  onReadAs: (text: string, userId: string) => void
   /** Edit mode only: signals that the CURRENT record already has itemized data, so switching away needs the claims guard below. */
   existingItemizedInfo?: { lineItemCount: number; claimCount: number }
   /** Called instead of switching when the user tries to leave itemized mode but items have already been claimed. */
@@ -66,6 +68,7 @@ export function SplitStep({
   tripStartDate,
   tripEndDate,
   onGoToItemized,
+  onReadAs,
   existingItemizedInfo,
   onItemizedSwitchBlocked,
 }: SplitStepProps) {
@@ -193,11 +196,18 @@ export function SplitStep({
 
               {draft.splitMode === 'custom' && (
                 <SplitAmount
+                  key="box"
                   label={`Amount for ${p.user.full_name || p.user.email}`}
                   currency={draft.currency}
                   value={entryValue(p.user_id)}
                   onChange={(value) => updateEntry(p.user_id, value)}
                 />
+              )}
+
+              {draft.splitMode === 'custom' && (
+                <div className="w-full">
+                  <WhichAmount text={entryValue(p.user_id)} held={draft.splitEntries.find((e) => e.userId === p.user_id)?.money} currency={draft.currency} onPick={(text) => onReadAs(text, p.user_id)} />
+                </div>
               )}
 
               {draft.splitMode === 'percentage' && (

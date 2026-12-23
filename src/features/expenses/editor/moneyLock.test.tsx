@@ -12,7 +12,7 @@ import { emptyWizardDraft } from './wizardState'
 const draft = { ...emptyWizardDraft({ today: '2027-01-05', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: ['me'] }), amount: '12', description: 'Dinner', paidBy: 'sam' }
 const props: OneScreenFormProps = {
   draft, onChange: () => {}, participants: [], baseCurrency: 'GBP', today: '2027-01-05', isEdit: true, isSaving: false, onSubmit: () => {}, timelineEvents: [],
-  tripStartDate: '2027-01-01', tripEndDate: '2027-01-08', onGoToItemized: () => {}, receiptSlot: null, currentUserId: 'me',
+  tripStartDate: '2027-01-01', tripEndDate: '2027-01-08', onGoToItemized: () => {}, receiptSlot: null, currentUserId: 'me', onReadAs: () => {},
 }
 
 describe('money lock', () => {

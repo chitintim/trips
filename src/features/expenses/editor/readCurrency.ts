@@ -45,7 +45,9 @@ export interface Pending {
 /** Is a question waiting for an answer? Nothing is saved or itemised while it is. */
 export function pendingCurrency(draft: MoneyDraft): Pending | null {
   const f = draft.figures
-  if (f?.ask && !f.aside && f.currency !== draft.currency) return { kind: 'figures', from: f.currency }
+  // There is a question only while there are figures to ask about: a receipt's, or items that have prices.
+  const there = !!f && f.total > 0 && (f.scanned || (!!draft.items && draft.items.currency === f.currency && hasPrices(draft.items)))
+  if (f?.ask && there && !f.aside && f.currency !== draft.currency) return { kind: 'figures', from: f.currency }
   const box = heldOf(draft.amount, draft.money, draft.currency)
   if (box.minor !== null && box.currency !== draft.currency) return { kind: 'typed', from: box.currency }
   const share = strandedShares(draft)[0]
@@ -126,11 +128,11 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const sharesIn = (list: SplitEntry[]) => sumMinorUnits(list.filter((e) => stranded.some((s) => s.userId === e.userId)).map((e) => e.money!.minor!)) || 0
   const shown = amount ?? (box.minor !== null && box.currency === to ? box : heldMinor(sharesIn(entries), to))
   const lead = f ? (f.scanned ? 'The receipt is in' : 'The items are in') : own ? 'The amount is in' : 'The amounts are in'
-  // No answer offers an amount of nothing: one that would round to nothing is unavailable, and says no amount.
-  const amountWords = (h: Held) => ((h.minor ?? 0) > 0 ? ` — ${words(h)}` : '')
+  // Every answer states an amount in a currency. One that would leave nothing is not offered.
+  const some = (h: Held) => (h.minor ?? 0) > 0
   const keepNumbers: Answer = {
     id: 'keepNumbers',
-    label: `${lead} ${currencyWords(to)}: keep the numbers${amountWords(shown)}`,
+    label: `${lead} ${currencyWords(to)}: keep the numbers — ${words(shown)}`,
     ...(blocked && { unavailable: `${blocked} Keep it in ${currencyWords(from)} instead.` }),
     changes,
     result: {
@@ -146,7 +148,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const backShown = back.currency === from && back.minor !== null ? back : heldMinor(sharesIn(draft.splitEntries), from)
   const keepCurrency: Answer = {
     id: 'keepCurrency',
-    label: `Keep it in ${currencyWords(from)}${amountWords(backShown)}`,
+    label: `Keep it in ${currencyWords(from)} — ${words(backShown)}`,
     changes: [],
     result: {
       currency: from,
@@ -160,7 +162,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
     },
   }
 
-  const answers: Answer[] = [keepNumbers]
+  const answers: Answer[] = some(shown) ? [keepNumbers] : []
   // A third answer only when the box holds another amount the person typed in the chosen currency.
   if (f && own && box.currency === to && box.minor !== null && box.minor > 0 && fromMinorUnits(box.minor, to) !== fromMinorUnits(own.minor ?? 0, from)) {
     const n = pricedCount(items)
@@ -172,7 +174,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
       result: { figures: { ...f, aside: true } },
     })
   }
-  answers.push(keepCurrency)
+  if (some(backShown)) answers.push(keepCurrency)
 
   // After "keep the numbers" nothing was "read as" or "entered as" this: say only what is so.
   const question = f?.relabelled

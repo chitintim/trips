@@ -75,7 +75,7 @@ describe('explainMoneyPosition: Sicily', () => {
     expect(eq.remainingToPay).toBe(1698.61)
     expect(eq.headline.kind).toBe('owe')
     expect(eq.headline.text).toBe('You owe £1,698.61')
-    expect(eq.headline.note).toBe('£3,000.00 sent — waiting for Alex and Ben to confirm')
+    expect(eq.headline.note).toBe('£3,000.00 sent, waiting for Alex and Ben to confirm')
     // the confirmed arithmetic is unchanged
     expect(eq.net).toBe(-4698.61)
   })
@@ -86,7 +86,7 @@ describe('explainMoneyPosition: Sicily', () => {
     expect(eq.headline).toEqual({
       kind: 'sent_waiting',
       amount: 4698.61,
-      text: '£4,698.61 sent — waiting for Alex to confirm',
+      text: '£4,698.61 sent, waiting for Alex to confirm',
       note: null,
     })
     expect(eq.headline.text).not.toMatch(/You owe/)
@@ -123,7 +123,7 @@ describe('explainMoneyPosition: being owed', () => {
     expect(eq.receivedWaiting).toBe(3000)
     expect(eq.remainingToReceive).toBe(2844.52)
     expect(eq.headline.text).toBe("You're owed £2,844.52")
-    expect(eq.headline.note).toBe("Alex says they've paid you £3,000.00 — confirm receipt")
+    expect(eq.headline.note).toBe('£3,000.00 more is waiting for you to confirm.')
   })
   it('all of it reported paid: confirm receipt headline', () => {
     const eq = explain([pay('r', ALEX, ME, 3000, 'marked_paid'), pay('r2', BEN, ME, 2844.52, 'marked_paid')])
@@ -241,26 +241,26 @@ describe('D3/E3: money in another currency is never read 1:1', () => {
     expect(eq.headline.note).toBeNull()
     expect(eq.excludedForeign.map((p) => p.id)).toEqual(['yen'])
   })
-  it('with a rate it is converted and marked ≈', () => {
-    const eq = explainMoneyPosition({ ...base, fxRates: { JPY: 0.0052 } })
-    expect(eq.sentWaiting).toBe(26)
-    expect(eq.remainingToPay).toBe(74)
-    expect(eq.waitingConverted).toBe(true)
-    expect(eq.headline.note).toBe('≈£26.00 sent — waiting for Alex to confirm')
-    expect(eq.excludedForeign).toEqual([])
+  it('is in no figure, only listed (review 115 section 1.2: the trip’s currency only)', () => {
+    const eq = explainMoneyPosition(base)
+    expect([eq.position, eq.remainingToPay, eq.receivedWaiting]).toEqual([-100, 100, 0])
   })
 
-  it('Sicily: sent waiting twice the debt (duplicate rows) is an overpayment, flagged as possible duplicates', () => {
+  // Changed on purpose by review 115: two payments that look like the same one count once, so this is no longer an overpayment.
+  it('Sicily: the same payment sent twice is counted once, and warned about', () => {
     const rows = [pay('d1', ME, ALEX, 2349.3, 'marked_paid'), pay('d2', ME, ALEX, 2349.3, 'marked_paid')]
     const eq = explainMoneyPosition({ expenses: [villa], settlements: [...confirmedBack, ...rows], participantUserIds: PEOPLE, currentUserId: ME, baseCurrency: 'GBP', names: NAMES })
     expect(eq.ledgerAmount).toBeCloseTo(4698.61, 2)
-    expect(eq.sentWaiting).toBeCloseTo(4698.6, 2)
+    expect(eq.sentWaiting).toBe(2349.3)
     expect(eq.hasDuplicatePayments).toBe(true)
-    const more = explainMoneyPosition({ expenses: [villa], settlements: [...confirmedBack, ...rows, pay('d3', ME, BEN, 100, 'marked_paid')], participantUserIds: PEOPLE, currentUserId: ME, baseCurrency: 'GBP', names: NAMES })
-    expect(more.headline.kind).toBe('overpaid')
-    expect(more.headline.text).toMatch(/^You've sent £\d/)
-    expect(more.headline.text).toMatch(/more than you owe$/)
-    expect(more.overpaid).toBeCloseTo(99.99, 1)
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', note: '£2,349.30 sent, waiting for Alex to confirm · Two payments of £2,349.30 to Alex look like the same one, so one is counted.' })
+  })
+
+  it('sent beyond the debt by payments that are not look-alikes is an overpayment', () => {
+    const rows = [pay('d1', ME, ALEX, 4698.61, 'marked_paid'), pay('d2', ME, BEN, 100, 'marked_paid')]
+    const eq = explainMoneyPosition({ expenses: [villa], settlements: [...confirmedBack, ...rows], participantUserIds: PEOPLE, currentUserId: ME, baseCurrency: 'GBP', names: NAMES })
+    expect(eq.headline).toMatchObject({ kind: 'overpaid', amount: 100, text: "You've sent £100.00 more than you owe" })
+    expect(eq.hasDuplicatePayments).toBe(false)
   })
 })
 
@@ -271,16 +271,16 @@ describe('explainMoneyPosition: a payment the receiver says has not arrived', ()
     expect(eq.sentWaiting).toBe(2000)
     expect(eq.remainingToPay).toBe(2698.61)
     expect(eq.headline.kind).toBe('owe')
-    expect(eq.headline.note).toBe("£2,000.00 sent — waiting for Alex to confirm · Alex says £2,000.00 hasn't arrived")
+    expect(eq.headline.note).toBe("Alex says £2,000.00 hasn't arrived")
   })
   it('receiver side reads "You said ... hasn\'t arrived"', () => {
     const eq = explain([disputed(pay('r', ALEX, ME, 3000, 'marked_paid'))])
     expect(eq.receivedWaiting).toBe(3000)
-    expect(eq.headline.note).toBe("You said £3,000.00 from Alex hasn't arrived — waiting for Alex")
+    expect(eq.headline.note).toBe("You said £3,000.00 from Alex hasn't arrived. It is still counted as sent.")
   })
   it('mixed: undisputed and disputed notes are both shown', () => {
     const eq = explain([disputed(pay('r', ALEX, ME, 3000, 'marked_paid')), pay('r2', BEN, ME, 1000, 'marked_paid')])
-    expect(eq.headline.note).toBe("Ben says they've paid you £1,000.00 — confirm receipt · You said £3,000.00 from Alex hasn't arrived — waiting for Alex")
+    expect(eq.headline.note).toBe("£1,000.00 more is waiting for you to confirm. You said £3,000.00 from Alex hasn't arrived. It is still counted as sent.")
   })
   it('a stale flag on a confirmed or suggested row changes nothing', () => {
     const a = explain([...confirmedBack, pay('p1', ME, ALEX, 2000, 'marked_paid')])

@@ -10,7 +10,7 @@ import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
 import { ADD_EXPENSE_LABEL } from '../quick-capture/addExpenseEntry'
 import { ExpenseDetailSheet } from '../expenses-tab/ExpenseDetailSheet'
 import { disputeSupported, isDisputed } from '../settle-up/paymentDispute'
-import { computePendingMismatches, computeSuggestedPayments } from '../settle-up/settleUpLogic'
+import { computePendingMismatches, computeRemainingSuggestions, computeSuggestedPayments } from '../settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../settle-up/settleUpPeople'
 import { useAuth } from '../../../hooks/useAuth'
 import { useTripPermissions } from '../../../hooks/useTripPermissions'
@@ -28,6 +28,7 @@ import { PayReturnPrompt } from '../settle-up/pay/PayReturnPrompt'
 import { usePendingPayment } from '../settle-up/pay/pendingPayment'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
+import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
 import { EMPTY_FILTERS, applyExpenseFilters, searchExpenses } from '../expenses-tab/ExpenseFilters'
 import { applySettlementFilters, groupMoneyFeedByDay, isFeedSettlement } from '../lib/settlementFeed'
@@ -114,6 +115,16 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     return computePendingMismatches(settlements, computeSuggestedPayments(expenses, settlements, people, trip.base_currency, true, carryovers), trip.base_currency)
   }, [toConfirm.length, inputsSettled, expenses, settlements, carryovers, trip.base_currency, participants, allParticipants])
 
+  // "Did you pay?" says when what is suggested has changed since the pay button was tapped, as on Settle up (not once frozen).
+  const suggestedNowMinor = isFrozen
+    ? undefined
+    : (toUserId: string) => {
+        const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency: trip.base_currency, active: participants, all: allParticipants })
+        return computeRemainingSuggestions(expenses, settlements, people, trip.base_currency, true, carryovers)
+          .filter((t) => t.from === user?.id && t.to === toUserId)
+          .reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
+      }
+
   // An expense is edited against the version the editor opens on, so it never opens on the cached list: the person's own claim, answer or leftover
   // share (here, on Who had what, or from an email link) may have moved it since, and their first save would then be refused as somebody else's change.
   // Offline, or if the read fails, the copy on screen is used: the database still refuses a stale save.
@@ -194,7 +205,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   return (
     <div className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
-      {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} />}
+      {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} suggestedNowMinor={inputsSettled ? suggestedNowMinor : undefined} />}
 
       {toConfirm.map((s, i) => (
         <PaymentToConfirmCard
@@ -243,7 +254,9 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         </p>
       )}
 
+      {/* 8px between "Add expense" and what is under it, taken from the gap above so the list starts no lower. */}
       <Section
+        className="-mt-2"
         title="Expenses"
         action={
           !moneyLocked && expenses.length + settlements.length > 0 ? (
@@ -253,7 +266,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           ) : undefined
         }
       >
-        <div className="space-y-3">
+        <div className="space-y-3 pt-2">
           {expenses.length >= SEARCH_FROM && (
             <Input id="find-expense" type="search" aria-label="Find an expense" placeholder="Find an expense" value={search} onChange={(e) => setSearch(e.target.value)} />
           )}

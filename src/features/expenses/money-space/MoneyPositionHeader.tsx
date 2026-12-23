@@ -1,15 +1,16 @@
 import { formatDateShort } from '../../../lib/time'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useTrips } from '../../../lib/queries/useTrip'
 import { Banner, Button, Card, Icon, Modal, Row, UserAvatar } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
-import { positionSentence } from './positionSentence'
+import { positionParagraphs } from './positionSentence'
 import { myPayments, paymentWords } from './myPayments'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
 import type { PairwiseLedgerEntry } from './moneyPosition'
+import { countWaiting, findDuplicatePayments } from '../../../lib/money/position'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -52,10 +53,15 @@ function ledgerDateLabel(date: string): string {
   return formatDateShort(date)
 }
 
+/** Said under a person's lines when a second look-alike payment was left out of them. */
+const COUNTED_ONCE = 'A payment that looks recorded twice is counted once.'
+
 /** What a non-expense ledger entry IS, viewer-relative: sign already encodes direction (+ = the current user paid / is owed more). */
 function ledgerEntryLabel(entry: PairwiseLedgerEntry, counterpartyName: string): string {
   if (entry.kind === 'carryover') return 'Carried over from another trip'
-  return entry.amountMinor >= 0 ? `You paid ${counterpartyName}` : `${counterpartyName} paid you`
+  const sent = entry.amountMinor >= 0
+  const words = sent ? `You paid ${counterpartyName}` : `${counterpartyName} paid you`
+  return entry.pending ? `${words} · waiting for ${sent ? counterpartyName : 'you'} to confirm` : words
 }
 
 /**
@@ -125,10 +131,17 @@ function PositionCard({
   }, [expenses, settlements, carryovers, participants, allParticipants, currentUserId, baseCurrency, frozen, inputsSettled, tripNames])
   const view = explained?.view ?? null
   const equation = explained?.equation
-  const sentence = equation ? positionSentence(equation) : null
-  // The sentence already says what is waiting. The headline's second line stays where it says more: sent too much, "hasn't arrived", changed since frozen.
+  const sentence = equation ? positionParagraphs(equation) : []
+  // The sentence already says what is waiting. The headline's second line stays where it says more: sent too much, "hasn't arrived", changed since
+  // frozen, a payment waiting the other way ("Confirm it first."), and a payment that looks recorded twice.
   const noteAddsSomething =
-    !!equation && (equation.stale || equation.overpaid > 0 || [...equation.sentPayments, ...equation.receivedPayments].some((p) => p.disputed))
+    !!equation &&
+    (equation.stale ||
+      equation.overpaid > 0 ||
+      (equation.position < 0 && equation.receivedWaiting > 0) ||
+      (equation.position > 0 && equation.sentWaiting > 0) ||
+      equation.hasDuplicatePayments ||
+      [...equation.sentPayments, ...equation.receivedPayments].some((p) => p.disputed))
 
   const nameOf = (id: string) => byUserId.get(id)?.user?.full_name || (byUserId.get(id)?.user ? 'Someone' : 'Former member')
   const toPayWords =
@@ -151,16 +164,16 @@ function PositionCard({
   // Frozen and square: the pair figures are routing and old rounding, not debts, so none are listed (see visiblePairRows).
   const perPerson = visiblePairRows(position.perPerson, { frozen, square: !!view?.square, toleranceMinor: 0 })
 
-  // Same merged real-settlements + usable-carryovers list computeMoneyPosition
-  // fed computePairwiseBreakdown -- the per-pair ledger must read the same
-  // rows or its lines wouldn't sum to the net shown on the row above.
+  // The same people and usable carryovers computeMoneyPosition used -- the
+  // per-pair ledger must read the same rows or its lines wouldn't sum to the
+  // net shown on the row above. It counts the waiting payments itself.
   const settlementsWithCarryovers = useMemo(
     () =>
       mergeSettlementsWithUsableCarryovers(
         settlements,
         carryovers,
         baseCurrency,
-        withMoneyParticipants(participants.map((p) => p.user_id), expenses, settlements, baseCurrency, carryovers)
+        withMoneyParticipants(participants.map((p) => p.user_id), expenses, countWaiting(settlements, baseCurrency), baseCurrency, carryovers)
       ),
     [expenses, settlements, carryovers, baseCurrency, participants]
   )
@@ -188,7 +201,7 @@ function PositionCard({
 
   return (
     <Card noPadding>
-      <div className="space-y-3 p-4">
+      <div className="space-y-2 px-4 py-3">
         <div>
           <h2 className="break-words text-[var(--text-primary)]">
             {square ? (
@@ -203,7 +216,16 @@ function PositionCard({
             )}
           </h2>
           {line && <p className="text-meta text-[var(--text-secondary)]">{line}</p>}
-          {!square && sentence && <p className="text-meta text-[var(--text-secondary)]" data-testid="position-sentence">{sentence}</p>}
+          {!square && sentence.length > 0 && (
+            <div className="text-meta text-[var(--text-secondary)]" data-testid="position-sentence">
+              {sentence.map((p, i) => (
+                <Fragment key={p}>
+                  {i > 0 && ' '}
+                  <p>{p}</p>
+                </Fragment>
+              ))}
+            </div>
+          )}
           {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
         </div>
 
@@ -311,11 +333,12 @@ function PositionCard({
                   const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')
                   const theyOweMe = row.netMinor > 0
                   const isOpen = expandedPersonId === row.userId
-                  const all = isOpen
-                    ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency)
-                    : []
-                  // Payments nobody has confirmed are not counted, so they are not lines here; the note below says so.
-                  const ledger = all.filter((e) => !e.pending)
+                  const ledger = isOpen ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency) : []
+                  const twice =
+                    isOpen &&
+                    findDuplicatePayments(settlements, baseCurrency).some(
+                      (g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid') && [g.from, g.to].includes(row.userId) && [g.from, g.to].includes(currentUserId ?? '')
+                    )
                   return (
                     <div key={row.userId} className="row-line">
                       <Row
@@ -346,7 +369,7 @@ function PositionCard({
                           <p className="text-meta text-[var(--text-muted)]">
                             + raises what {personName} owes you · − lowers it
                           </p>
-                          {all.length > ledger.length && <p className="text-meta text-[var(--text-muted)]">Payments still to confirm are not in these lines.</p>}
+                          {twice && <p className="text-meta text-[var(--text-muted)]">{COUNTED_ONCE}</p>}
                         </div>
                       )}
                     </div>

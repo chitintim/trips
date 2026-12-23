@@ -1,6 +1,6 @@
 /**
- * One debt, said the same wherever it is said: Money's headline, "How this adds up", Settle up, Today (on the trip and after it). The reverse
- * direction of a waiting payment is a known fault (review/115 section 1), held in src/lib/cost/samePosition.test.ts.
+ * One debt, said the same wherever it is said: Money's headline, "How this adds up", Settle up, Today (on the trip and after it). Also with a
+ * payment waiting in the other direction, and with one larger than the debt (review 115 section 1), for both people.
  * Trip cards carry counts, not amounts, so there is no figure on them to disagree.
  */
 import type { Page } from '@playwright/test'
@@ -69,3 +69,46 @@ test('somebody who is owed: Money, the sum, Settle up and Today', async ({ page,
   await expect(card).toContainText("You're owed")
   await expect(card).toContainText('£5,769.79')
 })
+
+/** Priya owes Olivia £100.00 and nothing else is on the trip, then one payment that nobody has confirmed. */
+async function debtOf100(page: Page, mock: MockBackend, who: 'priya' | 'olivia', from: 'priya' | 'olivia', amount: number, when: 'during' | 'after') {
+  await japow(page, mock, who, when)
+  const [expense] = mock.db.expenses.filter((e) => e.trip_id === D.japow && e.currency === 'GBP' && !e.ai_parsed)
+  const id = expense.id
+  mock.db.expenses = [Object.assign(expense, { paid_by: P.olivia, amount: 200, base_currency_amount: 200, description: 'Chalet deposit' })]
+  mock.db.expense_splits = [P.olivia, P.priya].map((user_id, i) => ({ id: `split-${i}`, expense_id: id, user_id, amount: 100, base_currency_amount: 100, percentage: null, split_type: 'equal' }))
+  mock.db.expense_line_items = []
+  mock.db.expense_item_claims = []
+  mock.db.settlement_carryovers = []
+  const to = from === 'priya' ? 'olivia' : 'priya'
+  mock.db.settlements = [{ ...mock.db.settlements.find((s) => s.trip_id === D.japow)!, from_user_id: P[from], to_user_id: P[to], amount, currency: 'GBP', status: 'marked_paid', receipt_disputed_at: null, notes: null, settled_at: NOW, created_at: NOW, created_by: P[from] }]
+}
+
+const WAITING = [
+  {
+    name: 'a payment waiting the other way (Olivia sent Priya £40.00)', from: 'olivia', sent: 40, figure: '£140.00',
+    priya: 'You owe £140.00', olivia: "You're owed £140.00",
+  },
+  {
+    name: 'a payment larger than the debt (Priya sent £150.00)', from: 'priya', sent: 150, figure: '£50.00',
+    priya: "You've sent £50.00 more than you owe", olivia: 'You owe £50.00',
+  },
+] as const
+
+for (const c of WAITING) {
+  for (const who of ['priya', 'olivia'] as const) {
+    test(`${c.name}: ${who} reads ${c.figure} on Money, the sum and Settle up`, async ({ page, mock }) => {
+      await debtOf100(page, mock, who, c.from, c.sent, 'during')
+      await moneySays(page, c[who], c.figure, who === 'priya' ? 'Olivia' : 'Priya')
+    })
+
+    test(`${c.name}: ${who} reads ${c.figure} on Today, on the trip and after it`, async ({ page, mock }) => {
+      await debtOf100(page, mock, who, c.from, c.sent, 'during')
+      await page.goto(J)
+      await expect(page.locator('main')).toContainText(c.figure)
+      await debtOf100(page, mock, who, c.from, c.sent, 'after')
+      await page.goto(J)
+      await expect(page.getByTestId('settle-status-card')).toContainText(c.figure)
+    })
+  }
+}

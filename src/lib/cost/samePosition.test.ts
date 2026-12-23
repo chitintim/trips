@@ -29,11 +29,7 @@ describe('the ordinary cases say one figure', () => {
   })
 })
 
-/*
- * A KNOWN FAULT, ruled in .claude/improvement-push/review/115-lead-rulings-round3.md section 1: a payment waiting in the OTHER direction
- * is counted by Settle up and ignored by the headline. The ruled figure is £140. When the money package lands, `it.fails` starts to
- * fail: change it to `it`.
- */
+/* Review 115 section 1: a payment waiting in the OTHER direction is counted by both (it once was by Settle up only). */
 describe('a payment waiting in the reverse direction (115 §1)', () => {
   const reverse = [pay('me', 'alex', 40, 'marked_paid')]
 
@@ -41,7 +37,7 @@ describe('a payment waiting in the reverse direction (115 §1)', () => {
     expect(settleUp(reverse)).toEqual([['alex', 'me', 140]])
   })
 
-  it.fails('the headline says the same figure', () => {
+  it('the headline says the same figure', () => {
     expect(headline(reverse)).toMatchObject({ kind: 'owe', amount: 140 })
   })
 })

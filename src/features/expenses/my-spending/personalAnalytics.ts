@@ -7,7 +7,8 @@
 import { addDays, diffDays, isYmd } from '../../../lib/time/ymd'
 import { shortDayLabel } from '../../../lib/tripWindow'
 import { fromMinorUnits } from '../../../lib/money'
-import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../lib/balances'
+import { computeBalances, expenseLedgerLines, withMoneyParticipants } from '../lib/balances'
+import { positions } from '../../../lib/money/position'
 import type { ExpenseCategory } from '../types'
 import { ALL_CATEGORIES } from '../lib/categoryStyle'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -36,23 +37,23 @@ export function computePersonalOverview(
   tripEndDate: string,
   /** Folded cross-trip carryovers for this trip -- included so netBalanceMajor agrees with the Money header/Settle Up (a carryover-blind figure overshoots, even sign-flips, once a carryover-inclusive settlement is paid). */
   carryovers: SettlementCarryover[] = [],
-  /** The trip's balances are frozen: a few pence of old rounding in the net balance reads as settled. */
+  /** The trip's balances are frozen: a few pence of old rounding in the position reads as settled. */
   frozen = false
 ): PersonalOverviewStats {
-  const computed = computeBalances(
+  const { balances, groupTotalMinor, expensesMissingRate } = computeBalances(
     expenses,
     settlements,
     withMoneyParticipants(allParticipantIds, expenses, settlements, baseCurrency, carryovers),
     baseCurrency,
     carryovers
   )
-  const { groupTotalMinor, expensesMissingRate } = computed
-  const balances = frozen ? settleFrozenDrift(computed.balances, expenses, settlements, baseCurrency) : computed.balances
   const mine = balances.find((b) => b.userId === userId)
+  // "Net balance" is where the person stands, waiting payments counted: the same figure as Money and Settle up.
+  const stands = positions({ expenses, settlements, participantIds: allParticipantIds, baseCurrency, carryovers, frozen }).get(userId) ?? 0
 
   const totalPaidMajor = fromMinorUnits(mine?.totalPaidMinor ?? 0, baseCurrency)
   const myShareMajor = fromMinorUnits(mine?.totalOwedMinor ?? 0, baseCurrency)
-  const netBalanceMajor = fromMinorUnits(mine?.netBalanceMinor ?? 0, baseCurrency)
+  const netBalanceMajor = fromMinorUnits(stands, baseCurrency)
   const sharePercentOfTrip = groupTotalMinor > 0 ? ((mine?.totalOwedMinor ?? 0) / groupTotalMinor) * 100 : 0
   const days = tripDurationDaysInclusive(tripStartDate, tripEndDate)
 

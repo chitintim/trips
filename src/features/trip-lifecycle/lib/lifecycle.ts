@@ -45,7 +45,10 @@ export interface PersonBalance {
   netBalanceMinor: number
 }
 
-/** One sentence per thing in the way. `balances` (everyone's, in the trip currency) lets a balance name who to pay. */
+/**
+ * One sentence per thing in the way. Whether something is in the way is the database's answer (received payments only); the amounts said are
+ * each person's position (`balances`, waiting payments counted: lib/money/position), which also lets a balance name who to pay.
+ */
 export function blockerSentences(blockers: LeaveBlocker[], balances: PersonBalance[] | null, userId: string): string[] {
   return blockers.flatMap((b) => {
     switch (b.code) {
@@ -65,7 +68,10 @@ export function blockerSentences(blockers: LeaveBlocker[], balances: PersonBalan
       }
       case 'balance': {
         const currency = b.currency as string
-        const net = Number(b.net_minor)
+        const stands = balances?.find((p) => p.userId === userId)?.netBalanceMinor
+        const net = stands ?? Number(b.net_minor)
+        // Nothing left once the waiting payments are counted: "hasn't confirmed your payment yet" says all there is to say.
+        if (net === 0) return []
         const named = balances
           ? minimizeTransactions(
               balances.map((p) => ({ userId: p.userId, name: p.name, netBalance: fromMinorUnits(p.netBalanceMinor, currency) })),

@@ -215,7 +215,11 @@ test('without signal Add still opens: an expense can be started, the rest says w
   await note.click({ force: true })
   await expect(list).toBeVisible()
   await expense.click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: /enter/i }).or(page.getByRole('textbox', { name: 'Amount' })).first()).toBeVisible()
+  const form = page.getByRole('dialog').last()
+  const byHand = form.getByRole('button', { name: /yourself|by hand|manually/i })
+  await expect(byHand.or(page.getByRole('textbox', { name: 'Amount' })).first()).toBeVisible()
+  if (await byHand.count()) await byHand.first().click()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toBeVisible()
 })
 
 test('the skip link comes first and takes the focus past the header', async ({ page, mock, browserName }) => {

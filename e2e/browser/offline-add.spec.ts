@@ -14,6 +14,7 @@ async function cutAfterLoading(page: Page, mock: MockBackend, path: string) {
   await page.goto(path)
   await expect(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true }).first()).toBeVisible()
   // The form's files have to be on the phone before the signal goes (the app fetches them while idle).
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /ExpenseEditorWizard-[\w-]+\.js$/.test(e.name)))
   await page.waitForLoadState('networkidle')
   await page.context().setOffline(true)
   await expect(page.getByText(/no signal/i).first()).toBeVisible()

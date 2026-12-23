@@ -69,6 +69,21 @@ export async function dropCopy(userId: string, tripId: string, known?: SavedCopy
   }
 }
 
+/**
+ * The codes are no longer this person's (`get_trip_essentials` answered null): the kept copy of them goes now, not at the next write, and so do
+ * the trip's kept booking files.
+ */
+export async function dropCodes(userId: string, tripId: string): Promise<void> {
+  const copy = await dbGet<SavedCopy>(copyKey(userId, tripId))
+  if (copy) await dbPut(copyKey(userId, tripId), { ...copy, queries: copy.queries.filter((q) => q.queryKey[2] !== 'essentials') })
+  try {
+    const cache = await caches.open(KEPT_FILES_CACHE)
+    for (const request of await cache.keys()) if (decodeURIComponent(request.url).includes(`/__kept-files/${tripId}/`)) await cache.delete(request)
+  } catch {
+    /* Cache Storage unavailable */
+  }
+}
+
 /** The ids of the trips saved for this person. */
 export async function savedTripIds(userId: string): Promise<string[]> {
   const prefix = copyKey(userId, '')

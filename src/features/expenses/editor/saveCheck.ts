@@ -3,9 +3,9 @@
  * against what is stored NOW (never the copy the form opened with). Pure: the component feeds it two reads, the pglite test the same from the database.
  */
 import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
-import { convertToBaseMinor } from '../../../lib/money/ledger'
+import { convertToBaseMinor, planShares } from '../../../lib/money/ledger'
 import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
-import { receiptEffects, type PersonChange, type TripPerson } from '../itemized/receiptEffects'
+import { receiptEffects, receiptClaimParts, type PersonChange, type TripPerson } from '../itemized/receiptEffects'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Owed, OwedRow } from './OwedList'
@@ -156,7 +156,7 @@ export function checkReceiptSave(input: {
   const newly = (write.header.participant_ids ?? []).filter((id) => !active.includes(id) && !already.includes(id))
   if (newly.length) return { blocked: `${listed(newly.map(nameOf))} left the trip while you were editing. Untick them to save.`, notices: [], changes: [], text: null, expected: {} }
   if ((e.line_items ?? []).length === 0) return { blocked: null, notices: since.notices, changes: [], text: since.notices.join(' ') || null, expected: {} }
-  const everyone = receiptEffects({
+  const saving: Parameters<typeof receiptEffects>[0] = {
     lines: e.line_items,
     claims: e.claims,
     currency: e.currency,
@@ -171,7 +171,8 @@ export function checkReceiptSave(input: {
       people: write.header.participant_ids === undefined ? 'keep' : write.header.participant_ids,
       lines: write.lines,
     },
-  })
+  }
+  const everyone = receiptEffects(saving)
   const changes = everyone.filter((c) => c.userId !== me)
   const expected = owedBy(e)
   delete expected[me]
@@ -188,6 +189,7 @@ export function checkReceiptSave(input: {
   const [currency, was] = [write.header.currency, toMinorUnits(Number(e.amount), e.currency)]
   const total = write.lines.reduce((sum, l) => sum + toMinorUnits(l.total_amount, currency), 0)
   const newRate = write.header.fx_rate === undefined ? e.fx_rate : write.header.fx_rate
+  const parts = receiptClaimParts(saving)
   const rows = owedList({
     people: now.people,
     payer: write.header.paid_by,
@@ -196,7 +198,12 @@ export function checkReceiptSave(input: {
     baseCurrency: input.baseCurrency,
     oldRate: e.fx_rate,
     newRate,
-    amounts: Object.entries(expected).map(([userId, after]) => ({ userId, was: owedBy(e)[userId] ?? 0, now: after })),
+    // In the trip's currency a receipt is counted claim by claim.
+    amounts: Object.entries(expected).map(([userId, after]) => {
+      const inBase = (list: number[] | undefined, from: string, rate: number | null | undefined) =>
+        from === input.baseCurrency || !rate ? undefined : (list ?? []).reduce((sum, part) => sum + convertToBaseMinor(part, from, input.baseCurrency, rate), 0)
+      return { userId, was: owedBy(e)[userId] ?? 0, now: after, wasBase: inBase(parts.before.get(userId), e.currency, e.fx_rate), nowBase: inBase(parts.after.get(userId), currency, newRate) }
+    }),
   })
   const names = (pick: (c: PersonChange) => boolean) => changes.filter(pick).map((c) => plain(c.userId))
   const leftovers = names((c) => c.leftovers)
@@ -241,9 +248,21 @@ export function summaryLines(input: {
   return rateMoves ? [total, 'The exchange rate changes too.'] : [total]
 }
 
+/**
+ * A plain split in the trip's currency as the ledger counts it: the total converted once and shared out by largest remainder over the own-currency shares.
+ * Null where there is no rate.
+ */
+export function plainBases(input: { total: number; splits: Array<{ userId: string; minor: number }>; payer: string; currency: string; base: string; rate: number | null | undefined }): Map<string, number> | null {
+  const { total, splits, payer, currency, base, rate } = input
+  if (currency !== base && !rate) return null
+  const inBase = currency === base ? total : convertToBaseMinor(total, currency, base, rate!)
+  return planShares(inBase, splits.map((s) => ({ userId: s.userId, amountSrcMinor: s.minor })), payer)
+}
+
 /** One row per person whose figure moves: in the trip's currency where there is a rate, with the expense's own beside it. Amounts are minor units. */
 export function owedList(input: {
-  amounts: Array<{ userId: string; was: number; now: number }>
+  /** `wasBase` / `nowBase`: the same in the trip's currency, as the ledger counts it for this kind of split. */
+  amounts: Array<{ userId: string; was: number; now: number; wasBase?: number; nowBase?: number }>
   people: TripPerson[]
   payer: string
   nameOf: NameOf
@@ -260,8 +279,8 @@ export function owedList(input: {
     const row = { userId: a.userId, name: plainName(nameOf(a.userId)), paid: a.userId === payer, left: people.some((p) => p.user_id === a.userId && p.active === false) }
     const own = { was: formatMoneyMinor(a.was, wasCurrency), now: formatMoneyMinor(a.now, currency) }
     const inTrip = (minor: number, from: string, rate: number | null | undefined) => (from === baseCurrency ? minor : rate ? convertToBaseMinor(minor, from, baseCurrency, rate) : null)
-    const was = inTrip(a.was, wasCurrency, oldRate)
-    const is = inTrip(a.now, currency, newRate)
+    const was = a.wasBase ?? inTrip(a.was, wasCurrency, oldRate)
+    const is = a.nowBase ?? inTrip(a.now, currency, newRate)
     const moved = a.was !== a.now || (wasCurrency !== currency && a.now !== 0)
     if (currency === baseCurrency || was === null || is === null) {
       if (moved) rows.push({ ...row, ...own })

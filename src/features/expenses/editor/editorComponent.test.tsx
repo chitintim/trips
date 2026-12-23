@@ -1418,7 +1418,7 @@ describe('tenth review: what the screen hands to the save', () => {
     editor({ editingExpense: savedDinner({ fx_rate: 0.005, rate_source: 'auto' }) })
     await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
     await click('Save, then who had what')
-    expect(vi.mocked(fxForExpenseEdit).mock.calls.at(-1)![0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 3300 })
+    expect(vi.mocked(fxForExpenseEdit).mock.calls.slice(-1)[0][0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 3300 })
   })
 
   it("and for a new receipt's", async () => {
@@ -1430,7 +1430,7 @@ describe('tenth review: what the screen hands to the save', () => {
     await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
     await type(screen.getByRole('textbox', { name: 'Line total' }), '900')
     await click('Save, then who had what')
-    expect(vi.mocked(resolveExpenseFxFields).mock.calls.at(-1)![0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 900 })
+    expect(vi.mocked(resolveExpenseFxFields).mock.calls.slice(-1)[0][0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 900 })
     expect(writes.itemised).toHaveBeenCalledTimes(1)
   })
 

@@ -34,7 +34,7 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { NOBODY_CHOSEN, asSeen, itemisedPeople, onTrip, leftTheTrip, allowedPeople, retainedPeople, savedPeople, refusedPeople } from './people'
-import { checkReceiptSave, checkSplitSave, owedList, summaryLines, ownShareNote, RATE_CHANGES, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
+import { checkReceiptSave, checkSplitSave, owedList, plainBases, summaryLines, ownShareNote, RATE_CHANGES, changedSince, clearedUnsaid, CHANGED_WHILE_DECIDING, GONE, differsFromSaid, type Check, type Snapshot } from './saveCheck'
 import { readFresh } from './freshReceipt'
 import { OwedList, type Owed } from './OwedList'
 import { owedTitle } from './owedWords'
@@ -620,8 +620,12 @@ export function ExpenseEditorWizard({
         const minor = (list: Array<{ user_id: string; amount: number }>, id: string, currency: string) => toMinorUnits(Number(list.find((s) => s.user_id === id)?.amount ?? 0), currency)
         const ids = [...new Set([...(was.splits ?? []), ...splitRows].map((s) => s.user_id))]
         const amounts = ids.map((userId) => ({ userId, was: minor(was.splits ?? [], userId, was.currency), now: minor(splitRows, userId, seen.currency) }))
+        // In the trip's currency, as the ledger will share it out (over everyone, the person saving included).
+        const bases = (list: Array<{ user_id: string; amount: number }>, total: number, currency: string, rate: number | null | undefined, payer: string) =>
+          currency === trip.base_currency ? null : plainBases({ total: toMinorUnits(total, currency), splits: list.map((s) => ({ userId: s.user_id, minor: toMinorUnits(Number(s.amount), currency) })), payer, currency, base: trip.base_currency, rate })
+        const [before, after] = [bases(was.splits ?? [], Number(was.amount), was.currency, was.fx_rate, was.paid_by), bases(splitRows, amountMajor, seen.currency, fx.forSplits.fx_rate, seen.paidBy)]
         const listed = owedList({
-          amounts: amounts.filter((a) => a.userId !== user.id),
+          amounts: amounts.filter((a) => a.userId !== user.id).map((a) => ({ ...a, ...(before && { wasBase: before.get(a.userId) ?? 0 }), ...(after && { nowBase: after.get(a.userId) ?? 0 }) })),
           people: stored.people,
           payer: seen.paidBy,
           nameOf,
@@ -797,8 +801,16 @@ export function ExpenseEditorWizard({
     if (!wasItemized) {
       // A plain split turned into items: nobody owes anything for it until they say what they had.
       const others = (now.expense.splits ?? []).filter((r) => r.user_id !== user.id)
+      const held = plainBases({
+        total: toMinorUnits(Number(now.expense.amount), now.expense.currency),
+        splits: (now.expense.splits ?? []).map((r) => ({ userId: r.user_id, minor: toMinorUnits(Number(r.amount), now.expense.currency) })),
+        payer: now.expense.paid_by,
+        currency: now.expense.currency,
+        base: trip.base_currency,
+        rate: now.expense.fx_rate,
+      })
       const rows = owedList({
-        amounts: others.map((r) => ({ userId: r.user_id, was: toMinorUnits(Number(r.amount), now.expense.currency), now: 0 })),
+        amounts: others.map((r) => ({ userId: r.user_id, was: toMinorUnits(Number(r.amount), now.expense.currency), now: 0, ...(now.expense.currency !== trip.base_currency && held && { wasBase: held.get(r.user_id) ?? 0, nowBase: 0 }) })),
         people: now.people,
         payer: header.paid_by,
         nameOf,

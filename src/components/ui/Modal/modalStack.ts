@@ -22,6 +22,8 @@ export interface SheetRegistration {
   historyKey?: string
   /** Close the sheet (the Back button reached it). Must lead to the sheet's `isOpen` going false. */
   requestClose: () => void
+  /** Stands in while a sheet's code is fetched: the sheet that replaces it takes over its history entry, so the history does not move. */
+  placeholder?: boolean
   /** The sheet's outermost element, used to make everything else inert. */
   getRoot: () => HTMLElement | null
 }
@@ -226,7 +228,11 @@ function removeEntry(entry: Entry) {
   queueMicrotask(() => {
     if (pendingBacks === 0) return // reset in the meantime
     pendingBacks--
-    if (currentSheetId() === tokenOf(entry.id)) startBack()
+    const heir = entry.placeholder ? stack.find((e) => !e.pushed && !e.done) : undefined
+    if (heir && currentSheetId() === tokenOf(entry.id)) {
+      pushSheetEntry(heir, 'replaceState')
+      runQueue()
+    } else if (currentSheetId() === tokenOf(entry.id)) startBack()
     else {
       markDead(entry)
       runQueue()
@@ -332,7 +338,7 @@ export function registerModal(reg: SheetRegistration): () => void {
   if (typeof window !== 'undefined') {
     ensureListening()
     whenHistoryIdle(() => {
-      if (!entry.done) pushSheetEntry(entry)
+      if (!entry.done && !entry.pushed) pushSheetEntry(entry)
     })
   }
 

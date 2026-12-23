@@ -67,15 +67,15 @@ export function laterSheet<P extends SheetProps>(
     if (open && !picked) setPicked({ C: ready() })
     if (!used || !picked) return null
     const Component = picked.C ?? Fetched
-    const inSheet = (children: ReactNode) =>
+    const inSheet = (children: ReactNode, placeholder = false) =>
       open ? (
-        <Modal isOpen onClose={props.onClose} {...frame}>
+        <Modal isOpen onClose={props.onClose} placeholder={placeholder} {...frame}>
           {children}
         </Modal>
       ) : null
     return (
-      <ErrorBoundary label={frame.title} resetKey={String(open)} frame={inSheet}>
-        <Suspense fallback={inSheet(<Skeleton variant="list" lines={4} />)}>
+      <ErrorBoundary label={frame.title} resetKey={String(open)} frame={(fallback) => inSheet(fallback)}>
+        <Suspense fallback={inSheet(<Skeleton variant="list" lines={4} />, true)}>
           {keptClosed && picked.C ? <ThenOpen C={Component} props={props} /> : <Component {...props} />}
         </Suspense>
       </ErrorBoundary>

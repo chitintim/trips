@@ -34,6 +34,7 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { pendingFigures, itemizedCurrencyProblem, currencyWords } from './readCurrency'
+import { buildItemisedHeader } from './editorWrites'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -45,10 +46,10 @@ import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
 import { useStaleEditBase } from './staleEdit'
 import { describeWriteError } from '../../../lib/writeRefusals'
-import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, withDefaultPayer, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
+import { emptyWizardDraft, draftFromExpense, draftFromParsedReceipt, parsedLineCount, scanNotes, seedParticipantIds, participantSelectionChanged, peopleWhoLeft, withDefaultPayer, hasDraftContent, type ExpenseWizardDraft } from './wizardState'
 import { emptyItemizedDraft, fromReceiptParseResult, fromExpenseLineItems, withCurrency, draftTotalMinor, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
-import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { useAllParticipants, type ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ReceiptParseResult } from '../../../shared/contracts/receiptParseResult'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
@@ -318,6 +319,12 @@ export function ExpenseEditorWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editingExpense?.id]
   )
+  const { data: everyone = [] } = useAllParticipants(trip.id)
+  // the record the form opened with, and the reloaded one after a "someone else changed this" refusal: a save may send either one's list
+  const onExpense = [...new Set([editingExpense, saveBase].flatMap((e) => (e ? seedParticipantIds(e, []) : [])))]
+  const leftPeople = peopleWhoLeft(onExpense, participants, everyone)
+  /** Everyone the editor shows as being able to share this expense. */
+  const people = [...participants, ...leftPeople]
   const participantsChanged = isEditMode && participantSelectionChanged(draft.participantIds, seededParticipantIds)
 
   const duplicates = useMemo(
@@ -383,6 +390,7 @@ export function ExpenseEditorWizard({
           draft,
           receiptUrl,
           includeParticipantIds: participantsChanged,
+          rosterIds: people.map((p) => p.user_id),
           expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
         })
         showToast({ type: 'success', message: 'Expense updated' })
@@ -530,12 +538,15 @@ export function ExpenseEditorWizard({
       fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
       if (fx.lookupFailed) throw new FxLookupError()
     }
-    // "Who was at this meal?" decides the participants. On an edit that did
-    // not change it, the stored value (often NULL = the default people) stays.
-    const roster = new Set(participants.map((p) => p.user_id))
-    const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
-    const participantIds = changed ? params.participantIds : (saveBase ?? editingExpense)?.participant_ids ?? null
-    return { draft, items: params, fx, participantIds, receiptUrl }
+    // "Who was at this meal?" decides the participants. On an edit of a receipt that did not change it, the stored value (often NULL = the default
+    // people) stays. A plain split being itemised has no such answer yet (NULL would charge everyone, not the people on screen), so it is always sent.
+    const rosterIds = people.map((p) => p.user_id)
+    const changed = !wasItemized || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => rosterIds.includes(id)))
+    const stored = (saveBase ?? editingExpense)?.participant_ids
+    const participantIds = changed ? params.participantIds : stored?.length ? stored : null
+    // An untouched stored EMPTY list is not written at all: turning it into NULL would count as a change of people and reset shared leftovers.
+    const omitParticipantIds = !changed && stored?.length === 0
+    return { draft, items: params, fx, participantIds, receiptUrl, rosterIds, omitParticipantIds }
   }
 
   /** After a refused (stale) save the form re-bases on the reloaded expense: an item somebody else removed meanwhile is then sent as a new one, not by an id that is gone. */
@@ -548,16 +559,23 @@ export function ExpenseEditorWizard({
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
     if (!editingExpense || !wasItemized) return null
     const input = await buildItemizedWrite(params, draft.receiptPath)
+    const stored = saveBase ?? editingExpense
     let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
     try {
-      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, input, lineItems: stillThere(params.lineItems), expectedUpdatedAt: (saveBase ?? editingExpense).updated_at })
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, input, lineItems: stillThere(params.lineItems), expectedUpdatedAt: stored.updated_at })
     } catch (err) {
       stale.onSaveError(err)
       refreshAfterSaveError(queryClient, trip.id, err)
       throw err
     }
-    return preview.clearedUserIds.length > 0 || preview.reconfirmUserIds.length > 0
-      ? { userIds: preview.clearedUserIds, reconfirmUserIds: preview.reconfirmUserIds, claimCount: preview.clearedClaims, leftoversCleared: preview.leftoversCleared }
+    // The preview does not say that table items are split again when the payer or the people change, so work that out here.
+    const header: { paid_by: string; participant_ids?: string[] | null } = buildItemisedHeader(input)
+    const whoChanged =
+      header.paid_by !== stored.paid_by ||
+      (header.participant_ids !== undefined && participantSelectionChanged(header.participant_ids ?? [], stored.participant_ids ?? []))
+    const tableResplit = whoChanged && stored.line_items.some((l) => l.shared_by_all)
+    return preview.clearedUserIds.length > 0 || preview.reconfirmUserIds.length > 0 || preview.leftoversCleared || tableResplit
+      ? { userIds: preview.clearedUserIds, reconfirmUserIds: preview.reconfirmUserIds, claimCount: preview.clearedClaims, leftoversCleared: preview.leftoversCleared, tableResplit }
       : null
   }
 
@@ -827,7 +845,7 @@ export function ExpenseEditorWizard({
           // against LineItemEditor's "ambiguous field" warnings without
           // leaving this screen.
           receiptPath={draft.receiptPath}
-          participants={participants}
+          participants={people}
           initialParticipantIds={draft.participantIds}
           existingLineItems={wasItemized ? editingExpense?.line_items : undefined}
           existingCurrency={editingExpense?.currency}
@@ -907,6 +925,7 @@ export function ExpenseEditorWizard({
           unanswered ? <CurrencyQuestion figures={unanswered} chosen={draft.currency} asked={askedCurrency} onKeepNumbers={keepNumbers} onKeepCurrency={keepFiguresCurrency} /> : null
         }
         participants={participants}
+        leftPeople={leftPeople}
         baseCurrency={trip.base_currency}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}

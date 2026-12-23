@@ -6,6 +6,7 @@
  * useFormDraft can persist/restore the whole draft as one JSON blob.
  */
 import type { SplitMode } from '../types'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import { newExpenseClientId } from './clientId'
@@ -97,9 +98,21 @@ export function seedParticipantIds(
   expense: Pick<ExpenseWithDetails, 'participant_ids' | 'splits' | 'line_items'>,
   defaultTaggedIds: string[]
 ): string[] {
-  if (expense.participant_ids) return expense.participant_ids
+  // an empty stored list means the same as none
+  if (expense.participant_ids?.length) return expense.participant_ids
   if (expense.line_items.length === 0 && expense.splits.length > 0) return expense.splits.map((s) => s.user_id)
   return defaultTaggedIds
+}
+
+/**
+ * People who have left the trip but are on this saved expense. They still owe their share, so the editor shows them (ticked, marked "left the trip")
+ * and keeps them unless they are unticked. None on a new expense, and none until the trip's people have loaded.
+ */
+export function peopleWhoLeft(onExpense: string[], active: ParticipantWithUser[], everyone: ParticipantWithUser[]): ParticipantWithUser[] {
+  if (active.length === 0) return []
+  return onExpense
+    .filter((id) => !active.some((p) => p.user_id === id))
+    .map((id) => ({ ...(everyone.find((p) => p.user_id === id) ?? ({ user_id: id, user: { id, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }))
 }
 
 /** True when the selection differs from what the editor was seeded with (order does not matter). */

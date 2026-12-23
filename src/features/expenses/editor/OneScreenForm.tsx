@@ -15,6 +15,8 @@ export interface OneScreenFormProps {
   draft: ExpenseWizardDraft
   onChange: (patch: Partial<ExpenseWizardDraft>) => void
   participants: ParticipantWithUser[]
+  /** People who have left the trip but are on this expense: they can stay in the split, but are not offered as payer. */
+  leftPeople?: ParticipantWithUser[]
   baseCurrency: string
   today: string
   isEdit: boolean
@@ -58,7 +60,8 @@ export function OneScreenForm(props: OneScreenFormProps) {
   const lockNote = props.moneyLockedNote ?? props.amountLockedNote
   const payer = participants.find((p) => p.user_id === draft.paidBy)
   const payerName = draft.paidBy === currentUserId ? 'you' : payer?.user.full_name || payer?.user.email || 'someone else'
-  const activeParticipants = participants.filter((p) => draft.participantIds.includes(p.user_id))
+  const splitPeople = [...participants, ...(props.leftPeople ?? [])]
+  const activeParticipants = splitPeople.filter((p) => draft.participantIds.includes(p.user_id))
 
   const onTitle = (value: string) => {
     onChange({ description: value, category: categoryAfterTitle(value, draft.category, categoryPicked) })
@@ -193,7 +196,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
           <div className="space-y-4">
             <div>
               <p className="block text-sm font-medium text-[var(--text-secondary)] mb-2">Who is it split between?</p>
-              <ParticipantChipRow participants={participants} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
+              <ParticipantChipRow participants={splitPeople} selectedUserIds={draft.participantIds} onToggle={toggleParticipant} />
               {errors.people && (
                 <p className="text-sm text-[var(--text-danger)] mt-1" role="alert">
                   {errors.people}

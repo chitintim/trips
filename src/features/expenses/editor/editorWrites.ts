@@ -31,13 +31,14 @@ export type ExpenseEdit =
   /** Frozen balances: words, category, shop and receipt only. */
   | ({ kind: 'details'; draft: Pick<ExpenseWizardDraft, 'description' | 'category' | 'vendorName'> } & Edit)
   /** An itemised receipt's header: the total belongs to the items. */
-  | ({ kind: 'itemizedHeader'; draft: ExpenseWizardDraft; includeParticipantIds: boolean } & Edit)
+  | ({ kind: 'itemizedHeader'; draft: ExpenseWizardDraft; includeParticipantIds: boolean; rosterIds?: readonly string[] } & Edit)
 
 export function buildExpenseEditWrite(edit: ExpenseEdit): { expenseId: string; expense: Record<string, unknown>; splits: SplitRow[] | null; expectedUpdatedAt: string } {
   const { expenseId, expectedUpdatedAt, receiptUrl } = edit
   if (edit.kind === 'details') return { expenseId, expectedUpdatedAt, expense: buildDetailsOnlyPayload(edit.draft, receiptUrl), splits: null }
   if (edit.kind === 'itemizedHeader') {
-    return { expenseId, expectedUpdatedAt, expense: buildItemizedHeaderEditPayload(edit.draft, receiptUrl, { includeParticipantIds: edit.includeParticipantIds }), splits: null }
+    const expense = buildItemizedHeaderEditPayload(edit.draft, receiptUrl, { includeParticipantIds: edit.includeParticipantIds, rosterIds: edit.rosterIds })
+    return { expenseId, expectedUpdatedAt, expense, splits: null }
   }
   return {
     expenseId,
@@ -65,11 +66,18 @@ export interface ItemisedInput {
   fx: ExpenseFxFields | null
   participantIds: string[] | null
   receiptUrl: string | null
+  /** Who the items screen can show (on the trip, plus anyone already on the expense who has left): nobody else is sent. */
+  rosterIds?: readonly string[]
+  /** true: send no list at all, so what is stored stays exactly as it is. */
+  omitParticipantIds?: boolean
 }
 
 /** The header of an itemised save. Throws when the figures are not in the expense's currency or do not add up. */
 export function buildItemisedHeader(input: ItemisedInput) {
-  return buildItemizedExpensePayload(input.draft, input.items, input.fx, input.participantIds, input.receiptUrl)
+  const header = buildItemizedExpensePayload(input.draft, input.items, input.fx, input.participantIds, input.receiptUrl, input.rosterIds)
+  if (!input.omitParticipantIds) return header
+  const { participant_ids: _kept, ...rest } = header
+  return rest
 }
 
 export function buildNewItemisedWrite(input: ItemisedInput) {

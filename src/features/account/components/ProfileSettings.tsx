@@ -1,4 +1,4 @@
-import { buildZoneUpdate } from '../lib/zoneUpdate'
+import { saveTimeZone } from '../lib/profileWrites'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Select } from '../../../components/ui'
@@ -57,11 +57,7 @@ export function ProfileSettings({ userId }: { userId: string }) {
   }
 
   const chooseZone = (value: string) =>
-    save('profile-zone', () =>
-      table('users')
-        .update(buildZoneUpdate(value, deviceZone()))
-        .eq('id', userId)
-    )
+    save('profile-zone', () => saveTimeZone(userId, value, deviceZone()))
 
   const chosen = zone.data?.time_zone_manual ? (zone.data.time_zone ?? '') : ''
 

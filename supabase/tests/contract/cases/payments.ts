@@ -10,6 +10,7 @@ import { buildCarryover, buildMarkPaidDetails, buildOtherPaymentDetails, buildPa
 import { buildFreezeSuggestions, knownPaidIds } from '../../../../src/features/expenses/settle-up/settlementFreeze'
 import { buildSnapshot, computeRemainingSuggestions, dedupeTransactions } from '../../../../src/features/expenses/settle-up/settleUpLogic'
 import { computeBalances } from '../../../../src/features/expenses/lib/balances'
+import { saveOtherPaymentDetails, savePaymentHandles } from '../../../../src/features/expenses/settle-up/paymentWrites'
 import { checkHandleForm } from '../../../../src/features/expenses/settle-up/pay/handles'
 import { ANNA, BEN, CAT, ORG, iso, one, sb, seedTrip, uuid } from '../world'
 import { mutate, queryClient, refused } from '../harness'
@@ -117,9 +118,8 @@ describe('payment details', () => {
     sb.signIn(ANNA)
     const check = checkHandleForm({ paypal: 'annaable', revolut: 'annaable', monzo: 'annaable', wise: 'https://wise.com/pay/me/annaable', uk_sort_code: '12-34-56', uk_account_number: '12345678', uk_account_name: 'Anna Able' } as never)
     expect(check.errors).toEqual({})
-    const a = await sb.rpc('set_payment_handles', { p_handles: check.handles })
-    expect(a.error).toBeNull()
-    const b = await sb.from('users').update({ payment_details: buildOtherPaymentDetails([{ label: 'PayNow', value: '999' } as never], 'cash is fine') }).eq('id', ANNA).select('id')
+    expect((await savePaymentHandles(check.handles)).error).toBeNull()
+    const b = await saveOtherPaymentDetails(ANNA, buildOtherPaymentDetails([{ label: 'PayNow', value: '999' } as never], 'cash is fine'))
     expect(b.data).toHaveLength(1)
   })
 })

@@ -1,8 +1,8 @@
 /** To-dos, things to bring, notes. */
 import { describe, expect, it } from 'vitest'
 import { buildActionColumns, buildChecklistColumns, EMPTY_TODO_FORM } from '../../../../src/features/actions/lib/todoModel'
-import { useClaimAction, useCreateAction, useDeleteAction, useToggleActionDone, useUpdateAction } from '../../../../src/lib/queries/useActions'
-import { useClaimChecklistItem, useCreateChecklistItem, useDeleteChecklistItem, useToggleChecklistItem, useUpdateChecklistItem } from '../../../../src/lib/queries/useChecklists'
+import { claimTodo, createTodo, useClaimAction, useCreateAction, useDeleteAction, useToggleActionDone, useUpdateAction } from '../../../../src/lib/queries/useActions'
+import { claimChecklistItem, createChecklistItem, toggleChecklistItem, useClaimChecklistItem, useCreateChecklistItem, useDeleteChecklistItem, useToggleChecklistItem, useUpdateChecklistItem } from '../../../../src/lib/queries/useChecklists'
 import { useCreateNote, useDeleteNote } from '../../../../src/lib/queries/useNotes'
 import { buildNoteInput } from '../../../../src/features/notes/lib/noteInput'
 import { useLogActivity } from '../../../../src/lib/queries/useActivityFeed'
@@ -48,6 +48,26 @@ describe('to-dos', () => {
     expect(await one(`select title, done, assigned_to from public.trip_checklists where id = $1`, [id])).toEqual({ title: 'Big speaker', done: false, assigned_to: null })
     sb.signIn(ORG)
     await mutate(() => useDeleteChecklistItem(trip), id)
+  })
+
+  it('claims, gives back and ticks through the client-side stand-ins (used only while claim_todo is missing)', async () => {
+    const trip = await seedTrip()
+    sb.signIn(ORG)
+    const todo = await createTodo(trip, { ...buildActionColumns({ ...EMPTY_TODO_FORM, title: 'T', mode: 'anyone', beforeTrip: true }), created_by: ORG })
+    await createChecklistItem(trip, { title: 'B', created_by: ORG })
+    const item = await one<{ id: string }>(`select id from public.trip_checklists where trip_id = $1`, [trip])
+    sb.hidden.add('claim_todo')
+    try {
+      await claimTodo({ id: todo.id, userId: ORG, claim: true })
+      await claimTodo({ id: todo.id, userId: ORG, claim: false })
+      await claimChecklistItem({ id: item.id, userId: ORG, claim: true })
+      await toggleChecklistItem({ id: item.id, done: true, doneBy: ORG })
+      await claimChecklistItem({ id: item.id, userId: ORG, claim: false })
+    } finally {
+      sb.hidden.clear()
+    }
+    expect(await one(`select assigned_to, done from public.trip_checklists where id = $1`, [item.id])).toEqual({ assigned_to: null, done: false })
+    sb.calls = sb.calls.filter((c) => !(c.name === 'claim_todo' && c.error?.code === 'PGRST202'))
   })
 
   it('posts and deletes notes and writes activity', async () => {

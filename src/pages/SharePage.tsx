@@ -1,4 +1,4 @@
-import { buildAutoApplyActivity, buildProposalApproved } from '../features/chat/lib/autoApplyRows'
+import { recordAutoApplied } from '../features/chat/lib/autoApplyRows'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, EmptyState, Skeleton, useToast } from '../components/ui'
@@ -296,9 +296,7 @@ async function autoApplyProposal(
   const createdRef = await applyAction(entry.action, { tripId: trip.id, userId, baseCurrency: trip.base_currency || 'GBP' })
   saveAppliedKey(proposalId, entry.key)
 
-  await supabase.from('ai_proposals').update(buildProposalApproved(userId)).eq('id', proposalId)
-
-  await supabase.from('activity_feed').insert(buildAutoApplyActivity(trip.id, userId, proposalId, describeAction(entry.action).summary))
+  await recordAutoApplied({ tripId: trip.id, userId, proposalId, summary: describeAction(entry.action).summary })
 
   const desc = describeAction(entry.action)
   showToast({

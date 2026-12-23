@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import { Expense, ExpenseSplit, ExpenseInsert, User } from '../../types'
-import { Tables, TablesInsert } from '../../types/database.types'
+import { Tables } from '../../types/database.types'
 import { queryKeys } from './queryKeys'
 import { fetchAll, type PageResult } from './fetchAll'
 import { sharedRead } from './sharedRead'
@@ -12,6 +12,7 @@ import { toMinorUnits } from '../money'
 import { refreshAfterRefusal } from '../writeRefusals'
 import { resolveExpenseFxFields, FxLookupError } from '../fx/resolveExpenseFxFields'
 import { buildSplitRows, buildExpensePayload } from '../../features/expenses/editor/expenseSavePayload'
+import { buildConvertWrite, buildExpenseEditWrite, buildNewItemisedWrite, type ExpenseEdit, type ItemisedInput, type PlainEditInput } from '../../features/expenses/editor/editorWrites'
 import { parseDecimalInput } from '../money/parseMoneyInput'
 import { newExpenseClientId } from '../../features/expenses/editor/clientId'
 
@@ -230,29 +231,17 @@ export function useCreateExpense(tripId: string) {
 }
 
 /**
- * Edit an expense (and, unless `skipSplits`, replace its splits) in one all-or-nothing call. `expectedUpdatedAt` is the stamp the form was opened with: if
- * someone else saved in between, the database refuses with `stale` and nothing is written. Only the keys in `expense` are written, so an edit that does not
- * touch the exchange rate sends no rate fields and the stored rate stays. The splits are the WHOLE new split: people left out are removed.
+ * Edit an expense (and, for a plain split, replace its splits) in one all-or-nothing call. The hook takes what the person entered and builds the write itself
+ * (`editorWrites`). `expectedUpdatedAt` is the stamp the form was opened with: if someone else saved in between, the database refuses with `stale` and nothing
+ * is written. An edit that does not touch the exchange rate sends no rate fields and the stored rate stays.
  */
 export function useUpdateExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      expenseId,
-      expense,
-      splits,
-      expectedUpdatedAt,
-      skipSplits,
-    }: {
-      expenseId: string
-      expense: Record<string, unknown>
-      splits?: SplitRow[]
-      expectedUpdatedAt: string
-      /** true for itemized expenses and details-only edits, where the splits are not sent */
-      skipSplits?: boolean
-    }) => {
-      if (!expectedUpdatedAt) throw new Error("This expense couldn't be checked against the saved copy. Reload the page and try again.")
-      return saveExpense({ clientId: expenseId, expense, splits: skipSplits ? null : splits ?? null, expectedUpdatedAt })
+    mutationFn: async (edit: ExpenseEdit) => {
+      if (!edit.expectedUpdatedAt) throw new Error("This expense couldn't be checked against the saved copy. Reload the page and try again.")
+      const { expenseId, expense, splits, expectedUpdatedAt } = buildExpenseEditWrite(edit)
+      return saveExpense({ clientId: expenseId, expense, splits, expectedUpdatedAt })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
@@ -281,23 +270,15 @@ export function useDeleteExpense(tripId: string) {
 export function useCreateItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      expense,
-      lineItems,
-      allocationCode,
-      clientId,
-    }: {
-      expense: Omit<ExpenseInsert, 'trip_id'>
-      lineItems: Omit<TablesInsert<'expense_line_items'>, 'expense_id'>[]
-      allocationCode: string
-      clientId?: string
-    }) =>
-      moneyRpc<{ id: string; code: string; description: string; replayed: boolean }>('create_itemised_expense', {
+    mutationFn: async ({ allocationCode, clientId, ...input }: ItemisedInput & { allocationCode: string; clientId?: string }) => {
+      const { expense, lineItems } = buildNewItemisedWrite(input)
+      return moneyRpc<{ id: string; code: string; description: string; replayed: boolean }>('create_itemised_expense', {
         p_expense: { ...expense, trip_id: tripId },
         p_lines: lineItems,
         p_code: allocationCode,
         p_client_id: clientId ?? newExpenseClientId(),
-      }),
+      })
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) }),
     onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
@@ -310,17 +291,8 @@ export function useCreateItemizedExpense(tripId: string) {
 export function useConvertFromItemizedExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      expenseId,
-      expense,
-      splits,
-      expectedUpdatedAt,
-    }: {
-      expenseId: string
-      expense: Record<string, unknown>
-      splits: SplitRow[]
-      expectedUpdatedAt: string
-    }) => {
+    mutationFn: async (input: PlainEditInput) => {
+      const { expenseId, expense, splits, expectedUpdatedAt } = buildConvertWrite(input)
       await moneyRpc('convert_to_plain_expense', {
         p_expense_id: expenseId,
         p_expense: Object.fromEntries(Object.entries(expense).filter(([, v]) => v !== undefined)),

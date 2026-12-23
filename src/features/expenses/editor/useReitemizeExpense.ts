@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { callRpc, refreshAfterSaveError } from '../../../lib/queries/useExpenses'
 import { invalidateReceiptTable } from '../../../lib/queries/useReceiptTable'
+import { buildItemisedHeader, type ItemisedInput } from './editorWrites'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import { previewReitemize, runReitemize, ReitemizeError, type ReitemizeOutcome, type ReitemizeSaveResult } from './reitemizeRun'
 
 export interface ReitemizeParams {
   expenseId: string
-  /** The whole itemised header payload. */
-  expense: Record<string, unknown>
+  /** What the person entered; the header is built from it here. */
+  input: ItemisedInput
   lineItems: ItemizedSaveLine[]
   allocationCode: string
   /** The `updated_at` the form was opened with. */
@@ -22,8 +23,8 @@ export interface ReitemizeResult extends ReitemizeSaveResult {
 }
 
 /** What a save would clear, asked at Save time (writes nothing). */
-export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems' | 'expectedUpdatedAt'>): Promise<ReitemizeOutcome> {
-  return previewReitemize(callRpc, params)
+export function previewReitemizeExpense({ input, ...params }: Pick<ReitemizeParams, 'expenseId' | 'input' | 'lineItems' | 'expectedUpdatedAt'>): Promise<ReitemizeOutcome> {
+  return previewReitemize(callRpc, { ...params, expense: buildItemisedHeader(input) })
 }
 
 /**
@@ -34,8 +35,8 @@ export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId
 export function useReitemizeExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, expense, lineItems, allocationCode, expectedUpdatedAt, onWritten }: ReitemizeParams): Promise<ReitemizeResult> => {
-      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems, expectedUpdatedAt })
+    mutationFn: async ({ expenseId, input, lineItems, allocationCode, expectedUpdatedAt, onWritten }: ReitemizeParams): Promise<ReitemizeResult> => {
+      const saved = await runReitemize(callRpc, { expenseId, expense: buildItemisedHeader(input), lineItems, expectedUpdatedAt })
       if (saved.updatedAt) onWritten?.(saved.updatedAt)
 
       // The existing share link, or (when the database says there is none, `needs_link`) a new one with the code made here.

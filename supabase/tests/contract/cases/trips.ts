@@ -18,6 +18,7 @@ import { useSetRemindersMuted } from '../../../../src/features/people/lib/useSet
 import { useDeleteCheck, useDeleteTrip, useLeaveCheck, useLeaveTrip, useSetTripArchived, useSetTripHidden } from '../../../../src/features/trip-lifecycle/lib/useTripLifecycle'
 import { useAddablePeople, useCreateTripInvitation, useRevokeInvitation, useTripInvitations } from '../../../../src/features/people/lib/useTripInvitations'
 import { useCreateInvitation, useDeleteInvitation } from '../../../../src/lib/queries/useInvitations'
+import { fetchInvitationPreview } from '../../../../src/features/auth/lib/invitationPreview'
 import { acceptInvitation } from '../../../../src/features/auth/lib/acceptInvitation'
 import { finalizeSignup, profileUpdateFromPending } from '../../../../src/features/auth/lib/finalizeSignup'
 import { legsFromEvents, ownTravelRowIds, setMyTravel } from '../../../../src/features/people/lib/myTravel'
@@ -102,7 +103,7 @@ describe('people', () => {
     const made = await mutate(() => useCreateTripInvitation(t), {})
     const list = await query(() => useTripInvitations(t, true))
     expect(list!.length).toBe(1)
-    expect((await sb.rpc('get_invitation_preview', { p_code: (made as { code: string }).code })).error).toBeNull()
+    expect(await fetchInvitationPreview((made as { code: string }).code)).toMatchObject({ accent_seed: t })
     sb.signIn(OUTSIDER)
     expect((await acceptInvitation((made as { code: string }).code)).tripId).toBe(t)
     sb.signIn(ORG)

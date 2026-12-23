@@ -1,3 +1,4 @@
+import { saveProfile } from '../features/account/lib/profileWrites'
 import { useState, FormEvent } from 'react'
 import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
@@ -122,10 +123,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       const photoUrl = avatarTab === 'photo' && pendingPhotoFile ? await processAndUploadAvatar(pendingPhotoFile, user.id) : null
       const update = buildProfileUpdate({ firstName, lastName, emailNotificationsEnabled, avatarTab, iconChoice, avatarData, photoUrl })
 
-      const { error: updateError } = await supabase
-        .from('users')
-        .update(update)
-        .eq('id', user.id)
+      const { error: updateError } = await saveProfile(user.id, update)
 
       if (updateError) {
         setError(friendlyMessage(updateError))

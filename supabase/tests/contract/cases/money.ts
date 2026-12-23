@@ -1,9 +1,7 @@
 /** Expenses: add, edit (every split mode), itemised create / re-itemise / back to plain, delete and undo, claims, "That's everything", leftovers, the receipt table. */
 import { describe, expect, it } from 'vitest'
 import { emptyWizardDraft, type ExpenseWizardDraft } from '../../../../src/features/expenses/editor/wizardState'
-import {
-  buildConvertToPlainArgs, buildDetailsOnlyPayload, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildItemizedLineRows, buildSplitRows,
-} from '../../../../src/features/expenses/editor/expenseSavePayload'
+import { buildExpensePayload } from '../../../../src/features/expenses/editor/expenseSavePayload'
 import {
   createExpenseWithSplits, useConvertFromItemizedExpense, useCreateExpense, useCreateItemizedExpense, useDeleteExpense, useSetMyReceiptClaims, useSetReceiptClaims, useShareLeftovers,
   useUpdateExpense, useLeftoversPreview,
@@ -34,12 +32,15 @@ export const line = (name: string, qty: number, total: number, keep: string | nu
 
 export const code = () => Math.random().toString(36).slice(2, 10).padEnd(8, 'x')
 
+/** What the items screen hands to the save. */
+export const itemisedInput = (draft: ExpenseWizardDraft, lineItems: ItemizedSaveLine[], totalMajor: number, people: string[]) =>
+  ({ draft, items: { currency: draft.currency, totalMajor, lineItems }, fx: null, participantIds: people, receiptUrl: null })
+
 /** A saved itemised receipt, made as the items screen makes it. */
 export async function addItemised(trip: string, payer = ANNA, people: string[] = [ANNA, BEN, CAT]) {
   const lines = [line('Pizza', 2, 24), line('Wine', 1, 18)]
   const draft = draftFor(payer, people, { splitMode: 'itemized', amount: '42' })
-  const expense = buildItemizedExpensePayload(draft, { totalMajor: 42, currency: 'GBP', lineItems: lines, participantIds: people } as never, null, people, null)
-  return mutate(() => useCreateItemizedExpense(trip), { expense, lineItems: buildItemizedLineRows(lines), allocationCode: code(), clientId: uuid() })
+  return mutate(() => useCreateItemizedExpense(trip), { ...itemisedInput(draft, lines, 42, people), allocationCode: code(), clientId: uuid() })
 }
 
 const row = (id: string) => one<Record<string, unknown>>(`select * from public.expenses where id = $1`, [id])
@@ -63,7 +64,7 @@ describe('expenses: plain splits', () => {
     const draft = draftFor(ANNA, [ANNA, BEN, CAT], { ...over, description: 'Supper' })
     const fx = await resolveExpenseFxFields({ amountMajor: 60, currency: 'GBP', baseCurrency: 'GBP', paymentDate: draft.paymentDate })
     await mutate(() => useUpdateExpense(trip), {
-      expenseId: made.id, expense: buildExpensePayload(draft, 60, null, fx, { includeParticipantIds: true }), splits: buildSplitRows(draft, 60, fx, 'GBP'), expectedUpdatedAt: await stamp(made.id),
+      kind: 'plain', expenseId: made.id, draft, amountMajor: 60, receiptUrl: null, fx: { send: fx, forSplits: fx }, baseCurrency: 'GBP', includeParticipantIds: true, expectedUpdatedAt: await stamp(made.id),
     })
     expect((await row(made.id)).description).toBe('Supper')
   })
@@ -75,7 +76,7 @@ describe('expenses: plain splits', () => {
     expect(Number((await row(made.id)).base_currency_amount)).toBe(51)
     const draft = draftFor(BEN, [BEN, CAT], { currency: 'EUR' })
     await mutate(() => useUpdateExpense(trip), {
-      expenseId: made.id, expense: buildExpensePayload(draft, 60, null, null, { includeParticipantIds: false }), splits: buildSplitRows(draft, 60, { fx_rate: 0.85, fx_rate_date: null, base_currency_amount: 51, rate_source: 'manual' }, 'GBP'), expectedUpdatedAt: await stamp(made.id),
+      kind: 'plain', expenseId: made.id, draft, amountMajor: 60, receiptUrl: null, fx: { send: null, forSplits: { fx_rate: 0.85, fx_rate_date: null, base_currency_amount: 51, rate_source: 'manual' } }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: await stamp(made.id),
     })
     expect(Number((await row(made.id)).fx_rate)).toBe(0.85)
     await mutate(() => useCreateExpense(trip), { expense: buildExpensePayload(draftFor(BEN, [BEN]), 10, null, null) as never, splits: [{ user_id: BEN, amount: 10, split_type: 'equal' }], clientId: uuid() })
@@ -98,7 +99,7 @@ describe('expenses: plain splits', () => {
     sb.signIn(ANNA)
     const made = await addPlain(trip)
     await sb.admin(`update public.trips set settlement_snapshot = '{}'::jsonb, settlement_snapshot_at = now() where id = $1`, [trip])
-    await mutate(() => useUpdateExpense(trip), { expenseId: made.id, expense: buildDetailsOnlyPayload(draftFor(ANNA, [ANNA], { description: 'Fixed words' }), null), expectedUpdatedAt: await stamp(made.id), skipSplits: true })
+    await mutate(() => useUpdateExpense(trip), { kind: 'details', expenseId: made.id, draft: draftFor(ANNA, [ANNA], { description: 'Fixed words' }), receiptUrl: null, expectedUpdatedAt: await stamp(made.id) })
     expect((await row(made.id)).description).toBe('Fixed words')
   })
 
@@ -128,12 +129,12 @@ describe('expenses: itemised receipts', () => {
     const made = await addItemised(trip)
     const ids = (await lines(made.id)).map((l) => l.id)
     const draft = draftFor(ANNA, [ANNA, BEN, CAT], { splitMode: 'itemized', description: 'New title' })
-    await mutate(() => useUpdateExpense(trip), { expenseId: made.id, expense: buildItemizedHeaderEditPayload(draft, null, { includeParticipantIds: true }), expectedUpdatedAt: await stamp(made.id), skipSplits: true })
+    await mutate(() => useUpdateExpense(trip), { kind: 'itemizedHeader', expenseId: made.id, draft, receiptUrl: null, includeParticipantIds: true, expectedUpdatedAt: await stamp(made.id) })
     const changed = [line('Pizza', 2, 26, ids[0]), line('Cake', 1, 6)]
-    const expense = buildItemizedExpensePayload(draft, { totalMajor: 32, currency: 'GBP', lineItems: changed, participantIds: [ANNA, BEN] } as never, null, [ANNA, BEN], null)
+    const input = itemisedInput(draft, changed, 32, [ANNA, BEN])
     const at = await stamp(made.id)
-    await previewReitemizeExpense({ expenseId: made.id, expense, lineItems: changed, expectedUpdatedAt: at })
-    await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, expense, lineItems: changed, allocationCode: code(), expectedUpdatedAt: at })
+    await previewReitemizeExpense({ expenseId: made.id, input, lineItems: changed, expectedUpdatedAt: at })
+    await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, input, lineItems: changed, allocationCode: code(), expectedUpdatedAt: at })
     expect(Number((await row(made.id)).amount)).toBe(32)
   })
 
@@ -143,8 +144,8 @@ describe('expenses: itemised receipts', () => {
     const made = await addPlain(trip)
     const items = [line('Food', 1, 60)]
     const draft = draftFor(ANNA, [ANNA, BEN, CAT], { splitMode: 'itemized' })
-    const expense = buildItemizedExpensePayload(draft, { totalMajor: 60, currency: 'GBP', lineItems: items, participantIds: [ANNA, BEN, CAT] } as never, null, [ANNA, BEN, CAT], null)
-    const out = await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, expense, lineItems: items, allocationCode: code(), expectedUpdatedAt: await stamp(made.id) })
+    const input = itemisedInput(draft, items, 60, [ANNA, BEN, CAT])
+    const out = await mutate(() => useReitemizeExpense(trip), { expenseId: made.id, input, lineItems: items, allocationCode: code(), expectedUpdatedAt: await stamp(made.id) })
     expect(out.code).toHaveLength(8)
   })
 
@@ -155,8 +156,9 @@ describe('expenses: itemised receipts', () => {
     sb.signIn(actor)
     const draft = draftFor(ANNA, [ANNA, BEN, CAT], { splitMode: 'equal', amount: '42' })
     const fx = await resolveExpenseFxFields({ amountMajor: 42, currency: 'GBP', baseCurrency: 'GBP', paymentDate: draft.paymentDate })
-    await mutate(() => useConvertFromItemizedExpense(trip),
-      buildConvertToPlainArgs(made.id, buildExpensePayload(draft, 42, null, fx, { includeParticipantIds: false }), buildSplitRows(draft, 42, fx, 'GBP'), await stamp(made.id)))
+    await mutate(() => useConvertFromItemizedExpense(trip), {
+      expenseId: made.id, draft, amountMajor: 42, receiptUrl: null, fx: { send: fx, forSplits: fx }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: await stamp(made.id),
+    })
     expect(await row(made.id)).toMatchObject({ ai_parsed: false, status: null })
     expect(await lines(made.id)).toEqual([])
     expect((await splits(made.id)).map((s) => Number(s.amount))).toEqual([14, 14, 14])

@@ -89,14 +89,6 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
   }
 }
 
-/**
- * What going from a saved itemised receipt back to a plain split sends: the plain payload only. The database resets the itemised columns
- * (`ai_parsed`, `status`) itself and refuses a request that names them.
- */
-export function buildConvertToPlainArgs(expenseId: string, expense: ReturnType<typeof buildExpensePayload>, splits: SplitRow[], expectedUpdatedAt: string) {
-  return { expenseId, expense, splits, expectedUpdatedAt }
-}
-
 /** The new receipt's lines as `create_itemised_expense` takes them: numbered in the order they are on the screen. */
 export function buildItemizedLineRows(lines: ReadonlyArray<ItemizedSaveLine>) {
   return lines.map((li, i) => ({

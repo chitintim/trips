@@ -34,7 +34,6 @@ import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { pendingFigures, itemizedCurrencyProblem, currencyWords } from './readCurrency'
-import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload, buildItemizedLineRows, buildConvertToPlainArgs } from './expenseSavePayload'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
 import { queryKeys } from '../../../lib/queries/queryKeys'
@@ -379,10 +378,12 @@ export function ExpenseEditorWizard({
           return
         }
         await updateExpense.mutateAsync({
+          kind: 'itemizedHeader',
           expenseId: editingExpense.id,
-          expense: buildItemizedHeaderEditPayload(draft, receiptUrl, { includeParticipantIds: participantsChanged }),
+          draft,
+          receiptUrl,
+          includeParticipantIds: participantsChanged,
           expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
-          skipSplits: true,
         })
         showToast({ type: 'success', message: 'Expense updated' })
         clearDraft()
@@ -420,8 +421,16 @@ export function ExpenseEditorWizard({
         manualRate: manualRateOf(draft.fxRateOverride),
       })
 
-      const splitRows = buildSplitRows(draft, amountMajor, fx.forSplits, trip.base_currency)
-      const expensePayload = buildExpensePayload(draft, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
+      const plain = {
+        expenseId: editingExpense.id,
+        draft,
+        amountMajor,
+        receiptUrl,
+        fx,
+        baseCurrency: trip.base_currency,
+        includeParticipantIds: participantsChanged,
+        expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
+      }
 
       if (wasItemized && draft.splitMode !== 'itemized') {
         // The record WAS itemized but the user switched the split mode
@@ -430,15 +439,9 @@ export function ExpenseEditorWizard({
         // SplitStep's mode-change guard already refuses this switch
         // client-side when claims exist; useConvertFromItemizedExpense
         // re-checks server-side as a defensive backstop.
-        await convertFromItemizedExpense.mutateAsync(buildConvertToPlainArgs(editingExpense.id, expensePayload, splitRows, (saveBase ?? editingExpense).updated_at))
+        await convertFromItemizedExpense.mutateAsync(plain)
       } else {
-        // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
-        await updateExpense.mutateAsync({
-          expenseId: editingExpense.id,
-          expense: expensePayload,
-          splits: splitRows,
-          expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
-        })
+        await updateExpense.mutateAsync({ kind: 'plain', ...plain })
       }
 
       showToast({ type: 'success', message: 'Expense updated' })
@@ -468,10 +471,11 @@ export function ExpenseEditorWizard({
       let receiptUrl = draft.receiptPath
       if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
       await updateExpense.mutateAsync({
+        kind: 'details',
         expenseId: editingExpense.id,
-        expense: buildDetailsOnlyPayload(draft, receiptUrl),
+        draft,
+        receiptUrl,
         expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
-        skipSplits: true,
       })
       showToast({ type: 'success', message: 'Details updated' })
       clearDraft()
@@ -512,7 +516,7 @@ export function ExpenseEditorWizard({
     }
   }
 
-  /** Header + lines of an itemised save, shared by the Save-time preview and the save itself. */
+  /** What an itemised save is built from, shared by the Save-time preview and the save itself. */
   const buildItemizedWrite = async (params: ItemizedSaveParams, receiptUrl: string | null) => {
     // Same FX persistence as the regular save path -- itemized claims are
     // converted via the expense's fx_rate at balance time, so a missing
@@ -531,7 +535,7 @@ export function ExpenseEditorWizard({
     const roster = new Set(participants.map((p) => p.user_id))
     const changed = !isEditMode || participantSelectionChanged(params.participantIds, seededParticipantIds.filter((id) => roster.size === 0 || roster.has(id)))
     const participantIds = changed ? params.participantIds : (saveBase ?? editingExpense)?.participant_ids ?? null
-    return buildItemizedExpensePayload(draft, params, fx, participantIds, receiptUrl)
+    return { draft, items: params, fx, participantIds, receiptUrl }
   }
 
   /** After a refused (stale) save the form re-bases on the reloaded expense: an item somebody else removed meanwhile is then sent as a new one, not by an id that is gone. */
@@ -543,10 +547,10 @@ export function ExpenseEditorWizard({
   /** At Save time on a saved itemised receipt: whose claims would this clear? */
   const handlePreviewClear = async (params: ItemizedSaveParams): Promise<ClearClaimsPreview | null> => {
     if (!editingExpense || !wasItemized) return null
-    const expense = await buildItemizedWrite(params, draft.receiptPath)
+    const input = await buildItemizedWrite(params, draft.receiptPath)
     let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
     try {
-      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense, lineItems: stillThere(params.lineItems), expectedUpdatedAt: (saveBase ?? editingExpense).updated_at })
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, input, lineItems: stillThere(params.lineItems), expectedUpdatedAt: (saveBase ?? editingExpense).updated_at })
     } catch (err) {
       stale.onSaveError(err)
       refreshAfterSaveError(queryClient, trip.id, err)
@@ -578,13 +582,11 @@ export function ExpenseEditorWizard({
     }
     setIsSaving(true)
     try {
-      const lineItems = buildItemizedLineRows(params.lineItems)
-
       // A receipt picked on the form but not uploaded yet goes up now.
       let receiptUrl = draft.receiptPath
       if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
 
-      const itemizedExpensePayload = await buildItemizedWrite(params, receiptUrl)
+      const itemised = await buildItemizedWrite(params, receiptUrl)
 
       let goToWhoHadWhat: string | null = null
       if (isEditMode && editingExpense) {
@@ -594,7 +596,7 @@ export function ExpenseEditorWizard({
         const code = editingExpense.allocation_link?.code ?? generateLinkCode()
         const result = await reitemizeExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: itemizedExpensePayload,
+          input: itemised,
           lineItems: stillThere(params.lineItems),
           allocationCode: code,
           expectedUpdatedAt: (saveBase ?? editingExpense).updated_at,
@@ -620,8 +622,7 @@ export function ExpenseEditorWizard({
       } else {
         const code = generateLinkCode()
         const created = await createItemizedExpense.mutateAsync({
-          expense: itemizedExpensePayload,
-          lineItems,
+          ...itemised,
           allocationCode: code,
           clientId,
         })

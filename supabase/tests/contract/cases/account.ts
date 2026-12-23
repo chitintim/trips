@@ -1,7 +1,10 @@
 /** Profile, sign-up, time zone, calendar link, data export reads, account deletion check, announcements and the site admin's functions. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
-import { buildZoneUpdate } from '../../../../src/features/account/lib/zoneUpdate'
+import { saveProfile, saveTimeZone } from '../../../../src/features/account/lib/profileWrites'
+import { readMyCalendarLinks, readPastTrips } from '../../../../src/features/account/lib/myData'
+import { useTrips } from '../../../../src/lib/queries/useTrip'
+import { reportError } from '../../../../src/lib/reportError'
 import { buildProfileUpdate } from '../../../../src/features/account/lib/profileUpdate'
 import { finalizeSignup } from '../../../../src/features/auth/lib/finalizeSignup'
 import { checkAccountDeletion } from '../../../../src/features/account/lib/accountApi'
@@ -23,9 +26,9 @@ describe('account', () => {
     sb.signIn(ANNA)
     const form = { firstName: 'Anna', lastName: 'Able', emailNotificationsEnabled: false, iconChoice: { icon: 'mountain', bgColor: '#000000' }, avatarData: { emoji: '😊', accessory: null, bgColor: '#000000' }, photoUrl: null }
     for (const tab of [{ avatarTab: 'icons' as const }, { avatarTab: 'emoji' as const }, { avatarTab: 'photo' as const, photoUrl: 'https://contract.invalid/p.png' }]) {
-      const r = await sb.from('users').update(buildProfileUpdate({ ...form, ...tab })).eq('id', ANNA).select('id')
-      expect(r.error).toBeNull()
-      expect(r.data).toHaveLength(1)
+      const update = buildProfileUpdate({ ...form, ...tab })
+      expect((await saveProfile(ANNA, update)).error).toBeNull()
+      expect(await me(ANNA)).toMatchObject({ first_name: 'Anna', ...(update.avatar_url === undefined ? {} : { avatar_url: update.avatar_url }) })
     }
     expect((await me(ANNA)).email_notifications_enabled).toBe(false)
     expect(await finalizeSignup({ userId: ANNA, profileUpdate: { first_name: 'Anna', last_name: 'Able', full_name: 'Anna Able' } })).toMatchObject({ ok: true })
@@ -36,8 +39,9 @@ describe('account', () => {
     const trip = await seedTrip()
     sb.signIn(BEN)
     expect(await reportMyTimeZone(null, 'Europe/Lisbon')).toBe(true)
-    for (const update of [buildZoneUpdate('Asia/Hong_Kong', 'Europe/London'), buildZoneUpdate('', 'Europe/London')]) {
-      expect((await sb.from('users').update(update).eq('id', BEN)).error).toBeNull()
+    for (const value of ['Asia/Hong_Kong', '']) {
+      expect((await saveTimeZone(BEN, value, 'Europe/London')).error).toBeNull()
+      expect(await me(BEN)).toMatchObject({ time_zone: value || 'Europe/London', time_zone_manual: !!value })
     }
     for (const id of [null, trip]) {
       await createCalendarLink(id)
@@ -47,14 +51,21 @@ describe('account', () => {
     expect(links.length).toBeGreaterThan(0)
     await revokeCalendarLink(links[0].id)
     await checkAccountDeletion()
-    expect((await sb.rpc('my_past_trips', {})).error).toBeNull()
-    expect((await sb.rpc('my_dashboard', {})).error).toBeNull()
+    expect((await readPastTrips()).error).toBeNull()
+    expect((await readMyCalendarLinks()).error).toBeNull()
+    const dashboard = render(() => useTrips())
+    await waitFor(() => expect(dashboard.result.current.status).toBe('success'))
   })
 
   it('logs a client error', async () => {
     sb.signIn(OUTSIDER)
-    const r = await sb.rpc('log_client_error', { p_message: 'm', p_stack: null, p_context: 'contract', p_url: '/x', p_user_agent: 'ua', p_app_version: 'v' })
-    expect(r.error).toBeNull()
+    vi.stubEnv('DEV', false)
+    try {
+      reportError(new Error('contract boom'), 'contract')
+      await waitFor(() => expect(sb.calls.some((c) => c.name === 'log_client_error')).toBe(true))
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

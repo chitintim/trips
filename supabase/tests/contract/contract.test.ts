@@ -1,5 +1,5 @@
 // The contract layer: the app's REAL builders and data functions, against the REAL database functions, constraints, policies and triggers.
-import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, vi } from 'vitest'
 
 vi.mock('../../../src/lib/supabase', async () => {
   const { clientProxy } = await import('./world')
@@ -20,13 +20,13 @@ import './cases/todos'
 import './cases/assistant'
 import './cases/account'
 import { coverage } from './cases/coverage'
+import type { Call } from './pgSupabase'
 
 beforeAll(buildWorld)
 beforeEach(() => sb.reset())
-const seen = new Set<string>()
+const made: Call[] = []
 afterEach(() => {
-  for (const c of sb.calls) if (!c.error) seen.add(c.kind === 'table' ? `${c.name}:${c.op}` : c.kind === 'rpc' ? c.name : `${c.kind}:${c.name}`)
+  made.push(...sb.calls)
   noFailures()
 })
-coverage(seen)
-afterAll(() => undefined)
+coverage(made)

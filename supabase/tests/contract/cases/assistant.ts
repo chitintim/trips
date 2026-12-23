@@ -8,7 +8,8 @@ import { makeChatRpc, markChatSeen, startNewChat } from '../../../../src/feature
 import { fetchAdminChatSettings, fetchChatAvailability, setAdminChatSettings, setTripChatSettings } from '../../../../src/features/chat/lib/chatSettings'
 import { applyAction, undoCreatedEntity, type CreatedEntityRef } from '../../../../src/features/chat/lib/applyProposal'
 import { claimProposalAction, recordProposalCreated, releaseProposalAction } from '../../../../src/features/chat/lib/proposalClaims'
-import { buildAutoApplyActivity, buildProposalApproved } from '../../../../src/features/chat/lib/autoApplyRows'
+import { recordAutoApplied } from '../../../../src/features/chat/lib/autoApplyRows'
+import { createChecklistItem } from '../../../../src/lib/queries/useChecklists'
 import { useUpdateProposalStatus } from '../../../../src/lib/queries/useProposals'
 import { recordPayment } from '../../../../src/lib/queries/useRecordPayment'
 import { ADMIN, ANNA, BEN, CAT, ORG, iso, one, sb, seedTrip, uuid } from '../world'
@@ -57,7 +58,7 @@ describe('assistant cards', () => {
     const all = await one<{ id: string }>(`select id from public.trip_actions where trip_id = $1 and title = 'All'`, [trip])
     await confirm(trip, BEN, 'tick_todo', { source: 'action', id: all.id, op: 'tick', user_id: BEN, is_group_action: true, anyone: false }, true)
     sb.signIn(ANNA)
-    await sb.from('trip_checklists').insert({ id: uuid(), trip_id: trip, title: 'Bring', created_by: ANNA })
+    await createChecklistItem(trip, { title: 'Bring', created_by: ANNA })
     const item = await one<{ id: string }>(`select id from public.trip_checklists where trip_id = $1`, [trip])
     await confirm(trip, ANNA, 'edit_todo', { source: 'checklist', id: item.id, title: 'Bring more', due: 'keep', due_date: null }, true)
     for (const op of ['claim', 'tick', 'untick', 'give_back'] as const) {
@@ -171,14 +172,13 @@ describe('assistant cards', () => {
     sb.signIn(ANNA)
     const mine = await addPlain(trip)
     sb.signIn(ORG)
-    await sb.from('trip_checklists').insert({ id: uuid(), trip_id: trip, title: 'Old', created_by: ORG })
+    await createChecklistItem(trip, { title: 'Old', created_by: ORG })
     const item = await one<{ id: string }>(`select id from public.trip_checklists where trip_id = $1`, [trip])
     await apply({ type: 'delete_request', entity_type: 'checklist_item', entity_id: item.id })
     await apply({ type: 'delete_request', entity_type: 'expense', entity_id: mine.id })
     for (const ref of [made[1], made[3], made[4]]) await undoCreatedEntity(ref)
     await mutate(() => useUpdateProposalStatus(trip), { id: proposal, status: 'approved', reviewedBy: ORG, appliedAt: new Date().toISOString() })
     // the share page, after applying one by itself
-    expect((await sb.from('ai_proposals').update(buildProposalApproved(ORG)).eq('id', proposal)).error).toBeNull()
-    expect((await sb.from('activity_feed').insert(buildAutoApplyActivity(trip, ORG, proposal, 'Added'))).error).toBeNull()
+    await recordAutoApplied({ tripId: trip, userId: ORG, proposalId: proposal, summary: 'Added' })
   })
 })

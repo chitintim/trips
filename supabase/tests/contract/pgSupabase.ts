@@ -11,7 +11,10 @@ import type { PGlite } from '@electric-sql/pglite'
 
 export interface DbError { code: string; message: string; hint?: string; details?: string }
 export interface Result { data: unknown; error: DbError | null; status: number; count?: number | null }
-export interface Call { kind: 'rpc' | 'table' | 'storage' | 'function'; name: string; op?: string; args?: unknown; error?: DbError | null; uid: string | null }
+export interface Call { kind: 'rpc' | 'table' | 'storage' | 'function'; name: string; op?: string; args?: unknown; error?: DbError | null; uid: string | null; sites?: string[] }
+
+/** The app's own lines on the stack right now, as `src/…:line`: which call site of the app made this call. */
+const frames = () => [...(new Error().stack ?? '').matchAll(/\/(src\/[^\s():?]+\.tsx?)[^\s():]*:(\d+):\d+/g)].map((m) => `${m[1]}:${m[2]}`)
 
 const q = (s: string) => `"${s.replace(/"/g, '""')}"`
 const wire = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
@@ -31,6 +34,8 @@ export class PgSupabase {
   private cols = new Map<string, Set<string>>()
   private pks = new Map<string, string[]>()
   private queue: Promise<unknown> = Promise.resolve()
+  /** Functions to answer as not there yet, to run the app's client-side stand-ins for them. */
+  hidden = new Set<string>()
 
   constructor(readonly db: PGlite) {}
 
@@ -90,13 +95,14 @@ export class PgSupabase {
   }
 
   rpc = (name: string, args?: Record<string, unknown>): Thenable => {
+    const sites = frames()
     const run = async (): Promise<Result> => {
       const sent = wire(args ?? {}) as Record<string, unknown>
       const keys = Object.keys(sent)
       const fn = (await this.signatures(name)).find((f) => keys.every((k) => f.args.some((a) => a.name === k)) && f.args.every((a) => !a.required || keys.includes(a.name)))
       let error: DbError | null = null
       let data: unknown = null
-      if (!fn) {
+      if (!fn || this.hidden.has(name)) {
         error = { code: 'PGRST202', message: `Could not find the function public.${name}(${keys.sort().join(', ')}) in the schema cache` }
       } else {
         const used = fn.args.filter((a) => keys.includes(a.name))
@@ -117,7 +123,7 @@ export class PgSupabase {
           error = dbError(e)
         }
       }
-      this.calls.push({ kind: 'rpc', name, args: sent, error, uid: this.uid })
+      this.calls.push({ kind: 'rpc', name, args: sent, error, uid: this.uid, sites })
       return { data, error, status: error ? 400 : 200 }
     }
     // `.single()` / `.maybeSingle()` on a set-returning function: the one row
@@ -217,13 +223,16 @@ export class Builder implements PromiseLike<Result> {
   private wantCount = false
   private head = false
 
+  private sites = new Set(frames())
+
   constructor(private client: PgSupabase, private table: string) {}
+  private mark() { for (const f of frames()) this.sites.add(f) }
 
   select(cols = '*', opts?: { count?: string; head?: boolean }) { this.returning = cols; if (opts?.count) this.wantCount = true; if (opts?.head) this.head = true; return this }
-  insert(v: unknown, opts?: { count?: string }) { this.op = 'insert'; this.rows = ([] as unknown[]).concat(wire(v) as unknown[]) as Record<string, unknown>[]; this.wantCount = !!opts?.count; return this }
-  upsert(v: unknown, opts: { onConflict?: string; ignoreDuplicates?: boolean; count?: string } = {}) { this.insert(v, opts); this.op = 'upsert'; this.upsertOpts = opts; return this }
-  update(v: unknown, opts?: { count?: string }) { this.op = 'update'; this.rows = [wire(v) as Record<string, unknown>]; this.wantCount = !!opts?.count; return this }
-  delete(opts?: { count?: string }) { this.op = 'delete'; this.wantCount = !!opts?.count; return this }
+  insert(v: unknown, opts?: { count?: string }) { this.mark(); this.op = 'insert'; this.rows = ([] as unknown[]).concat(wire(v) as unknown[]) as Record<string, unknown>[]; this.wantCount = !!opts?.count; return this }
+  upsert(v: unknown, opts: { onConflict?: string; ignoreDuplicates?: boolean; count?: string } = {}) { this.mark(); this.insert(v, opts); this.op = 'upsert'; this.upsertOpts = opts; return this }
+  update(v: unknown, opts?: { count?: string }) { this.mark(); this.op = 'update'; this.rows = [wire(v) as Record<string, unknown>]; this.wantCount = !!opts?.count; return this }
+  delete(opts?: { count?: string }) { this.mark(); this.op = 'delete'; this.wantCount = !!opts?.count; return this }
   private f(col: string, op: string, value: unknown, not = false) { this.filters.push({ col, op, value, not }); return this }
   eq(c: string, v: unknown) { return this.f(c, 'eq', v) }
   neq(c: string, v: unknown) { return this.f(c, 'neq', v) }
@@ -338,11 +347,15 @@ export class Builder implements PromiseLike<Result> {
         error = dbError(e)
       }
     }
-    client.calls.push({ kind: 'table', name: table, op: this.op, args: this.rows, error, uid: client.uid })
+    const where = [...this.filters, ...embedded, ...this.ors.flat()].map((f) => `${f.col}.${f.not ? 'not.' : ''}${f.op}`).sort()
+    client.calls.push({ kind: 'table', name: table, op: this.op, args: { values: this.rows, where, ...(this.upsertOpts.onConflict ? { onConflict: this.upsertOpts.onConflict } : {}) }, error, uid: client.uid, sites: [...this.sites] })
     return { data, error, status: error ? 400 : 200, count }
   }
 
   then<A = Result, B = never>(ok?: ((v: Result) => A | PromiseLike<A>) | null, no?: ((r: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
-    return this.execute().then(ok, no)
+    return this.execute().catch((e: Error) => {
+      this.client.calls.push({ kind: 'table', name: this.table, op: this.op, error: { code: 'STANDIN', message: e.message }, uid: this.client.uid })
+      throw e
+    }).then(ok, no)
   }
 }

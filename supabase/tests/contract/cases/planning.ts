@@ -2,10 +2,12 @@
 import { describe, expect, it } from 'vitest'
 import { saveQuestion, putOnPlan, saveBooking } from '../../../../src/lib/queries/atomicSaves'
 import { buildDecisionTodo, buildNewQuestion, buildPlanEvent, buildQuestionSettings } from '../../../../src/features/decisions/lib/payloads'
+import { addTodoAndLink } from '../../../../src/features/decisions/lib/addTodo'
+import { readQuestionMetadata, writeQuestionMetadata } from '../../../../src/features/decisions/lib/questionMetadata'
 import { buildReopenUpdate } from '../../../../src/features/decisions/lib/resolveDecision'
 import { buildPricing, emptyPricing } from '../../../../src/features/decisions/lib/optionPricingForm'
 import { useDeleteQuestion } from '../../../../src/features/decisions/lib/useDeleteQuestion'
-import { useCreateAction } from '../../../../src/lib/queries/useActions'
+import { createTodo, useCreateAction } from '../../../../src/lib/queries/useActions'
 import { executeAnswerPlan, useCreateOption, useCreateSection, useDeleteOption, useUpdateOption, useUpdateSection } from '../../../../src/lib/queries/usePlanning'
 import { planAnswer, answerGate, type AnswerAction } from '../../../../src/features/decisions/lib/answerModel'
 import { decideQuestionFallback, useDecideQuestion } from '../../../../src/lib/queries/useDecide'
@@ -122,6 +124,77 @@ describe('questions and answers', () => {
     sb.signIn(ORG)
     await mutate(() => useDecideQuestion(trip), { sectionId: own })
     expect((await row<{ status: string }>('planning_sections', own)).status).toBe('completed')
+  })
+
+  it('deletes a decided question together with its open "Book:" to-do, and links a to-do added afterwards', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip)
+    const [a] = await options(q)
+    sb.signIn(ORG)
+    await mutate(() => useDecideQuestion(trip), { sectionId: q, optionId: a.id, bookTodo: {} })
+    const out = await addTodoAndLink({
+      createAction: () => createTodo(trip, buildDecisionTodo({ title: 'Deposit', userId: ORG, assignedTo: '', dueDate: iso(20), sectionTitle: 'Q', winnerTitle: 'One' })),
+      readMetadata: () => readQuestionMetadata(q),
+      writeMetadata: (m) => writeQuestionMetadata(q, m),
+    })
+    expect(out.linked).toBe(true)
+    await mutate(() => useDeleteQuestion(trip), q)
+    const other = await question(trip)
+    const [b] = await options(other)
+    sb.signIn(ORG)
+    await mutate(() => useDecideQuestion(trip), { sectionId: other, optionId: b.id, bookTodo: {} })
+    await mutate(() => useDeleteQuestion(trip), other)
+    // the second question's "Book:" to-do went with it; the first one's link had moved to "Deposit", so its "Book:" to-do stays
+    expect(await one(`select count(*)::int as n from public.trip_actions where trip_id = $1 and title like 'Book:%'`, [trip])).toEqual({ n: 1 })
+  })
+
+  it('takes back a vote whose save is still on its way (addressed by option)', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip, {}, 'approval')
+    const [a] = await options(q)
+    await answer(trip, q, ANNA, { type: 'pick', optionId: a.id })
+    const live = await liveOf(trip, ANNA)
+    const section = live.sections.find((s) => s.id === q)!
+    const votes = live.votes.map((v) => ({ ...v, id: `optimistic-${v.option_id}` }))
+    const res = planAnswer({ section: section as never, userId: ANNA, gate: answerGate(section as never, { userId: ANNA, tripFinished: false, out: false }), votes, passes: live.passes }, { type: 'clear' })
+    if (!res.ok) throw new Error(res.reason)
+    await executeAnswerPlan(res.plan)
+    expect(await one(`select count(*)::int as n from public.option_votes where user_id = $1 and option_id = $2`, [ANNA, a.id])).toEqual({ n: 0 })
+  })
+
+  it('walks the remaining branches of the stand-ins: undo after a failure, a second call, a reopened question, an unclaimed follow-up', async () => {
+    const trip = await seedTrip()
+    const q = await question(trip)
+    const [a] = await options(q)
+    const own = await question(trip, {}, 'single', 'personal')
+    sb.signIn(ORG)
+    await decideQuestionFallback(trip, ORG, { sectionId: own })
+    // the question cannot be closed: the plan entry and the to-do this call made are removed again
+    await sb.admin(`create function public.contract_refuse() returns trigger language plpgsql as $f$ begin raise exception 'refused' using errcode = 'P0001'; end $f$`)
+    await sb.admin(`create trigger contract_refuse before update on public.planning_sections for each row execute function public.contract_refuse()`)
+    try {
+      await expect(decideQuestionFallback(trip, ORG, { sectionId: q, optionId: a.id, putOnPlan: { date: iso(41) }, bookTodo: {} })).rejects.toThrow()
+    } finally {
+      await sb.admin(`drop function public.contract_refuse() cascade`)
+    }
+    expect(await one(`select count(*)::int as n from public.trip_actions where trip_id = $1`, [trip])).toEqual({ n: 0 })
+    sb.calls = sb.calls.filter((c) => !(c.name === 'planning_sections' && c.error?.code === 'P0001'))
+    // decided with nothing extra, then asked again with a to-do
+    await decideQuestionFallback(trip, ORG, { sectionId: q, optionId: a.id })
+    // an older database refuses a fixed to-do with no date
+    await sb.admin(`create function public.contract_old() returns trigger language plpgsql as $f$ begin if new.deadline_kind = 'fixed' and new.due_date is null then raise exception 'old' using errcode = '23514'; end if; return new; end $f$`)
+    await sb.admin(`create trigger contract_old before insert on public.trip_actions for each row execute function public.contract_old()`)
+    try {
+      await decideQuestionFallback(trip, ORG, { sectionId: q, optionId: a.id, bookTodo: { assigned_to: null as never } })
+    } finally {
+      await sb.admin(`drop function public.contract_old() cascade`)
+    }
+    sb.calls = sb.calls.filter((c) => !(c.name === 'trip_actions' && c.error?.code === '23514'))
+    // an "anyone" follow-up is marked done for whoever booked, then the question is reopened
+    await sb.admin(`update public.trip_actions set assigned_to = null where trip_id = $1`, [trip])
+    await markBookedFallback(ORG, { optionId: a.id })
+    await unmarkBookedFallback(ORG, { optionId: a.id, reopenQuestion: true })
+    expect((await row<{ status: string }>('planning_sections', q)).status).toBe('in_progress')
   })
 
   it('still works through the client-side stand-ins for deciding and booking (used only when the database functions are missing)', async () => {

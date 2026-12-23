@@ -9,6 +9,7 @@ import { ToastProvider } from '../../../components/ui'
 import { ExpenseEditorWizard } from './ExpenseEditorWizard'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { emptyWizardDraft } from './wizardState'
+import { buildNewItemisedWrite } from './editorWrites'
 import { emptyItemizedDraft } from '../itemized/itemizedState'
 import { saveDraft } from '../../../lib/forms'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -112,7 +113,8 @@ async function scanThenChoosePounds() {
   await settle()
 }
 
-const savedItemised = () => writes.itemised.mock.calls[0][0]
+// the hook takes what was entered and builds the write itself: the same builder says what would be sent
+const savedItemised = () => buildNewItemisedWrite(writes.itemised.mock.calls[0][0])
 
 beforeEach(() => {
   vi.useFakeTimers()

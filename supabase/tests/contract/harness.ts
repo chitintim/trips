@@ -30,5 +30,5 @@ export function noFailures() {
 /** A call the database is meant to refuse: the refusal is checked and then taken off the failure list. */
 export async function refused(run: () => Promise<unknown>, hint: string) {
   await expect(run()).rejects.toMatchObject({ hint })
-  sb.calls = sb.calls.filter((c) => !c.error)
+  sb.calls = sb.calls.filter((c) => c.error?.hint !== hint)
 }

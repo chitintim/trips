@@ -16,6 +16,10 @@ export const RECEIPT_LINK_SECONDS = 7 * 24 * 60 * 60
 
 /* The export reads tables and columns the generated types do not all know, so rows are typed loosely and every field that leaves is picked by name. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** The two database functions the download calls, on their own so the contract tests run the very calls. */
+export const readPastTrips = () => callRpc<Row[]>('my_past_trips', {})
+export const readMyCalendarLinks = () => callRpc<Row[]>('calendar_links_list', {})
+
 type Row = Record<string, any>
 type Query = any
 
@@ -172,7 +176,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   ])
 
   // row security hides a trip I am no longer on, so its name and dates come from a function that gives exactly those
-  const past = await callRpc<Row[]>('my_past_trips', {})
+  const past = await readPastTrips()
   const pastTrips = new Map((past.data ?? []).map((t) => [t.trip_id as string, t]))
   const tripOf = (m: Row): Row => m.trips ?? pastTrips.get(m.trip_id) ?? {}
 
@@ -221,7 +225,7 @@ export async function collectMyData(userId: string, now: Date = new Date()): Pro
   // structured payment details arrive with their own migration; before it there is nothing to read
   const handles = await table('payment_handles').select('handles').eq('user_id', me).maybeSingle()
 
-  const calendarLinks = await callRpc<Row[]>('calendar_links_list', {})
+  const calendarLinks = await readMyCalendarLinks()
   if (calendarLinks.error) throw calendarLinks.error
   const tripName = new Map(memberships.map((m) => [m.trip_id as string, (tripOf(m).name ?? 'a trip') as string]))
 

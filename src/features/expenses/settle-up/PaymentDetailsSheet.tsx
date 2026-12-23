@@ -1,9 +1,9 @@
+import { saveOtherPaymentDetails, savePaymentHandles } from './paymentWrites'
 import { assertRowsAffected } from '../../../lib/queries/assertRowsAffected'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal, Button, Input, TextArea, Skeleton, useToast, ConfirmDiscardSheet } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
-import { supabase } from '../../../lib/supabase'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useUnsavedChangesGuard } from '../../../lib/forms'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -11,7 +11,6 @@ import { type PaymentRail } from './paymentDetails'
 import { checkHandleForm, formatSortCode, HANDLE_KEYS, type HandleKey, type PaymentHandles } from './pay/handles'
 import { fetchPayees, PAYEES_KEY, type Payee } from './pay/usePayees'
 import { TRUST_LINE } from './pay/changeLine'
-import type { Json } from '../../../types/database.types'
 import { buildOtherPaymentDetails } from './paymentPayloads'
 
 export interface PaymentDetailsSheetProps {
@@ -101,12 +100,12 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
     try {
       // Only what changed is written: every write of either tells the people who pay you that your details changed.
       if (handlesDirty) {
-        const { error } = await supabase.rpc('set_payment_handles' as never, { p_handles: check.handles } as never)
+        const { error } = await savePaymentHandles(check.handles)
         if (error) throw error
       }
       if (otherDirty) {
         const payload = buildOtherPaymentDetails(rails, notes)
-        const { data, error } = await supabase.from('users').update({ payment_details: payload as unknown as Json }).eq('id', userId).select('id')
+        const { data, error } = await saveOtherPaymentDetails(userId, payload)
         if (error) throw error
         // a write row security turns away answers with no error and no rows
         assertRowsAffected(data, "Your payment details couldn't be saved. Reload the page and try again.")

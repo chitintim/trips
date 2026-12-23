@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import { Button, Input, Modal, Select, useToast } from '../../../components/ui'
 import { useAuth } from '../../../hooks/useAuth'
-import { supabase } from '../../../lib/supabase'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCreateAction } from '../../../lib/queries/useActions'
@@ -10,6 +9,7 @@ import { followupActionTitle } from '../lib/closeDecision'
 import { addTodoAndLink, TODO_NOT_LINKED_NOTE } from '../lib/addTodo'
 import type { SectionWithOptions } from '../../../lib/queries/usePlanning'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { readQuestionMetadata, writeQuestionMetadata } from '../lib/questionMetadata'
 import { buildDecisionTodo } from '../lib/payloads'
 
 export interface AddTodoSheetProps {
@@ -45,16 +45,8 @@ export function AddTodoSheet({ isOpen, onClose, tripId, section, winnerTitle, pa
       const out = await addTodoAndLink({
         createAction: () =>
           createAction.mutateAsync(buildDecisionTodo({ title, userId: user.id, assignedTo, dueDate, sectionTitle: section.title, winnerTitle })),
-        readMetadata: async () => {
-          const { data, error } = await supabase.from('planning_sections').select('metadata').eq('id', section.id).single()
-          if (error) throw error
-          return data.metadata
-        },
-        writeMetadata: async (metadata) => {
-          const { data, error } = await supabase.from('planning_sections').update({ metadata }).eq('id', section.id).select('id')
-          if (error) throw error
-          if (!data || data.length === 0) throw new Error("You don't have permission to change this question.")
-        },
+        readMetadata: () => readQuestionMetadata(section.id),
+        writeMetadata: (metadata) => writeQuestionMetadata(section.id, metadata),
       })
       queryClient.invalidateQueries({ queryKey: queryKeys.sections(tripId) })
       if (out.linked) showToast({ type: 'success', message: 'To-do added', description: title.trim() })

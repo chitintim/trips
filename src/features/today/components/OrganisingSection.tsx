@@ -6,8 +6,8 @@ import { useBookings } from '../../../lib/queries/useBookings'
 import { useTodos, useWaitingOn } from '../../../lib/queries/useTodos'
 import { organiserOnlyTodos } from '../../../lib/todos/computeTodos'
 import { tripZone } from '../../../lib/time'
-import { upcomingCancellationDeadlines } from '../../organizer/lib/blockers'
-import { isUrgentRow, organisingList, type ConsoleViewName, type OrganisingAction } from '../lib/organisingList'
+import { cancellationsSoon } from '../lib/useUrgentOrganiserRow'
+import { organisingList, type ConsoleViewName, type OrganisingAction } from '../lib/organisingList'
 import { useDatesWinner } from '../lib/useDatesWinner'
 import { useStageSuggestion } from '../lib/useStageSuggestion'
 import type { Trip, TripStatus } from '../../../types'
@@ -19,28 +19,6 @@ export interface OrganisingSectionProps {
   onOpenConsole: (view?: ConsoleViewName) => void
   /** Rows "Where you stand" stands for, or that "Set up the trip" covers: left out here. */
   omit?: ReadonlyArray<string>
-}
-
-/** Live bookings whose free cancellation ends within 7 days, as the Organising list and "Where you stand" read them. */
-function cancellationsSoon(trip: Trip, bookings: Parameters<typeof upcomingCancellationDeadlines>[0], titles = new Map(bookings.map((b) => [b.id, b.title]))) {
-  return upcomingCancellationDeadlines(bookings, Date.now(), undefined, tripZone(trip)).map((d) => ({
-    bookingId: d.entityId as string,
-    title: titles.get(d.entityId as string) ?? 'A booking',
-    deadline: d.deadline as string,
-  }))
-}
-
-/** The organiser's job that is due within 3 days, for "Where you stand" when they have nothing of their own to do. Only for a live trip. */
-export function useUrgentOrganiserRow(trip: Trip, enabled: boolean, omit: ReadonlyArray<string>) {
-  const { todos } = useTodos(trip.id)
-  const { data: bookings = [] } = useBookings(trip.id)
-  if (!enabled) return null
-  const now = Date.now()
-  return (
-    organisingList({ deadlines: cancellationsSoon(trip, bookings), todos: organiserOnlyTodos(todos), winningDates: null, stage: null, waitingPeople: 0, readOnly: false, now, zone: tripZone(trip) }).find(
-      (r) => isUrgentRow(r, now) && !omit.includes(r.id)
-    ) ?? null
-  )
 }
 
 /** A change to the trip asks first: one filled button and "Not now". */
@@ -81,9 +59,8 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
   const [sheet, setSheet] = useState<'dates' | 'stage' | null>(null)
 
   const mine = organiserOnlyTodos(todos)
-  const titles = new Map(bookings.map((b) => [b.id, b.title]))
   const rows = organisingList({
-    deadlines: cancellationsSoon(trip, bookings, titles),
+    deadlines: cancellationsSoon(trip, bookings),
     todos: mine,
     winningDates: winner?.dates ?? null,
     stage: stage?.suggestion ?? null,

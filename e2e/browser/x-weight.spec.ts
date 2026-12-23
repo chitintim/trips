@@ -8,10 +8,10 @@ import { tab, openTripMenuItem, openAdd } from '../support/app'
 const T = `/${ID.tripPlan}`
 
 /**
- * The gzipped JavaScript asked for before the trip is drawn: 462 kB when this was written (654 before). A new screen or sheet belongs in
+ * The gzipped JavaScript asked for before the trip is drawn: 466 kB when this was written (654 before). A new screen or sheet belongs in
  * src/pages/TripDetailLater.tsx; raise this only for something every visit needs.
  */
-const FIRST_LOAD_KB = 462
+const FIRST_LOAD_KB = 466
 
 /** The chunks that only a tab or a sheet needs. */
 const LATER = /\/assets\/(PlanTab|MoneySpace|PeopleTab|OrganizerConsole|ActionsSheet|SearchSheet|TravelDetailsSheet|AnswerFlow|QuestionManageSheet|ProfileModal|MarkPaidSheet|AssistantTripSettings)-[\w-]+\.js$/

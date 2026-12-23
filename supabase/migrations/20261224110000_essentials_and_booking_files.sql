@@ -22,6 +22,9 @@ DECLARE
   v_md5 text;
   v_first boolean := to_regclass('public.trip_essentials') IS NULL;
 BEGIN
+  IF to_regprocedure('public.attach_deleted_account_guards()') IS NULL THEN
+    RAISE EXCEPTION 'essentials: apply 20261223120000 (data rights) first';
+  END IF;
   IF to_regclass('public.storage_cleanup_queue') IS NULL OR to_regprocedure('public.guard_archived_trip()') IS NULL THEN
     RAISE EXCEPTION 'essentials: apply 20261223110000 (trip lifecycle) first';
   END IF;
@@ -94,6 +97,8 @@ CREATE POLICY "People who are going read the essentials" ON public.trip_essentia
 
 DROP TRIGGER IF EXISTS aa_guard_archived_trip ON public.trip_essentials;
 CREATE TRIGGER aa_guard_archived_trip BEFORE INSERT OR UPDATE OR DELETE ON public.trip_essentials FOR EACH ROW EXECUTE FUNCTION public.guard_archived_trip();
+-- a deleted account's left-over sign-in writes nothing here either (every table carries this guard)
+SELECT public.attach_deleted_account_guards();
 
 -- null = this person may not see them (the app draws nothing); otherwise the list, possibly empty
 CREATE OR REPLACE FUNCTION public.get_trip_essentials(p_trip_id uuid)

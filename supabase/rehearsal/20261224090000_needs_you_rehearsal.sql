@@ -420,8 +420,11 @@ BEGIN
   UPDATE public.trip_participants SET hidden_at = now() WHERE trip_id = t2 AND user_id = b;
   got := pg_temp.rh_needs(b, t2);
   PERFORM pg_temp.rh_rec('change.hidden', got = '{"a": 0, "i": []}'::jsonb, 'hidden from the list: ' || coalesce(got::text, 'null'));
-  got := pg_temp.rh_needs(d, t4);
-  PERFORM pg_temp.rh_rec('see.not_theirs', got IS NULL, 'a private trip they are not on is not listed');
+  -- the call must have worked: "not listed" may not be an error in disguise
+  got := pg_temp.rh_call(d, 'authenticated', 'select public.my_dashboard()');
+  PERFORM pg_temp.rh_owner();
+  PERFORM pg_temp.rh_rec('see.not_theirs', (got ->> 'ok')::boolean AND jsonb_typeof(got -> 'r') = 'array' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(got -> 'r') x WHERE x -> 'trip' ->> 'id' = t4::text),
+    'a private trip they are not on is not listed: ' || coalesce(got ->> 'code', 'ok'));
 
   got := pg_temp.rh_call(a, 'authenticated', 'select public.my_dashboard()');
   PERFORM pg_temp.rh_owner();

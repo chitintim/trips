@@ -74,7 +74,7 @@ $rh$;
 DO $rh$
 DECLARE
   v_trip uuid := pg_temp.rh_ctx('trip')::uuid; v_o uuid := pg_temp.rh_ctx('o')::uuid; v_m uuid := pg_temp.rh_ctx('m')::uuid; v_x uuid := pg_temp.rh_ctx('x')::uuid;
-  v_r jsonb; v_read text; v_get text; v_state text; v_feed bigint; v_bad text := '';
+  v_r jsonb; v_read text; v_get text; v_state text; v_bad text := '';
 BEGIN
   IF v_m IS NULL THEN RETURN; END IF;
   BEGIN
@@ -85,8 +85,9 @@ BEGIN
       AND NOT has_table_privilege('authenticated', 'public.trip_essentials', 'INSERT') AND NOT has_table_privilege('authenticated', 'public.trip_essentials', 'UPDATE') AND NOT has_table_privilege('authenticated', 'public.trip_essentials', 'DELETE')
       AND (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.trip_essentials'::regclass), 'row security on; signed-in people read and call; no direct writes; nothing for anon');
     PERFORM pg_temp.rh_rec('1b.not_realtime', NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'trip_essentials'), 'not published to realtime');
-    PERFORM pg_temp.rh_rec('1c.orphan_job', to_regnamespace('cron') IS NULL OR EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'queue-orphan-booking-files'), 'daily orphaned-file job');
-    SELECT count(*) INTO v_feed FROM public.activity_feed WHERE trip_id = v_trip;
+    PERFORM pg_temp.rh_rec('1c.orphan_job', (SELECT count(*) FROM cron.job WHERE jobname = 'queue-orphan-booking-files' AND schedule = '30 3 * * *' AND command = 'SELECT public.queue_orphaned_booking_files();') = 1,
+      'the daily orphaned-file job, at 03:30, calling the one function');
+    PERFORM pg_temp.rh_rec('1d.deleted_account_guard', EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.trip_essentials'::regclass AND tgname = 'aa_refuse_deleted_account'), 'a deleted account cannot write here');
 
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.save_trip_essential(%L, ''{"kind":"door","label":"Front door","value":"rehearsal-code"}'', gen_random_uuid())', v_trip));
     PERFORM pg_temp.rh_rec('2a.organiser_saves', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,created}')::boolean, coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));
@@ -147,7 +148,7 @@ BEGIN
     PERFORM public.queue_orphaned_booking_files();
     PERFORM pg_temp.rh_rec('6c.never_saved_file_queued', EXISTS (SELECT 1 FROM public.storage_cleanup_queue q WHERE q.path = pg_temp.rh_ctx('orphan') AND q.reason = 'booking_file_never_saved'), 'a day old and on no booking');
 
-    PERFORM pg_temp.rh_rec('7a.nothing_copied', (SELECT count(*) FROM public.activity_feed WHERE trip_id = v_trip AND (coalesce(entity::text, '') || coalesce(metadata::text, '')) LIKE '%rehearsal-code%') = 0
+    PERFORM pg_temp.rh_rec('7a.nothing_copied', EXISTS (SELECT 1 FROM public.trip_essentials e WHERE e.trip_id = v_trip AND e.value = 'rehearsal-code') AND (SELECT count(*) FROM public.activity_feed WHERE trip_id = v_trip AND (coalesce(entity::text, '') || coalesce(metadata::text, '')) LIKE '%rehearsal-code%') = 0
       AND NOT EXISTS (SELECT 1 FROM public.notifications n WHERE to_jsonb(n)::text LIKE '%rehearsal-code%'), 'the value is in neither the activity nor the notifications');
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.set_trip_archived(%L, true)', v_trip));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.save_trip_essential(%L, ''{"kind":"wifi","label":"x","value":"y"}'', gen_random_uuid())', v_trip));

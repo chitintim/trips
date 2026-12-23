@@ -255,7 +255,8 @@ BEGIN
       AND has_function_privilege('authenticated', 'public.group_updates_go_out(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.group_updates_go_out(uuid)', 'EXECUTE')
       AND NOT has_function_privilege('authenticated', 'public.guard_email_choices()', 'EXECUTE'), 'read only for signed-in people; nothing for anon');
     PERFORM pg_temp.rh_rec('1c.rls_and_guards', (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.trip_updates'::regclass)
-      AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.trip_updates'::regclass AND NOT tgisinternal) >= 2, 'row security, the archive guard and the deleted-account guard');
+      AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.trip_updates'::regclass AND tgname IN ('aa_guard_archived_trip', 'aa_refuse_deleted_account') AND tgenabled <> 'D') = 2
+      AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.users'::regclass AND tgname = 'guard_email_choices' AND tgenabled <> 'D'), 'row security; the archive, deleted-account and second-switch guards are on');
 
     v_r := pg_temp.rh_call(v_p, 'authenticated', format('update public.users set personal_emails_enabled = true where id = %L', v_p));
     PERFORM pg_temp.rh_rec('2a.own_switch', (v_r ->> 'ok')::boolean AND (SELECT personal_emails_enabled AND NOT email_notifications_enabled FROM public.users WHERE id = v_p), coalesce(v_r ->> 'hint', v_r ->> 'code', 'ok'));

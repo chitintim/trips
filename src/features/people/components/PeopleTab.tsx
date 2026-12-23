@@ -13,13 +13,19 @@ import { ParticipantList } from './ParticipantList'
 import { DependencyGraph } from './DependencyGraph'
 import { WaitlistPanel } from './WaitlistPanel'
 import { StatusModal } from './StatusModal'
-import { ManageParticipantSheet } from './ManageParticipantSheet'
+import { PersonSheet } from './PersonSheet'
+import { ArrivalsSheet } from './ArrivalsSheet'
 import { ConfirmationSettingsSheet } from './ConfirmationSettingsSheet'
 import { AddParticipantModal } from '../../../components/AddParticipantModal'
 import { isOwnTravelRow } from '../lib/myTravel'
-import { getMyTravelEvents, getMyExtraTravelLegs, travelEventFlightRef, travelEventAirportCode, travelLegSummary } from '../lib/travelDetails'
-import { formatTime } from '../../timeline'
-import { formatDay, tripToday } from '../../../lib/time'
+import { getMyTravelEvents, getMyExtraTravelLegs, travelEventAirportCode } from '../lib/travelDetails'
+import { travelLine } from '../lib/travelLine'
+import { sameDayLine } from '../lib/arrivals'
+import { travelPeople } from '../lib/travelPeople'
+import { useNotifications } from '../../../lib/queries/useNotifications'
+import { lastRemindedByUser } from '../../organizer/lib/blockers'
+import { LATE_REPLY_NOTE } from '../lib/rsvpTerms'
+import { tripToday } from '../../../lib/time'
 import { RsvpStandingNotice } from './RsvpStandingNotice'
 import { ReminderEmailsCard, type ReminderRow } from './ReminderEmailsCard'
 import { useRsvpStandings } from '../lib/useRsvpStanding'
@@ -46,8 +52,9 @@ const MY_REPLY: Record<Exclude<RsvpChip, 'no-reply'>, { title: string; icon: Ico
 }
 
 /**
- * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; "Who's waiting on whom" (when
- * somebody is waiting) and "Reply tracking" (organisers; also in the trip menu) open in sheets.
+ * The People tab: who's going, in one list, with your own reply and travel at the top. The waitlist is a group in that list; tapping a name opens
+ * the person. "Arrivals and departures", "Replies that depend on others" (when somebody is waiting) and "Replies and places" (organisers; also in
+ * the trip menu) open in sheets.
  *
  * Everything about replies is gated on trip.confirmation_enabled (via isConfirmationEnabled): without it this is a plain list of people and your travel.
  */
@@ -67,7 +74,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const [statusModalParticipant, setStatusModalParticipant] = useState<ParticipantWithUser | null>(null)
   const [statusPreset, setStatusPreset] = useState<RsvpAnswer | undefined>(undefined)
   const [addParticipantOpen, setAddParticipantOpen] = useState(false)
-  const [manageParticipant, setManageParticipant] = useState<ParticipantWithUser | null>(null)
+  const [personId, setPersonId] = useState<string | null>(null)
+  const [arrivalsOpen, setArrivalsOpen] = useState(false)
   const [waitingOpen, setWaitingOpen] = useState(false)
   const [trackingOpen, setTrackingOpen] = useState(false)
 
@@ -84,6 +92,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   // One rule for "can run this trip" (organiser / creator / site admin).
   const { canManageTrip: isOrganizer } = useTripPermissions(trip)
   const confirmationEnabled = isConfirmationEnabled(trip)
+  const { data: notices } = useNotifications(isOrganizer ? tripId : undefined)
+  const reminded = useMemo(() => lastRemindedByUser(notices ?? []), [notices])
   const readOnly = !!tripWriteState(trip).readOnly
   const standings = useRsvpStandings(trip, participants)
   const myStanding = user?.id ? (standings.get(user.id) ?? null) : null
@@ -158,21 +168,16 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   const canInvite = isOrganizer && !readOnly
   // Alone on the trip, inviting is the thing to do: a filled button, unless the reply is still to be given (one filled button on a screen).
   const inviteButton = canInvite && alone && !notReplied
-  const manage = isOrganizer && !readOnly ? (p: ParticipantWithUser) => setManageParticipant(p) : undefined
-
-  const travelLine = (verb: 'Arrive' | 'Leave', e: NonNullable<typeof myTravel.arrival>) =>
-    [
-      `${verb} ${formatDay(e.event_date)}${e.start_time ? `, ${formatTime(e.start_time)} local` : ''}`,
-      travelEventFlightRef(e),
-      travelEventAirportCode(e),
-      travelLegSummary(e),
-    ]
-      .filter(Boolean)
-      .join(' · ')
+  const select = (p: ParticipantWithUser) => setPersonId(p.user_id)
+  // The newest copy, so the sheet follows what others change while it is open.
+  const person = people.find((p) => p.user_id === personId) ?? null
+  const sameDay =
+    user?.id && myTravel.arrival ? sameDayLine(timelineEvents, travelPeople(people, confirmationEnabled, true), user.id, myTravel.arrival.event_date, travelEventAirportCode(myTravel.arrival) ?? '') : null
   const travelMeta = hasAnyTravel ? (
     <>
       {myTravel.arrival && <span className="block"><MetaText text={travelLine('Arrive', myTravel.arrival)} /></span>}
       {myTravel.departure && <span className="block"><MetaText text={travelLine('Leave', myTravel.departure)} /></span>}
+      {sameDay && <span className="block">{sameDay}</span>}
       {myExtraCount > 0 && (
         <span className="block">
           {myExtraCount} more {myExtraCount === 1 ? 'journey' : 'journeys'}
@@ -187,7 +192,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
   )
 
   const canTrack = isOrganizer && !readOnly
-  const hasRows = !!me || canInvite || showWaiting
+  const hasRows = !!me || canInvite || showWaiting || !alone
   const offerExpires = myOffer?.participant.waitlist_offer_expires_at
 
   return (
@@ -205,6 +210,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
             {summary && <span className="block">{summary}</span>}
             {invited && <span className="block">{invited}</span>}
             {replyBy && <span className={`block ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : ''}`}>{replyBy.text}</span>}
+            {replyBy?.text.startsWith('Reply by') && places.capacity !== null && !myOffer && <span className="block">{LATE_REPLY_NOTE}</span>}
             {alone && <span className="block">Nobody else is on this trip yet.{inviteButton ? ' You send a link; they join the trip and say if they’re coming.' : ''}</span>}
           </p>
         )}
@@ -252,14 +258,15 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           )}
           {me && <Row leading={<Icon name="plane" />} title="Your travel" meta={travelMeta} onClick={readOnly ? undefined : onOpenTravel} />}
           {me && !readOnly && <ReminderEmailsCard tripId={tripId} me={me as unknown as ReminderRow} />}
+          {!alone && <Row leading={<Icon name="arrive" />} title="Arrivals and departures" meta="Who gets there when" onClick={() => setArrivalsOpen(true)} aria-haspopup="dialog" />}
           {canInvite && !inviteButton && (
             <Row leading={<Icon name="person-add" />} title="Invite someone" meta="Send them a link to this trip" onClick={() => setAddParticipantOpen(true)} />
           )}
           {canTrack && (
             <Row
               leading={<Icon name="settings" />}
-              title="Reply tracking"
-              meta="Who is asked, places and the reply-by date"
+              title="Replies and places"
+              meta="Asking people, places and the reply-by date"
               onClick={() => setTrackingOpen(true)}
               aria-haspopup="dialog"
             />
@@ -267,7 +274,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
           {showWaiting && (
             <Row
               leading={<Icon name="people" />}
-              title="Who's waiting on whom"
+              title="Replies that depend on others"
               meta={waitingCount === 1 ? '1 person is waiting' : `${waitingCount} people are waiting`}
               onClick={() => setWaitingOpen(true)}
               aria-haspopup="dialog"
@@ -283,9 +290,8 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         standings={isOrganizer ? standings : undefined}
         groupByStatus={confirmationEnabled}
         today={tripToday(trip)}
-        canManage={!!manage}
-        onManage={manage}
-        onSelect={readOnly || !confirmationEnabled ? undefined : (p) => openStatus(p)}
+        onSelect={select}
+        reminded={isOrganizer && !readOnly ? reminded : undefined}
         waitlist={
           showWaitlist ? (
             <WaitlistPanel
@@ -295,7 +301,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
               capacityLimit={trip.capacity_limit}
               trackingOn={confirmationEnabled}
               currentUserId={user?.id}
-              onManage={manage}
+              onSelect={select}
             />
           ) : undefined
         }
@@ -314,7 +320,7 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         />
       )}
 
-      <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Who's waiting on whom" size="md">
+      <Modal isOpen={waitingOpen} onClose={() => setWaitingOpen(false)} title="Replies that depend on others" size="md">
         <DependencyGraph participants={people} />
       </Modal>
 
@@ -330,17 +336,30 @@ export function PeopleTab({ tripId, onOpenTravel }: PeopleTabProps) {
         />
       )}
 
-      {/* Conditionally mounted so the balance lookup inside only fires while an organiser actually has it open. */}
-      {manageParticipant && (
-        <ManageParticipantSheet
+      {arrivalsOpen && <ArrivalsSheet onClose={() => setArrivalsOpen(false)} tripId={tripId} tripName={trip.name} participants={people} trackingOn={confirmationEnabled} />}
+
+      {/* Conditionally mounted so the organiser's lookups inside only fire while a name is open. */}
+      {person && (
+        <PersonSheet
           tripId={tripId}
-          participant={manageParticipant}
-          onClose={() => setManageParticipant(null)}
+          participant={person}
+          onClose={() => setPersonId(null)}
           participants={participants || []}
           baseCurrency={trip.base_currency}
           frozen={trip.settlement_snapshot != null}
           confirmationEnabled={confirmationEnabled}
           currentUserId={user?.id}
+          isOrganizer={isOrganizer}
+          readOnly={readOnly}
+          reminded={reminded.get(person.user_id)}
+          onOpenReply={() => {
+            setPersonId(null)
+            openStatus(person)
+          }}
+          onOpenTravel={() => {
+            setPersonId(null)
+            onOpenTravel()
+          }}
         />
       )}
     </div>

@@ -59,19 +59,20 @@ test('everybody is in one list, once, with no tabs', async ({ page, mock }) => {
   const fold = page.getByRole('button', { name: /^Not going/ })
   if (await fold.count()) await fold.click()
   // Nobody is waiting on anybody here: no row for it.
-  await expect(page.getByRole('button', { name: /^Who's waiting on whom/ })).toHaveCount(0)
-  const managed = page.getByRole('button', { name: /^Manage / })
-  await expect(managed).toHaveCount(mock.db.trip_participants.filter((p: any) => p.trip_id === ID.tripPlan && p.active !== false).length)
-  const names = await managed.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  await expect(page.getByRole('button', { name: /^Replies that depend on others/ })).toHaveCount(0)
+  // Every name opens its person: one row each.
+  const rows = page.getByTestId('person-row')
+  await expect(rows).toHaveCount(mock.db.trip_participants.filter((p: any) => p.trip_id === ID.tripPlan && p.active !== false).length)
+  const names = await rows.allTextContents()
   expect(new Set(names).size).toBe(names.length)
 })
 
-test('"Who\'s waiting on whom" opens when somebody is waiting', async ({ page, mock }) => {
+test('"Replies that depend on others" opens when somebody is waiting', async ({ page, mock }) => {
   await signIn(page, mock)
   Object.assign(member(mock, ID.nora), { confirmation_status: 'conditional', conditional_type: 'users', conditional_user_ids: [ID.pat] })
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: /^Who's waiting on whom/ }).click()
-  await expect(page.getByRole('dialog', { name: "Who's waiting on whom" })).toBeVisible()
+  await page.getByRole('button', { name: /^Replies that depend on others/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Replies that depend on others' })).toBeVisible()
 })
 
 test('the organiser offers a free place to the waitlist', async ({ page, mock }) => {
@@ -146,7 +147,7 @@ test('a full trip: somebody who has not replied has one filled button', async ({
   expect(await filled(page)).toEqual(["I'd still like to come"])
   // Not an organiser: how many were asked is not said.
   await expect(page.getByText(/invited for/)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Reply tracking/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Replies and places/ })).toHaveCount(0)
 })
 
 test('the reply-by date says how long is left, in amber at the end', async ({ page, mock }) => {
@@ -171,7 +172,7 @@ test('the reply-by date says how long is left, in amber at the end', async ({ pa
 test('"Remove from trip" with a balance is not faded, says why and writes nothing', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: 'Manage Pat Participant' }).click()
+  await page.getByTestId('person-row').filter({ hasText: 'Pat Participant' }).click()
   const sheet = editor(page)
   await expect(sheet.getByText(/Pat Participant owes/)).toBeVisible()
   const remove = sheet.getByRole('button', { name: 'Remove from trip' })
@@ -186,7 +187,7 @@ test('"Remove from trip" with a balance is not faded, says why and writes nothin
 test('the only organiser cannot step down, and is told why', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: 'Manage Olive Organiser' }).click()
+  await page.getByTestId('person-row').filter({ hasText: 'Olive Organiser' }).click()
   const sheet = editor(page)
   const down = sheet.getByRole('button', { name: 'Step down as organiser' })
   await expect(down).toBeEnabled()
@@ -219,12 +220,13 @@ test('alone on the trip, "Invite someone" is the filled button and not also a ro
   await expect(editor(page).getByRole('heading', { name: 'Add someone who already has an account' })).toBeVisible()
 })
 
-test('reply tracking opens from its row and adds https to an address stored without it', async ({ page, mock }) => {
+test('Replies and places opens from its row and adds https to an address stored without it', async ({ page, mock }) => {
   await signIn(page, mock)
   mock.db.trips[0].full_cost_link = 'www.villa.com'
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: /^Reply tracking/ }).click()
-  const sheet = page.getByRole('dialog', { name: 'Reply tracking' })
+  await page.getByRole('button', { name: /^Replies and places/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Replies and places' })
+  await sheet.getByRole('button', { name: 'More', exact: true }).click()
   const link = sheet.getByRole('textbox', { name: /^Link to more details/ })
   await expect(link).toHaveValue('www.villa.com')
   await link.fill('ask Sam')
@@ -240,7 +242,8 @@ test('reply tracking opens from its row and adds https to an address stored with
 test('"Reset replies" is a red outline, then its own sheet with the last step filled red', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: /^Reply tracking/ }).click()
+  await page.getByRole('button', { name: /^Replies and places/ }).click()
+  await editor(page).getByRole('button', { name: 'More', exact: true }).click()
   await editor(page).getByRole('button', { name: 'Reset replies' }).click()
   const sheet = page.getByRole('dialog', { name: 'Reset replies' })
   await expect(sheet.getByRole('button', { name: 'Reset 4 replies' })).toBeVisible()
@@ -254,9 +257,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
       await signIn(page, mock, 'nora')
       mock.db.trips[0].capacity_limit = 10
+      mock.db.trips[0].confirmation_message = 'The chalet is paid up front.'
       await page.goto(`${T}/people`)
-      await page.getByRole('button', { name: /\(you\)/ }).click()
-      const money = editor(page).getByText("The organiser will book for you, and some of it is non-refundable. You're responsible for your share of those costs, even if you drop out later.", { exact: true })
+      await page.getByTestId('person-row').filter({ hasText: '(you)' }).click()
+      await editor(page).getByRole('button', { name: 'Change my reply' }).click()
+      const money = editor(page).getByText("You stay responsible for your share of what's booked for you, even if you drop out.", { exact: true })
       await expect(money).toBeVisible()
       // Whole: nothing is cut off and nothing runs off the side.
       expect(await money.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getBoundingClientRect().right <= innerWidth])).toEqual([0, 0, true])
@@ -289,13 +294,13 @@ test('one wording for places, on People and on Today', async ({ page, mock }) =>
   await expect(page.getByTestId('places-bar')).toHaveCount(0)
 })
 
-test('your own row is "View my answer" when you are going, "Update my answer" otherwise, with the answer beneath', async ({ page, mock }) => {
+test('your own row is "Change my reply", with the reply beneath', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/people`)
-  await expect(page.getByRole('button', { name: /^View my answer\s*You're going$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Change my reply\s*You're going$/ })).toBeVisible()
   member(mock, ID.olive).confirmation_status = 'declined'
   await page.goto(`${T}/people`)
-  await expect(page.getByRole('button', { name: /^Update my answer\s*You're not going$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Change my reply\s*You're not going$/ })).toBeVisible()
 })
 
 for (const width of [390, 320]) {
@@ -313,12 +318,12 @@ for (const width of [390, 320]) {
   })
 }
 
-test('the group labels in Reply tracking look like every other label', async ({ page, mock }) => {
+test('the group labels in Replies and places look like every other label', async ({ page, mock }) => {
   await signIn(page, mock)
   await page.goto(`${T}/people`)
-  await page.getByRole('button', { name: /^Reply tracking/ }).click()
+  await page.getByRole('button', { name: /^Replies and places/ }).click()
   const sheet = editor(page)
   const look = (l: ReturnType<typeof sheet.getByText>) => l.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight])
-  const label = await look(sheet.getByText('Capacity limit (optional)'))
-  expect(await look(sheet.getByRole('heading', { name: 'Enable confirmation tracking' }))).toEqual(label)
+  const label = await look(sheet.getByText('Places (optional)'))
+  expect(await look(sheet.getByRole('heading', { name: "Ask people if they're coming" }))).toEqual(label)
 })

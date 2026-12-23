@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import { Modal, Button, Input, TextArea, Select, SheetForm, useToast, LABEL_CLASS } from '../../../components/ui'
+import { Modal, Banner, Button, Disclosure, Input, TextArea, Select, SheetForm, useToast, LABEL_CLASS } from '../../../components/ui'
 import { useTrip, useUpdateTrip, useParticipants } from '../../../lib/queries/useTrip'
 import { useResetConfirmations, useMoveWaitlistToPending } from '../../../lib/queries/useConfirmations'
 import { confirmationSettingsPatch, waitlistOnTrackingOffQuestion } from '../lib/settingsPatch'
@@ -69,6 +69,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
   const waitlistQuestion = waitlistOnTrackingOffQuestion(waitlistedCount)
   const [resetOpen, setResetOpen] = useState(false)
   const [linkError, setLinkError] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
   // Only meaningful when re-opening confirmation that was closed with answers still on file.
   const [reopenMode, setReopenMode] = useState<'keep' | 'fresh'>('keep')
   const existingCount = countResettableConfirmations(participants ?? [])
@@ -83,25 +84,7 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
     enabled: false,
   })
 
-  useEffect(() => {
-    if (isOpen && trip) {
-      setReopenMode('keep')
-      setLinkError('')
-      setValues({
-        confirmationEnabled: trip.confirmation_enabled || false,
-        confirmationMessage: trip.confirmation_message || '',
-        estimatedCost: trip.estimated_accommodation_cost?.toString() || '',
-        currency: trip.accommodation_cost_currency || 'GBP',
-        fullCostLink: trip.full_cost_link || '',
-        capacityLimit: trip.capacity_limit?.toString() || '',
-        confirmationDeadline: replyByDate(trip.confirmation_deadline, tz) ?? '',
-        showPreview: false,
-      })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, trip?.id])
-
-  const seedForDirtyCheck: SettingsFormValues = trip
+  const formOfTrip: SettingsFormValues | null = trip
     ? {
         confirmationEnabled: trip.confirmation_enabled || false,
         confirmationMessage: trip.confirmation_message || '',
@@ -110,9 +93,44 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         fullCostLink: trip.full_cost_link || '',
         capacityLimit: trip.capacity_limit?.toString() || '',
         confirmationDeadline: replyByDate(trip.confirmation_deadline, tz) ?? '',
-        showPreview: values.showPreview,
+        showPreview: false,
       }
-    : EMPTY_VALUES
+    : null
+  const stored = JSON.stringify(formOfTrip)
+
+  // What the form was filled from. When somebody else changes the settings while it is open, what has not been touched follows theirs, and the
+  // person is told: saving writes every field, so a stale one would put their change back.
+  const openedFrom = useRef<SettingsFormValues | null>(null)
+  const saving = useRef(false)
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
+  useEffect(() => {
+    if (!isOpen) {
+      openedFrom.current = null
+      return
+    }
+    if (!formOfTrip || saving.current) return
+    const before = openedFrom.current
+    openedFrom.current = formOfTrip
+    if (!before) {
+      setReopenMode('keep')
+      setLinkError('')
+      setMoreOpen(false)
+      setChangedElsewhere(false)
+      setValues(formOfTrip)
+      return
+    }
+    setValues((mine) => {
+      const next = { ...mine }
+      for (const key of Object.keys(formOfTrip) as (keyof SettingsFormValues)[]) {
+        if (key !== 'showPreview' && mine[key] === before[key]) Object.assign(next, { [key]: formOfTrip[key] })
+      }
+      return next
+    })
+    setChangedElsewhere(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, trip?.id, stored])
+
+  const seedForDirtyCheck: SettingsFormValues = formOfTrip ? { ...formOfTrip, showPreview: values.showPreview } : EMPTY_VALUES
   const isDirty = JSON.stringify(values) !== JSON.stringify(seedForDirtyCheck)
   const { confirmClose, guardProps } = useUnsavedChangesGuard(isOpen && isDirty)
   const handleClose = () => confirmClose(onClose)
@@ -124,19 +142,26 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
     values.estimatedCost.trim() !== '' && !(Number(values.estimatedCost) >= 0)
       ? { text: 'The rough cost can’t be negative.', field: 'reply-tracking-cost' }
       : values.confirmationEnabled && capacity !== '' && !(Number.isInteger(Number(capacity)) && Number(capacity) > 0)
-        ? { text: 'Capacity: a whole number, 1 or more.', field: 'reply-tracking-capacity' }
+        ? { text: 'Places: a whole number, 1 or more.', field: 'reply-tracking-capacity' }
         : null
+  // Fewer places than people already going is worth a word; fewer than going and waiting is what a waitlist is for.
+  const going = (participants ?? []).filter((p) => p.confirmation_status === 'confirmed' && p.active !== false).length
+  const tooFew = values.confirmationEnabled && !missing && capacity !== '' && Number(capacity) < going
+  // A field inside "More" that stops the save must be on screen.
+  const showMore = moreOpen || !!linkError || missing?.field === 'reply-tracking-cost'
 
   const handleSave = async () => {
     if (missing) return
     if (values.confirmationEnabled) {
       if (values.fullCostLink.trim() && !looksLikeWebAddress(values.fullCostLink)) {
         setLinkError("That isn't a web address. Try one like www.example.com.")
-        document.getElementById('reply-tracking-link')?.focus()
+        setMoreOpen(true)
+        setTimeout(() => document.getElementById('reply-tracking-link')?.focus())
         return
       }
     }
     const roughCost = values.estimatedCost.trim() === '' ? 0 : parseFloat(values.estimatedCost)
+    saving.current = true
     try {
       // Re-opening with "start fresh": wipe the old round first, so a failed
       // reset aborts before the trip is switched back on.
@@ -165,34 +190,42 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
           currency: values.currency,
         })
       )
-      showToast({ type: 'success', message: 'Reply tracking saved' })
+      showToast({ type: 'success', message: 'Replies and places saved' })
       clearDraft()
       onClose()
+      saving.current = false
     } catch (err) {
+      saving.current = false
       showToast({ type: 'error', message: "Couldn't save settings", description: (err as Error).message })
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Reply tracking">
+    <Modal isOpen={isOpen} onClose={handleClose} size="lg" title="Replies and places">
       <SheetForm
         onSubmit={() => guard.run(handleSave)}
-        submitLabel="Save settings"
+        submitLabel={tooFew ? 'Save anyway' : 'Save settings'}
         pending={updateTrip.isPending || resetConfirmations.isPending || moveWaitlist.isPending}
         missing={missing}
       >
+        {changedElsewhere && (
+          <Banner tone="warn" role="status">
+            Somebody else changed these settings while you had this open. What you haven't touched now shows theirs.
+          </Banner>
+        )}
+
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h3 className={LABEL_CLASS}>Enable confirmation tracking</h3>
+            <h3 className={LABEL_CLASS}>Ask people if they're coming</h3>
             <p className="text-body text-[var(--text-secondary)]">
-              Turn this on when you need firm commitments before booking. People answer "Are you coming?". "I'm in" means they share the costs you book.
+              People reply to "Are you coming?". "I'm in" means they share the costs you book.
             </p>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={values.confirmationEnabled}
-            aria-label="Enable confirmation tracking"
+            aria-label="Ask people if they're coming"
             onClick={() => updateField('confirmationEnabled', !values.confirmationEnabled)}
             className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]"
           >
@@ -208,29 +241,6 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
               />
             </span>
           </button>
-        </div>
-
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
-            <Input
-              id="reply-tracking-cost"
-              label={ROUGH_COST_LABEL}
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              value={values.estimatedCost}
-              onChange={(e) => updateField('estimatedCost', e.target.value)}
-              placeholder="e.g. 500"
-            />
-            <Select
-              label="Currency"
-              value={values.currency}
-              onChange={(e) => updateField('currency', e.target.value)}
-              options={CURRENCY_OPTIONS}
-            />
-          </div>
-          <p className="text-meta text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
         </div>
 
         {!values.confirmationEnabled && trip?.confirmation_enabled && waitlistQuestion && (
@@ -257,74 +267,112 @@ export function ConfirmationSettingsSheet({ isOpen, onClose, tripId, isOrganizer
         )}
 
         {values.confirmationEnabled && (
-          <div className="space-y-4">
-            <div>
-              <TextArea
-                label="Confirmation message (optional, markdown)"
-                value={values.confirmationMessage}
-                onChange={(e) => updateField('confirmationMessage', e.target.value)}
-                rows={5}
-                maxLength={1000}
-                showCount
-                helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs.'}
-              />
-              <Button variant="quiet" size="sm" onClick={() => updateField('showPreview', !values.showPreview)}>
-                {values.showPreview ? 'Hide preview' : 'Show preview'}
-              </Button>
-              {values.showPreview && (
-                <div className="space-y-2 break-words rounded-card bg-[var(--surface-sunken)] p-4 text-body">
-                  <ReactMarkdown remarkPlugins={[remarkBreaks]}>{values.confirmationMessage || '*Nothing to preview yet*'}</ReactMarkdown>
-                </div>
-              )}
-            </div>
-
-            <Input
-              label="Link to more details (optional), e.g. the booking page"
-              helperText="Opens outside the app, labelled with its website address."
-              id="reply-tracking-link"
-              // Not type="url": the browser's check refuses a stored "www.villa.com" and blocks the whole save. looksLikeWebAddress is the check.
-              type="text"
-              inputMode="url"
-              autoCapitalize="none"
-              autoCorrect="off"
-              value={values.fullCostLink}
-              error={linkError || undefined}
-              onChange={(e) => {
-                setLinkError('')
-                updateField('fullCostLink', e.target.value)
-              }}
-              placeholder="https://..."
-            />
-
+          <div className="space-y-2">
             <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
               <Input
                 id="reply-tracking-capacity"
-                label="Capacity limit (optional)"
+                label="Places (optional)"
                 type="number"
                 value={values.capacityLimit}
                 onChange={(e) => updateField('capacityLimit', e.target.value)}
                 placeholder="Unlimited"
               />
               <Input
-                label="Reply-by deadline (optional)"
+                label="Reply by (optional)"
                 type="date"
                 value={values.confirmationDeadline}
                 onChange={(e) => updateField('confirmationDeadline', e.target.value)}
               />
             </div>
+            {tooFew && (
+              <Banner tone="warn" role="status">
+                {going === 1 ? '1 person is' : `${going} people are`} already going. Nobody is removed, but nobody new can join.
+              </Banner>
+            )}
           </div>
         )}
 
-        {trip?.confirmation_enabled && existingCount > 0 && (
-          <div className="space-y-2">
-            <p className="text-body text-[var(--text-secondary)]">
-              Booking fell through? Reset {describeResetCount(existingCount)} and start a new round.
-            </p>
-            <Button variant="danger-outline" fullWidth onClick={() => setResetOpen(true)}>
-              Reset replies
-            </Button>
-          </div>
-        )}
+        <div className="-mx-4">
+          <Disclosure title="More" open={showMore} onOpenChange={setMoreOpen}>
+            <div className="space-y-4 px-4 pb-2">
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+                <Input
+                  id="reply-tracking-cost"
+                  label={ROUGH_COST_LABEL}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={values.estimatedCost}
+                  onChange={(e) => updateField('estimatedCost', e.target.value)}
+                  placeholder="e.g. 500"
+                />
+                <Select
+                  label="Currency"
+                  value={values.currency}
+                  onChange={(e) => updateField('currency', e.target.value)}
+                  options={CURRENCY_OPTIONS}
+                />
+              </div>
+              <p className="text-meta text-[var(--text-muted)]">{ROUGH_COST_HELP}</p>
+            </div>
+
+              {values.confirmationEnabled && (
+                <div className="space-y-4">
+                <div>
+                  <TextArea
+                    label="Confirmation message (optional, markdown)"
+                    value={values.confirmationMessage}
+                    onChange={(e) => updateField('confirmationMessage', e.target.value)}
+                    rows={5}
+                    maxLength={1000}
+                    showCount
+                    helperText={'Shown on the trip brief and when someone says "I\'m in". Explain what you\'ll book and what it costs.'}
+                  />
+                  <Button variant="quiet" size="sm" onClick={() => updateField('showPreview', !values.showPreview)}>
+                    {values.showPreview ? 'Hide preview' : 'Show preview'}
+                  </Button>
+                  {values.showPreview && (
+                    <div className="space-y-2 break-words rounded-card bg-[var(--surface-sunken)] p-4 text-body">
+                      <ReactMarkdown remarkPlugins={[remarkBreaks]}>{values.confirmationMessage || '*Nothing to preview yet*'}</ReactMarkdown>
+                    </div>
+                  )}
+                </div>
+
+                <Input
+                  label="Link to more details (optional), e.g. the booking page"
+                  helperText="Opens outside the app, labelled with its website address."
+                  id="reply-tracking-link"
+                  // Not type="url": the browser's check refuses a stored "www.villa.com" and blocks the whole save. looksLikeWebAddress is the check.
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  value={values.fullCostLink}
+                  error={linkError || undefined}
+                  onChange={(e) => {
+                    setLinkError('')
+                    updateField('fullCostLink', e.target.value)
+                  }}
+                  placeholder="https://..."
+                />
+                </div>
+              )}
+
+            {trip?.confirmation_enabled && existingCount > 0 && (
+              <div className="space-y-2">
+                <p className="text-body text-[var(--text-secondary)]">
+                  Booking fell through? Reset {describeResetCount(existingCount)} and start a new round.
+                </p>
+                <Button variant="danger-outline" fullWidth onClick={() => setResetOpen(true)}>
+                  Reset replies
+                </Button>
+              </div>
+            )}
+            </div>
+          </Disclosure>
+        </div>
       </SheetForm>
 
       <ResetConfirmationsSheet isOpen={resetOpen} onClose={() => setResetOpen(false)} tripId={tripId} />

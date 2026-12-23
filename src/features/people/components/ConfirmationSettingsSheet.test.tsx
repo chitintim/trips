@@ -40,7 +40,7 @@ beforeEach(() => {
 describe('ConfirmationSettingsSheet', () => {
   it('turning tracking off writes ONLY the switch: capacity, deadline, message and link stay on the trip', async () => {
     open()
-    fireEvent.click(screen.getByRole('switch', { name: /enable confirmation tracking/i }))
+    fireEvent.click(screen.getByRole('switch', { name: /ask people if they're coming/i }))
     save()
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
     const sent = (mutateAsync.mock.calls[0] as unknown[])[0] as Record<string, unknown>

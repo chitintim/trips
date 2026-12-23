@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useTrip, useCurrentUserRow } from '../lib/queries/useTrip'
 import { useAddParticipant } from '../lib/queries/useConfirmations'
 import { InviteLinkPanel } from '../features/people/components/InviteLinkPanel'
+import { ConfirmationSettingsSheet } from '../features/people/components/ConfirmationSettingsSheet'
 import { firstNameOf, personNames } from '../features/people/lib/personName'
 import { useAddablePeople } from '../features/people/lib/useTripInvitations'
 
@@ -28,6 +29,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
   const { data: me } = useCurrentUserRow(user?.id)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState('')
+  const [askOpen, setAskOpen] = useState(false)
   const addParticipant = useAddParticipant(tripId)
   const { data: people, isLoading: peopleLoading, isError: peopleError } = useAddablePeople(tripId, isOpen && pickerOpen)
 
@@ -54,7 +56,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
           <h3 id="invite-link-heading" className="text-heading text-[var(--text-primary)]">
             Share an invite link
           </h3>
-          {isOpen && <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} inviterName={firstNameOf(me) || null} />}
+          {isOpen && <InviteLinkPanel tripId={tripId} tripName={trip?.name ?? 'the trip'} inviterName={firstNameOf(me) || null} asking={!trip || trip.confirmation_enabled === true} onAskThem={() => setAskOpen(true)} />}
         </section>
 
         <section className={`border-t border-[var(--border-subtle)] ${pickerOpen ? 'space-y-3 pt-4' : ''}`}>
@@ -84,6 +86,7 @@ export function AddParticipantModal({ isOpen, onClose, tripId, onSuccess }: AddP
         </section>
       </div>
       <SheetDone onDone={onClose} />
+      {askOpen && <ConfirmationSettingsSheet isOpen onClose={() => setAskOpen(false)} tripId={tripId} isOrganizer />}
     </Modal>
   )
 }

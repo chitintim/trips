@@ -16,7 +16,7 @@ interface WaitlistPanelProps {
   capacityLimit?: number | null
   trackingOn?: boolean
   currentUserId?: string
-  onManage?: (participant: ParticipantWithUser) => void
+  onSelect?: (participant: ParticipantWithUser) => void
 }
 
 const displayName = (p: ParticipantWithUser) => personName(p.user, { fallback: 'Someone' })
@@ -25,7 +25,7 @@ const displayName = (p: ParticipantWithUser) => personName(p.user, { fallback: '
  * The waitlist group of the People list: the queue in the order people joined it, any offer with the time it has left, and (organisers) "Offer place" for
  * whoever is next. An offer is only possible while a place is really free (the database refuses otherwise); the reminder job emails the person.
  */
-export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit = null, trackingOn = true, currentUserId, onManage }: WaitlistPanelProps) {
+export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit = null, trackingOn = true, currentUserId, onSelect }: WaitlistPanelProps) {
   const { showToast } = useToast()
   const queue = getWaitlistQueue(participants as QueueParticipant[])
   const canOffer = placeIsFreeToOffer({ capacity: capacityLimit, trackingOn, people: toRulePeople(participants as QueueParticipant[]), now: Date.now() })
@@ -68,7 +68,7 @@ export function WaitlistPanel({ tripId, participants, isOrganizer, capacityLimit
           const isNext = nextToOffer?.participant.user_id === p.user_id
           return (
             <div key={p.user_id} className="row-line">
-              <PersonRow participant={p} isSelf={p.user_id === currentUserId} lines={lines} onManage={onManage} />
+              <PersonRow participant={p} isSelf={p.user_id === currentUserId} lines={lines} onSelect={onSelect} />
               {isOrganizer && (entry.hasActiveOffer || isNext) && (
                 // Under the name, not beside it: a long name keeps the whole width at 320px.
                 <div className="pb-3 pl-[68px] pr-4">

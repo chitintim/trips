@@ -1,6 +1,5 @@
-/** Label for the People tab's RSVP button: Reply (no answer yet) / View my answer (confirmed) / Update my answer. */
+/** Label for the row that opens your reply to "Are you coming?": Reply until you have given one, then "Change my reply". */
 export function rsvpButtonLabel(status: string | null | undefined): string {
   if (!status || status === 'pending') return 'Reply'
-  if (status === 'confirmed') return 'View my answer'
-  return 'Update my answer'
+  return 'Change my reply'
 }

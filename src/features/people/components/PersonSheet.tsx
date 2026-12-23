@@ -1,0 +1,328 @@
+import { useEffect, useState } from 'react'
+import { Banner, Modal, Button, Card, Row, Section, UserAvatar, useToast } from '../../../components/ui'
+import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
+import { isOrganiserOwn, todoToBlocker } from '../../organizer/lib/blockers'
+import { shownTitle } from '../../actions/lib/todoText'
+import { useWaitingOn } from '../../../lib/queries/useTodos'
+import { useSetReplyFor } from '../../../lib/queries/useSetReplyFor'
+import { useTimeline } from '../../../lib/queries/useTimeline'
+import { formatDay, formatRelative } from '../../../lib/time/format'
+import { getMyExtraTravelLegs, getMyTravelEvents } from '../lib/travelDetails'
+import { travelLine } from '../lib/travelLine'
+import { ReplyForSheet } from './ReplyForSheet'
+import { useSetParticipantActive, useSetParticipantRole } from '../../../lib/queries/useConfirmations'
+import { useExpenses } from '../../../lib/queries/useExpenses'
+import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
+import { evaluateRemovalGuard } from '../lib/removalGuard'
+import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+import { removalReason } from '../lib/removalReason'
+import { firstNameOf, personName } from '../lib/personName'
+import { rsvpStatusLabel } from '../lib/rsvpLabels'
+
+interface PersonSheetProps {
+  tripId: string
+  /** The person, newest copy. Rendered only while a name has been tapped (the organiser's lookups fire only then). */
+  participant: ParticipantWithUser
+  onClose: () => void
+  /** Full active roster -- used for the "last organizer" guardrail and to seed the balance computation. */
+  participants: ParticipantWithUser[]
+  /** Trip's base currency, for formatting the outstanding-balance note. */
+  baseCurrency: string
+  /** The trip is frozen (settled): a few pence of old rounding is not a balance. */
+  frozen?: boolean
+  /** Whether this trip tracks RSVP confirmation status -- hides the reply when it carries no meaning. */
+  confirmationEnabled: boolean
+  currentUserId?: string
+  /** Organiser or admin: their to-dos, and (unless the trip is read-only) a reminder, their reply, their role and removal. */
+  isOrganizer: boolean
+  readOnly: boolean
+  /** When a reminder email last went to them (organisers). */
+  reminded?: string | null
+  /** Your own name: change your reply, or your travel. */
+  onOpenReply?: () => void
+  onOpenTravel?: () => void
+}
+
+/**
+ * The person sheet, from tapping a name on People: their reply and note and their travel, for everybody; for organisers their open to-dos, a
+ * reminder, a reply written down for them, and at the foot "Make organiser" and "Remove from trip" (behind an inline confirm step). `active` is
+ * the soft-delete flag.
+ */
+export function PersonSheet(props: PersonSheetProps) {
+  const { tripId, participant, onClose, confirmationEnabled, currentUserId, isOrganizer, readOnly, reminded, onOpenReply, onOpenTravel } = props
+  const canManage = isOrganizer && !readOnly
+  const isSelf = participant.user_id === currentUserId
+  const { data: events = [] } = useTimeline(tripId)
+  const mine = getMyTravelEvents(events, participant.user_id)
+  const extra = getMyExtraTravelLegs(events, participant.user_id)
+  const extraCount = extra.before.length + extra.after.length
+  const name = personName(participant.user, { fallback: 'This person' })
+  const chip = confirmationEnabled ? rsvpStatusLabel(participant.confirmation_status) : null
+  const note = confirmationEnabled ? participant.confirmation_note?.trim() : null
+  const waitingDate = participant.confirmation_status === 'conditional' ? participant.conditional_date : null
+  const lines = [mine.arrival && travelLine('Arrive', mine.arrival), mine.departure && travelLine('Leave', mine.departure)].filter(Boolean)
+
+  return (
+    <Modal isOpen onClose={onClose} size="md" title={isSelf ? `${name} (you)` : name}>
+      <div className="space-y-6">
+        <div className="flex items-center gap-3">
+          <UserAvatar avatarData={participant.user} size="md" />
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-body font-semibold text-[var(--text-primary)]">
+              {[participant.role === 'organizer' ? 'Organiser' : null, chip].filter(Boolean).join(' · ') || 'On the trip'}
+            </p>
+            {waitingDate && <p className="text-meta text-[var(--text-secondary)]">Will know by {formatDay(waitingDate)}</p>}
+            {canManage && reminded && participant.confirmation_status === 'pending' && (
+              <p className="text-meta text-[var(--text-secondary)]">Reminded {formatRelative(reminded).toLowerCase()}</p>
+            )}
+            {note && <p className="break-words text-body text-[var(--text-primary)]">“{note}”</p>}
+          </div>
+        </div>
+
+        {isSelf && !readOnly && confirmationEnabled && onOpenReply && (
+          <Button variant="secondary" fullWidth onClick={onOpenReply}>
+            Change my reply
+          </Button>
+        )}
+
+        <Section title="Travel" level={3}>
+          {lines.length === 0 && extraCount === 0 ? (
+            <p className="text-body text-[var(--text-secondary)]">Nothing added yet.</p>
+          ) : (
+            <div className="space-y-1 text-body text-[var(--text-primary)]">
+              {lines.map((l) => (
+                <p key={l as string} className="break-words">
+                  {l}
+                </p>
+              ))}
+              {extraCount > 0 && (
+                <p>
+                  {extraCount} more {extraCount === 1 ? 'journey' : 'journeys'}
+                </p>
+              )}
+            </div>
+          )}
+          {isSelf && !readOnly && onOpenTravel && (
+            <Button variant="quiet" onClick={onOpenTravel}>
+              Your travel
+            </Button>
+          )}
+        </Section>
+
+        {isOrganizer && <PersonTodos {...props} />}
+        {canManage && !isSelf && confirmationEnabled && <ReplyFor tripId={tripId} participant={participant} />}
+        {canManage && <PersonActions {...props} />}
+      </div>
+    </Modal>
+  )
+}
+
+/** Their open to-dos, and one reminder about all of them. */
+function PersonTodos({ tripId, participant, currentUserId, readOnly }: PersonSheetProps) {
+  const { waitingOn } = useWaitingOn(tripId)
+  const [reminding, setReminding] = useState(false)
+  const todos = waitingOn?.byPerson.find((p) => p.userId === participant.user_id)?.todos ?? []
+  if (!waitingOn || todos.length === 0) return null
+  // An organiser's own jobs (decide, book, set up) are never reminded about, and nobody reminds themselves.
+  const nudge = readOnly || participant.user_id === currentUserId ? [] : todos.filter((t) => !isOrganiserOwn(t))
+  const blockers = nudge.map(todoToBlocker)
+  return (
+    <Section title="To-dos" count={todos.length} level={3}>
+      <Card noPadding className="-mx-4">
+        {todos.map((t) => (
+          <Row key={t.id} title={shownTitle(t.title)} meta={t.subtitle || undefined} />
+        ))}
+      </Card>
+      {blockers.length > 0 && (
+        <div className="pt-2">
+          <Button fullWidth onClick={() => setReminding(true)}>
+            Send a reminder
+          </Button>
+        </div>
+      )}
+      {reminding && blockers[0] && (
+        <NudgeDraftSheet
+          isOpen
+          onClose={() => setReminding(false)}
+          tripId={tripId}
+          targetUserId={participant.user_id}
+          targetName={personName(participant.user)}
+          blocker={blockers[0]}
+          blockers={blockers}
+        />
+      )}
+    </Section>
+  )
+}
+
+/** Only where the database can take it (useSetReplyFor). */
+function ReplyFor({ tripId, participant }: { tripId: string; participant: ParticipantWithUser }) {
+  const { available, setReply } = useSetReplyFor(tripId)
+  const [open, setOpen] = useState(false)
+  if (!available) return null
+  return (
+    <>
+      <Button variant="secondary" fullWidth onClick={() => setOpen(true)}>
+        Write down their reply
+      </Button>
+      {open && <ReplyForSheet tripId={tripId} person={participant} setReply={setReply} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function PersonActions({
+  tripId,
+  participant,
+  onClose,
+  participants,
+  baseCurrency,
+  frozen = false,
+  currentUserId,
+}: PersonSheetProps) {
+  const { showToast } = useToast()
+  const setActive = useSetParticipantActive(tripId)
+  const setRole = useSetParticipantRole(tripId)
+  // Balance data is only needed to populate the inline heads-up note, so it's
+  // fetched lazily here rather than in PeopleTab -- this sheet only mounts
+  // while an organizer/admin has actually opened it (see PeopleTab.tsx).
+  const { data: expensesData } = useExpenses(tripId)
+  // Folded cross-trip carryovers count toward the outstanding-balance note
+  // below -- same balance math (and same inputs) as every Money surface.
+  const { data: carryovers = [] } = useSettlementCarryovers(tripId)
+
+  const [confirming, setConfirming] = useState(false)
+
+  // Fresh-state guarantee: reset the confirm step whenever a different
+  // participant is opened, so a stale "confirming" state can never leak
+  // from a previous person onto this one.
+  useEffect(() => {
+    setConfirming(false)
+  }, [participant.user_id])
+
+  const name = personName(participant.user, { fallback: 'This person' })
+  const isSelf = participant.user_id === currentUserId
+
+  const organizerCount = participants.filter((p) => p.role === 'organizer').length
+  const isSoleOrganizer = participant.role === 'organizer' && organizerCount <= 1
+
+  // Same rules as the server trigger guard_participant_removal (see
+  // removalGuard.ts). While the expense data is still loading the guard
+  // reports `loading` and removal stays blocked -- a missing balance must
+  // never read as "no balance".
+  const guard = evaluateRemovalGuard({
+    userId: participant.user_id,
+    expenses: expensesData?.expenses,
+    settlements: expensesData?.settlements,
+    carryovers,
+    activeUserIds: participants.map((p) => p.user_id),
+    baseCurrency,
+    frozen,
+  })
+  const blockingBalance = guard.hasBalance
+  const hasOpenSettlement = guard.hasOpenSettlement
+  const balanceMinor = guard.netBalanceMinor ?? 0
+  const blockRemoval = guard.blocked
+  const whyNot = removalReason({ isSoleOrganizer, guard, firstName: isSelf ? '' : firstNameOf(participant.user) || 'this person' })
+
+  const handleRole = async (role: 'organizer' | 'participant') => {
+    try {
+      await setRole.mutateAsync({ userId: participant.user_id, role })
+      showToast({ type: 'success', message: role === 'organizer' ? `${name} is now an organiser` : `${name} is no longer an organiser` })
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't change their role", description: err instanceof Error ? err.message : undefined })
+    }
+  }
+
+  const handleRemove = async () => {
+    if (blockRemoval) {
+      showToast({
+        type: 'error',
+        message: guard.loading ? 'Still checking balances' : `${name} can't be removed yet`,
+        description: guard.loading
+          ? 'Try again in a moment.'
+          : 'Settle up (and let any payment in progress finish) before removing them.',
+      })
+      return
+    }
+    try {
+      await setActive.mutateAsync({ userId: participant.user_id, active: false })
+      showToast({ type: 'success', message: `${name} removed from the trip`, description: 'Their past expenses stay in the ledger. If you add them back they start again with no reply.' })
+      onClose()
+    } catch (err) {
+      showToast({ type: 'error', message: "Couldn't remove this person", description: err instanceof Error ? err.message : undefined })
+    }
+  }
+
+  return (
+    <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">
+      {blockingBalance && (
+        <Banner tone="warn">
+          {balanceMinor > 0 ? `${name} is owed ${formatMoneyMinor(balanceMinor, baseCurrency)}` : `${name} owes ${formatMoneyMinor(-balanceMinor, baseCurrency)}`}
+          {'. Settle up before removing them, or the group balances will no longer add up.'}
+        </Banner>
+      )}
+      {!blockingBalance && guard.hasUnconvertedExpenses && (
+        <Banner tone="warn">
+          {name} paid or shares expenses that have no exchange rate yet, so their balance can&apos;t be worked out. Add the rate to those expenses before
+          removing them.
+        </Banner>
+      )}
+      {!blockingBalance && hasOpenSettlement && (
+        <Banner tone="warn">
+          {name} has a payment still in progress (marked paid but not yet confirmed, or still suggested). Let it finish before removing them. If it is only an
+          out-of-date suggestion, an organiser can unfreeze balances on the Settle up screen and freeze again to refresh the suggestions.
+        </Banner>
+      )}
+
+      {!confirming ? (
+        <>
+          {isSoleOrganizer && !isSelf && (
+            <Banner tone="warn">
+              {name} is the only organiser on this trip. Make someone else an organiser before removing them or stepping them down, or the trip will have
+              nobody able to manage it.
+            </Banner>
+          )}
+          <div className="space-y-3">
+            <p className="text-body text-[var(--text-secondary)]">
+              {participant.role === 'organizer' ? 'Organisers can manage the trip, invite people and answer for the group.' : 'Make them an organiser so they can help run the trip.'}
+            </p>
+            {participant.role === 'organizer' ? (
+              <Button
+                variant="secondary"
+                fullWidth
+                onClick={() => handleRole('participant')}
+                isLoading={setRole.isPending}
+                missing={isSoleOrganizer ? { text: 'Make someone else an organiser first.' } : null}
+              >
+                Step down as organiser
+              </Button>
+            ) : (
+              <Button variant="secondary" fullWidth onClick={() => handleRole('organizer')} isLoading={setRole.isPending}>
+                Make organiser
+              </Button>
+            )}
+            <Button variant="danger-quiet" fullWidth onClick={() => setConfirming(true)} missing={whyNot ? { text: whyNot } : null}>
+              Remove from trip
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="space-y-4">
+          <Banner tone="danger">
+            Removes {name} from the trip. They can no longer see it, and any place or spot on the waitlist they had is freed. Their past expenses stay in the
+            ledger. If you add them back later they start again with no reply.
+          </Banner>
+          <div className="space-y-2">
+            <Button variant="danger" fullWidth onClick={handleRemove} isLoading={setActive.isPending}>
+              Yes, remove {name}
+            </Button>
+            <Button variant="secondary" fullWidth onClick={() => setConfirming(false)} disabled={setActive.isPending}>
+              Keep them
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

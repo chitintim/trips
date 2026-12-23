@@ -6,9 +6,9 @@ describe('rsvpButtonLabel', () => {
     expect(rsvpButtonLabel('pending')).toBe('Reply')
     expect(rsvpButtonLabel(null)).toBe('Reply')
   })
-  it('views a confirmed answer', () => expect(rsvpButtonLabel('confirmed')).toBe('View my answer'))
+  it('changes a confirmed reply', () => expect(rsvpButtonLabel('confirmed')).toBe('Change my reply'))
   it('updates other answers', () => {
-    expect(rsvpButtonLabel('interested')).toBe('Update my answer')
-    expect(rsvpButtonLabel('declined')).toBe('Update my answer')
+    expect(rsvpButtonLabel('interested')).toBe('Change my reply')
+    expect(rsvpButtonLabel('declined')).toBe('Change my reply')
   })
 })

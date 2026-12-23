@@ -14,11 +14,11 @@ describe('rsvpOutcomeToast', () => {
     expect(rsvpOutcomeToast('confirmed', 'waitlist', true).message).toBe("You're still on the waitlist")
   })
   it('does not guess when the read-back failed', () => {
-    expect(rsvpOutcomeToast('confirmed', null, false)).toEqual({ type: 'success', message: 'Answer saved' })
+    expect(rsvpOutcomeToast('confirmed', null, false)).toEqual({ type: 'success', message: 'Reply saved' })
   })
   it('plain answers just say saved', () => {
-    expect(rsvpOutcomeToast('declined', 'declined', false).message).toBe('Answer saved')
-    expect(rsvpOutcomeToast('interested', 'interested', false).message).toBe('Answer saved')
+    expect(rsvpOutcomeToast('declined', 'declined', false).message).toBe('Reply saved')
+    expect(rsvpOutcomeToast('interested', 'interested', false).message).toBe('Reply saved')
   })
   it('names the stored reply when it is not what was asked', () => {
     expect(rsvpOutcomeToast('interested', 'pending', false).message).toBe('Saved as: No reply yet')

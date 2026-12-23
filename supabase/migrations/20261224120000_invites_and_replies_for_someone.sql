@@ -1,0 +1,274 @@
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
+-- The invitation says more, and an organiser can write down what they were told (package P16).
+--
+-- 1. get_invitation_preview (anyone holding the code, signed in or not) now also answers capacity, places_left, is_full, reply_by and organizer_message, ONLY for a trip with
+--    replies on (else all five are NULL). places_left = capacity - going - waitlisted (active people), never below 0; NULL without a limit. reply_by is a date on the trip's
+--    clock (the same rule as src/lib/time/replyBy.ts). organizer_message is trips.confirmation_message, at most 500 characters.
+--    WHAT SOMEBODY WITH THE LINK CAN SEE, ALL OF IT: trip name, place, dates, the accent seed (the trip id, as before), the estimated cost and currency (as before), how many are
+--    going (as before), the organiser's first name (as before), the number of places, places left, whether it is full, the reply-by date and the organiser's message.
+--    No other person's name, no email, no expense or balance, no code, no travel detail. The lock-out against guessing codes is unchanged (same calls, same order).
+--    The return type changes, so the function is dropped and created in this one transaction. An app that does not know the new columns ignores them.
+-- 2. set_reply_for(trip, person, status, note): an ACTIVE organiser (or site admin) records the reply somebody else gave them. confirmed / interested / declined only; the
+--    capacity rule decides as for anybody (a full trip gives waitlist, the queue is not jumped, a live offer is taken). A "going" the person said themselves is never taken back.
+--    Recorded in trip_participants.reply_set_by / reply_set_at and in the activity log (rsvp_changed, actor = the organiser, metadata.for = the person). Nothing is emailed.
+-- 3. Only set_reply_for writes the two new columns: guard_participant_self_update refuses a direct change by ANY signed-in person, organisers and site admins included, BEFORE
+--    its organiser bypass. They are cleared when the person answers themself, and whenever the reply or the membership changes any other way.
+--
+-- REPLACES, from their latest definitions (md5 of prosrc):
+--   get_invitation_preview(text)     20261221090000_api_surface_hardening.sql   741ecde3f6dbf825a88f8ab6c4bfd6b6
+--   guard_participant_self_update()  20261223110000_trip_lifecycle.sql          26ef7b658a537f3c950325b93599fadc
+-- Does NOT need 20261223160000_money_lockdown; works before and after it.
+-- ROLLBACK: supabase/rehearsal/20261224120000_invites_and_replies_for_someone_rollback.sql. RE-RUNNABLE.
+
+DO $$
+DECLARE
+  v_missing text;
+BEGIN
+  SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY['public.get_invitation_preview(text)', 'public.invitation_code_locked_out(text)', 'public.log_invitation_probe(text,boolean,text)',
+    'public.guard_participant_self_update()', 'public._assert_active_manager(uuid,uuid)', 'public._capacity_check(uuid,uuid,timestamptz)', 'public.enforce_capacity_limit()']) AS s
+    WHERE to_regprocedure(s) IS NULL;
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'replies migration: these functions are missing, so this is not the expected database: %', v_missing;
+  END IF;
+  SELECT string_agg(x.t || '.' || x.c, ', ') INTO v_missing FROM (VALUES ('trips', 'capacity_limit'), ('trips', 'confirmation_enabled'), ('trips', 'confirmation_deadline'), ('trips', 'confirmation_message'),
+      ('trips', 'time_zone'), ('trips', 'archived_at'), ('trip_participants', 'waitlist_offer_expires_at'), ('trip_participants', 'left_at'), ('activity_feed', 'metadata')) AS x(t, c)
+    WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_schema = 'public' AND k.table_name = x.t AND k.column_name = x.c);
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'replies migration: these columns are missing (are the earlier migrations applied?): %', v_missing;
+  END IF;
+  -- first run only (afterwards the bodies are this file's): the two functions being replaced must be the ones this file was written from
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'trip_participants' AND column_name = 'reply_set_by') THEN
+    IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.get_invitation_preview(text)'::regprocedure) <> '741ecde3f6dbf825a88f8ab6c4bfd6b6' THEN
+      RAISE EXCEPTION 'replies migration: get_invitation_preview is not the version this file replaces; look at it before applying';
+    END IF;
+    IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.guard_participant_self_update()'::regprocedure) <> '26ef7b658a537f3c950325b93599fadc' THEN
+      RAISE EXCEPTION 'replies migration: guard_participant_self_update is not the version this file replaces; look at it before applying';
+    END IF;
+  END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 1. Who wrote the reply
+-- ---------------------------------------------------------------------------------------------------------------------
+ALTER TABLE public.trip_participants ADD COLUMN IF NOT EXISTS reply_set_by uuid;
+ALTER TABLE public.trip_participants ADD COLUMN IF NOT EXISTS reply_set_at timestamptz;
+COMMENT ON COLUMN public.trip_participants.reply_set_by IS 'The organiser who wrote this reply down for the person; NULL when the reply is the person''s own (or older than this). Written only by set_reply_for.';
+COMMENT ON COLUMN public.trip_participants.reply_set_at IS 'When reply_set_by wrote it.';
+
+CREATE OR REPLACE FUNCTION public.guard_participant_self_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  -- "who wrote this reply" comes FIRST, before anybody is let through: no signed-in person writes it, organisers and site admins included. set_reply_for sets the flag.
+  IF v_uid IS NOT NULL AND coalesce(current_setting('app.reply_for', true), '') <> '1' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.reply_set_by IS NOT NULL OR NEW.reply_set_at IS NOT NULL THEN
+        RAISE EXCEPTION 'Who wrote a reply cannot be changed directly' USING ERRCODE = '42501', HINT = 'forbidden';
+      END IF;
+    ELSIF NEW.reply_set_by IS DISTINCT FROM OLD.reply_set_by OR NEW.reply_set_at IS DISTINCT FROM OLD.reply_set_at THEN
+      RAISE EXCEPTION 'Who wrote a reply cannot be changed directly' USING ERRCODE = '42501', HINT = 'forbidden';
+    END IF;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    RETURN NEW;
+  END IF;
+  -- from here: the rules of 20261223110000, unchanged
+  IF v_uid IS NULL OR coalesce(current_setting('app.trip_lifecycle', true), '') = '1' THEN
+    RETURN NEW;
+  END IF;
+  IF public.is_admin(v_uid) OR public.is_trip_organizer(OLD.trip_id, v_uid) THEN
+    RETURN NEW;
+  END IF;
+  IF OLD.active IS NOT TRUE AND NEW.active IS TRUE THEN
+    RAISE EXCEPTION 'Only an organiser can add someone back to a trip' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  IF NEW.waitlist_offer_expires_at IS NOT NULL AND NEW.waitlist_offer_expires_at IS DISTINCT FROM OLD.waitlist_offer_expires_at THEN
+    RAISE EXCEPTION 'Only an organiser can offer a waitlist place' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  IF NEW.role IS DISTINCT FROM OLD.role THEN
+    RAISE EXCEPTION 'Only trip organizers may change participant roles' USING ERRCODE = '42501', HINT = 'forbidden';
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS guard_participant_self_update ON public.trip_participants;
+CREATE TRIGGER guard_participant_self_update
+  BEFORE INSERT OR UPDATE OF active, waitlist_offer_expires_at, role, reply_set_by, reply_set_at ON public.trip_participants
+  FOR EACH ROW EXECUTE FUNCTION public.guard_participant_self_update();
+
+-- The mark goes when the person answers themself (even with the same answer), and when the reply or membership changes by any other road (reset, removal, leaving, the queue).
+-- "zz_": it runs after every other BEFORE trigger, so it sees the reply the capacity rule actually stores, and after the guard above has seen what the caller asked for.
+CREATE OR REPLACE FUNCTION public.clear_participant_reply_mark()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+BEGIN
+  IF coalesce(current_setting('app.reply_for', true), '') <> '1'
+     AND (auth.uid() = OLD.user_id OR NEW.confirmation_status IS DISTINCT FROM OLD.confirmation_status OR NEW.active IS DISTINCT FROM OLD.active) THEN
+    NEW.reply_set_by := NULL;
+    NEW.reply_set_at := NULL;
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS zz_clear_participant_reply_mark ON public.trip_participants;
+CREATE TRIGGER zz_clear_participant_reply_mark
+  BEFORE UPDATE OF confirmation_status, confirmation_note, active ON public.trip_participants
+  FOR EACH ROW EXECUTE FUNCTION public.clear_participant_reply_mark();
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 2. Writing down somebody else's reply
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.set_reply_for(p_trip_id uuid, p_user_id uuid, p_status text, p_note text DEFAULT NULL)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_part public.trip_participants%ROWTYPE;
+  v_trip public.trips%ROWTYPE;
+  v_old text;
+  v_new text;
+  v_may boolean;
+  v_prev text := coalesce(current_setting('app.reply_for', true), '');
+BEGIN
+  PERFORM public._assert_active_manager(p_trip_id, v_uid);
+  IF p_user_id IS NOT DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Answer for yourself with the buttons on the trip' USING ERRCODE = '22023', HINT = 'self';
+  END IF;
+  IF p_status IS NULL OR p_status NOT IN ('confirmed', 'interested', 'declined') THEN
+    RAISE EXCEPTION 'A reply written down for somebody is going, not sure or not going' USING ERRCODE = '22023', HINT = 'bad_status';
+  END IF;
+  IF char_length(v_note) > 500 THEN
+    RAISE EXCEPTION 'The note can be at most 500 characters' USING ERRCODE = '22023', HINT = 'note_too_long';
+  END IF;
+
+  -- the person's row first, then the trip: the order their own answer takes them in (row, then trip in the capacity trigger), so the two cannot deadlock
+  SELECT * INTO v_part FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = p_user_id AND tp.active FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That person is not on this trip' USING ERRCODE = 'P0002', HINT = 'not_on_trip';
+  END IF;
+  SELECT * INTO v_trip FROM public.trips t WHERE t.id = p_trip_id FOR NO KEY UPDATE;
+  IF v_trip.confirmation_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'Replies are not switched on for this trip' USING ERRCODE = '22023', HINT = 'replies_off';
+  END IF;
+  IF v_trip.archived_at IS NOT NULL THEN
+    RAISE EXCEPTION 'This trip is archived, so it can''t be changed. An organiser can unarchive it from the trip menu.' USING ERRCODE = 'P0001', HINT = 'archived';
+  END IF;
+  IF v_trip.status::text = 'trip_completed' OR v_trip.end_date < (now() AT TIME ZONE coalesce(v_trip.time_zone, 'Europe/London'))::date THEN
+    RAISE EXCEPTION 'This trip is over' USING ERRCODE = 'P0001', HINT = 'trip_over';
+  END IF;
+
+  v_old := coalesce(v_part.confirmation_status::text, 'pending');
+  -- their own "going" may already have money behind it: only they, or removing them, take it back
+  IF v_old = 'confirmed' AND v_part.reply_set_by IS NULL AND p_status <> 'confirmed' THEN
+    RAISE EXCEPTION 'They said they are going themselves. Only they can change that.' USING ERRCODE = 'P0001', HINT = 'they_said_yes';
+  END IF;
+
+  v_new := p_status;
+  IF p_status = 'confirmed' AND v_old = 'waitlist' THEN
+    SELECT c.may_confirm INTO v_may FROM public._capacity_check(p_trip_id, p_user_id) c;
+    IF NOT v_may THEN
+      v_new := 'waitlist';
+    END IF;
+  END IF;
+  -- nothing about the reply would change: their own answer stays theirs. A note on a reply that was already written down for them can still be corrected.
+  IF v_new = v_old AND (v_part.reply_set_by IS NULL OR v_note IS NULL OR v_note IS NOT DISTINCT FROM v_part.confirmation_note) THEN
+    RETURN v_old;
+  END IF;
+
+  PERFORM set_config('app.reply_for', '1', true);
+  UPDATE public.trip_participants
+  SET confirmation_status = v_new::public.confirmation_status, confirmation_note = v_note, conditional_type = 'none', conditional_date = NULL, conditional_user_ids = NULL,
+      reply_set_by = v_uid, reply_set_at = now(), updated_at = now()
+  WHERE trip_id = p_trip_id AND user_id = p_user_id
+  RETURNING confirmation_status::text INTO v_new;
+  PERFORM set_config('app.reply_for', v_prev, true);
+
+  INSERT INTO public.activity_feed (trip_id, actor, verb, entity, metadata)
+  VALUES (p_trip_id, v_uid, 'rsvp_changed', jsonb_build_object('type', 'confirmation', 'id', p_user_id, 'label', v_new), jsonb_build_object('for', p_user_id));
+
+  RETURN v_new;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 3. The invitation preview
+-- ---------------------------------------------------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.get_invitation_preview(text);
+CREATE FUNCTION public.get_invitation_preview(p_code text)
+ RETURNS TABLE(trip_name text, location text, start_date date, end_date date, accent_seed text, estimated_cost numeric, cost_currency text, confirmed_count integer, organizer_first_name text,
+               capacity integer, places_left integer, is_full boolean, reply_by date, organizer_message text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+BEGIN
+  IF public.invitation_code_locked_out(p_code) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    t.name,
+    t.location,
+    t.start_date,
+    t.end_date,
+    t.id::text,
+    t.estimated_accommodation_cost::numeric,
+    t.accommodation_cost_currency,
+    n.going,
+    COALESCE(u.first_name, split_part(u.full_name, ' ', 1)),
+    CASE WHEN t.confirmation_enabled AND t.capacity_limit > 0 THEN t.capacity_limit END,
+    CASE WHEN t.confirmation_enabled AND t.capacity_limit > 0 THEN greatest(t.capacity_limit - n.going - n.waiting, 0) END,
+    CASE WHEN t.confirmation_enabled THEN coalesce(t.capacity_limit > 0 AND t.capacity_limit - n.going - n.waiting <= 0, false) END,
+    -- the end of a calendar day on the trip's clock; an old value of exactly 00:00 UTC is that UTC date
+    CASE WHEN NOT coalesce(t.confirmation_enabled, false) THEN NULL
+         WHEN (t.confirmation_deadline AT TIME ZONE 'UTC')::time = '00:00' THEN (t.confirmation_deadline AT TIME ZONE 'UTC')::date
+         ELSE (t.confirmation_deadline AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date END,
+    CASE WHEN t.confirmation_enabled THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
+  FROM public.invitations i
+  JOIN public.trips t ON t.id = i.trip_id
+  LEFT JOIN public.users u ON u.id = t.created_by
+  CROSS JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE tp.confirmation_status = 'confirmed')::int AS going, count(*) FILTER (WHERE tp.confirmation_status = 'waitlist')::int AS waiting
+    FROM public.trip_participants tp
+    WHERE tp.trip_id = t.id AND tp.active
+  ) n
+  WHERE i.code = upper(p_code)
+    AND i.used_by IS NULL
+    AND (i.expires_at IS NULL OR i.expires_at > now())
+    AND i.trip_id IS NOT NULL;
+
+  IF NOT FOUND THEN
+    PERFORM public.log_invitation_probe(p_code, false, 'get_invitation_preview');
+  END IF;
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 4. Grants
+-- ---------------------------------------------------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.get_invitation_preview(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_invitation_preview(text) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.set_reply_for(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_reply_for(uuid, uuid, text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.guard_participant_self_update() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.clear_participant_reply_mark() FROM PUBLIC, anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';

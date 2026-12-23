@@ -75,6 +75,7 @@
     "set_payment_handles",
     "set_payment_status",
     "set_receipt_claims",
+    "set_reply_for",
     "set_trip_archived",
     "set_trip_chat_settings",
     "set_trip_hidden",

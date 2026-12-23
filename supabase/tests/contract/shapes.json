@@ -1664,6 +1664,14 @@
   "sent.p_settlement_id:string",
   "sent:object"
  ],
+ "src/lib/queries/useSetReplyFor.ts#useSetReplyFor rpc set_reply_for": [
+  "sent.p_note:null",
+  "sent.p_note:string",
+  "sent.p_status:string",
+  "sent.p_trip_id:string",
+  "sent.p_user_id:string",
+  "sent:object"
+ ],
  "src/lib/queries/useSettlements.ts#setPaymentStatus rpc set_payment_status": [
   "sent.p_details.notes:null",
   "sent.p_details.notes:string",

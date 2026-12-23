@@ -571,6 +571,8 @@ export class MockBackend {
         return ok([{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: db.trips[0].start_date, end_date: db.trips[0].end_date, accent_seed: ID.tripPlan, estimated_cost: 500, cost_currency: 'GBP', confirmed_count: 3, organizer_first_name: 'Olive' }])
       case 'log_client_error':
         return ok(null)
+      case 'get_trip_essentials':
+        return ok(null)
       case 'set_my_time_zone':
       case 'mark_chat_seen':
       case 'new_chat':

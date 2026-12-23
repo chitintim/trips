@@ -619,6 +619,20 @@ export class MockBackend {
         }
         return ok({ id: args.p_client_id, created: !existing, replayed: false, updated_at: stamp })
       }
+      case 'create_itemised_expense': {
+        write()
+        // As the database does: the total is the sum of the items, whatever the header says.
+        const id = args.p_client_id
+        const replayed = db.expenses.some((e) => e.id === id)
+        const stamp = now()
+        if (!replayed) {
+          const amount = args.p_lines.reduce((sum: number, l: Row) => sum + Number(l.total_amount), 0)
+          db.expenses.push({ receipt_url: null, option_id: null, category: 'other', ...args.p_expense, id, amount, status: 'unallocated', ai_parsed: true, created_at: stamp, updated_at: stamp })
+          db.expense_line_items.push(...args.p_lines.map((l: Row, i: number) => ({ ...l, id: newId(), expense_id: id, line_number: i + 1, created_at: stamp })))
+          db.expense_allocation_links.push({ id: newId(), expense_id: id, trip_id: args.p_expense.trip_id, code: args.p_code, expires_at: null, created_by: me, created_at: stamp })
+        }
+        return ok({ id, code: args.p_code, description: args.p_expense.description, created: !replayed, replayed, updated_at: stamp })
+      }
       case 'delete_expense': {
         write()
         const had = db.expenses.some((e) => e.id === args.p_expense_id)

@@ -43,6 +43,8 @@ test('every lazy screen fetches its own chunk and renders', async ({ page, mock,
     await page.goto(path)
     await expect.poll(() => chunks).toContain(chunk)
     await expect(page.locator('#root h1, #root h2').first()).toBeVisible()
+    // Let the screen's own requests finish: WebKit reports a request cut off by the next navigation as a page error.
+    await page.waitForLoadState('networkidle')
   }
   await signIn(page, mock, 'participant')
   for (const [path, chunk] of [
@@ -53,6 +55,8 @@ test('every lazy screen fetches its own chunk and renders', async ({ page, mock,
     await page.goto(path)
     await expect.poll(() => chunks).toContain(chunk)
     await expect(page.locator('#root h1, #root h2').first()).toBeVisible()
+    // Let the screen's own requests finish: WebKit reports a request cut off by the next navigation as a page error.
+    await page.waitForLoadState('networkidle')
   }
   expect(problems.pageErrors).toEqual([])
 })

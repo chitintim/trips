@@ -6,7 +6,7 @@ import { act, waitFor } from '@testing-library/react'
 import { useSetReplyFor } from '../../../../src/lib/queries/useSetReplyFor'
 import { useUnplacedPeople } from '../../../../src/lib/queries/useTripContacts'
 import { useUpdateTrip } from '../../../../src/lib/queries/useTrip'
-import { saveConfirmation } from '../../../../src/lib/queries/useConfirmations'
+import { saveConfirmation, useSetParticipantRole } from '../../../../src/lib/queries/useConfirmations'
 import { queryKeys } from '../../../../src/lib/queries/queryKeys'
 import { confirmationSettingsPatch } from '../../../../src/features/people/lib/settingsPatch'
 import { ROOT } from '../../lib/base.mjs'
@@ -57,13 +57,13 @@ describe('the reply sheet, "Give them a place" and the box on the invitation', (
 
   it("the sheet's save ticks the box; another organiser's new words clear it, and ticking them takes a second write", async () => {
     const t = await seedTrip([ANNA])
-    await sb.admin(`update public.trip_participants set role = 'organizer' where trip_id = $1 and user_id = $2`, [t, ANNA])
     const patch = (confirmationMessage: string) =>
       confirmationSettingsPatch({ confirmationEnabled: true, confirmationMessage, fullCostLink: '', capacityLimit: '', confirmationDeadlineIso: undefined, roughCost: 0, currency: 'GBP' })
     const stored = () => one<{ message_on_invite: boolean; message_on_invite_by: string | null }>(`select message_on_invite, message_on_invite_by from public.trips where id = $1`, [t])
     const save = (p: Record<string, unknown>) => mutate(() => useUpdateTrip(t), p as never)
 
     sb.signIn(ORG)
+    await mutate(() => useSetParticipantRole(t), { userId: ANNA, role: 'organizer' })
     await save({ ...patch('Firm yeses by Friday.'), message_on_invite: true })
     expect(await stored()).toMatchObject({ message_on_invite: true, message_on_invite_by: ORG })
 

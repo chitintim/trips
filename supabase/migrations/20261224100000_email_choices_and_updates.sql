@@ -72,7 +72,7 @@ CREATE TRIGGER guard_email_choices BEFORE UPDATE OF personal_emails_enabled ON p
 CREATE TABLE IF NOT EXISTS public.trip_updates (
   id         uuid        PRIMARY KEY,
   trip_id    uuid        NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
-  author     uuid        NOT NULL REFERENCES public.users(id),
+  author     uuid        NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,   -- an account is anonymised, not removed; a removed test account takes its own
   kind       text        NOT NULL CONSTRAINT trip_updates_kind_check CHECK (kind IN ('dates', 'plan', 'note', 'other')),
   body       text        NOT NULL CONSTRAINT trip_updates_body_check CHECK (char_length(body) BETWEEN 1 AND 500),
   created_at timestamptz NOT NULL DEFAULT now()

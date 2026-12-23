@@ -688,8 +688,15 @@ export class MockBackend {
         return ok({ deleted: false, blockers: [] })
       case 'trip_leave_check':
         return ok({ can_leave: true, blockers: [] })
-      case 'trip_delete_check':
-        return ok({ can_delete: true, reason: null, override_available: false, counts: { people: db.trip_participants.filter((p) => p.trip_id === args.p_trip_id).length, expenses: db.expenses.filter((e) => e.trip_id === args.p_trip_id).length, payments: 0 } })
+      case 'trip_delete_check': {
+        // As the database does (_trip_delete_rule): a trip with money that other people have been part of is not deleted.
+        const on = (rows: Row[] | undefined) => (rows ?? []).filter((r) => r.trip_id === args.p_trip_id)
+        const people = on(db.trip_participants)
+        const counts = { people: people.filter((p) => p.active !== false).length, expenses: on(db.expenses).length, payments: on(db.settlements).length }
+        const creator = db.trips.find((t) => t.id === args.p_trip_id)?.created_by
+        const reason = counts.expenses + counts.payments > 0 && people.some((p) => p.user_id !== creator) ? 'has_money' : null
+        return ok({ can_delete: !reason, reason, override_available: false, counts })
+      }
       case 'claim_todo':
         write()
         return ok(null)

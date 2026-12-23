@@ -701,10 +701,11 @@ export const SCREENS: Screen[] = [
     screen: 'lifecycle',
     state: 'delete-trip',
     viewer: 'organiser',
-    url: J,
-    before: (c) => answer(c, 'rpc/trip_delete_check', { can_delete: true, reason: null, override_available: false, counts: { people: 12, expenses: 0, payments: 0 } }),
+    // A trip with no money on it: one with expenses and other people is refused, not deleted (the database's rule, which the mock follows).
+    url: `/${D.sail}`,
     act: async (c) => {
       await openMenu(c, 'Delete trip')
+      await expect(dialog(c.page).getByText('On it now: 2 people, 0 expenses, 0 payments.')).toBeVisible()
       await expect(dialog(c.page).getByRole('textbox')).toBeVisible()
       await idle(c.page)
     },

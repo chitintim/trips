@@ -109,6 +109,21 @@ describe('DeleteTripSheet', () => {
     await waitFor(() => expect(onDeleted).toHaveBeenCalled())
     expect(calls('delete_trip')).toEqual([{ p_trip_id: 't1', p_confirm_name: 'ski', p_test_override: false }])
   })
+  it('offers no confirm when what is on the trip could not be read', async () => {
+    answer({ trip_delete_check: { can_delete: true, reason: null, override_available: false } })
+    renderWithProviders(<DeleteTripSheet tripId="t1" tripName="Ski" onClose={vi.fn()} onDeleted={vi.fn()} />)
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't check what's on this trip")
+    expect(screen.queryByRole('button', { name: 'Delete for ever' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText(/0 expenses/)).toBeNull()
+  })
+  it('offers no confirm when the check fails', async () => {
+    supabaseMock.rpc.mockImplementation(async () => ({ data: null, error: { message: 'fixture failure' } }))
+    renderWithProviders(<DeleteTripSheet tripId="t1" tripName="Ski" onClose={vi.fn()} onDeleted={vi.fn()} />)
+    expect((await screen.findByRole('alert', undefined, { timeout: 10_000 })).textContent).toContain("Couldn't check what's on this trip")
+    expect(screen.queryByRole('button', { name: 'Delete for ever' })).toBeNull()
+    expect(screen.queryByText(/On it now/)).toBeNull()
+  })
   it('says why and offers archiving instead', async () => {
     answer({ trip_delete_check: { can_delete: false, reason: 'has_money', override_available: false } })
     const archive = vi.fn()

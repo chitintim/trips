@@ -59,7 +59,7 @@ const FORMS: Array<{ nn: number; button: RegExp; line: string; done?: RegExp; da
   { nn: 74, button: /^Save travel$/, line: 'Add an arrival or departure date.', complete: (p) => top(p).getByLabel('Arrive on').fill('2027-01-24') },
   { nn: 81, button: /^Post$/, line: 'Write a message first.', complete: (p) => box(p, 'Message').fill('Bring goggles') },
   { nn: 86, button: /^Track booking$/, line: 'Say what you booked.', complete: (p) => box(p, /What did you book/).fill('Minibus') },
-  { nn: 106, button: /^Delete for ever$/, line: "Type the trip's name to confirm.", danger: true, complete: (p) => box(p, /to confirm/).fill('Japow 2027') },
+  { nn: 106, button: /^Delete for ever$/, line: "Type the trip's name to confirm.", danger: true, complete: (p) => box(p, /to confirm/).fill('Croatia Sailing 2027') },
   { nn: 109, button: /^Delete my account$/, line: 'Type the words above to confirm.', danger: true, complete: (p) => box(p, /to confirm/).fill('delete my account') },
   {
     nn: 114,

@@ -293,6 +293,20 @@ BEGIN
   PERFORM pg_temp.p('old.payment.by_hand', 'm', format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 4, p_note => null, p_client_id => %L::uuid, p_confirm_over => true)', t, me, pg_temp.id('adhoc')));
   PERFORM pg_temp.p('old.payment.by_hand_removed', 'm', format('select public.delete_recorded_payment((select id from public.settlements where client_id=%L))', pg_temp.id('adhoc')));
   PERFORM pg_temp.chk('old.payment.by_hand_removed.stored', format('not exists (select 1 from public.settlements where client_id=%L)', pg_temp.id('adhoc')));
+
+  -- 5. joining by link, leaving and the profile picture (added with the contact hotfix 20261223147000; each passes before and after it)
+  PERFORM pg_temp.p('old.join_link.make', 'me', format('select * from public.create_trip_invitation(%L)', nt));
+  PERFORM set_config('app.probe_link', (SELECT code FROM public.invitations WHERE trip_id = nt AND multi_use ORDER BY created_at DESC, code LIMIT 1), true);
+  PERFORM pg_temp.p('old.join_link.remove_first', 'owner', format('delete from public.trip_participants where trip_id=%L and user_id=%L', nt, m));
+  PERFORM pg_temp.p('old.join_link.new_person', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_link', true)));
+  PERFORM pg_temp.chk('old.join_link.new_person.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and active)', nt, m));
+  IF to_regprocedure('public.leave_trip(uuid)') IS NOT NULL THEN
+    PERFORM pg_temp.p('old.leave', 'm', format('select public.leave_trip(%L::uuid)', nt));
+    PERFORM pg_temp.chk('old.leave.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and not active)', nt, m));
+  END IF;
+  -- the app uploads <user id>/avatar.jpg with "replace": the second write needs to read the person's own row. A probe name is used, so no real picture is touched.
+  PERFORM pg_temp.p('old.avatar.upload', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
+  PERFORM pg_temp.p('old.avatar.replace', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
 END
 $$;
 

@@ -13,6 +13,7 @@ import { cameByExpiredLink, resolvePostLoginDestination, signupPathFor } from '.
 import { validateEmail, validateRequired } from './lib/validation'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
+import { forgetJustSignedOut, readJustSignedOut } from './lib/justSignedOut'
 
 // An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
 // address a sign-in code; a password reset email is still sent, and following it confirms the address.
@@ -54,6 +55,9 @@ export function Login() {
   const linkExpired = cameByExpiredLink(location.state)
   const forTrip = onTheWayToATrip((location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '')
 
+  // Somebody who has just signed out is not being welcomed back: the page is simply where you sign in.
+  const [signedOut] = useState(readJustSignedOut)
+
   const [mode, setMode] = useState<Mode>(linkExpired ? 'otp' : 'password')
   useEffect(() => {
     if (linkExpired) setMode('otp')
@@ -78,6 +82,7 @@ export function Login() {
   // Shared by BOTH auth paths (password submit + OTP verify): return to the
   // exact pre-auth URL — path, query AND hash (claim/join deep links).
   const goToIntendedDestination = () => {
+    forgetJustSignedOut()
     navigate(resolvePostLoginDestination(location.state), { replace: true })
   }
 
@@ -161,7 +166,7 @@ export function Login() {
   }
 
   return (
-    <AuthLayout title={forTrip ? 'Sign in to see the trip' : 'Welcome back'} subtitle={forTrip ? undefined : 'Sign in to continue planning'}>
+    <AuthLayout title={signedOut ? 'Sign in' : forTrip ? 'Sign in to see the trip' : 'Welcome back'} subtitle={signedOut || forTrip ? undefined : 'Sign in to continue planning'}>
       {linkExpired && (
         <Banner tone="warn" role="status">
           That link has expired. Ask for a new code below.
@@ -341,7 +346,7 @@ export function Login() {
         </Card.Footer>
       </Card>
 
-      <p className="text-center text-meta text-[var(--text-muted)]">
+      <p className="text-center text-body text-[var(--text-muted)]">
         Got a link to a trip? Sign in with the address your organiser invited. If you have no account, ask them for an invite link.
       </p>
     </AuthLayout>

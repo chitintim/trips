@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnsubscribePage } from './UnsubscribePage'
 import { UNSUBSCRIBE_TOKEN_KEY } from './unsubscribeToken'
 
+// the function's own code, loaded by name so that the app's type check does not take the Deno side in
+const HANDLER = '../../../supabase/functions/email-unsubscribe/handler.ts'
+const { stillComes } = (await import(/* @vite-ignore */ HANDLER)) as {
+  stillComes: (scope: 'all' | 'trip' | 'personal', now: { reminders: boolean; personal: boolean | null } | null, everything?: boolean) => string
+}
+
 type Reply = { status: number; body: unknown } | 'network'
 let replies: Reply[] = []
 const calls: Array<{ url: string; body: { t: string; action: string } }> = []
@@ -66,6 +72,30 @@ describe('UnsubscribePage', () => {
     open()
     expect(await screen.findByText('Stop emails about your money and your place?')).toBeTruthy()
     expect(screen.getByText('You could miss a place, or be given a share of what nobody claimed.')).toBeTruthy()
+  })
+
+  // every sentence here is the server's own, from its `stillComes`, not typed by hand
+  const BOTH_ON = { reminders: true, personal: true }
+  const cases: Array<[string, 'all' | 'trip' | 'personal', { reminders: boolean; personal: boolean | null }, boolean, string, string]> = [
+    ['an old link, which stops everything', 'all', { reminders: true, personal: true }, true, 'Stop all emails from Trips?', 'Done. No more emails from Trips.'],
+    ['a reminder link', 'all', BOTH_ON, false, 'Stop all reminder emails?', 'Done. No more reminder emails.'],
+    ['a reminder link when the other switch is off already', 'all', { reminders: true, personal: false }, false, 'Stop all emails from Trips?', 'Done. No more emails from Trips.'],
+    ['one trip', 'trip', BOTH_ON, false, 'Stop reminder emails about Alps week?', 'Done. No more reminder emails about Alps week.'],
+    ['one trip, with money and place off', 'trip', { reminders: true, personal: false }, false, 'Stop reminder emails about Alps week?', 'Done. No more reminder emails about Alps week.'],
+    ['money and place', 'personal', BOTH_ON, false, 'Stop emails about your money and your place?', 'Done. No more emails about your money and your place.'],
+    ['money and place, with reminders off', 'personal', { reminders: false, personal: true }, false, 'Stop all emails from Trips?', 'Done. No more emails from Trips.'],
+  ]
+
+  it.each(cases)('%s: says what still comes, before the button and after', async (_name, scope, now, everything, before, after) => {
+    const sentence = stillComes(scope, now, everything)
+    const answer = (state: string): Reply => ({ status: 200, body: { ok: true, state, scope, tripName: scope === 'trip' ? 'Alps week' : null, split: now.personal !== null, stillComes: sentence } })
+    replies = [answer('confirm'), answer('confirm'), answer('stopped')]
+    open()
+    expect(await screen.findByText(before)).toBeTruthy()
+    expect(screen.getByText(sentence)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop these emails' }))
+    expect(await screen.findByText(after)).toBeTruthy()
+    expect(screen.getByText(sentence)).toBeTruthy()
   })
 
   it.each([

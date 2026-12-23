@@ -6,6 +6,7 @@ import { queryKeys } from './queryKeys'
 import { fetchAll, type PageResult } from './fetchAll'
 import { sharedRead } from './sharedRead'
 import { USER_PUBLIC_COLUMNS } from './userColumns'
+import { fillMissingPeople } from './tripPeople'
 import { fetchSettlements } from './readSettlements'
 import { moneyRpc } from './moneyRpc'
 import { toMinorUnits } from '../money'
@@ -94,6 +95,15 @@ export function useExpenses(tripId: string | undefined) {
         allocation_link: allocation_links?.[0] ?? null,
         expected_participants: expense.option_id ? (option_selections?.selections ?? []).map((s) => s.user_id) : [],
       }))
+
+      await fillMissingPeople(
+        tripId as string,
+        expenses.flatMap((e) => [
+          [e, 'payer', e.paid_by] as const,
+          ...(e.splits ?? []).map((s) => [s, 'user', s.user_id] as const),
+          ...e.claims.map((c) => [c, 'user', c.user_id] as const),
+        ])
+      )
 
       return { expenses, settlements: settlementsData }
     },

@@ -11,6 +11,8 @@ import { formatMoney } from '../../lib/money'
 import { formatDateRange, formatDay, isYmd } from '../../lib/time'
 import { useSubmitGuard } from '../../lib/submitGuard'
 import { acceptInvitation, InvitationRefused } from './lib/acceptInvitation'
+import { invitationMessage } from './lib/plainText'
+import { CONTACTS_LOCKED } from '../../lib/contactsLocked'
 import { clearPendingSignup, readPendingSignup } from './lib/finalizeSignup'
 import { useRefreshIfStale } from './lib/useRefreshIfStale'
 import { PublicShell } from './PublicShell'
@@ -166,7 +168,7 @@ export function JoinTrip() {
   const full = preview.is_full === true || preview.places_left === 0
   const placesLeft = !full && typeof preview.places_left === 'number' && preview.places_left > 0 ? preview.places_left : null
   const replyBy = !full && preview.reply_by && isYmd(preview.reply_by) ? preview.reply_by : null
-  const message = preview.organizer_message?.trim()
+  const message = invitationMessage(preview.organizer_message)
 
   return (
     <PublicShell>
@@ -224,7 +226,11 @@ export function JoinTrip() {
             <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-meta text-[var(--text-secondary)]">
               <li>Joining doesn't say you're coming. You answer that next.</li>
               <li>Free, and nothing to install.</li>
-              <li>Only people on this trip can see your name.</li>
+              <li>
+                {CONTACTS_LOCKED
+                  ? 'People on this trip can see your name and picture. Organisers can see your email address.'
+                  : 'People on this trip can see your name, picture and email address.'}
+              </li>
             </ul>
           )}
 

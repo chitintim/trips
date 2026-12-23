@@ -4,6 +4,7 @@ import { Banner, Button, Card, Row, Section } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, formatInstantDay } from '../../../lib/time'
 import { requestDeletion } from '../../account/lib/accountApi'
+import { listUsersForAdmin } from '../lib/listUsers'
 
 /* account_deletions is not in the generated types yet. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,9 +33,9 @@ export function UnfinishedDeletions() {
       if (error) throw error
       const rows = (data ?? []) as Omit<Unfinished, 'name'>[]
       if (!rows.length) return []
-      const people = await (supabase as any).from('users').select('id, full_name, email').in('id', rows.map((r) => r.user_id))
-      if (people.error) throw people.error
-      const names = new Map(((people.data ?? []) as { id: string; full_name: string | null; email: string }[]).map((p) => [p.id, p.full_name || p.email]))
+      // without the function there is no name to show, only the start of the account's id
+      const people = (await listUsersForAdmin()) ?? []
+      const names = new Map(people.map((p) => [p.id, p.full_name || p.email]))
       // once the details are gone there is no name left, only the start of the account's id
       return rows.map((r) => ({ ...r, name: r.data_removed_at ? null : (names.get(r.user_id) ?? null) }))
     },

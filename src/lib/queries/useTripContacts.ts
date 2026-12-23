@@ -1,7 +1,15 @@
 /**
- * STUB (contract of wave 2; W4 builds it). What an organiser may know about the people on a trip beyond their names, from the functions of
- * 20261224130000. `available` is false for everybody else, while it loads, and on a database without them: then nothing is drawn and nothing is an error.
+ * What an organiser may know about the people on a trip beyond their names, from the functions of 20261224130000. `available` is false for everybody else, while it
+ * loads, and on a database without them: then nothing is drawn and nothing is an error.
  */
+import { useCallback } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../../hooks/useAuth'
+import { callRpc } from '../callRpc'
+import { isDeletedMember } from '../deletedMember'
+import { queryKeys } from './queryKeys'
+import { useCurrentUserRow, useParticipants } from './useTrip'
+
 export interface UseTripEmailsResult {
   available: boolean
   /** The person's address, or null: not joined yet, left, or not known. */
@@ -10,9 +18,34 @@ export interface UseTripEmailsResult {
   hasJoined: (userId: string) => boolean
 }
 
-/** `get_trip_emails`: organisers of the trip and site admins. */
-export function useTripEmails(_tripId: string | undefined): UseTripEmailsResult {
-  return { available: false, emailOf: () => null, hasJoined: () => true }
+/** `get_trip_emails`: organisers of the trip and site admins. Nobody else even asks. */
+export function useTripEmails(tripId: string | undefined): UseTripEmailsResult {
+  const { user } = useAuth()
+  const { data: people } = useParticipants(tripId)
+  const { data: me } = useCurrentUserRow(user?.id)
+  const mayAsk = !!user && (me?.role === 'admin' || !!people?.some((p) => p.user_id === user.id && p.role === 'organizer'))
+  // who was on the trip when the question was asked: somebody added since is unknown, not "hasn't joined"
+  const asked = (people ?? []).filter((p) => !isDeletedMember(p)).map((p) => p.user_id).sort()
+
+  const { data } = useQuery({
+    queryKey: [...queryKeys.trip(tripId ?? ''), 'emails', asked],
+    enabled: !!tripId && !!people && mayAsk,
+    retry: false,
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data: rows, error } = await callRpc<{ user_id: string; email: string }[]>('get_trip_emails', { p_trip_id: tripId })
+      if (error || !Array.isArray(rows)) throw new Error(error?.message ?? "Couldn't read the addresses")
+      return { tripId, asked: new Set(asked), emails: new Map(rows.map((r) => [r.user_id, r.email])) }
+    },
+  })
+  const answer = mayAsk && data?.tripId === tripId ? data : undefined
+
+  return {
+    available: !!answer,
+    emailOf: (id) => answer?.emails.get(id) ?? null,
+    hasJoined: (id) => !answer || !answer.asked.has(id) || answer.emails.has(id),
+  }
 }
 
 export interface UseUnplacedResult {
@@ -23,7 +56,40 @@ export interface UseUnplacedResult {
   give: (userId: string) => Promise<void>
 }
 
+const NONE: readonly string[] = []
+
 /** `get_unplaced_people`: organisers see everybody, other people only themselves. */
-export function useUnplacedPeople(_tripId: string | undefined): UseUnplacedResult {
-  return { available: false, ids: [], give: () => Promise.reject(new Error("This isn't switched on yet.")) }
+export function useUnplacedPeople(tripId: string | undefined): UseUnplacedResult {
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const { data } = useQuery({
+    queryKey: [...queryKeys.trip(tripId ?? ''), 'unplaced', user?.id],
+    enabled: !!tripId && !!user,
+    retry: false,
+    staleTime: 0,
+    queryFn: async (): Promise<string[]> => {
+      const { data: rows, error } = await callRpc<Array<string | { user_id: string }>>('get_unplaced_people', { p_trip_id: tripId })
+      if (error || !Array.isArray(rows)) throw new Error(error?.message ?? "Couldn't read who has a place")
+      // a one-column function answers a plain list of ids
+      return rows.map((r) => (typeof r === 'string' ? r : r.user_id))
+    },
+  })
+
+  const give = useCallback(
+    async (userId: string) => {
+      const { error } = await callRpc('grant_trip_place', { p_trip_id: tripId, p_user_id: userId })
+      // whatever the answer, somebody else may have changed it meanwhile: read the list, the people and the codes again
+      await Promise.all(
+        [[...queryKeys.trip(tripId ?? ''), 'unplaced'], queryKeys.participants(tripId ?? ''), [...queryKeys.trip(tripId ?? ''), 'essentials']].map((queryKey) =>
+          client.invalidateQueries({ queryKey })
+        )
+      )
+      if (!error) return
+      if (error.code === 'PGRST202' || error.code === '42883') throw new Error("This isn't switched on yet.")
+      throw new Error(error.hint === 'not_organizer' ? 'Only an organiser can give somebody a place.' : error.hint === 'not_on_trip' ? 'That person is no longer on this trip.' : "Couldn't give them a place. Try again.")
+    },
+    [client, tripId]
+  )
+
+  return { available: !!data, ids: data ?? NONE, give }
 }

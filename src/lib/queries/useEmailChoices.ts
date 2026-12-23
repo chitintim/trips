@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../supabase'
 import { callRpc } from '../callRpc'
+import { fetchMyProfile } from './myProfile'
 
 /** The person's two email switches. */
 export interface UseEmailChoicesResult {
@@ -9,11 +9,13 @@ export interface UseEmailChoicesResult {
   /** Payments said to be made to you, receipts to fill in, a place offered to you. */
   personal: boolean
   setPersonal: (on: boolean) => Promise<void>
+  /** The reminder switch alone, once there are two: a direct write of the old column would set both. */
+  setReminders: (on: boolean) => Promise<void>
 }
 
-export const emailChoicesKey = (userId: string | undefined) => ['email-choices', userId] as const
+export const emailChoicesKey = (userId: string | undefined) => ['currentUser', userId, 'email-choices'] as const
 
-/** `split` stays false while the column cannot be read (a database that does not have it yet, or no connection): the one old switch is drawn. */
+/** `split` stays false while your own row cannot be read (a database without `get_my_profile`, or no connection): the one old switch is drawn. */
 export function useEmailChoices(userId: string | undefined): UseEmailChoicesResult {
   const client = useQueryClient()
   const { data } = useQuery({
@@ -21,21 +23,24 @@ export function useEmailChoices(userId: string | undefined): UseEmailChoicesResu
     enabled: !!userId,
     retry: false,
     queryFn: async (): Promise<boolean | null> => {
-      const { data: row, error } = await supabase.from('users').select('personal_emails_enabled' as never).eq('id', userId!).maybeSingle()
-      if (error) return null
+      const { row } = await fetchMyProfile(userId!)
       const value = (row as { personal_emails_enabled?: unknown } | null)?.personal_emails_enabled
       return typeof value === 'boolean' ? value : null
     },
   })
   const split = typeof data === 'boolean'
 
-  const setPersonal = async (on: boolean) => {
+  // the two switches are set apart only through this function: a direct write of the old one sets both (20261224100000)
+  const save = async (change: { p_personal: boolean } | { p_reminders: boolean }) => {
     if (!userId || !split) throw new Error("This isn't switched on yet.")
-    // the two switches are set apart only through this function: a direct write of the old one sets both (20261224100000)
-    const { error } = await callRpc('set_email_choices', { p_personal: on })
+    const { error } = await callRpc('set_email_choices', change)
     if (error) throw new Error("Couldn't save that. Try again.")
+  }
+  const setPersonal = async (on: boolean) => {
+    await save({ p_personal: on })
     client.setQueryData(emailChoicesKey(userId), on)
   }
+  const setReminders = (on: boolean) => save({ p_reminders: on })
 
-  return { split, personal: data ?? true, setPersonal }
+  return { split, personal: data ?? true, setPersonal, setReminders }
 }

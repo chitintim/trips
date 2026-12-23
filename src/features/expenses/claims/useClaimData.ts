@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
+import { fillMissingPeople } from '../../../lib/queries/tripPeople'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { ClaimRow, LineRow } from './claimMath'
 import type { Expense, User } from '../../../types'
@@ -46,11 +47,13 @@ export function useClaimLink(code: string | undefined) {
       if (expenseError) throw expenseError
       if (lineItemsError) throw lineItemsError
       if (claimsError) throw claimsError
+      const rows = (claims || []) as ClaimLinkResolution['claims']
+      await fillMissingPeople(link.trip_id, rows.map((c) => [c, 'user', c.user_id]))
 
       return {
         expense: expense as Expense,
         lineItems: (lineItems || []) as LineRow[],
-        claims: (claims || []) as ClaimLinkResolution['claims'],
+        claims: rows,
         tripId: link.trip_id,
         code: link.code,
         expiresAt: link.expires_at,

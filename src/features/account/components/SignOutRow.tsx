@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Card, Icon, Modal, Row, useToast } from '../../../components/ui'
 import { signOutAndLeave } from '../../../lib/signOut'
+import { forgetJustSignedOut, markJustSignedOut } from '../../auth/lib/justSignedOut'
 import { useKeptExpenseCount } from '../../expenses/lib/keptExpenses'
 
 /** Profile: the last line. On the admin screens it is a button in the header (`asButton`). Signing out asks once. */
@@ -14,11 +15,13 @@ export function SignOutRow({ asButton = false }: { asButton?: boolean }) {
 
   const signOut = async () => {
     setSigningOut(true)
+    markJustSignedOut()
     try {
       // Clears this device's saved traces of the person, signs out, and replaces the page with the login page.
       const { error } = await signOutAndLeave()
       if (error) throw error
     } catch {
+      forgetJustSignedOut()
       setSigningOut(false)
       showToast({ type: 'error', message: "Couldn't sign you out", description: 'Check your connection and try again.' })
     }

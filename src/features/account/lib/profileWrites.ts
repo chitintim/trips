@@ -7,7 +7,7 @@ export function saveProfile(userId: string, update: UserUpdate) {
   return supabase.from('users').update(update).eq('id', userId)
 }
 
-/** The one switch for all reminder e-mails. */
+/** The one switch for all reminder e-mails. Only while there is one: with two, `set_email_choices` changes one without the other (useEmailChoices). */
 export function saveEmailSwitch(userId: string, on: boolean) {
   return supabase.from('users').update({ email_notifications_enabled: on }).eq('id', userId)
 }

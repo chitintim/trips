@@ -68,7 +68,8 @@ export function located(source: string, constants: Record<string, string> = {}):
     if (bad.length) found.push({ line: lineAt(m.index), what: `users: ${bad.join(', ')}` })
   }
   // 2. embedded in a read of another table
-  for (const literal of code.matchAll(/(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g)) {
+  // (a backslash is taken by the first branch only: taken by both, a quote left open inside a regular expression makes the search run for ever)
+  for (const literal of code.matchAll(/(['"`])((?:\\[\s\S]|(?!\1)[^\\])*?)\1/g)) {
     const text = fill(literal[2])
     let from = 0
     for (const list of embeds(text)) {

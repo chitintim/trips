@@ -98,9 +98,6 @@ const INDIRECT_TABLES = [
   'expense_line_items',
   'expense_item_claims',
   'expense_allocation_links',
-  // No trip_id column and not trip-scoped at all -- any user's row can be
-  // embedded into this trip's cached queries, so we subscribe unfiltered.
-  'users',
 ]
 
 /**
@@ -162,6 +159,9 @@ export function useTripRealtime(tripId: string | undefined) {
   const queryClient = useQueryClient()
   useQuestionPassesRealtime(tripId)
   useClaimResponsesRealtime(tripId)
+  // People's names and pictures, on a channel of their own. After the column lockdown a change of `users` should arrive with the readable columns only (nothing here
+  // reads the payload), but that has not been seen on the real service: if it refuses the table instead, only this channel goes, never the trip's other updates.
+  useGuardedTableRealtime(tripId, true, 'users', 'trip_people', (id) => queryKeys.trip(id))
 
   useEffect(() => {
     if (!tripId) return

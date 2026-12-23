@@ -8,6 +8,7 @@ import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
+import { signInOnDevice } from './signedIn'
 import { APP_URL, STORAGE_KEY } from './env'
 
 const AT_0912 = '2027-01-25T00:12:00.000Z'
@@ -62,8 +63,7 @@ function stored(page: Page) {
 /** Signed in, the trip opened with signal at 09:12, both the app and the trip kept. */
 async function openedOnce(context: BrowserContext, page: Page, servers: Servers, build = 'first') {
   await pinDate(context, AT_0912)
-  await page.goto('/login')
-  await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify(sessionExpiring(servers, '2027-01-26T00:00:00Z')) })
+  await signInOnDevice(page, sessionExpiring(servers, '2027-01-26T00:00:00Z'))
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText('Onsen').first()).toBeVisible()
   await expect.poll(async () => (await stored(page)).complete, { timeout: 30_000 }).toContain(`trips-app-${build}`)

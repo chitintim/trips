@@ -8,7 +8,7 @@ import { ID, makeDb, NOW_DURING } from '../support/fixtures'
 import { pinDate } from '../support/clock'
 import { sessionFor } from '../support/mock'
 import { Servers } from './servers'
-import { STORAGE_KEY } from './env'
+import { signInOnDevice } from './signedIn'
 
 const test = base.extend<{ servers: Servers }>({
   servers: async ({}, use) => {
@@ -45,8 +45,7 @@ const ready = (page: Page) =>
 /** Signed in, the trip opened once with signal, the app and the trip kept. */
 async function openedOnce(context: BrowserContext, page: Page, servers: Servers) {
   await pinDate(context, '2027-01-25T03:00:00.000Z')
-  await page.goto('/login')
-  await page.evaluate(({ k, v }) => localStorage.setItem(k, v), { k: STORAGE_KEY, v: JSON.stringify({ ...sessionFor(servers.mock.user()), expires_at: Math.floor(Date.parse('2027-01-26T00:00:00Z') / 1000) }) })
+  await signInOnDevice(page, { ...sessionFor(servers.mock.user()), expires_at: Math.floor(Date.parse('2027-01-26T00:00:00Z') / 1000) })
   await page.goto(`/${ID.tripPlan}`)
   await expect(page.getByText('Onsen').first()).toBeVisible()
   await expect.poll(() => ready(page), { timeout: 40_000 }).toBe(true)

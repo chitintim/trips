@@ -8,8 +8,15 @@
  *  1. Avatar discs (--disc) are left out of the app's colours: the colour is the person's own choice, mixed. The target always said "without avatars".
  *  2. Shadows with no offset and no blur are rings (a disc's separator, a focus or chosen outline): an outline, not depth.
  *  3. The map library's own corners and its pair of zoom buttons: not ours to draw.
- *  4. Crowding measures a target by its visible part: what a scrolling box or a pinned bar hides cannot be tapped by mistake. It only ever takes a pair
- *     out, never puts one in, so a pair in which one part scrolls and the other does not still counts unless clipping alone brings them together.
+ *  4. Crowding counts a pair only if a person can tap both at once (`tappablePair`), judged where the screen is now and again with each of the two
+ *     scrolled to the middle of the view, so that what waits below a fold is judged too. In each of those states:
+ *       a. a target is measured by its visible part: inside every box that cuts it off, inside the window, and not under a pinned bar;
+ *       b. it counts only if a tap at the centre of that part reaches it (elementFromPoint; a tick box's label counts). What is under a bar, a sheet's
+ *          footer or header, or another layer cannot be tapped;
+ *       c. two parts of one compound control (one tab list, one radio group, one run of chips) are one control, however its lines fall.
+ *     Nothing else is forgiven: two different controls that can both be tapped and whose visible parts are under 8px apart are a pair.
+ *     Because a page can rest at any scroll position, a control in a pinned bar must also stand 8px in from the edge that content passes under
+ *     (`barCrowding`): otherwise there is a position where the two crowd each other that no single picture shows.
  */
 export function measure() {
   const vw = window.innerWidth
@@ -157,16 +164,19 @@ export function measure() {
     const g = a.closest(group)
     return !!g && g === b.closest(group) && Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1
   }
-  // What can be seen of a target now: inside every box that cuts it off (a sheet's scrolling body, a strip of tabs), and not under a pinned bar.
   const pinnedBars = all.filter((el) => {
     const s = getComputedStyle(el)
     if (s.position !== 'fixed' && s.position !== 'sticky') return false
     const r = el.getBoundingClientRect()
     return r.width >= vw * 0.6 && r.height <= vh * 0.6
   })
-  const visiblePart = targets.map((el) => {
-    const own = targetRect(el)
-    let { left, right, top, bottom } = own
+  /** What can be seen of a target now (rule 4a), in window coordinates. */
+  const seen = (el: Element) => {
+    let { left, right, top, bottom } = targetRect(el)
+    left = Math.max(left, 0)
+    right = Math.min(right, vw)
+    top = Math.max(top, 0)
+    bottom = Math.min(bottom, vh)
     for (let n: Element | null = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
       const s = getComputedStyle(n)
       const box = n.getBoundingClientRect()
@@ -187,13 +197,49 @@ export function measure() {
         else bottom = Math.min(bottom, b.top)
       }
     }
-    // Rounded as the whole rectangle is, so that a target nothing cuts off measures the same both ways.
-    return { x: round(left), y: round(top + scrollY), w: round(right - left), h: round(bottom - top) }
-  })
+    return { x: left, y: top, w: right - left, h: bottom - top }
+  }
+  /** Rule 4b. */
+  const reached = (el: Element, part: { x: number; y: number; w: number; h: number }) => {
+    if (part.w < 1 || part.h < 1) return false
+    const at = document.elementFromPoint(part.x + part.w / 2, part.y + part.h / 2)
+    return !!at && (el.contains(at) || [...((el as HTMLInputElement).labels ?? [])].some((l) => l.contains(at)))
+  }
   const distance = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
     Math.hypot(Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)), Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h)))
+  /** Rule 4c. */
+  const compound = (a: Element, b: Element) => {
+    const group = a.closest('[role="tablist"], [role="radiogroup"]')
+    if (group && group.contains(b)) return true
+    const chip = (el: Element) => el.matches('button[aria-pressed], [role="radio"]')
+    return chip(a) && chip(b) && a.parentElement === b.parentElement
+  }
+  const scrollers = () => [...document.querySelectorAll<HTMLElement>('*')].filter((n) => n.scrollTop || n.scrollLeft).map((n) => [n, n.scrollTop, n.scrollLeft] as const)
+  /** Rule 4: can both be tapped, under 8px apart, in some state a person can reach by scrolling? */
+  const tappablePair = (a: Element, b: Element) => {
+    if (compound(a, b)) return false
+    const close = () => {
+      const [pa, pb] = [seen(a), seen(b)]
+      return reached(a, pa) && reached(b, pb) && distance(pa, pb) < 8
+    }
+    if (close()) return true
+    const was = scrollers()
+    const [sx, sy] = [window.scrollX, window.scrollY]
+    let found = false
+    for (const el of [a, b]) {
+      if (found || pinned(el)) continue
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      found = close()
+    }
+    // Put everything back where it was.
+    for (const n of document.querySelectorAll<HTMLElement>('*')) if (n.scrollTop || n.scrollLeft) n.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    for (const [n, top, left] of was) n.scrollTo({ top, left, behavior: 'instant' })
+    window.scrollTo({ left: sx, top: sy, behavior: 'instant' })
+    return found
+  }
   const crowded: any[] = []
   const crowdedOriginal: any[] = []
+  const crowdedTappable: any[] = []
   for (let i = 0; i < targets.length; i++) {
     for (let j = i + 1; j < targets.length; j++) {
       if (targets[i].contains(targets[j]) || targets[j].contains(targets[i])) continue
@@ -203,15 +249,37 @@ export function measure() {
       const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
       const gap = Math.hypot(dx, dy)
       // Content scrolled under a pinned bar is not crowding it (that is what behindBars looks at).
-      if (dx === 0 && dy === 0 && pinned(targets[i]) !== pinned(targets[j])) continue
-      if (gap >= 8 || together(targets[i], targets[j])) continue
+      const behind = dx === 0 && dy === 0 && pinned(targets[i]) !== pinned(targets[j])
+      const raw = !behind && gap < 8 && !together(targets[i], targets[j])
       const pair = { a: a.label, b: b.label, gapPx: round(gap), overlapping: dx === 0 && dy === 0 }
-      crowdedOriginal.push(pair)
-      const [va, vb] = [visiblePart[i], visiblePart[j]]
+      if (raw) crowdedOriginal.push(pair)
+      // Two that are far apart on the page can still meet where one of them is pinned: that is barCrowding's to see.
+      if (gap >= 8 && !pinned(targets[i]) && !pinned(targets[j])) continue
+      if (together(targets[i], targets[j]) || !tappablePair(targets[i], targets[j])) {
+        if (raw) excluded.hiddenPairs++
+        continue
+      }
+      crowdedTappable.push(pair)
       if (targets[i].closest('.leaflet-control') && targets[j].closest('.leaflet-control')) excluded.zoomPairs++
-      else if (va.w <= 0 || va.h <= 0 || vb.w <= 0 || vb.h <= 0 || distance(va, vb) >= 8) excluded.hiddenPairs++
       else crowded.push(pair)
     }
+  }
+  // Controls in a pinned bar that stand less than 8px in from the edge content passes under.
+  const barCrowding: Array<{ label: string; gapPx: number }> = []
+  for (const el of targets) {
+    const bar = pinnedBars.find((n) => n.contains(el))
+    const sheetBar = el.closest('[data-sheet-footer], [data-sheet-header]')
+    const host = sheetBar ?? bar
+    if (!host || el.closest('[data-toast], [role="status"]')) continue
+    const h = host.getBoundingClientRect()
+    const r = targetRect(el)
+    const above = h.top + h.height / 2 < (dialog ? dialog.getBoundingClientRect().top + dialog.getBoundingClientRect().height / 2 : vh / 2)
+    // From a sheet's header the scrolling body follows below; from its footer, above.
+    // A sticky heading further down the page has not stuck yet: it is still a header, wherever it is now.
+    const stuckAtTop = getComputedStyle(host).position === 'sticky' && getComputedStyle(host).bottom === 'auto'
+    const headerLike = host.matches('[data-sheet-header]') || (!host.matches('[data-sheet-footer]') && (stuckAtTop || above))
+    const gap = headerLike ? h.bottom - r.bottom : r.top - h.top
+    if (gap >= 0 && gap < 7.5) barCrowding.push({ label: label(el), gapPx: round(gap) })
   }
   const small = interactive.filter((t) => !t.inSentence && (t.w < 43.5 || t.h < 43.5))
 
@@ -431,7 +499,70 @@ export function measure() {
     }
   }
 
+  // A " · " that starts or ends a line: it separates nothing. The line is the block the dot's words are laid out in (the parts of a meta line are
+  // one line, however they are boxed); a dot cut off outside an overflow box is not drawn and does not count.
+  const strandedSeparators: string[] = []
+  for (const el of all) {
+    for (const node of el.childNodes) {
+      const text = node.nodeType === 3 ? (node.textContent ?? '') : ''
+      for (let at = text.indexOf('·'); at >= 0; at = text.indexOf('·', at + 1)) {
+        range.setStart(node, at)
+        range.setEnd(node, at + 1)
+        const dot = range.getBoundingClientRect()
+        if (dot.width < 0.5) continue
+        let cut = false
+        for (let n: Element | null = el; n && n !== document.body; n = n.parentElement) {
+          const box = n.getBoundingClientRect()
+          if (getComputedStyle(n).overflowX === 'hidden' && (dot.left + dot.width / 2 < box.left || dot.left + dot.width / 2 > box.right)) cut = true
+        }
+        if (cut) continue
+        let line: Element = el.closest('[data-meta-parts]') ?? el
+        while (!line.matches('[data-meta-parts]') && line.parentElement && (/^(inline|contents)/.test(getComputedStyle(line).display) || /flex|grid/.test(getComputedStyle(line.parentElement).display))) line = line.parentElement
+        let before = false
+        let after = false
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+        for (let other = walker.nextNode(); other && !(before && after); other = walker.nextNode()) {
+          for (const word of (other.textContent ?? '').matchAll(/[^\s·]+/g)) {
+            range.setStart(other, word.index!)
+            range.setEnd(other, word.index! + word[0].length)
+            for (const r of range.getClientRects()) {
+              const middle = dot.top + dot.height / 2
+              if (r.width < 0.5 || middle < r.top || middle > r.bottom) continue
+              if (r.left < dot.left) before = true
+              if (r.right > dot.right) after = true
+            }
+          }
+        }
+        if (!before || !after) strandedSeparators.push((line.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80))
+      }
+    }
+  }
+
+  // The bar of a trip's sections: exactly one of them is the place you are, and "Add" never looks like it.
+  const bar = [...document.querySelectorAll<HTMLElement>('nav[aria-label="Trip sections"]')].find((n) => n.getBoundingClientRect().height > 0 && n.querySelector('[data-add]'))
+  const paintedIcon = (b: Element) => {
+    const icon = b.querySelector('[data-nav-icon]')
+    return !!icon && !!hex(getComputedStyle(icon).backgroundColor)
+  }
+  const navFaults: string[] = []
+  if (bar) {
+    const buttons = [...bar.querySelectorAll('button')]
+    const current = buttons.filter((b) => b.getAttribute('aria-current'))
+    if (current.length !== 1) navFaults.push(`${current.length} sections marked current`)
+    for (const b of buttons) {
+      if (b.matches('[data-add]') ? b.hasAttribute('aria-current') || paintedIcon(b) : paintedIcon(b) !== b.hasAttribute('aria-current')) navFaults.push(`"${label(b)}" is drawn as the current section and is not, or the other way about`)
+    }
+  }
+
+  // With no connection, nothing that saves looks usable.
+  const offlineFaults = navigator.onLine
+    ? []
+    : [...root.querySelectorAll('[data-write]'), ...(bar ? bar.querySelectorAll('[data-write]') : [])].filter((el) => visible(el) && el.getAttribute('aria-disabled') !== 'true').map((el) => label(el))
+
   return {
+    strandedSeparators,
+    navFaults,
+    offlineFaults,
     smallText,
     longSmallText,
     appColours: [...appColours].sort(),
@@ -440,7 +571,7 @@ export function measure() {
     brokenWords,
     edges,
     excluded,
-    original: { filledButtons, appColours: [...appColoursOriginal].sort(), offTokenColours: offTokens(appColoursOriginal), shadows: shadowsOriginal, radii: radiiOriginal, crowdedPairs: crowdedOriginal },
+    original: { filledButtons, appColours: [...appColoursOriginal].sort(), offTokenColours: offTokens(appColoursOriginal), shadows: shadowsOriginal, radii: radiiOriginal, crowdedPairs: crowdedOriginal, crowdedTappable },
     viewport: { width: vw, height: vh },
     pageHeight: document.documentElement.scrollHeight,
     horizontalPageOverflow: document.documentElement.scrollWidth > vw,
@@ -458,6 +589,7 @@ export function measure() {
     shadows,
     interactive,
     crowdedPairs: crowded,
+    barCrowding,
     under44px: small.length,
     chrome: { px: Math.round(chromePx), percent: Math.round((chromePx / vh) * 100), note: chromeNote, bars },
     cardsAboveFold: cardsAboveFold.length,

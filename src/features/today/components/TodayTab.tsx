@@ -96,7 +96,9 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const saysSquare = !!position?.view.square && (finished || (underway && position.hasExpenses))
   const places = tripPlaces(trip, brief.participants)
   const placesWords = places.capacity !== null ? placesLine(places) : ''
-  const answerFilled = !readOnly && !asking && !underway && !owes
+  // "Jun says they paid you" waits on this person and on nobody else: its Confirm takes the page's one filled button.
+  const confirmFilled = !readOnly && !asking && myTodos.some((t) => t.kind === 'confirm_payment')
+  const answerFilled = !readOnly && !asking && !underway && !owes && !confirmFilled
 
   const ask = (answer?: RsvpAnswer) => {
     setRsvpPreset(answer)
@@ -119,6 +121,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       asking={asking}
       shownAbove={[...(asking && firstRun.show ? (['rsvp'] as const) : []), ...(owes ? (['pay'] as const) : [])]}
       filled={answerFilled}
+      confirmFilled={confirmFilled}
       readOnly={readOnly}
       saysSquare={saysSquare}
     />
@@ -168,7 +171,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
         <NowNextCard trip={trip} />
         <TodayItemsRow trip={trip} onOpenPlan={() => onNavigate('plan')} />
         {!write.moneyLocked && (
-          <Button fullWidth leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
+          <Button write fullWidth variant={confirmFilled ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
             Add expense
           </Button>
         )}
@@ -184,7 +187,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
     body = (
       <>
         {standingCard}
-        <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly} waiting={info.some((i) => i.kind === 'settle_waiting')}
+        <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly && !confirmFilled} waiting={info.some((i) => i.kind === 'settle_waiting')}
           nothingLeft={!todosLoading && !todosError && myTodos.length === 0}
         />
         {todos}

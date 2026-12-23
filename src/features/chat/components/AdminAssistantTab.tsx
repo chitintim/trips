@@ -90,8 +90,8 @@ export function AdminAssistantTab() {
 
   return (
     <div className="space-y-6">
-      {/* The site-wide choices stay at reading width; the table below uses the page. */}
-      <Section title="Assistant" className="max-w-2xl">
+      {/* One width for the whole tab: the settings and the table under them both use the page. */}
+      <Section title="Assistant">
         <Card>
           <p className="text-body text-[var(--text-secondary)]">What the assistant does across the whole site. Each trip can switch it off, and you can switch actions on for one trip below.</p>
 

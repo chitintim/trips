@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useNavigate } from 'react-router-dom'
 import { Card, Disclosure, Row, Section, Skeleton } from '../../../components/ui'
 import { useExpenses } from '../../../lib/queries/useExpenses'
@@ -83,7 +84,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
                 <div className="inset-line space-y-1 px-4 py-3">
                   {notes.map((n) => (
                     <p key={n} className="text-meta text-[var(--text-muted)]">
-                      {n}
+                      <MetaText text={n} />
                     </p>
                   ))}
                   {link && (

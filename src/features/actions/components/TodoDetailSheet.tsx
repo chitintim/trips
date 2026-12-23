@@ -34,13 +34,9 @@ export function TodoDetailSheet({ view, participants, viewer, holding, busy, onC
         <div className="space-y-1">
           <LinkifiedText as="p" text={shownTitle(view.title)} className="break-words text-body font-semibold text-[var(--text-primary)]" />
           <p className="text-meta text-[var(--text-muted)]">
-            {[who, view.mode === 'everyone' ? doneCountLabel(view.doneIds.length, view.total) : null, view.done ? 'Done' : null].filter(Boolean).join(' · ')}
-            {!view.done && chip && (
-              <>
-                {' · '}
-                <WholeParts text={chip.label} />
-              </>
-            )}
+            <WholeParts
+              text={[who, view.mode === 'everyone' ? doneCountLabel(view.doneIds.length, view.total) : null, view.done ? 'Done' : null, !view.done && chip ? chip.label : null].filter(Boolean).join(' · ')}
+            />
           </p>
           {view.mode === 'everyone' && left.length > 0 && !view.done && <p className="break-words text-meta text-[var(--text-muted)]">{leftLabel(left)}</p>}
           {view.sectionId && <p className="text-meta text-[var(--text-muted)]">{view.noLongerNeeded ? NO_LONGER_NEEDED : TICKS_WHEN_ANSWERED}</p>}

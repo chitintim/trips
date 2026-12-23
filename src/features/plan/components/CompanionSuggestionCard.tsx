@@ -23,8 +23,8 @@ export function CompanionSuggestionCard({ suggestion, onAccept, onDismiss }: Com
         <p className="break-words text-body font-medium text-[var(--text-primary)]">{title}</p>
         <p className="break-words text-pretty text-meta text-[var(--text-muted)]">{suggestion.description}</p>
         {/* Pulled left by a button's padding, so the words start level with the title. */}
-        <div className="-ml-3 flex gap-2">
-          <Button variant="quiet" size="sm" aria-label={`Add it: ${title}`} aria-haspopup="dialog" onClick={() => onAccept(suggestion)}>
+        <div className="mt-2 flex gap-2">
+          <Button write variant="secondary" size="sm" aria-label={`Add it: ${title}`} aria-haspopup="dialog" onClick={() => onAccept(suggestion)}>
             Add it
           </Button>
           <Button variant="quiet" size="sm" aria-label={`Dismiss: ${title}`} onClick={() => onDismiss(suggestion)}>

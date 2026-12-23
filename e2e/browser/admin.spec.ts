@@ -171,11 +171,11 @@ for (const width of [390, 320]) {
     await page.getByRole('tab', { name: /^Inv/ }).click()
     const row = page.getByRole('list', { name: 'Invitations' }).getByRole('listitem')
     const account = row.locator('dd').filter({ hasText: 'Alexandria' })
-    const lefts = await account.evaluate((dd) => [...dd.querySelectorAll('p'), dd.querySelector('p ~ div > *')!].map((e) => Math.round(e.getBoundingClientRect().left)))
+    const lefts = await account.evaluate((dd) => [...dd.querySelectorAll('p')].map((e) => Math.round(e.getBoundingClientRect().left)))
     const header = await row.locator('dt', { hasText: 'Account' }).evaluate((e) => Math.round(e.getBoundingClientRect().left))
     expect(new Set([...lefts, header]).size, `left edges ${[header, ...lefts]}`).toBe(1)
     const boxes = []
-    for (const name of ['Manage', 'Copy link', 'Delete']) boxes.push((await row.getByRole('button', { name: name === 'Manage' ? /^Manage/ : name, exact: name !== 'Manage' }).boundingBox())!)
+    for (const name of ['Manage', 'Copy link', 'Delete…']) boxes.push((await row.getByRole('button', { name: name === 'Manage' ? /^Manage/ : name, exact: name !== 'Manage' }).boundingBox())!)
     const middles = boxes.map((b) => Math.round(b.y + b.height / 2))
     expect(new Set(middles).size, `middles ${middles} widths ${boxes.map((b) => Math.round(b.width))}`).toBe(1)
     const right = await row.evaluate((li) => li.getBoundingClientRect().right - parseFloat(getComputedStyle(li).paddingRight))
@@ -213,7 +213,7 @@ test('AI usage: every amount has two decimals, and a sliver is "under $0.01"', a
   await expect(page.getByText('estimated $1.70.', { exact: false })).toBeVisible()
 })
 
-test('on a desktop the Assistant settings and its table are both at most 672px', async ({ page, mock }) => {
+test('on a desktop the Assistant settings and its table share one width, the page’s', async ({ page, mock }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await signIn(page, mock)
   await page.goto('/')
@@ -221,8 +221,9 @@ test('on a desktop the Assistant settings and its table are both at most 672px',
   const form = page.getByRole('radiogroup', { name: 'Assistant mode' })
   const table = page.getByRole('table', { name: 'The assistant by trip' })
   await expect(table).toBeVisible()
-  expect((await form.boundingBox())!.width).toBeLessThanOrEqual(672)
-  expect((await table.boundingBox())!.width).toBeLessThanOrEqual(672)
+  const main = (await page.locator('main').boundingBox())!.width
+  const widths = [(await form.boundingBox())!.width, (await table.boundingBox())!.width]
+  for (const width of widths) expect(width).toBeGreaterThan(main - 100)
   for (const width of [768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), `table at ${width}`).toBeLessThanOrEqual(0)

@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { MetaText } from '../../../components/ui/MetaText'
 import { Badge, Row } from '../../../components/ui'
 import { formatTime } from '../../timeline/lib/categoryConfig'
 import { RowTime } from './RowTime'
@@ -50,12 +50,7 @@ export function PlanItemCard({ item, place, onOpen, checkDate = false, subline =
             {warning && <span className={`block ${warning.tone === 'danger' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>{warning.text}</span>}
             {facts.length > 0 && (
               <span className="block">
-                {facts.map((fact, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && ' · '}
-                    <span className={fact.warn ? 'text-[var(--text-warn)]' : undefined}>{fact.text}</span>
-                  </Fragment>
-                ))}
+                <MetaText parts={facts.map((fact) => <span className={fact.warn ? 'text-[var(--text-warn)]' : undefined}>{fact.text}</span>)} />
               </span>
             )}
           </>

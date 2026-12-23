@@ -67,7 +67,7 @@ export function SettleStatusCard({ trip, position, onNavigate, filled, waiting =
           ))}
         </div>
         {owe ? (
-          <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => navigate({ search: DEEP_LINKS.settle() }, { replace: true })}>
+          <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => navigate({ search: DEEP_LINKS.settle() }, { replace: true })}>
             Settle up
           </Button>
         ) : (

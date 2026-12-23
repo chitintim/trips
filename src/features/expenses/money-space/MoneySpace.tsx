@@ -192,7 +192,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         title="Expenses"
         action={
           !moneyLocked && expenses.length + settlements.length > 0 ? (
-            <Button variant="secondary" size="sm" onClick={openAdd}>
+            <Button write variant="secondary" size="sm" onClick={openAdd}>
               {ADD_EXPENSE_LABEL}
             </Button>
           ) : undefined

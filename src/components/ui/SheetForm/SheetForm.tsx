@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, type MissingField } from '../Button'
+import { useOnline } from '../../../lib/useOnline'
 import { SheetFooterContext } from '../Modal/sheetFooterContext'
 
 export interface SheetFormProps {
@@ -56,6 +57,7 @@ export function SheetForm(props: SheetFormProps) {
     className = '',
     children,
   } = props
+  const online = useOnline()
   const formRef = useRef<HTMLFormElement>(null)
   const runningRef = useRef(false)
   const focusedRef = useRef(false)
@@ -99,7 +101,7 @@ export function SheetForm(props: SheetFormProps) {
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (runningRef.current || pending) return
+    if (runningRef.current || pending || !online) return
     // Enter can submit without the button having been tapped: let the button say what is missing.
     if (stillMissing) {
       submitRef.current?.click()
@@ -130,6 +132,7 @@ export function SheetForm(props: SheetFormProps) {
       isLoading={pending}
       disabled={submitDisabled}
       missing={buttonMissing}
+      write
     >
       {submitLabel}
     </Button>

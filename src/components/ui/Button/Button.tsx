@@ -1,4 +1,5 @@
 import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useRef, useState } from 'react'
+import { useOnline } from '../../../lib/useOnline'
 
 // ============================================================================
 // TYPES
@@ -54,6 +55,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * `undefined`, for "nothing missing": leaving the prop out draws a bare button, and switching between the two would remount it.
    */
   missing?: MissingField | null
+
+  /**
+   * This button saves something, or opens the form that does. With no connection it is drawn unavailable (faded, `aria-disabled`)
+   * and does nothing: nothing is queued, and the offline banner says why. It stays focusable.
+   */
+  write?: boolean
 }
 
 export interface MissingField {
@@ -90,6 +97,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       leftIcon,
       rightIcon,
       missing,
+      write = false,
       disabled,
       children,
       className = '',
@@ -100,6 +108,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const resolvedVariant = resolveVariant(variant)
     const isDisabled = disabled || isLoading
+    const online = useOnline()
+    const offline = write && !online
+    const unusable = disabled || offline
 
     // Double-submit guard: a ref (not state) so a second click in the same tick is already ignored.
     const busyRef = useRef(false)
@@ -132,6 +143,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       }
     })
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+      if (offline) {
+        e.preventDefault()
+        return
+      }
       if (missing) {
         e.preventDefault() // a submit button must not submit either
         setShowMissing(true)
@@ -164,7 +179,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       transition-colors duration-150
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
-      disabled:cursor-not-allowed ${missing ? '' : 'disabled:opacity-50'}
+      disabled:cursor-not-allowed ${missing && !disabled ? '' : 'disabled:opacity-50'} ${offline ? 'cursor-not-allowed opacity-50' : ''}
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
@@ -185,7 +200,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     }
 
     // Not ready is said by the look as well as by the line under it: never grey, never faded, still a button.
-    const tonal = resolvedVariant === 'primary' && !!missing
+    // A button that cannot be used at all (`disabled`) is a different thing and looks it: faded, with no outline and no line.
+    const tonal = resolvedVariant === 'primary' && !!missing && !unusable
     const look = tonal
       ? 'border border-[var(--action)] bg-[var(--action-soft)] text-[var(--text-action)] hover:border-[var(--action-pressed)] active:border-[var(--action-pressed)]'
       : variantStyles[resolvedVariant]
@@ -204,9 +220,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
         data-tonal={tonal ? '' : undefined}
+        data-write={write ? '' : undefined}
+        aria-disabled={offline || undefined}
         className={buttonClasses}
         {...props}
-        aria-describedby={[props['aria-describedby'], missing ? noteId : null].filter(Boolean).join(' ') || undefined}
+        aria-describedby={[props['aria-describedby'], missing && !unusable ? noteId : null].filter(Boolean).join(' ') || undefined}
         onClick={handleClick}
       >
         {showSpinner && (
@@ -255,7 +273,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {button}
         <span id={noteId} className={`block min-h-5 text-center text-meta text-pretty ${showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-muted)]'}`}>
           {/* A new element on the tap, so that it is read out. */}
-          {missing && (showMissing ? <span role="alert">{missing.text}</span> : missing.text)}
+          {missing && !unusable && (showMissing ? <span role="alert">{missing.text}</span> : missing.text)}
         </span>
       </span>
     )

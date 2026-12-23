@@ -56,11 +56,11 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
         </Banner>
       )}
       {/* one-primary: the caller fills only the first card */}
-      <Button variant={primary ? 'primary' : 'secondary'} fullWidth isLoading={updateStatus.isPending} onClick={confirm}>
+      <Button write variant={primary ? 'primary' : 'secondary'} fullWidth isLoading={updateStatus.isPending} onClick={confirm}>
         Confirm received
       </Button>
       {canDispute && (
-        <Button
+        <Button write
           variant="quiet"
           fullWidth
           isLoading={dispute.isPending}

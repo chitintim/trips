@@ -1,4 +1,8 @@
 // one-primary: one form is shown at a time
+//
+// The documented exception to "a main button is tonal while something is missing": sign-in, sign-up and reset keep a filled
+// button while empty, because a password manager can fill the boxes without the page hearing of it. A submit reads the boxes
+// (lib/filledValue), says what is missing under the first such box and moves there.
 import { useState, FormEvent } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
@@ -7,6 +11,7 @@ import { AuthLayout } from './AuthLayout'
 import { INLINE_LINK, PLAIN_LINK } from './linkStyles'
 import { resolvePostLoginDestination, signupPathFor } from './lib/postLoginRedirect'
 import { validateEmail, validateRequired } from './lib/validation'
+import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
 
 // An account created by sign-up whose emailed code was never entered. Open sign-up is off, so Supabase refuses to send that
@@ -57,18 +62,25 @@ export function Login() {
 
   const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    const filledEmail = filledValue(e.target, 'username')
+    const filledPassword = filledValue(e.target, 'current-password')
+    setEmail(filledEmail)
+    setPassword(filledPassword)
     setError(null)
 
-    const emailErr = validateEmail(email)
-    const passwordErr = validateRequired(password, 'Password')
+    const emailErr = validateEmail(filledEmail)
+    const passwordErr = validateRequired(filledPassword, 'Password')
     setEmailError(emailErr)
     setPasswordError(passwordErr)
-    if (emailErr || passwordErr) return
+    if (emailErr || passwordErr) {
+      focusFirstProblem(e.target, [['username', emailErr], ['current-password', passwordErr]])
+      return
+    }
 
     setLoading(true)
     try {
       // iOS keyboards often add a trailing space to an email: trim it before it reaches the sign-in call
-      const { error } = await signIn({ email: email.trim(), password })
+      const { error } = await signIn({ email: filledEmail.trim(), password: filledPassword })
       if (error) {
         setError(signInErrorMessage(error))
       } else {
@@ -83,15 +95,20 @@ export function Login() {
 
   const handleRequestOtp = async (e: FormEvent) => {
     e.preventDefault()
+    const filledEmail = filledValue(e.target, 'username')
+    setOtpEmail(filledEmail)
     setOtpError(null)
 
-    const emailErr = validateEmail(otpEmail)
+    const emailErr = validateEmail(filledEmail)
     setOtpEmailError(emailErr)
-    if (emailErr) return
+    if (emailErr) {
+      focusFirstProblem(e.target, [['username', emailErr]])
+      return
+    }
 
     setOtpLoading(true)
     try {
-      const { error } = await requestEmailOtp(otpEmail.trim())
+      const { error } = await requestEmailOtp(filledEmail.trim())
       if (error) {
         setOtpError(signInErrorMessage(error))
       } else {

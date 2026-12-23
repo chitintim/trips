@@ -1,7 +1,12 @@
 /**
  * Every form of the capture list that opens with something still to be filled in: its main button is tonal (a red outline for what cannot be undone), the
- * line saying what is missing is there before any tap, and once it is filled in the same button is filled. Sign-in, sign-up and reset are not here: a
- * password manager fills them without telling the page, and a button that waits for the page to know would refuse the first tap.
+ * line saying what is missing is there before any tap, and once it is filled in the same button is filled.
+ *
+ * THE EXCEPTION: sign-in, sign-up and reset keep a filled button while empty. A password manager fills them without telling the page, and a button
+ * that waits for the page to know would refuse the first tap. Their rule (filled, and a submit moves to the first box missing) is asserted in
+ * e2e/browser/auth.spec.ts.
+ *
+ * The soft (tonal) look is measured here too, in light and dark.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test'
@@ -79,6 +84,46 @@ const paint = (el: Element) => {
   const out = colour === of('--action') ? 'filled' : colour === of('--danger') ? 'red' : el.hasAttribute('data-tonal') ? 'tonal' : 'outlined'
   probe.remove()
   return out
+}
+
+/** WCAG contrast of the soft button's words on its tint and of its outline and tint against what is behind it. */
+const softContrast = (el: Element) => {
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const lum = (colour: string) => {
+    ctx.fillStyle = colour
+    ctx.fillRect(0, 0, 1, 1)
+    const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m)
+    return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100
+  }
+  let behind = el.parentElement
+  while (behind && getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') behind = behind.parentElement
+  const s = getComputedStyle(el)
+  const under = getComputedStyle(behind ?? document.body).backgroundColor
+  return { words: ratio(s.color, s.backgroundColor), outline: ratio(s.borderTopColor, under), tint: ratio(s.backgroundColor, under), border: s.borderTopWidth, opacity: s.opacity }
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const form of FORMS.filter((f) => !f.danger)) {
+    test(`${form.nn} ${scheme}: the soft button reads, and is not mistaken for a disabled one`, async ({ page, mock }, info) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await openScreen(page, mock, SCREENS.find((s) => s.nn === form.nn)!)
+      const button = ((await page.getByRole('dialog').count()) > 0 ? top(page) : page.locator('body')).getByRole('button', { name: form.button }).last()
+      await expect.poll(() => button.evaluate(paint)).toBe('tonal')
+      const seen = await button.evaluate(softContrast)
+      info.annotations.push({ type: 'soft', description: JSON.stringify(seen) })
+      // AA for the words with room to spare; the outline is what tells the control from its background (3:1 for a control's edge).
+      expect(seen.words).toBeGreaterThanOrEqual(5.5)
+      expect(seen.outline).toBeGreaterThanOrEqual(3)
+      // More than colour sets it apart from a disabled control, which is faded and has no outline and no line.
+      expect(seen.border).toBe('1px')
+      expect(seen.opacity).toBe('1')
+      await expect(button).toBeEnabled()
+    })
+  }
 }
 
 for (const form of FORMS) {

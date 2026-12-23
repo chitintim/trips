@@ -1,4 +1,5 @@
 // one-primary: one step is shown at a time
+// Like sign-in, the invitation and details steps keep a filled button while empty (see Login.tsx and lib/filledValue).
 import { useState, FormEvent, useEffect, useMemo } from 'react'
 import { useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
@@ -25,6 +26,7 @@ import {
   RESEND_COOLDOWN_SECONDS,
 } from './lib/inviteSignup'
 import { completeSignupVerification } from './lib/verifySignup'
+import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
 type Step = 'invitation' | 'details' | 'otp-verify' | 'welcome'
@@ -226,12 +228,15 @@ export function Signup() {
 
   const handleValidateCode = async (e: FormEvent) => {
     e.preventDefault()
+    const typedCode = filledValue(e.target, 'invitation-code').toUpperCase()
+    setInvitationCode(typedCode)
     setCodeError(null)
 
-    const codeToValidate = invitationCode.trim()
+    const codeToValidate = typedCode.trim()
     const requiredErr = validateRequired(codeToValidate, 'Invitation code')
     if (requiredErr) {
       setCodeError(requiredErr)
+      focusFirstProblem(e.target, [['invitation-code', requiredErr]])
       return
     }
 
@@ -346,34 +351,60 @@ export function Signup() {
     return undefined
   }
 
-  /** Shared client-side validation for the details step's text fields (Form &
-   * Flow Standard): both submit paths need first/last name + email, and
-   * password mode additionally needs a password. */
-  const validateDetailsFields = (): boolean => {
-    const emailErr = validateEmail(email)
+  /**
+   * The details step's text boxes, read as they are now (a password manager may have filled them unheard), kept in state and
+   * checked: both modes need names and an email, password mode a password too. Returns null after saying what is wrong and
+   * moving to the first such box.
+   */
+  const readDetails = (form: EventTarget) => {
+    const filled = {
+      email: filledValue(form, 'email'),
+      confirmEmail: filledValue(form, 'confirm-email'),
+      password: accountMode === 'password' ? filledValue(form, 'new-password') : password,
+      firstName: filledValue(form, 'given-name'),
+      lastName: filledValue(form, 'family-name'),
+    }
+    setEmail(filled.email)
+    setConfirmEmail(filled.confirmEmail)
+    setPassword(filled.password)
+    setFirstName(filled.firstName)
+    setLastName(filled.lastName)
+    setDraft((prev) => ({ ...prev, email: filled.email, confirmEmail: filled.confirmEmail, firstName: filled.firstName, lastName: filled.lastName }))
+
+    const emailErr = validateEmail(filled.email)
     // Only check the confirmation against the primary email once the
     // primary is itself well-formed -- otherwise a malformed primary email
     // would surface a confusing "don't match" error on the confirm field
     // instead of pointing at the actual problem.
-    const confirmEmailErr = emailErr ? null : validateEmailConfirmation(email, confirmEmail)
-    const firstNameErr = validateRequired(firstName, 'First name')
-    const lastNameErr = validateRequired(lastName, 'Last name')
-    const passwordErr = accountMode === 'password' ? validatePassword(password) : null
+    const confirmEmailErr = emailErr ? null : validateEmailConfirmation(filled.email, filled.confirmEmail)
+    const firstNameErr = validateRequired(filled.firstName, 'First name')
+    const lastNameErr = validateRequired(filled.lastName, 'Last name')
+    const passwordErr = accountMode === 'password' ? validatePassword(filled.password) : null
     setEmailError(emailErr)
     setConfirmEmailError(confirmEmailErr)
     setFirstNameError(firstNameErr)
     setLastNameError(lastNameErr)
     setPasswordError(passwordErr)
-    return !emailErr && !confirmEmailErr && !firstNameErr && !lastNameErr && !passwordErr
+    // In the order the boxes are drawn.
+    const problems = [
+      ['email', emailErr],
+      ['confirm-email', confirmEmailErr],
+      ['new-password', passwordErr],
+      ['given-name', firstNameErr],
+      ['family-name', lastNameErr],
+    ] as const
+    if (problems.every(([, problem]) => !problem)) return filled
+    focusFirstProblem(form, problems)
+    return null
   }
 
   // Both modes start the same way: the server creates the account (unconfirmed, no password yet) and emails a 6-digit code.
   // Proving the address with that code is the next step in both modes; in password mode the password is saved right after it.
   const handleCreateAccount = async (e: FormEvent) => {
     e.preventDefault()
+    const filled = readDetails(e.target)
     setSignupError(null)
-
-    if (!validateDetailsFields()) return
+    if (!filled) return
 
     setLoading(true)
     try {
@@ -383,9 +414,9 @@ export function Signup() {
       }
       const result = await requestInviteSignup({
         code: invitationCode.trim(),
-        email: email.trim(),
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
+        email: filled.email.trim(),
+        firstName: filled.firstName.trim(),
+        lastName: filled.lastName.trim(),
         avatarData: avatarMetadataForSignup() ?? null,
       })
       if (!result.ok) {
@@ -396,10 +427,10 @@ export function Signup() {
       storePendingSignup({
         invitationId: result.invitationId,
         code: invitationCode.trim(),
-        email: email.trim(),
+        email: filled.email.trim(),
         tripId: result.tripId,
-        firstName,
-        lastName,
+        firstName: filled.firstName,
+        lastName: filled.lastName,
         avatarData: (avatarMetadataForSignup() as AnyAvatarData | undefined) ?? null,
       })
       setInvitation({ id: result.invitationId, trip_id: result.tripId })
@@ -525,6 +556,7 @@ export function Signup() {
             <form onSubmit={handleValidateCode} className="space-y-4" noValidate>
               <Input
                 label="Invitation code"
+                name="invitation-code"
                 type="text"
                 value={invitationCode}
                 onChange={(e) => {
@@ -643,12 +675,13 @@ export function Signup() {
                   setConfirmEmailError(null)
                   setDraft((prev) => ({ ...prev, confirmEmail: e.target.value }))
                 }}
-                onBlur={() => {
+                onBlur={(e) => {
                   // Validate on blur, not on every keystroke -- flagging a
                   // "mismatch" while the user is still mid-typing the second
                   // copy is just noise until they've actually finished.
-                  if (!confirmEmail) return
-                  setConfirmEmailError(validateEmailConfirmation(email, confirmEmail))
+                  const again = e.currentTarget.value
+                  if (!again) return
+                  setConfirmEmailError(validateEmailConfirmation(filledValue(e.currentTarget.form, 'email'), again))
                 }}
                 placeholder="you@example.com"
                 required

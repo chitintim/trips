@@ -70,6 +70,7 @@ import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { buildMoneyPositionView } from '../money-space/moneyPositionView'
 import { useMoneyInputsSettled } from '../money-space/useMoneyInputsSettled'
 import { todayLocal } from '../../../lib/localDate'
+import { settleStatement } from './settleStatement'
 import { settleUpPrimary } from './settleUpPrimary'
 import { PaymentCard, type PaymentContext } from './view/PaymentCard'
 import { SuggestedRows } from './view/SuggestedRows'
@@ -553,10 +554,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   }
 
   // The same sentence the Money header prints, from the same figures.
-  const position =
+  const equation =
     user && expenses.length + settlements.length + carryovers.length > 0
-      ? buildMoneyPositionView(
-          explainMoneyPosition({
+      ? explainMoneyPosition({
             expenses,
             settlements,
             participantUserIds: participants.map((p) => p.user_id),
@@ -567,8 +567,9 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
             inputsSettled,
             names: Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p.user?.full_name || p.user?.email || 'someone'])),
           })
-        )
       : null
+  const position = equation ? buildMoneyPositionView(equation) : null
+  const statement = settleStatement({ equation, view: position, frozen: isFrozen, paymentsDone: everythingSettled })
 
   // Payments waiting for my "Confirm received" come first; then what is still to be paid; then the record of what was.
   const toConfirm = currentSettlements.filter((s) => s.to_user_id === user?.id && s.status === 'marked_paid')
@@ -625,15 +626,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       {position && (
         <div className="space-y-1">
           <p className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
-            {position.square ? 'All square' : position.headline}
+            {statement.headline}
           </p>
-          {position.note && <p className="text-meta text-[var(--text-muted)]">{position.note}</p>}
+          {statement.note && <p className="text-meta text-[var(--text-muted)]">{statement.note}</p>}
         </div>
       )}
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
       {primary === 'record' && (
-        <Button fullWidth onClick={() => setRecordOpen(true)}>
+        <Button write fullWidth onClick={() => setRecordOpen(true)}>
           Record a payment
         </Button>
       )}
@@ -689,7 +690,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         nameOf={(id) => nameById[id] ?? 'Someone'}
       />
 
-      {everythingSettled && (
+      {statement.showSettled && (
         <Banner tone="success" title="Everything is settled">
           Every payment has been paid and received.
         </Banner>

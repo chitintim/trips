@@ -204,7 +204,6 @@ for (const [width, scheme] of [
     await open('Assistant')
     const select = page.getByRole('combobox', { name: 'Assistant on Alpine Planning' })
     await expect(select).toBeVisible()
-    expect((await page.getByRole('radiogroup', { name: 'Assistant mode' }).boundingBox())!.width).toBeLessThanOrEqual(672)
     expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     expect(await tooWide(page), 'Assistant').toEqual([])
     expect(problems.pageErrors).toEqual([])

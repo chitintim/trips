@@ -334,12 +334,12 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   // People travel and plan things a few days either side of the trip: a way in at each end of the list, whether or not anything is there yet.
   // The Add sheet opens on the day just outside, and any date can be picked from there.
   const addBefore = canAdd ? (
-    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.start_date, -1))}>
+    <Button write variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.start_date, -1))}>
       Add something before the trip
     </Button>
   ) : null
   const addAfter = canAdd ? (
-    <Button variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.end_date, 1))}>
+    <Button write variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.end_date, 1))}>
       Add something after the trip
     </Button>
   ) : null
@@ -378,7 +378,13 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
           <Row
             leading={<Icon name="plane" />}
             title="Your travel isn’t on the plan yet"
-            meta="Add your travel"
+            action={
+              <span className="mr-2">
+                <Button variant="secondary" size="sm" onClick={() => navigate(`/${trip.id}?open=travel-details`)}>
+                  Add your travel
+                </Button>
+              </span>
+            }
             onClick={() => navigate(`/${trip.id}?open=travel-details`)}
           />
         )}
@@ -396,7 +402,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
           {addBefore}
           <EmptyState
             title="Nothing planned yet."
-            action={canAdd ? <Button onClick={() => setAddOnDate(onTrip ? today : trip.start_date)}>Add something</Button> : undefined}
+            action={canAdd ? <Button write onClick={() => setAddOnDate(onTrip ? today : trip.start_date)}>Add something</Button> : undefined}
           />
           {addAfter}
         </>
@@ -470,7 +476,7 @@ function DaySection({ id, title, note, action, quiet = false, children }: { id: 
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
       <div
         data-plan-day-header
-        className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 flex min-h-11 items-center justify-between gap-3 bg-[var(--surface-page)]"
+        className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 flex min-h-[3.25rem] items-center justify-between gap-3 bg-[var(--surface-page)] pb-2"
       >
         <h2 id={`${id}-title`} className={`min-w-0 break-words ${quiet ? 'text-body font-medium text-[var(--text-muted)]' : 'text-heading text-[var(--text-primary)]'}`}>
           {title}

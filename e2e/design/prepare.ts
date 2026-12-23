@@ -26,7 +26,10 @@ export async function prepare(page: Page, mock: MockBackend, screen: Screen, tri
   }
   for (const [target, body] of Object.entries(answers)) mock.override({ match: (t) => t === target, body })
 
-  await page.clock.setFixedTime(new Date(now))
+  // The date stands still; timers and performance.now are the browser's own. Playwright's clock (`setFixedTime`) also replaces every timer with
+  // one it drives itself, and in WebKit under load that loop stalls: React Query hands each answer to React in a `setTimeout(…, 0)`, which was
+  // then run seconds late (screen 106 drew its check 7 s after it arrived, with the answer already read).
+  await page.addInitScript(freezeDate, Date.parse(now))
   if (me) {
     const session = sessionFor(mock.user(me))
     session.expires_at = Math.floor(Date.parse(now) / 1000) + 86_400
@@ -65,6 +68,20 @@ export async function prepare(page: Page, mock: MockBackend, screen: Screen, tri
       })
     }, tripSet)
   }
+}
+
+/** Runs in the page: `new Date()` and `Date.now()` answer this one moment. Must be self-contained. */
+function freezeDate(moment: number) {
+  const Real = Date
+  class Fixed extends Real {
+    constructor(...args: unknown[]) {
+      super(...((args.length ? args : [moment]) as ConstructorParameters<DateConstructor>))
+    }
+    static now() {
+      return moment
+    }
+  }
+  window.Date = Fixed as DateConstructor
 }
 
 /** How long nothing may arrive before the page counts as quiet, and how long to wait for that before giving up. */

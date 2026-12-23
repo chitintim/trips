@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useNavigate } from 'react-router-dom'
 import { Card, Icon, Row, Section } from '../../../components/ui'
 import { pickNowNext, usePlanItems } from '../../plan'
@@ -36,10 +37,7 @@ export function NowNextCard({ trip }: NowNextCardProps) {
         leading={<Icon name={label === 'Now' ? 'clock' : 'forward'} />}
         title={item.title}
         meta={
-          <>
-            <span className={label === 'Now' ? 'font-semibold text-[var(--text-success)]' : 'font-semibold'}>{label}</span> · <span>{when}</span>
-            {place && <span> · {place.name}</span>}
-          </>
+          <MetaText parts={[<span className={label === 'Now' ? 'font-semibold text-[var(--text-success)]' : 'font-semibold'}>{label}</span>, <span>{when}</span>, place?.name]} />
         }
         onClick={() => navigate({ search: DEEP_LINKS.item(item.id) })}
         action={

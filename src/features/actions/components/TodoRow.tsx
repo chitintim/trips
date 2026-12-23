@@ -47,9 +47,7 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
   const meta = view.noLongerNeeded ? (
     NO_LONGER_NEEDED
   ) : chip ? (
-    <>
-      {who} · <WholeParts text={chip.label} />
-    </>
+    <WholeParts text={`${who} · ${chip.label}`} />
   ) : (
     who
   )
@@ -83,7 +81,7 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
         canClaim(view, viewer) ? (
           // The row's action sits 8px from the edge, for icons; a button with words lines up with the rest at 16px.
           <span className="mr-2">
-            <Button variant="secondary" size="sm" onClick={onClaim} disabled={busy}>
+            <Button write variant="secondary" size="sm" onClick={onClaim} disabled={busy}>
               {claimLabel(view.isBring)}
             </Button>
           </span>

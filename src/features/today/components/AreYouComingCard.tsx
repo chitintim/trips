@@ -33,14 +33,14 @@ export function AreYouComingCard({ tripName, deadline, trip, late, places, onAns
           {replyBy && <p className={`text-meta font-medium ${replyBy.tone === 'warn' ? 'text-[var(--text-warn)]' : 'text-[var(--text-muted)]'}`}>{replyBy.text}</p>}
           {places && <p className="text-meta text-[var(--text-muted)]">{places}</p>}
         </div>
-        <Button fullWidth onClick={() => onAnswer('in')}>
+        <Button write fullWidth onClick={() => onAnswer('in')}>
           {RSVP_BUTTON_LABELS.in}
         </Button>
         <div className="flex gap-3">
-          <Button fullWidth variant="secondary" onClick={() => onAnswer('cant-say-yet')}>
+          <Button write fullWidth variant="secondary" onClick={() => onAnswer('cant-say-yet')}>
             {RSVP_BUTTON_LABELS['cant-say-yet']}
           </Button>
-          <Button fullWidth variant="secondary" onClick={() => onAnswer('out')}>
+          <Button write fullWidth variant="secondary" onClick={() => onAnswer('out')}>
             {RSVP_BUTTON_LABELS.out}
           </Button>
         </div>

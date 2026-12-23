@@ -174,7 +174,7 @@ export function MoneyPositionHeader({
         )}
 
         {!square && (
-          <Button variant={settleIsSecondary ? 'secondary' : 'primary'} fullWidth onClick={onSettleUp}>
+          <Button write variant={settleIsSecondary ? 'secondary' : 'primary'} fullWidth onClick={onSettleUp}>
             Settle up
           </Button>
         )}
@@ -203,8 +203,8 @@ export function MoneyPositionHeader({
         )}
         {hasSum && <Row title="How this adds up" meta={sumMeta} onClick={() => setSumOpen(true)} aria-haspopup="dialog" />}
         {expenses.length > missing && <Row title="By category and day" meta="What you paid and owe" onClick={onSeeMyBreakdown} aria-haspopup="dialog" />}
-        {openRow && <Row title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
-        {!alone && onRecordPayment !== null && <Row title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
+        {openRow && <Row write title="Open Settle up" meta="Statement, past payments and export" onClick={onSettleUp} />}
+        {!alone && onRecordPayment !== null && <Row write title="Record a payment" onClick={onRecordPayment ?? onSettleUp} />}
       </div>
 
       <Modal isOpen={sumOpen} onClose={() => setSumOpen(false)} title="How this adds up" size="md">

@@ -95,7 +95,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
       )}
       {behalfLabel ? <p className="text-meta text-[var(--text-muted)]">{behalfLabel}</p> : caption && <p className="text-meta text-[var(--text-muted)]">{caption}</p>}
       {variant === 'confirm' && toMe && s.status === 'marked_paid' && (
-        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>
+        <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onConfirm(s)}>
           Confirm received
         </Button>
       )}
@@ -123,7 +123,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </Banner>
       )}
       {!c.archived && fromMe && s.status === 'suggested' && (
-        <Button fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
+        <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid
         </Button>
       )}

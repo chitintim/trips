@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Disclosure, EmptyState, Icon, Row, Section, Skeleton } from '../../../components/ui'
@@ -241,11 +242,7 @@ function QuestionRow({
       title={readableTitle(card.title).text}
       meta={
         status.text || status.deadline ? (
-          <>
-            {status.text}
-            {status.text && status.deadline ? ' · ' : ''}
-            {status.deadline && <span className={ANSWER_BY_CLASS[status.deadline.tone]}>{status.deadline.label}</span>}
-          </>
+          <MetaText parts={[...status.text.split(' · '), status.deadline && <span className={ANSWER_BY_CLASS[status.deadline.tone]}>{status.deadline.label}</span>]} />
         ) : undefined
       }
       onClick={onOpen}

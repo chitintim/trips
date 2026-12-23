@@ -41,7 +41,7 @@ export function exclusions(screens) {
     `zero-blur rings: ${gone((s) => Object.keys(s.shadows))} kinds of shadow (${sum('rings')} elements)`,
     `map library corners: ${gone((s) => Object.keys(s.radii ?? {}).map(radius))} radii (${sum('mapCorners')} elements)`,
     `map zoom buttons: ${sum('zoomPairs')} crowded pairs`,
-    `targets measured by their visible part: ${sum('hiddenPairs')} crowded pairs`,
+    `pairs that cannot both be tapped, or are one compound control: ${sum('hiddenPairs')} crowded pairs`,
   ]
 }
 
@@ -101,6 +101,16 @@ export function check(screens, narrow = []) {
   atMost('button-looks', 'button looks', union((s) => Object.keys(s.buttonVariants).map((k) => k.split(' | ').slice(0, 4).join(' | '))), 8)
   none('small-targets', 'targets under 44 x 44', screens, small, (t) => `${t.label} ${t.w}x${t.h}`, ` of ${total(screens, (s) => s.interactive)}`)
   none('crowded', 'pairs closer than 8px', screens, (s) => s.crowdedPairs, (p) => `${p.a} / ${p.b} ${p.gapPx}px`)
+  if (has('barCrowding')) none('bar-crowding', 'controls in a pinned bar under 8px from the content that scrolls past', screens, (s) => s.barCrowding, (b) => `${b.label} ${b.gapPx}px`)
+  else skipped.push('controls close to the edge of a pinned bar')
+  for (const [id, what, field] of [
+    ['separators', 'separators (" · ") at the start or end of a line', 'strandedSeparators'],
+    ['nav-current', 'faults in which section the bottom bar marks', 'navFaults'],
+    ['offline-writes', 'controls that save and look usable with no connection', 'offlineFaults'],
+  ]) {
+    if (!has(field)) skipped.push(what)
+    else none(id, what, [...screens, ...narrow.filter((s) => s[field])], (s) => s[field], (t) => t)
+  }
   none('cut-names', 'trip names cut at 390', screens, cutNames, (t) => t.text)
   none('cut-names-320', 'trip names cut at 320', narrow, cutNames, (t) => t.text)
   none('cut-text', 'text cut at 390', screens, cut, (t) => t.text)
@@ -145,6 +155,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const { failures, skipped } = check(screens, narrow)
   console.log(`${screens.length} screens at 390, ${narrow.length || 'none'} at 320.${original ? ' The original ruler: no exclusions.' : ''}`)
   if (!original) for (const line of exclusions(measured)) console.log(`EXCLUDED ${line}`)
+  if (original) {
+    for (const [width, list] of [[390, measured], [320, narrowMeasured]]) {
+      if (!list.every((s) => s.original?.crowdedTappable)) continue
+      const sum = (get) => list.reduce((n, s) => n + get(s.original).length, 0)
+      console.log(`CROWDED at ${width}: ${sum((o) => o.crowdedPairs)} pairs by rectangles alone; ${sum((o) => o.crowdedTappable)} where both can be tapped (rule 4 in measure.ts)`)
+    }
+  }
   const { roles, states } = rolesAndStates(screens)
   if (roles) {
     const looks = new Set(screens.flatMap((s) => Object.keys(s.buttonVariants).map((k) => k.split(' | ').slice(0, 4).join(' | '))))

@@ -1,3 +1,4 @@
+import { MetaText } from '../../../components/ui/MetaText'
 import type { ReactNode } from 'react'
 import { Button, Icon } from '../../../components/ui'
 import type { CardPhase } from '../lib/confirmFlow'
@@ -71,7 +72,7 @@ export function ActionCardView(props: ActionCardViewProps) {
         {p.phase === 'done' && <Icon name={p.undone ? 'undo' : 'check'} size={20} className={p.undone ? 'text-[var(--text-muted)]' : 'text-[var(--text-success)]'} />}
         <p className="min-w-0 flex-1 break-words text-body text-[var(--text-primary)]">
           {p.view.line}{' '}
-          <span className="text-meta text-[var(--text-muted)]">{terminal ?? (p.undone ? 'Undone' : `Done${p.doneText ? ` · ${p.doneText}` : ''}`)}</span>
+          <span className="text-meta text-[var(--text-muted)]">{terminal ?? (p.undone ? 'Undone' : <MetaText parts={['Done', p.doneText]} />)}</span>
         </p>
         {p.phase === 'done' && p.showUndo && !p.undone && !p.readOnlyReason && (
           <Button size="sm" variant="quiet" isLoading={p.undoing} onClick={p.onUndo}>

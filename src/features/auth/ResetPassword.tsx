@@ -1,10 +1,12 @@
 // one-primary: the expired-link screen and the form never show together
+// Like sign-in and sign-up, the button stays filled while the boxes are empty (see Login.tsx and lib/filledValue).
 import { useState, useEffect, FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { Banner, Button, Input, Card, Skeleton } from '../../components/ui'
 import { AuthLayout } from './AuthLayout'
 import { validatePassword } from './lib/validation'
+import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { resetHashKind, resetLinkView, type ResetHashKind } from './lib/resetLinkState'
 import { friendlyMessage } from '../../lib/errors/friendlyError'
 
@@ -70,21 +72,28 @@ export function ResetPassword() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    const filled = filledValue(e.target, 'new-password')
+    const filledAgain = filledValue(e.target, 'confirm-password')
+    setPassword(filled)
+    setConfirmPassword(filledAgain)
     setError(null)
 
-    const passwordErr = validatePassword(password, 'New password')
-    const confirmErr = !confirmPassword
+    const passwordErr = validatePassword(filled, 'New password')
+    const confirmErr = !filledAgain
       ? 'Please confirm your password'
-      : confirmPassword !== password
+      : filledAgain !== filled
         ? 'Passwords do not match'
         : null
     setPasswordError(passwordErr)
     setConfirmPasswordError(confirmErr)
-    if (passwordErr || confirmErr) return
+    if (passwordErr || confirmErr) {
+      focusFirstProblem(e.target, [['new-password', passwordErr], ['confirm-password', confirmErr]])
+      return
+    }
 
     setLoading(true)
     try {
-      const { error } = await supabase.auth.updateUser({ password })
+      const { error } = await supabase.auth.updateUser({ password: filled })
       if (error) {
         setError(friendlyMessage(error))
       } else {
@@ -152,6 +161,8 @@ export function ResetPassword() {
             )}
             <Input
               label="New password"
+              name="new-password"
+              autoComplete="new-password"
               type="password"
               value={password}
               onChange={(e) => {
@@ -169,6 +180,8 @@ export function ResetPassword() {
             />
             <Input
               label="Confirm password"
+              name="confirm-password"
+              autoComplete="new-password"
               type="password"
               value={confirmPassword}
               onChange={(e) => {

@@ -1,15 +1,6 @@
-import { Fragment } from 'react'
+import { MetaText } from '../../../components/ui/MetaText'
 
-/** "Before trip · Overdue by 3 days": a line may break between the parts, never inside one. */
+/** "Before trip · Overdue by 3 days": a line may break between the parts, never inside one, and never leaves a dot hanging. */
 export function WholeParts({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(' · ').map((part, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' · '}
-          <span className="whitespace-nowrap">{part}</span>
-        </Fragment>
-      ))}
-    </>
-  )
+  return <MetaText text={text} />
 }

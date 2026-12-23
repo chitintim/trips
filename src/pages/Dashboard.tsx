@@ -96,12 +96,15 @@ export function Dashboard() {
             : `sticky top-0 z-sticky ${scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'}`
         }`}
       >
-        <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-[44rem] lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]'}`}>
+        <div className={`mx-auto flex min-h-14 items-center justify-between gap-3 px-4 pb-1 ${isAdmin ? 'max-w-7xl sm:px-6 lg:px-8' : 'max-w-[44rem] lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]'}`}>
           <div className="flex items-baseline gap-2">
             <h1 className="text-body font-semibold text-[var(--text-primary)]">Trips</h1>
             {isAdmin && <span className="text-meta text-[var(--text-muted)]">Admin</span>}
           </div>
           {currentUser && (
+            <div className="flex items-center gap-2">
+            {/* In words on the admin screens: the picture beside it does not say that signing out is behind it. */}
+            {isAdmin && <SignOutRow asButton />}
             <button
               type="button"
               onClick={() => (isAdmin ? setAccountOpen(true) : setProfileModalOpen(true))}
@@ -111,6 +114,7 @@ export function Dashboard() {
             >
               <UserAvatar avatarData={currentUser} size="sm" />
             </button>
+            </div>
           )}
         </div>
 
@@ -147,12 +151,7 @@ export function Dashboard() {
             {activeTab === 'invitations' && <AdminInvitationsTab />}
             {activeTab === 'announcements' && <AdminAnnouncementsTab />}
             {activeTab === 'aiUsage' && <AdminAiUsageTab />}
-            {/* Reading width: the settings and the table under them line up. */}
-            {activeTab === 'assistant' && (
-              <div className="md:max-w-2xl">
-                <AdminAssistantTab />
-              </div>
-            )}
+            {activeTab === 'assistant' && <AdminAssistantTab />}
           </>
         ) : (
           <MemberDashboard />
@@ -318,8 +317,8 @@ function AdminTripsTab() {
             <ActionRow
               className="md:flex-nowrap md:justify-end"
               danger={
-                <Button variant="danger-quiet" size="sm" className="whitespace-nowrap" onClick={() => setDeletingTrip(trip)}>
-                  Delete trip
+                <Button variant="danger-quiet" size="sm" className="whitespace-nowrap" aria-haspopup="dialog" onClick={() => setDeletingTrip(trip)}>
+                  Delete trip…
                 </Button>
               }
             >
@@ -665,15 +664,15 @@ function AdminInvitationsTab() {
               cell: (invitation) =>
                 invitation.account_user_id ? (
                   <div className="min-w-0 space-y-1">
-                    <p className="break-words font-medium">{invitation.account_full_name || 'Unnamed user'}</p>
-                    <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex items-start gap-2 md:flex-wrap">
+                      <p className="min-w-0 break-words font-medium">{invitation.account_full_name || 'Unnamed user'}</p>
                       {accountStatusBadges(invitation).map((b) => (
                         <Badge key={b.label} variant={b.variant} size="sm">
                           {b.label}
                         </Badge>
                       ))}
                     </div>
+                    <p className="break-all text-meta text-[var(--text-muted)]">{invitation.account_email}</p>
                   </div>
                 ) : (
                   <span className="text-meta text-[var(--text-muted)]">No account yet</span>
@@ -690,8 +689,8 @@ function AdminInvitationsTab() {
             <ActionRow
               className="max-[360px]:[&_button]:!px-1 md:justify-end lg:flex-nowrap lg:[&_div]:flex-nowrap lg:[&_button]:whitespace-nowrap"
               danger={
-                <Button variant="danger-quiet" size="sm" onClick={() => setPendingDelete(invitation)}>
-                  Delete
+                <Button variant="danger-quiet" size="sm" aria-haspopup="dialog" onClick={() => setPendingDelete(invitation)}>
+                  Delete…
                 </Button>
               }
             >

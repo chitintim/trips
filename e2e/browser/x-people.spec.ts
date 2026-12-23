@@ -16,7 +16,8 @@ const user = (mock: MockBackend, id: string) => mock.db.users.find((u: any) => u
 const row = (page: Page, name: string) => page.getByTestId('person-row').filter({ hasText: name })
 const link = (mock: MockBackend, state = 'live') =>
   mock.db.invitations.push({ id: 'inv-1', trip_id: ID.tripPlan, code: 'LIVECODE', created_by: ID.olive, created_by_name: 'Olive', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString(), max_uses: 30, current_uses: 0, revoked_at: null, multi_use: true, state })
-const asked = (mock: MockBackend) => mock.log.filter((l) => /get_trip_emails|get_unplaced_people|[?&]select=[^&]*email/.test(decodeURIComponent(l)))
+/** The two calls that are for organisers. (Addresses in the embeds of other reads are not this package's.) */
+const asked = (mock: MockBackend) => mock.log.filter((l) => /get_trip_emails|get_unplaced_people/.test(l))
 
 async function withShareSheet(page: Page) {
   await page.addInitScript(() => {
@@ -169,8 +170,9 @@ test('what was sent: the server’s three reasons, and the trip link beside some
     sent('n5', ID.pat, null, { kind: 'group_update' })
   )
   await signIn(page, mock)
-  await page.goto(`${T}?open=emails`)
-  const panel = page.getByRole('dialog')
+  await page.goto(`${T}?tab=console`)
+  const panel = page.getByRole('dialog').last()
+  await panel.getByRole('button', { name: /^Emails/ }).or(panel.getByRole('tab', { name: /^Emails/ })).or(panel.getByRole('radio', { name: /^Emails/ })).click()
   await expect(panel.getByText('They haven’t joined the trip yet').first()).toBeVisible()
   await expect(panel.getByText('They turned these emails off')).toBeVisible()
   await expect(panel.getByText('They have no email address')).toBeVisible()

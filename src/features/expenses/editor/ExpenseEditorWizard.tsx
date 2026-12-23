@@ -33,7 +33,7 @@ import { defaultTaggedParticipantIds } from '../lib/participantDefaults'
 import { ReceiptLightbox } from '../components/ReceiptLightbox'
 import { OneScreenForm } from './OneScreenForm'
 import { stillOffered } from './mergeScan'
-import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState } from './editorState'
+import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { currencyQuestion, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID, type AnswerId } from './readCurrency'
 import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
@@ -231,6 +231,7 @@ export function ExpenseEditorWizard({
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null)
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
   const showItemized = session.screen === 'items'
+  const [confirmingBack, setConfirmingBack] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -839,23 +840,32 @@ export function ExpenseEditorWizard({
           // entirely (a direct setShowItemized(false)) -- route it through
           // the same confirmClose the modal's own onClose uses, so
           // in-progress itemized edits get the same discard confirmation.
-          onBack={() => confirmClose(leaveItems)}
+          onBack={() => (backDiscards({ draft, session }) ? setConfirmingBack(true) : leaveItems())}
           onSave={handleItemizedSave}
           onPreviewClear={handlePreviewClear}
           isSaving={isSaving}
           // Who is unticked is this screen's own, and counts as something to lose.
-          onDirty={() => run({ type: 'touch' })}
+          participantIds={session.atMeal ?? draft.participantIds}
+          onParticipants={(ids) => run({ type: 'atMeal', ids })}
           // Audit #3d: lets the user check the original receipt image
           // against LineItemEditor's "ambiguous field" warnings without
           // leaving this screen.
           receiptPath={receiptFile ? null : draft.receiptPath}
           participants={participants}
-          initialParticipantIds={draft.participantIds}
           existingLineItems={wasItemized ? editingExpense?.line_items : undefined}
           existingCurrency={editingExpense?.currency}
           headerProblems={[...itemsLimits(draft, items), ...itemizedMissingHeader(draft.description.trim() || draft.vendorName, draft.paidBy), ...Object.values(headerTextProblems(draft.description, draft.vendorName))]}
           existingClaims={wasItemized ? editingExpense?.claims : undefined}
           // claimDeadlineSlot: Phase 2 supplies the "Claim by ..." line here.
+        />
+        <ConfirmDiscardSheet
+          isOpen={confirmingBack}
+          message="Your changes to the items will be discarded."
+          onKeep={() => setConfirmingBack(false)}
+          onDiscard={() => {
+            setConfirmingBack(false)
+            leaveItems()
+          }}
         />
         <ConfirmDiscardSheet isOpen={guardProps.showConfirm} onKeep={guardProps.onKeep} onDiscard={guardProps.onDiscard} />
       </Modal>
@@ -937,7 +947,7 @@ export function ExpenseEditorWizard({
     : null
   const gone = draft.removed?.items?.lineItems.length ?? 0
   const removedWords = [gone > 0 ? `The earlier ${itemWord(gone)} ${gone === 1 ? 'was' : 'were'} removed.` : null, draft.removed?.cleared ? "The receipt's amount went with it." : null]
-  const removedSlot = draft.removed ? undoNotice(removedWords.filter(Boolean).join(' '), undoRemove) : null
+  const removedSlot = draft.removed ? undoNotice(removedWords.filter(Boolean).join(' ') || 'The earlier receipt was removed.', undoRemove) : null
   const discardedSlot = session.discarded
     ? undoNotice(session.discarded.was === 'discarded' ? 'The restored expense was discarded.' : 'What you typed since was set aside.', () => run({ type: 'undoDiscard' }))
     : null

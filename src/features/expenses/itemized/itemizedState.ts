@@ -634,9 +634,9 @@ export function removeLineItem(draft: ItemizedDraft, lineNumber: number): Itemiz
 export function restoreLineItem(draft: ItemizedDraft): ItemizedDraft {
   const stack = draft.removed ?? []
   const last = stack[stack.length - 1]
-  if (!last) return draft
-  const line = moveLine(last.line, last.currency, draft.currency)
-  const lines = [...draft.lineItems.slice(0, last.at), line, ...draft.lineItems.slice(last.at)]
+  // A price typed in another currency cannot come back under this one: the form goes back to that currency first.
+  if (!last || last.currency !== draft.currency) return draft
+  const lines = [...draft.lineItems.slice(0, last.at), last.line, ...draft.lineItems.slice(last.at)]
   return { ...draft, lineItems: renumber(lines), removed: stack.length > 1 ? stack.slice(0, -1) : undefined }
 }
 
@@ -762,13 +762,44 @@ export function convertItems(items: ItemizedDraft, to: string): Converted {
   return { draft: next, changes, blocked: blocked ? ROUNDS_TO_NOTHING : null }
 }
 
+/** Do any of the items have a price? Priced items are figures in their currency, whatever their total comes to after discounts. */
+export const hasPrices = (items: ItemizedDraft): boolean => sumMinorUnits(draftItemSubtotalsMinor(items)) > 0
+
+/** What the items stand for as one amount: their total, or (discounted to nothing or below) what their prices add up to. 0: nothing to speak of. */
+export const itemsWorth = (items: ItemizedDraft): number => (hasPrices(items) ? Math.max(draftTotalMinor(items), 0) || sumMinorUnits(draftItemSubtotalsMinor(items)) : 0)
+
 /** The items may be opened only in the form's currency: ones with figures in another are asked about first. */
 export function itemsNeedAsking(items: ItemizedDraft, expenseCurrency: string): boolean {
-  return items.currency !== expenseCurrency && draftTotalMinor(items) > 0
+  return items.currency !== expenseCurrency && hasPrices(items)
 }
 
-/** Items with nothing priced yet have nothing to ask about: they take the form's currency, their boxes as typed. */
+/**
+ * Items with nothing priced yet have nothing to ask about: they take the form's currency, their boxes as typed. Nothing is rounded on the way: an amount
+ * the new currency cannot hold is left as text on its box, to be put right.
+ */
 export function itemsInCurrency(draft: ItemizedDraft, expenseCurrency: string): ItemizedDraft {
-  if (draft.currency === expenseCurrency || draftTotalMinor(draft) > 0) return draft
-  return { ...convertItems(draft, expenseCurrency).draft, lineItems: draft.lineItems.map((l) => moveLine(l, draft.currency, expenseCurrency)) }
+  const from = draft.currency
+  const to = expenseCurrency
+  if (from === to || hasPrices(draft)) return draft
+  const unreadable = { ...draft.unreadable }
+  const move = (field: AdjustmentField, minor: number): number => {
+    const moved = convertExact(minor, from, to)
+    if (moved !== null) return moved
+    unreadable[field] = String(fromMinorUnits(minor, from))
+    return 0
+  }
+  const printed = moveBox(draft.printedTotal, draft.printed, from, to)
+  return {
+    ...draft,
+    currency: to,
+    lineItems: draft.lineItems.map((l) => moveLine(l, from, to)),
+    adjustments: { ...draft.adjustments, tipMinor: move('tip', draft.adjustments.tipMinor), discountMinor: move('discount', draft.adjustments.discountMinor) },
+    flatTaxMinor: draft.flatTaxMinor === undefined ? undefined : move('tax', draft.flatTaxMinor),
+    flatServiceMinor: draft.flatServiceMinor === undefined ? undefined : move('service', draft.flatServiceMinor),
+    roundingMinor: draft.roundingMinor === undefined ? undefined : move('rounding', draft.roundingMinor),
+    foldedSavingsMinor: draft.foldedSavingsMinor === undefined ? undefined : (convertExact(draft.foldedSavingsMinor, from, to) ?? undefined),
+    printedTotal: printed.text,
+    printed,
+    unreadable: Object.keys(unreadable).length ? unreadable : undefined,
+  }
 }

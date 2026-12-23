@@ -13,7 +13,7 @@ import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import { toMinorUnits, fromMinorUnits, formatMoneyMinor } from '../../../lib/money'
 import { parseMoneyInput } from '../../../lib/money/parseMoneyInput'
 import {
-  step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
+  step, hasItems, backDiscards, splitLocked, openingDraft, openingSession, storedDraft, closeAsks, shownItems, choiceShown, itemsLimits, formSavePath, type EditorEvent, type EditorState,
 } from './editorState'
 import { heldOf } from './heldMoney'
 import { currencyQuestion, pendingCurrency, agreement, type AnswerId, type Question } from './readCurrency'
@@ -40,7 +40,10 @@ import {
 // ---------------------------------------------------------------------------
 
 /** Which field the person holds, and what they left in it. */
-type Mine = Partial<Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'description' | 'paymentDate' | 'paidBy'>>
+type Mine = Partial<Pick<ExpenseWizardDraft, 'amount' | 'currency' | 'description' | 'paymentDate' | 'paidBy'>> & {
+  /** The custom split's amounts as typed, as numbers. */
+  shares?: Array<number | null>
+}
 
 interface World {
   state: EditorState
@@ -116,6 +119,16 @@ const edit = (patch: Partial<ExpenseWizardDraft>, mine: Mine = {}): Apply =>
     if (('amount' in patch || 'currency' in patch) && locked(w)) return null
     const next = run(w, { type: 'edit', patch })
     return { ...next, mine: { ...w.mine, ...mine } }
+  })
+/** A way of splitting, where the screen offers it: choosing it changes how the expense is split. */
+const split = (patch: Partial<ExpenseWizardDraft>): Apply =>
+  onForm((w) => {
+    if (splitLocked(draftOf(w), w.state.session.claimed)) return null
+    const next = edit(patch)(w)!
+    expect(draftOf(next).splitMode, 'an offered split does nothing').toBe(patch.splitMode)
+    const mine = { ...next.mine }
+    delete mine.shares
+    return { ...next, mine }
   })
 const type = (amount: string) => edit({ amount }, { amount })
 const choose = (currency: string): Apply =>
@@ -236,6 +249,8 @@ function reaches(pairs: string[], from: string, to: string, seen = new Set<strin
 
 const EVENTS: Record<string, Apply> = {
   typeAmount: type('20'),
+  /** An amount that yen cannot hold without becoming nothing. */
+  typeSmall: type('0.40'),
   typeFraction: type('12.50'),
   typeComma: type('1,234'),
   emptyAmount: type(''),
@@ -246,11 +261,16 @@ const EVENTS: Record<string, Apply> = {
   chooseJPY: choose('JPY'),
   setPayer: edit({ paidBy: 'u2' }, { paidBy: 'u2' }),
   setDate: edit({ paymentDate: '2026-02-20' }, { paymentDate: '2026-02-20' }),
-  splitShares: edit({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '2' }, { userId: 'u2', value: '1' }] }),
-  splitCustom: onForm((w) => edit({ splitMode: 'custom', splitEntries: [{ userId: 'u1', value: '' }, { userId: 'u2', value: '' }] })(w)),
-  typeShares: onForm((w) => (draftOf(w).splitMode === 'custom' ? run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '6.25' }, { userId: 'u2', value: '6.25' }] } }) : null)),
-  /** Leaving "Itemised" is refused (by the step) once anybody has claimed an item. */
-  splitEqual: onForm((w) => (draftOf(w).splitMode === 'equal' ? null : run(w, { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } }))),
+  splitShares: split({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '2' }, { userId: 'u2', value: '1' }] }),
+  splitCustom: split({ splitMode: 'custom', splitEntries: [{ userId: 'u1', value: '' }, { userId: 'u2', value: '' }] }),
+  typeShares: onForm((w) => {
+    if (draftOf(w).splitMode !== 'custom') return null
+    const next = run(w, { type: 'edit', patch: { splitEntries: [{ userId: 'u1', value: '1200' }, { userId: 'u2', value: '800' }] } })
+    return { ...next, mine: { ...next.mine, shares: [1200, 800] } }
+  }),
+  /** "Weight by nights present": offered wherever the button is not disabled. */
+  weighByNights: split({ splitMode: 'shares', splitEntries: [{ userId: 'u1', value: '3' }, { userId: 'u2', value: '2' }] }),
+  splitEqual: onForm((w) => (draftOf(w).splitMode === 'equal' || splitLocked(draftOf(w), w.state.session.claimed) ? null : split({ splitMode: 'equal', splitEntries: [] })(w))),
   /** "Change the rate", offered when the currency is not the trip's. */
   typeRate: onForm((w) => (draftOf(w).currency === 'GBP' ? null : run(w, { type: 'edit', patch: { fxRateOverride: '0.5' } }))),
   scan: scanned({}),
@@ -293,8 +313,14 @@ const EVENTS: Record<string, Apply> = {
   keepCurrency: answer('keepCurrency', false),
   undoAside: onForm((w) => (draftOf(w).figures?.aside ? run(w, { type: 'undoAside' }) : null)),
   back: onItems((w) => run(w, { type: 'back' })),
-  /** Somebody unticked in "Who was at this meal?". */
-  touchItems: onItems((w) => run(w, { type: 'touch' })),
+  /** Somebody unticked (or ticked again) in "Who was at this meal?". */
+  untick: onItems((w) => run(w, { type: 'atMeal', ids: (w.state.session.atMeal ?? draftOf(w).participantIds).length > 1 ? ['u1'] : ['u1', 'u2'] })),
+  /** A discount as large as the items. */
+  discountAll: onItems((w) => {
+    const items = itemsOf(w)
+    const all = items.lineItems.reduce((sum, l) => sum + (l.total?.minor ?? 0), 0)
+    return all > 0 ? editItems(w, { ...items, adjustments: { ...items.adjustments, discountMinor: all } }) : null
+  }),
   typeItem: onItems((w) => (itemsOf(w).lineItems.length ? editItems(w, priced(itemsOf(w), 0, '30')) : null)),
   typeItemFraction: onItems((w) => (itemsOf(w).lineItems.length ? editItems(w, priced(itemsOf(w), 0, '12.50')) : null)),
   /** A unit price with no line total. */
@@ -314,7 +340,12 @@ const EVENTS: Record<string, Apply> = {
     const items = itemsOf(w)
     return items.lineItems.length === 0 ? null : editItems(w, removeLineItem(items, items.lineItems[0].lineNumber))
   }),
-  undoRemoveItem: onItems((w) => (itemsOf(w).removed ? editItems(w, restoreLineItem(itemsOf(w))) : null)),
+  undoRemoveItem: onItems((w) => {
+    const items = itemsOf(w)
+    const top = items.removed?.[items.removed.length - 1]
+    // Offered only while the items are in the currency the line was typed in.
+    return top && top.currency === items.currency ? editItems(w, restoreLineItem(items)) : null
+  }),
   undoItemise: onItems((w) => {
     if (!w.state.session.beforeItemise) return null
     // Undo goes back over what Itemise took, never over something typed since.
@@ -421,6 +452,8 @@ function check(before: World, after: World, name: string) {
   }
   const question = questionOf(after)
   if (question) {
+    // A receipt is spoken of only where there is one.
+    if (/receipt/i.test(question.text)) expect(attached, 'a question about a receipt that is not there').not.toBeNull()
     const said = question.text.match(/read as (\S+?)\. /)?.[1]
     if (said) expect(READ_AS, 'an amount no receipt was read as').toContain(said)
     // Nothing is ever asked about nothing (a price with no line total is not a figure).
@@ -432,13 +465,37 @@ function check(before: World, after: World, name: string) {
 
   // (b) A scan empties nothing, and changes nothing the receipt did not give (restored values included).
   if (name.startsWith('scan') && name !== 'scanFails') {
-    for (const field of ['amount', 'description', 'vendorName'] as const) if (was[field] !== '') expect(draft[field], `a scan emptied the ${field}`).not.toBe('')
-    if (name === 'scanNoTotal' || name === 'scanNothing') expect(held(draft), 'no total, so no new number').toBe(held(was))
+    // (An earlier receipt's unanswered number leaves with that receipt, as when it is removed.)
+    const f = was.figures
+    const itsOwn = !!f?.scanned && !before.state.session.changed.has('amount') && f.currency !== was.currency && held(was) === f.total
+    for (const field of ['amount', 'description', 'vendorName'] as const) if (was[field] !== '' && !(field === 'amount' && itsOwn)) expect(draft[field], `a scan emptied the ${field}`).not.toBe('')
+    if (name === 'scanNoTotal' || name === 'scanNothing') expect(held(draft), 'no total, so no new number').toBe(itsOwn ? null : held(was))
     if (name === 'scanNothing') expect([draft.paymentDate, draft.currency, draft.vendorName], 'nothing read, nothing changed').toEqual([was.paymentDate, was.currency, was.vendorName])
     if ((name === 'scanNothing' || name === 'scanNoShop') && was.description !== '') expect(draft.description, 'no shop, so the title stays').toBe(was.description)
   }
   // (b) What the person typed or emptied is still there.
-  for (const [field, value] of Object.entries(after.mine)) expect(draft[field as keyof Mine], `their ${field}`).toBe(value)
+  for (const [field, value] of Object.entries(after.mine)) {
+    if (field !== 'shares') expect(draft[field as keyof ExpenseWizardDraft], `their ${field}`).toBe(value)
+  }
+  if (after.mine.shares) {
+    expect(draft.splitEntries.map((e) => (e.money?.minor == null ? null : fromMinorUnits(e.money.minor, e.money.currency))), 'their shares').toEqual(after.mine.shares)
+  }
+
+  // Scanned figures are only ever held with their own photo.
+  if (draft.figures?.scanned) expect(draft.figures.receipt, 'figures of another receipt than the one on screen').toBe(draft.receiptPath)
+  // Undo of a removal puts the amount back as it was, unless one has been typed since.
+  if (name === 'undoRemove' && !was.removed!.typedSince && !before.state.session.changed.has('amount') && was.removed!.box) {
+    const box = was.removed!.box
+    // A box that was never read comes back as its text.
+    if (box.minor === null) expect(draft.amount, 'the text of the receipt coming back').toBe(box.text)
+    else expect(held(draft), 'the amount of the receipt coming back').toBe(fromMinorUnits(box.minor, box.currency))
+  }
+  // Going back asks only where it throws something away, and then it does.
+  if (name === 'back') {
+    const there = (d: ExpenseWizardDraft, atMeal: string[] | undefined) => JSON.stringify([d.items, [...(atMeal ?? d.participantIds)].sort()])
+    const kept = there(draft, session.atMeal) === there(was, before.state.session.atMeal)
+    expect(kept, 'what Back says and what it does').toBe(!backDiscards(before.state))
+  }
 
   // Items never vanish: each event that takes them off keeps them where Undo finds them.
   if (hasItems(was.items) && !['removeItem', 'save', 'close', 'closeAndDiscard'].includes(name)) {
@@ -533,6 +590,15 @@ const STARTS: Record<string, () => World> = {
     const items = priced(emptyItemizedDraft('JPY'), 0, '12')
     return run(w, { type: 'adoptOlderItems', items })
   },
+  /** A form stored by the live app: typed items, apart from the draft, with no word of where they came from. */
+  liveDraft: () => {
+    const w = restored()
+    const items = priced(emptyItemizedDraft('JPY'), 0, '500')
+    return run(w, { type: 'adoptOlderItems', items: { ...items, fromScan: undefined } })
+  },
+  tookCustom: () => after(world(), 'typeAmount', 'scan', 'itemise', 'back', 'splitCustom', 'typeShares'),
+  replacedReceipt: () => after(world(), 'scan', 'removePhoto', 'scanNoItems'),
+  removedInYen: () => after(world(), 'chooseJPY', 'typeTitle', 'itemise', 'typeItem', 'removeItem', 'back'),
   noPayerYet: () => run(world({ ...BLANK(), paidBy: '' }), { type: 'payerKnown', userId: 'u1' }),
   savedItemised: () => editWorld({ lines: 1 }),
   savedClaimed: () => editWorld({ lines: 1, claims: 1 }),
@@ -674,7 +740,7 @@ describe('named sequences', () => {
   it('claimed items are never left out: the currency is locked and the split cannot be left', () => {
     const w = after(editWorld({ lines: 1, claims: 1 }), 'back')
     expect(EVENTS.chooseGBP(w)).toBeNull()
-    expect(draftOf(after(w, 'itemise', 'back', 'splitShares')).splitMode).toBe('itemized')
+    expect(EVENTS.splitShares(after(w, 'itemise', 'back'))).toBeNull()
   })
 
   it('a saved itemised expense keeps its items through removing or replacing its photo', () => {
@@ -704,10 +770,10 @@ describe('named sequences', () => {
     expect(questionOf(after(w, 'undoRemove'))?.text).toBe('The receipt was read as ¥2,000. You chose pounds.')
   })
 
-  it('Undo of a removal that had no items of its own never leaves another receipt\'s items under it', () => {
+  it('Undo after several receipts never leaves one receipt\'s items under another', () => {
     const w = after(world(), 'scanPennies', 'chooseJPY', 'scanNothing', 'removePhoto', 'scan', 'undoRemove')
-    expect(draftOf(w).items).toBeUndefined()
-    // And the items set aside for it come back with the next Undo.
+    expect([draftOf(w).receiptPath, who(draftOf(w).items)]).toEqual(['photo-1', ['scan1 Bun [GBP]', 'scan1 Sauce [GBP]']])
+    // And the newer one comes back with the next Undo.
     expect(who(draftOf(after(w, 'undoRemove')).items)).toEqual(['scan3 Ramen [JPY]'])
   })
 
@@ -717,4 +783,94 @@ describe('named sequences', () => {
     expect(w.stored?.amount).toBe('55.20')
     expect(draftOf(after(w, 'reopen')).amount).toBe('55.20')
   })
+
+  it('Undo after a newer receipt brings the older one back whole, and keeps the newer to hand', () => {
+    const w = after(world(), 'scan', 'removePhoto', 'scanNoItems', 'undoRemove')
+    expect([draftOf(w).receiptPath, draftOf(w).figures?.receipt, draftOf(w).amount]).toEqual(['photo-1', 'photo-1', '2000'])
+    expect(draftOf(after(w, 'undoRemove')).receiptPath).toBe('photo-2')
+  })
+
+  it('Undo of what Itemise took leaves shares typed since', () => {
+    const w = after(world(), 'typeAmount', 'scan', 'itemise', 'back', 'splitCustom', 'typeShares', 'itemise', 'undoItemise')
+    expect(draftOf(w).splitEntries.map((e) => e.value)).toEqual(['1200', '800'])
+  })
+
+  it('no answer offers an amount of nothing, with items discounted to nothing', () => {
+    const w = after(world(), 'scan', 'itemise', 'discountAll', 'back', 'chooseEUR')
+    for (const label of answers(w) ?? []) expect(label).not.toMatch(/[£€¥]0(\.00)?$/)
+    expect(questionOf(w)).not.toBeNull()
+  })
+
+  it('typed items from the live app are not said to have been read off a receipt', () => {
+    const w = after(STARTS.liveDraft(), 'itemise')
+    expect(questionOf(w)?.text).toBe('The items were entered as ¥500. You chose pounds.')
+  })
+
+  it('a claimed receipt offers no weighting by nights', () => {
+    expect(EVENTS.weighByNights(after(editWorld({ lines: 1, claims: 1 }), 'back'))).toBeNull()
+  })
+
+  it('an item removed in yen is not put back into a form in pounds', () => {
+    const w = after(STARTS.removedInYen(), 'chooseGBP', 'itemise')
+    expect(EVENTS.undoRemoveItem(w)).toBeNull()
+    expect(itemsOf(after(w, 'back', 'chooseJPY', 'itemise', 'undoRemoveItem')).lineItems[0].lineTotal).toBe('30')
+  })
+
+  it('Back on a new expense discards nothing', () => {
+    const w = after(world(), 'typeAmount', 'itemise', 'typeItem', 'untick')
+    expect(backDiscards(w.state)).toBe(false)
+    expect(after(w, 'back').state.session.atMeal).toEqual(['u1'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Long sequences. The table above is exhaustive but short; some faults take eight or nine events. These are random walks, seeded so a failure repeats.
+// ---------------------------------------------------------------------------
+
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const WALKS = Number(env.EDITOR_TABLE_WALKS ?? (DEPTH > 3 ? 60_000 : 4_000))
+const STEPS = 30
+/** Events that end the walk are taken only now and then, so that walks are long. */
+const ENDS = ['save', 'close', 'closeAndDiscard']
+
+describe('the same rules over long random sequences', () => {
+  it(`${WALKS} walks of ${STEPS} events`, () => {
+    const names = Object.keys(EVENTS)
+    const starts = Object.keys(STARTS)
+    const rand = random(20261223)
+    const rules = new Map<string, string>()
+    let steps = 0
+    for (let walk = 0; walk < WALKS; walk++) {
+      const start = starts[walk % starts.length]
+      let w = STARTS[start]()
+      const path = [start]
+      for (let i = 0; i < STEPS && !w.done; i++) {
+        const name = names[Math.floor(rand() * names.length)]
+        if (ENDS.includes(name) && rand() < 0.9) continue
+        try {
+          const next = EVENTS[name](w)
+          if (!next) continue
+          path.push(name)
+          check(w, next, name)
+          w = next
+          steps++
+        } catch (err) {
+          const rule = (err as Error).message.split('\n')[0]
+          const sequence = path[path.length - 1] === name ? path.join(' > ') : [...path, name].join(' > ')
+          if (!rules.has(rule) || sequence.length < rules.get(rule)!.length) rules.set(rule, sequence)
+          break
+        }
+      }
+    }
+    expect([...rules]).toEqual([])
+    if (env.EDITOR_TABLE_COUNT) process.stdout.write(`walks ${WALKS} steps ${steps}\n`)
+  }, 900_000)
 })

@@ -6,7 +6,7 @@
 import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
 import { toMinorUnits, fromMinorUnits, sumMinorUnits, largestRemainderDistribute } from '../../../lib/money'
 import { heldOf, heldMinor, heldNumber, moveHeld, convertRounded, type Held } from './heldMoney'
-import { convertItems, draftTotalMinor, ROUNDS_TO_NOTHING, type ItemChange, type ItemizedDraft, type ItemizedSaveLine } from '../itemized/itemizedState'
+import { convertItems, hasPrices, itemsWorth, ROUNDS_TO_NOTHING, type ItemChange, type ItemizedDraft, type ItemizedSaveLine } from '../itemized/itemizedState'
 import type { ExpenseWizardDraft, SplitEntry } from './wizardState'
 
 /** The currency in everyday words: "pounds", "yen", "euros". An unknown code stays as it is. */
@@ -84,13 +84,13 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const to = draft.currency
   const f = kind === 'figures' ? draft.figures! : undefined
   const box = heldOf(draft.amount, draft.money, to)
-  const items = f && draft.items && draft.items.currency === from && draftTotalMinor(draft.items) > 0 ? draft.items : undefined
+  const items = f && draft.items && draft.items.currency === from && hasPrices(draft.items) ? draft.items : undefined
 
   // The figures' own amount, in their currency: what the person typed in it, else what the receipt said or the items come to.
   const own: Held | null = f
     ? f.scanned
       ? f.kept && f.kept.currency === from && f.kept.minor !== null ? f.kept : heldNumber(f.total, from)
-      : items ? heldMinor(draftTotalMinor(items), from) : heldNumber(f.total, from)
+      : items ? heldMinor(itemsWorth(items), from) : heldNumber(f.total, from)
     : box.currency === from && box.minor !== null ? box : null
 
   // "keep the numbers": the same figures in the chosen currency, anything rounded listed.
@@ -126,14 +126,16 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const sharesIn = (list: SplitEntry[]) => sumMinorUnits(list.filter((e) => stranded.some((s) => s.userId === e.userId)).map((e) => e.money!.minor!)) || 0
   const shown = amount ?? (box.minor !== null && box.currency === to ? box : heldMinor(sharesIn(entries), to))
   const lead = f ? (f.scanned ? 'The receipt is in' : 'The items are in') : own ? 'The amount is in' : 'The amounts are in'
+  // No answer offers an amount of nothing: one that would round to nothing is unavailable, and says no amount.
+  const amountWords = (h: Held) => ((h.minor ?? 0) > 0 ? ` — ${words(h)}` : '')
   const keepNumbers: Answer = {
     id: 'keepNumbers',
-    label: `${lead} ${currencyWords(to)}: keep the numbers — ${words(shown)}`,
+    label: `${lead} ${currencyWords(to)}: keep the numbers${amountWords(shown)}`,
     ...(blocked && { unavailable: `${blocked} Keep it in ${currencyWords(from)} instead.` }),
     changes,
     result: {
       ...(amount && { amount: amount.text, money: amount }),
-      ...(f && { figures: { currency: to, total: fromMinorUnits(convertRounded(toMinorUnits(f.total, from), from, to), to), scanned: f.scanned, ask: false, relabelled: true } }),
+      ...(f && { figures: { currency: to, total: fromMinorUnits(convertRounded(toMinorUnits(f.total, from), from, to), to), scanned: f.scanned, receipt: f.receipt, ask: false, relabelled: true } }),
       ...(converted && { items: converted.draft }),
       splitEntries: entries,
     },
@@ -144,7 +146,7 @@ export function currencyQuestion(draft: MoneyDraft, opts: { claimedItems?: numbe
   const backShown = back.currency === from && back.minor !== null ? back : heldMinor(sharesIn(draft.splitEntries), from)
   const keepCurrency: Answer = {
     id: 'keepCurrency',
-    label: `Keep it in ${currencyWords(from)} — ${words(backShown)}`,
+    label: `Keep it in ${currencyWords(from)}${amountWords(backShown)}`,
     changes: [],
     result: {
       currency: from,

@@ -1,5 +1,6 @@
 import { Input, Button, Badge, Icon, IconButton } from '../../../components/ui'
 import { formatMoneyMinor } from '../lib/formatMoney'
+import { currencyWords } from '../editor/readCurrency'
 import { addLineItem, removeLineItem, restoreLineItem, setLineAmount, validateDraftLines, draftItemSubtotalsMinor, type ItemizedDraft } from './itemizedState'
 
 export interface LineItemEditorProps {
@@ -98,10 +99,13 @@ export function LineItemEditor({ draft, onChange, printed }: LineItemEditorProps
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-meta text-[var(--text-secondary)]">
             Removed {removed.line.nameEnglish || removed.line.nameOriginal || 'an item'}.
+            {removed.currency !== draft.currency && ` To put it back, change the expense to ${currencyWords(removed.currency)}.`}
           </p>
-          <Button variant="quiet" size="sm" onClick={() => onChange(restoreLineItem(draft))}>
-            Undo
-          </Button>
+          {removed.currency === draft.currency && (
+            <Button variant="quiet" size="sm" onClick={() => onChange(restoreLineItem(draft))}>
+              Undo
+            </Button>
+          )}
         </div>
       )}
 

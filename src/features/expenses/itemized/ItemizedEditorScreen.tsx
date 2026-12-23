@@ -47,14 +47,13 @@ export interface ItemizedEditorScreenProps {
   noItemsParsedNotice?: boolean
   /** Something the form wants said at the top of this screen. */
   notice?: ReactNode
-  /** Something on this screen that is not in the items changed (who was there). */
-  onDirty?: () => void
   /** Storage path of the source receipt, if any -- lets the user double-check ambiguous fields against the original image without leaving this screen (audit finding #3d). */
   receiptPath?: string | null
   /** Everyone who can be on the receipt (the trip's active participants). */
   participants: ParticipantWithUser[]
-  /** Who is ticked in "Who was at this meal?" to start with. */
-  initialParticipantIds: string[]
+  /** Who is ticked in "Who was at this meal?". Part of the form's state: every change goes to `onParticipants`. */
+  participantIds: string[]
+  onParticipants: (ids: string[]) => void
   /** Saved line items of the expense being re-edited (edit mode); with `existingClaims` it drives the "claims will be cleared" warning. */
   existingLineItems?: Array<{ id: string; name_original: string; quantity: number; subtotal: number; total_amount: number }>
   /** Currency the saved expense is in (a change leaves no claim unchanged). */
@@ -84,10 +83,10 @@ export function ItemizedEditorScreen({
   isSaving,
   noItemsParsedNotice,
   notice,
-  onDirty,
   receiptPath,
   participants,
-  initialParticipantIds,
+  participantIds,
+  onParticipants,
   existingLineItems,
   existingCurrency,
   existingClaims,
@@ -97,17 +96,13 @@ export function ItemizedEditorScreen({
   const { showToast } = useToast()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
-  const [participantIds, setParticipantIds] = useState<string[]>(initialParticipantIds)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
   const [checking, setChecking] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
 
-  const toggleParticipant = (userId: string) => {
-    setParticipantIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
-    onDirty?.()
-  }
+  const toggleParticipant = (userId: string) => onParticipants(participantIds.includes(userId) ? participantIds.filter((id) => id !== userId) : [...participantIds, userId])
 
   const mismatch = useMemo(() => describeTotalsMismatch(draft), [draft])
   const noOneChosen = participantIds.length === 0

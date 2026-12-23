@@ -34,6 +34,8 @@ export interface Figures {
   aside?: boolean
   /** The person answered "keep the numbers": the figures are now in a currency they were not read in, and are not said to have been. */
   relabelled?: boolean
+  /** The receipt these were read off (its path): scanned figures are only ever held with their own photo. */
+  receipt?: string | null
 }
 
 /** A receipt and what came with it, taken off the form by the person, so that Undo can put it back. */
@@ -44,6 +46,9 @@ export interface RemovedReceipt {
   figures?: Figures
   /** The amount box held the receipt's own number under another currency, unanswered, and was emptied with it. */
   cleared?: boolean
+  /** The amount box as it was with this receipt. Undo puts it back, unless an amount has been typed since. */
+  box?: Held
+  typedSince?: boolean
   /** What was taken off before this and is still waiting for its own Undo. */
   earlier?: RemovedReceipt
 }
@@ -184,7 +189,7 @@ export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: Parsed
   const readTotal = parsed.total > 0 ? parsed.total : (parsed.v2?.receipt.line_items ?? []).reduce((sum, l) => sum + l.line_total, 0)
   return {
     ...blank,
-    figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true } : undefined,
+    figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true, receipt: receiptPath ?? blank.receiptPath } : undefined,
     description: vendor || blank.description || 'Receipt',
     vendorName: vendor,
     amount: parsed.total > 0 ? heldNumber(parsed.total, parsed.currency || blank.currency).text : blank.amount,

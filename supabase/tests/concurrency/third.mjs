@@ -5,6 +5,7 @@
 // Needs a REAL Postgres 17 (CI: .github/workflows/db.yml); it creates (and first drops) its own database "third_race". Without TEST_PG_URL it runs the same scenarios one after the other on PGlite:
 // a smoke test of the scenario code and end states only, which proves nothing about locks. Each scenario runs LOCKS_ITER times (default 25), each side starting after a random offset and
 // holding its locks a random moment. Asserted every time: no deadlock, no lock timeout, only the expected refusals, and the money / plan is right afterwards.
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
@@ -20,8 +21,8 @@ const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.lo
 
 // ---- the database
 let admin, conns
-const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('money_lockdown'))
-const applyThird = async db => { for (const f of third) { await db.exec(`BEGIN;\n${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
+const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('lockdown'))
+const applyThird = async db => { for (const f of third) { await db.exec(`BEGIN;\n${HOTFIX_AT}${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
 if (REAL) {
   const root = await pgAdapter(process.env.TEST_PG_URL)
   await root.exec('DROP DATABASE IF EXISTS third_race WITH (FORCE)')

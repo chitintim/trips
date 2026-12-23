@@ -4,6 +4,7 @@
 // Run: node supabase/tests/pglite/run.mjs rehearsaldashboard
 import fs from 'node:fs'
 import path from 'node:path'
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import { ROOT, M, U, bootstrapBase } from '../lib/base.mjs'
 import { openDb } from '../lib/openDb.mjs'
 import { buildLiveDb, rehearse, migrations, LIVE_NEWEST } from '../lib/liveDb.mjs'
@@ -62,7 +63,7 @@ ok('nothing left behind (rows, functions, columns, tables, triggers, constraints
   const { db: live, problems } = await buildLiveDb()
   ok('needs you: the live-shaped database builds', problems.length === 0, problems)
   const apply = async (f) => {
-    await live.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`)
+    await live.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`)
     await live.exec('RESET ROLE; SET search_path = public, extensions')
   }
   for (const f of migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && f.slice(0, 14) < '20261224')) await apply(f)   // up to and including the lockdown

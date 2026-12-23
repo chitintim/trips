@@ -4,6 +4,7 @@
 //
 // Needs a REAL Postgres 17; it creates (and first drops) its own database "emails_race". Without TEST_PG_URL the same scenarios run one after the other
 // on PGlite: a smoke test of the scenario code and end states only, which proves nothing about locks.
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
@@ -17,8 +18,8 @@ const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1))
 let pass = 0, fail = 0
 const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.log('FAIL', label, extra === undefined ? '' : JSON.stringify(extra).slice(0, 700)) } }
 
-const later = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('money_lockdown'))
-const applyLater = async db => { for (const f of later) { await db.exec(`BEGIN;\n${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
+const later = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('lockdown'))
+const applyLater = async db => { for (const f of later) { await db.exec(`BEGIN;\n${HOTFIX_AT}${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
 let admin, conns
 if (REAL) {
   const root = await pgAdapter(process.env.TEST_PG_URL)

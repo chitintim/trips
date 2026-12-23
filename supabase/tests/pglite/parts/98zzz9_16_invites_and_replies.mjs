@@ -151,8 +151,8 @@
       await refusedP(`p16: ${label} cannot write reply_set_at`, who, 'forbidden', `update trip_participants set reply_set_at = now() where trip_id=$1 and user_id=$2`, [t, P(2)])
     }
     await refusedP('p16: ... nor with a status in the same write', P(1), 'forbidden', `update trip_participants set confirmation_status='declined', reply_set_by=$3, reply_set_at=now() where trip_id=$1 and user_id=$2`, [t, P(2), P(1)])
-    await refusedP('p16: ... nor on a new row', P(1), 'forbidden', `insert into trip_participants(trip_id,user_id,reply_set_by) values ($1,$2,$3)`, [t, P(4), P(1)])
-    await refusedP('p16: ... nor by an upsert', P(1), 'forbidden', `insert into trip_participants(trip_id,user_id) values ($1,$2) on conflict (trip_id,user_id) do update set reply_set_by = $3`, [t, P(2), P(1)])
+    await refusedP('p16: ... nor on a new row', P(1), '42501', `insert into trip_participants(trip_id,user_id,reply_set_by) values ($1,$2,$3)`, [t, P(4), P(1)])
+    await refusedP('p16: ... nor by an upsert', P(1), '42501', `insert into trip_participants(trip_id,user_id) values ($1,$2) on conflict (trip_id,user_id) do update set reply_set_by = $3`, [t, P(2), P(1)])
     ok('p16: writing back the empty value is allowed', !(await call(P(1), `update trip_participants set reply_set_by = null where trip_id=$1 and user_id=$2`, [t, P(2)])).e)
     await reply(P(1), t, P(2), 'declined')
     await refusedP('p16: a mark cannot be taken off directly either', P(1), 'forbidden', `update trip_participants set reply_set_by = null where trip_id=$1 and user_id=$2`, [t, P(2)])

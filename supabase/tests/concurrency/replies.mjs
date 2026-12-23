@@ -5,6 +5,7 @@
 // Needs a REAL Postgres 17; it creates (and first drops) its own database "replies_race". Without TEST_PG_URL it runs the same scenarios one after the other on PGlite, in random order:
 // a smoke test of the scenario code and end states only, which proves nothing about locks. Each scenario runs LOCKS_ITER times (default 25).
 // Asserted every time: no deadlock, no lock timeout, only the expected refusals, never more going than places, and a mark only on a reply the organiser really wrote.
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
@@ -20,8 +21,8 @@ const ok = (label, cond, extra) => { if (cond) pass++; else { fail++; console.lo
 
 // ---- the database
 let admin, conns
-const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('money_lockdown'))
-const applyThird = async db => { for (const f of third) { await db.exec(`BEGIN;\n${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
+const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && !f.includes('lockdown'))
+const applyThird = async db => { for (const f of third) { await db.exec(`BEGIN;\n${HOTFIX_AT}${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`); await db.exec('RESET ROLE; SET search_path = public, extensions') } }
 if (REAL) {
   const root = await pgAdapter(process.env.TEST_PG_URL)
   await root.exec('DROP DATABASE IF EXISTS replies_race WITH (FORCE)')

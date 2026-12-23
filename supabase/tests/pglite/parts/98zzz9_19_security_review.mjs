@@ -4,12 +4,13 @@
 // ======================================================================================================================================
 {
   const live = await import('../../lib/liveDb.mjs')
+  const { HOTFIX_AT } = await import('../../lib/hotfixAt.mjs')
   const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
   const { db: d, problems } = await live.buildLiveDb()
   eq('review: the live-shaped database builds', problems, [])
   const reset = () => d.exec('RESET ROLE; SET search_path = public, extensions')
-  for (const f of live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST)) {
-    try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${read('migrations/' + f)}\n;COMMIT;`) } catch (e) { eq(`review: ${f} applies`, e.message, null); await d.exec('ROLLBACK') }
+  for (const f of live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && !f.includes('users_column_lockdown'))) {
+    try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${read('migrations/' + f)}\n;COMMIT;`) } catch (e) { eq(`review: ${f} applies`, e.message, null); await d.exec('ROLLBACK') }
     await reset()
   }
   const claims = async uid => {
@@ -102,7 +103,7 @@
   eq('S1: a reset to "no reply" marks nothing', [said(await as(ORG, `update trip_participants set confirmation_status='pending', confirmation_note=null where trip_id=$1 and user_id=$2`, [T, LINK])), (await row(T, LINK)).b], ['ok', null])
   const invited = uuid()
   await own(`insert into auth.users(id, email) values ($1,'review-ins@invalid.example')`, [invited])
-  eq('S1: a row an organiser inserts as "going" is marked', [said(await as(ORG, `insert into trip_participants(trip_id,user_id,role,confirmation_status) values ($1,$2,'participant','confirmed')`, [T, invited])), (await row(T, invited)).b], ['ok', ORG])
+  eq('S1: nor can one be inserted at all, as "going" or otherwise (20261223147000)', said(await as(ORG, `insert into trip_participants(trip_id,user_id,role,confirmation_status) values ($1,$2,'participant','confirmed')`, [T, invited])), '42501')
 
   // ------------------------------------------------------------------------------------------------ S2: a person's own "no" is not written over
   await answer(T, NOREPLY, 'declined', 'I cannot afford it')

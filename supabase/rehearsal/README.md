@@ -92,7 +92,7 @@ the site row cannot be deleted. Pre-flight: group 26 of `supabase/PRE_APPLY_CHEC
 
 # The fourth batch (`20261224090000` to `20261224130000`)
 
-Apply in number order, after the third release up to `20261223150000` is live. None needs the money lockdown (`20261223160000`); each works before and after it. For each: run
+Apply in number order, after the third release up to `20261223150000` and the contact hotfix `20261223147000` are live. None needs the money lockdown (`20261223160000`); each works before and after it. For each: run
 the pre-flight (read only), then the rehearsal (one batch, ends in an error that starts `REHEARSAL PASS`, leaves nothing behind), then the migration. To undo, run the
 rollback files newest first. The rehearsal files are generated from `rehearsal_<name>.template.sql` and the migration: `node scripts/build-rehearsal.mjs` rebuilds them all.
 They never send email. `supabase/tests/pglite/parts/98zzz9_17_fourth_batch.mjs` runs all of this on a live-shaped database, in both orders around the lockdown.
@@ -103,15 +103,24 @@ They never send email. `supabase/tests/pglite/parts/98zzz9_17_fourth_batch.mjs` 
 | `…100000_email_choices_and_updates` | the back-fill, who may change the second switch, a write of the old switch sets both, `tell_group` and its refusals, guards, a deleted account | all three lines `ok`; note the count of people with emails off | removes Tell the group and `set_email_choices`. Put the old functions back FIRST. The second switch and its guard stay, so nobody's choice is lost |
 | `…110000_essentials_and_booking_files` | who writes and reads codes and booking files (one rule), a foreign receipt path, a saved code in a group message, a deleted account, the clean-up queue, the daily job, guards | every true/false column true; look at `receipts_named_by_more_than_one_trip` if not zero | the codes are LOST (export `trip_essentials` first); attached files stay, readable by their uploader only; removes the daily job and the receipt-path guard |
 | `…120000_invites_and_replies_for_someone` | the invitation preview (message only when ticked, cleared when somebody else changes it, no passed reply-by, no total of places), `set_reply_for` and its refusals, an organiser's direct write marked, a deleted account | every true/false column true; the message count is information only: those messages stay hidden | who wrote each reply and every "show on the invitation" tick are LOST |
-| `…130000_who_sees_contact_details` | who reads payment details and addresses (organiser, going; not "not going" whatever their money; not somebody only added), the added person held back until they act, own profile, admin list, a deleted account | every true/false column true; TELL THE OWNER `participants_not_yet_joined` (of `participants_active`; `not_yet_joined_on_coming_trips`), `people_with_handles`, `people_with_free_text` and `pairs_that_lose_sight` of `pairs_that_see_today` | the handles become readable by everybody on a shared trip again; the record of who joined by their own action is lost (a re-apply works it out again) |
+| `…130000_who_sees_contact_details` | who reads payment details and addresses (organiser, going; not somebody only added; a refusal is not joining), an added person can leave, a late "going" opens nothing until the organiser gives the place, own profile, admin list, a deleted account | every true/false column true, `hotfix_time_known` included; TELL THE OWNER `participants_grandfathered`, `participants_made_after_hotfix`, `participants_not_yet_joined` (of `participants_active`; `not_yet_joined_on_coming_trips`), `people_with_handles`, `people_with_free_text` and `pairs_that_lose_sight` of `pairs_that_see_today` | the handles, codes and files open as before; the record of who joined by their own action and of late places is lost (a re-apply needs the hotfix time again) |
 
-The later lockdown of the `users` columns (address, free-text payment field, site role) is NOT a migration: it is a draft in `supabase/drafts/users_column_lockdown.sql.draft`,
-needs its own approval, and may be applied only once the new app has been live for at least 7 days.
+**The time of the hotfix (`…130000`).** The migration trusts every participant row made before the contact hotfix went on, and needs that time: it reads the applied time of the
+hotfix's `schema_migrations` row if the database records one (live's usual record has no time column), otherwise put this line, with the time from the hotfix's release log, inside the
+same transaction in front of the migration, and in front of its pre-flight (without `LOCAL`): `SET LOCAL contacts.hotfix_applied_at = '2026-12-2X HH:MM:SS+00';`. Without it the
+migration fails and changes nothing. It never assumes "now". The rehearsal supplies its own (it rolls back).
+
+**The last step, `20261224190000_last_step_users_column_lockdown`,** is not part of the batch's apply and needs its own yes. It may go on only when the new front end, which selects
+nothing but names and pictures from `users` (`src/lib/queries/usersColumns.test.ts` has an empty list), is the one in use. It refuses to run without
+`SET LOCAL users_lockdown.owner_said_yes = 'on';` in the same transaction. Files: `…190000_…_{preflight,rehearsal,rollback}.sql`, then, after applying,
+`…_old_client_probe.sql` (PROBE PASS = exactly the expected old screens break) and `…_new_client_probe.sql` (PROBE PASS = every new call works). Roll it back before rolling back
+`…130000`.
 
 `…110000` schedules a new daily job, `queue-orphan-booking-files` (03:30 UTC): a change to the live scheduled jobs, to be agreed with the batch. `…100000`, `…110000`,
 `…120000` and `…130000` use existing people who are on no trip, added to a private test trip inside the transaction; `…090000` makes its own.
 
 
 The live app's writes are checked before the batch and after each of its migrations by `third_release_write_probe.sql` (it now includes the old email switch setting both switches).
-`…130000` also replaces `join_trip_via_link` (one added note when somebody already on the trip uses its live link).
+`…130000` also replaces `join_trip_via_link`, `redeem_invitation`, `list_addable_people`, `_leave_blockers`, `_account_blockers`, `guard_participant_removal`, `shares_trip_with`
+and `_can_read_trip_private` (the rollback puts each back).
 Release order for the functions: `email-unsubscribe` first (new reminder links stop reminders only; an older function reads them as "stop everything").

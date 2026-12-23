@@ -224,11 +224,14 @@ BEGIN
     RAISE EXCEPTION 'Use plain text in the message.' USING ERRCODE = '22023', HINT = 'bad_input';
   END IF;
   -- a saved door code or Wi-Fi password does not go to the group (review 117, S6): the daily email would carry it, and the group includes people who may not see it.
-  -- Case and spaces are ignored; values shorter than 3 characters are not looked for. The message never quotes the value. (trip_essentials arrives with 20261224110000.)
+  -- Compared twice, ignoring case: without spaces, and as letters and digits only, so "CODE4471" is caught for a saved "CODE-4471" (review 122, note 2). Fewer than 3 characters are not
+  -- looked for. The message never quotes the value. (trip_essentials arrives with 20261224110000.)
   IF to_regclass('public.trip_essentials') IS NOT NULL THEN
     IF EXISTS (SELECT 1 FROM public.trip_essentials e
-                CROSS JOIN LATERAL (SELECT lower(regexp_replace(e.value, '\s', '', 'g')) AS v) n
-                WHERE e.trip_id = p_trip_id AND char_length(n.v) >= 3 AND strpos(lower(regexp_replace(v_body, '\s', '', 'g')), n.v) > 0) THEN
+                CROSS JOIN LATERAL (SELECT lower(regexp_replace(e.value, '\s', '', 'g')) AS v, lower(regexp_replace(e.value, '[^[:alnum:]]', '', 'g')) AS a) n
+                WHERE e.trip_id = p_trip_id
+                  AND ((char_length(n.v) >= 3 AND strpos(lower(regexp_replace(v_body, '\s', '', 'g')), n.v) > 0)
+                    OR (char_length(n.a) >= 3 AND strpos(lower(regexp_replace(v_body, '[^[:alnum:]]', '', 'g')), n.a) > 0))) THEN
       RAISE EXCEPTION 'That message has a saved code or number in it. Take it out: people who are going can see it on Today.' USING ERRCODE = '22023', HINT = 'holds_code';
     END IF;
   END IF;

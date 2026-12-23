@@ -4,12 +4,13 @@
 // ======================================================================================================================================
 {
   const live = await import('../../lib/liveDb.mjs')
+  const { HOTFIX_AT } = await import('../../lib/hotfixAt.mjs')
   const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
   const MIGC = '20261224130000_who_sees_contact_details.sql'
   const { db: d, problems } = await live.buildLiveDb()
   eq('contacts: the live-shaped database builds', problems, [])
   const reset = () => d.exec('RESET ROLE; SET search_path = public, extensions')
-  const apply = async sql => { try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
+  const apply = async sql => { try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
   // everything before this migration; the money lockdown is left out here and applied at the end
   for (const f of live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && f < MIGC && !f.includes('money_lockdown'))) eq(`contacts: ${f} applies`, await apply(read('migrations/' + f)), null)
 
@@ -63,6 +64,10 @@
   await own(`insert into settlement_carryovers(trip_id,source_trip_id,from_user_id,to_user_id,amount,currency,created_by) values ($1,$2,$3,$4,3,'GBP',$3)`, [t1, src, P(1), P(11)])
   await own('set session_replication_role = origin')
   await own(`update trip_participants set active=false, left_at = case when user_id = $3 then now() end where trip_id=$1 and user_id in ($2,$3)`, [t1, P(13), P(14)])
+
+  // the contact hotfix "went on" now: everybody above was there before it, except 5, whose row is made after it (added only)
+  await d.exec("SELECT set_config('contacts.hotfix_applied_at', clock_timestamp()::text, false)")
+  await own(`update trip_participants set created_at = clock_timestamp() where trip_id = $1 and user_id = $2`, [t1, P(5)])
 
   eq('contacts: the owner saves their handles', said(await as(P(1), `select set_payment_handles('{"monzo":"ownermonzo"}'::jsonb)`)), 'ok')
   await own(`update users set payment_details = '{"note":"free text with an account"}'::jsonb where id = $1`, [P(1)])
@@ -122,31 +127,6 @@
   eq('contacts: the old front end still reads the users row (until the later lockdown) and gets no handles', [said(old), old.r?.h, old.r?.n], ['ok', 0, 'free text with an account'])
   const msg = await rehearse()
   ok('contacts: REHEARSAL PASS (applied again inside it)', !!msg && msg.startsWith('REHEARSAL PASS'), msg?.slice(0, 900))
-
-  // ---------------------------------------------------------------------------------------------------- the later lockdown (a DRAFT: nothing applies it by itself)
-  ok('lockdown draft: it is not among the migrations', !live.migrations().some(f => f.includes('users_column')))
-  {
-    const draft = read('drafts/users_column_lockdown.sql.draft')
-    const lockdown = live.migrations().find(f => f.includes('money_lockdown'))
-    eq('lockdown draft: the money lockdown applies first', await apply(read('migrations/' + lockdown)), null)
-    ok('lockdown draft: refuses to run without its own yes', /needs its own approval/.test(await apply(draft) ?? ''))
-    const yes = "SET LOCAL users_lockdown.owner_said_yes = 'on';\n"
-    eq('lockdown draft: applies', await apply(yes + draft), null)
-    eq('lockdown draft: applies again', await apply(yes + draft), null)
-    eq('lockdown draft: select * on users by an ordinary member is refused', said(await as(P(2), `select * from users where id = $1`, [P(2)])), '42501')
-    eq('lockdown draft: nor the address or the free text of another', [said(await as(P(2), `select email from users where id = $1`, [P(1)])), said(await as(P(2), `select payment_details from users where id = $1`, [P(1)]))], ['42501', '42501'])
-    const names = await as(P(2), `select id, full_name, first_name, last_name, avatar_url, avatar_data, deleted_at from users where id = $1`, [P(1)])
-    eq('lockdown draft: names and pictures still read', [said(names), names.rows?.length], ['ok', 1])
-    eq('lockdown draft: the functions still give what each may see', [(await seen(P(2)))[1], (await seen(P(12)))[2], (await as(P(2), `select email from get_my_profile()`)).r?.email !== undefined], ['details', 12, true])
-    // no policy or invoker function reads a column of users that a signed-in person can no longer select
-    const tables = (await own(`select c.relname t from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and has_table_privilege('authenticated', c.oid, 'SELECT') order by 1`)).map(r => r.t)
-    const broken = []
-    for (const who of [P(2), P(12), ADMIN]) for (const t of tables.filter(t => t !== 'users')) { const x = await as(who, `select 1 from public."${t}" limit 1`); if (x.e) broken.push(`${t}: ${x.e.message}`) }
-    eq('lockdown draft: every table a signed-in person could read before, still reads', broken, [])
-    eq('lockdown draft: and writes that check the site role still work', [
-      said(await as(P(2), `update users set first_name = first_name where id = $1`, [P(2)])), said(await as(P(12), `update trips set name = name where id = $1`, [t1])),
-      said(await as(P(12), `update trip_participants set reminders_muted = reminders_muted where trip_id = $1`, [t1])), said(await as(P(2), `select my_dashboard()`))], ['ok', 'ok', 'ok', 'ok'])
-  }
 
   // ---------------------------------------------------------------------------------------------------- a deleted account's still-live token, function by function
   {
@@ -226,7 +206,7 @@
     const snap = async () => (await r.query(`select 'function ' || p.oid::regprocedure::text || ' ' || md5(prosrc) || ' ' || coalesce(proacl::text,'') l from pg_proc p where pronamespace='public'::regnamespace
       union all select 'policy ' || tablename || ' ' || policyname || ' ' || coalesce(qual,'') from pg_policies order by 1`)).rows.map(x => x.l)
     const before = await snap()
-    eq('contacts: apply for the rollback', await run(read('migrations/' + MIGC)), null)
+    eq('contacts: apply for the rollback', await run(HOTFIX_AT + read('migrations/' + MIGC)), null)
     eq('contacts: rollback runs', await run(read('rehearsal/' + MIGC.replace('.sql', '_rollback.sql'))), null)
     eq('contacts: rollback restores exactly what was there', await snap(), before)
     await r.close?.()

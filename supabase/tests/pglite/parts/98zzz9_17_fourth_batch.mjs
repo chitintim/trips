@@ -9,10 +9,11 @@
 // ======================================================================================================================================
 {
   const live = await import('../../lib/liveDb.mjs')
+  const { HOTFIX_AT } = await import('../../lib/hotfixAt.mjs')
   const read = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8')
   const third = live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && f < '20261224')
   const lockdown = third.find(f => f.includes('money_lockdown'))
-  const fourth = live.migrations().filter(f => f >= '20261224' && f < '20261225')
+  const fourth = live.migrations().filter(f => f >= '20261224' && f < '20261225' && !f.includes('lockdown'))   // the last step has its own suite (users_lockdown.mjs)
   eq('fourth: five migrations, in this order', fourth.map(f => f.slice(0, 14)), ['20261224090000', '20261224100000', '20261224110000', '20261224120000', '20261224130000'])
   const fileFor = (mig, kind) => 'rehearsal/' + mig.replace('.sql', `_${kind}.sql`)
 
@@ -20,7 +21,7 @@
     const { db: d, problems } = await live.buildLiveDb()
     eq('fourth: the live-shaped database builds', problems, [])
     const reset = () => d.exec('RESET ROLE; SET search_path = public, extensions')
-    const apply = async sql => { try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
+    const apply = async sql => { try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
     return { d, reset, apply }
   }
   // functions, tables, columns, triggers, policies, indexes and scheduled jobs of the public and storage schemas
@@ -40,7 +41,7 @@
     '20261224100000': rows => rows.filter(r => 'ok' in r).length === 3 && rows.filter(r => 'ok' in r).every(r => r.ok === true),
     '20261224110000': rows => ['table_free', 'lifecycle_applied', 'delete_trip_as_expected', 'file_lock_as_expected', 'bucket_private_and_limited', 'cron_present'].every(k => rows[0]?.[k] === true),
     '20261224120000': rows => ['preview_is_expected', 'guard_is_expected', 'columns_free', 'set_reply_for_free', 'trigger_name_free'].every(k => rows[0]?.[k] === true),
-    '20261224130000': rows => ['handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => rows[0]?.[k] === true),
+    '20261224130000': rows => ['hotfix_time_known', 'hotfix_applied', 'replaced_functions_as_expected', 'handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => rows[0]?.[k] === true),
   }
   let state
   for (const lockdownFirst of [false, true]) {
@@ -48,6 +49,7 @@
     const w = await build()
     for (const f of third) if (lockdownFirst || f !== lockdown) eq(`${tag}: ${f} applies`, await w.apply(read('migrations/' + f)), null)
     const before = await catalogue(w.d)
+    await w.d.exec("SELECT set_config('contacts.hotfix_applied_at', now()::text, false)")   // the release sheet's line, for the pre-flight
     for (const f of fourth) {
       const rows = (await w.d.exec(read(fileFor(f, 'preflight')))).flatMap(r => r.rows ?? [])
       await w.reset()

@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, U } from '../lib/base.mjs'
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import { buildLiveDb, shapeDiff, rehearse, migrations, LIVE_NEWEST, ADMIN, TEST_TRIP } from '../lib/liveDb.mjs'
 
 let pass = 0, fail = 0
@@ -29,14 +30,15 @@ eq('its columns, NOT NULLs, lengths, checks and enums are live\'s', await shapeD
 ok('the second release\'s rehearsals were all run', dry >= 13, dry)
 
 const reset = () => db.exec('RESET ROLE; SET search_path = public, extensions')
-const apply = async sql => { try { await db.exec(`BEGIN;\n${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await db.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
+const apply = async sql => { try { await db.exec(`BEGIN;\n${HOTFIX_AT}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await db.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
 const probe = async label => {
   const msg = await rehearse(db, 'third_release_write_probe.sql')
   ok(`write probe ${label}: PROBE PASS`, !!msg && msg.startsWith('PROBE PASS'), msg?.slice(0, 900))
 }
 const third = migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST)
 const lockdown = third.find(f => f.includes('money_lockdown'))
-const release = third.filter(f => f !== lockdown)
+// the two lockdowns are not part of any release: the money one is rehearsed below, the users columns in users_lockdown.mjs
+const release = third.filter(f => !f.includes('lockdown'))
 await probe('before the release')
 for (const f of release) {
   const pre = fs.readdirSync(path.join(ROOT, 'supabase/rehearsal')).find(x => x.startsWith(f.slice(0, 14)) && x.endsWith('_preflight.sql'))

@@ -77,6 +77,8 @@ async function overlay(db) {
 // `before(file, db)`: called before each already-live migration is applied (to dry-run its rehearsal where it was meant to run).
 export async function buildLiveDb({ seed = true, target, before } = {}) {
   const db = target ?? new PGlite({ extensions: { pgcrypto, uuid_ossp } })
+  // the CLI's record of what has been applied, as on live (no time column: a release check reads it by name)
+  await db.exec('CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY, statements text[], name text)')
   const authCols = SHAPE.columns.filter(r => r[0] === 'auth.users')
   // auth.users: live columns; defaults and NOT NULL only where a rehearsal could meet them
   const authDdl = authCols.map(([, c, type, nn]) => `"${c}" ${/^(uuid|text|boolean|jsonb|smallint|integer|timestamp with time zone|character varying(\(\d+\))?)$/.test(type) ? type : 'text'}${c === 'id' ? ' PRIMARY KEY' : ''}${c === 'is_sso_user' || c === 'is_anonymous' ? ' DEFAULT false' : ''}${nn ? ' NOT NULL' : ''}`).join(', ')

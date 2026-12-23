@@ -109,7 +109,7 @@ BEGIN
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trip_participants set reply_set_by = %L, reply_set_at = now() where trip_id = %L and user_id = %L', v_o, v_trip, v_p));
     PERFORM pg_temp.rh_rec('3c.organiser_cannot_write_columns', v_r ->> 'hint' = 'forbidden', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('insert into public.trip_participants(trip_id, user_id, reply_set_by) values (%L, %L, %L)', v_trip, v_x, v_o));
-    PERFORM pg_temp.rh_rec('3d.organiser_cannot_insert_them', v_r ->> 'hint' = 'forbidden', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    PERFORM pg_temp.rh_rec('3d.organiser_cannot_insert_them', v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'it worked'));   -- no client writes a new row at all (20261223147000)
 
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed'', ''said in the chat''))', v_trip, v_p));
     SELECT * INTO v_row FROM public.trip_participants WHERE trip_id = v_trip AND user_id = v_p;
@@ -134,7 +134,7 @@ BEGIN
 
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('5a.second_place', v_r #>> '{r}' = 'confirmed', coalesce(v_r ->> 'hint', v_r #>> '{r}'));
-    v_r := pg_temp.rh_call(v_o, 'authenticated', format('insert into public.trip_participants(trip_id, user_id) values (%L, %L)', v_trip, v_x));
+    INSERT INTO public.trip_participants (trip_id, user_id) VALUES (v_trip, v_x);
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''confirmed''))', v_trip, v_x));
     PERFORM pg_temp.rh_rec('5b.full_gives_waitlist', v_r #>> '{r}' = 'waitlist', coalesce(v_r ->> 'hint', v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(NULL, 'anon', v_pre);

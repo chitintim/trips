@@ -35,11 +35,14 @@ BEGIN
 END
 $f$;
 
+-- the rehearsal only (it rolls back): say when the contact hotfix went on, if the engineer has not
+SELECT set_config('contacts.hotfix_applied_at', coalesce(nullif(current_setting('contacts.hotfix_applied_at', true), ''), now()::text), true);
+
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261224130000_who_sees_contact_details.sql) =====
 @@MIGRATION@@
 -- ===== END MIGRATION =====
 
--- ===== the people: five EXISTING users who are on no trip. O organises and owns the details; G is going; N said no and has no money; M said no and has a payment; X stays off the trip =====
+-- ===== the people: five EXISTING users who are on no trip. O organises and owns the details; G is going; N said no and has no money; M is only added and has a payment; X stays off the trip =====
 DO $rh$
 DECLARE
   v_trip constant uuid := '17c173d4-4200-461c-bd1c-c34d995e2210';
@@ -53,10 +56,11 @@ BEGIN
       PERFORM pg_temp.rh_rec('setup.people', false, format('need 5 existing users who are on no trip and are not site admins; found %s', coalesce(array_length(v_ids, 1), 0)));
       RETURN;
     END IF;
-    UPDATE public.trips SET archived_at = NULL, confirmation_enabled = true, capacity_limit = NULL WHERE id = v_trip;
+    UPDATE public.trips SET archived_at = NULL, confirmation_enabled = true, capacity_limit = NULL, confirmation_deadline = NULL, status = 'gathering_interest',
+      start_date = current_date + 30, end_date = current_date + 33 WHERE id = v_trip;
     INSERT INTO public.trip_participants (trip_id, user_id, role, confirmation_status, confirmed_at) VALUES
       (v_trip, v_ids[1], 'organizer'::public.participant_role, 'confirmed', now()), (v_trip, v_ids[2], 'participant'::public.participant_role, 'confirmed', now()),
-      (v_trip, v_ids[3], 'participant'::public.participant_role, 'declined', null), (v_trip, v_ids[4], 'participant'::public.participant_role, 'declined', null);
+      (v_trip, v_ids[3], 'participant'::public.participant_role, 'declined', null), (v_trip, v_ids[4], 'participant'::public.participant_role, 'pending', null);
     INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by)
       SELECT v_trip, v_ids[4], v_ids[1], 1, coalesce(t.base_currency, 'GBP'), 'suggested', now(), v_ids[1] FROM public.trips t WHERE t.id = v_trip;
     -- O, G and N answer for themselves (that is what puts somebody on a trip by their own action); M is only added
@@ -102,14 +106,28 @@ BEGIN
     PERFORM pg_temp.rh_rec('2d.stranger', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0' AND pg_temp.rh_call(v_x, 'authenticated', v_payees) #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', v_emails);
     PERFORM pg_temp.rh_rec('3a.organiser_addresses', (v_r ->> 'ok')::boolean AND (v_r #>> '{r}')::integer >= 3, coalesce(v_r ->> 'hint', v_r ->> 'code', v_r #>> '{r}'));
-    -- M was only added: not listed, no email about the trip, until M does something on it
+    -- M was only added: not listed, no email about the trip; saying "not going" changes nothing; "not sure" does
     PERFORM pg_temp.rh_rec('3c.added_only_not_listed', pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(count(*)) from public.get_trip_emails(%L) where user_id = %L', v_trip, v_m)) #>> '{r}' = '0'
       AND public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_m::text) AND NOT public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_g::text), 'added only');
     PERFORM pg_temp.rh_call(v_m, 'authenticated', format('update public.trip_participants set confirmation_status = ''declined'' where trip_id = %L and user_id = %L', v_trip, v_m));
-    PERFORM pg_temp.rh_rec('3d.their_own_reply_joins', pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(count(*)) from public.get_trip_emails(%L) where user_id = %L', v_trip, v_m)) #>> '{r}' = '1'
+    PERFORM pg_temp.rh_rec('3d.a_refusal_is_not_joining', public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_m::text), 'not going');
+    PERFORM pg_temp.rh_call(v_m, 'authenticated', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id = %L and user_id = %L', v_trip, v_m));
+    PERFORM pg_temp.rh_rec('3e.might_come_joins', pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(count(*)) from public.get_trip_emails(%L) where user_id = %L', v_trip, v_m)) #>> '{r}' = '1'
       AND NOT public.emails_held_back(ARRAY[v_trip]) ? (v_trip::text || ':' || v_m::text), 'their own reply');
+    -- X is added, has a payment recorded against them, and never chose: may leave
+    INSERT INTO public.trip_participants (trip_id, user_id) VALUES (v_trip, v_x);
+    INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by) SELECT v_trip, v_x, v_o, 1, coalesce(t.base_currency, 'GBP'), 'marked_paid', now(), v_o FROM public.trips t WHERE t.id = v_trip;
+    v_r := pg_temp.rh_call(v_x, 'authenticated', format('select public.leave_trip(%L)', v_trip));
+    PERFORM pg_temp.rh_rec('3f.never_chose_can_leave', (v_r ->> 'ok')::boolean AND NOT (SELECT tp.active FROM public.trip_participants tp WHERE tp.trip_id = v_trip AND tp.user_id = v_x), coalesce(v_r ->> 'hint', v_r ->> 'code', 'left'));
+    -- "going" after replies have closed: recorded, but no place until an organiser gives it
+    UPDATE public.trips SET confirmation_deadline = now() - interval '3 days' WHERE id = v_trip;
+    PERFORM pg_temp.rh_call(v_n, 'authenticated', format('update public.trip_participants set confirmation_status = ''confirmed'' where trip_id = %L and user_id = %L', v_trip, v_n));
+    PERFORM pg_temp.rh_rec('6a.late_going_opens_nothing', pg_temp.rh_call(v_n, 'authenticated', v_read) #>> '{r}' = '0' AND pg_temp.rh_call(v_n, 'authenticated', format('select to_jsonb(public.get_trip_essentials(%L) is null)', v_trip)) #>> '{r}' = 'true', 'late');
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.grant_trip_place(%L, %L))', v_trip, v_n));
+    PERFORM pg_temp.rh_rec('6b.organiser_gives_the_place', (v_r ->> 'ok')::boolean AND pg_temp.rh_call(v_n, 'authenticated', v_read) #>> '{r}' = '1', coalesce(v_r ->> 'hint', v_r ->> 'code', 'given'));
+    UPDATE public.trips SET confirmation_deadline = NULL WHERE id = v_trip;
     PERFORM pg_temp.rh_rec('1c.fact_is_private', NOT has_table_privilege('authenticated', 'public.trip_joins', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.trip_joins', 'INSERT')
-      AND NOT has_function_privilege('authenticated', 'public.emails_held_back(uuid[])', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._note_own_join(uuid,uuid,text)', 'EXECUTE'), 'database only');
+      AND NOT has_function_privilege('authenticated', 'public.emails_held_back(uuid[])', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public._note_own_join(uuid,uuid,text,text)', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.trip_late_places', 'SELECT'), 'database only');
     v_r := pg_temp.rh_call(v_g, 'authenticated', v_emails);
     PERFORM pg_temp.rh_rec('3b.participant_no_addresses', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'not_organizer', coalesce(v_r ->> 'hint', 'it worked'));
     v_r := pg_temp.rh_call(v_n, 'authenticated', 'select to_jsonb(p.id) from public.get_my_profile() p');

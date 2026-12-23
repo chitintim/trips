@@ -118,6 +118,7 @@ BEGIN
     PERFORM pg_temp.rh_system();
     UPDATE public.trip_participants SET active = true WHERE trip_id = v_trip AND user_id = v_m;
     UPDATE public.trips SET confirmation_enabled = true WHERE id = v_trip;
+    UPDATE public.trip_participants SET confirmation_status = 'confirmed', confirmed_at = now() WHERE trip_id = v_trip AND user_id = v_m;
 
     -- files
     INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', pg_temp.rh_ctx('file')), ('receipts', pg_temp.rh_ctx('file2'));
@@ -128,6 +129,30 @@ BEGIN
     v_r := pg_temp.rh_call(v_m, 'authenticated', v_read);
     PERFORM pg_temp.rh_rec('4b.member_reads_file', v_r #>> '{r}' = '1', coalesce(v_r ->> 'code', v_r #>> '{r}'));
     PERFORM pg_temp.rh_rec('4c.stranger_reads_no_file', pg_temp.rh_call(v_x, 'authenticated', v_read) #>> '{r}' = '0', '');
+    -- review 115: one rule for codes and files
+    v_bad := '';
+    FOREACH v_state IN ARRAY ARRAY['pending', 'waitlist', 'interested', 'declined', 'cancelled'] LOOP
+      PERFORM pg_temp.rh_system();
+      UPDATE public.trip_participants SET confirmation_status = v_state::public.confirmation_status, confirmed_at = NULL WHERE trip_id = v_trip AND user_id = v_m;
+      v_r := pg_temp.rh_call(v_m, 'authenticated', v_read);
+      IF NOT (v_r ->> 'ok')::boolean OR v_r #>> '{r}' IS DISTINCT FROM '0' THEN v_bad := v_bad || v_state || ' '; END IF;
+    END LOOP;
+    PERFORM pg_temp.rh_rec('4e.not_going_opens_no_file', v_bad = '', 'pending, waitlist, not sure, declined, cancelled; wrong: ' || coalesce(nullif(v_bad, ''), 'none'));
+    PERFORM pg_temp.rh_system();
+    UPDATE public.trips SET confirmation_enabled = false WHERE id = v_trip;
+    PERFORM pg_temp.rh_rec('4f.replies_off_opens', pg_temp.rh_call(v_m, 'authenticated', v_read) #>> '{r}' = '1', 'a trip that does not ask who is coming');
+    PERFORM pg_temp.rh_system();
+    UPDATE public.trips SET confirmation_enabled = true WHERE id = v_trip;
+    UPDATE public.trip_participants SET confirmation_status = 'confirmed' WHERE trip_id = v_trip AND user_id = v_m;
+    UPDATE public.users SET deleted_at = now() WHERE id IN (v_m, v_o);
+    v_r := pg_temp.rh_call(v_m, 'authenticated', v_read);
+    PERFORM pg_temp.rh_rec('4g.deleted_opens_no_file', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    v_r := pg_temp.rh_call(v_m, 'authenticated', v_get);
+    PERFORM pg_temp.rh_rec('4h.deleted_reads_no_code', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = 'no', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.save_trip_essential(%L, ''{"kind":"door","label":"x","value":"y"}'', gen_random_uuid())', v_trip));
+    PERFORM pg_temp.rh_rec('4i.deleted_cannot_save', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'account_deleted', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    PERFORM pg_temp.rh_system();
+    UPDATE public.users SET deleted_at = NULL WHERE id IN (v_m, v_o);
     PERFORM pg_temp.rh_system();
     UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND user_id = v_m;
     PERFORM pg_temp.rh_rec('4d.removed_reads_no_file', pg_temp.rh_call(v_m, 'authenticated', v_read) #>> '{r}' = '0', '');

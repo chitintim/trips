@@ -105,6 +105,32 @@
   ok('attention is the sum of attention_items, on every trip', after.every(e => e.attention === e.attention_items.reduce((n, i) => n + i.n, 0)))
   ok('... and something is counted', after.some(e => e.attention_items.some(i => i.kind === 'todos')) && after.some(e => e.attention_items.some(i => i.kind === 'receipts')))
 
+  // ---- review 115 section 7 row 4: a payment of mine the receiver says has not arrived is something I have to answer
+  {
+    const trip = n => `13000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+    const items = async () => Object.fromEntries((await call()).map(e => [e.trip.id, e.attention_items]))
+    const respond = (list, n) => list[trip(n)]?.find(i => i.kind === 'respond_payment')?.n ?? 0
+    const nobody = await items()
+    ok('respond_payment: nothing flagged, nothing counted', Object.values(nobody).every(l => !l.some(i => i.kind === 'respond_payment')))
+    // 1 coming and not frozen; 5 frozen; 48 finished; 2 I said no; 3 archived; 4 hidden; 6 flagged but since confirmed; 7 waiting and not flagged; 8 flagged, but sent TO me
+    await ndb.exec(`set session_replication_role = replica;
+      insert into public.settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at)
+        select ('13000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, '${ME}', '${BOSS}', 7, 'GBP', 'marked_paid', now(), '${ME}', now() from unnest(array[1, 1, 5, 48, 2, 3, 4]) n;
+      insert into public.settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at) values
+        ('${trip(6)}', '${ME}', '${BOSS}', 7, 'GBP', 'confirmed', now(), '${ME}', null), ('${trip(7)}', '${ME}', '${BOSS}', 7, 'GBP', 'marked_paid', now(), '${ME}', null),
+        ('${trip(8)}', '${BOSS}', '${ME}', 7, 'GBP', 'marked_paid', now(), '${BOSS}', now());
+      update public.trip_participants set confirmation_status = 'declined', confirmed_at = null where trip_id = '${trip(2)}' and user_id = '${ME}';
+      update public.trips set archived_at = now() where id = '${trip(3)}';
+      update public.trip_participants set hidden_at = now() where trip_id = '${trip(4)}' and user_id = '${ME}';
+      set session_replication_role = origin;`)
+    const got = await items()
+    eq('respond_payment: one per flagged payment of mine; frozen, finished and declined count; archived and hidden do not', [1, 5, 48, 2, 3, 4, 6, 7, 8].map(n => respond(got, n)), [2, 1, 1, 1, 0, 0, 0, 0, 0])
+    const order = ['offer', 'reply', 'confirm_payment', 'respond_payment', 'pay', 'questions', 'receipts', 'todos', 'offer_place']
+    ok('respond_payment: it sits after confirm_payment, and attention is still the sum', (await call()).every(e => e.attention === e.attention_items.reduce((a, i) => a + i.n, 0)
+      && JSON.stringify(e.attention_items.map(i => i.kind)) === JSON.stringify(order.filter(k => e.attention_items.some(i => i.kind === k)))))
+    ok('(the frozen trip has both kinds, so the order is really checked)', JSON.stringify(got[trip(5)].map(i => i.kind)).includes('"respond_payment","pay"'), got[trip(5)])
+  }
+
   // ---- cost
   const newMs = await timed()
   const newSeq = await seqScans()

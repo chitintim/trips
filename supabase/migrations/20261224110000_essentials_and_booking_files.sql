@@ -4,11 +4,12 @@ SET LOCAL statement_timeout = '60s';
 -- Trip essentials (door code, Wi-Fi, a phone number) and files kept with a booking (fourth batch, P15).
 --
 -- WHAT CHANGES, IN PLAIN WORDS
---   * Essentials: organisers keep up to 20 short facts on a trip. Who may READ them: active organisers, and active people who are going ("confirmed"), or everybody active on a trip
---     that does not ask "Are you coming?". Not the waitlist, not "not sure", not people who said no, not people who left or were removed, not a site admin who is not on the trip.
---     Who may WRITE: active organisers, only through the two functions, never on an archived trip. The values are in this one table: nothing else copies them.
---   * Booking files: bookings.document_url may hold a file path in the private "receipts" bucket, "<uploader>/bookings/<uuid>.<ext>". Everybody active on the booking's trip (any reply)
---     may open it, like the booking itself. A booking can only be given a file from the caller's OWN folder that nothing else uses, and a receipt's read rule no longer reaches the
+--   * Essentials: organisers keep up to 20 short facts on a trip. ONE RULE says who may read them AND who may open a booking file (review 115 section 3): active organisers, and active
+--     people who are going ("confirmed"), or everybody active on a trip that does not ask "Are you coming?". Not the waitlist, not "not sure", not people who said no, not people who left
+--     or were removed, not a site admin who is not on the trip, not a deleted account's left-over sign-in.
+--     Who may WRITE essentials: active organisers, only through the two functions, never on an archived trip, at any time before or during it. The values are in this one table: nothing else copies them.
+--   * Booking files: bookings.document_url may hold a file path in the private "receipts" bucket, "<uploader>/bookings/<uuid>.<ext>". Opened under the one rule above; the uploader always
+--     opens their own (own folder). The booking itself (name, day, reference) stays visible to everybody active on the trip. A booking can only be given a file from the caller's OWN folder that nothing else uses, and a receipt's read rule no longer reaches the
 --     bookings folders, so neither can be pointed at somebody else's file. Replaced, removed and orphaned files go to storage_cleanup_queue.
 --
 -- OLD SCREENS: nothing to reload. They never write a file path into a booking (they only keep what is there, or type an http(s) link).
@@ -30,6 +31,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public._receipt_file_locked(text)') IS NULL OR to_regprocedure('public.delete_trip(uuid,text,boolean)') IS NULL THEN
     RAISE EXCEPTION 'essentials: apply 20261223140000 (removed-member policies) first';
+  END IF;
+  IF to_regprocedure('public.is_active_user()') IS NULL THEN
+    RAISE EXCEPTION 'essentials: is_active_user() is missing; apply 20261223120000 first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bookings' AND column_name = 'document_url') THEN
     RAISE EXCEPTION 'essentials: bookings.document_url is not here';
@@ -71,21 +75,21 @@ CREATE TABLE IF NOT EXISTS public.trip_essentials (
 CREATE INDEX IF NOT EXISTS trip_essentials_trip_idx ON public.trip_essentials (trip_id);
 COMMENT ON TABLE public.trip_essentials IS 'Door code, Wi-Fi and the like. Sensitive: read only by people on the trip who are going (and organisers). Never copy a value into activity, notifications, mail, calendar feeds or the assistant.';
 
--- the signed-in person only (no user argument: nobody can ask about somebody else)
-CREATE OR REPLACE FUNCTION public._can_read_essentials(p_trip_id uuid)
+-- THE rule for a trip's private things (codes and booking files). The signed-in person only (no user argument: nobody can ask about somebody else).
+CREATE OR REPLACE FUNCTION public._can_read_trip_private(p_trip_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT EXISTS (
+  SELECT public.is_active_user() AND EXISTS (
     SELECT 1 FROM public.trip_participants tp JOIN public.trips t ON t.id = tp.trip_id
     WHERE tp.trip_id = p_trip_id AND tp.user_id = auth.uid() AND tp.active IS TRUE
       AND (tp.role::text = 'organizer' OR t.confirmation_enabled IS NOT TRUE OR tp.confirmation_status::text = 'confirmed'))
 $$;
-REVOKE ALL ON FUNCTION public._can_read_essentials(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._can_read_essentials(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public._can_read_trip_private(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._can_read_trip_private(uuid) TO authenticated, service_role;
 
 ALTER TABLE public.trip_essentials ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.trip_essentials FROM PUBLIC, anon, authenticated;
@@ -93,7 +97,7 @@ GRANT SELECT ON TABLE public.trip_essentials TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trip_essentials TO service_role;
 DROP POLICY IF EXISTS "People who are going read the essentials" ON public.trip_essentials;
 CREATE POLICY "People who are going read the essentials" ON public.trip_essentials FOR SELECT TO authenticated
-  USING (public._can_read_essentials(trip_id));
+  USING (public._can_read_trip_private(trip_id));
 
 DROP TRIGGER IF EXISTS aa_guard_archived_trip ON public.trip_essentials;
 CREATE TRIGGER aa_guard_archived_trip BEFORE INSERT OR UPDATE OR DELETE ON public.trip_essentials FOR EACH ROW EXECUTE FUNCTION public.guard_archived_trip();
@@ -112,7 +116,7 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Please sign in first.' USING ERRCODE = '42501', HINT = 'not_authenticated';
   END IF;
-  IF NOT public._can_read_essentials(p_trip_id) THEN
+  IF NOT public._can_read_trip_private(p_trip_id) THEN
     RETURN NULL;
   END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'kind', e.kind, 'label', e.label, 'value', e.value) ORDER BY e.sort, e.label, e.id)
@@ -141,6 +145,10 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Please sign in first.' USING ERRCODE = '42501', HINT = 'not_authenticated';
+  END IF;
+  -- a deleted account's left-over sign-in (review 115, ruling a)
+  IF auth.uid() IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
   END IF;
   IF NOT coalesce(public.is_trip_organizer(p_trip_id, v_uid), false) THEN
     RAISE EXCEPTION 'Only an organiser can change these.' USING ERRCODE = '42501', HINT = 'not_organizer';
@@ -206,6 +214,10 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Please sign in first.' USING ERRCODE = '42501', HINT = 'not_authenticated';
+  END IF;
+  -- a deleted account's left-over sign-in (review 115, ruling a)
+  IF auth.uid() IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
   END IF;
   SELECT e.trip_id INTO v_trip FROM public.trip_essentials e WHERE e.id = p_id;
   IF NOT FOUND THEN
@@ -338,7 +350,13 @@ ALTER POLICY "Users can read receipts for their trips" ON storage.objects
        ((storage.foldername(name))[2] IS DISTINCT FROM 'bookings'
          AND EXISTS (SELECT 1 FROM public.expenses e WHERE e.receipt_url = objects.name AND public.is_trip_participant(e.trip_id, auth.uid())))
     OR ((storage.foldername(name))[2] = 'bookings'
-         AND EXISTS (SELECT 1 FROM public.bookings b WHERE b.document_url = objects.name AND public.is_trip_participant(b.trip_id, auth.uid())))));
+         AND EXISTS (SELECT 1 FROM public.bookings b WHERE b.document_url = objects.name AND public._can_read_trip_private(b.trip_id)))));
+
+-- a deleted account's left-over sign-in reads and removes nothing in this bucket, its own folder included (RESTRICTIVE: on top of every other rule)
+DROP POLICY IF EXISTS deleted_account_no_receipt_read ON storage.objects;
+CREATE POLICY deleted_account_no_receipt_read ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated USING (bucket_id <> 'receipts' OR (SELECT public.is_active_user()));
+DROP POLICY IF EXISTS deleted_account_no_receipt_delete ON storage.objects;
+CREATE POLICY deleted_account_no_receipt_delete ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated USING (bucket_id <> 'receipts' OR (SELECT public.is_active_user()));
 
 CREATE OR REPLACE FUNCTION public._receipt_file_locked(p_name text)
 RETURNS boolean

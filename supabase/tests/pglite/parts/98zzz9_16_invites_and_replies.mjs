@@ -180,7 +180,7 @@
   // ---------------- the invitation preview
   {
     const keysBefore = ['trip_name', 'location', 'start_date', 'end_date', 'accent_seed', 'estimated_cost', 'cost_currency', 'confirmed_count', 'organizer_first_name']
-    const keys = [...keysBefore, 'capacity', 'places_left', 'is_full', 'reply_by', 'organizer_message']
+    const keys = [...keysBefore, 'places_left', 'is_full', 'reply_by', 'organizer_message']
     const t = await trip([[2, 'confirmed'], [3, 'waitlist'], [4, 'confirmed', { active: false }], [5, 'interested']], { cap: 3 })
     await own(`update users set full_name = 'Olive Organiser', first_name = 'Olive' where id=$1`, [P(1)])
     const code = (await call(P(1), `select code from create_trip_invitation($1)`, [t])).r.code
@@ -188,15 +188,25 @@
     const set = (sql, p) => own(`update trips set ${sql} where id = '${t}'`, p)
     await set(`confirmation_message = '  Are you in?  ', confirmation_deadline = null`)
     let [j] = await see()
-    eq('p16: exactly these fields', Object.keys(j).sort(), [...keys].sort())
-    eq('p16: places', [j.confirmed_count, j.capacity, j.places_left, j.is_full, j.reply_by, j.organizer_message], [1, 3, 1, false, null, 'Are you in?'])
+    eq('p16: exactly these fields, and no total number of places', Object.keys(j).sort(), [...keys].sort())
+    // review 115 section 4: a message written before the box existed is hidden, and stays hidden when something else is saved
+    eq('p16: the column starts false on every trip', (await one(`select count(*)::int n from trips where message_on_invite is distinct from false`)).n, 0)
+    eq('p16: an existing message is hidden', j.organizer_message, null)
+    await set(`confirmation_deadline = now() + interval '20 days'`)
+    eq('p16: still hidden after the reply-by date alone is changed', (await see())[0].organizer_message, null)
+    await set(`confirmation_deadline = null`)
+    const denied = await call(P(2), `update trips set message_on_invite = true where id = $1 returning id`, [t])
+    ok('p16: a member cannot tick the box', (!!denied.e || denied.rows.length === 0) && (await one(`select message_on_invite m from trips where id = $1`, [t])).m === false, denied.e?.message ?? denied.rows)
+    ok('p16: an organiser can', !(await call(P(1), `update trips set message_on_invite = true where id = $1`, [t])).e)
+    ;[j] = await see()
+    eq('p16: places', [j.confirmed_count, j.places_left, j.is_full, j.reply_by, j.organizer_message], [1, 1, false, null, 'Are you in?'])
     ok('p16: no other person, address or id of theirs in it', !/Person|@|0000000002/.test(JSON.stringify(j).replace(t, '')) && j.organizer_first_name === 'Olive', j)
     await set(`capacity_limit = 1`)
     ;[j] = await see()
     eq('p16: never below nought', [j.places_left, j.is_full], [0, true])
     await set(`capacity_limit = null`)
     ;[j] = await see()
-    eq('p16: no limit', [j.capacity, j.places_left, j.is_full], [null, null, false])
+    eq('p16: no limit', [j.places_left, j.is_full], [null, false])
     for (const [label, zone, stored, want] of [
       ['a legacy date', null, '2027-05-10T00:00:00Z', '2027-05-10'], ['a legacy date far west', 'America/Los_Angeles', '2027-05-10T00:00:00Z', '2027-05-10'],
       ['end of day in Tokyo', 'Asia/Tokyo', '2027-05-10T14:59:59.999Z', '2027-05-10'], ['end of day in Los Angeles', 'America/Los_Angeles', '2027-05-11T06:59:59.999Z', '2027-05-10'],
@@ -205,13 +215,19 @@
       await set(`time_zone = $1, confirmation_deadline = $2`, [zone, stored])
       eq(`p16: reply by, ${label}`, (await see())[0].reply_by, want)
     }
+    // a date that has passed on the trip's clock is not shown; today's is
+    for (const [label, zone, days, shown] of [['yesterday', 'Asia/Tokyo', -1, false], ['today', 'Asia/Tokyo', 0, true], ['tomorrow', 'America/Los_Angeles', 1, true], ['ten days ago', null, -10, false], ['yesterday, far west', 'Pacific/Pago_Pago', -1, false]]) {
+      const day = (await one(`select ((now() at time zone coalesce($1, 'Europe/London'))::date + $2::int)::text d`, [zone, days])).d
+      await set(`time_zone = $1, confirmation_deadline = ($2::date + time '23:59:59') at time zone coalesce($1, 'Europe/London')`, [zone, day])
+      eq(`p16: reply by ${label}`, (await see())[0].reply_by, shown ? day : null)
+    }
     await set(`confirmation_message = $1`, ['é'.repeat(900)])
     eq('p16: the message is cut at 500', [...(await see())[0].organizer_message].length, 500)
     await set(`confirmation_message = '   '`)
     eq('p16: a blank message is none', (await see())[0].organizer_message, null)
     await set(`confirmation_enabled = false, capacity_limit = 3, confirmation_message = 'secret'`)
     ;[j] = await see()
-    eq('p16: replies off: the five are null and the rest is there', [j.capacity, j.places_left, j.is_full, j.reply_by, j.organizer_message, j.confirmed_count], [null, null, null, null, null, 1])
+    eq('p16: replies off: the four are null and the rest is there', [j.places_left, j.is_full, j.reply_by, j.organizer_message, j.confirmed_count], [null, null, null, null, 1])
     ok('p16: what the old app reads is all still there', keysBefore.every(k => k in j))
     eq('p16: an unknown code is nothing', await see('NOSUCHCODE'), [])
     ok('p16: ... and is counted', (await one(`select count(*)::int n from invitation_attempts where code_attempted='NOSUCHCODE' and not success`)).n === 1)

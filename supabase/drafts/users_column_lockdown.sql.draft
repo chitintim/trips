@@ -1,0 +1,61 @@
+-- DRAFT, NOT A MIGRATION. Nothing applies this file: it is not in supabase/migrations on purpose (review 115 section 2: "a later lockdown", with its own yes from the owner).
+--
+-- When it may be applied: the fourth batch is live; the new app, which no longer reads these columns, has been live for AT LEAST 7 DAYS; the money lockdown is applied (or is applied
+-- together with this). To ship it: copy it into supabase/migrations with a date after the day of approval, with its own pre-flight, rehearsal and rollback.
+--
+-- WHAT IT DOES: a signed-in person can select only id, full_name, first_name, last_name, avatar_url, avatar_data and deleted_at of a users row. The address, the free-text payment field,
+-- the site role and the email switches come only through get_my_profile (own), get_trip_emails (organisers, admins), get_payees (payers) and list_users_for_admin (admins).
+--
+-- BEFORE APPLYING, the app must no longer (all of these fail with 42501 afterwards):
+--   * name `email` in USER_PUBLIC_COLUMNS, useCarryoverCandidates, freshReceipt, UnfinishedDeletions, RemoveTestAccounts;
+--   * select * from users (useCurrentUserRow, the admin list on the dashboard);
+--   * read its OWN time_zone (authStore) or personal_emails_enabled (useEmailChoices) from the table: use get_my_profile;
+--   * read payment_details from the table (usePayees): use get_payees.
+-- The edge functions on this branch already read none of them with a person's sign-in.
+
+DO $$
+BEGIN
+  IF coalesce(current_setting('users_lockdown.owner_said_yes', true), '') <> 'on' THEN
+    RAISE EXCEPTION 'users column lockdown: this is a draft; it needs its own approval';
+  END IF;
+  IF to_regprocedure('public.get_my_profile()') IS NULL OR to_regprocedure('public.get_trip_emails(uuid)') IS NULL OR to_regprocedure('public.get_payees(uuid[])') IS NULL THEN
+    RAISE EXCEPTION 'users column lockdown: apply 20261224130000 first';
+  END IF;
+END
+$$;
+
+-- Some older row rules look the site role up in users with the CALLER'S rights. They ask this instead (no argument: only ever about yourself).
+CREATE OR REPLACE FUNCTION public._caller_is_site_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.users u WHERE u.id = auth.uid() AND u.role::text = 'admin')
+$$;
+REVOKE ALL ON FUNCTION public._caller_is_site_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._caller_is_site_admin() TO anon, authenticated, service_role;
+
+-- the same rules, word for word, with the role read through the function
+ALTER POLICY "Admins can view client errors" ON public.client_errors USING (public._caller_is_site_admin());
+ALTER POLICY "Admins can view all invitation attempts" ON public.invitation_attempts USING (public._caller_is_site_admin());
+ALTER POLICY "Admins can create invitations" ON public.invitations WITH CHECK (public._caller_is_site_admin());
+ALTER POLICY "Admins can delete invitations" ON public.invitations USING (public._caller_is_site_admin());
+ALTER POLICY "Admins can read invitations" ON public.invitations USING (public._caller_is_site_admin());
+ALTER POLICY "Admins can update invitations" ON public.invitations USING (public._caller_is_site_admin());
+ALTER POLICY "Organizers can update any confirmation status" ON public.trip_participants USING (public.is_trip_organizer(trip_id, auth.uid()) OR public._caller_is_site_admin());
+ALTER POLICY "Remove participants" ON public.trip_participants USING (public._caller_is_site_admin() OR user_id = auth.uid() OR public.is_trip_organizer(trip_id, auth.uid()));
+ALTER POLICY "trip_participants_insert_policy" ON public.trip_participants WITH CHECK (public._caller_is_site_admin() OR public.is_trip_organizer(trip_id, auth.uid()));
+ALTER POLICY "Update participant roles" ON public.trip_participants USING (public._caller_is_site_admin() OR public.is_trip_organizer(trip_id, auth.uid()));
+ALTER POLICY "View trip participants" ON public.trip_participants USING (public._caller_is_site_admin() OR user_id = auth.uid() OR public.is_trip_participant(trip_id, auth.uid())
+  OR (SELECT t.is_public FROM public.trips t WHERE t.id = trip_participants.trip_id) = true);
+ALTER POLICY "Organizers can update confirmation settings" ON public.trips USING (created_by = auth.uid() OR public.is_trip_organizer(id, auth.uid()) OR public._caller_is_site_admin());
+ALTER POLICY "Trip creators can update their trips" ON public.trips USING (public._caller_is_site_admin() OR auth.uid() = created_by);
+ALTER POLICY "Trip members can read expense history" ON public.expense_history USING (public.is_trip_participant(trip_id, (SELECT auth.uid())) OR public._caller_is_site_admin());
+ALTER POLICY "account_deletions_admin_read" ON public.account_deletions USING (public._caller_is_site_admin());
+
+REVOKE SELECT ON TABLE public.users FROM authenticated, anon;
+GRANT SELECT (id, full_name, first_name, last_name, avatar_url, avatar_data, deleted_at) ON TABLE public.users TO authenticated;
+
+NOTIFY pgrst, 'reload schema';

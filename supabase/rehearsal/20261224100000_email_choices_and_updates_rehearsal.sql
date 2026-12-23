@@ -95,7 +95,7 @@ BEGIN
   END IF;
   IF to_regclass('public.reminder_engine_config') IS NULL OR to_regprocedure('public._assert_active_manager(uuid,uuid)') IS NULL
      OR to_regprocedure('public.is_trip_participant(uuid,uuid)') IS NULL OR to_regprocedure('public.guard_archived_trip()') IS NULL
-     OR to_regprocedure('public.attach_deleted_account_guards()') IS NULL THEN
+     OR to_regprocedure('public.attach_deleted_account_guards()') IS NULL OR to_regprocedure('public.is_active_user()') IS NULL THEN
     RAISE EXCEPTION 'email choices: the reminder engine or the third release''s guards are missing; this is not the expected database';
   END IF;
   IF to_regclass('public.trip_updates') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'trip_updates' AND column_name = 'body') THEN
@@ -153,7 +153,8 @@ REVOKE ALL ON TABLE public.trip_updates FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.trip_updates TO authenticated;
 GRANT ALL ON TABLE public.trip_updates TO service_role;
 DROP POLICY IF EXISTS trip_updates_read ON public.trip_updates;
-CREATE POLICY trip_updates_read ON public.trip_updates FOR SELECT TO authenticated USING (public.is_trip_participant(trip_id, auth.uid()));
+-- active people on the trip only (not removed, not left), and never a deleted account's left-over sign-in (review 115, rulings a and b)
+CREATE POLICY trip_updates_read ON public.trip_updates FOR SELECT TO authenticated USING (public.is_trip_participant(trip_id, auth.uid()) AND (SELECT public.is_active_user()));
 
 DROP TRIGGER IF EXISTS aa_guard_archived_trip ON public.trip_updates;
 CREATE TRIGGER aa_guard_archived_trip BEFORE INSERT OR UPDATE OR DELETE ON public.trip_updates FOR EACH ROW EXECUTE FUNCTION public.guard_archived_trip();
@@ -168,7 +169,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT auth.uid() IS NOT NULL
+  SELECT public.is_active_user()   -- signed in, and the account not deleted
      AND (coalesce(public.is_admin(auth.uid()), false) OR coalesce(public.is_trip_organizer(p_trip_id, auth.uid()), false))
      AND EXISTS (SELECT 1 FROM public.reminder_engine_config c WHERE c.mode = 'live')
      AND EXISTS (SELECT 1 FROM public.trips t WHERE t.id = p_trip_id AND t.archived_at IS NULL
@@ -191,6 +192,11 @@ DECLARE
   v_old public.trip_updates%ROWTYPE;
   v_at timestamptz;
 BEGIN
+  -- a deleted account's left-over sign-in (review 115, ruling a)
+  IF auth.uid() IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
+  END IF;
+  -- as everywhere in the app, an active organiser OR a site admin (on the trip or not); the row records who wrote it
   PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF p_client_id IS NULL THEN
     RAISE EXCEPTION 'That message could not be saved. Try again.' USING ERRCODE = '22023', HINT = 'bad_input';
@@ -298,6 +304,16 @@ BEGIN
     PERFORM pg_temp.rh_rec('5c.no_direct_write', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'it worked'));
 
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    -- review 115: a deleted account's left-over sign-in reads no message and can tell nothing
+    UPDATE public.users SET deleted_at = now() WHERE id IN (v_o, v_p);
+    v_r := pg_temp.rh_call(v_p, 'authenticated', v_read);
+    PERFORM pg_temp.rh_rec('5d.deleted_reads_nothing', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', v_tell);
+    PERFORM pg_temp.rh_rec('5e.deleted_cannot_tell', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'account_deleted', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', v_go);
+    PERFORM pg_temp.rh_rec('5f.deleted_not_offered', v_r #>> '{r}' = 'false', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.users SET deleted_at = NULL WHERE id IN (v_o, v_p);
     DELETE FROM public.trip_updates WHERE trip_id = v_trip;
     UPDATE public.trips SET chase_settings = '{"paused": true}'::jsonb WHERE id = v_trip;
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.tell_group(%L, ''note'', ''x'', gen_random_uuid())', v_trip));

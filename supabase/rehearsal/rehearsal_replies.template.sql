@@ -55,7 +55,7 @@ BEGIN
     END IF;
     -- the trip, inside the transaction only: in the future, replies on, two places, a legacy reply-by
     UPDATE public.trips SET start_date = current_date + 30, end_date = current_date + 33, status = 'confirming_participants', confirmation_enabled = true, capacity_limit = 2,
-      confirmation_deadline = ((current_date + 10)::text || ' 00:00:00+00')::timestamptz, confirmation_message = repeat('m', 600), archived_at = NULL WHERE id = v_trip;
+      confirmation_deadline = ((current_date + 10)::text || ' 00:00:00+00')::timestamptz, confirmation_message = repeat('m', 600), message_on_invite = false, archived_at = NULL WHERE id = v_trip;
     UPDATE public.trip_participants SET active = false WHERE trip_id = v_trip AND role::text <> 'organizer';
     UPDATE public.trip_participants SET confirmation_status = 'declined' WHERE trip_id = v_trip AND active;
     INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (v_trip, v_ids[1], 'organizer'), (v_trip, v_ids[2], 'participant'), (v_trip, v_ids[3], 'participant');
@@ -82,10 +82,25 @@ BEGIN
 
     v_pre := format('select to_jsonb(r) from public.get_invitation_preview(%L) r', pg_temp.rh_ctx('code'));
     v_r := pg_temp.rh_call(NULL, 'anon', v_pre);
-    PERFORM pg_temp.rh_rec('2a.preview_anon', (v_r #>> '{r,capacity}') = '2' AND (v_r #>> '{r,places_left}') = '2' AND (v_r #>> '{r,is_full}') = 'false'
-      AND (v_r #>> '{r,reply_by}') = (current_date + 10)::text AND char_length(v_r #>> '{r,organizer_message}') = 500, coalesce(v_r ->> 'code', 'ok'));
-    PERFORM pg_temp.rh_rec('2b.preview_keys', (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_r -> 'r') k) = ARRAY['accent_seed','capacity','confirmed_count','cost_currency','end_date','estimated_cost','is_full','location','organizer_first_name','organizer_message','places_left','reply_by','start_date','trip_name'],
-      'exactly these fields');
+    PERFORM pg_temp.rh_rec('2a.preview_anon', (v_r ->> 'ok')::boolean AND (v_r #>> '{r,places_left}') = '2' AND (v_r #>> '{r,is_full}') = 'false'
+      AND (v_r #>> '{r,reply_by}') = (current_date + 10)::text AND (v_r -> 'r' ->> 'organizer_message') IS NULL, coalesce(v_r ->> 'code', 'an existing message is hidden'));
+    PERFORM pg_temp.rh_rec('2b.preview_keys', (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_r -> 'r') k) = ARRAY['accent_seed','confirmed_count','cost_currency','end_date','estimated_cost','is_full','location','organizer_first_name','organizer_message','places_left','reply_by','start_date','trip_name'],
+      'exactly these fields, and no total number of places');
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('update public.trips set message_on_invite = true where id = %L', v_trip));
+    v_r := pg_temp.rh_call(NULL, 'anon', v_pre);
+    PERFORM pg_temp.rh_rec('2c.ticked_shows', char_length(v_r #>> '{r,organizer_message}') = 500, coalesce(v_r ->> 'code', 'the organiser ticked the box'));
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.trips SET confirmation_deadline = now() - interval '3 days' WHERE id = v_trip;
+    v_r := pg_temp.rh_call(NULL, 'anon', v_pre);
+    PERFORM pg_temp.rh_rec('2d.past_reply_by_hidden', (v_r ->> 'ok')::boolean AND (v_r -> 'r' ->> 'reply_by') IS NULL AND (v_r -> 'r' ->> 'trip_name') IS NOT NULL, coalesce(v_r ->> 'code', 'ok'));
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.users SET deleted_at = now() WHERE id IN (v_o, v_q);
+    v_r := pg_temp.rh_call(v_q, 'authenticated', v_pre);
+    PERFORM pg_temp.rh_rec('2e.deleted_preview_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'account_deleted', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
+    PERFORM pg_temp.rh_rec('2f.deleted_reply_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'account_deleted', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.users SET deleted_at = NULL WHERE id IN (v_o, v_q);
 
     v_r := pg_temp.rh_call(NULL, 'anon', format('select to_jsonb(public.set_reply_for(%L, %L, ''declined''))', v_trip, v_p));
     PERFORM pg_temp.rh_rec('3a.anon_refused', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'it worked'));
@@ -119,7 +134,7 @@ BEGIN
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
     UPDATE public.trips SET confirmation_enabled = false WHERE id = v_trip;
     v_r := pg_temp.rh_call(NULL, 'anon', v_pre);
-    PERFORM pg_temp.rh_rec('6a.replies_off_preview', (v_r -> 'r' ->> 'capacity') IS NULL AND (v_r -> 'r' ->> 'places_left') IS NULL AND (v_r -> 'r' ->> 'is_full') IS NULL
+    PERFORM pg_temp.rh_rec('6a.replies_off_preview', (v_r -> 'r' ->> 'places_left') IS NULL AND (v_r -> 'r' ->> 'is_full') IS NULL
       AND (v_r -> 'r' ->> 'reply_by') IS NULL AND (v_r -> 'r' ->> 'organizer_message') IS NULL AND (v_r -> 'r' ->> 'trip_name') IS NOT NULL, coalesce(v_r ->> 'code', 'ok'));
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select to_jsonb(public.set_reply_for(%L, %L, ''interested''))', v_trip, v_q));
     PERFORM pg_temp.rh_rec('6b.replies_off_refused', v_r ->> 'hint' = 'replies_off', coalesce(v_r ->> 'hint', 'it worked'));

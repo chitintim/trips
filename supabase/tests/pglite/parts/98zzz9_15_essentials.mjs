@@ -138,9 +138,28 @@
   const b1 = uuid()
   ok('files: attached by the person who uploaded it', !(await bk(P(1), b1, t1, ticket)).e)
   ok('files: a second organiser may save the booking with the same file', !(await bk(P(3), b1, t1, ticket, await stamp(b1))).e)
+  // review 115 section 3.1: ONE rule for codes and booking files, every state x role x removed x site admin x replies on / off; only the uploader differs
   const fileWrong = []
-  for (const state of STATES) { await member(t1, P(2), { state, role: 'participant', active: true, replies: true }); if (await sees(P(2), ticket) !== 1) fileWrong.push(state) }
-  eq('files: everybody active on the trip opens it, whatever their reply', fileWrong, [])
+  let pairs = 0
+  for (const admin of [false, true]) {
+    await own(`alter table users disable trigger user`); await own(`update users set role = $2 where id = $1`, [P(2), admin ? 'admin' : plain]); await own(`alter table users enable trigger user`)
+    for (const replies of [true, false]) for (const state of STATES) for (const role of ['participant', 'organizer']) for (const active of [true, false]) {
+      await member(t1, P(2), { state, role, active, replies })
+      const may = active && (role === 'organizer' || !replies || state === 'confirmed')
+      const got = [await sees(P(2), ticket), (await count(P(2)))[0] > 0 ? 1 : 0]
+      pairs++
+      if (got[0] !== (may ? 1 : 0) || got[0] !== got[1]) fileWrong.push({ admin, replies, state, role, active, got })
+    }
+  }
+  eq('files: open exactly when the codes are readable, every combination', [pairs, fileWrong.slice(0, 5)], [112, []])
+  await own(`alter table users disable trigger user`); await own(`update users set role = $2 where id = $1`, [P(2), plain]); await own(`alter table users enable trigger user`)
+  await member(t1, P(2), { state: 'declined', role: 'participant', active: true, replies: true })
+  const mineOwn = await file(P(2))
+  eq('files: the uploader always opens their own, not going included', [await sees(P(2), mineOwn), await sees(P(2), ticket)], [1, 0])
+  eq('files: the booking itself stays visible to everybody active', (await as(P(2), `select count(*)::int n from bookings where id = $1`, [b1])).r?.n, 1)
+  await member(t1, P(2), { state: 'confirmed', role: 'participant', active: true, replies: true })
+  // the codes can be written well before the trip (it is 30 days off here) and somebody going reads them then; when the app shows them is the app's rule
+  eq('essentials: written and read before the trip', (await count(P(2)))[0] > 0, true)
   await member(t1, P(2), { state: 'confirmed', role: 'participant', active: false, replies: true })
   eq('files: removed, not any more', await sees(P(2), ticket), 0)
   await member(t1, P(2), { state: 'confirmed', role: 'participant', active: true, replies: true })

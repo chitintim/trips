@@ -129,6 +129,16 @@ BEGIN
     PERFORM pg_temp.rh_rec('5c.no_direct_write', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'code' = '42501', coalesce(v_r ->> 'code', 'it worked'));
 
     PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    -- review 115: a deleted account's left-over sign-in reads no message and can tell nothing
+    UPDATE public.users SET deleted_at = now() WHERE id IN (v_o, v_p);
+    v_r := pg_temp.rh_call(v_p, 'authenticated', v_read);
+    PERFORM pg_temp.rh_rec('5d.deleted_reads_nothing', (v_r ->> 'ok')::boolean AND v_r #>> '{r}' = '0', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', v_tell);
+    PERFORM pg_temp.rh_rec('5e.deleted_cannot_tell', NOT (v_r ->> 'ok')::boolean AND v_r ->> 'hint' = 'account_deleted', coalesce(v_r ->> 'hint', v_r ->> 'code', 'it worked'));
+    v_r := pg_temp.rh_call(v_o, 'authenticated', v_go);
+    PERFORM pg_temp.rh_rec('5f.deleted_not_offered', v_r #>> '{r}' = 'false', coalesce(v_r ->> 'code', v_r #>> '{r}'));
+    PERFORM set_config('request.jwt.claims', '{}', true); PERFORM set_config('request.jwt.claim.sub', '', true); PERFORM set_config('request.jwt.claim.role', '', true);
+    UPDATE public.users SET deleted_at = NULL WHERE id IN (v_o, v_p);
     DELETE FROM public.trip_updates WHERE trip_id = v_trip;
     UPDATE public.trips SET chase_settings = '{"paused": true}'::jsonb WHERE id = v_trip;
     v_r := pg_temp.rh_call(v_o, 'authenticated', format('select public.tell_group(%L, ''note'', ''x'', gen_random_uuid())', v_trip));

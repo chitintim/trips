@@ -150,6 +150,16 @@ BEGIN
   PERFORM pg_temp.rh_owner();
   got := pg_temp.rh_needs(b, t2);
   PERFORM pg_temp.rh_rec('change.done', got = '{"a": 2, "i": [{"kind": "pay", "n": 1}, {"kind": "todos", "n": 1}]}'::jsonb, 'ticked, voted, confirmed: ' || coalesce(got::text, 'null'));
+  -- review 115: a payment of b's that the receiver says has not arrived is b's to answer, after "confirm" and before "pay"
+  INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at) VALUES (t2, b, a, 3, 'GBP', 'marked_paid', now(), b, now());
+  got := pg_temp.rh_needs(b, t2);
+  PERFORM pg_temp.rh_rec('rule.respond_payment', got = '{"a": 3, "i": [{"kind": "respond_payment", "n": 1}, {"kind": "pay", "n": 1}, {"kind": "todos", "n": 1}]}'::jsonb, 'flagged as not arrived: ' || coalesce(got::text, 'null'));
+  -- a deleted account's left-over sign-in is told nothing (the call works and the list is empty)
+  UPDATE public.users SET deleted_at = now() WHERE id = b;
+  got := pg_temp.rh_call(b, 'authenticated', 'select public.my_dashboard()');
+  PERFORM pg_temp.rh_owner();
+  PERFORM pg_temp.rh_rec('see.deleted_account_nothing', (got ->> 'ok')::boolean AND got -> 'r' = '[]'::jsonb, 'marked deleted: an empty list');
+  UPDATE public.users SET deleted_at = NULL WHERE id = b;
   UPDATE public.trip_participants SET hidden_at = now() WHERE trip_id = t2 AND user_id = b;
   got := pg_temp.rh_needs(b, t2);
   PERFORM pg_temp.rh_rec('change.hidden', got = '{"a": 0, "i": []}'::jsonb, 'hidden from the list: ' || coalesce(got::text, 'null'));

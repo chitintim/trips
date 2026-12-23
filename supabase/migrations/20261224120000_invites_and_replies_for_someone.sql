@@ -3,11 +3,13 @@ SET LOCAL statement_timeout = '60s';
 
 -- The invitation says more, and an organiser can write down what they were told (package P16).
 --
--- 1. get_invitation_preview (anyone holding the code, signed in or not) now also answers capacity, places_left, is_full, reply_by and organizer_message, ONLY for a trip with
---    replies on (else all five are NULL). places_left = capacity - going - waitlisted (active people), never below 0; NULL without a limit. reply_by is a date on the trip's
---    clock (the same rule as src/lib/time/replyBy.ts). organizer_message is trips.confirmation_message, at most 500 characters.
+-- 1. get_invitation_preview (anyone holding the code, signed in or not) now also answers places_left, is_full, reply_by and organizer_message, ONLY for a trip with
+--    replies on (else all four are NULL). places_left = capacity - going - waitlisted (active people), never below 0; NULL without a limit. The total number of places is NOT given.
+--    reply_by is a date on the trip's clock (the same rule as src/lib/time/replyBy.ts), NULL once that day has passed there. organizer_message is trips.confirmation_message, at most
+--    500 characters, ONLY when an organiser has said so: trips.message_on_invite, false for every existing trip (review 115 section 4).
+--    A deleted account's left-over sign-in is refused.
 --    WHAT SOMEBODY WITH THE LINK CAN SEE, ALL OF IT: trip name, place, dates, the accent seed (the trip id, as before), the estimated cost and currency (as before), how many are
---    going (as before), the organiser's first name (as before), the number of places, places left, whether it is full, the reply-by date and the organiser's message.
+--    going (as before), the organiser's first name (as before), places left, whether it is full, the reply-by date and, if ticked, the organiser's message.
 --    No other person's name, no email, no expense or balance, no code, no travel detail. The lock-out against guessing codes is unchanged (same calls, same order).
 --    The return type changes, so the function is dropped and created in this one transaction. An app that does not know the new columns ignores them.
 -- 2. set_reply_for(trip, person, status, note): an ACTIVE organiser (or site admin) records the reply somebody else gave them. confirmed / interested / declined only; the
@@ -27,7 +29,7 @@ DECLARE
   v_missing text;
 BEGIN
   SELECT string_agg(s, ', ') INTO v_missing FROM unnest(ARRAY['public.get_invitation_preview(text)', 'public.invitation_code_locked_out(text)', 'public.log_invitation_probe(text,boolean,text)',
-    'public.guard_participant_self_update()', 'public._assert_active_manager(uuid,uuid)', 'public._capacity_check(uuid,uuid,timestamptz)', 'public.enforce_capacity_limit()']) AS s
+    'public.guard_participant_self_update()', 'public.is_active_user()', 'public._assert_active_manager(uuid,uuid)', 'public._capacity_check(uuid,uuid,timestamptz)', 'public.enforce_capacity_limit()']) AS s
     WHERE to_regprocedure(s) IS NULL;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION 'replies migration: these functions are missing, so this is not the expected database: %', v_missing;
@@ -53,6 +55,10 @@ $$;
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1. Who wrote the reply
 -- ---------------------------------------------------------------------------------------------------------------------
+-- the opt-in for showing the message to people who only hold the link. Every existing trip, and a new one until the box is ticked: no.
+ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS message_on_invite boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.trips.message_on_invite IS 'An organiser ticked "Show this on the invitation too": anybody holding the invite link may read confirmation_message.';
+
 ALTER TABLE public.trip_participants ADD COLUMN IF NOT EXISTS reply_set_by uuid;
 ALTER TABLE public.trip_participants ADD COLUMN IF NOT EXISTS reply_set_at timestamptz;
 COMMENT ON COLUMN public.trip_participants.reply_set_by IS 'The organiser who wrote this reply down for the person; NULL when the reply is the person''s own (or older than this). Written only by set_reply_for.';
@@ -146,6 +152,11 @@ DECLARE
   v_may boolean;
   v_prev text := coalesce(current_setting('app.reply_for', true), '');
 BEGIN
+  -- a deleted account's left-over sign-in (review 115, ruling a)
+  IF auth.uid() IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
+  END IF;
+  -- as everywhere in the app, an active organiser OR a site admin (on the trip or not); reply_set_by and the activity line record who wrote it
   PERFORM public._assert_active_manager(p_trip_id, v_uid);
   IF p_user_id IS NOT DISTINCT FROM v_uid THEN
     RAISE EXCEPTION 'Answer for yourself with the buttons on the trip' USING ERRCODE = '22023', HINT = 'self';
@@ -212,13 +223,17 @@ $$;
 DROP FUNCTION IF EXISTS public.get_invitation_preview(text);
 CREATE FUNCTION public.get_invitation_preview(p_code text)
  RETURNS TABLE(trip_name text, location text, start_date date, end_date date, accent_seed text, estimated_cost numeric, cost_currency text, confirmed_count integer, organizer_first_name text,
-               capacity integer, places_left integer, is_full boolean, reply_by date, organizer_message text)
+               places_left integer, is_full boolean, reply_by date, organizer_message text)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 #variable_conflict use_column
 BEGIN
+  -- a deleted account's left-over sign-in (review 115, ruling a)
+  IF auth.uid() IS NOT NULL AND NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'This account has been deleted.' USING ERRCODE = '42501', HINT = 'account_deleted';
+  END IF;
   IF public.invitation_code_locked_out(p_code) THEN
     RETURN;
   END IF;
@@ -234,14 +249,11 @@ BEGIN
     t.accommodation_cost_currency,
     n.going,
     COALESCE(u.first_name, split_part(u.full_name, ' ', 1)),
-    CASE WHEN t.confirmation_enabled AND t.capacity_limit > 0 THEN t.capacity_limit END,
     CASE WHEN t.confirmation_enabled AND t.capacity_limit > 0 THEN greatest(t.capacity_limit - n.going - n.waiting, 0) END,
     CASE WHEN t.confirmation_enabled THEN coalesce(t.capacity_limit > 0 AND t.capacity_limit - n.going - n.waiting <= 0, false) END,
     -- the end of a calendar day on the trip's clock; an old value of exactly 00:00 UTC is that UTC date
-    CASE WHEN NOT coalesce(t.confirmation_enabled, false) THEN NULL
-         WHEN (t.confirmation_deadline AT TIME ZONE 'UTC')::time = '00:00' THEN (t.confirmation_deadline AT TIME ZONE 'UTC')::date
-         ELSE (t.confirmation_deadline AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date END,
-    CASE WHEN t.confirmation_enabled THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
+    CASE WHEN t.confirmation_enabled AND r.day >= (now() AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date THEN r.day END,
+    CASE WHEN t.confirmation_enabled AND t.message_on_invite THEN nullif(btrim(left(t.confirmation_message, 500)), '') END
   FROM public.invitations i
   JOIN public.trips t ON t.id = i.trip_id
   LEFT JOIN public.users u ON u.id = t.created_by
@@ -250,6 +262,10 @@ BEGIN
     FROM public.trip_participants tp
     WHERE tp.trip_id = t.id AND tp.active
   ) n
+  CROSS JOIN LATERAL (
+    SELECT CASE WHEN (t.confirmation_deadline AT TIME ZONE 'UTC')::time = '00:00' THEN (t.confirmation_deadline AT TIME ZONE 'UTC')::date
+                ELSE (t.confirmation_deadline AT TIME ZONE coalesce(t.time_zone, 'Europe/London'))::date END AS day
+  ) r
   WHERE i.code = upper(p_code)
     AND i.used_by IS NULL
     AND (i.expires_at IS NULL OR i.expires_at > now())

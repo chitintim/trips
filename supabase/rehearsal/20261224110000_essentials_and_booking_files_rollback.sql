@@ -16,6 +16,8 @@ DROP TRIGGER IF EXISTS trigger_queue_booking_file ON public.bookings;
 DROP FUNCTION IF EXISTS public.guard_booking_file();
 DROP FUNCTION IF EXISTS public.queue_booking_file();
 DROP FUNCTION IF EXISTS public.queue_orphaned_booking_files();
+DROP POLICY IF EXISTS deleted_account_no_receipt_read ON storage.objects;
+DROP POLICY IF EXISTS deleted_account_no_receipt_delete ON storage.objects;
 ALTER POLICY "Users can read receipts for their trips" ON storage.objects
   USING (bucket_id = 'receipts' AND EXISTS (SELECT 1 FROM public.expenses e WHERE e.receipt_url = objects.name AND public.is_trip_participant(e.trip_id, auth.uid())));
 CREATE OR REPLACE FUNCTION public._receipt_file_locked(p_name text)
@@ -96,6 +98,6 @@ DROP FUNCTION IF EXISTS public.get_trip_essentials(uuid);
 DROP FUNCTION IF EXISTS public.save_trip_essential(uuid, jsonb, uuid);
 DROP FUNCTION IF EXISTS public.delete_trip_essential(uuid);
 DROP TABLE IF EXISTS public.trip_essentials;
-DROP FUNCTION IF EXISTS public._can_read_essentials(uuid);
+DROP FUNCTION IF EXISTS public._can_read_trip_private(uuid);
 NOTIFY pgrst, 'reload schema';
 COMMIT;

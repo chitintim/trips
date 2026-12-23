@@ -72,7 +72,7 @@ SET LOCAL statement_timeout = '60s';
 --
 -- WHAT THIS CHANGES, IN PLAIN WORDS
 --   my_dashboard() keeps every field it had. Each element gains "attention_items": an array of { "kind", "n" }, only kinds with n > 0, always in this order:
---     offer, reply, confirm_payment, pay, questions, receipts, todos, offer_place
+--     offer, reply, confirm_payment, respond_payment, pay, questions, receipts, todos, offer_place
 --   and "attention" is the sum of the n, so a client that reads only the number keeps working.
 --   The rules now follow the app's to-do engine (src/lib/todos/computeTodos.ts) and what the app holds back until somebody has said they are coming
 --   (src/lib/todos/heldTodos.ts). supabase/tests/contract/cases/needsYou.ts compares the two trip by trip and lists every difference left on purpose.
@@ -81,20 +81,20 @@ SET LOCAL statement_timeout = '60s';
 --   reply            replies are on and I have not answered (no reply, not sure with a reply-by date, or a condition whose date has come). Not when the trip is full,
 --                    not once bookings have started, never while I am on the waitlist.
 --   confirm_payment  a payment marked as paid to me, not flagged as not arrived. Any trip, frozen or not, archived too.
+--   respond_payment  a payment I marked as sent that the receiver says has not arrived. Frozen or not, finished and declined trips too; never an archived one.
 --   pay              a payment I still have to make, on a frozen trip.
 --   questions        open questions I have not answered (a passed answer-by date still counts). Held back while I have not replied and the trip has not started.
 --   receipts         receipts sent to the table, claims not closed, balances not frozen, that I am on and have not replied to.
 --   todos            overdue to-dos: mine, or for everyone and not ticked by me. Held back while I have not replied (all of them), and while I am on the waitlist or
 --                    not sure (those for everyone), until the trip starts.
 --   offer_place      I organise the trip, replies are on, fewer are going than the trip holds, somebody is waiting and nobody holds a live offer.
---   An archived trip asks only for confirm_payment. A finished trip, and a person who is not going, are asked only about money (confirm_payment, pay, receipts).
+--   An archived trip asks only for confirm_payment. A finished trip, and a person who is not going, are asked only about money (confirm_payment, respond_payment, pay, receipts).
 --   A trip I hid, or am not on, asks nothing.
 --
--- STILL DELIBERATELY NOT COUNTED (the trip's own to-do list has them): "Settle up: you owe" on a finished frozen trip with no payment row (needs the ledger), a payment of
--- mine the receiver says has not arrived, the payer's own receipt chores, old claim links never sent to the table, travel details, and the organiser's other jobs.
+-- STILL DELIBERATELY NOT COUNTED (the trip's own to-do list has them): "Settle up: you owe" on a finished frozen trip with no payment row (needs the ledger), the payer's own receipt chores, old claim links never sent to the table, travel details, and the organiser's other jobs.
 --
 -- REPLACES my_dashboard() as defined by 20261223110000_trip_lifecycle (md5 of its body: 67412c9d721dedd3b51d931650559fb7). It stays SECURITY INVOKER and STABLE:
--- row security decides what it reads, and it reads nothing the caller could not read directly. No table changes, no new function, no new index.
+-- row security decides what it reads, and it reads nothing the caller could not read directly. A deleted account's left-over sign-in gets an empty list. No table changes, no new function, no new index.
 -- BACKWARD COMPATIBLE: the deployed front end ignores the new field. DEPENDS ON: the 20261222 and 20261223 migrations up to 150000; NOT on the money lockdown.
 -- ROLLBACK: supabase/rehearsal/20261224090000_needs_you_rollback.sql. RE-RUNNABLE. Safe to paste inside begin; ... commit;.
 
@@ -105,6 +105,9 @@ DECLARE
 BEGIN
   IF to_regprocedure('public.my_dashboard()') IS NULL THEN
     RAISE EXCEPTION 'needs-you migration: my_dashboard() is missing; apply 20261222130000 and 20261223110000 first';
+  END IF;
+  IF to_regprocedure('public.is_active_user()') IS NULL THEN
+    RAISE EXCEPTION 'needs-you migration: is_active_user() is missing; apply 20261223120000 first';
   END IF;
   SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure;
   -- the body of 20261223110000, or this migration's own (a second run)
@@ -208,6 +211,14 @@ AS $$
     WHERE st.to_user_id = me.uid AND st.status = 'marked_paid' AND st.receipt_disputed_at IS NULL
     GROUP BY st.trip_id
   ),
+  a_respond AS (
+    SELECT st.trip_id, count(*)::int AS n
+    FROM public.settlements st
+    JOIN my ON my.trip_id = st.trip_id AND NOT my.archived
+    CROSS JOIN me
+    WHERE st.from_user_id = me.uid AND st.status = 'marked_paid' AND st.receipt_disputed_at IS NOT NULL
+    GROUP BY st.trip_id
+  ),
   a_pay AS (
     SELECT st.trip_id, count(*)::int AS n
     FROM public.settlements st
@@ -293,11 +304,12 @@ AS $$
       SELECT trip_id, 1 AS ord, 'offer' AS kind, n FROM a_offer
       UNION ALL SELECT trip_id, 2, 'reply', n FROM a_reply
       UNION ALL SELECT trip_id, 3, 'confirm_payment', n FROM a_confirm
-      UNION ALL SELECT trip_id, 4, 'pay', n FROM a_pay
-      UNION ALL SELECT trip_id, 5, 'questions', n FROM a_questions
-      UNION ALL SELECT trip_id, 6, 'receipts', n FROM a_receipts
-      UNION ALL SELECT trip_id, 7, 'todos', n FROM a_todos
-      UNION ALL SELECT trip_id, 8, 'offer_place', n FROM a_offer_place
+      UNION ALL SELECT trip_id, 4, 'respond_payment', n FROM a_respond
+      UNION ALL SELECT trip_id, 5, 'pay', n FROM a_pay
+      UNION ALL SELECT trip_id, 6, 'questions', n FROM a_questions
+      UNION ALL SELECT trip_id, 7, 'receipts', n FROM a_receipts
+      UNION ALL SELECT trip_id, 8, 'todos', n FROM a_todos
+      UNION ALL SELECT trip_id, 9, 'offer_place', n FROM a_offer_place
     ) u
     GROUP BY u.trip_id
   )
@@ -325,6 +337,8 @@ AS $$
   LEFT JOIN attn ON attn.trip_id = t.id
   -- a trip I left is gone from my list even when I made it (the creator can still open the row); a site admin keeps seeing every trip
   WHERE NOT EXISTS (SELECT 1 FROM public.trip_participants x, me WHERE x.trip_id = t.id AND x.user_id = me.uid AND NOT x.active AND x.left_at IS NOT NULL AND NOT coalesce(public.is_admin(me.uid), false))
+    -- a deleted account's left-over sign-in is told nothing (review 115, ruling a)
+    AND (auth.uid() IS NULL OR (SELECT public.is_active_user()))
 $$;
 
 COMMENT ON FUNCTION public.my_dashboard() IS 'The dashboard in one call: every trip the caller can see with their own place, head counts and what needs them (attention, attention_items), by the to-do engine''s rules. Runs with the caller''s rights.';
@@ -417,6 +431,16 @@ BEGIN
   PERFORM pg_temp.rh_owner();
   got := pg_temp.rh_needs(b, t2);
   PERFORM pg_temp.rh_rec('change.done', got = '{"a": 2, "i": [{"kind": "pay", "n": 1}, {"kind": "todos", "n": 1}]}'::jsonb, 'ticked, voted, confirmed: ' || coalesce(got::text, 'null'));
+  -- review 115: a payment of b's that the receiver says has not arrived is b's to answer, after "confirm" and before "pay"
+  INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at) VALUES (t2, b, a, 3, 'GBP', 'marked_paid', now(), b, now());
+  got := pg_temp.rh_needs(b, t2);
+  PERFORM pg_temp.rh_rec('rule.respond_payment', got = '{"a": 3, "i": [{"kind": "respond_payment", "n": 1}, {"kind": "pay", "n": 1}, {"kind": "todos", "n": 1}]}'::jsonb, 'flagged as not arrived: ' || coalesce(got::text, 'null'));
+  -- a deleted account's left-over sign-in is told nothing (the call works and the list is empty)
+  UPDATE public.users SET deleted_at = now() WHERE id = b;
+  got := pg_temp.rh_call(b, 'authenticated', 'select public.my_dashboard()');
+  PERFORM pg_temp.rh_owner();
+  PERFORM pg_temp.rh_rec('see.deleted_account_nothing', (got ->> 'ok')::boolean AND got -> 'r' = '[]'::jsonb, 'marked deleted: an empty list');
+  UPDATE public.users SET deleted_at = NULL WHERE id = b;
   UPDATE public.trip_participants SET hidden_at = now() WHERE trip_id = t2 AND user_id = b;
   got := pg_temp.rh_needs(b, t2);
   PERFORM pg_temp.rh_rec('change.hidden', got = '{"a": 0, "i": []}'::jsonb, 'hidden from the list: ' || coalesce(got::text, 'null'));

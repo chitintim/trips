@@ -1,4 +1,4 @@
--- Undoes 20261224120000_invites_and_replies_for_someone.sql. WHO WROTE EACH REPLY IS LOST (the replies themselves and the activity lines stay).
+-- Undoes 20261224120000_invites_and_replies_for_someone.sql. WHO WROTE EACH REPLY AND EVERY "show this on the invitation" TICK ARE LOST (the replies themselves and the activity lines stay).
 -- The app then stops offering "reply for someone" by itself (it looks for the columns), and the invitation page shows what it showed before.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -37,6 +37,7 @@ $$;
 CREATE TRIGGER guard_participant_self_update
   BEFORE UPDATE OF active, waitlist_offer_expires_at, role ON public.trip_participants
   FOR EACH ROW EXECUTE FUNCTION public.guard_participant_self_update();
+ALTER TABLE public.trips DROP COLUMN IF EXISTS message_on_invite;
 ALTER TABLE public.trip_participants DROP COLUMN IF EXISTS reply_set_by;
 ALTER TABLE public.trip_participants DROP COLUMN IF EXISTS reply_set_at;
 DROP FUNCTION IF EXISTS public.get_invitation_preview(text);

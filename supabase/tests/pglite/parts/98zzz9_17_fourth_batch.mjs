@@ -1,9 +1,9 @@
 // ======================================================================================================================================
-// THE FOURTH BATCH AS ONE (20261224090000 to 20261224120000, packages P13 to P16), on LIVE-SHAPED databases of its own (lib/liveDb.mjs):
+// THE FOURTH BATCH AS ONE (20261224090000 to 20261224130000, packages P13 to P16 and review 115's contact rules), on LIVE-SHAPED databases of its own (lib/liveDb.mjs):
 //   1. before AND after the money lockdown: each pre-flight says what it should, each rehearsal passes, each migration applies (twice) on the ones before it;
 //   2. the end state: grants, row security, and the deleted-account guard on EVERY table;
 //   3. the packages meeting: "Needs you" with the two email switches and replies written down; who reaches essentials and booking files
-//      (the access rules here are the packages' own; review 115 rules some of them to change, and this matrix changes with them);
+//      (the access rules here are review 115's);
 //      deleting an account with rows in every new table;
 //   4. the rollback files, newest first, leave the database as it was (bar the second email switch, kept on purpose), and the batch applies again.
 // ======================================================================================================================================
@@ -13,7 +13,7 @@
   const third = live.migrations().filter(f => f.slice(0, 14) > live.LIVE_NEWEST && f < '20261224')
   const lockdown = third.find(f => f.includes('money_lockdown'))
   const fourth = live.migrations().filter(f => f >= '20261224' && f < '20261225')
-  eq('fourth: four migrations, in this order', fourth.map(f => f.slice(0, 14)), ['20261224090000', '20261224100000', '20261224110000', '20261224120000'])
+  eq('fourth: five migrations, in this order', fourth.map(f => f.slice(0, 14)), ['20261224090000', '20261224100000', '20261224110000', '20261224120000', '20261224130000'])
   const fileFor = (mig, kind) => 'rehearsal/' + mig.replace('.sql', `_${kind}.sql`)
 
   const build = async () => {
@@ -40,6 +40,7 @@
     '20261224100000': rows => rows.filter(r => 'ok' in r).length === 3 && rows.filter(r => 'ok' in r).every(r => r.ok === true),
     '20261224110000': rows => ['table_free', 'lifecycle_applied', 'delete_trip_as_expected', 'file_lock_as_expected', 'bucket_private_and_limited', 'cron_present'].every(k => rows[0]?.[k] === true),
     '20261224120000': rows => ['preview_is_expected', 'guard_is_expected', 'columns_free', 'set_reply_for_free', 'trigger_name_free'].every(k => rows[0]?.[k] === true),
+    '20261224130000': rows => ['handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => rows[0]?.[k] === true),
   }
   let state
   for (const lockdownFirst of [false, true]) {
@@ -65,7 +66,7 @@
       // rollbacks are checked on this one, which has not been written to
       for (const f of [...fourth].reverse()) eq(`fourth: ${f.slice(0, 14)} rollback runs`, await w.apply(read(fileFor(f, 'rollback')).replace(/^(BEGIN|COMMIT);/gm, '')), null)
       const after = await catalogue(w.d)
-      eq('fourth: after all four rollbacks nothing from before is missing or changed', before.filter(l => !after.includes(l)), [])
+      eq('fourth: after all five rollbacks nothing from before is missing or changed', before.filter(l => !after.includes(l)), [])
       eq('fourth: and only the second email switch and its guard are left, on purpose', after.filter(l => !before.includes(l)).map(l => l.replace(/ [0-9a-f]{32}.*$/, '')),
         ['column users.personal_emails_enabled', 'function guard_email_choices()', 'trigger users guard_email_choices'])
       for (const f of fourth) eq(`fourth: ${f.slice(0, 14)} applies again after the rollbacks`, await w.apply(read('migrations/' + f)), null)
@@ -188,8 +189,8 @@
       return [codes.e ? 'refused' : codes.r.j === null ? '-' : 'read', direct.e ? 'refused' : direct.r.n ? 'read' : '-', save.e ? '-' : 'write', booking.e ? 'refused' : booking.r.n ? 'see' : '-', stored.e ? 'refused' : stored.r.n ? 'open' : '-'].join(' ')
     }
     const matrix = [
-      ['organiser', P(1), 'read read write see open'], ['going', P(2), 'read read - see open'], ['waitlisted', P(3), '- - - see open'], ['not going', P(4), '- - - see open'],
-      ['left', P(5), '- - - - -'], ['removed', P(6), '- - - - -'], ['not sure', P(7), '- - - see open'], ['no reply', P(8), '- - - see open'],
+      ['organiser', P(1), 'read read write see open'], ['going', P(2), 'read read - see open'], ['waitlisted', P(3), '- - - see -'], ['not going', P(4), '- - - see -'],
+      ['left', P(5), '- - - - -'], ['removed', P(6), '- - - - -'], ['not sure', P(7), '- - - see -'], ['no reply', P(8), '- - - see -'],
       ['organiser of another trip', P(9), '- - - - -'], ['on no trip', P(10), '- - - - -'], ['signed out', 'anon', 'refused refused - refused -'],
     ]
     for (const [k, uid, want] of matrix) eq(`matrix (codes, direct select, write, booking, file): ${k}`, await row(uid, t, file), want)

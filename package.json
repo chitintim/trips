@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "TZ=UTC vitest run",
     "test:editor-table": "TZ=UTC EDITOR_TABLE_DEPTH=4 vitest run src/features/expenses/editor/editorTable.test.ts",
-    "test:db": "node supabase/tests/pglite/run.mjs all"
+    "test:db": "node supabase/tests/pglite/run.mjs all && node src/features/expenses/editor/db/run.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "~2.101.1",

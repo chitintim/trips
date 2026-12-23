@@ -1,3 +1,4 @@
+// Run by db/run.mjs after the parts of supabase/tests/pglite/parts, in the same module: `db`, `ok`, `eq`, `call`, `U` and the rest come from them.
 // ======================================================================================================================================
 // THE EXPENSE EDITOR AGAINST THE REAL DATABASE FUNCTIONS. The editor's own modules (state, payload builders, "who is affected") are loaded and driven
 // on receipts held here, and what they say is compared with what the functions then do:
@@ -23,6 +24,7 @@
   const ME = 9901, BO = 9902, CY = 9903, DEE = 9904
   const EVERY = [ME, BO, CY, DEE]
   const NAME = { [U(ME)]: 'Alex', [U(BO)]: 'Bo', [U(CY)]: 'Cy', [U(DEE)]: 'Dee' }
+  for (const n of EVERY) await q(`insert into auth.users(id) values ($1) on conflict do nothing`, [U(n)])
   for (const n of EVERY) await q(`insert into users(id, full_name) values ($1,$2) on conflict (id) do nothing`, [U(n), NAME[U(n)]])
   await q(`insert into trips(id, name, location, base_currency, created_by, start_date, end_date) values ($1,'editor','x','GBP',$2,'2027-02-01','2027-02-10') on conflict (id) do nothing`, [TRIP, U(ME)])
   for (const n of EVERY) await q(`insert into trip_participants(trip_id, user_id, role, active) values ($1,$2,$3,true) on conflict do nothing`, [TRIP, U(n), n === ME ? 'organizer' : 'participant'])
@@ -77,6 +79,8 @@
     next: { currency: save.payload.currency, paidBy: save.payload.paid_by, people: save.payload.participant_ids === undefined ? 'keep' : save.payload.participant_ids, lines: save.lines },
   })
   const reitemise = (ed, save, preview) => call(ME, `select reitemize_expense($1,$2::jsonb,$3::jsonb,$4) j`, [ed.editing.id, JSON.stringify(RUN.toRpcHeader(save.payload)), JSON.stringify(RUN.toRpcLines(save.lines)), preview])
+  /** As the editor writes it: with the version of the copy it was worked out from. */
+  const reitemiseAt = (ed, save, version) => call(ME, `select reitemize_expense($1,$2::jsonb,$3::jsonb,false,$4::timestamptz) j`, [ed.editing.id, JSON.stringify(RUN.toRpcHeader(save.payload)), JSON.stringify(RUN.toRpcLines(save.lines)), version])
 
   /** Save for real and check the prediction against what happened to everybody but the person saving. Returns what changed. */
   const saveAndCompare = async (label, ed) => {
@@ -195,6 +199,7 @@
     const n = k => Math.floor(rand() * k)
     const FORMER = 9905
     NAME[U(FORMER)] = 'Eve'
+    await q(`insert into auth.users(id) values ($1) on conflict do nothing`, [U(FORMER)])
     await q(`insert into users(id, full_name) values ($1,'Eve') on conflict (id) do nothing`, [U(FORMER)])
     /** The snapshot the app reads (freshReceipt.ts), from this database. */
     const snapshot = async id => {
@@ -400,7 +405,7 @@
     const writeItems = async ed => {
       const s = await itemsSave(ed)
       const header = R.changedOnly(RUN.toRpcHeader(s.payload), ed.editing)
-      return call(ME, `select reitemize_expense($1,$2::jsonb,$3::jsonb,false) j`, [ed.editing.id, JSON.stringify(header), JSON.stringify(RUN.toRpcLines(s.lines))])
+      return call(ME, `select reitemize_expense($1,$2::jsonb,$3::jsonb,false,$4::timestamptz) j`, [ed.editing.id, JSON.stringify(header), JSON.stringify(RUN.toRpcLines(s.lines)), ed.editing.updated_at])
     }
     const itemKinds = Object.keys(ITEMS)
     for (let trial = 0; trial < 120; trial++) {
@@ -453,49 +458,96 @@
     ok(`editor: saves: every case was met ${JSON.stringify(tally)}`, tally.plain > 150 && tally.items > 100 && tally.conflicts > 40 && tally.twice > 50, tally)
   }
 
-  // ---- the server itself does not refuse a stale itemised save (a later server release: reitemize_expense takes no expected state) -------------------
+  // ---- split -> items -> split -> items, with the amounts read back ----------------------------------------------------------------------------
   {
-    await setActive(CY, true)
-    const x = await receipt({ claimers: [] })
-    const ed = await openEditor(x.id)
-    const save = await itemsSave(editItems(ed, items => ({ ...items, adjustments: { ...items.adjustments, tipMinor: 900 } })))
-    const stampOf0 = async id => (await q(`select updated_at::text s from expenses where id=$1`, [id]))[0].s
-    const stamp = async () => (await q(`select updated_at::text s from expenses where id=$1`, [x.id]))[0].s
-    // What moves expenses.updated_at, which is what a later reitemize_expense could compare.
-    const moved = async (label, act, expected) => {
-      const before = await stamp()
-      const r = await act()
-      ok(`editor: ${label}: accepted`, !r?.e, r?.e?.message)
-      eq(`editor: ${label}: ${expected ? 'moves' : 'does not move'} expenses.updated_at`, (await stamp()) !== before, expected)
-    }
-    await moved('a claim', () => SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [U(BO)] }]), true)
-    await moved('an unclaim', () => SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [] }]), true)
-    await SET(ME, x.id, [{ line_item_id: x.lines[1], user_ids: [U(BO)] }])
-    await respond(x.id, CY, 'done')
-    // "That's everything", as a person says it (respond_to_receipt), does NOT move it: the app compares the answers themselves before it writes.
-    for (const [who, make] of [[CY, { claimers: [] }], [BO, { claimers: [BO] }], [CY, { claimers: [BO], leftovers: true }]]) {
-      const y = await receipt(make)
-      await q(`select public._receipt_resplit_table_items($1)`, [y.id])
-      const was = await stampOf0(y.id)
-      const r = await call(who, `select respond_to_receipt($1,'done')`, [y.id])
-      eq(`editor: "That's everything" leaves expenses.updated_at alone (${JSON.stringify(make)})`, [r.e?.message ?? null, await stampOf0(y.id) === was], [null, true])
-    }
-    const extra = await receipt({ claimers: [] })
+    for (const u of EVERY) await setActive(u, true)
     const stampOf = async id => (await q(`select updated_at::text s from expenses where id=$1`, [id]))[0].s
-    const was = await stampOf(extra.id)
-    const shared = await SHARE(ME, extra.id, 'everyone')
-    eq('editor: sharing the leftovers moves expenses.updated_at', [!shared.e, (await stampOf(extra.id)) !== was], [true, true])
-    await moved('somebody leaving the trip', async () => { await setActive(CY, false) }, false)
-    await setActive(CY, true)
-    await q(`update expenses set claims_closed_at = null where id=$1`, [x.id])
-    await q(`delete from expense_item_claims where expense_id=$1 and user_id = $2`, [x.id, U(CY)])
-    const out = await reitemise(ed, save, false)
-    ok('editor: a claim made since the form opened: the database accepts the stale save', !out.e, out.e?.message)
-    const edited = await openEditor(x.id)
-    const later = await itemsSave(edited)
-    await q(`update expenses set description = 'changed elsewhere', updated_at = now() + interval '1 second' where id=$1`, [x.id])
-    const again = await reitemise(edited, later, false)
-    ok("editor: another person's edit since the form opened: the database accepts that too", !again.e, again.e?.message)
+    const splitsOf = async id => (await q(`select user_id::text u, amount::float a from expense_splits where expense_id=$1 order by user_id`, [id])).map(r => [r.u, r.a])
+    const linesOf = async id => (await q(`select name_original n, total_amount::float t from expense_line_items where expense_id=$1 order by line_number`, [id])).map(r => [r.n, r.t])
+    const amountOf = async id => (await q(`select amount::float a from expenses where id=$1`, [id]))[0].a
+    const save = (payload, splits, id, stamp) => call(ME, `select save_expense($1::jsonb,$2::jsonb,$3,$4::timestamptz)`, [JSON.stringify(payload), splits ? JSON.stringify(splits) : null, id, stamp])
+    const three = a => [ME, BO, CY].map((u, i) => ({ user_id: U(u), amount: a[i], split_type: 'equal' }))
+    const newPlain = async () => {
+      const id = (await q(`select gen_random_uuid()::text i`))[0].i
+      const r = await save({ trip_id: TRIP, paid_by: U(ME), amount: 60, currency: 'GBP', description: 'Taxi', category: 'transport', payment_date: '2027-02-02' }, three([20, 20, 20]), id, null)
+      if (r.e) throw r.e
+      return id
+    }
+    const typed = (ed, rows) => rows.reduce((acc, [name, total]) => editItems(acc, it => {
+      const next = it.lineItems.length === 1 && !it.lineItems[0].lineTotal ? it : I.addLineItem(it)
+      const l = next.lineItems.at(-1)
+      return I.setLineAmount({ ...next, lineItems: next.lineItems.map(v => (v === l ? { ...v, nameOriginal: name } : v)) }, l.lineNumber, 'lineTotal', total)
+    }), ed)
+    const toItems = async (id, rows) => {
+      const ed = typed(run(await openEditor(id), { type: 'openItems' }), rows)
+      return reitemiseAt(ed, await itemsSave(ed), ed.editing.updated_at)
+    }
+    /** The component's conversion back: the whole plain expense and its split, guarded by the version. */
+    const plainAgain = async (id, extra = {}) => {
+      let ed = await openEditor(id)
+      ed = run(ed, { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } })
+      const draft = P.asSeen(ed.state.draft, P.allowedPeople(ed.editing, ed.active))
+      const full = PAY.buildExpensePayload({ ...draft, participantIds: [ME, BO, CY].map(U) }, Number(draft.amount), ed.editing.receipt_url, null, { includeParticipantIds: false })
+      const splits = PAY.buildSplitRows({ ...draft, participantIds: [ME, BO, CY].map(U) }, Number(draft.amount), { fx_rate: null }, 'GBP')
+      return call(ME, `select convert_to_plain_expense($1,$2::jsonb,$3::jsonb,$4::timestamptz)`, [id, JSON.stringify({ ...full, ...extra }), JSON.stringify(splits), ed.editing.updated_at])
+    }
+    const id = await newPlain()
+    for (const [round, rows, total, each] of [[1, [['out', '40'], ['back', '26']], 66, 22], [2, [['meal', '50'], ['wine', '31']], 81, 27]]) {
+      const there = await toItems(id, rows)
+      eq(`editor: round ${round}: split to items is written`, [there.e?.message ?? null, await amountOf(id), await linesOf(id), await splitsOf(id)], [null, total, rows.map(([n, t]) => [n, Number(t)]), []])
+      // What the current-look app still sends, and this editor no longer does: refused, nothing changed.
+      const refused = await plainAgain(id, { status: null, ai_parsed: false })
+      eq(`editor: round ${round}: items to split with status and ai_parsed is refused`, [refused.e?.hint, (await linesOf(id)).length], ['bad_expense', rows.length])
+      const back = await plainAgain(id)
+      eq(`editor: round ${round}: items to split is written`, [back.e?.message ?? null, await amountOf(id), await linesOf(id), await splitsOf(id)], [null, total, [], [ME, BO, CY].map(u => [U(u), each])])
+    }
+
+    // ---- another person's write between the last read and the write, on every route: refused, theirs stands -------------------------------------
+    const newReceipt = async () => (await mkExpense({ trip: TRIP, payer: ME, amount: 75, currency: 'GBP', desc: 'Dinner', tagged: [ME, BO, CY], lines: [['soup', 1, 10], ['fish', 1, 20], ['wine', 1, 45]] })).id
+    const editLines = async (id, fn) => { const ed = editItems(await openEditor(id), fn); const r = await reitemiseAt(ed, await itemsSave(ed), ed.editing.updated_at); if (r.e) throw r.e }
+    const rename = async id => { const r = await save({ description: 'renamed by them' }, null, id, await stampOf(id)); if (r.e) throw r.e }
+    const OTHERS = {
+      items: {
+        'adds a £9 line': id => editLines(id, it => { const next = I.addLineItem(it); const l = next.lineItems.at(-1); return I.setLineAmount({ ...next, lineItems: next.lineItems.map(v => (v === l ? { ...v, nameOriginal: 'dessert' } : v)) }, l.lineNumber, 'lineTotal', '9') }),
+        're-prices wine £45 to £30': id => editLines(id, it => I.setLineAmount(it, it.lineItems[2].lineNumber, 'lineTotal', '30')),
+        'renames': rename,
+        'claims': async id => { const line = (await q(`select id::text from expense_line_items where expense_id=$1 order by line_number limit 1`, [id]))[0].id; const r = await SET(ME, id, [{ line_item_id: line, user_ids: [U(BO)] }]); if (r.e) throw r.e },
+        "says That's everything": async id => { const r = await call(CY, `select respond_to_receipt($1,'done')`, [id]); if (r.e) throw r.e },
+        'shares the leftovers': async id => { const r = await SHARE(ME, id, 'everyone'); if (r.e) throw r.e },
+      },
+      plain: {
+        renames: rename,
+        'changes the split': async id => { const r = await save({ description: 'Taxi' }, [ME, BO, CY].map((u, i) => ({ user_id: U(u), amount: [30, 10, 20][i], split_type: 'custom' })), id, await stampOf(id)); if (r.e) throw r.e },
+        'turns it into items': async id => { const r = await toItems(id, [['theirs', '90']]); if (r.e) throw r.e },
+      },
+    }
+    const state = async id => JSON.stringify([await q(`select description, amount::float a, paid_by::text p, updated_at::text u from expenses where id=$1`, [id]), await linesOf(id), await splitsOf(id), await q(`select user_id::text u, quantity_claimed::float n from expense_item_claims where expense_id=$1 order by 1, 2`, [id])])
+    /** My save, worked out from what I read; it is returned as a function so that somebody else can act between the two. */
+    const ROUTES = {
+      'items: header only (save_expense)': ['items', async id => { const at = await stampOf(id); return () => save({ description: 'mine' }, null, id, at) }],
+      'items: lines (reitemize_expense)': ['items', async id => { const ed = editItems(await openEditor(id), it => ({ ...it, adjustments: { ...it.adjustments, tipMinor: 900 } })); const s = await itemsSave(ed); return () => reitemiseAt(ed, s, ed.editing.updated_at) }],
+      'items to split (convert_to_plain_expense)': ['items', async id => { const at = await stampOf(id); return () => call(ME, `select convert_to_plain_expense($1,$2::jsonb,$3::jsonb,$4::timestamptz)`, [id, JSON.stringify({ description: 'mine', amount: 75 }), JSON.stringify(three([25, 25, 25])), at]) }],
+      'plain: header or split (save_expense)': ['plain', async id => { const at = await stampOf(id); return () => save({ description: 'mine' }, three([20, 20, 20]), id, at) }],
+      'split to items (reitemize_expense)': ['plain', async id => { const ed = typed(run(await openEditor(id), { type: 'openItems' }), [['mine', '60']]); const s = await itemsSave(ed); return () => reitemiseAt(ed, s, ed.editing.updated_at) }],
+    }
+    let tried = 0
+    for (const [route, [kind, prepare]] of Object.entries(ROUTES)) {
+      for (const [what, act] of Object.entries(OTHERS[kind])) {
+        const x = kind === 'items' ? await newReceipt() : await newPlain()
+        const write = await prepare(x)
+        await act(x)
+        const theirs = await state(x)
+        const out = await write()
+        // A conversion of claimed items is refused either way; what matters is that nothing of theirs is lost.
+        eq(`editor: between my read and my write on "${route}", somebody ${what}: refused and theirs stands`, [out.e?.hint, await state(x) === theirs], ['stale', true])
+        tried++
+      }
+    }
+    ok(`editor: every route met every other write (${tried})`, tried === 24, tried)
+    // A tab open on today's front end sends no version and is taken as before.
+    const old = await openEditor(await newReceipt())
+    await rename(old.editing.id)
+    ok('editor: without a version the save is taken as before', !(await reitemise(old, await itemsSave(old), false)).e)
   }
 
   await setActive(CY, true)

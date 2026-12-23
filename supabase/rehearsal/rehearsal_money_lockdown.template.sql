@@ -80,7 +80,7 @@ DO $rh$
 DECLARE
   t uuid := pg_temp.u('trip'); o uuid := pg_temp.u('o'); p uuid := pg_temp.u('p'); b uuid := pg_temp.u('b'); d uuid := pg_temp.u('d'); r uuid := pg_temp.u('r'); x uuid := pg_temp.u('x');
   e1 uuid := gen_random_uuid(); e2 uuid := gen_random_uuid();
-  j jsonb; v_exp jsonb; v_split jsonb; v_lines jsonb; v_beer uuid; v_pizza uuid;
+  j jsonb; v_exp jsonb; v_split jsonb; v_lines jsonb; v_beer uuid; v_pizza uuid; v_seen timestamptz;
 BEGIN
   v_exp := jsonb_build_object('trip_id', t, 'paid_by', p, 'amount', 30, 'currency', 'GBP', 'description', 'Rehearsal dinner', 'payment_date', '2026-12-20');
   v_split := jsonb_build_array(jsonb_build_object('user_id', p, 'amount', 10, 'split_type', 'equal'), jsonb_build_object('user_id', b, 'amount', 10, 'split_type', 'equal'), jsonb_build_object('user_id', d, 'amount', 10, 'split_type', 'equal'));
@@ -111,6 +111,26 @@ BEGIN
   j := pg_temp.good('receipt.deadline', pg_temp.rh_call(NULL, format('select public.apply_receipt_deadline(%L::uuid)', e2), 'service_role'));
   PERFORM pg_temp.rh_rec('receipt.deadline_applied', (j ->> 'applied')::boolean, j::text);
   PERFORM pg_temp.good('receipt.reopen', pg_temp.rh_call(p, format('select public.reopen_receipt_claims(%L::uuid, NULL)', e2)));
+  -- the expense's version: each change to what people owe moves it, and a re-itemise that carries the old one is refused and writes nothing
+  v_seen := pg_temp.stamp(e2);
+  PERFORM pg_temp.good('version.claim', pg_temp.rh_call(b, format('select public.set_my_receipt_claims(%L::uuid, %L::jsonb)', e2, jsonb_build_array(jsonb_build_object('line_item_id', v_beer, 'quantity', 1)))));
+  PERFORM pg_temp.rh_rec('version.claim_moved', pg_temp.stamp(e2) > v_seen);
+  PERFORM pg_temp.bad('version.stale_after_claim', pg_temp.rh_call(p, format('select public.reitemize_expense(%L::uuid, %L::jsonb, %L::jsonb, false, %L::timestamptz)', e2, '{}', jsonb_set(v_lines, '{0,id}', to_jsonb(v_beer)), v_seen)), 'stale');
+  PERFORM pg_temp.rh_rec('version.stale_wrote_nothing', (SELECT count(*) = 2 AND count(*) FILTER (WHERE id IN (v_beer, v_pizza)) = 2 FROM public.expense_line_items WHERE expense_id = e2)
+    AND (SELECT quantity_claimed = 1 FROM public.expense_item_claims WHERE line_item_id = v_beer AND user_id = b));
+  PERFORM pg_temp.good('version.undo', pg_temp.rh_call(b, format('select public.respond_to_receipt(%L::uuid, %L)', e2, 'undo')));
+  v_seen := pg_temp.stamp(e2);
+  PERFORM pg_temp.good('version.done', pg_temp.rh_call(b, format('select public.respond_to_receipt(%L::uuid, %L)', e2, 'done')));
+  PERFORM pg_temp.rh_rec('version.answer_moved', pg_temp.stamp(e2) > v_seen);
+  PERFORM pg_temp.bad('version.stale_after_answer', pg_temp.rh_call(p, format('select public.reitemize_expense(%L::uuid, %L::jsonb, %L::jsonb, true, %L::timestamptz)', e2, '{}', v_lines, v_seen)), 'stale');
+  v_seen := pg_temp.stamp(e2);
+  PERFORM pg_temp.good('version.leftovers', pg_temp.rh_call(p, format('select public.share_receipt_leftovers(%L::uuid, %L)', e2, 'payer')));
+  PERFORM pg_temp.rh_rec('version.leftovers_moved', pg_temp.stamp(e2) > v_seen);
+  v_seen := pg_temp.stamp(e2);
+  j := pg_temp.good('version.fresh', pg_temp.rh_call(p, format('select public.reitemize_expense(%L::uuid, %L::jsonb, %L::jsonb, false, %L::timestamptz)', e2, '{}', jsonb_set(jsonb_set(v_lines, '{0,id}', to_jsonb(v_beer)), '{1,id}', to_jsonb(v_pizza)), v_seen)));
+  PERFORM pg_temp.rh_rec('version.fresh_answers_new_stamp', (j ->> 'updated_at')::timestamptz = pg_temp.stamp(e2) AND pg_temp.stamp(e2) > v_seen, j::text);
+  PERFORM pg_temp.rh_rec('version.one_signature', (SELECT count(*) = 1 FROM pg_proc WHERE proname = 'reitemize_expense' AND pronamespace = 'public'::regnamespace)
+    AND NOT has_function_privilege('anon', 'public.reitemize_expense(uuid,jsonb,jsonb,boolean,timestamptz)', 'EXECUTE'));
   PERFORM pg_temp.good('receipt.reitemise', pg_temp.rh_call(p, format('select public.reitemize_expense(%L::uuid, %L::jsonb, %L::jsonb, false)', e2, '{}', jsonb_set(v_lines, '{0,id}', to_jsonb(v_beer)))));
   PERFORM pg_temp.bad('convert.claimed', pg_temp.rh_call(p, format('select public.convert_to_plain_expense(%L::uuid, %L::jsonb, %L::jsonb, %L::timestamptz)', e2, '{"amount":22}', v_split, pg_temp.stamp(e2))), 'has_claims');
   DELETE FROM public.expense_item_claims WHERE expense_id = e2;

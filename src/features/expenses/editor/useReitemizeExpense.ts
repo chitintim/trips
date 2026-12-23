@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { callRpc } from '../../../lib/queries/useExpenses'
+import { callRpc, refreshAfterSaveError } from '../../../lib/queries/useExpenses'
 import { invalidateReceiptTable } from '../../../lib/queries/useReceiptTable'
 import type { ItemizedSaveLine } from '../itemized/itemizedState'
 import { previewReitemize, runReitemize, ReitemizeError, type ReitemizeOutcome, type ReitemizeSaveResult } from './reitemizeRun'
@@ -12,6 +12,10 @@ export interface ReitemizeParams {
   /** An edit: the header keys this person changed. */
   headerKeys?: string[]
   allocationCode: string
+  /** The `updated_at` the form was opened with. */
+  expectedUpdatedAt?: string | null
+  /** Called as soon as the items are written, with the expense's new version: a later step can still fail, and the form must not then call its own write somebody else's. */
+  onWritten?: (updatedAt: string) => void
 }
 
 export interface ReitemizeResult extends ReitemizeSaveResult {
@@ -20,7 +24,7 @@ export interface ReitemizeResult extends ReitemizeSaveResult {
 }
 
 /** What a save would clear, asked at Save time (writes nothing). */
-export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems' | 'headerKeys'>): Promise<ReitemizeOutcome> {
+export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId' | 'expense' | 'lineItems' | 'headerKeys' | 'expectedUpdatedAt'>): Promise<ReitemizeOutcome> {
   return previewReitemize(callRpc, params)
 }
 
@@ -32,8 +36,9 @@ export function previewReitemizeExpense(params: Pick<ReitemizeParams, 'expenseId
 export function useReitemizeExpense(tripId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ expenseId, expense, lineItems, headerKeys, allocationCode }: ReitemizeParams): Promise<ReitemizeResult> => {
-      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems, headerKeys })
+    mutationFn: async ({ expenseId, expense, lineItems, headerKeys, allocationCode, expectedUpdatedAt, onWritten }: ReitemizeParams): Promise<ReitemizeResult> => {
+      const saved = await runReitemize(callRpc, { expenseId, expense, lineItems, headerKeys, expectedUpdatedAt })
+      if (saved.updatedAt) onWritten?.(saved.updatedAt)
 
       // The existing share link, or (when the database says there is none, `needs_link`) a new one with the code made here.
       const { data, error } = await callRpc('ensure_claim_link', { p_expense_id: expenseId, p_code: allocationCode })
@@ -43,5 +48,6 @@ export function useReitemizeExpense(tripId: string) {
     // The claim page reads outside the trip expenses prefix (['claimLink', code], ['expenseClaims', id], ['expense', id]), and the to-dos
     // and balances live under 'actions' / 'settlements': refresh all of them so the claim page never shows the old items or total.
     onSuccess: (_result, vars) => invalidateReceiptTable(queryClient, tripId, vars.expenseId),
+    onError: (err) => refreshAfterSaveError(queryClient, tripId, err),
   })
 }

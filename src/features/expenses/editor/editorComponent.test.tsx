@@ -298,7 +298,10 @@ describe('what the component saves, path by path', () => {
     // It gives the others a share they did not have: said first.
     expect(screen.getByText(/What others owe on this changes: Sam ¥0 becomes ¥1,500\./)).toBeTruthy()
     await click('Save anyway')
-    expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000, status: null }, splits: [{ amount: 1500 }, { amount: 1500 }] })
+    expect(writes.convert.mock.calls[0][0]).toMatchObject({ expense: { amount: 3000 }, splits: [{ amount: 1500 }, { amount: 1500 }] })
+    // The database sets these two itself and refuses them from the app.
+    expect(Object.keys(writes.convert.mock.calls[0][0].expense)).not.toEqual(expect.arrayContaining(['status']))
+    expect(writes.convert.mock.calls[0][0].expense).not.toHaveProperty('ai_parsed')
   })
 
   it('a saved itemised expense with claims cannot leave "Itemised"', async () => {
@@ -995,5 +998,111 @@ describe('seventh review: a save writes only what this person changed, relative 
     writes.reitemise.mockResolvedValue({ code: 'c', clearedUserIds: ['u2'], reconfirmUserIds: [] })
     await tipAndSave()
     expect(screen.getByRole('button', { name: 'Open the expense' })).toBeTruthy()
+  })
+})
+
+describe('eighth review', () => {
+  const typeItems = async () => {
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Cab there')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '12')
+  }
+  const sentNames = () => writes.reitemise.mock.calls[0][0].lineItems.map((l: { name_original: string }) => l.name_original)
+  const save = () => click('Save, then who had what')
+  const confirmIfAsked = async () => {
+    if (screen.queryByRole('button', { name: 'Save anyway' })) await click('Save anyway')
+  }
+
+  it.each([
+    ['a rename', { description: 'Cab' }],
+    ['the payer', { paid_by: 'u2' }],
+    ['the date', { payment_date: '2026-03-05' }],
+  ])('a split being turned into items keeps the typed items through %s by somebody else', async (_what, change) => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = { expense: { ...change, updated_at: 'z' } }
+    await typeItems()
+    await save()
+    await click('Continue editing')
+    expect(itemNames()).toEqual(['Cab there'])
+    await save()
+    await confirmIfAsked()
+    expect(sentNames()).toEqual(['Cab there'])
+    expect(writes.reitemise.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'z' })
+  })
+
+  const theirAmount = { expense: { amount: 20, splits: [{ user_id: 'u1', split_type: 'equal', amount: 10 }, { user_id: 'u2', split_type: 'equal', amount: 10 }], updated_at: 'z' } }
+
+  it('their new amount against my typed items is a choice; keeping mine writes the items', async () => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = theirAmount
+    await typeItems()
+    await save()
+    await click(/^Keep yours: £12\.00 by items \(Cab there £12\.00\)/)
+    await click('Continue editing')
+    await save()
+    await confirmIfAsked()
+    expect(sentNames()).toEqual(['Cab there'])
+  })
+
+  it('choosing theirs drops my items, and nothing is then called saved', async () => {
+    editor({ editingExpense: savedTaxi() })
+    server.early = true
+    server.now = theirAmount
+    await typeItems()
+    await save()
+    await click(/^Use theirs: £20\.00/)
+    await click('Continue editing')
+    await submit()
+    expect(screen.getByText('Nothing to change')).toBeTruthy()
+    expect(screen.queryByText('Expense updated')).toBeNull()
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
+  it('a split turned into items is written against the version it was checked on', async () => {
+    editor({ editingExpense: savedTaxi({ updated_at: 'v1' }) })
+    await typeItems()
+    await save()
+    await confirmIfAsked()
+    expect(writes.reitemise.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'v1' })
+  })
+
+  it('refused by the database at the write: what they saved is put up, and nothing is called saved', async () => {
+    editor({ editingExpense: savedDinner() })
+    writes.reitemise.mockImplementationOnce(async () => {
+      server.now = { expense: { description: 'Lunch', updated_at: 'z' } }
+      throw Object.assign(new Error('stale'), { hint: 'stale' })
+    })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await save()
+    expect(screen.getByText('What it was for: was "Dinner", now "Lunch".')).toBeTruthy()
+    expect(screen.queryByText('Itemised expense updated')).toBeNull()
+  })
+
+  it('refused at the preview by a claim: Save is asked for again, then goes through', async () => {
+    editor({ editingExpense: savedDinner({ claims: [{ line_item_id: 'l1', user_id: 'u1', quantity_claimed: 1, amount_owed: 3000 }] }) })
+    writes.preview.mockRejectedValueOnce(Object.assign(new Error('stale'), { hint: 'stale' }))
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await save()
+    expect(screen.getAllByText(/Press Save again/).length).toBeGreaterThan(0)
+    expect(writes.reitemise).not.toHaveBeenCalled()
+    await save()
+    expect(writes.reitemise).toHaveBeenCalledTimes(1)
+  })
+
+  it('my own write followed by a failure is not then called somebody else\'s', async () => {
+    editor({ editingExpense: savedDinner() })
+    const mine = { line_items: [{ ...savedDinner().line_items[0], unit_price: 3300, subtotal: 3300, total_amount: 3300 }], amount: 3300, updated_at: 'mine' }
+    writes.reitemise.mockImplementationOnce(async (args: { onWritten?: (at: string) => void }) => {
+      server.now = { expense: mine }
+      args.onWritten?.('mine')
+      throw new Error("The receipt was saved, but we couldn't open its share link. Try again.")
+    })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await save()
+    await save()
+    expect(screen.queryByText('Someone else changed this')).toBeNull()
+    expect(writes.reitemise.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'mine' })
   })
 })

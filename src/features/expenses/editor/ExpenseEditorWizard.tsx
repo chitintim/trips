@@ -397,20 +397,25 @@ export function ExpenseEditorWizard({
     setTheirs({ stored: now, choices: {} })
     return null
   }
-  /** The database would not take a save over somebody else's: show theirs at once. */
-  const onSaveError = async (err: unknown) => {
-    if ((err as { hint?: unknown } | null)?.hint !== 'stale' || !editingExpense) return
-    await readStored().catch(() => null)
+  /** A save that did not go through. Refused as out of date (somebody acted between the last read and the write): theirs is put up at once. */
+  const saveFailed = async (err: unknown, message: string) => {
+    const stale = (err as { hint?: unknown } | null)?.hint === 'stale' && !!editingExpense
+    const now = stale ? await readStored().catch(() => undefined) : undefined
+    if (now === null) return // what they saved is on the screen
+    showToast({ type: 'error', message, description: now ? CHANGED_WHILE_DECIDING : errorText(err) })
   }
   const stateKey = (s: Snapshot) =>
     JSON.stringify([contentKey(s.expense), s.expense.updated_at, (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.amount_owed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort(), s.people.filter((p) => p.active !== false).map((p) => p.user_id).sort()])
   const merged = theirs && editingExpense ? rebase(draftOf(editingExpense), draft, draftOf(theirs.stored.expense), theirs.choices, (id) => nameOf(id)) : null
-  const takeTheirs = async () => {
-    if (!theirs || !merged || !editingExpense) return
-    const next = { ...editingExpense, ...theirs.stored.expense }
+  /** The form now sits on `next`, holding `values`. `keepScreen`: the person stays where they are (their own split is kept). */
+  const sitOn = (next: ExpenseWithDetails, values: ExpenseWizardDraft, keepScreen: boolean) => {
     const shape = draftOf(next)
-    run({ type: 'rebase', draft: merged.draft, saved: { lines: next.line_items.length, claims: next.claims.length, rate: { currency: next.currency, rate: shape.fxRateOverride }, items: shape.items } })
+    run({ type: 'rebase', draft: values, keepScreen, saved: { lines: next.line_items.length, claims: next.claims.length, rate: { currency: next.currency, rate: shape.fxRateOverride }, items: shape.items } })
     setHeld(next)
+  }
+  const takeTheirs = () => {
+    if (!theirs || !merged || !editingExpense) return
+    sitOn({ ...editingExpense, ...theirs.stored.expense }, merged.draft, !merged.theirSplit)
     setTheirs(null)
   }
   const rebaseSheet = merged && theirs && (
@@ -418,7 +423,7 @@ export function ExpenseEditorWizard({
       result={{ ...merged, changes: merged.changes }}
       choices={theirs.choices}
       onChoose={(id, side) => setTheirs({ ...theirs, choices: { ...theirs.choices, [id]: side } })}
-      onApply={() => void takeTheirs()}
+      onApply={takeTheirs}
       onClose={() => setTheirs(null)}
     />
   )
@@ -447,6 +452,13 @@ export function ExpenseEditorWizard({
       if (err instanceof ReceiptUploadError && err.canKeepOriginal) setUnreadable(file)
       throw err
     }
+  }
+
+  /** Nothing differs from what is stored: nothing is written, and nothing is called saved. */
+  const closeUnchanged = () => {
+    showToast({ type: 'info', message: 'Nothing to change' })
+    clearDraft()
+    handleClosed()
   }
 
   const handleSubmit = async (agreed = false) => {
@@ -486,9 +498,10 @@ export function ExpenseEditorWizard({
         const stored = await readStored()
         if (!stored) return
         const changed = changedOnly(buildItemizedHeaderEditPayload(seen, receiptUrl, { includeParticipantIds: participantsChanged }), stored.expense)
+        if (Object.keys(changed).length === 0) return closeUnchanged()
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: Object.keys(changed).length ? changed : { description: stored.expense.description },
+          expense: changed,
           expectedUpdatedAt: stored.expense.updated_at,
           skipSplits: true,
         })
@@ -582,15 +595,17 @@ export function ExpenseEditorWizard({
         // re-checks server-side as a defensive backstop.
         await convertFromItemizedExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: { ...full, status: null, ai_parsed: false },
+          // The database sets `status` and `ai_parsed` itself and refuses them from here.
+          expense: full,
           splits: splitRows,
           expectedUpdatedAt: was.updated_at,
         })
       } else {
         // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
+        if (Object.keys(changed).length === 0 && !writeSplits) return closeUnchanged()
         await updateExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: Object.keys(changed).length || writeSplits ? changed : { description: was.description },
+          expense: changed,
           ...(writeSplits ? { splits: splitRows } : { skipSplits: true }),
           expectedUpdatedAt: was.updated_at,
         })
@@ -600,8 +615,7 @@ export function ExpenseEditorWizard({
       clearDraft()
       handleClosed()
     } catch (err) {
-      void onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save expense", description: errorText(err) })
+      await saveFailed(err, "Couldn't save expense")
     } finally {
       setIsSaving(false)
     }
@@ -625,9 +639,10 @@ export function ExpenseEditorWizard({
       const stored = await readStored()
       if (!stored) return
       const changed = changedOnly(buildDetailsOnlyPayload(draft, receiptUrl), stored.expense)
+      if (Object.keys(changed).length === 0) return closeUnchanged()
       await updateExpense.mutateAsync({
         expenseId: editingExpense.id,
-        expense: Object.keys(changed).length ? changed : { description: stored.expense.description },
+        expense: changed,
         expectedUpdatedAt: stored.expense.updated_at,
         skipSplits: true,
       })
@@ -635,8 +650,7 @@ export function ExpenseEditorWizard({
       clearDraft()
       handleClosed()
     } catch (err) {
-      void onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save details", description: errorText(err) })
+      await saveFailed(err, "Couldn't save details")
     } finally {
       setIsSaving(false)
     }
@@ -719,7 +733,15 @@ export function ExpenseEditorWizard({
       return detail ? { userIds: [], detail } : null
     }
     said.current = check
-    const preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense: header, lineItems: params.lineItems, headerKeys: Object.keys(changedOnly(header, now.expense)) })
+    let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
+    try {
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense: header, lineItems: params.lineItems, headerKeys: Object.keys(changedOnly(header, now.expense)), expectedUpdatedAt: now.expense.updated_at })
+    } catch (err) {
+      if ((err as { hint?: unknown }).hint !== 'stale') throw err
+      // Somebody acted a moment ago: what they saved is put up, or (a claim, an answer) Save is asked for again.
+      if ((await readStored()) === null) throw Object.assign(new Error(GONE), { silent: true })
+      throw Object.assign(new Error(CHANGED_WHILE_DECIDING), { plain: true })
+    }
     // Only what happens to other people is asked about.
     const userIds = preview.clearedUserIds.filter((id) => id !== user.id)
     const reconfirmUserIds = preview.reconfirmUserIds.filter((id) => id !== user.id)
@@ -750,6 +772,7 @@ export function ExpenseEditorWizard({
       return false
     }
     setIsSaving(true)
+    let wrote = false
     try {
       const lineItems = params.lineItems.map((li, i) => ({
         line_number: i + 1,
@@ -785,7 +808,12 @@ export function ExpenseEditorWizard({
           expense: itemizedExpensePayload,
           lineItems: params.lineItems,
           headerKeys: Object.keys(changedOnly(itemizedExpensePayload, still.expense)),
+          // The version the warning was worked out from: the database refuses the write if anything has moved it since.
+          expectedUpdatedAt: still.expense.updated_at,
           allocationCode: code,
+          onWritten: () => {
+            wrote = true
+          },
         })
         // Nothing the database takes says which state the warning was worked out from, so look at what it did.
         if (said.current) {
@@ -836,8 +864,15 @@ export function ExpenseEditorWizard({
       if (goToWhoHadWhat) navigate(`/claim/${encodeURIComponent(goToWhoHadWhat)}?assign=1`)
       return true
     } catch (err) {
-      void onSaveError(err)
-      showToast({ type: 'error', message: "Couldn't save itemised expense", description: errorText(err) })
+      // The receipt itself was saved and a later step failed: the form now sits on what was written, or the next Save would call it somebody else's.
+      if (wrote && editingExpense) {
+        const now = await readFresh(editingExpense.id, trip.id).catch(() => null)
+        if (now) {
+          const next = { ...editingExpense, ...now.expense }
+          sitOn(next, draftOf(next), false)
+        }
+      }
+      await saveFailed(err, "Couldn't save itemised expense")
       return false
     } finally {
       setIsSaving(false)

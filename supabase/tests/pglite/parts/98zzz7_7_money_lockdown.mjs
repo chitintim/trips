@@ -277,6 +277,87 @@
     eq('a silly amount is refused', hint(await rpc(1, 'add_settlement_carryover', [TL, TS, U(4), U(2), 1.005, 'GBP'])), 'bad_amount')
   }
 
+  // ---- the expense's version: everything that changes what people owe moves updated_at, and reitemize_expense refuses an old one (hint stale, like save_expense)
+  {
+    const V = tid(70), W = tid(71)
+    const stampOf = async id => (await ow1(`select updated_at::text u from expenses where id=$1`, [id])).u
+    const made = await rpc(2, 'create_itemised_expense', [hdr, [line('Beer', 3, 10), line('Pizza', 1, 12)], 'CODE9770', V])
+    ok('version: a receipt', !made.e, made.e?.message)
+    eq('version: create answers the version that is stored', (await ow1(`select $1::timestamptz = updated_at x from expenses where id=$2`, [made.r.j.updated_at, V])).x, true)
+    const lineIds = async () => Object.fromEntries((await ow(`select name_original n, id from expense_line_items where expense_id=$1`, [V])).map(x => [x.n, x.id]))
+    const body = async (change = x => x) => {
+      const li = await lineIds()
+      return change([{ ...line('Beer', 3, 10), id: li.Beer }, { ...line('Pizza', 1, 12), id: li.Pizza }])
+    }
+    const re = (u, lines, at, preview = false) => call(u, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb,$3,$4::timestamptz) j`, [V, JSON.stringify(lines), preview, at])
+    const snap = async () => JSON.stringify([
+      await ow(`select id, name_original, total_amount from expense_line_items where expense_id=$1 order by line_number`, [V]),
+      await ow(`select line_item_id, user_id, amount_owed, leftover_amount from expense_item_claims where expense_id=$1 order by 1, 2`, [V]),
+      await ow(`select user_id, response from expense_claim_responses where expense_id=$1 order by 1`, [V])])
+
+    let at = await stampOf(V)
+    let mine = await body()
+    let q = await re(2, mine, at)
+    ok('version: the current one is accepted, and the answer carries the new one', !q.e && (await ow1(`select $1::timestamptz = updated_at and updated_at > $2::timestamptz x from expenses where id=$3`, [q.r.j.updated_at, at, V])).x, q.e?.message ?? q.r.j.updated_at)
+    eq('version: the used one is now stale', hint(await re(2, mine, at)), 'stale')
+    eq('version: stale for a preview too', hint(await re(2, mine, at, true)), 'stale')
+    at = await stampOf(V)
+    q = await re(2, await body(), at, true)
+    ok('version: a preview answers without a version and moves nothing', !q.e && !('updated_at' in q.r.j) && (await stampOf(V)) === at, q.e?.message)
+
+    // each change below is made by someone else after the payer read the expense: the payer's write is refused and the change stays
+    const changes = [
+      ['a claim', () => rpc(3, 'set_my_receipt_claims', [V, [{ line_item_id: ids.Beer, quantity: 1 }]])],
+      ['an unclaim', () => rpc(3, 'set_my_receipt_claims', [V, [{ line_item_id: ids.Beer, quantity: 0 }]])],
+      ['a share set by the organiser', () => SET(1, V, [{ line_item_id: ids.Pizza, user_ids: [U(3), U(4)] }])],
+      ['a "that\'s everything"', () => call(4, `select respond_to_receipt($1,'done') j`, [V])],
+      ['an answer taken back', () => call(4, `select respond_to_receipt($1,'undo') j`, [V])],
+      ['an "I wasn\'t there"', () => call(24, `select respond_to_receipt($1,'not_there') j`, [V])],
+      ['the leftovers shared', () => call(1, `select share_receipt_leftovers($1,'payer') j`, [V])],
+      ['a line added', async () => call(1, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb) j`, [V, JSON.stringify([...(await body()), line('Cake', 1, 5)])])],
+      ['a line re-priced', async () => call(1, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb) j`, [V, JSON.stringify((await body()).map((l, i) => (i ? { ...l, unit_price: 14, subtotal: 14, total_amount: 14 } : l)))])],
+      ['a line deleted', async () => call(1, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb) j`, [V, JSON.stringify((await body()).slice(0, 1))])],
+    ]
+    let ids = {}
+    for (const [what, change] of changes) {
+      ids = await lineIds()
+      at = await stampOf(V)
+      mine = [{ ...line('Beer', 3, 10), id: ids.Beer }]
+      const c = await change()
+      ok(`version: ${what} goes through`, !c.e, c.e?.message)
+      ok(`version: ${what} moves it`, (await ow1(`select updated_at > $1::timestamptz x from expenses where id=$2`, [at, V])).x)
+      const before = await snap()
+      eq(`version: after ${what} the old one is refused`, hint(await re(2, mine, at)), 'stale')
+      eq(`version: ... and nothing was written (${what})`, await snap(), before)
+      eq(`version: after ${what} save_expense refuses it too`, hint(await save(2, V, { description: 'Old form' }, null, at)), 'stale')
+    }
+    at = await stampOf(V)
+    await call(4, `select respond_to_receipt($1,'done') j`, [V])
+    at = await stampOf(V)
+    await call(4, `select respond_to_receipt($1,'done') j`, [V])
+    eq('version: the same answer given again changes nothing', await stampOf(V), at)
+    const h0 = (await ow1(`select count(*)::int n from expense_history where expense_id=$1`, [V])).n
+    await rpc(3, 'set_my_receipt_claims', [V, [{ line_item_id: (await lineIds()).Beer, quantity: 1 }]])
+    eq('version: a claim adds no history row', (await ow1(`select count(*)::int n from expense_history where expense_id=$1`, [V])).n, h0)
+
+    // no version (today's front end, four named arguments): accepted as before, however much changed meanwhile
+    q = await call(2, `select reitemize_expense(p_expense_id => $1, p_header => '{}'::jsonb, p_lines => $2::jsonb, p_preview => false) j`, [V, JSON.stringify(await body(x => x.slice(0, 1)))])
+    ok('version: left out, it behaves as before', !q.e && !!q.r.j.line_ids, q.e?.message)
+    ok('version: null is the same as left out', !(await re(2, await body(x => x.slice(0, 1)), null)).e)
+
+    // plain expenses: a split-only change by someone else moves it, and a plain -> itemised save with the old version is refused
+    ok('version: a plain expense', !(await save(2, W, base, splits([2, 15], [3, 15]))).e)
+    at = await stampOf(W)
+    await run(`UPDATE expense_splits SET amount = amount WHERE expense_id = '${W}'`)
+    eq('version: an update that changes nothing does not count', await stampOf(W), at)
+    await run(`UPDATE expense_splits SET amount = CASE WHEN user_id = '${U(2)}' THEN 20 ELSE 10 END WHERE expense_id = '${W}'`)
+    eq('version: a split changed -> itemising with the old version is refused', hint(await call(2, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb,false,$3::timestamptz) j`, [W, JSON.stringify([line('x', 1, 30)]), at])), 'stale')
+    ok('version: ... with the current one it is itemised', !(await call(2, `select reitemize_expense($1,'{}'::jsonb,$2::jsonb,false,$3::timestamptz) j`, [W, JSON.stringify([line('x', 1, 30)]), await stampOf(W)])).e)
+
+    eq('version: one reitemize_expense, signed-in people only', (await ow1(`select count(*)::int n, bool_or(has_function_privilege('anon', oid, 'EXECUTE')) a, bool_and(has_function_privilege('authenticated', oid, 'EXECUTE')) u, bool_and(prosecdef) d from pg_proc where proname='reitemize_expense' and pronamespace='public'::regnamespace`)), { n: 1, a: false, u: true, d: true })
+    for (const id of [V, W]) await rpc(2, 'delete_expense', [id])
+  }
+
   // ---- frozen trip
   {
     await run(`UPDATE trips SET settlement_snapshot = '{}'::jsonb WHERE id = '${TL}'`)

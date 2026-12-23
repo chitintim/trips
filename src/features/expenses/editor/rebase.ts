@@ -6,7 +6,7 @@
 import { formatMoney } from '../lib/formatMoney'
 import { categoryLabel } from '../lib/categoryStyle'
 import { buildSplitRows } from './expenseSavePayload'
-import { peopleAtMeal } from './editorState'
+import { peopleAtMeal, hasItems } from './editorState'
 import type { ExpenseWizardDraft } from './wizardState'
 import type { ItemizedDraft, ItemizedLineItemDraft } from '../itemized/itemizedState'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -40,6 +40,8 @@ export interface Rebased {
   conflicts: Conflict[]
   /** What the other person changed, in words. */
   changes: string[]
+  /** How it is split now comes from their copy, not from what this person had on screen. */
+  theirSplit: boolean
 }
 
 type NameOf = (id: string) => string
@@ -57,9 +59,14 @@ export function moneyKey(d: ExpenseWizardDraft): string {
 
 const lineWords = (l: ItemizedLineItemDraft | undefined, currency: string) => (l ? `${l.nameOriginal || 'Item'} ${formatMoney(Number(l.total?.text ?? l.lineTotal), currency)}` : 'deleted')
 
-function moneyWords(d: ExpenseWizardDraft, nameOf: NameOf): string {
+/** The amount and who has what. `lines`: the split is by the items on this copy (saved ones, or typed and not yet saved). */
+function moneyWords(d: ExpenseWizardDraft, lines: boolean, nameOf: NameOf): string {
   const total = formatMoney(Number(d.amount) || 0, d.currency)
-  if (d.splitMode === 'itemized') return `${total}, by items`
+  if (lines) {
+    const items = d.items?.lineItems ?? []
+    const sum = items.reduce((acc, l) => acc + (Number(l.total?.text ?? l.lineTotal) || 0), 0)
+    return `${formatMoney(sum, d.currency)} by items (${items.map((l) => lineWords(l, d.currency)).join(', ')}), for ${peopleAtMeal(d).map(nameOf).join(', ')}`
+  }
   let rows: Array<{ user_id: string; amount: number }> = []
   try {
     rows = buildSplitRows(d, Number(d.amount) || 0, { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null })
@@ -78,7 +85,8 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
   const side = (id: string, label: string, key: (d: ExpenseWizardDraft) => string, words: (d: ExpenseWizardDraft) => string): 'mine' | 'theirs' => {
     const [was, me, them] = [key(base), key(mine), key(theirs)]
     if (them === was) return 'mine'
-    changes.push(`${label}: was ${words(base)}, now ${words(theirs)}.`)
+    const [before, now] = [words(base), words(theirs)]
+    changes.push(before === now ? `${label}: changed by them.` : `${label}: was ${before}, now ${now}.`)
     if (me === was || me === them) return 'theirs'
     conflicts.push({ id, label, yours: words(mine), theirs: words(theirs) })
     return choices[id] ?? 'theirs'
@@ -100,11 +108,19 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
 
   const byItems = [base, mine, theirs].every((d) => d.splitMode === 'itemized' && d.currency === base.currency)
   if (!byItems) {
-    const key = (d: ExpenseWizardDraft) => json([moneyKey(d), peopleKey(d), d.splitMode === 'itemized' ? itemsKey(d) : null])
-    if (side('money', 'Amount and split', key, (d) => moneyWords(d, nameOf)) === 'theirs') {
+    // Items on a copy that is not yet "itemised" are a change of split in progress: they are part of what that side has on screen.
+    const typed = (d: ExpenseWizardDraft) => (hasItems(d.items) ? itemsKey(d) : null)
+    const byLines = (d: ExpenseWizardDraft) => hasItems(d.items) && (d.splitMode === 'itemized' || typed(d) !== typed(base))
+    const key = (d: ExpenseWizardDraft) => json([moneyKey(d), peopleKey(d), typed(d)])
+    const from = side('money', 'Amount and split', key, (d) => moneyWords(d, byLines(d), nameOf))
+    if (from === 'theirs') {
       take(['amount', 'money', 'currency', 'figures', 'splitMode', 'splitEntries', 'nightsWeightingApplied', 'participantIds', 'atMeal', 'items'])
+    } else if (draft.items) {
+      // A line of mine that is no longer saved goes in as a new one: its id is gone.
+      const still = new Set(theirs.items?.lineItems.map((l) => l.existingLineItemId))
+      draft.items = { ...draft.items, lineItems: draft.items.lineItems.map((l) => (l.existingLineItemId && !still.has(l.existingLineItemId) ? { ...l, existingLineItemId: undefined } : l)) }
     }
-    return { draft: { ...draft, removed: undefined }, conflicts, changes }
+    return { draft: { ...draft, removed: undefined }, conflicts, changes, theirSplit: from === 'theirs' }
   }
 
   if (side('people', "Who it's for", peopleKey, (d) => peopleAtMeal(d).map(nameOf).join(', ')) === 'theirs') take(['participantIds', 'atMeal'])
@@ -166,7 +182,7 @@ export function rebase(base: ExpenseWizardDraft, mine: ExpenseWizardDraft, their
     },
     removed: undefined,
   }
-  return { draft, conflicts, changes }
+  return { draft, conflicts, changes, theirSplit: false }
 }
 
 const norm = (v: unknown) => (v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v.trim() : v)

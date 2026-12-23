@@ -266,7 +266,7 @@ function drop(state: EditorState): { draft: ExpenseWizardDraft; session: EditorS
 
 export type EditorEvent =
   /** The person typed, emptied or chose something on the form. */
-  | { type: 'rebase'; draft: ExpenseWizardDraft; saved: { lines: number; claims: number; rate: { currency: string; rate: string | null }; items: ItemizedDraft | undefined } }
+  | { type: 'rebase'; draft: ExpenseWizardDraft; keepScreen?: boolean; saved: { lines: number; claims: number; rate: { currency: string; rate: string | null }; items: ItemizedDraft | undefined } }
   | { type: 'edit'; patch: Partial<ExpenseWizardDraft> }
   /** A scan was read into the open form. `newId` is used when the form was restored and nobody has touched it: its own id may already have been saved. */
   | { type: 'scan'; parsed: ParsedReceiptData; receipt: ReceiptParseResult | null; path: string | null; blank: ExpenseWizardDraft; newId: string }
@@ -616,8 +616,8 @@ function run(state: EditorState, event: EditorEvent): Step {
           savedLines: event.saved.lines,
           claimed: event.saved.claims,
           savedRate: event.saved.rate,
-          atOpen: event.saved.items,
-          screen: event.draft.splitMode === 'itemized' ? 'items' : 'form',
+          atOpen: event.saved.items ?? (event.keepScreen ? session.atOpen : undefined),
+          screen: event.keepScreen ? session.screen : event.draft.splitMode === 'itemized' ? 'items' : 'form',
           dirty: true,
         },
       }

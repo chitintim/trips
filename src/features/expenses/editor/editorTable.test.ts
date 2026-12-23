@@ -1395,4 +1395,66 @@ describe('a save writes only what this person changed, relative to what is store
     if (env.EDITOR_TABLE_COUNT) console.log(`somebody else saves, ${_name}: ${sequences} sequences`)
   })
   const orderLike = (shape: object, value: Record<string, unknown>) => Object.fromEntries(Object.keys(shape).map((k) => [k, value[k]]))
+
+  // ---- a change of split in progress, when somebody else saves ---------------------------------------------------------------------------------
+  const open = (e: ExpenseWithDetails): EditorState => {
+    const draft = formOf(e)
+    return { draft, session: openingSession({ editing: e, initial: draft, restored: false, parsed: null, receipt: null, receiptPath: null }) }
+  }
+  const after = (state: EditorState, event: EditorEvent): EditorState => step(state, event)
+  const typed = (state: EditorState, rows: Array<[string, string]>) =>
+    rows.reduce((acc, [name, total]) => {
+      const shown = shownItems(acc.draft)
+      const blank = shown.lineItems.length === 1 && !shown.lineItems[0].lineTotal
+      const next = blank ? shown : addLineItem(shown)
+      const last = next.lineItems[next.lineItems.length - 1]
+      return after(acc, { type: 'items', items: setLineAmount({ ...next, lineItems: next.lineItems.map((l) => (l === last ? { ...l, nameOriginal: name } : l)) }, last.lineNumber, 'lineTotal', total) })
+    }, state)
+  /** Every state a change of split can be in: from which stored kind, and what the person has done. */
+  const PENDING: Record<string, [boolean, (e: ExpenseWithDetails) => EditorState]> = {
+    'split, on the items screen, nothing typed': [false, (e) => after(open(e), { type: 'openItems' })],
+    'split, one item typed': [false, (e) => typed(after(open(e), { type: 'openItems' }), [['mine one', '60']])],
+    'split, two items typed': [false, (e) => typed(after(open(e), { type: 'openItems' }), [['mine one', '40'], ['mine two', '20']])],
+    'items, switched to an even split': [true, (e) => after(after(open(e), { type: 'back' }), { type: 'edit', patch: { splitMode: 'equal', splitEntries: [] } })],
+    'items, switched to shares': [true, (e) => after(after(open(e), { type: 'back' }), { type: 'edit', patch: { splitMode: 'shares', splitEntries: PEOPLE.map((userId) => ({ userId, value: '1' })) } })],
+  }
+  const onScreen = (s: EditorState) =>
+    s.session.screen === 'items'
+      ? JSON.stringify(['items', shownItems(s.draft).lineItems.filter((l) => l.nameOriginal || l.lineTotal).map((l) => [l.nameOriginal, Number(l.lineTotal)])])
+      : JSON.stringify(['form', s.draft.splitMode, moneyKey(s.draft)])
+
+  it('a change of split in progress × their save × each choice: what is on screen is kept, or the person chose theirs', () => {
+    const bad: string[] = []
+    let sequences = 0
+    for (const [name, [byItems, build]] of Object.entries(PENDING)) {
+      const row0 = stored(byItems)
+      for (const [theirName, theirEdit] of Object.entries(byItems ? ITEMS : PLAIN)) {
+        for (const theirConversion of [false, true]) {
+          for (const side of ['mine', 'theirs'] as const) {
+            sequences += 1
+            const where = `${name} | theirs ${theirName}${theirConversion ? ' and converted' : ''} | ${side}`
+            const mine = build(row0)
+            let now = write(row0, theirEdit(row0, formOf(row0), 'their'), byItems).next
+            if (theirConversion)
+              now = (byItems ? { ...now, line_items: [], splits: shares([20, 20, 20], 'equal') } : { ...now, splits: [], line_items: [row('t', 1, 'theirs', 90)], amount: 90 }) as unknown as ExpenseWithDetails
+            const theirs = formOf(now)
+            const merged = rebase(formOf(row0), mine.draft, theirs, Object.fromEntries(['description', 'paidBy', 'paymentDate', 'category', 'money', 'people', 'adjustments', 'a', 'b', 'c'].map((k) => [k, side])), (id) => id)
+            const next = step(mine, { type: 'rebase', draft: merged.draft, keepScreen: !merged.theirSplit, saved: { lines: now.line_items.length, claims: 0, rate: { currency: 'GBP', rate: null }, items: theirs.items } })
+            const theyMovedIt = moneyKey(theirs) !== moneyKey(formOf(row0)) || theirs.splitMode !== formOf(row0).splitMode || JSON.stringify(lines(theirs).size ? [...lines(theirs).values()] : []) !== JSON.stringify(lines(formOf(row0)).size ? [...lines(formOf(row0)).values()] : [])
+            const iMovedIt = onScreen(mine) !== onScreen(open(row0)) && !name.endsWith('nothing typed')
+            if (iMovedIt && theyMovedIt && !merged.conflicts.some((c) => c.id === 'money')) bad.push(`${where}: both changed the split and it was not asked`)
+            if (iMovedIt && !(theyMovedIt && side === 'theirs') && onScreen(next) !== onScreen(mine)) bad.push(`${where}: lost ${onScreen(mine)}, now ${onScreen(next)}`)
+            if (iMovedIt && theyMovedIt && side === 'theirs' && (moneyKey(next.draft) !== moneyKey(theirs) || next.session.screen !== (theirs.splitMode === 'itemized' ? 'items' : 'form'))) bad.push(`${where}: chose theirs and did not get it`)
+            for (const c of merged.changes) {
+              const was = /: was (.*), now (.*)\.$/.exec(c)
+              if (was && was[1] === was[2]) bad.push(`${where}: a row where was and now are the same: ${c}`)
+            }
+          }
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([])
+    expect(sequences).toBeGreaterThan(150)
+    if (env.EDITOR_TABLE_COUNT) console.log(`a change of split in progress: ${sequences} sequences`)
+  })
 })

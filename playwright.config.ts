@@ -20,7 +20,8 @@ export default defineConfig({
   // e2e/browser runs against a production build and a mocked backend: see playwright.browser.config.ts.
   // e2e/design only takes screenshots: see playwright.design.config.ts.
   // Anchored at e2e/: a checkout in a folder called "design" (or "browser") must not ignore every test.
-  testIgnore: ['**/e2e/browser/**', '**/e2e/design/**'],
+  // e2e/offline has its own builds and servers: see e2e/offline/playwright.config.ts.
+  testIgnore: ['**/e2e/browser/**', '**/e2e/design/**', '**/e2e/offline/**'],
   timeout: 15_000,
   expect: { timeout: 5_000 },
   fullyParallel: true,

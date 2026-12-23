@@ -31,6 +31,8 @@ export interface OneScreenFormProps {
   receiptSlot: ReactNode
   /** Banner above the fields (scan: "Itemise · N items read" / "Just split the total"). */
   topSlot?: ReactNode
+  /** "Which currency?" when the figures and the chosen currency differ; sits under the amount. */
+  currencyQuestion?: ReactNode
   /** Possible-duplicate warning text, if any. */
   duplicateNote?: string | null
   currentUserId: string
@@ -115,6 +117,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
+      {props.currencyQuestion}
       {lockNote ? (
         <p className="-mt-3 text-xs text-[var(--text-muted)]">{lockNote}</p>
       ) : (

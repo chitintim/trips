@@ -32,6 +32,11 @@ export interface ExpenseWizardDraft {
   /** expenses.participant_ids -- "who was there?", defaults to all participants. */
   participantIds: string[]
   receiptPath: string | null
+  /**
+   * The currency (and total) that scanned or typed item figures are in. While `currency` differs, the form asks which was meant and saves nothing.
+   * See readCurrency.ts.
+   */
+  figures?: { currency: string; total: number; scanned: boolean }
 
   // --- payer step ---
   paidBy: string
@@ -140,8 +145,11 @@ const VALID_CATEGORIES = ['accommodation', 'transport', 'food', 'activities', 'e
 /** Everything the scan read, laid over a blank draft. Nothing parsed is dropped here: the full parse also travels to the itemised editor. */
 export function draftFromParsedReceipt(blank: ExpenseWizardDraft, parsed: ParsedReceiptData, receiptPath: string | null): ExpenseWizardDraft {
   const vendor = parsed.vendor_name?.trim() ?? ''
+  const readIn = parsed.v2?.receipt.currency || parsed.currency
+  const readTotal = parsed.total > 0 ? parsed.total : (parsed.v2?.receipt.line_items ?? []).reduce((sum, l) => sum + l.line_total, 0)
   return {
     ...blank,
+    figures: readIn && readTotal > 0 ? { currency: readIn, total: readTotal, scanned: true } : undefined,
     description: vendor || blank.description || 'Receipt',
     vendorName: vendor,
     amount: parsed.total > 0 ? String(parsed.total) : blank.amount,

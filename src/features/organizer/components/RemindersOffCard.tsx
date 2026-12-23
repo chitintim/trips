@@ -4,7 +4,7 @@ import { useUpdateTrip } from '../../../lib/queries/useTrip'
 import { parseChaseSettings } from '../lib/chaseSettings'
 import { dismissKey, remindersCardShows } from '../lib/remindersCard'
 import type { Trip } from '../../../types'
-import type { Json } from '../../../types/database.types'
+import { buildRemindersOnUpdate } from '../lib/chaseWrites'
 
 export interface RemindersOffCardProps {
   trip: Trip
@@ -26,13 +26,8 @@ export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
   if (dismissed || !remindersCardShows(trip)) return null
 
   const turnOn = async () => {
-    const existing =
-      trip.chase_settings && typeof trip.chase_settings === 'object' && !Array.isArray(trip.chase_settings)
-        ? (trip.chase_settings as Record<string, Json>)
-        : {}
     try {
-      await updateTrip.mutateAsync({ chase_settings: // Turning reminders on must not also start deciding questions for people (auto-decide only ever ran on trips with reminders on): keep it off unless it was set.
-        { ...existing, enabled: true, paused: false, auto_decide: existing.auto_decide ?? false } as Json })
+      await updateTrip.mutateAsync(buildRemindersOnUpdate(trip.chase_settings))
       showToast({
         type: 'success',
         message: paused ? 'Reminders resumed' : 'Reminders are on',

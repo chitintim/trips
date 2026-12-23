@@ -19,7 +19,7 @@ import { useAllParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
 import { todayLocal } from '../../../lib/localDate'
-import { resolveExpenseFxFields, fxForExpenseEdit, splitBaseCurrencyAmount, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
+import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
@@ -41,7 +41,7 @@ import { stillOffered } from './mergeScan'
 import { step, hasItems, openingDraft, openingSession, storedDraft, closeAsks, shownItems, scanRead, choiceShown, itemsLimits, formSavePath, backDiscards, peopleAtMeal, type EditorEvent, type EditorState } from './editorState'
 import { CurrencyQuestion } from './CurrencyQuestion'
 import { currencyQuestion, itemizedCurrencyProblem, currencyWords, CURRENCY_FIRST, CURRENCY_ANSWER_ID, type AnswerId } from './readCurrency'
-import { buildSplitRows, buildExpensePayload, buildItemizedExpensePayload, buildItemizedHeaderEditPayload, buildDetailsOnlyPayload } from './expenseSavePayload'
+import { buildExpenseEditWrite, buildItemisedHeader, buildPlainEdit, type ItemisedInput } from './editorWrites'
 import { formatMoney } from '../lib/formatMoney'
 import { useReitemizeExpense, previewReitemizeExpense } from './useReitemizeExpense'
 import { useSendToTable } from '../../../lib/queries/useReceiptTable'
@@ -52,7 +52,7 @@ import { peopleToTellAfterReitemise, reitemiseNoticeLine, receiptColumnsOf, type
 import { itemiseChoice, isFrozen, pickEditorScreen, draftAmountMajor, canDeleteExpense } from './expenseFormLogic'
 import { useMoneyLock, MONEY_LOCKED_NOTE } from './useMoneyLock'
 import { FROZEN_EXPENSES_MESSAGE } from '../quick-capture/addExpenseEntry'
-import { rebase, changedOnly, contentKey, moneyKey, type Choices } from './rebase'
+import { rebase, contentKey, moneyKey, type Choices } from './rebase'
 import { RebaseSheet } from './RebaseSheet'
 import { describeWriteError } from '../../../lib/writeRefusals'
 import { emptyWizardDraft, parsedLineCount, scanNotes, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
@@ -510,14 +510,17 @@ export function ExpenseEditorWizard({
         }
         const stored = await readStored()
         if (!stored) return
-        const changed = changedOnly(buildItemizedHeaderEditPayload(seen, receiptUrl, { includeParticipantIds: participantsChanged }), stored.expense)
-        if (Object.keys(changed).length === 0) return closeUnchanged()
-        await updateExpense.mutateAsync({
+        const header = {
+          kind: 'itemizedHeader' as const,
           expenseId: editingExpense.id,
-          expense: changed,
+          draft: seen,
+          receiptUrl,
+          includeParticipantIds: participantsChanged,
           expectedUpdatedAt: stored.expense.updated_at,
-          skipSplits: true,
-        })
+          stored: stored.expense,
+        }
+        if (Object.keys(buildExpenseEditWrite(header).expense).length === 0) return closeUnchanged()
+        await updateExpense.mutateAsync(header)
         showToast({ type: 'success', message: 'Expense updated' })
         clearDraft()
         handleClosed()
@@ -560,20 +563,19 @@ export function ExpenseEditorWizard({
       })
 
       // The split is written only when the person changed the amount or the split, or the rate it is converted at moves; otherwise what is stored stands.
-      const sharing = path === 'convert' || participantsChanged || moneyKey(draft) !== moneyKey(draftOf(editingExpense))
-      const splitRows = sharing
-        ? buildSplitRows(seen, amountMajor, fx.forSplits, trip.base_currency)
-        : (was.splits ?? []).map((s) => ({
-            user_id: s.user_id,
-            amount: Number(s.amount),
-            split_type: s.split_type as ReturnType<typeof buildSplitRows>[number]['split_type'],
-            percentage: s.percentage,
-            shares: s.shares,
-            base_currency_amount: splitBaseCurrencyAmount(Number(s.amount), fx.forSplits, trip.base_currency),
-          }))
-      const writeSplits = sharing || !!fx.send
-      const full = buildExpensePayload(seen, amountMajor, receiptUrl, fx.send, { includeParticipantIds: participantsChanged })
-      const changed = changedOnly(full, was)
+      const plain = {
+        expenseId: editingExpense.id,
+        draft: seen,
+        amountMajor,
+        receiptUrl,
+        fx,
+        baseCurrency: trip.base_currency,
+        includeParticipantIds: participantsChanged,
+        expectedUpdatedAt: was.updated_at,
+        stored: was,
+        sharing: path === 'convert' || participantsChanged || moneyKey(draft) !== moneyKey(draftOf(editingExpense)),
+      }
+      const { splits: splitRows, writeSplits } = buildPlainEdit(plain)
 
       // A share for somebody who has left can only be kept where they already have one: the database refuses a new one.
       const refused = writeSplits ? refusedPeople({ shares: splitRows.map((r) => r.user_id), hadShares, active, former, nameOf }) : null
@@ -606,22 +608,12 @@ export function ExpenseEditorWizard({
         // SplitStep's mode-change guard already refuses this switch
         // client-side when claims exist; useConvertFromItemizedExpense
         // re-checks server-side as a defensive backstop.
-        await convertFromItemizedExpense.mutateAsync({
-          expenseId: editingExpense.id,
-          // The database sets `status` and `ai_parsed` itself and refuses them from here.
-          expense: full,
-          splits: splitRows,
-          expectedUpdatedAt: was.updated_at,
-        })
+        await convertFromItemizedExpense.mutateAsync(plain)
       } else {
         // The splits sent are the WHOLE new split: anyone left out is removed by the same all-or-nothing call.
-        if (Object.keys(changed).length === 0 && !writeSplits) return closeUnchanged()
-        await updateExpense.mutateAsync({
-          expenseId: editingExpense.id,
-          expense: changed,
-          ...(writeSplits ? { splits: splitRows } : { skipSplits: true }),
-          expectedUpdatedAt: was.updated_at,
-        })
+        const write = buildExpenseEditWrite({ kind: 'plain', ...plain })
+        if (Object.keys(write.expense).length === 0 && !writeSplits) return closeUnchanged()
+        await updateExpense.mutateAsync({ kind: 'plain', ...plain })
       }
 
       showToast({ type: 'success', message: 'Expense updated' })
@@ -651,14 +643,9 @@ export function ExpenseEditorWizard({
       if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
       const stored = await readStored()
       if (!stored) return
-      const changed = changedOnly(buildDetailsOnlyPayload(draft, receiptUrl), stored.expense)
-      if (Object.keys(changed).length === 0) return closeUnchanged()
-      await updateExpense.mutateAsync({
-        expenseId: editingExpense.id,
-        expense: changed,
-        expectedUpdatedAt: stored.expense.updated_at,
-        skipSplits: true,
-      })
+      const details = { kind: 'details' as const, expenseId: editingExpense.id, draft, receiptUrl, expectedUpdatedAt: stored.expense.updated_at, stored: stored.expense }
+      if (Object.keys(buildExpenseEditWrite(details).expense).length === 0) return closeUnchanged()
+      await updateExpense.mutateAsync(details)
       showToast({ type: 'success', message: 'Details updated' })
       clearDraft()
       handleClosed()
@@ -715,7 +702,7 @@ export function ExpenseEditorWizard({
     }
   }
 
-  /** Header + lines of an itemised save, shared by the Save-time preview and the save itself. */
+  /** What an itemised save is built from, shared by the Save-time preview and the save itself. */
   const buildItemizedWrite = async (params: ItemizedSaveParams, receiptUrl: string | null) => {
     // Same FX persistence as the regular save path -- itemized claims are
     // converted via the expense's fx_rate at balance time, so a missing
@@ -733,7 +720,7 @@ export function ExpenseEditorWizard({
     const people = itemisedFor(params.participantIds)
     const refused = refusedPeople({ named: people, hadShares, active, former, nameOf })
     if (refused) throw new Error(refused)
-    return buildItemizedExpensePayload(draft, params, fx, people, receiptUrl)
+    return { draft, items: params, fx, participantIds: people, receiptUrl }
   }
 
   /** At Save time on a saved expense: what have others done since it was opened, and what will this change for them? Read afresh, never from the opening copy. */
@@ -745,7 +732,8 @@ export function ExpenseEditorWizard({
     if (!now) throw Object.assign(new Error(GONE), { silent: true })
     checked.current = stateKey(now)
     const at = await openedSnapshot(now)
-    const header = await buildItemizedWrite(params, draft.receiptPath)
+    const input: ItemisedInput = await buildItemizedWrite(params, draft.receiptPath)
+    const header = buildItemisedHeader(input)
     const check = checkReceiptSave({
       // What was saved by others is in the form already (readStored): only what they claimed or answered since it opened is left to say.
       opened: { ...at, expense: { ...editingExpense, claims: at.expense.claims } },
@@ -766,7 +754,7 @@ export function ExpenseEditorWizard({
     said.current = check
     let preview: Awaited<ReturnType<typeof previewReitemizeExpense>>
     try {
-      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, expense: header, lineItems: params.lineItems, headerKeys: Object.keys(changedOnly(header, now.expense)), expectedUpdatedAt: now.expense.updated_at })
+      preview = await previewReitemizeExpense({ expenseId: editingExpense.id, input, lineItems: params.lineItems, stored: now.expense, expectedUpdatedAt: now.expense.updated_at })
     } catch (err) {
       if ((err as { hint?: unknown }).hint !== 'stale') throw err
       // Somebody acted a moment ago: what they saved is put up, or (a claim, an answer) Save is asked for again.
@@ -805,24 +793,11 @@ export function ExpenseEditorWizard({
     setIsSaving(true)
     let wrote = false
     try {
-      const lineItems = params.lineItems.map((li, i) => ({
-        line_number: i + 1,
-        name_original: li.name_original,
-        name_english: li.name_english,
-        quantity: li.quantity,
-        unit_price: li.unit_price,
-        subtotal: li.subtotal,
-        tax_amount: li.tax_amount,
-        service_amount: li.service_amount,
-        line_discount_amount: li.line_discount_amount,
-        total_amount: li.total_amount,
-      }))
-
       // A receipt picked on the form but not uploaded yet goes up now.
       let receiptUrl = draft.receiptPath
       if (receiptFile) receiptUrl = (await uploadPicked(receiptFile, user.id)).path
 
-      const itemizedExpensePayload = await buildItemizedWrite(params, receiptUrl)
+      const itemised = await buildItemizedWrite(params, receiptUrl)
 
       let goToWhoHadWhat: string | null = null
       if (isEditMode && editingExpense) {
@@ -836,9 +811,9 @@ export function ExpenseEditorWizard({
         if (checked.current !== null && stateKey(still) !== checked.current) throw new Error(CHANGED_WHILE_DECIDING)
         const result = await reitemizeExpense.mutateAsync({
           expenseId: editingExpense.id,
-          expense: itemizedExpensePayload,
+          input: itemised,
           lineItems: params.lineItems,
-          headerKeys: Object.keys(changedOnly(itemizedExpensePayload, still.expense)),
+          stored: still.expense,
           // The version the warning was worked out from: the database refuses the write if anything has moved it since.
           expectedUpdatedAt: still.expense.updated_at,
           allocationCode: code,
@@ -878,8 +853,7 @@ export function ExpenseEditorWizard({
       } else {
         const code = generateLinkCode()
         const created = await createItemizedExpense.mutateAsync({
-          expense: itemizedExpensePayload,
-          lineItems,
+          ...itemised,
           allocationCode: code,
           clientId,
         })

@@ -1,3 +1,4 @@
+import { saveEmailSwitch, saveTimeZone } from '../lib/profileWrites'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Select, LABEL_CLASS } from '../../../components/ui'
@@ -46,7 +47,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
     setError(null)
     setSaved(null)
     setOn(next)
-    const { error } = await table('users').update({ email_notifications_enabled: next }).eq('id', userId)
+    const { error } = await saveEmailSwitch(userId, next)
     if (error) {
       setOn(!next)
       setError(friendlyMessage(error))
@@ -89,11 +90,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
   }
 
   const chooseZone = (value: string) =>
-    save('profile-zone', 'zone', () =>
-      table('users')
-        .update(value ? { time_zone: value, time_zone_manual: true } : { time_zone: deviceZone(), time_zone_manual: false })
-        .eq('id', userId)
-    )
+    save('profile-zone', 'zone', () => saveTimeZone(userId, value, deviceZone()))
 
   const chosen = zone.data?.time_zone_manual ? (zone.data.time_zone ?? '') : ''
 

@@ -10,6 +10,7 @@ import { saveDraft } from '../../../lib/forms'
 import { parseReceipt, type ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
+import { newItemisedWrite } from './testWrites'
 
 const writes = vi.hoisted(() => ({ itemised: vi.fn(async () => ({ id: 'e9', code: 'c', description: 'x' })), plain: vi.fn(async () => ({ id: 'e9', description: 'x' })) }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())
@@ -26,7 +27,7 @@ vi.mock('../../../lib/queries/useExpenses', () => {
     invalidateAfterCreateExpense: vi.fn(),
     refreshAfterCreateExpenseError: vi.fn(),
     useUpdateExpense: mutation,
-    useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised, isPending: false }),
+    useCreateItemizedExpense: () => ({ mutateAsync: async (i: never) => (writes.itemised as (v: unknown) => unknown)(newItemisedWrite(i)), isPending: false }),
     useConvertFromItemizedExpense: mutation,
     useDeleteExpense: mutation,
   }

@@ -12,6 +12,7 @@ import { useTripActivityLog } from '../../organizer/lib/activity'
 import { shortDate } from '../lib/decideSheetModel'
 import { PlanWhenFields } from './PlanWhenFields'
 import type { Trip } from '../../../types'
+import { buildPlanEvent } from '../lib/payloads'
 
 // one-primary: the form and the "already on the plan" answer never show together.
 export interface PutOnPlanTarget {
@@ -94,15 +95,7 @@ export function PutOnPlanSheet({ isOpen, onClose, trip, target, onView }: PutOnP
       const result = await putOnPlan({
         optionId: target.optionId,
         clientId: eventId,
-        event: {
-          title: target.title,
-          description: target.description ?? null,
-          category: target.category || 'other',
-          event_date: date,
-          all_day: !startTime,
-          start_time: startTime || null,
-          place_id: target.placeId ?? null,
-        },
+        event: buildPlanEvent(target, date, startTime),
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(trip.id) })
       // Not created and not our own id: someone else's entry was there first. Show it instead of claiming a save.

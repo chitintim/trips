@@ -8,6 +8,14 @@ re-itemise / freeze enforcement / own claims; `pglite/parts/*.mjs` are concatena
 `concurrency/locks.mjs` races real transactions on separate connections (lock-order, deadlocks, final money). It needs `TEST_PG_URL` (a Postgres 17); without it
 it runs the same scenarios sequentially as a smoke test. CI: `.github/workflows/db.yml` (pglite job + a `postgres:17` service container job).
 
+## Contract tests
+`contract/` (suite `contract`, run by vitest) runs the app's own builders, hooks and data functions against the real database functions on the live-shaped database with
+every migration applied, as the signed-in role the screen would use. `contract/pgSupabase.ts` is the supabase client it talks to (argument names choose the function, values
+are cast as PostgREST casts them, unknown columns are refused). A case never types a database call itself. `contract/sites.ts` reads every call site in `src/` from the syntax
+tree; `cases/coverage.ts` fails when a site has not been reached (or is not listed with a reason), and when what a site sends differs from `shapes.json` (keys and JSON types,
+nested ones too). For a new site: keep the call in a function the screen and the case share, add a case, then `UPDATE_SHAPES=1 npx vitest run --config
+supabase/tests/contract/vitest.config.ts` and read the diff.
+
 ## Live-shaped database
 `lib/base.mjs` is deliberately small, and fixtures passed on it that live refuses. `lib/liveDb.mjs` builds a second stand-in from the committed baseline (live functions, constraints, policies, triggers,
 enums), every migration applied on live since, and `lib/live-shape.json` (every column's type and NOT NULL, every check and enum, read from the live catalogue). The `livethird` suite dry-runs every rehearsal

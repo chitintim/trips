@@ -38,7 +38,6 @@ import { useDaySwipe } from '../lib/useDaySwipe'
 import {
   deriveMilestones,
   materializedDerivedKeys,
-  MATERIALIZE_METADATA_FIELD,
   type DerivedMilestone,
 } from '../lib/derivedMilestones'
 import { isItemBeyondTravelWindow } from '../lib/calendarEdgeCases'
@@ -53,6 +52,7 @@ import {
 } from '../lib/companions'
 import type { PlanItem } from '../lib/planItems'
 import type { Trip } from '../../../types'
+import { buildMilestoneEvent } from '../lib/planPayloads'
 
 const dayAnchorId = (date: string) => `plan-day-${date}`
 
@@ -210,15 +210,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
     if (materializingKeys.has(milestone.derivedKey)) return
     setMaterializingKeys((prev) => new Set(prev).add(milestone.derivedKey))
     try {
-      await materializeMilestone.mutateAsync({
-        trip_id: trip.id,
-        created_by: user.id,
-        title: milestone.title,
-        category: milestone.kind === 'flight_day' ? 'flight' : milestone.kind === 'accommodation_span' ? 'accommodation' : 'other',
-        event_date: milestone.date,
-        all_day: true,
-        metadata: { [MATERIALIZE_METADATA_FIELD]: milestone.derivedKey },
-      })
+      await materializeMilestone.mutateAsync(buildMilestoneEvent(trip.id, user.id, milestone))
       logActivity({
         verb: 'milestone_materialized',
         entity: { type: 'timeline_event', label: milestone.title },

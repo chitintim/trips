@@ -10,6 +10,7 @@ import { itemizedCurrencyProblem, type ItemizedFigures } from './readCurrency'
 import { splitBaseCurrencyAmount, type ExpenseFxFields } from '../../../lib/fx/resolveExpenseFxFields'
 import type { SplitRow, ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ExpenseWizardDraft } from './wizardState'
+import type { ItemizedSaveLine } from '../itemized/itemizedState'
 
 /** A list of people as it may be sent. To the database an empty one means everyone, which nobody can choose here: so it is refused. */
 function named(ids: string[]): string[] {
@@ -93,6 +94,22 @@ export function buildItemizedHeaderEditPayload(draft: ExpenseWizardDraft, receip
     ...participants,
     receipt_url: receiptUrl,
   }
+}
+
+/** The new receipt's lines as `create_itemised_expense` takes them: numbered in the order they are on the screen. */
+export function buildItemizedLineRows(lines: ReadonlyArray<ItemizedSaveLine>) {
+  return lines.map((li, i) => ({
+    line_number: i + 1,
+    name_original: li.name_original,
+    name_english: li.name_english,
+    quantity: li.quantity,
+    unit_price: li.unit_price,
+    subtotal: li.subtotal,
+    tax_amount: li.tax_amount,
+    service_amount: li.service_amount,
+    line_discount_amount: li.line_discount_amount,
+    total_amount: li.total_amount,
+  }))
 }
 
 /**

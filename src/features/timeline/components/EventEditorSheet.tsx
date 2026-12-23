@@ -13,10 +13,11 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useTripActivityLog } from '../../organizer/lib/activity'
 import { PlacePicker, PlaceChip } from '../../places'
 import { formatMoney } from '../../../lib/money'
-import { EVENT_COST_BASES, applyEventCost, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
+import { EVENT_COST_BASES, costFormFromEvent, validateEventCost, type EventCostFormValues } from '../lib/eventCostForm'
 import { CATEGORY_OPTIONS } from '../lib/categoryConfig'
 import type { Trip, TimelineEvent, TimelineEventCategory } from '../../../types'
 import type { Tables } from '../../../types/database.types'
+import { buildEventFields } from '../lib/eventFields'
 
 interface EventFormValues extends EventCostFormValues {
   title: string
@@ -226,19 +227,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
       return
     }
 
-    const fields = {
-      title: values.title.trim(),
-      category: values.category,
-      event_date: values.eventDate,
-      all_day: values.allDay,
-      start_time: values.allDay ? null : values.startTime || null,
-      end_time: values.allDay ? null : values.endTime || null,
-      location: values.location.trim() || null,
-      place_id: values.placeId,
-      description: values.description.trim() || null,
-      participant_ids: values.participantIds,
-      metadata: applyEventCost(event?.metadata, values),
-    }
+    const fields = buildEventFields(values, event?.metadata)
 
     try {
       if (isEditing) {

@@ -15,6 +15,7 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { ParsedReceiptData } from '../../../lib/receiptParsing'
 import type { Trip } from '../../../types'
+import { updateWrite, convertWrite, newItemisedWrite, reitemiseWrite } from './testWrites'
 
 const writes = vi.hoisted(() => ({ plain: vi.fn(), itemised: vi.fn(), update: vi.fn(), convert: vi.fn(), reitemise: vi.fn() }))
 
@@ -30,12 +31,12 @@ vi.mock('../../../lib/queries/useExpenses', () => ({
   createExpenseWithSplits: writes.plain,
   invalidateAfterCreateExpense: vi.fn(),
   refreshAfterCreateExpenseError: vi.fn(),
-  useUpdateExpense: () => ({ mutateAsync: writes.update }),
-  useCreateItemizedExpense: () => ({ mutateAsync: writes.itemised }),
-  useConvertFromItemizedExpense: () => ({ mutateAsync: writes.convert }),
+  useUpdateExpense: () => ({ mutateAsync: async (i: never) => writes.update(updateWrite(i)) }),
+  useCreateItemizedExpense: () => ({ mutateAsync: async (i: never) => writes.itemised(newItemisedWrite(i)) }),
+  useConvertFromItemizedExpense: () => ({ mutateAsync: async (i: never) => writes.convert(convertWrite(i)) }),
   useDeleteExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: writes.reitemise }), previewReitemizeExpense: vi.fn() }))
+vi.mock('./useReitemizeExpense', () => ({ useReitemizeExpense: () => ({ mutateAsync: async (i: never) => writes.reitemise(reitemiseWrite(i)) }), previewReitemizeExpense: vi.fn() }))
 vi.mock('../../../lib/queries/useReceiptTable', () => ({ useSendToTable: () => ({ mutateAsync: vi.fn() }) }))
 vi.mock('../../organizer/lib/activity', () => ({ useTripActivityLog: () => vi.fn() }))
 vi.mock('../../../lib/receiptUpload', async (original) => ({

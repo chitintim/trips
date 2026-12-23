@@ -6,7 +6,7 @@ import { useTripActivityLog } from '../lib/activity'
 import { parseChaseSettings, type ChaseSettings } from '../lib/chaseSettings'
 import { parseAiAutonomy, type AiAutonomy } from '../lib/aiAutonomy'
 import type { Trip } from '../../../types'
-import type { Json } from '../../../types/database.types'
+import { buildChaseSettingsUpdate } from '../lib/chaseWrites'
 
 interface ChaseFormValues {
   enabled: boolean
@@ -105,20 +105,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
       max_reminders: maxReminders,
     }
     try {
-      // Merge over the raw jsonb rather than replacing it: chase_settings
-      // also carries keys owned by other flows (e.g. the creation wizard's
-      // dates_pending/dates_section_id) which must survive a save here.
-      const existing =
-        trip.chase_settings && typeof trip.chase_settings === 'object' && !Array.isArray(trip.chase_settings)
-          ? (trip.chase_settings as Record<string, Json>)
-          : {}
-      await updateTrip.mutateAsync({
-        chase_settings: {
-          ...existing,
-          ...(settings as unknown as Record<string, Json>),
-          ai_autonomy: values.aiAutonomy,
-        } as Json,
-      })
+      await updateTrip.mutateAsync(buildChaseSettingsUpdate(trip.chase_settings, settings, values.aiAutonomy))
       logActivity({ verb: 'chase_settings_updated', metadata: { enabled: settings.enabled, paused: settings.paused, ai_autonomy: values.aiAutonomy } })
       showToast({
         type: 'success',

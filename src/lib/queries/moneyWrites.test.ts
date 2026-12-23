@@ -37,6 +37,8 @@ vi.mock('../supabase', () => ({
   },
 }))
 
+import { emptyWizardDraft } from '../../features/expenses/editor/wizardState'
+import { buildConvertWrite, buildNewItemisedWrite } from '../../features/expenses/editor/editorWrites'
 import { useCreateItemizedExpense, useConvertFromItemizedExpense } from './useExpenses'
 import { useUpdateSettlementStatus, useSettleOnBehalf, useReceiverDisputeReceipt, useRetractPayment, useCreateSettlementCarryover, type Settlement } from './useSettlements'
 
@@ -51,26 +53,36 @@ beforeEach(() => {
   rpcResult = { data: { payment: row, changed: true }, error: null }
 })
 
+const draft = { ...emptyWizardDraft({ today: '2026-12-20', baseCurrency: 'GBP', currentUserId: 'me', allParticipantIds: ['me'] }), description: 'Dinner', amount: '10' }
+const soup = { keepFromLineItemId: null, name_original: 'Soup', name_english: null, quantity: 1, unit_price: 10, subtotal: 10, tax_amount: 0, service_amount: 0, line_discount_amount: 0, total_amount: 10 }
+const itemised = { draft: { ...draft, splitMode: 'itemized' as const }, items: { currency: 'GBP', totalMajor: 10, lineItems: [soup] }, fx: null, participantIds: ['me'], receiptUrl: null }
+const noFx = { fx_rate: null, fx_rate_date: null, base_currency_amount: null, rate_source: null }
+const convert = { expenseId: 'e1', draft, amountMajor: 10, receiptUrl: null, fx: { send: null, forSplits: noFx }, baseCurrency: 'GBP', includeParticipantIds: false, expectedUpdatedAt: 'T0' }
+
 describe('itemised receipts', () => {
   it('creates the expense, items and link in one call, keeping the id for a retry', async () => {
     rpcResult = { data: { id: 'cid', code: 'ABCD2345', description: 'Dinner', replayed: false }, error: null }
-    const out = await as<unknown>(useCreateItemizedExpense('t1')).mutationFn({ expense: { description: 'Dinner' }, lineItems: [{ name_original: 'Soup' }], allocationCode: 'ABCD2345', clientId: 'cid' })
+    const out = await as<unknown>(useCreateItemizedExpense('t1')).mutationFn({ ...itemised, allocationCode: 'ABCD2345', clientId: 'cid' })
     expect(out).toMatchObject({ id: 'cid' })
+    const built = buildNewItemisedWrite(itemised)
     expect(rpcCalls).toEqual([
-      { fn: 'create_itemised_expense', args: { p_expense: { description: 'Dinner', trip_id: 't1' }, p_lines: [{ name_original: 'Soup' }], p_code: 'ABCD2345', p_client_id: 'cid' } },
+      { fn: 'create_itemised_expense', args: { p_expense: { ...built.expense, trip_id: 't1' }, p_lines: built.lineItems, p_code: 'ABCD2345', p_client_id: 'cid' } },
     ])
     expect(tableCalls).toEqual([])
   })
 
-  it('converts back to a plain split in one call, with the stamp and without undefined keys', async () => {
-    await as<unknown>(useConvertFromItemizedExpense('t1')).mutationFn({ expenseId: 'e1', expense: { amount: 10, fx_rate: undefined }, splits: [], expectedUpdatedAt: 'T0' })
-    expect(rpcCalls).toEqual([{ fn: 'convert_to_plain_expense', args: { p_expense_id: 'e1', p_expense: { amount: 10 }, p_splits: [], p_expected_updated_at: 'T0' } }])
+  it('converts back to a plain split in one call, with the stamp and without the itemised columns', async () => {
+    await as<unknown>(useConvertFromItemizedExpense('t1')).mutationFn(convert)
+    const built = buildConvertWrite(convert)
+    expect(rpcCalls).toEqual([{ fn: 'convert_to_plain_expense', args: { p_expense_id: 'e1', p_expense: built.expense, p_splits: built.splits, p_expected_updated_at: 'T0' } }])
+    expect(Object.keys(rpcCalls[0].args.p_expense as object)).not.toContain('status')
+    expect(Object.keys(rpcCalls[0].args.p_expense as object)).not.toContain('ai_parsed')
     expect(tableCalls).toEqual([])
   })
 
   it('a refusal reaches the screen with its hint', async () => {
     rpcResult = { data: null, error: { message: 'Items have been claimed', code: 'P0001', hint: 'has_claims' } }
-    await expect(as<unknown>(useConvertFromItemizedExpense('t1')).mutationFn({ expenseId: 'e1', expense: {}, splits: [], expectedUpdatedAt: 'T0' })).rejects.toMatchObject({ hint: 'has_claims' })
+    await expect(as<unknown>(useConvertFromItemizedExpense('t1')).mutationFn(convert)).rejects.toMatchObject({ hint: 'has_claims' })
   })
 })
 

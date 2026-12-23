@@ -1,10 +1,10 @@
-import { withScheme } from '../../../lib/externalLink'
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Input, SegmentedControl, Skeleton, Banner, Card, Row } from '../../../components/ui'
 import { useCreatePlace, useUpdatePlace } from '../../../lib/queries'
 import { parseGoogleMapsLink } from '../../../lib/places/parseGoogleMapsLink'
 import { searchPlace, type GeocodeResult } from '../../../lib/places/geocode'
 import type { Tables } from '../../../types/database.types'
+import { placeFromLink, placeFromName, placeFromSearch } from '../lib/placeRows'
 
 export interface PlacePickerProps {
   isOpen: boolean
@@ -113,41 +113,17 @@ export function PlacePicker({ isOpen, onClose, tripId, onPicked, title = 'Add a 
 
   async function handleUseLink() {
     if (!linkResult || linkResult.needsResolution) return
-    await createAndPick({
-      name: linkResult.name || linkValue.trim(),
-      lat: linkResult.lat,
-      lng: linkResult.lng,
-      google_maps_link: withScheme(linkValue),
-      google_place_url: withScheme(linkValue),
-      address: null,
-      source: 'link_parse',
-    })
+    await createAndPick(placeFromLink(linkResult, linkValue))
   }
 
   async function handlePickSearchResult(result: GeocodeResult) {
-    await createAndPick({
-      name: result.name,
-      lat: result.lat,
-      lng: result.lng,
-      address: result.address,
-      google_maps_link: null,
-      google_place_url: null,
-      source: 'manual',
-    })
+    await createAndPick(placeFromSearch(result))
   }
 
   async function handleManualSubmit() {
     const name = manualName.trim()
     if (!name) return
-    await createAndPick({
-      name,
-      lat: null,
-      lng: null,
-      address: null,
-      google_maps_link: null,
-      google_place_url: null,
-      source: 'manual',
-    })
+    await createAndPick(placeFromName(name))
   }
 
   const linkMissing = !linkResult

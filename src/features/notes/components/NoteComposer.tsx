@@ -4,6 +4,7 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useCreateNote } from '../../../lib/queries/useNotes'
 import { NOTE_TYPE_CONFIG, NOTE_CONTENT_MAX_LENGTH } from '../lib/noteSorting'
 import type { NoteType } from '../../../types'
+import { buildNoteInput } from '../lib/noteInput'
 
 /** The sheet's title for the chosen type. Inside a trip these are all notes; "announcement" is only the site-wide one (docs/GLOSSARY.md). */
 const SHEET_TITLE: Record<NoteType, string> = {
@@ -59,11 +60,7 @@ export function NoteComposer({ tripId, onPosted, onCancel, defaultType = 'note' 
   const handleSubmit = async () => {
     if (!user || !canPost) return
     try {
-      await createNote.mutateAsync({
-        user_id: user.id,
-        note_type: values.noteType,
-        content: values.content.trim(),
-      })
+      await createNote.mutateAsync(buildNoteInput(user.id, values))
       clearDraft()
       showToast({ type: 'success', message: 'Note posted' })
       onPosted?.()

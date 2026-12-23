@@ -15,6 +15,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { overDebtWarning, PAYMENT_CHECK_FAILED, recordPaymentErrorMessage } from '../recordPaymentLogic'
 import { refusedAnyway } from '../recordRefusal'
 import { clearPayment, usePendingPayment, type PendingPayment } from './pendingPayment'
+import { buildPayReturnDetails } from '../paymentPayloads'
 
 export function PayReturnPrompt({ tripId, userId, onDone, primary = false }: { tripId: string; userId: string | undefined; onDone?: () => void; primary?: boolean }) {
   // `primary`: "Yes" is the screen's one filled button (false inside a sheet that has its own, or while something waits to be confirmed).
@@ -73,7 +74,7 @@ function Question({ pending, onDone, primary }: { pending: PendingPayment; onDon
     setError(null)
     if (settlementId) {
       updateStatus.mutate(
-        { settlementId, status: 'marked_paid', payment_method: method, notes: null, settled_at: new Date().toISOString() },
+        { settlementId, status: 'marked_paid', ...buildPayReturnDetails(method) },
         {
           onSuccess: () => {
             logTypedActivity({ verb: 'settlement_marked_paid', entity: { type: 'settlement', id: settlementId, label: `You → ${toName}` } }) // design-ok: the activity log's wording

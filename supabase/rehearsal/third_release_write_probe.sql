@@ -30,7 +30,7 @@ BEGIN
   IF pg_temp.id('me') IS NULL OR pg_temp.id('m') IS NULL OR pg_temp.id('m2') IS NULL THEN
     RAISE EXCEPTION 'PROBE FAIL [setup: need a site admin and two users on neither test trip]';
   END IF;
-  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3', 'es', 'esl', 'ec', 'ecl', 'ed', 'edl'] LOOP
+  FOREACH k IN ARRAY ARRAY['e', 'ei', 'line', 'plan', 'todo', 'sec', 'opt', 'place', 'booking', 'prop', 'chk', 'carry', 'vote', 'sel', 'comment', 'react', 'note', 'msg', 'act', 'turn', 'pay', 'b_e', 'b_ei', 'b_line', 'b_sec', 'b_opt', 'b_user', 'b_new', 'spay', 'q', 'q2', 'qev', 'bk', 'any', 'ann', 'chk2', 'payn', 'payn2', 'payn3', 'es', 'esl', 'ec', 'ecl', 'ed', 'edl', 'nt', 'ntc', 'rc', 'rcl', 'mnote', 'sp', 'sp2', 'adhoc'] LOOP
     INSERT INTO _ids VALUES (k, gen_random_uuid());
   END LOOP;
   INSERT INTO public.trip_participants (trip_id, user_id, role) VALUES (pg_temp.id('trip'), pg_temp.id('m'), 'participant')
@@ -69,12 +69,22 @@ BEGIN
 END
 $f$;
 
+-- what a write left behind: the condition must be true (looked at by the owner)
+CREATE FUNCTION pg_temp.chk(p_step text, p_condition text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v boolean;
+BEGIN
+  EXECUTE 'select ' || p_condition INTO v;
+  INSERT INTO _probe (step, ok, detail) VALUES (p_step, v IS TRUE, CASE WHEN v IS TRUE THEN '' ELSE 'the write did not leave what it should' END);
+END
+$f$;
+
 -- ===== A. what the live front end does, signed in =====
 DO $$
 DECLARE
   t uuid := pg_temp.id('trip'); me uuid := pg_temp.id('me'); m uuid := pg_temp.id('m'); e uuid := pg_temp.id('e'); ei uuid := pg_temp.id('ei');
   v_a boolean := to_regprocedure('public.delete_expense(uuid)') IS NOT NULL;   -- money part A is in
   v_exp jsonb; v_split jsonb;
+  nt uuid := pg_temp.id('nt'); rc uuid := pg_temp.id('rc'); rcl uuid := pg_temp.id('rcl'); sp uuid := pg_temp.id('sp'); sp2 uuid := pg_temp.id('sp2');
   m2 uuid := pg_temp.id('m2'); q uuid := pg_temp.id('q'); q2 uuid := pg_temp.id('q2');
   opt1 text; v_ask boolean := to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)') IS NOT NULL;
   -- record_payment exactly as the live front end calls it: nine named arguments, no p_ask_duplicate
@@ -212,6 +222,70 @@ BEGIN
   PERFORM pg_temp.p('old.cleanup.receipt', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status) values (%L,%L,%L,10,''GBP'',''probe d'',true,''unallocated'')', pg_temp.id('ed'), t, me));
   PERFORM pg_temp.p('old.cleanup.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',1,10,10,10)', pg_temp.id('edl'), pg_temp.id('ed')));
   PERFORM pg_temp.p('old.cleanup.delete', 'me', format('delete from public.expenses where id=%L', pg_temp.id('ed')));
+
+  -- 4. the rest of the live front end's writes. Each is followed by a look at what it left (run as the owner): a call that answers but changes nothing fails.
+  --    a new trip, a single-use code, the waitlist (on the new trip, so the test trip's replies are not touched)
+  PERFORM pg_temp.p('old.trip.create', 'me', format('select public.create_trip_v2(%L::jsonb, null, %L::uuid)',
+    jsonb_build_object('name', 'probe new', 'location', 'x', 'start_date', current_date + 30, 'end_date', current_date + 31, 'status', 'gathering_interest', 'is_public', false, 'time_zone', 'Europe/London'), nt));
+  PERFORM pg_temp.chk('old.trip.create.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and role=''organizer'')', nt, me));
+  PERFORM pg_temp.p('old.invite.single_use', 'me', format('select * from public.create_invitation(%L::uuid, now() + interval ''1 day'')', nt));
+  PERFORM set_config('app.probe_single', (SELECT code FROM public.invitations WHERE trip_id = nt ORDER BY created_at DESC, code LIMIT 1), true);
+  PERFORM pg_temp.p('old.invite.redeem', 'm', format('select public.redeem_invitation(%L)', current_setting('app.probe_single', true)));
+  PERFORM pg_temp.chk('old.invite.redeem.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and active)', nt, m));
+  PERFORM pg_temp.p('old.waitlist.setup', 'owner', format('update public.trips set confirmation_enabled = true, capacity_limit = 5 where id=%L', nt));
+  PERFORM pg_temp.p('old.waitlist.setup_reply', 'owner', format('update public.trip_participants set confirmation_status = ''waitlist'' where trip_id=%L and user_id=%L', nt, m));
+  PERFORM pg_temp.p('old.waitlist.offer', 'me', format('select public.offer_waitlist_place(%L::uuid, %L::uuid)', nt, m));
+  PERFORM pg_temp.chk('old.waitlist.offer.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and waitlist_offer_expires_at > now())', nt, m));
+  PERFORM pg_temp.p('old.waitlist.withdraw', 'me', format('select public.withdraw_waitlist_offer(%L::uuid, %L::uuid)', nt, m));
+  PERFORM pg_temp.p('old.waitlist.move', 'me', format('update public.trip_participants set confirmation_status = ''pending'', confirmation_note = null where trip_id=%L and active = true and confirmation_status = ''waitlist''', nt));
+  PERFORM pg_temp.chk('old.waitlist.move.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and confirmation_status = ''pending'')', nt, m));
+  PERFORM pg_temp.p('old.replies.reset', 'me', format('select public.reset_trip_confirmations(%L::uuid, true)', nt));
+
+  --    a member's note, group to-do tick, deleting a to-do and a thing to bring, editing and deleting an announcement
+  PERFORM pg_temp.p('old.note.member_add', 'm', format('insert into public.trip_notes(id,trip_id,user_id,note_type,content) values (%L,%L,%L,''note'',''probe'')', pg_temp.id('mnote'), t, m));
+  PERFORM pg_temp.p('old.note.member_delete', 'm', format('delete from public.trip_notes where id=%L', pg_temp.id('mnote')));
+  PERFORM pg_temp.p('old.todo.group_tick', 'm', format('insert into public.trip_action_completions(action_id,user_id,trip_id,completed_at) values (%L,%L,%L,now()) on conflict (action_id,user_id) do nothing', pg_temp.id('todo'), m, t));
+  PERFORM pg_temp.p('old.todo.delete', 'me', format('delete from public.trip_actions where id=%L', pg_temp.id('todo')));
+  PERFORM pg_temp.p('old.checklist.delete', 'me', format('delete from public.trip_checklists where id=%L', pg_temp.id('chk2')));
+  PERFORM pg_temp.p('old.announcement.edit', 'me', format('update public.site_announcements set body_md = ''probe 2'' where id=%L', pg_temp.id('ann')));
+  PERFORM pg_temp.p('old.announcement.delete', 'me', format('delete from public.site_announcements where id=%L', pg_temp.id('ann')));
+
+  --    who had what, leftovers, the reply-by date and reopening, on an itemised receipt made as the live front end makes it
+  PERFORM pg_temp.p('old.claims.receipt', 'me', format('insert into public.expenses(id,trip_id,paid_by,amount,currency,description,ai_parsed,status,participant_ids) values (%L,%L,%L,30,''GBP'',''probe r'',true,''unallocated'',array[%L,%L]::uuid[])', rc, t, me, me, m));
+  PERFORM pg_temp.p('old.claims.lines', 'me', format('insert into public.expense_line_items(id,expense_id,line_number,name_original,quantity,unit_price,subtotal,total_amount) values (%L,%L,1,''probe'',3,10,30,30)', rcl, rc));
+  PERFORM pg_temp.p('old.claims.set', 'me', format('select public.set_receipt_claims(%L::uuid, %L::jsonb)', rc, jsonb_build_array(jsonb_build_object('line_item_id', rcl, 'user_ids', jsonb_build_array(m)))));
+  PERFORM pg_temp.chk('old.claims.set.stored', format('exists (select 1 from public.expense_item_claims where line_item_id=%L and user_id=%L)', rcl, m));
+  PERFORM pg_temp.p('old.claims.clear', 'me', format('select public.set_receipt_claims(%L::uuid, %L::jsonb)', rc, jsonb_build_array(jsonb_build_object('line_item_id', rcl, 'user_ids', '[]'::jsonb))));
+  PERFORM pg_temp.chk('old.claims.clear.stored', format('not exists (select 1 from public.expense_item_claims where line_item_id=%L)', rcl));
+  PERFORM pg_temp.p('old.claims.sent', 'owner', format('update public.expenses set claims_sent_at = now(), claim_deadline = now() + interval ''2 days'' where id=%L', rc));
+  PERFORM pg_temp.p('old.claims.reply_done', 'm', format('select public.respond_to_receipt(%L::uuid, ''done'')', rc));
+  PERFORM pg_temp.p('old.claims.reply_undo', 'm', format('select public.respond_to_receipt(%L::uuid, ''undo'')', rc));
+  PERFORM pg_temp.chk('old.claims.reply_undo.stored', format('not exists (select 1 from public.expense_claim_responses where expense_id=%L)', rc));
+  PERFORM pg_temp.p('old.claims.extend', 'me', format('select public.extend_receipt_deadline(%L::uuid, now() + interval ''4 days'')', rc));
+  PERFORM pg_temp.chk('old.claims.extend.stored', format('(select claim_deadline from public.expenses where id=%L) > now() + interval ''3 days''', rc));
+  PERFORM pg_temp.p('old.claims.leftovers_preview', 'me', format('select public.share_receipt_leftovers(%L::uuid, ''everyone'', null, true)', rc));
+  PERFORM pg_temp.chk('old.claims.leftovers_preview.nothing_written', format('not exists (select 1 from public.expense_item_claims where line_item_id=%L)', rcl));
+  PERFORM pg_temp.p('old.claims.leftovers', 'me', format('select public.share_receipt_leftovers(%L::uuid, ''everyone'', null, false)', rc));
+  PERFORM pg_temp.chk('old.claims.leftovers.stored', format('(select count(*) from public.expense_item_claims where line_item_id=%L) = 2', rcl));
+  PERFORM pg_temp.p('old.claims.apply_preview', 'me', format('select public.apply_receipt_deadline(%L::uuid, true)', rc));
+  PERFORM pg_temp.p('old.claims.apply', 'me', format('select public.apply_receipt_deadline(%L::uuid)', rc));
+  PERFORM pg_temp.chk('old.claims.apply.stored', format('(select claims_closed_at from public.expenses where id=%L) is not null', rc));
+  PERFORM pg_temp.p('old.claims.reopen', 'me', format('select public.reopen_receipt_claims(%L::uuid, null)', rc));
+  PERFORM pg_temp.chk('old.claims.reopen.stored', format('(select claims_closed_at from public.expenses where id=%L) is null', rc));
+
+  --    payments: "it hasn't arrived", take back, on someone's behalf, removing one recorded by hand
+  PERFORM pg_temp.p('old.payment.suggested', 'owner', format('insert into public.settlements(id,trip_id,from_user_id,to_user_id,amount,currency,status,settled_at,created_by) values (%L,%L,%L,%L,2,''GBP'',''suggested'',now(),%L), (%L,%L,%L,%L,3,''GBP'',''suggested'',now(),%L)', sp, t, m, me, me, sp2, t, m2, m, me));
+  PERFORM pg_temp.p('old.payment.mark_paid', 'm', format('update public.settlements set status = ''marked_paid'', payment_method = ''Cash'', notes = null, settled_at = now() where id=%L and status = ''suggested''', sp));
+  PERFORM pg_temp.p('old.payment.not_arrived', 'me', format('update public.settlements set receipt_disputed_at = now() where id=%L and status = ''marked_paid'' and receipt_disputed_at is null', sp));
+  PERFORM pg_temp.chk('old.payment.not_arrived.stored', format('(select receipt_disputed_at from public.settlements where id=%L) is not null', sp));
+  PERFORM pg_temp.p('old.payment.take_back', 'm', format('update public.settlements set status = ''suggested'' where id=%L and status = ''marked_paid''', sp));
+  PERFORM pg_temp.chk('old.payment.take_back.stored', format('(select status = ''suggested'' and receipt_disputed_at is null from public.settlements where id=%L)', sp));
+  PERFORM pg_temp.p('old.payment.on_behalf_paid', 'me', format('update public.settlements set status = ''marked_paid'' where id=%L and status = ''suggested''', sp2));
+  PERFORM pg_temp.p('old.payment.on_behalf_confirmed', 'me', format('update public.settlements set status = ''confirmed'' where id=%L and status = ''marked_paid''', sp2));
+  PERFORM pg_temp.p('old.payment.on_behalf_logged', 'me', format('insert into public.activity_feed(trip_id, actor, verb, entity, metadata) values (%L, %L, ''settlement_recorded_on_behalf'', ''{}'', ''{}'')', t, me));
+  PERFORM pg_temp.p('old.payment.by_hand', 'm', format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 4, p_note => null, p_client_id => %L::uuid, p_confirm_over => true)', t, me, pg_temp.id('adhoc')));
+  PERFORM pg_temp.p('old.payment.by_hand_removed', 'm', format('select public.delete_recorded_payment((select id from public.settlements where client_id=%L))', pg_temp.id('adhoc')));
+  PERFORM pg_temp.chk('old.payment.by_hand_removed.stored', format('not exists (select 1 from public.settlements where client_id=%L)', pg_temp.id('adhoc')));
 END
 $$;
 
@@ -328,7 +402,7 @@ DECLARE v_n int; v_bad int; v_text text;
 BEGIN
   SELECT count(*), count(*) FILTER (WHERE ok IS NOT TRUE) INTO v_n, v_bad FROM _probe;
   SELECT string_agg(step || ': ' || detail, ' | ' ORDER BY n) INTO v_text FROM (SELECT n, step, detail FROM _probe WHERE NOT ok ORDER BY n LIMIT 25) f;
-  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 175 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
+  RAISE EXCEPTION 'PROBE % (% steps, % failed)%', CASE WHEN v_bad = 0 AND v_n >= 246 THEN 'PASS' ELSE 'FAIL' END, v_n, v_bad, coalesce(' ' || left(v_text, 3500), '');
 END
 $$;
 ROLLBACK;

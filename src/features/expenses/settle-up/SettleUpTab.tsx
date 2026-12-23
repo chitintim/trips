@@ -80,6 +80,7 @@ import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '.
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import type { Trip } from '../../../types'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { buildCarryover } from './paymentPayloads'
 
 export interface SettleUpTabProps {
   /** `?open=payment:<id>` for the receiver: scroll to that payment and highlight its "Confirm received" row (nothing is confirmed automatically). */
@@ -468,15 +469,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   const handleFoldInCarryover = async (candidate: (typeof carryoverCandidates)[number]) => {
     if (!user) return
-    const isOwedByOther = candidate.netAmount > 0
     try {
-      await createCarryover.mutateAsync({
-        source_trip_id: candidate.sourceTripId,
-        from_user_id: isOwedByOther ? candidate.otherUserId : user.id,
-        to_user_id: isOwedByOther ? user.id : candidate.otherUserId,
-        amount: Math.abs(candidate.netAmount),
-        currency: candidate.currency,
-      })
+      await createCarryover.mutateAsync(buildCarryover(candidate, user.id))
       showToast({ type: 'success', message: "Folded into this trip's payments" })
     } catch (err) {
       // Postgres unique violation (23505, surfaced as PostgrestError.code)

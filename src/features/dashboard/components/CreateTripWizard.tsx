@@ -11,6 +11,7 @@ import { newClientId, useSubmitGuard } from '../../../lib/submitGuard'
 import { basicsBlockedReason, changedTripColumns, datesBlockedReason, movesBackwards, stageChoiceFor, STAGE_CHOICES, zoneOptions } from '../lib/tripWizard'
 import type { TripUpdate } from '../../../types'
 import type { Trip, TripStatus } from '../../../types'
+import { buildNewTrip } from '../lib/newTrip'
 
 type StepKey = 'basics' | 'dates' | 'extras'
 type DatesMode = 'fixed' | 'vote'
@@ -215,26 +216,10 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, onSuccess }
     if (!canLeaveBasics || !canLeaveDates || costMissing) return
     setSaving(true)
     try {
-      // Trip dates: fixed, or the EARLIEST candidate range as placeholder.
-      const sorted = [...completeCandidates].sort((a, b) => a.start.localeCompare(b.start))
-      const tripStart = datesMode === 'fixed' ? startDate : sorted[0].start
-      const tripEnd = datesMode === 'fixed' ? endDate : sorted[0].end
-      const cost = parseFloat(estimatedCost)
-
       // ONE call: the trip, its organiser and (for "let the group choose") the dates question with its options. Sent again with the same id, it is the same trip.
       const tripId = await createTrip.mutateAsync({
         clientId,
-        trip: {
-          name: name.trim(),
-          location: location.trim(),
-          start_date: tripStart,
-          end_date: tripEnd,
-          status: 'gathering_interest',
-          is_public: isPublic,
-          time_zone: timeZone || null,
-          ...(!Number.isNaN(cost) && cost > 0 ? { estimated_accommodation_cost: cost, accommodation_cost_currency: costCurrency } : {}),
-        },
-        datePoll: datesMode === 'vote' ? { ranges: sorted.map((r) => ({ start: r.start, end: r.end, title: formatDateRange(r.start, r.end) })) } : null,
+        ...buildNewTrip({ name, location, datesMode, startDate, endDate, candidates: completeCandidates, estimatedCost, costCurrency, isPublic, timeZone }, formatDateRange),
       })
 
       showToast({ type: 'success', message: 'Trip created', description: datesMode === 'vote' ? 'The dates question is live.' : undefined })

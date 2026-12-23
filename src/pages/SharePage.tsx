@@ -1,4 +1,5 @@
 // one-primary: the filled buttons belong to different steps of the page
+import { recordAutoApplied } from '../features/chat/lib/autoApplyRows'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Card, DateTile, EmptyState, Icon, Row, Skeleton, useToast } from '../components/ui'
@@ -296,15 +297,7 @@ async function autoApplyProposal(
   const createdRef = await applyAction(entry.action, { tripId: trip.id, userId, baseCurrency: trip.base_currency || 'GBP' })
   saveAppliedKey(proposalId, entry.key)
 
-  await supabase.from('ai_proposals').update({ status: 'approved', reviewed_by: userId, applied_at: new Date().toISOString() }).eq('id', proposalId)
-
-  await supabase.from('activity_feed').insert({
-    trip_id: trip.id,
-    actor: userId,
-    verb: 'proposal_auto_applied',
-    entity: { type: 'ai_proposal', id: proposalId, label: describeAction(entry.action).summary } as unknown as Json,
-    metadata: { auto_applied: true } as unknown as Json,
-  })
+  await recordAutoApplied({ tripId: trip.id, userId, proposalId, summary: describeAction(entry.action).summary })
 
   const desc = describeAction(entry.action)
   showToast({

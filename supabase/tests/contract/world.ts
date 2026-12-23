@@ -1,0 +1,53 @@
+/**
+ * One live-shaped database for all the contract tests: the committed baseline, every migration applied on live, then every unapplied one (the money lockdown
+ * with its own rehearsal switch, which only skips the "seven days of the new front end" wait). `sb` is the client the app's code talks to.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { buildLiveDb, migrations, LIVE_NEWEST, ADMIN } from '../lib/liveDb.mjs'
+import { ROOT, U } from '../lib/base.mjs'
+import { PgSupabase } from './pgSupabase'
+
+export { ADMIN, U }
+export const ORG = U(201)
+export const ANNA = U(202)
+export const BEN = U(203)
+export const CAT = U(204)
+export const DAN = U(205)
+export const OUTSIDER = U(212)
+
+export let sb: PgSupabase
+/** The client the mocked `src/lib/supabase` hands out: every property is read from the current stand-in. */
+export const clientProxy = new Proxy({} as Record<string, unknown>, { get: (_t, k) => (sb as unknown as Record<string, unknown>)[k as string] })
+
+export async function buildWorld() {
+  const { db, problems } = await buildLiveDb()
+  if (problems.length) throw new Error('stand-in: ' + problems.join('; '))
+  for (const f of (migrations() as string[]).filter((m) => m.slice(0, 14) > LIVE_NEWEST)) {
+    const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')
+    await db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${sql}\n;COMMIT;`).catch((e: Error) => { throw new Error(`${f}: ${e.message}`) })
+    await db.exec('RESET ROLE; SET search_path = public, extensions')
+  }
+  sb = new PgSupabase(db)
+  const names: Array<[string, string]> = [[ORG, 'Olive Organiser'], [ANNA, 'Anna Able'], [BEN, 'Ben Baker'], [CAT, 'Cat Cole'], [DAN, 'Dan Dee'], [OUTSIDER, 'Otto Outside']]
+  for (const [id, name] of names) await sb.admin(`update public.users set full_name = $2, first_name = split_part($2, ' ', 1) where id = $1`, [id, name])
+}
+
+export const iso = (daysFromToday: number) => new Date(Date.now() + daysFromToday * 86_400_000).toISOString().slice(0, 10)
+export const uuid = () => crypto.randomUUID()
+
+/** A trip with ORG as organiser and the others as participants, written by the database owner (the app's own create is tested by itself). */
+export async function seedTrip(people: string[] = [ANNA, BEN, CAT], extra: { status?: string; start?: number; end?: number; currency?: string } = {}) {
+  const id = uuid()
+  await sb.admin(`insert into public.trips(id, name, location, created_by, start_date, end_date, base_currency) values ($1, 'Contract trip', 'Porto', $2, $3, $4, $5)`, [
+    id, ORG, iso(extra.start ?? 40), iso(extra.end ?? 44), extra.currency ?? 'GBP',
+  ])
+  await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'organizer') on conflict (trip_id, user_id) do update set role = 'organizer', active = true`, [id, ORG])
+  for (const p of people) await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'participant') on conflict (trip_id, user_id) do nothing`, [id, p])
+  if (extra.status) await sb.admin(`update public.trips set status = $2 where id = $1`, [id, extra.status])
+  return id
+}
+
+export async function one<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T> {
+  return (await sb.admin<T>(sql, params))[0]
+}

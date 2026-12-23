@@ -314,6 +314,23 @@ describe('money back, a minus, and the stored rate', () => {
     expect(writes.update).not.toHaveBeenCalled()
   })
 
+  it('somebody else changes the amount meanwhile: the usual question, and the sum starts from their figure', async () => {
+    await open(plain())
+    await click('Got some money back?')
+    await type('How much came back?', '40')
+    server.expense = saved({ amount: 200, splits: splitAmong(['u1', 'u2'], 'equal').map((r) => ({ ...r, amount: 100 })), updated_at: 'y' })
+    await submitForm()
+    await click('Save anyway').catch(() => {})
+    expect(screen.getByText('Someone else changed this expense')).toBeTruthy()
+    expect(screen.getAllByText('£160.00').length).toBeGreaterThan(0)
+    expect(screen.getByText('Your £160.00 split stays. Nothing is saved yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: /£160\.00/ }))
+    await settle()
+    await click('Update my form')
+    expect(screen.getByText('£200.00 − £40.00 = £160.00')).toBeTruthy()
+    expect(writes.update).not.toHaveBeenCalled()
+  })
+
   it('a minus on a new expense says where money back goes', async () => {
     await open()
     await type('Amount', '-5')

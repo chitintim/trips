@@ -1,3 +1,4 @@
+import { useOnline } from '../../../lib/useOnline'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Banner, Button, Icon, Modal, SegmentedControl, SheetFooter, useToast } from '../../../components/ui'
 import { fromMinorUnits } from '../../../lib/money'
@@ -107,6 +108,7 @@ export function ItemizedEditorScreen({
   headerProblems = [],
 }: ItemizedEditorScreenProps) {
   const { showToast } = useToast()
+  const online = useOnline()
   const [tab, setTab] = useState<'items' | 'adjustments'>('items')
   const [showReceiptLightbox, setShowReceiptLightbox] = useState(false)
   const [pendingClear, setPendingClear] = useState<ClearClaimsPreview | null>(null)
@@ -321,6 +323,7 @@ export function ItemizedEditorScreen({
             </Button>
           </div>
         </div>
+        {!online && <p className="text-center text-meta text-[var(--text-muted)]">Needs signal</p>}
       </SheetFooter>
 
       {showReceiptLightbox && receiptPath && (

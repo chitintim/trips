@@ -148,3 +148,9 @@ test('"Use what I typed" leaves the item out, says so, and Undo brings the quest
   await itemise(page).click()
   await expect(dialog(page).getByText('¥2,000').first()).toBeVisible()
 })
+
+test('while the currency question is unanswered, Itemise is drawn soft and says what to do', async ({ page, mock }) => {
+  await scanThenChoosePounds(page, mock)
+  await expect(itemise(page)).toHaveAttribute('data-tonal', '')
+  await expect(dialog(page).getByText('Answer the question above first.').first()).toBeVisible()
+})

@@ -1080,7 +1080,7 @@ export const SCREENS: Screen[] = [
     act: async (c) => {
       await sheet(c)
       const left = button(dialog(c.page), /\(left the trip\)/)
-      await expect(left).toBeVisible()
+      await expect(left).toHaveAttribute('aria-pressed', 'true')
       await left.scrollIntoViewIfNeeded()
     },
   },

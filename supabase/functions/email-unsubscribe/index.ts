@@ -3,6 +3,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { serviceClient } from '../_shared/supabaseClients.ts'
 import { appBaseUrl } from '../_shared/appUrl.ts'
 import { unsubscribeSecret } from '../_shared/unsubscribeToken.ts'
+import { isMissingColumnError, readWithChoices, type EmailChoiceRow, hasTwoSwitches, wantsPersonal } from '../_shared/paymentNoticeSwitches.ts'
 import { handleUnsubscribe, type UnsubscribeStore } from './handler.ts'
 
 function storeFor(db: SupabaseClient): UnsubscribeStore {
@@ -24,6 +25,19 @@ function storeFor(db: SupabaseClient): UnsubscribeStore {
         throw new Error('update failed')
       }
       return (data ?? []).length > 0 ? 'ok' : 'not_member'
+    },
+    async setPersonalEmails(userId, enabled) {
+      const { data, error } = await db.from('users').update({ personal_emails_enabled: enabled }).eq('id', userId).select('id')
+      if (error) {
+        if (isMissingColumnError(error)) return 'unavailable'
+        throw new Error('update failed')
+      }
+      return (data ?? []).length > 0 ? 'ok' : 'not_found'
+    },
+    async choices(userId) {
+      const { data } = await readWithChoices<EmailChoiceRow>('email_notifications_enabled', (cols) => db.from('users').select(cols).eq('id', userId).maybeSingle())
+      if (!data) return null
+      return { reminders: data.email_notifications_enabled !== false, personal: hasTwoSwitches(data) ? wantsPersonal(data) : null }
     },
   }
 }

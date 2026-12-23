@@ -74,20 +74,23 @@ export interface UserRow {
   full_name: string | null
   first_name: string | null
   email_notifications_enabled: boolean | null
+  personal_emails_enabled?: boolean | null
+  deleted_at?: string | null
   time_zone?: string | null
 }
 
 export async function loadUsers(db: Db, ids: readonly string[]): Promise<Map<string, UserRow>> {
   const cols = 'id, email, full_name, first_name, email_notifications_enabled'
   const read = (c: string) => fetchAllIn<UserRow>(ids, (part, from, to) => db.from('users').select(c).in('id', part).order('id').range(from, to))
-  let rows: UserRow[]
-  try {
-    rows = await read(`${cols}, time_zone`)
-  } catch (e) {
-    if (!isMissingColumnText(e)) throw e
-    rows = await read(cols)
+  // newest first: the second switch (20261224100000), deleted accounts (20261223120000), then the oldest shape
+  const lists = [`${cols}, time_zone, personal_emails_enabled, deleted_at`, `${cols}, time_zone, deleted_at`, `${cols}, time_zone`, cols]
+  for (let i = 0; ; i++) {
+    try {
+      return new Map((await read(lists[i])).map((r) => [r.id, r]))
+    } catch (e) {
+      if (i === lists.length - 1 || !isMissingColumnText(e)) throw e
+    }
   }
-  return new Map(rows.map((r) => [r.id, r]))
 }
 
 /** "Sam" for emails: first name, else the first word of the full name. */

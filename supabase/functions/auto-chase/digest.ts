@@ -5,17 +5,19 @@
 //   2. mutes     a person who muted a trip gets nothing from it
 //   3. who is due   the run is hourly; a person's email is due in the first run at or after digest_hour (08:00) on their clock, before 20:00
 //   4. quiet hours  a trip's quiet hours are read on the RECIPIENT's clock: that trip's items wait for a later hourly run
-//   5. opt-out      users.email_notifications_enabled = false: nothing is sent, one "skipped" line explains it in the organiser's log
+//   5. opt-out      reminders off (users.email_notifications_enabled) or a deleted account: nothing is sent, one "skipped" line explains it in the organiser's log
 //   6. claim        the person's day lock `digest:<user>:<local date>` and every item row are claimed (pending) before anything is sent
 //   7. send, then   sent / failed on every row. A failed row never counts (not toward a cap, not as the day's email) and is tried again next hour
 // A dry run does steps 1-5 and records what WOULD be sent; it claims and sends nothing. digest_preview (the release
 // window) sends only the "We have an answer" items and records the rest.
 import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
 import { renderDigestEmail, type DigestTripSection } from '../_shared/emailTemplate.ts'
+import { digestLead } from '../_shared/emailTemplateSubject.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { hourInQuietHours } from '../_shared/chaseSettings.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { decideEmailSuppression } from './emailSuppression.ts'
+import { emailsProfileUrl, wantsReminders } from '../_shared/paymentNoticeSwitches.ts'
 import { digestWindowOpen, localDate, localHour, localTimeText, recipientZone, zoneTimeLabel } from './localTime.ts'
 import { type UserRow, firstNameOf, loadUsers } from './loaders.ts'
 import { digestLockKey, DIGEST_LOCK_KIND, itemDedupeKey } from './schedule.ts'
@@ -99,7 +101,7 @@ export async function composeDigest(
   zone: string,
   items: SendableItem[],
   opts: RunOptions,
-  tripNamesById: Map<string, string>,
+  today: string,
 ): Promise<ReturnType<typeof renderDigestEmail>> {
   const sectionsByTrip = new Map<string, DigestTripSection>()
   for (const i of items) {
@@ -109,24 +111,22 @@ export async function composeDigest(
       s.muteUrl = unsubscribePageUrl(await unsubscribeUrlFor({ userId, tripId: i.tripId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl)
       sectionsByTrip.set(i.tripId, s)
     }
-    if (i.decision) (s.decisions ??= []).push({ headline: i.decision.headline, details: i.decision.details, link: i.deepLink })
+    if (i.kind === 'group_update') (s.updates ??= []).push({ text: i.description, link: i.deepLink })
+    else if (i.decision) (s.decisions ??= []).push({ headline: i.decision.headline, details: i.decision.details, link: i.deepLink })
     else if (i.actionReminder) {
       s.actionRows.push({ title: i.actionReminder.title, deadlineLabel: i.actionReminder.deadlineLabel, chipLabel: i.actionReminder.chipLabel, chipTone: i.actionReminder.chipTone, link: i.deepLink })
     } else s.otherLines.push({ description: i.description, link: i.deepLink })
   }
   const sections = [...sectionsByTrip.values()]
-  void tripNamesById
-  const only = sections.length === 1 ? sections[0] : null
-  const appUrl = only
-    ? only.actionRows.length + only.otherLines.length === 0 && only.decisions?.length === 1 ? only.decisions[0].link : (only.todosLink as string)
-    : opts.appBaseUrl
+  const lead = digestLead(items.map((i) => ({ kind: i.kind, tripId: i.tripId, tripName: i.tripName, link: i.deepLink, day: i.day })), today)
   const unsubscribeUrl = unsubscribePageUrl(await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl)
   return renderDigestEmail({
+    subject: lead.subject,
+    cta: lead.button,
     greetingName: firstNameOf(user) ?? 'there',
     sections,
-    appUrl,
     zoneNote: items.some((i) => i.hasTime) ? `Times are shown in ${zoneTimeLabel(zone)}.` : undefined,
-    footer: { unsubscribeUrl, profileUrl: `${opts.appBaseUrl}/` },
+    footer: { unsubscribeUrl, profileUrl: emailsProfileUrl(opts.appBaseUrl) },
   })
 }
 
@@ -190,7 +190,7 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
     if (items.length === 0) continue
 
     // Step 5: may we email this person at all?
-    const suppression = decideEmailSuppression({ emailChannelAvailable: sender.available, hasEmailAddress: !!user?.email, emailNotificationsEnabled: user?.email_notifications_enabled })
+    const suppression = decideEmailSuppression({ emailChannelAvailable: sender.available, hasEmailAddress: !!user?.email, emailNotificationsEnabled: wantsReminders(user) })
     if (!suppression.canSend) {
       if (suppression.skipReason === 'opt_out') {
         counts.users_opted_out++
@@ -200,12 +200,11 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
       continue
     }
 
-    const tripNames = new Map(items.map((i) => [i.tripId, i.tripName]))
     // Only planned: everything in a dry run; in digest_preview everything but "We have an answer", which is sent because
     // the question is only announced for a day or so and would otherwise never be.
     const held = dry ? items : preview ? items.filter((i) => !i.decision) : []
     if (held.length > 0) {
-      const rendered = await composeDigest(user, uid, zone, held, opts, tripNames)
+      const rendered = await composeDigest(user, uid, zone, held, opts, date)
       counts.emails_would_send++
       planned.push({ user_id: uid, kind: 'digest', trip_ids: [...new Set(held.map((i) => i.tripId))], kinds: [...new Set(held.map((i) => i.kind))], items: rendered.itemCount, subject: rendered.subject, local_date: date, local_time: localTimeText(now, zone), zone })
     }
@@ -236,7 +235,7 @@ export async function runDigests(db: Db, sender: EmailSender, now: Date, opts: R
     items = claimedItems.map((c) => c.item)
 
     // Step 7: send, then record what happened on every row.
-    const rendered = await composeDigest(user, uid, zone, items, opts, tripNames)
+    const rendered = await composeDigest(user, uid, zone, items, opts, date)
     const unsubscribeUrl = await unsubscribeUrlFor({ userId: uid, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
     const message = {
       toEmail: user!.email as string,

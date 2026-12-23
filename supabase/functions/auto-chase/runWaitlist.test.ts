@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1'
+import { EmailSendError } from '../_shared/emailSender.ts'
 import { hasExpiredOffer, hasLiveOffer, pickNextForOffer, type QueueEntry, queuedAt, sortQueue } from './runWaitlist.ts'
 import { baseTrip, KAI, MIA, notifications, person, SAM, TRIP, user, world } from './scenario.ts'
 import { offerKey } from './schedule.ts'
@@ -106,11 +107,37 @@ Deno.test('waitlist: a failed offer email is tried again next run, then sent onc
   console.warn = warn
 })
 
-Deno.test('waitlist: the engine only writes an offer for someone who can be emailed; an opted-out person is passed over', async () => {
-  const w = world(waitSeed({ users: [user(SAM, 'Sam'), user(KAI, 'Kai', { email_notifications_enabled: false }), user(MIA, 'Mia')], notifications: [] }))
-  await w.run()
-  assertEquals(participant(w.db, KAI).waitlist_offer_expires_at, null)
-  assertEquals(w.sender.sent.map((m) => m.toEmail), ['mia@example.invalid'])
+Deno.test('waitlist: a person who cannot be emailed still gets their turn, and never holds up the line longer than the offer lasts', async () => {
+  for (const [kai, detail] of [
+    [user(KAI, 'Kai', { email_notifications_enabled: false }), 'opted_out'], // one switch (before the second exists)
+    [user(KAI, 'Kai', { personal_emails_enabled: false }), 'personal_off'],
+    [user(KAI, 'Kai', { email: null }), 'no_email'],
+  ] as const) {
+    const w = world(waitSeed({ users: [user(SAM, 'Sam'), kai, user(MIA, 'Mia')], notifications: [] }))
+    w.at('2026-12-22T09:00:00Z')
+    await w.run()
+    assertEquals(participant(w.db, KAI).waitlist_offer_expires_at, '2026-12-24T09:00:00.000Z', detail)
+    assertEquals(notifications(w.db, { kind: 'waitlist_offer' }).map((r) => [r.user_id, r.status, r.detail]), [[KAI, 'skipped', detail]])
+    assertEquals(w.sender.attempts, 0)
+    w.at('2026-12-24T10:00:00Z')
+    await w.run()
+    assertEquals([participant(w.db, KAI).waitlist_offer_expires_at, w.sender.sent.map((m) => m.toEmail)], [null, ['mia@example.invalid']], detail)
+  }
+})
+
+Deno.test('waitlist: a bounced address moves on after the usual offer time; a deleted account is not offered at all', async () => {
+  const warn = console.warn; console.warn = () => {}
+  const bounced = world(waitSeed({ users: [user(SAM, 'Sam'), user(KAI, 'Kai'), user(MIA, 'Mia')], notifications: [] }))
+  bounced.sender.failNext = 1
+  bounced.sender.failure = new EmailSendError('resend', 422, false)
+  await bounced.run()
+  bounced.at('2026-12-25T10:00:00Z')
+  await bounced.run()
+  assertEquals(bounced.sender.sent.map((m) => m.toEmail), ['mia@example.invalid'])
+  console.warn = warn
+  const gone = world(waitSeed({ users: [user(SAM, 'Sam'), user(KAI, 'Kai', { deleted_at: '2026-12-01T00:00:00Z' }), user(MIA, 'Mia')], notifications: [] }))
+  await gone.run()
+  assertEquals([participant(gone.db, KAI).waitlist_offer_expires_at, gone.sender.sent.map((m) => m.toEmail)], [null, ['mia@example.invalid']])
 })
 
 Deno.test('waitlist: a person who turned emails off but was offered by an organiser keeps the offer; the log says why no email went', async () => {

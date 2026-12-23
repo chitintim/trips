@@ -3,11 +3,13 @@
 // rows), so a test can never fan out or use up a real reminder. It carries the real List-Unsubscribe header, so the release check can look at the
 // original message in Gmail. Every open dated to-do relevant to the person is included, regardless of reminder window.
 import { renderDigestEmail, type DigestActionRow } from '../_shared/emailTemplate.ts'
+import { digestLead } from '../_shared/emailTemplateSubject.ts'
+import { emailsProfileUrl } from '../_shared/paymentNoticeSwitches.ts'
 import { jsonResponse } from '../_shared/errors.ts'
 import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
 import { tripToday, tripZone } from '../_shared/time/tripToday.ts'
 import { actionDueChipLabel, actionReminderStage, effectiveActionDueDate } from './actionDueDate.ts'
-import { dueDateLabel, readClosedSectionIds, readSectionVoters, stageChipTone } from './collectActions.ts'
+import { dueDateLabel, readClosedSectionIds, readSectionVoters, stageChipTone, waitsToBeSure } from './collectActions.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { readWithFallback, firstNameOf } from './loaders.ts'
 import { outstandingTargets } from './outstandingTargets.ts'
@@ -22,13 +24,13 @@ export async function handleTestDigest(
   const { trip_id, user_id, to_email } = params
   if (!trip_id || !user_id || !to_email) return jsonResponse({ success: false, error: 'test_digest requires trip_id, user_id and to_email' }, 400)
 
-  const { data: trip } = await db.from('trips').select('id, name, start_date, time_zone').eq('id', trip_id).maybeSingle()
+  const { data: trip } = await db.from('trips').select('id, name, start_date, time_zone, confirmation_enabled').eq('id', trip_id).maybeSingle()
   if (!trip) return jsonResponse({ success: false, error: 'trip not found' }, 404)
   const zone = tripZone(trip)
   const today = tripToday(trip, now)
 
   const { data: userRow } = await db.from('users').select('first_name, full_name').eq('id', user_id).maybeSingle()
-  const { data: participants } = await db.from('trip_participants').select('user_id').eq('trip_id', trip_id).eq('active', true)
+  const { data: participants } = await db.from('trip_participants').select('user_id, confirmation_status').eq('trip_id', trip_id).eq('active', true)
   if (!(participants ?? []).some((p: { user_id: string }) => p.user_id === user_id)) {
     return jsonResponse({ success: false, error: 'user is not an active participant of the trip' }, 400)
   }
@@ -46,6 +48,7 @@ export async function handleTestDigest(
   for (const a of actions) {
     if (a.who_mode === 'anyone' && !a.assigned_to) continue
     if (a.assigned_to && a.assigned_to !== user_id) continue
+    if (!a.assigned_to && waitsToBeSure({ ...trip, today }, (participants as Array<{ user_id: string; confirmation_status?: string | null }>).find((p) => p.user_id === user_id)!)) continue
     if (outstandingTargets([user_id], a.section_id, doneBy.get(a.id) ?? new Set(), sectionVoters, closed).length === 0) continue
     const dueDate = effectiveActionDueDate({ deadline_kind: a.deadline_kind, due_date: a.due_date, tripStartDate: trip.start_date })
     if (!dueDate) continue
@@ -68,7 +71,10 @@ export async function handleTestDigest(
   }
 
   const unsubscribeUrl = await unsubscribeUrlFor({ userId: user_id, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
+  const lead = digestLead(rows.map((r) => ({ kind: r.row.chipTone === 'overdue' ? 'overdue_action' : 'action_due_7d', tripId: trip.id, tripName: trip.name, link: r.row.link as string, day: r.dueDate })), today)
   const rendered = renderDigestEmail({
+    subject: lead.subject,
+    cta: lead.button,
     greetingName: firstNameOf(userRow) ?? 'there',
     sections: [{
       tripName: trip.name,
@@ -77,9 +83,8 @@ export async function handleTestDigest(
       otherLines: [],
       todosLink: emailLink(opts.appBaseUrl, trip.id, DEEP_LINKS.todos()),
     }],
-    appUrl: emailLink(opts.appBaseUrl, trip.id, DEEP_LINKS.todos()),
     zoneNote: `Dates are on ${zoneTimeLabel(zone)}'s calendar.`,
-    footer: { unsubscribeUrl: unsubscribePageUrl(unsubscribeUrl, opts.appBaseUrl), profileUrl: `${opts.appBaseUrl}/` },
+    footer: { unsubscribeUrl: unsubscribePageUrl(unsubscribeUrl, opts.appBaseUrl), profileUrl: emailsProfileUrl(opts.appBaseUrl) },
   })
   if (!sender.available) {
     return jsonResponse({ success: false, error: 'no email provider configured (RESEND_API_KEY / BREVO_API_KEY unset)', subject: rendered.subject, text_preview: rendered.text })

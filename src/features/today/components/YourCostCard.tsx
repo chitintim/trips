@@ -1,25 +1,63 @@
-import { MetaText } from '../../../components/ui/MetaText'
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { MetaText } from '../../../components/ui/MetaText'
 import { Card, Disclosure, Row, Section, Skeleton } from '../../../components/ui'
+import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
+import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
+import { useParticipants } from '../../../lib/queries/useTrip'
+import { useSections } from '../../../lib/queries/usePlanning'
+import { useTimeline } from '../../../lib/queries/useTimeline'
+import { useBookings } from '../../../lib/queries/useBookings'
 import { useYourCostModel } from '../../../lib/queries/useYourCostModel'
+import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { formatMoney } from '../../../lib/money/format'
+import { effectiveTripStage } from '../../../lib/tripStage'
 import { formatRoughEstimate } from '../../people/lib/roughCost'
-import { ROUGH_ESTIMATE_LABEL, buildYourCostView } from '../lib/yourCostView'
+import { personNames } from '../../people/lib/personName'
+import { viewerReply } from '../../people/lib/viewerReply'
+import { MY_SPENDING_LINK, ROUGH_ESTIMATE_LABEL, buildYourCostView, type YourCostRowView } from '../lib/yourCostView'
+import { SOME_MAY_BE_IN, WAITLIST_COST, loggedFigure, payLine, plannedFigure, stillPlanned } from '../lib/costSoFar'
+import { useMoneyPosition } from '../lib/useMoneyPosition'
 import { fullCostLink } from '../lib/organizerLink'
 import type { Trip } from '../../../types'
 
 /**
- * "Your cost" on Today, in two lines: what is planned for you, and your share of expenses so far (once finished: your share). What is in the figure,
- * and the notes about it, are one tap away. All wording about the lines comes from `buildYourCostView`.
+ * "Your cost" on Today: one figure (planned until something is logged, then the logged one, never the two added up), what is still only planned, and
+ * when to pay. The lines behind the figure are one tap away. Wording about the lines comes from `buildYourCostView`, the figures from `costSoFar`.
  */
 export function YourCostCard({ trip }: { trip: Trip }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { model, isLoading } = useYourCostModel(trip)
-  // Until the expenses have loaded the card cannot know whether any were logged: never say "no expenses were logged" while loading.
+  // Until the money has loaded the card cannot know what was logged or paid: it says nothing rather than something that is about to change.
   const expenses = useExpenses(trip.id)
+  const settlements = useSettlements(trip.id)
+  const carryovers = useSettlementCarryovers(trip.id)
+  const { data: participants = [] } = useParticipants(trip.id)
+  const { data: sections = [] } = useSections(trip.id)
+  const { data: events = [] } = useTimeline(trip.id)
+  const { data: bookings = [] } = useBookings(trip.id)
+  const position = useMoneyPosition(trip)
 
-  if (isLoading || expenses.isLoading || (!expenses.isSuccess && !expenses.isError)) {
+  const list = expenses.data?.expenses
+  // The same sum as Money's "Your share of everything", from the same function and the same inputs.
+  const logged = useMemo(
+    () =>
+      user && list
+        ? explainMoneyPosition({
+            expenses: list,
+            settlements: settlements.data ?? [],
+            carryovers: carryovers.data ?? [],
+            participantUserIds: participants.map((p) => p.user_id),
+            currentUserId: user.id,
+            baseCurrency: trip.base_currency,
+          }).share
+        : 0,
+    [user, list, settlements.data, carryovers.data, participants, trip.base_currency]
+  )
+
+  if (isLoading || [expenses, settlements].some((q) => q.isLoading || (!q.isSuccess && !q.isError))) {
     return (
       <Card>
         <Skeleton variant="text" lines={3} />
@@ -27,59 +65,94 @@ export function YourCostCard({ trip }: { trip: Trip }) {
     )
   }
   if (!model || expenses.isError) return null
-  const view = buildYourCostView(model)
-  const exact = (v: number) => formatMoney(v, model.currency, { mode: 'exact' })
-  const share = view.mode === 'share' && model.share != null ? model.share : null
-  const spent = share == null && model.alreadySpent != null && model.alreadySpent > 0 ? model.alreadySpent : null
 
-  // The planned line. Only the organiser's rough figure is named as that, never as "your cost".
-  const onlyRough = model.lines.length > 0 && model.lines.every((l) => l.kind === 'estimate')
-  const rough = onlyRough ? model.lines.find((l) => !l.notShared && l.low != null) : undefined
-  let planned: { title: string; meta?: string; amount?: string } | null = null
-  if (share != null) {
-    planned = { title: 'Your part of every expense', meta: view.comparison ?? undefined, amount: exact(share) }
-  } else if (rough) {
-    planned = { title: ROUGH_ESTIMATE_LABEL, meta: view.subline ?? undefined, amount: formatRoughEstimate(rough.native.low, rough.native.currency, model.currency, rough.low) }
-  } else if (view.headline) {
-    planned = { title: 'Planned for you', meta: [view.subline, view.basis].filter(Boolean).join(' ') || undefined, amount: model.totals.text }
-  } else if (view.empty && spent == null) {
-    planned = { title: view.empty.title, meta: view.empty.body }
+  if (logged === 0 && viewerReply(trip, participants, user?.id) === 'waitlist') {
+    return (
+      <Section title="Your cost">
+        <Card>
+          <p className="text-body text-[var(--text-primary)]">{WAITLIST_COST}</p>
+        </Card>
+      </Section>
+    )
   }
 
+  const view = buildYourCostView(model)
+  const exact = (v: number) => formatMoney(v, model.currency, { mode: 'exact' })
+  const finished = model.mode === 'share'
+  const planned = stillPlanned(model, { expenses: list ?? [], bookings, sections, events })
+
+  // Only the organiser's rough figure is named as that, never as "your cost".
+  const onlyRough = model.lines.length > 0 && model.lines.every((l) => l.kind === 'estimate')
+  const rough = onlyRough ? model.lines.find((l) => !l.notShared && l.low != null) : undefined
+  let figure: { title: string; meta?: string; amount?: string; onClick?: () => void } | null = null
+  if (logged > 0) {
+    const openSpending = () => navigate({ search: MY_SPENDING_LINK })
+    figure = finished
+      ? { title: exact(logged), meta: ['Your part of every expense on this trip.', view.comparison].filter(Boolean).join(' '), onClick: openSpending }
+      : { title: loggedFigure(logged, model.currency), meta: 'Your part of what’s been logged.', onClick: openSpending }
+  } else if (rough) {
+    figure = { title: ROUGH_ESTIMATE_LABEL, meta: view.subline ?? undefined, amount: formatRoughEstimate(rough.native.low, rough.native.currency, model.currency, rough.low) }
+  } else if (view.headline) {
+    figure = { title: plannedFigure(model), meta: ['From what’s planned so far.', finished ? view.subline : model.note, view.basis].filter(Boolean).join(' ') }
+  } else if (view.empty) {
+    figure = { title: view.empty.title, meta: view.empty.body }
+  }
+
+  const more = logged > 0 && !finished ? (planned.unsure ? SOME_MAY_BE_IN : planned.text) : null
+
+  const organisers = participants.filter((p) => p.role === 'organizer')
+  const names = personNames(organisers.map((p) => ({ ...p.user, id: p.user_id })))
+  const owing = !!position && position.kind === 'owe' && !position.view.square
+  // A finished trip says what is owed once, at the top of Today, with Settle up.
+  const over = effectiveTripStage(trip) === 'trip_completed'
+  // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
+  const pay =
+    position && !over && !carryovers.isLoading && !settlements.isError && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
+      ? payLine({
+          position,
+          frozen: trip.settlement_snapshot != null,
+          organisers: organisers.filter((p) => p.user_id !== user?.id).map((p) => names.get(p.user_id) || 'the organiser'),
+          viewerOrganises: organisers.some((p) => p.user_id === user?.id),
+        })
+      : null
+
   const link = fullCostLink(trip)
-  const notes = [view.notSharedNote, view.optionalNote, !view.empty && view.mode === 'estimate' ? view.notIncluded : null].filter(Boolean) as string[]
+  const notes = [view.notSharedNote, view.optionalNote, !view.empty && !finished ? view.notIncluded : null].filter(Boolean) as string[]
   const hasDetail = view.rows.length > 0 || notes.length > 0 || !!link
 
+  const planRow = (row: YourCostRowView) => {
+    const amount = row.amount.replace(/^your share /, '')
+    // A long figure (two currencies, a sentence) goes on the second line so the name keeps its width.
+    const long = amount.length > 16
+    return (
+      <Row
+        key={row.id}
+        title={row.label}
+        meta={[long ? amount : null, row.detail, row.chip].filter(Boolean).join(' · ') || undefined}
+        trailing={long ? undefined : amount}
+        onClick={row.link ? () => navigate({ search: row.link as string }) : undefined}
+      />
+    )
+  }
+
   return (
-    <Section title={share != null ? 'Your share' : 'Your cost'}>
+    <Section title={finished ? 'Your share' : 'Your cost'}>
       <Card noPadding>
-        {planned && <Row title={planned.title} meta={planned.meta} trailing={planned.amount} />}
-        {spent != null && <Row title="Your share of expenses so far" meta="Everything logged in Money" trailing={exact(spent)} onClick={() => navigate({ search: '?tab=my-spending' })} />}
+        {figure && <Row data-testid="cost-figure" title={figure.title} meta={figure.meta} trailing={figure.amount} onClick={figure.onClick} />}
+        {more && <p className="inset-line px-4 py-3 text-body text-[var(--text-primary)]">{more}</p>}
         {view.warnings.map((w) => (
           <p key={w} className="inset-line px-4 py-3 text-meta text-[var(--text-warn)]">
             {w}
           </p>
         ))}
+        {pay && <Row data-testid="cost-pay" title={pay.text} onClick={() => navigate(pay.owes ? { search: '?open=settle' } : `/${trip.id}/money`)} />}
         {hasDetail && (
           <div className="inset-line">
-            <Disclosure title={share != null ? 'See what’s in it' : 'What’s in it'} defaultOpen={view.defaultOpen}>
-              {view.rows.map((row) => {
-                const amount = row.amount.replace(/^your share /, '')
-                // A long figure (two currencies, a sentence) goes on the second line so the name keeps its width.
-                const long = amount.length > 16
-                return (
-                  <Row
-                    key={row.id}
-                    title={row.label}
-                    meta={[long ? amount : null, row.detail, row.chip === 'paid' ? 'Paid' : row.chip].filter(Boolean).join(' · ') || undefined}
-                    trailing={long ? undefined : amount}
-                    onClick={row.link ? () => navigate({ search: row.link as string }) : undefined}
-                  />
-                )
-              })}
-              {view.moreExpenses && (
-                <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />
-              )}
+            <Disclosure title={finished ? 'See what’s in it' : 'What’s in it'} defaultOpen={view.defaultOpen}>
+              {/* Under a logged figure the lines are the plan, not the sum: they are named as that. */}
+              {logged > 0 && !finished && view.rows.length > 0 && <h3 className="inset-line px-4 pt-3 text-meta font-semibold text-[var(--text-muted)]">What’s planned</h3>}
+              {view.rows.map(planRow)}
+              {view.moreExpenses && <Row title={view.moreExpenses.label} onClick={() => navigate({ search: view.moreExpenses!.link })} />}
               {(notes.length > 0 || link) && (
                 <div className="inset-line space-y-1 px-4 py-3">
                   {notes.map((n) => (

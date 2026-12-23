@@ -33,7 +33,7 @@ const mains = (page: Page) =>
 async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   // "Skip to the content" is out of sight until it has the keyboard's focus: it is not something to tap.
-  const small = await page.locator('button:visible, a:visible:not([href="#main"])').evaluateAll((els) => els.map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, h: el.getBoundingClientRect().height })).filter((x) => x.h < 43.5))
+  const small = await page.locator('button:visible, a:visible:not([href="#content"])').evaluateAll((els) => els.map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, h: el.getBoundingClientRect().height })).filter((x) => x.h < 43.5))
   expect(small).toEqual([])
 }
 async function fitsEverywhere(page: Page) {

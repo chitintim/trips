@@ -34,7 +34,9 @@ export default defineConfig({
     { name: 'chromium-phone', use: { ...devices['iPhone 13'], browserName: 'chromium' } },
     // Playwright's WebKit cannot intercept requests once a service worker controls the page, so the mock would be bypassed. public/sw.js
     // only handles the share-target POST; the Chromium projects run with it.
-    { name: 'webkit-iphone', use: { ...devices['iPhone 13'], serviceWorkers: 'block' } },
+    // With a pinned clock this WebKit now and then paints data it already has 6 to 12 seconds late (the requests are answered within 200ms; seen before
+    // the third round too, cause not found). Only its wait for something to appear is longer.
+    { name: 'webkit-iphone', use: { ...devices['iPhone 13'], serviceWorkers: 'block' }, expect: { timeout: 20_000 }, timeout: 60_000 },
   ],
   webServer: {
     command: `npx vite build && npx vite preview --host ${APP_BIND} --port ${APP_PORT} --strictPort`,

@@ -1,13 +1,13 @@
 /** An archived or frozen trip offers nothing the database would refuse: walk every space and sheet and look for enabled write controls by role. */
 import type { Page } from '@playwright/test'
-import { test, expect, signIn, ID, CLAIM_CODE, type Who } from '../support/test'
+import { test, expect, signIn, duringTrip, ID, CLAIM_CODE, type Who } from '../support/test'
 import type { MockBackend } from '../support/mock'
 import { openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 /** Accessible names that start a write. "Settle"/"Settle up" only opens the screen. */
 const WRITES =
-  /^\W*(add|edit|delete|remove|mark|record|claim|post|save|invite|settings|freeze|unfreeze|send|share|new |make|suggest|withdraw|change|answer|fold|take|give|i.ll|i had|i shared|not mine|sort out|reopen|offer|decide|organise|write|no preference|none for me|i.m in|not sure|can.t make|view my answer|upload|scan|itemise|claim yours|set up)/i
+  /^\W*(add|edit|delete|remove|mark|record|claim|post|save|invite|settings|freeze|unfreeze|send|share|new |make|suggest|withdraw|change|answer|fold|take|give|i.ll|i had|i shared|not mine|sort out|reopen|offer|decide|organise|write|no preference|none for me|i.m in|not sure|can.t make|view my answer|upload|scan|itemise|claim yours|set up|remind|tell |i.ve paid|reply for|put .* down|confirm payment)/i
 
 /** Every enabled control on screen that writes: by name for buttons, menu items and links, and every form field. */
 async function writeControls(page: Page): Promise<string[]> {
@@ -148,4 +148,41 @@ test('an archived trip still takes the confirmation of a payment already marked 
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByRole('button', { name: 'Confirm received' })).toBeEnabled()
   for (const name of [/^mark paid/i, /record/i, /unfreeze/i, /freeze balances/i, /payment details/i]) await expect(sheet.getByRole('button', { name })).toHaveCount(0)
+})
+
+// The controls the third round added sit on the trip under way and behind a person, an expense and search.
+for (const who of ['organiser', 'participant'] as Who[]) {
+  test(`an archived trip under way offers none of the newer controls either, as ${who}`, async ({ page, mock, problems }) => {
+    await duringTrip(page, mock)
+    await signIn(page, mock, who)
+    archive(mock)
+
+    await page.goto(T)
+    await expect(page.getByText('This trip is archived.', { exact: false }).first()).toBeVisible()
+    expect(await writeControls(page), 'Today on the trip').toEqual([])
+
+    await page.goto(`${T}/people`)
+    await page.getByTestId('person-row').filter({ hasText: 'Gina' }).first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect(await writeControls(page), 'A person').toEqual([])
+    await close(page)
+
+    await page.goto(`${T}/money?expense=${ID.expDinner}`)
+    await expect(page.getByRole('dialog', { name: 'Expense', exact: true })).toContainText('Welcome dinner')
+    expect((await writeControls(page)).filter((c) => !/ask about/i.test(c)), 'An expense').toEqual([])
+    expect(problems.pageErrors).toEqual([])
+  })
+}
+
+test('frozen balances: the trip under way offers no new expense from Today or from Add', async ({ page, mock }) => {
+  await duringTrip(page, mock)
+  await signIn(page, mock, 'participant')
+  Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { settlement_snapshot: { transactions: [], balances: [], created_at: mock.clock }, settlement_snapshot_at: mock.clock, settlement_snapshot_by: ID.olive })
+  await page.goto(T)
+  await expect(page.getByText('Balances frozen', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add expense' }).filter({ visible: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add', exact: true }).filter({ visible: true }).first().click()
+  const add = page.getByRole('dialog', { name: 'Add' })
+  await expect(add).toBeVisible()
+  await expect(add.getByRole('button', { name: /^Expense/ })).toHaveCount(0)
 })

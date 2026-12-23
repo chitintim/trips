@@ -1,5 +1,5 @@
 /** Text at 200% on a 320px phone, the four tabs of a trip under way with real-looking data: nothing sticks out sideways. */
-import { test, expect, ID } from '../support/test'
+import { test, expect } from '../support/test'
 import { sessionFor } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 import { D, NOW, P, makeDesignDb } from '../support/fixtures/design/db'

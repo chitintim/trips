@@ -4,7 +4,7 @@
  * Trip cards carry counts, not amounts, so there is no figure on them to disagree.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ID } from '../support/test'
+import { test, expect } from '../support/test'
 import { sessionFor, type MockBackend } from '../support/mock'
 import { STORAGE_KEY } from '../support/env'
 import { D, NOW, P, makeDesignDb } from '../support/fixtures/design/db'

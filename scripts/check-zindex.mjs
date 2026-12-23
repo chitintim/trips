@@ -43,6 +43,7 @@ const ALLOWLIST = [
   // header, equivalent to `Header` for that page) — also z-sticky.
   'pages/TripDetail.tsx',
   'pages/Dashboard.tsx',
+  'pages/AdminPage.tsx',
   // Overlays — portal-rendered, token scale (rule 3).
   // AuthCallback mounts ABOVE the Router in App.tsx (not a route), so its
   // full-page auth-processing scrim must cover route content AND chrome.

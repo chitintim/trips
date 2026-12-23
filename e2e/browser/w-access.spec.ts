@@ -2,7 +2,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, signIn, CLAIM_CODE, ID } from '../support/test'
 import type { MockBackend } from '../support/mock'
-import { openTripMenuItem } from '../support/app'
 
 const T = `/${ID.tripPlan}`
 const KEPT = "Your picks were kept. Save them when you're ready."

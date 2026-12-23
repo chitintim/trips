@@ -1370,3 +1370,93 @@ describe('tenth review: nothing saves before the people list has loaded', () => 
     expect(writes.update).not.toHaveBeenCalled()
   })
 })
+
+describe('tenth review: what the screen hands to the save', () => {
+  // A yen share of ¥501 at 0.005 is £2.51 in the trip's pounds, and ¥3 if the screen passed the expense's own currency as the trip's.
+  const yenTaxi = (patch: Record<string, unknown> = {}) =>
+    savedTaxi({ currency: 'JPY', amount: 1000, fx_rate: 0.005, rate_source: 'manual', base_currency_amount: 5, splits: [{ user_id: 'u1', split_type: 'equal', amount: 500, base_currency_amount: 2.5 }, { user_id: 'u2', split_type: 'equal', amount: 500, base_currency_amount: 2.5 }], ...patch })
+  const bases = (call: { splits: Array<{ base_currency_amount: number }> }) => call.splits.map((s) => s.base_currency_amount)
+  const agree = async () => {
+    if (screen.queryByRole('button', { name: 'Save anyway' })) await click('Save anyway')
+  }
+  const untickSam = async () => {
+    await click(/^(Split|Itemised between)/)
+    fireEvent.click(screen.getByRole('button', { name: /^Sam/ }))
+    await settle()
+  }
+
+  it("an edited split is converted into the trip's own currency", async () => {
+    editor({ editingExpense: yenTaxi() })
+    await type(amountBox(), '1001')
+    await submit()
+    await agree()
+    expect(bases(writes.update.mock.calls[0][0])).toEqual([2.51, 2.5])
+  })
+
+  it('items turned back into a split are converted into it too', async () => {
+    editor({ editingExpense: savedDinner({ amount: 1001, fx_rate: 0.005, rate_source: 'manual', line_items: [{ ...savedDinner().line_items[0], unit_price: 1001, subtotal: 1001, total_amount: 1001 }] }) })
+    await click('Back')
+    await openSplit()
+    await click('Equal')
+    await submit()
+    await agree()
+    expect(bases(writes.convert.mock.calls[0][0])).toEqual([2.51, 2.5])
+  })
+
+  it("a new expense is made in the trip's currency, under the id the form opened with", async () => {
+    editor()
+    await pickCurrency('GBP', 'JPY')
+    await type(amountBox(), '1000')
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Cab')
+    await submit()
+    expect(writes.plain.mock.calls[0][0]).toBe('t1')
+    expect(writes.plain.mock.calls[0][1]).toMatchObject({ baseCurrency: 'GBP', amountMajor: 1000, clientId: expect.any(String), draft: { currency: 'JPY' } })
+  })
+
+  it("the rate for a saved receipt's items is asked for into the trip's currency", async () => {
+    const { fxForExpenseEdit } = await import('../../../lib/fx/resolveExpenseFxFields')
+    editor({ editingExpense: savedDinner({ fx_rate: 0.005, rate_source: 'auto' }) })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await click('Save, then who had what')
+    expect(vi.mocked(fxForExpenseEdit).mock.calls.at(-1)![0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 3300 })
+  })
+
+  it("and for a new receipt's", async () => {
+    const { resolveExpenseFxFields } = await import('../../../lib/fx/resolveExpenseFxFields')
+    editor()
+    await type(screen.getByRole('textbox', { name: 'What was it for?' }), 'Lunch')
+    await pickCurrency('GBP', 'JPY')
+    await chooseItemised()
+    await type(screen.getByRole('textbox', { name: 'Item name' }), 'Udon')
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '900')
+    await click('Save, then who had what')
+    expect(vi.mocked(resolveExpenseFxFields).mock.calls.at(-1)![0]).toMatchObject({ currency: 'JPY', baseCurrency: 'GBP', amountMajor: 900 })
+    expect(writes.itemised).toHaveBeenCalledTimes(1)
+  })
+
+  it('somebody unticked on a saved split is written, and so is the split', async () => {
+    editor({ editingExpense: savedTaxi() })
+    await untickSam()
+    await submit()
+    await agree()
+    const sent = writes.update.mock.calls[0][0]
+    expect(sent.expense.participant_ids).toEqual(['u1'])
+    expect(sent.splits.map((s: { user_id: string }) => s.user_id)).toEqual(['u1'])
+  })
+
+  it('somebody unticked on the form of a saved receipt is written', async () => {
+    editor({ editingExpense: savedDinner() })
+    await click('Back')
+    await untickSam()
+    await submit()
+    expect(writes.update.mock.calls[0][0].expense.participant_ids).toEqual(['u1'])
+  })
+
+  it('a re-itemised receipt keeps its own link code, id and version', async () => {
+    editor({ editingExpense: savedDinner({ updated_at: 'v7' }) })
+    await type(screen.getByRole('textbox', { name: 'Line total' }), '3300')
+    await click('Save, then who had what')
+    await agree()
+    expect(writes.reitemise.mock.calls[0][0]).toMatchObject({ expenseId: 'e1', allocationCode: 'c', expectedUpdatedAt: 'v7' })
+  })
+})

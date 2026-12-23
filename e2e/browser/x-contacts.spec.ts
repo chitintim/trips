@@ -168,7 +168,7 @@ test('somebody who has left keeps their name on Money and Settle up', async ({ p
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Settle up' }).getByText(/Olive/).first()).toBeVisible()
   expect(seen.refused).toEqual([])
-  expect(problems.pageErrors).toEqual([])
+  expect(faults(problems.pageErrors)).toEqual([])
 })
 
 const missing = (mock: MockBackend, ...names: string[]) =>
@@ -191,7 +191,7 @@ test('on a database without the new functions the pages open and say what is not
   await expect(page.getByRole('dialog', { name: 'Settle up' })).toBeVisible()
   expect(mock.writes.filter((w) => w.target.startsWith('rest/users'))).toEqual([])
   expect(seen.refused).toEqual([])
-  expect(problems.pageErrors).toEqual([])
+  expect(faults(problems.pageErrors)).toEqual([])
 })
 
 test('"Reminders" changes the reminders alone, while the other switch was changed somewhere else', async ({ page, mock }) => {

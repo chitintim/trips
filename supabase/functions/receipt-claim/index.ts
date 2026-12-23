@@ -17,7 +17,7 @@ import { serviceClient } from '../_shared/supabaseClients.ts'
 import { hashToken, sha256Hex } from '../_shared/paymentToken.ts'
 import { allowedOrigins, clientIp, isAllowedOrigin } from '../_shared/paymentNoticeCore.ts'
 import { isMissingFunction, mapActResult, mapPeekResult, rateKey } from '../_shared/receiptNoticeCore.ts'
-import { parseClaimPost, RATE } from './request.ts'
+import { parseClaimPost, RATE, withTripZone } from './request.ts'
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 
 const APP_BASE_URL = (Deno.env.get('APP_BASE_URL') ?? 'https://trips.fontem.ai').replace(/\/$/, '')
@@ -41,6 +41,12 @@ function reply(origin: string, body: unknown, status = 200): Response {
 }
 
 const TOO_MANY = { error: 'Too many attempts. Try again in a few minutes.' }
+
+/** The stored time zone of one trip; undefined when it cannot be read. */
+async function tripZone(admin: SupabaseClient, tripId: string): Promise<string | null | undefined> {
+  const { data, error } = await admin.from('trips').select('time_zone').eq('id', tripId).maybeSingle()
+  return error || !data ? undefined : (data as { time_zone: string | null }).time_zone
+}
 
 /** One rate-limit hit; false = over the limit. Fails closed if the counter is unreachable. */
 async function allow(admin: SupabaseClient, key: string, limit: number, windowSeconds: number): Promise<boolean> {
@@ -81,7 +87,7 @@ Deno.serve(async (req) => {
         return isMissingFunction(error) ? reply(origin, { state: 'unavailable' }, 503) : reply(origin, { state: 'invalid' }, 500)
       }
       const m = mapPeekResult(data)
-      return reply(origin, m.body, m.status)
+      return reply(origin, await withTripZone(m.body, (id) => tripZone(admin, id)), m.status)
     }
 
     const payload = body.action === 'toggle' ? { line_item_id: body.lineItemId, ...(body.on === null ? {} : { on: body.on }) } : null
@@ -91,7 +97,7 @@ Deno.serve(async (req) => {
       return isMissingFunction(error) ? reply(origin, { state: 'unavailable' }, 503) : reply(origin, { state: 'invalid' }, 500)
     }
     const m = mapActResult(data, body.action)
-    return reply(origin, m.body, m.status)
+    return reply(origin, await withTripZone(m.body, (id) => tripZone(admin, id)), m.status)
   } catch {
     // Deliberately generic and silent: never echo or log the request.
     console.error('[receipt-claim] unexpected failure')

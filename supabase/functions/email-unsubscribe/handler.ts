@@ -10,7 +10,7 @@
 //   scope 'trip'     -> trip_participants.reminders_muted for that trip
 //   scope 'personal' -> users.personal_emails_enabled (money and place)
 // A link changes only its own switch. Following one (GET, or a mail program's POST) can only stop; turning back on is the page's button.
-// Every answer says what still comes (`stillComes`), so the page can.
+// Every answer says what still comes (`stillComes`), so the page can, and `split`: whether money and place emails have their own switch yet.
 // Idempotent, so it is not rate limited in the database (it has no cost and no way to hurt anyone but the token's owner).
 // Nothing secret is logged: no token, no address.
 import { verifyUnsubscribeToken } from '../_shared/unsubscribeToken.ts'
@@ -36,7 +36,7 @@ export interface UnsubscribeDeps {
 
 export type UnsubscribeAction = 'check' | 'stop' | 'resume'
 export type UnsubscribeReply =
-  | { ok: true; state: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip' | 'personal'; tripName: string | null; stillComes: string }
+  | { ok: true; state: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip' | 'personal'; tripName: string | null; stillComes: string; split: boolean }
   | { ok: false; state: 'invalid' | 'unavailable' | 'error' }
 
 const SIGN_IN = 'Sign-in emails always come.'
@@ -127,5 +127,5 @@ export async function handleUnsubscribe(req: Request, deps: UnsubscribeDeps): Pr
   const tripName = claims.scope === 'trip' ? await deps.store.tripName(claims.tripId!).catch(() => null) : null
   const state = post.action === 'check' ? 'confirm' : post.action === 'resume' ? 'resumed' : 'stopped'
   const now = await deps.store.choices(claims.userId).catch(() => null)
-  return json({ ok: true, state, scope: claims.scope, tripName, stillComes: stillComes(claims.scope, now) })
+  return json({ ok: true, state, scope: claims.scope, tripName, stillComes: stillComes(claims.scope, now), split: now !== null && now.personal !== null })
 }

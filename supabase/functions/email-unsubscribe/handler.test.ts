@@ -47,7 +47,7 @@ Deno.test('the page asks first ("check" changes nothing), then stops and resumes
     return await res.json()
   }
   const { stillComes: still, ...first } = await ask('check')
-  assertEquals(first, { ok: true, state: 'confirm', scope: 'trip', tripName: 'Japan <b>2027</b>' })
+  assertEquals(first, { ok: true, state: 'confirm', scope: 'trip', tripName: 'Japan <b>2027</b>', split: true })
   assert(still.includes('somebody says they paid you'))
   assertEquals(calls, [])
   assertEquals((await ask('stop')).state, 'stopped')
@@ -134,4 +134,13 @@ Deno.test('the personal link before the column exists says "unavailable" and cha
   const { store, calls } = fakeStore({ setPersonalEmails: () => Promise.resolve('unavailable') })
   assertEquals((await handleUnsubscribe(json({ t, action: 'stop' }), deps(store))).status, 503)
   assertEquals(calls, [])
+})
+
+Deno.test('the answer says whether the server has two switches, so the page words what a link stops', async () => {
+  const t = await tok({ userId: U, scope: 'all', issuedAt: 1 })
+  const split = async (over: Partial<UnsubscribeStore>) => (await (await handleUnsubscribe(json({ t, action: 'check' }), deps(fakeStore(over).store))).json()).split
+  assertEquals(await split({}), true)
+  assertEquals(await split({ choices: () => Promise.resolve({ reminders: true, personal: false }) }), true)
+  assertEquals(await split({ choices: () => Promise.resolve({ reminders: true, personal: null }) }), false)
+  assertEquals(await split({ choices: () => Promise.reject(new Error('down')) }), false)
 })

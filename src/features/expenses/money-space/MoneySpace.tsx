@@ -192,7 +192,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
       {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} />}
 
@@ -253,7 +253,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           ) : undefined
         }
       >
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3">
           {expenses.length >= SEARCH_FROM && (
             <Input id="find-expense" type="search" aria-label="Find an expense" placeholder="Find an expense" value={search} onChange={(e) => setSearch(e.target.value)} />
           )}

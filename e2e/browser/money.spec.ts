@@ -254,6 +254,7 @@ test('a deleted expense can be put back with Undo', async ({ page, mock }) => {
   await openDayGroups(page)
   mock.rememberForUndo(ID.expDinner)
   await page.getByRole('button', { name: /Welcome dinner/ }).click()
+  await editor(page).getByRole('button', { name: 'Edit', exact: true }).click()
   await editor(page).getByRole('button', { name: 'Delete', exact: true }).click()
   await page.getByRole('button', { name: 'Delete expense' }).click()
   await expect(page.getByText('Welcome dinner')).toHaveCount(0)
@@ -425,7 +426,7 @@ test.describe('receipts, settling up and the list', () => {
     await money(page, mock)
     await expect(page.getByText('Note from Pat Participant: "Sent from the airport"')).toBeVisible()
     await expect(page.getByText(/Without this payment, .+ £[\d.,]+.*(to settle up|anything)/)).toBeVisible()
-    await expect(page.getByText(/not in the balances yet/)).toBeVisible()
+    await expect(page.getByText('Waiting for you to confirm')).toBeVisible()
   })
 
   test('twenty expenses and an older payment: "Show earlier" reaches it', async ({ page, mock }) => {
@@ -675,7 +676,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('spend per day skips the days with nothing and says how many there were', async ({ page, mock }) => {
   await money(page, mock)
-  await page.getByRole('button', { name: /By category and day/ }).click()
+  await page.getByRole('button', { name: 'How this adds up' }).click()
+  await page.getByRole('button', { name: 'By category and day' }).click()
   const list = page.getByRole('list', { name: 'Spending per day' })
   await expect(list).toBeVisible()
   await expect(list).not.toContainText('£0.00')
@@ -688,7 +690,8 @@ test('receipts: a PDF is a named tile, not a broken picture, and a file that can
   Object.assign(second, { receipt_url: 'x/gone.png', description: 'A lost receipt' })
   mock.override({ match: (t) => t.includes('sign') && t.includes('gone'), status: 404, body: { message: 'not found' } })
   await money(page, mock)
-  await page.getByRole('button', { name: /By category and day/ }).click()
+  await page.getByRole('button', { name: 'How this adds up' }).click()
+  await page.getByRole('button', { name: 'By category and day' }).click()
   const pdf = page.getByRole('button', { name: 'A PDF receipt', exact: true })
   await expect(pdf).toBeVisible()
   await expect(pdf.locator('img')).toHaveCount(0)
@@ -710,11 +713,11 @@ test.describe('the receipt row inside an expense', () => {
   }
   const open = async (page: Page) => {
     await page.getByRole('button', { name: /Welcome dinner/ }).first().click()
-    const sheet = page.getByRole('dialog', { name: 'Expense' })
+    const sheet = page.getByRole('dialog', { name: 'Expense', exact: true })
     await expect(sheet).toBeVisible()
     return sheet
   }
-  const viewRow = (page: Page) => page.getByRole('dialog', { name: 'Expense' }).getByRole('button', { name: /^View receipt/ })
+  const viewRow = (page: Page) => page.getByRole('dialog', { name: 'Expense', exact: true }).getByRole('button', { name: /^View receipt/ })
   const square = (page: Page) => page.locator('[data-receipt-preview]')
 
   async function expectSquare(page: Page, state: 'picture' | 'pdf' | 'failed' | 'loading') {
@@ -783,6 +786,8 @@ test.describe('the receipt row inside an expense', () => {
       await money(page, mock)
       await openDayGroups(page)
       await page.getByRole('button', { name: /Welcome dinner/ }).first().click()
+      await editor(page).getByRole('button', { name: 'Edit', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: 'Edit expense' })).toBeVisible()
       // With the picture's icon buttons beside it, the row is the first button of that name.
       const row = editor(page).getByRole('button', { name: /^View receipt/ })
       await row.scrollIntoViewIfNeeded()

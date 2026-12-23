@@ -242,7 +242,7 @@ function PositionCard({
         {view?.unclaimedNotice && (
           // One receipt: straight to it. Several: the sum sheet lists them.
           <Row
-            title={<span className="font-normal">{view.unclaimedNotice.text}</span>}
+            title={<span className="text-meta font-normal">{view.unclaimedNotice.text}</span>}
             meta={view.unclaimedNotice.receipts.map((r) => r.label).join(' · ')}
             to={view.unclaimedNotice.receipts.length === 1 && view.unclaimedNotice.receipts[0].claimCode ? `/claim/${view.unclaimedNotice.receipts[0].claimCode}` : undefined}
             onClick={view.unclaimedNotice.receipts.length > 1 ? () => setSumOpen(true) : undefined}

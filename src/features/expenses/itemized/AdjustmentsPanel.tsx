@@ -4,7 +4,8 @@ import { fromMinorUnits } from '../../../lib/money'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution'
 import { formatMoneyMinor } from '../lib/formatMoney'
-import { computeDraftReconciliation, setPrintedTotal, type AdjustmentField, type ItemizedDraft } from './itemizedState'
+import { WhichAmount } from '../editor/WhichAmount'
+import { computeDraftReconciliation, setPrintedTotal, answerBox, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
 export interface AdjustmentsPanelProps {
@@ -88,6 +89,7 @@ export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
         onChange={(e) => onChange(setPrintedTotal(draft, e.target.value))}
         error={printedProblem}
       />
+      <WhichAmount text={draft.printedTotal} held={draft.printed} currency={draft.currency} onPick={(text) => onChange(answerBox(draft, null, 'printedTotal', text, draft.printed!.currency))} />
 
       {/* Live reconciliation bar */}
       <Banner tone={reconciliation.isExact ? 'success' : 'warn'} role="status">
@@ -194,7 +196,7 @@ function FlatMinorInput({
       }}
       placeholder="0.00"
       helperText={helperText}
-      error={unreadable !== undefined ? (read(unreadable).problem ?? undefined) : undefined}
+      error={unreadable !== undefined ? (read(unreadable).problem ?? 'Type that amount again.') : undefined}
     />
   )
 }

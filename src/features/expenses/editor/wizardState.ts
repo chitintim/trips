@@ -76,6 +76,8 @@ export interface ExpenseWizardDraft {
   /** The one copy of the items: read off the receipt, saved, or typed. Kept when the split is something else. */
   items?: ItemizedDraft
   removed?: RemovedReceipt
+  /** "Who was at this meal?" where it was changed on the items screen (unset: the people the expense is for). */
+  atMeal?: string[]
 
   // --- payer step ---
   paidBy: string

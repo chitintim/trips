@@ -5,6 +5,7 @@ import { AmountCurrencyInput } from '../components/AmountCurrencyInput'
 import { ParticipantChipRow } from '../components/ParticipantChipRow'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { SplitStep } from './SplitStep'
+import { WhichAmount } from './WhichAmount'
 import { FxCard } from './FxCard'
 import { categoryAfterTitle, validateForm, primaryButtonLabel, splitSummary, dateSummary, toggleLine, type OpenLine } from './expenseFormLogic'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -44,6 +45,8 @@ export interface OneScreenFormProps {
   /** The way to the items once "split the total" was chosen: a row in the split part. */
   itemiseRow?: { label: string; onClick: () => void }
   currentUserId: string
+  /** The person says which amount an ambiguous box means (see WhichAmount). */
+  onReadAs: (text: string, userId?: string) => void
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
   amountLockedNote?: string
   /** Set when this person may not change the money of this expense: amount, currency, rate and payer are shown but locked, with this reason. */
@@ -128,6 +131,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
         onBlur={() => draft.amount.trim() && setTouched((t) => ({ ...t, amount: true }))}
         error={errors.amount}
       />
+      <WhichAmount text={draft.amount} held={draft.money} currency={draft.currency} onPick={(text) => props.onReadAs(text)} />
       {props.currencyQuestion}
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
@@ -232,6 +236,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
             <SplitStep
               draft={draft}
               onChange={onChange}
+              onReadAs={props.onReadAs}
               participants={activeParticipants}
               timelineEvents={props.timelineEvents}
               tripStartDate={props.tripStartDate}

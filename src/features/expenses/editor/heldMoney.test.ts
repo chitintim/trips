@@ -9,6 +9,7 @@ import { CURRENCY_LIST } from '../lib/currencyList'
 import { step, newSession, type EditorState } from './editorState'
 import { pendingCurrency, currencyQuestion, agreement } from './readCurrency'
 import { draftAmountMajor, validateForm } from './expenseFormLogic'
+import { askedOf } from './heldMoney'
 import { emptyWizardDraft } from './wizardState'
 
 const CODES = [...new Set([...CURRENCY_LIST.map((c) => c.code), 'CLF', 'KRW', 'TND'])]
@@ -39,6 +40,19 @@ describe('an amount is read once', () => {
           cases++
           const moved = choose(typed, to).draft
           const context = `${JSON.stringify(text)} typed in ${from}, then ${to}`
+          if (!read.ok && read.ambiguous) {
+            // Never read by another currency's rules, there or in a third: only the person says which amount it means.
+            for (const d of [moved, choose(choose(typed, to), 'CLF').draft]) {
+              expect([d.amount, d.money?.minor, draftAmountMajor(d), validateForm(d, { title: true, amount: true }).canSubmit], context).toEqual([text, null, 0, false])
+            }
+            if (to !== from) {
+              expect(askedOf(moved.amount, moved.money, to)?.from, context).toBe(from)
+              const answered = step({ draft: moved, session: typed.session }, { type: 'readAs', text: read.choices[0].text }).draft
+              expect(askedOf(answered.amount, answered.money, to), context).toBeNull()
+              expect(answered.money?.minor, context).not.toBeNull()
+            }
+            continue
+          }
           if (!read.ok) {
             // It had never been read: it is read now, by the same rules, or still not.
             const now = parseMoneyInput(text, to)

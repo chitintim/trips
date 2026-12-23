@@ -21,6 +21,25 @@ export function readHeld(text: string, currency: string): Held {
   return { text, currency, exp: getCurrencyExponent(currency), minor: r.ok ? r.minor : null }
 }
 
+export interface Asked {
+  /** The currency the box was typed in, where its text could mean two amounts. */
+  from: string
+  choices: Array<{ label: string; text: string }>
+}
+
+/** The open question of a box that has moved to another currency: it was ambiguous where it was typed, and nobody has said which amount. */
+export function askedOf(text: string, held: Held | undefined, currency: string): Asked | null {
+  if (!held || held.text !== text || held.minor !== null || held.currency === currency) return null
+  const r = parseMoneyInput(text, held.currency)
+  return !r.ok && r.ambiguous ? { from: held.currency, choices: r.choices } : null
+}
+
+/** Could the box mean two amounts, where it was typed? Only the person's answer (or new typing) may settle that. */
+export function isAmbiguous(held: Held): boolean {
+  const r = parseMoneyInput(held.text, held.currency)
+  return held.minor === null && !r.ok && !!r.ambiguous
+}
+
 /** What a box shows for a held number: plain digits that read back as the same number in that currency. */
 export function canonicalText(minor: number, currency: string): string {
   const plain = String(fromMinorUnits(minor, currency))
@@ -75,12 +94,13 @@ export function convertRounded(minor: number, from: string, to: string): number 
 }
 
 /**
- * A box after the currency changes, when nothing has to be asked: the same number in the new currency. A box that was never read (blank, ambiguous) is read
- * now. `null`: the new currency cannot hold the number, so it stays held in the old one and the person is asked.
+ * A box after the currency changes, when nothing has to be asked: the same number in the new currency. A blank or unreadable box is read now; an ambiguous one
+ * stays as it was, unread. `null`: the new currency cannot hold the number, so it stays held in the old one and the person is asked.
  */
 export function moveHeld(text: string, held: Held | undefined, from: string, to: string): Held | null {
   const h = heldOf(text, held, from)
-  if (h.minor === null) return readHeld(text, to)
+  // An ambiguous box is not read by the new currency's rules: it keeps its question. One that could not be read at all is read now.
+  if (h.minor === null) return isAmbiguous(h) ? h : readHeld(text, to)
   const minor = convertExact(h.minor, h.currency, to)
   if (minor === null) return null
   return { text: getCurrencyExponent(h.currency) === getCurrencyExponent(to) ? text : canonicalText(minor, to), currency: to, exp: getCurrencyExponent(to), minor }

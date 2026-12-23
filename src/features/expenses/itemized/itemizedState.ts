@@ -19,7 +19,7 @@ import {
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, sumMinorUnits } from '../../../lib/money'
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
-import { heldOf, heldNumber, heldMinor, readHeld, unread, convertExact, convertRounded, type Held } from '../editor/heldMoney'
+import { heldOf, heldNumber, heldMinor, readHeld, unread, isAmbiguous, convertExact, convertRounded, type Held } from '../editor/heldMoney'
 
 export interface ItemizedLineItemDraft {
   lineNumber: number
@@ -93,6 +93,20 @@ export function setLineAmount(draft: ItemizedDraft, lineNumber: number, field: '
   const held = readHeld(text, draft.currency)
   const patch = field === 'unitPrice' ? { unitPrice: text, unit: held } : { lineTotal: text, total: held }
   return { ...draft, lineItems: draft.lineItems.map((l) => (l.lineNumber === lineNumber ? { ...l, ...patch } : l)) }
+}
+
+/** The person says which amount an ambiguous price box means: read where it was typed, then carried into the items' currency. */
+export function answerBox(draft: ItemizedDraft, lineNumber: number | null, field: 'unitPrice' | 'lineTotal' | 'printedTotal', text: string, from: string): ItemizedDraft {
+  const held = moveBox(text, readHeld(text, from), from, draft.currency)
+  if (field === 'printedTotal') return { ...draft, printedTotal: held.text, printed: held }
+  const patch = field === 'unitPrice' ? { unitPrice: held.text, unit: held } : { lineTotal: held.text, total: held }
+  return { ...draft, lineItems: draft.lineItems.map((l) => (l.lineNumber === lineNumber ? { ...l, ...patch } : l)) }
+}
+
+/** Is any price box still waiting to be told which amount it means? */
+export function itemsAsk(items: ItemizedDraft): boolean {
+  const open = (text: string, held: Held | undefined) => isAmbiguous(heldOf(text, held, items.currency))
+  return open(items.printedTotal, items.printed) || items.lineItems.some((l) => open(l.unitPrice, l.unit) || open(l.lineTotal, l.total))
 }
 
 export function setPrintedTotal(draft: ItemizedDraft, text: string): ItemizedDraft {
@@ -647,7 +661,7 @@ export function restoreLineItem(draft: ItemizedDraft): ItemizedDraft {
 /** One price box in another currency: the same number; a number the new currency cannot hold stays as typed and is asked about on the box. */
 function moveBox(text: string, held: Held | undefined, from: string, to: string): Held {
   const h = heldOf(text, held, from)
-  if (h.minor === null) return readHeld(text, to)
+  if (h.minor === null) return isAmbiguous(h) ? h : readHeld(text, to)
   const minor = convertExact(h.minor, from, to)
   return minor === null ? unread(text, to) : heldMinor(minor, to)
 }
@@ -692,7 +706,7 @@ export function convertItems(items: ItemizedDraft, to: string): Converted {
     const unit = heldOf(l.unitPrice, l.unit, from)
     // A box whose number stays the same keeps its text where the decimals are the same.
     const box = (before: Held, minor: number | null, text: string): Held => {
-      if (minor === null) return readHeld(text, to)
+      if (minor === null) return isAmbiguous(before) ? before : readHeld(text, to)
       const next = heldMinor(minor, to)
       return next.exp === before.exp && before.minor === minor ? { ...next, text } : next
     }
@@ -714,7 +728,7 @@ export function convertItems(items: ItemizedDraft, to: string): Converted {
   if (service.flat) flatService = (flatService ?? 0) + service.flat
 
   const printed = heldOf(items.printedTotal, items.printed, from)
-  const nextPrinted = printed.minor === null ? readHeld(items.printedTotal, to) : heldMinor(round(printed.minor), to)
+  const nextPrinted = printed.minor === null ? moveBox(items.printedTotal, items.printed, from, to) : heldMinor(round(printed.minor), to)
   const next: ItemizedDraft = {
     ...items,
     currency: to,

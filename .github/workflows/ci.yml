@@ -65,11 +65,16 @@ jobs:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: placeholder
 
-  # The expense editor's state table one event deeper than in the unit run (four, some 12.6 million sequences and 60,000 long random ones). Only for a change to the editor, the
+  # The expense editor's state table one event deeper than in the unit run (four, millions of sequences and 60,000 long random ones). Only for a change to the editor, the
   # money rules or what they read; anything else finishes here in seconds. With nothing to compare against (a new branch), it runs.
   editor-table:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A third of the starting states each: in one job it would not finish in the time.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,9 +95,11 @@ jobs:
           cache: npm
       - if: steps.changed.outputs.run == 'true'
         run: npm ci
-      - name: Editor state table (depth 4)
+      - name: Editor state table (depth 4, part ${{ matrix.shard }} of 3)
         if: steps.changed.outputs.run == 'true'
         run: npm run test:editor-table
+        env:
+          EDITOR_TABLE_SHARD: ${{ matrix.shard }}/3
 
   # The unit tests again in two far-away time zones (one a day ahead of London, one half a day behind). A test that reads
   # "today" or prints a date in the local zone and was only ever run in UTC fails here.

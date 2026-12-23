@@ -14,7 +14,6 @@ async function openEdit(page: Page, mock: MockBackend, description: string) {
   await page.goto(`/${ID.tripPlan}/money`)
   await openDayGroups(page)
   await page.getByRole('button', { name: new RegExp(description) }).filter({ visible: true }).first().click()
-  await dialog(page).getByRole('button', { name: 'Edit', exact: true }).click()
 }
 /** The list each save sends: 'kept' = none, so the database keeps the stored one. */
 const savedPeople = (mock: MockBackend) => mock.writesTo('rpc/reitemize_expense').filter((w) => !w.body.p_preview).map((w) => w.body.p_header.participant_ids ?? 'kept')
@@ -77,7 +76,7 @@ test('removing the last line of a receipt with a tip says so instead of crashing
   await signIn(page, mock)
   await page.goto(`/${ID.tripPlan}/money`)
   await openAddExpense(page)
-  await page.getByRole('button', { name: /Scan a receipt/ }).click()
+  await page.getByRole('button', { name: /Scan or attach a receipt/ }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a photo or PDF' }).click()
   await (await chooser).setFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: PNG_1PX })

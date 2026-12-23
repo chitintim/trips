@@ -47,26 +47,31 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
         </p>
         <p className="text-meta text-[var(--text-muted)]">{settlement.payment_method ? `By ${settlement.payment_method} on ${day}` : `On ${day}`}</p>
       </div>
-      {(settlement.notes || difference) && (
+      {/* A part payment with no note is one quiet line; a box only for a note or a mismatch. */}
+      {!settlement.notes && difference?.partOnly && <p className="text-meta text-[var(--text-secondary)]">{difference.text}</p>}
+      {(settlement.notes || (difference && !difference.partOnly)) && (
         <Banner tone={difference && !difference.partOnly ? 'warn' : 'neutral'}>
           {settlement.notes && <p>Note from {payerName}: "{settlement.notes}"</p>}
           {difference && <p>{difference.text}</p>}
         </Banner>
       )}
-      {/* one-primary: the caller fills only the first card */}
-      <Button write variant={primary ? 'primary' : 'secondary'} fullWidth isLoading={updateStatus.isPending} onClick={confirm}>
-        Confirm received
-      </Button>
-      {canDispute && (
-        <Button write
-          variant="quiet"
-          fullWidth
-          isLoading={dispute.isPending}
-          onClick={() => dispute.mutate(settlement.id, { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) })}
-        >
-          It hasn't arrived
+      {/* Side by side where they fit, so the list below starts higher. */}
+      <div className="flex flex-wrap gap-2">
+        {/* one-primary: the caller fills only the first card */}
+        <Button write variant={primary ? 'primary' : 'secondary'} className="flex-1 whitespace-nowrap" isLoading={updateStatus.isPending} onClick={confirm}>
+          Confirm received
         </Button>
-      )}
+        {canDispute && (
+          <Button write
+            variant="quiet"
+            className="flex-1 whitespace-nowrap"
+            isLoading={dispute.isPending}
+            onClick={() => dispute.mutate(settlement.id, { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) })}
+          >
+            It hasn't arrived
+          </Button>
+        )}
+      </div>
     </Card>
   )
 }

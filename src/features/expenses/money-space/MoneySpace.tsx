@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { onlineManager } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Card, Modal, Section, Skeleton } from '../../../components/ui'
+import { Button, Card, Input, Modal, Section, Skeleton } from '../../../components/ui'
+import { useSavedCopyAt } from '../../../lib/offline/savedCopy'
+import { EXPENSE_PARAM } from '../../../lib/share/tripLinks'
 import { PaymentToConfirmCard } from './PaymentToConfirmCard'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
@@ -27,11 +29,14 @@ import { usePendingPayment } from '../settle-up/pay/pendingPayment'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { RecordPaymentSheet } from '../settle-up/RecordPaymentSheet'
 import { MySpendingTab } from '../my-spending/MySpendingTab'
-import { EMPTY_FILTERS, applyExpenseFilters } from '../expenses-tab/ExpenseFilters'
+import { EMPTY_FILTERS, applyExpenseFilters, searchExpenses } from '../expenses-tab/ExpenseFilters'
 import { applySettlementFilters, groupMoneyFeedByDay, isFeedSettlement } from '../lib/settlementFeed'
 import { ExpenseFetchErrorState } from '../components/ExpenseFetchErrorState'
 import type { Trip } from '../../../types'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+
+/** From this many expenses the list has "Find an expense" above it. */
+const SEARCH_FROM = 8
 
 export interface MoneySpaceProps {
   trip: Trip
@@ -66,7 +71,11 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const [editorOpen, setEditorOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [addKey, setAddKey] = useState(0)
-  const [reading, setReading] = useState<ExpenseWithDetails | null>(null)
+  /** The expense open to read, by id, so what is drawn is what the list holds now. */
+  const [reading, setReading] = useState<{ id: string; key: number } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [search, setSearch] = useState('')
+  const savedAt = useSavedCopyAt()
   const [editingExpense, setEditingExpense] = useState<ExpenseWithDetails | null>(null)
   const [editorKey, setEditorKey] = useState(0)
   const [settleUpOpen, setSettleUpOpen] = useState(initialScreen === 'settle-up')
@@ -78,17 +87,22 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const isFrozen = !!trip.settlement_snapshot
   // Archived or frozen: the database takes no new or changed expense, claim or hand-recorded payment.
   const { archived, moneyLocked } = tripWriteState(trip)
-  const filtered = useMemo(() => applyExpenseFilters(expenses, filters), [expenses, filters])
+  // People who have left are still named on what they paid.
+  const participantsByUserId = useMemo(() => Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p])), [allParticipants, participants])
+  const searching = expenses.length >= SEARCH_FROM ? search.trim() : ''
+  const filtered = useMemo(
+    () => searchExpenses(applyExpenseFilters(expenses, filters), searching, (id) => participantsByUserId[id]?.user.full_name ?? ''),
+    [expenses, filters, searching, participantsByUserId]
+  )
   // Settlements interleave into the feed as first-class P2P transactions
   // ('suggested' proposals excluded; 'marked_paid' shown as pending), so
   // mid-trip payments are visible where they happened, not only in Settle up.
   const filteredSettlements = useMemo(
-    () => applySettlementFilters(settlements.filter(isFeedSettlement), filters, trip.base_currency),
-    [settlements, filters, trip.base_currency]
+    // Searching is for an expense, so payments stand aside.
+    () => (searching ? [] : applySettlementFilters(settlements.filter(isFeedSettlement), filters, trip.base_currency)),
+    [settlements, filters, searching, trip.base_currency]
   )
   const grouped = useMemo(() => groupMoneyFeedByDay(filtered, filteredSettlements), [filtered, filteredSettlements])
-  // People who have left are still named on what they paid.
-  const participantsByUserId = useMemo(() => Object.fromEntries([...allParticipants, ...participants].map((p) => [p.user_id, p])), [allParticipants, participants])
   // Somebody says they paid you (and you have not said it hasn't arrived): that comes first.
   const toConfirm = settlements.filter((s) => s.status === 'marked_paid' && s.to_user_id === user?.id && !isDisputed(s))
   const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || participantsByUserId[id]?.user.email || 'Someone'
@@ -107,18 +121,37 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const latestRequest = useRef(0)
   const openExpense = async (expense: { id: string }) => {
     const request = ++latestRequest.current
-    const listed = expenses.find((e) => e.id === expense.id)
-    if (moneyLocked) return setReading(listed ?? null)
+    if (moneyLocked) return read(expense.id)
     setOpening(true)
     const rows = onlineManager.isOnline() ? (await refetch()).data?.expenses ?? expenses : expenses
     if (request !== latestRequest.current) return
     setOpening(false)
     const found = rows.find((e) => e.id === expense.id)
+    // Deleted by somebody else: the read view (if it is open) says so, and nothing opens on the old copy.
     if (!found) return
+    setReading(null)
     setEditingExpense(found)
     setEditorKey((k) => k + 1)
     setEditorOpen(true)
   }
+
+  const readCount = useRef(0)
+  const read = (id: string) => setReading({ id, key: ++readCount.current })
+
+  // ?expense=<id> (a link in a message) opens that expense to read, once, and leaves the address. One that is not in the list is
+  // looked for again first: the list on screen may be older than the link.
+  const linked = searchParams.get(EXPENSE_PARAM)
+  useEffect(() => {
+    if (!linked || !data) return
+    const next = new URLSearchParams(searchParams)
+    next.delete(EXPENSE_PARAM)
+    setSearchParams(next, { replace: true })
+    read(linked)
+    if (data.expenses.some((e) => e.id === linked) || savedAt !== null || !onlineManager.isOnline()) return
+    setChecking(true)
+    void refetch().finally(() => setChecking(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked, data])
 
   // ?editExpense=<id> (from "Edit items" on Who had what) opens that expense in the editor once the list has loaded.
   const editRequest = searchParams.get('editExpense')
@@ -159,7 +192,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
       {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} />}
 
@@ -201,6 +234,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           setSettleUpOpen(true)
         }}
         onSeeMyBreakdown={() => setMySpendingOpen(true)}
+        onOpenExpense={read}
       />
 
       {opening && (
@@ -213,26 +247,29 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         title="Expenses"
         action={
           !moneyLocked && expenses.length + settlements.length > 0 ? (
-            <Button write variant="secondary" size="sm" onClick={openAdd}>
+            <Button variant="secondary" size="sm" onClick={openAdd}>
               {ADD_EXPENSE_LABEL}
             </Button>
           ) : undefined
         }
       >
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3">
+          {expenses.length >= SEARCH_FROM && (
+            <Input id="find-expense" type="search" aria-label="Find an expense" placeholder="Find an expense" value={search} onChange={(e) => setSearch(e.target.value)} />
+          )}
           {expenses.length + settlements.length > 0 && <MoneyFilterChips filters={filters} onChange={setFilters} currentUserId={user?.id} />}
           {grouped.length === 0 && expenses.length + settlements.filter(isFeedSettlement).length > 0 ? (
-            <p className="py-4 text-center text-body text-[var(--text-muted)]">Nothing matches that filter.</p>
+            <p className="py-4 text-center text-body text-[var(--text-muted)]">{searching ? 'No expense matches that.' : 'Nothing matches that filter.'}</p>
           ) : (
             <ExpenseFeed
-              key={JSON.stringify(filters)}
+              key={JSON.stringify([filters, searching])}
               grouped={grouped}
               participantsByUserId={participantsByUserId}
               baseCurrency={trip.base_currency}
               currentUserId={user?.id}
               tripStartDate={trip.start_date}
               tripEndDate={trip.end_date}
-              onOpen={(e) => void openExpense(e)}
+              onOpen={(e) => read(e.id)}
               onOpenClaim={(code) => navigate(`/claim/${code}`)}
               locked={!!moneyLocked}
               onAddExpense={moneyLocked ? undefined : openAdd}
@@ -246,13 +283,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
       {adding && !archived && (
         <QuickCaptureSheet key={addKey} isOpen onClose={() => setAdding(false)} trip={trip} participants={participants} allExpenses={expenses} />
       )}
-      <ExpenseDetailSheet
-        expense={reading}
-        participantsByUserId={participantsByUserId}
-        baseCurrency={trip.base_currency}
-        currentUserId={user?.id}
-        onClose={() => setReading(null)}
-      />
+
       <ExpenseEditorWizard
         key={editorKey}
         isOpen={editorOpen && !archived}
@@ -271,7 +302,26 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
 
       <RecordPaymentSheet isOpen={recordOpen && !archived} onClose={() => setRecordOpen(false)} tripId={trip.id} baseCurrency={trip.base_currency} frozen={isFrozen} />
 
-      {/* What you paid and owe: from "See what's in it", over the sum. */}
+      {/* One expense to read: after the other sheets, so it opens over "How this adds up". */}
+      {reading && (
+        <ExpenseDetailSheet
+          key={reading.key}
+          expense={expenses.find((e) => e.id === reading.id)}
+          checking={checking}
+          trip={trip}
+          participantsByUserId={participantsByUserId}
+          currentUserId={user?.id}
+          onClose={() => {
+            latestRequest.current++ // an edit still being fetched must not open after it was closed
+            setOpening(false)
+            setReading(null)
+          }}
+          onEdit={moneyLocked ? undefined : () => openExpense({ id: reading.id })}
+          onOpenClaim={(code) => navigate(`/claim/${code}`)}
+        />
+      )}
+
+      {/* What you paid and owe: from "By category and day", over the sum. */}
       <Modal isOpen={mySpendingOpen} onClose={() => setMySpendingOpen(false)} size="xl" title="What you paid and owe">
         <MySpendingTab trip={trip} />
       </Modal>

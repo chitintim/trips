@@ -6,15 +6,15 @@ import { EMPTY_FILTERS, type ExpenseFilterState } from '../expenses-tab/ExpenseF
 export interface MoneyFilterChipsProps {
   filters: ExpenseFilterState
   onChange: (updater: (prev: ExpenseFilterState) => ExpenseFilterState) => void
-  /** The current user's id, so "Mine" can toggle the personId filter to self. */
+  /** The current user's id, for "Paid by me" and "My part". */
   currentUserId: string | undefined
 }
 
-/** All · Mine · Unclaimed · Category. "All" clears every filter; "Mine" is paid by me, split to me, or claimed by me. */
+/** All · Paid by me · My part · Not claimed · Category. "All" clears every chip. */
 export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilterChipsProps) {
   const [picking, setPicking] = useState(false)
-  const isAll = !filters.category && !filters.personId && !filters.unclaimedOnly
-  const isMine = !!filters.personId && filters.personId === currentUserId
+  const isAll = !filters.category && !filters.paidById && !filters.partOfId && !filters.unclaimedOnly
+  const toggle = (key: 'paidById' | 'partOfId') => onChange((f) => ({ ...f, [key]: f[key] ? null : (currentUserId ?? null) }))
   const pick = (category: string | null) => {
     onChange((f) => ({ ...f, category }))
     setPicking(false)
@@ -26,11 +26,14 @@ export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilt
       <Chip selected={isAll} onClick={() => onChange(() => EMPTY_FILTERS)}>
         All
       </Chip>
-      <Chip selected={isMine} onClick={() => onChange((f) => ({ ...f, personId: f.personId === currentUserId ? null : currentUserId ?? null }))}>
-        Mine
+      <Chip selected={!!filters.paidById} onClick={() => toggle('paidById')}>
+        Paid by me
+      </Chip>
+      <Chip selected={!!filters.partOfId} onClick={() => toggle('partOfId')}>
+        My part
       </Chip>
       <Chip selected={filters.unclaimedOnly} onClick={() => onChange((f) => ({ ...f, unclaimedOnly: !f.unclaimedOnly }))}>
-        Unclaimed
+        Not claimed
       </Chip>
       <Chip selected={!!filters.category} onClick={() => setPicking(true)} aria-haspopup="dialog">
         {filters.category ? categoryLabel(filters.category) : 'Category'}

@@ -1,6 +1,6 @@
 import { Icon, Row } from '../../../components/ui'
-import { toMinorUnits, sumMinorUnits } from '../../../lib/money'
-import { formatMoney, formatMoneyMinor } from '../lib/formatMoney'
+import { formatMoney } from '../lib/formatMoney'
+import { expenseParts, partText } from '../lib/expenseParts'
 import { categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { computeExpenseStake } from '../lib/expenseRowInsights'
 import { summarizeOverallProgress } from '../claims/claimMath'
@@ -20,7 +20,7 @@ export interface ExpenseRowProps {
 }
 
 /**
- * One expense in the Money list: category, title, who paid and your share, and the total (what was paid first, the trip's
+ * One expense in the Money list: category, title, who paid and your part, and the total (what was paid first, the trip's
  * currency under it). The row opens the expense; a receipt with a claim link opens Who had what, which is its screen.
  */
 export function ExpenseRow({ expense, participantsByUserId, baseCurrency, currentUserId, locked, onOpen, onOpenClaim }: ExpenseRowProps) {
@@ -29,14 +29,12 @@ export function ExpenseRow({ expense, participantsByUserId, baseCurrency, curren
   const payer = participantsByUserId[expense.paid_by]
   const paid = isPayer ? 'You paid' : `${payer?.user.full_name || payer?.user.email || 'Someone'} paid`
   const toClaim = !locked && computeExpenseStake(expense, currentUserId).kind === 'claim'
-  const mine = itemized
-    ? expense.claims.filter((c) => c.user_id === currentUserId).map((c) => c.amount_owed)
-    : expense.splits.filter((s) => s.user_id === currentUserId).map((s) => s.amount)
+  const mine = expenseParts(expense, baseCurrency).parts.find((p) => p.userId === currentUserId)
   const progress = itemized ? summarizeOverallProgress(expense.line_items, expense.claims) : null
 
   let meta: string
   if (toClaim) meta = `${paid} · say what you had`
-  else if (mine.length > 0) meta = `${paid} · your share ${formatMoneyMinor(sumMinorUnits(mine.map((a) => toMinorUnits(a, expense.currency))), expense.currency)}`
+  else if (mine) meta = `${paid} · your part ${partText(mine, expense.currency, baseCurrency)}`
   else if (itemized && expense.claims.length === 0) meta = `${paid} · not claimed yet`
   else meta = `${paid} · ${isPayer ? 'none of it is yours' : "you're not in this"}`
   if (!toClaim && progress && expense.claims.length > 0 && !progress.isFullyAllocated) meta += ` · ${Math.round(progress.percentClaimed)}% claimed`

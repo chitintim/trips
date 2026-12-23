@@ -115,7 +115,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
       })
     )
     expect(v.rows.map((r) => r.label)).toContain('Carried over from Sicily (you owe Sam)')
-    expect(v.rows.map((r) => r.label)).not.toContain('Payments you received (confirmed)')
+    expect(v.rows.map((r) => r.label)).not.toContain('Paid back to you')
     expect(v.headline).toBe('You owe £20.00')
   })
 
@@ -178,7 +178,7 @@ describe('buildMoneyPositionView: unclaimed receipt value', () => {
     const v = run([dinner], [])
     expect(v.unclaimedNotice?.text).toBe("£48.00 of your receipts isn't claimed yet — it's counted as yours until it's shared")
     expect(v.unclaimedNotice?.receipts).toEqual([{ key: 'din', label: 'Dinner at Le Bistrot', amount: '£48.00', claimCode: 'abc123' }])
-    expect(v.rows.map((r) => r.label)).toContain('includes receipts not claimed yet, counted as yours')
+    expect(v.rows.map((r) => r.label)).toContain('includes receipts nobody has claimed yet, so it counts as yours for now')
     expect(v.headline).toBe("You're owed £72.00")
   })
 

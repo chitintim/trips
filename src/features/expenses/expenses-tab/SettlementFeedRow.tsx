@@ -15,7 +15,7 @@ export interface SettlementFeedRowProps {
 
 /**
  * A payment between people, as a row among the day's expenses (it is not spending). A 'marked_paid' one (not yet confirmed by
- * the receiver) does not count in balances yet, so it says it is waiting: hiding it would invite paying twice.
+ * the receiver) says it is waiting: hiding it would invite paying twice.
  */
 export function SettlementFeedRow({ settlement, participantsByUserId, baseCurrency, currentUserId, canManage = false }: SettlementFeedRowProps) {
   const nameOf = (userId: string): string => {
@@ -34,7 +34,7 @@ export function SettlementFeedRow({ settlement, participantsByUserId, baseCurren
     <Row
       leading={<Icon name="swap" label="Payment" />}
       title={`${nameOf(settlement.from_user_id)} paid ${currentUserId === settlement.to_user_id ? 'you' : nameOf(settlement.to_user_id)}`}
-      meta={[waiting ?? 'Payment', pending && 'not in the balances yet', memo].filter(Boolean).join(' · ')}
+      meta={[waiting ?? 'Payment', memo].filter(Boolean).join(' · ')}
       trailing={formatMoney(settlement.amount, settlement.currency || baseCurrency)}
     />
   )

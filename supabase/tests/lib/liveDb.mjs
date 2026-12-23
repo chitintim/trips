@@ -77,6 +77,8 @@ async function overlay(db) {
 // `before(file, db)`: called before each already-live migration is applied (to dry-run its rehearsal where it was meant to run).
 export async function buildLiveDb({ seed = true, target, before } = {}) {
   const db = target ?? new PGlite({ extensions: { pgcrypto, uuid_ossp } })
+  // the CLI's record of what has been applied, as on live (no time column: a release check reads it by name)
+  await db.exec('CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY, statements text[], name text)')
   const authCols = SHAPE.columns.filter(r => r[0] === 'auth.users')
   // auth.users: live columns; defaults and NOT NULL only where a rehearsal could meet them
   const authDdl = authCols.map(([, c, type, nn]) => `"${c}" ${/^(uuid|text|boolean|jsonb|smallint|integer|timestamp with time zone|character varying(\(\d+\))?)$/.test(type) ? type : 'text'}${c === 'id' ? ' PRIMARY KEY' : ''}${c === 'is_sso_user' || c === 'is_anonymous' ? ' DEFAULT false' : ''}${nn ? ' NOT NULL' : ''}`).join(', ')
@@ -103,6 +105,7 @@ export async function buildLiveDb({ seed = true, target, before } = {}) {
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''),'{}')::jsonb $$;
     CREATE TABLE storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now(), updated_at timestamptz default now(), metadata jsonb);
+    CREATE UNIQUE INDEX bucketid_objname ON storage.objects(bucket_id, name); -- as the platform's table: an upload with "replace" is ON CONFLICT on it
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ select (string_to_array(name,'/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
     GRANT USAGE ON SCHEMA public, auth, storage, extensions TO anon, authenticated, service_role;

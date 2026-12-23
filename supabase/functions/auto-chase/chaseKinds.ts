@@ -19,6 +19,8 @@ export const CHASE_KINDS = [
   'overdue_action',
   // organisers only: a to-do for "anyone" that nobody has picked up, close to its date or past it (once per organiser)
   'unclaimed_todo',
+  // "Tell the group": an organiser's message, inside the daily email only (collectUpdates.ts)
+  'group_update',
 ] as const
 
 export type ChaseKind = (typeof CHASE_KINDS)[number]

@@ -77,6 +77,7 @@ function fakeAdmin(
   const client = {
     from: (n: string) => builder(n),
     rpc: (fn: string, args: unknown) => {
+      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined (joinedByOwnAction.test.ts covers the rest)
       calls.rpc.push({ fn, args })
       const data = typeof rpcResult === 'function' ? (rpcResult as (f: string, a: unknown) => unknown)(fn, args as Record<string, unknown>) : rpcResult
       if (data && typeof data === 'object' && '__error' in (data as object)) return Promise.resolve({ data: null, error: { message: 'rpc failed' } })
@@ -643,4 +644,22 @@ Deno.test('disputed notice (token path, no flag check): unchanged behaviour plus
   assert((await sendDisputedNotice(a.client, s.sender, OPTS)).sent)
   assertEquals((await sendDisputedNotice(a.client, s.sender, OPTS)).reason, 'already_sent')
   assertEquals(kinds(a.tables), ['notice:disputed:s1:payer:1'])
+})
+
+Deno.test('two switches: reminders off still gets the payment email, with the personal stop link and the header; the second switch off, or a deleted account, gets none', async () => {
+  const links = { secret: 'u'.repeat(32), functionsBaseUrl: 'https://proj.example/functions/v1' }
+  const run = async (receiver: Row) => {
+    const d = base()
+    Object.assign(d.users[1], receiver)
+    const { sender, sent } = fakeSender()
+    const r = await sendPaidNotice(fakeAdmin(d).client, sender, { ...OPTS, actorId: 'payer', links })
+    return { r, sent }
+  }
+  const on = await run({ email_notifications_enabled: false, personal_emails_enabled: true })
+  assertEquals([on.r.sent, on.sent.length], [true, 1])
+  assert(on.sent[0].unsubscribeUrl?.startsWith('https://proj.example/functions/v1/email-unsubscribe?t='))
+  assert(on.sent[0].text.includes('Stop emails about my money and my place: https://trips.fontem.ai/unsubscribe#t='))
+  assert(on.sent[0].text.includes('Change this in your profile: https://trips.fontem.ai/?profile=emails'))
+  assertEquals((await run({ email_notifications_enabled: true, personal_emails_enabled: false })).r.reason, 'opt_out')
+  assertEquals((await run({ personal_emails_enabled: true, deleted_at: '2026-12-01T00:00:00Z' })).r.reason, 'opt_out')
 })

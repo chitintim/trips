@@ -132,7 +132,7 @@ Deno.test('rsvp: refusals', async () => {
     [{}, 'in', /already down as going/],
     [{}, 'maybe', /cancel your place/],
     [{ people: { [ME]: { confirmation_status: 'declined' } } }, 'out', /already down as not coming/],
-    [{ trip: { confirmation_enabled: false } }, 'in', /not tracking/],
+    [{ trip: { confirmation_enabled: false } }, 'in', /not asking/],
     [{ people: { [ME]: { active: false, confirmation_status: 'cancelled' } } }, 'in', /no longer on this trip/],
     [{ people: { [ME]: { confirmation_status: 'waitlist' } }, trip: { capacity_limit: 2 } }, 'in', /already on the waitlist/],
     // a free place is held for the waitlist: nobody jumps the queue

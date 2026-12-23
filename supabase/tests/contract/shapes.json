@@ -1242,6 +1242,28 @@
   "sent.p_section_id:string",
   "sent:object"
  ],
+ "src/lib/queries/useEmailChoices.ts#useEmailChoices.setPersonal rpc set_email_choices": [
+  "sent.p_personal:boolean",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#fetchEssentials rpc get_trip_essentials": [
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#removeEssential rpc delete_trip_essential": [
+  "sent.p_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useEssentials.ts#saveEssential rpc save_trip_essential": [
+  "sent.p_client_id:string",
+  "sent.p_item.id:string",
+  "sent.p_item.kind:string",
+  "sent.p_item.label:string",
+  "sent.p_item.value:string",
+  "sent.p_item:object",
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
  "src/lib/queries/useExpenseUndo.ts#restoreExpense rpc restore_expense": [
   "sent.p_expense_id:string",
   "sent:object"
@@ -1380,6 +1402,17 @@
   "sent.p_mode:string",
   "sent.p_preview:boolean",
   "sent.p_user_id:null",
+  "sent:object"
+ ],
+ "src/lib/queries/useGroupUpdate.ts#useGroupUpdate.emailGroup.send rpc tell_group": [
+  "sent.p_body:string",
+  "sent.p_client_id:string",
+  "sent.p_kind:string",
+  "sent.p_trip_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useGroupUpdate.ts#useGroupUpdate.queryFn rpc group_updates_go_out": [
+  "sent.p_trip_id:string",
   "sent:object"
  ],
  "src/lib/queries/useInvitationAdminAccounts.ts#useInvitationAdminDetails.queryFn rpc get_invitation_admin_details": [
@@ -1632,6 +1665,14 @@
  ],
  "src/lib/queries/useRecordPayment.ts#removeRecordedPayment rpc delete_recorded_payment": [
   "sent.p_settlement_id:string",
+  "sent:object"
+ ],
+ "src/lib/queries/useSetReplyFor.ts#useSetReplyFor rpc set_reply_for": [
+  "sent.p_note:null",
+  "sent.p_note:string",
+  "sent.p_status:string",
+  "sent.p_trip_id:string",
+  "sent.p_user_id:string",
   "sent:object"
  ],
  "src/lib/queries/useSettlements.ts#setPaymentStatus rpc set_payment_status": [

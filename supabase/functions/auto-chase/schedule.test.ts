@@ -13,7 +13,7 @@ Deno.test('every kind the engine can email about is in the schedule exactly once
 Deno.test('every row says who, when, how it is de-duplicated, how often, and what switches it off', () => {
   for (const r of REMINDER_SCHEDULE) {
     for (const field of ['trigger', 'recipient', 'timing', 'dedupe'] as const) assert(r[field].length >= 8, `${r.kind}.${field} is empty`)
-    assert(['summary', 'action', 'receipt', 'transactional'].includes(r.switch), r.kind)
+    assert(['summary', 'action', 'receipt', 'group', 'transactional'].includes(r.switch), r.kind)
     assert(Array.isArray(r.conditions), r.kind)
   }
 })
@@ -45,6 +45,10 @@ Deno.test('the to-do ladder is governed by the to-do switch, the rest of the sum
   for (const k of ['unclaimed_items', 'unvoted_poll', 'unfilled_order', 'pending_rsvp', 'conditional_date_arrived', 'unpaid_settlement', 'unconfirmed_settlement', 't30_no_transport', 't14_missing_arrival', 't1_checkin', 'decision']) {
     assertEquals(scheduleFor(k)?.switch, 'summary', k)
   }
+})
+
+Deno.test('a message to the group has its own switch and rides in the daily email', () => {
+  assertEquals([scheduleFor('group_update')?.switch, scheduleFor('group_update')?.channel, scheduleFor('group_update')?.cap], ['group', 'daily_email', 'once_ever'])
 })
 
 Deno.test('keys: one day lock per person per local day; an offer is a new key when its expiry changes', () => {

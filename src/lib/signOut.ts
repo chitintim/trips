@@ -3,7 +3,7 @@
  *
  * Clears the in-memory query cache, the saved bits in localStorage / sessionStorage that belong to a person
  * (drafts, applied-suggestion marks, payment and receipt tokens, dismissed cards), the share-target cache (which can
- * hold shared photos), then signs out and goes to the login page with a full replace (no flash of a missing page).
+ * hold shared photos) and the booking files kept on the device (tickets with names and barcodes), then signs out and goes to the login page with a full replace (no flash of a missing page).
  */
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { supabase } from './supabase'
@@ -88,6 +88,7 @@ export async function clearLocalTraces({ keepAppFiles = false }: { keepAppFiles?
   } catch {
     /* Cache Storage unavailable */
   }
+  // The saved trips, and the booking files kept on the device (tickets with names and barcodes).
   await forgetSavedCopies()
   if (!keepAppFiles) await forgetKeptApp()
 }

@@ -42,7 +42,12 @@ export class FakeDb {
 
   rows(table: string): Row[] { return (this.tables[table] ??= []) }
   from(table: string): Query { return new Query(this, table) }
-  rpc(): Promise<{ data: null; error: { code: string; message: string } }> { return Promise.resolve({ data: null, error: { code: '42883', message: 'function does not exist' } }) }
+  /** Database functions a test wants to exist. Any other call answers "function does not exist", as an older database would. */
+  rpcs: Record<string, (args: Record<string, unknown>) => unknown> = {}
+  rpc(fn?: string, args: Record<string, unknown> = {}): Promise<{ data: unknown; error: { code: string; message: string } | null }> {
+    const known = fn ? this.rpcs[fn] : undefined
+    return Promise.resolve(known ? { data: known(args), error: null } : { data: null, error: { code: '42883', message: 'function does not exist' } })
+  }
   failOnce(table: string, op: string, error: { code?: string; message: string }, times = 1): void { this.failures.push({ table, op, error, times }) }
   takeFailure(table: string, op: string): Err {
     const f = this.failures.find((x) => x.table === table && x.op === op && x.times > 0)

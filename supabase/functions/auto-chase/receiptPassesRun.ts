@@ -21,6 +21,8 @@ import {
 import type { AdminClient, ReceiptNoticeSenders } from './receiptSenders.ts'
 import { toMinorUnits } from '../_shared/money/minorUnits.ts'
 import { archivedTripIds } from '../_shared/tripArchived.ts'
+import { loadHeldBack } from '../_shared/heldBack.ts'
+import { type EmailChoiceRow, readWithChoices, wantsReminders } from '../_shared/paymentNoticeSwitches.ts'
 import { decideResultSequence, RECEIPT_RESULT_KIND } from '../_shared/receiptNoticeCore.ts'
 
 export interface ReceiptPassSummary {
@@ -102,12 +104,14 @@ export async function runReceiptPasses(admin: AdminClient, now: Date, senders: R
         }
         const toRemind = who.filter((u) => !muted.has(u))
         if (!senders) {
-          // Planning only. The sender itself checks the person's own opt-out, so the plan must too.
+          // Planning only. The sender itself checks the reminder switch, the account and the address, so the plan must too.
           if (toRemind.length === 0) continue
-          const { data: off, error: oErr } = await admin.from('users').select('id').eq('email_notifications_enabled', false).in('id', toRemind)
+          const { data: people, error: oErr } = await readWithChoices<Array<EmailChoiceRow & { id: string; email: string | null }>>(
+            'id, email, email_notifications_enabled', (cols) => admin.from('users').select(cols).in('id', toRemind))
           if (oErr) throw oErr
-          const optedOut = new Set(((off ?? []) as Array<{ id: string }>).map((x) => x.id))
-          for (const userId of toRemind) if (!optedOut.has(userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
+          const cannot = new Set((people ?? []).filter((p) => !p.email || !wantsReminders(p)).map((p) => p.id))
+          const held = await loadHeldBack(admin, [r.trip_id])
+          for (const userId of toRemind) if (!cannot.has(userId) && !held(r.trip_id, userId)) options.onPlanned!({ userId, tripId: r.trip_id, description: r.description ?? 'receipt' })
           continue
         }
         for (const userId of toRemind) {

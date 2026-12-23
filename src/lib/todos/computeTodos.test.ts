@@ -200,6 +200,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
   it('the payee confirms marked-paid payments; marked-paid payer is not asked to settle again', () => {
     const marked = snap({
       ...sicily,
+      balances: { tim: 301.39, sam: 0, chai: -301.39, out: -50 },
       settlements: [{ id: 'st2', from_user_id: 'sam', to_user_id: 'tim', amount: 4698.61, currency: 'GBP', status: 'marked_paid' }],
     })
     expect(computeTodos(marked, 'sam', NOW)).toEqual([])
@@ -211,7 +212,7 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
 
   describe('payment the receiver says has not arrived', () => {
     const row = (over = {}) => ({ id: 'st2', from_user_id: 'sam', to_user_id: 'tim', amount: 4698.61, currency: 'GBP', status: 'marked_paid', ...over })
-    const mk = (rows: ReturnType<typeof row>[]) => snap({ ...sicily, settlements: rows })
+    const mk = (rows: ReturnType<typeof row>[]) => snap({ ...sicily, balances: { tim: 301.39, sam: 0, chai: -301.39, out: -50 }, settlements: rows })
     const flagged = new Date(NOW.getTime() - 3_600_000).toISOString() // an hour ago: no age shown yet
 
     it('payer gets respond_payment, receiver gets nothing, organiser Waiting on lists it under the payer', () => {
@@ -284,17 +285,17 @@ describe('Sicily: finished trip with money owed and long-overdue group actions',
     expect(computeTodos(unfrozen, 'chai', NOW)).toEqual([])
     const info = computeInfo(unfrozen, 'sam', NOW)
     expect(info).toHaveLength(1)
-    expect(info[0].text).toBe("You'll be able to settle up (you owe £4,698.61) once the organiser finalizes balances")
+    expect(info[0].text).toBe('You owe £4,698.61. Pay any time, or once the organiser freezes balances.')
     expect(computeInfo(sicily, 'sam', NOW)).toEqual([]) // frozen: it is a real Pay to-do instead
     expect(computeInfo(unfrozen, 'tim', NOW)).toEqual([]) // owes nothing
     const tim = computeTodos(unfrozen, 'tim', NOW)
     expect(tim.map((t) => t.id)).toEqual(['org_setup:freeze'])
-    expect(tim[0]).toMatchObject({ group: 'organiser', title: 'Freeze balances so people can settle', link: '?open=settle', unblocks: 3 })
+    expect(tim[0]).toMatchObject({ group: 'organiser', title: 'Freeze balances', link: '?open=settle', unblocks: 3 })
     // Waiting on: only the organiser, one item, "Unblocks 3 people", never the participants
     const wo = computeWaitingOn(unfrozen, NOW)
     expect(wo.byPerson.map((p) => p.userId)).toEqual(['tim'])
     expect(wo.byItem).toHaveLength(1)
-    expect(wo.byItem[0]).toMatchObject({ id: 'org_setup:' + unfrozen.trip.id + ':freeze', detail: "3 people can't settle until then", userIds: ['tim'] })
+    expect(wo.byItem[0]).toMatchObject({ id: 'org_setup:' + unfrozen.trip.id + ':freeze', detail: '3 people still owe money', userIds: ['tim'] })
     // nobody owes anything: no freeze to-do
     expect(computeTodos(snap({ ...unfrozen, balances: { tim: 0, sam: 0 } }), 'tim', NOW)).toEqual([])
     // a non-organiser never gets it

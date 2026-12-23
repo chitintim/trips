@@ -35,7 +35,7 @@ import type {
 import type { AnswerPass } from '../answers/answers.ts'
 import { isTripFinished } from '../answers/answers.ts'
 import type { ExpenseWithDetails, Settlement, SettlementCarryover } from '../money/balanceTypes.ts'
-import { computeBalances, settleFrozenDrift, withMoneyParticipants } from '../money/balances.ts'
+import { positions } from '../money/position.ts'
 import { fromMinorUnits } from '../money/minorUnits.ts'
 import { readAll, readAllIn, withRange } from './pagedReads.ts'
 
@@ -257,21 +257,12 @@ export function withClaimResponses(expenses: ExpenseWithDetails[], rows: Snapsho
   return expenses.map((e) => ({ ...e, responses: byExpense.get(e.id) ?? [] }))
 }
 
-/** Net balances in base-currency major units (negative = owes), only on Finished trips, like the client. */
+/** Each person's position in base-currency major units (negative = owes), only on Finished trips, like the client. */
 export function snapshotBalances(data: SnapshotData, now: Date): Record<string, number> | undefined {
   if (!isTripFinished(data.trip, now)) return undefined
   const base = data.trip.base_currency
-  const ids = withMoneyParticipants(
-    data.participants.map((p) => p.user_id),
-    data.expenses,
-    data.settlements,
-    base,
-    data.carryovers
-  )
-  const raw = computeBalances(data.expenses, data.settlements, ids, base, data.carryovers).balances
-  // Frozen trip: a few pence of old rounding is "settled", never "you owe £0.02" (see settleFrozenDrift).
-  const balances = data.trip.settlement_snapshot != null ? settleFrozenDrift(raw, data.expenses, data.settlements, base) : raw
-  return Object.fromEntries(balances.map((b) => [b.userId, fromMinorUnits(b.netBalanceMinor, base)]))
+  const at = positions({ expenses: data.expenses, settlements: data.settlements, participantIds: data.participants.map((p) => p.user_id), baseCurrency: base, carryovers: data.carryovers, frozen: data.trip.settlement_snapshot != null })
+  return Object.fromEntries([...at].map(([id, minor]) => [id, fromMinorUnits(minor, base)]))
 }
 
 /** Assemble the engine's snapshot from the fetched rows (client: assembleSnapshot + useTripSnapshot). */

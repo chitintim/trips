@@ -5,7 +5,7 @@ import { anyOrganizerLabel, unblocksLabel } from './copy'
 describe('waiting on: who can act vs who is blocked', () => {
   it('separates the two numbers', () => {
     expect(anyOrganizerLabel(9)).toBe('Any organiser can do this (9)')
-    expect(unblocksLabel(6)).toBe("6 people can't settle until then")
-    expect(unblocksLabel(1)).toBe("1 person can't settle until then")
+    expect(unblocksLabel(6)).toBe('6 people still owe money')
+    expect(unblocksLabel(1)).toBe('1 person still owes money')
   })
 })

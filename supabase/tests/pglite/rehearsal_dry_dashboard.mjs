@@ -4,8 +4,10 @@
 // Run: node supabase/tests/pglite/run.mjs rehearsaldashboard
 import fs from 'node:fs'
 import path from 'node:path'
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import { ROOT, M, U, bootstrapBase } from '../lib/base.mjs'
 import { openDb } from '../lib/openDb.mjs'
+import { buildLiveDb, rehearse, migrations, LIVE_NEWEST } from '../lib/liveDb.mjs'
 
 const db = await openDb()
 let pass = 0, fail = 0
@@ -55,5 +57,27 @@ ok('ends in a REHEARSAL error', !!msg && msg.startsWith('REHEARSAL'))
 ok('reports PASS', !!msg && msg.startsWith('REHEARSAL PASS'))
 ok('message under ~6,200 chars', !!msg && msg.length < 6300, msg?.length)
 ok('nothing left behind (rows, functions, columns, tables, triggers, constraints, policies)', before === await snap())
+
+// ---- "needs you" (20261224090000): its rehearsal where the money lockdown has ALREADY been applied (the livethird suite runs it the other way round, the lockdown last)
+{
+  const { db: live, problems } = await buildLiveDb()
+  ok('needs you: the live-shaped database builds', problems.length === 0, problems)
+  const apply = async (f) => {
+    await live.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')}\n;COMMIT;`)
+    await live.exec('RESET ROLE; SET search_path = public, extensions')
+  }
+  for (const f of migrations().filter(f => f.slice(0, 14) > LIVE_NEWEST && f.slice(0, 14) < '20261224')) await apply(f)   // up to and including the lockdown
+  const counts = async () => JSON.stringify((await live.query(`select (select count(*) from trips) t, (select count(*) from users) u, (select count(*) from expenses) e, (select count(*) from settlements) s,
+    (select md5(prosrc) from pg_proc where proname = 'my_dashboard') m`)).rows[0])
+  const start = await counts()
+  const m = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
+  ok('needs you, after the lockdown: REHEARSAL PASS', !!m && m.startsWith('REHEARSAL PASS'), m?.slice(0, 1500))
+  ok('needs you: the message is under ~6,200 chars', !!m && m.length < 6300, m?.length)
+  ok('needs you: nothing left behind', start === await counts())
+  await apply('20261224090000_needs_you.sql')
+  const again = await rehearse(live, '20261224090000_needs_you_rehearsal.sql')
+  ok('needs you: the rehearsal also passes once the migration is in', !!again && again.startsWith('REHEARSAL PASS'), again?.slice(0, 1500))
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

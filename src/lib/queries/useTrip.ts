@@ -41,7 +41,7 @@ export interface TripWithCount extends Trip {
   attention_items?: AttentionItem[]
 }
 
-export type AttentionKind = 'offer' | 'reply' | 'confirm_payment' | 'pay' | 'questions' | 'receipts' | 'todos' | 'offer_place'
+export type AttentionKind = 'offer' | 'reply' | 'confirm_payment' | 'respond_payment' | 'pay' | 'questions' | 'receipts' | 'todos' | 'offer_place'
 export interface AttentionItem {
   kind: AttentionKind
   n: number

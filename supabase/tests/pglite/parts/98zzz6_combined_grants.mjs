@@ -16,7 +16,7 @@
   { const rpcs = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/tests/lib/client-rpcs.json'), 'utf8'))
     const roleOk = async (name, role) => (await ow(`select count(*)::int n, coalesce(bool_and(has_function_privilege($2, p.oid, 'EXECUTE')), false) x from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [name, role]))[0]
     // names first created by a third-release migration (20261223…) do not exist yet here; 98zzz9_third_release.mjs checks every name at the end
-    const third = new Set(fs.readdirSync(M).filter(f => f.startsWith('20261223')).flatMap(f => [...fs.readFileSync(M + f, 'utf8').matchAll(/CREATE (?:OR REPLACE )?FUNCTION\s+public\.(\w+)/gi)].map(m => m[1])))
+    const third = new Set([...FOURTH_NEW, ...fs.readdirSync(M).filter(f => f.startsWith('20261223')).flatMap(f => [...fs.readFileSync(M + f, 'utf8').matchAll(/CREATE (?:OR REPLACE )?FUNCTION\s+public\.(\w+)/gi)].map(m => m[1]))])
     const lacking = []
     for (const r of rpcs.src) { if ([...anonL, ...authL].includes(r) || (third.has(r) && !(await roleOk(r, 'authenticated')).n)) continue   // on B's lists: checked by 98zz (several are live-only and absent from this stub)
       const f = await roleOk(r, 'authenticated'); if (!f.n || !f.x) lacking.push(r) }

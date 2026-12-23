@@ -11,6 +11,9 @@ import { tripIsArchived } from './tripArchived.ts'
 import { tripZone } from './time/tripToday.ts'
 import { isValidZone } from './time/zones.ts'
 import type { EmailSender } from './emailSender.ts'
+import { loadHeldBack } from './heldBack.ts'
+import { emailsProfileUrl, type LinkSettings, personalEmailLinks, readWithChoices } from './paymentNoticeSwitches.ts'
+import { unsubscribePageUrl, unsubscribeUrlFor } from './unsubscribeToken.ts'
 import { bothOnTrip, claimDedupe, type SupabaseClient, userCanManageTrip } from './paymentNoticeSend.ts'
 import { displayFirstName } from './paymentNoticeCore.ts'
 import { generateToken, hashToken } from './paymentToken.ts'
@@ -67,12 +70,15 @@ interface ExpenseRow {
   claims_closed_at: string | null
 }
 interface UserRow {
+  not_joined?: boolean
   time_zone?: string | null
   id: string
   email: string | null
   full_name: string | null
   first_name: string | null
   email_notifications_enabled: boolean | null
+  personal_emails_enabled?: boolean | null
+  deleted_at?: string | null
 }
 interface TripRow {
   time_zone?: string | null
@@ -85,7 +91,8 @@ interface TripRow {
 
 /** The clock a deadline is written in: the recipient's, else the trip's (docs/TIME.md rule 8). */
 function noticeZone(user: { time_zone?: string | null }, trip: { time_zone?: string | null }): string {
-  return isValidZone(user.time_zone) ? user.time_zone : tripZone(trip)
+  // A device that only says "UTC" tells us nothing about the reader's clock: the trip's is used (never UTC alone).
+  return isValidZone(user.time_zone) && !/^(etc\/)?(utc|uct|gmt|universal|zulu)$/i.test(user.time_zone) ? user.time_zone : tripZone(trip)
 }
 
 const USER_COLS = 'id, email, full_name, first_name, email_notifications_enabled, time_zone'
@@ -96,6 +103,16 @@ function isMissingColumn(error: { code?: string; message?: string } | null): boo
 }
 
 type Loaded = { ok: true; expense: ExpenseRow; trip: TripRow; payer: UserRow | undefined; recipient: UserRow | undefined; facts: ReceiptFacts; title: string; currency: string } | { ok: false; reason: 'not_found' | 'not_available' | 'state_failed' }
+
+/** A receipt and its result are about the person's money; the reminder before the deadline is a reminder. */
+const factsOf = (u: UserRow, sender: EmailSender, about: 'money' | 'reminder') => ({
+  email: u.email,
+  emailNotificationsEnabled: u.email_notifications_enabled,
+  personalEmailsEnabled: about === 'money' ? u.personal_emails_enabled : undefined,
+  deletedAt: u.deleted_at,
+  channelAvailable: sender.available,
+  notJoined: u.not_joined,
+})
 
 async function loadContext(admin: SupabaseClient, expenseId: string, userId: string): Promise<Loaded> {
   const { data: e, error: eErr } = await admin
@@ -116,8 +133,14 @@ async function loadContext(admin: SupabaseClient, expenseId: string, userId: str
   if (!t) return { ok: false, reason: 'not_found' }
   const trip = t as TripRow
   const ids = [userId, expense.paid_by].filter((x): x is string => !!x)
-  const { data: users } = await admin.from('users').select(USER_COLS).in('id', ids)
-  const byId = new Map(((users ?? []) as UserRow[]).map((u) => [u.id, u]))
+  const { data: users } = await readWithChoices<UserRow[]>(USER_COLS, (cols) => admin.from('users').select(cols).in('id', ids))
+  let held: Awaited<ReturnType<typeof loadHeldBack>>
+  try {
+    held = await loadHeldBack(admin, [trip.id])
+  } catch {
+    return { ok: false, reason: 'state_failed' }
+  }
+  const byId = new Map((users ?? []).map((u) => [u.id, { ...u, not_joined: held(trip.id, u.id) }]))
   return {
     ok: true,
     expense,
@@ -301,7 +324,7 @@ function logFailure(what: string, e: unknown) {
 export async function sendReceiptTableNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { expenseId: string; userId: string; actorId: string | null; appBaseUrl: string; now?: Date; force?: boolean }
+  opts: { expenseId: string; userId: string; actorId: string | null; appBaseUrl: string; now?: Date; force?: boolean; links?: LinkSettings }
 ): Promise<ReceiptNoticeResult> {
   const now = opts.now ?? new Date()
   const ctx = await loadContext(admin, opts.expenseId, opts.userId)
@@ -312,7 +335,7 @@ export async function sendReceiptTableNotice(
   const decision = decideReceiptNotice({
     type: 'table',
     receipt: facts,
-    recipient: { email: recipient.email, emailNotificationsEnabled: recipient.email_notifications_enabled, channelAvailable: sender.available },
+    recipient: factsOf(recipient, sender, 'money'),
     recipientId: opts.userId,
     actorId: opts.actorId,
     now,
@@ -363,7 +386,9 @@ export async function sendReceiptTableNotice(
       await release()
       return fail(issued.reason)
     }
+    const links = await personalEmailLinks(recipient, opts.appBaseUrl, opts.links)
     const mail = renderClaimEmail({
+      footer: links.footer,
       variant: items.some((i: PersonItem) => i.assigned) ? 'put_down' : 'tell_us',
       recipientFirstName: displayFirstName(recipient, 'there'),
       payerName: displayFirstName(payer),
@@ -381,7 +406,7 @@ export async function sendReceiptTableNotice(
       appUrl: receiptAppUrl(opts.appBaseUrl, trip.id, expense.id),
     })
     try {
-      await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
+      await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
     } catch (sendError) {
       await issued.rollback() // the link never reached anyone: do not let it retire one that did
       throw sendError
@@ -398,13 +423,13 @@ export async function sendReceiptTableNotice(
 export async function sendReceiptTableNotices(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { expenseId: string; userIds: string[]; actorId: string | null; appBaseUrl: string; now?: Date; resendUserIds?: ReadonlyArray<string> }
+  opts: { expenseId: string; userIds: string[]; actorId: string | null; appBaseUrl: string; now?: Date; resendUserIds?: ReadonlyArray<string>; links?: LinkSettings }
 ): Promise<RecipientOutcome[]> {
   const out: RecipientOutcome[] = []
   const resend = new Set(opts.resendUserIds ?? [])
   for (const userId of [...new Set([...opts.userIds, ...resend])]) {
     try {
-      const r = await sendReceiptTableNotice(admin, sender, { expenseId: opts.expenseId, userId, actorId: opts.actorId, appBaseUrl: opts.appBaseUrl, now: opts.now, force: resend.has(userId) })
+      const r = await sendReceiptTableNotice(admin, sender, { expenseId: opts.expenseId, userId, actorId: opts.actorId, appBaseUrl: opts.appBaseUrl, now: opts.now, force: resend.has(userId), links: opts.links })
       out.push({ sent: r.sent, reason: r.reason })
     } catch (e) {
       logFailure('table notice', e)
@@ -421,7 +446,7 @@ export async function sendReceiptTableNotices(
 export async function sendReceiptReminderNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { expenseId: string; userId: string; appBaseUrl: string; now?: Date }
+  opts: { expenseId: string; userId: string; appBaseUrl: string; now?: Date; links?: LinkSettings }
 ): Promise<ReceiptNoticeResult> {
   const now = opts.now ?? new Date()
   const ctx = await loadContext(admin, opts.expenseId, opts.userId)
@@ -432,7 +457,7 @@ export async function sendReceiptReminderNotice(
   const decision = decideReceiptNotice({
     type: 'reminder',
     receipt: facts,
-    recipient: { email: recipient.email, emailNotificationsEnabled: recipient.email_notifications_enabled, channelAvailable: sender.available },
+    recipient: factsOf(recipient, sender, 'reminder'),
     recipientId: opts.userId,
     actorId: null,
     now,
@@ -475,7 +500,9 @@ export async function sendReceiptReminderNotice(
       return fail(issued.reason)
     }
     const { items, totalMinor } = personItems({ lines: data.lines, claims: data.claims, userId: opts.userId, currency })
+    const stopUrl = await unsubscribeUrlFor({ userId: opts.userId, secret: opts.links?.secret, functionsBaseUrl: opts.links?.functionsBaseUrl })
     const mail = renderClaimEmail({
+      footer: { unsubscribeUrl: unsubscribePageUrl(stopUrl, opts.appBaseUrl), profileUrl: emailsProfileUrl(opts.appBaseUrl) },
       variant: 'reminder',
       recipientFirstName: displayFirstName(recipient, 'there'),
       payerName: displayFirstName(payer),
@@ -493,7 +520,7 @@ export async function sendReceiptReminderNotice(
       appUrl: receiptAppUrl(opts.appBaseUrl, trip.id, expense.id),
     })
     try {
-      await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
+      await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: stopUrl ?? undefined })
     } catch (sendError) {
       await issued.rollback()
       throw sendError
@@ -514,7 +541,7 @@ export async function sendReceiptReminderNotice(
 export async function sendReceiptResultNotice(
   admin: SupabaseClient,
   sender: EmailSender,
-  opts: { expenseId: string; userId: string; leftoverAmountMinor: number; totalMinor: number; appBaseUrl: string; now?: Date }
+  opts: { expenseId: string; userId: string; leftoverAmountMinor: number; totalMinor: number; appBaseUrl: string; now?: Date; links?: LinkSettings }
 ): Promise<ReceiptNoticeResult> {
   const now = opts.now ?? new Date()
   if (!Number.isInteger(opts.leftoverAmountMinor) || !Number.isInteger(opts.totalMinor) || opts.leftoverAmountMinor <= 0) return fail('zero_amount')
@@ -526,7 +553,7 @@ export async function sendReceiptResultNotice(
   const decision = decideReceiptNotice({
     type: 'result',
     receipt: facts,
-    recipient: { email: recipient.email, emailNotificationsEnabled: recipient.email_notifications_enabled, channelAvailable: sender.available },
+    recipient: factsOf(recipient, sender, 'money'),
     recipientId: opts.userId,
     actorId: null,
     now,
@@ -550,7 +577,9 @@ export async function sendReceiptResultNotice(
   const release = () => admin.from('notifications').delete().eq('dedupe_key', key)
 
   try {
+    const links = await personalEmailLinks(recipient, opts.appBaseUrl, opts.links)
     const mail = renderResultEmail({
+      footer: links.footer,
       recipientFirstName: displayFirstName(recipient, 'there'),
       receiptTitle: title,
       tripName: trip.name,
@@ -561,7 +590,7 @@ export async function sendReceiptResultNotice(
       closedEarly: closedEarly(expense.claim_deadline, expense.claims_closed_at),
       appUrl: receiptAppUrl(opts.appBaseUrl, trip.id, expense.id),
     })
-    await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html })
+    await sender.send({ toEmail: recipient.email!, toName: recipient.full_name ?? undefined, subject: mail.subject, text: mail.text, html: mail.html, unsubscribeUrl: links.unsubscribeUrl })
     return OK
   } catch (e) {
     logFailure('result notice', e)

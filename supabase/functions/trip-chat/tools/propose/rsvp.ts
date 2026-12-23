@@ -34,7 +34,7 @@ async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
   const answer = parsed.data.answer
   const state = await tripState(ctx)
   if (state.finished) return refuse(FINISHED_MESSAGE)
-  if (!state.confirmationEnabled) return refuse('This trip is not tracking replies to "Are you coming?", so there is nothing to answer.')
+  if (!state.confirmationEnabled) return refuse('This trip is not asking people if they\'re coming, so there is nothing to answer.')
   const data = await loadData(ctx)
   if (!data) return refuse('I could not read the trip just now. Try again in a moment.')
   const me = data.participants.find((p) => p.user_id === ctx.userId)

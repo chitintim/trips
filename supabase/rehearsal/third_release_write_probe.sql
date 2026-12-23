@@ -142,6 +142,13 @@ BEGIN
   PERFORM pg_temp.p('old.person.role', 'me', format('select public.set_participant_role(%L::uuid, %L::uuid, ''organizer'')', t, m2));
   PERFORM pg_temp.p('old.join_link.already_on', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_code', true)));
   PERFORM pg_temp.p('old.profile.full_save', 'm', format('update public.users set full_name = full_name, first_name = first_name, last_name = last_name, avatar_url = avatar_url, avatar_data = avatar_data, email_notifications_enabled = email_notifications_enabled where id=%L', m));
+  -- the live app's one email switch promises that off stops everything (20261224100000 makes a second switch; a direct write of the old one must set both)
+  PERFORM pg_temp.p('old.emails.off', 'm', format('update public.users set email_notifications_enabled = false where id=%L', m));
+  PERFORM pg_temp.chk('old.emails.off_means_off', format('(select not u.email_notifications_enabled and coalesce((to_jsonb(u) ->> ''personal_emails_enabled'')::boolean, false) is false from public.users u where u.id=%L)', m));
+  PERFORM pg_temp.p('old.emails.on', 'm', format('update public.users set email_notifications_enabled = true where id=%L', m));
+  PERFORM pg_temp.chk('old.emails.on_means_on', format('(select u.email_notifications_enabled and coalesce((to_jsonb(u) ->> ''personal_emails_enabled'')::boolean, true) from public.users u where u.id=%L)', m));
+  -- an organiser changes somebody's reply straight in the table (old screens still may)
+  PERFORM pg_temp.p('old.person.reply_by_organiser', 'me', format('update public.trip_participants set confirmation_status = ''interested'' where trip_id=%L and user_id=%L', t, m2));
   PERFORM pg_temp.p('old.upload.receipt', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''receipts'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
   PERFORM pg_temp.p('old.upload.avatar', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L)', m::text || '/probe-' || e::text || '.jpg', m));
   PERFORM pg_temp.p('old.announcement.make', 'me', format('insert into public.site_announcements(id, title, body_md, ends_at, created_by) values (%L, ''probe'', ''probe'', now() + interval ''1 day'', %L)', pg_temp.id('ann'), me));
@@ -286,6 +293,20 @@ BEGIN
   PERFORM pg_temp.p('old.payment.by_hand', 'm', format('select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 4, p_note => null, p_client_id => %L::uuid, p_confirm_over => true)', t, me, pg_temp.id('adhoc')));
   PERFORM pg_temp.p('old.payment.by_hand_removed', 'm', format('select public.delete_recorded_payment((select id from public.settlements where client_id=%L))', pg_temp.id('adhoc')));
   PERFORM pg_temp.chk('old.payment.by_hand_removed.stored', format('not exists (select 1 from public.settlements where client_id=%L)', pg_temp.id('adhoc')));
+
+  -- 5. joining by link, leaving and the profile picture (added with the contact hotfix 20261223147000; each passes before and after it)
+  PERFORM pg_temp.p('old.join_link.make', 'me', format('select * from public.create_trip_invitation(%L)', nt));
+  PERFORM set_config('app.probe_link', (SELECT code FROM public.invitations WHERE trip_id = nt AND multi_use ORDER BY created_at DESC, code LIMIT 1), true);
+  PERFORM pg_temp.p('old.join_link.remove_first', 'owner', format('delete from public.trip_participants where trip_id=%L and user_id=%L', nt, m));
+  PERFORM pg_temp.p('old.join_link.new_person', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_link', true)));
+  PERFORM pg_temp.chk('old.join_link.new_person.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and active)', nt, m));
+  IF to_regprocedure('public.leave_trip(uuid)') IS NOT NULL THEN
+    PERFORM pg_temp.p('old.leave', 'm', format('select public.leave_trip(%L::uuid)', nt));
+    PERFORM pg_temp.chk('old.leave.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and not active)', nt, m));
+  END IF;
+  -- the app uploads <user id>/avatar.jpg with "replace": the second write needs to read the person's own row. A probe name is used, so no real picture is touched.
+  PERFORM pg_temp.p('old.avatar.upload', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
+  PERFORM pg_temp.p('old.avatar.replace', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
 END
 $$;
 

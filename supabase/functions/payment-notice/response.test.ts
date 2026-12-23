@@ -39,3 +39,7 @@ Deno.test('an unknown reason is a refusal, never a success', () => {
   assertEquals(noticeResponse('paid', { sent: false, reason: 'something_new' }), refuse('wrong_state'))
   assertEquals(noticeResponse('paid', { sent: false, reason: null }), refuse('wrong_state'))
 })
+
+Deno.test('somebody only added to the trip is not emailed, and the caller is not told why (as for emails switched off)', () => {
+  assertEquals(noticeResponse('paid', { sent: false, reason: 'not_joined' }), { status: 200, body: { success: true } })
+})

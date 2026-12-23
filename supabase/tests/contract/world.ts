@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { buildLiveDb, migrations, LIVE_NEWEST, ADMIN } from '../lib/liveDb.mjs'
 import { ROOT, U } from '../lib/base.mjs'
+import { HOTFIX_AT } from '../lib/hotfixAt.mjs'
 import { PgSupabase } from './pgSupabase'
 
 export { ADMIN, U }
@@ -23,9 +24,9 @@ export const clientProxy = new Proxy({} as Record<string, unknown>, { get: (_t, 
 export async function buildWorld() {
   const { db, problems } = await buildLiveDb()
   if (problems.length) throw new Error('stand-in: ' + problems.join('; '))
-  for (const f of (migrations() as string[]).filter((m) => m.slice(0, 14) > LIVE_NEWEST)) {
+  for (const f of (migrations() as string[]).filter((m) => m.slice(0, 14) > LIVE_NEWEST && !m.includes('users_column_lockdown'))) {
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations', f), 'utf8')
-    await db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${sql}\n;COMMIT;`).catch((e: Error) => { throw new Error(`${f}: ${e.message}`) })
+    await db.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_AT}${sql}\n;COMMIT;`).catch((e: Error) => { throw new Error(`${f}: ${e.message}`) })
     await db.exec('RESET ROLE; SET search_path = public, extensions')
   }
   sb = new PgSupabase(db)
@@ -44,6 +45,8 @@ export async function seedTrip(people: string[] = [ANNA, BEN, CAT], extra: { sta
   ])
   await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'organizer') on conflict (trip_id, user_id) do update set role = 'organizer', active = true`, [id, ORG])
   for (const p of people) await sb.admin(`insert into public.trip_participants(trip_id, user_id, role) values ($1, $2, 'participant') on conflict (trip_id, user_id) do nothing`, [id, p])
+  // everybody here is a long-standing member: on the trip by their own action (20261224130000). The added-only person has a case of their own (ruled115.test.ts).
+  await sb.admin(`insert into public.trip_joins(trip_id, user_id) select trip_id, user_id from public.trip_participants where trip_id = $1 on conflict do nothing`, [id])
   if (extra.status) await sb.admin(`update public.trips set status = $2 where id = $1`, [id, extra.status])
   return id
 }

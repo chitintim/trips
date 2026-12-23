@@ -28,6 +28,8 @@ describe('the organiser: setting up, chasing, booking', () => {
     const fields = { title: 'Minibus', vendor: '', confirmationRef: '', amount: '90', currency: 'GBP', bookingDate: iso(40), endDate: '', cancellationDeadline: '', refundable: false, status: 'paid', notes: '', optionId: '', placeId: null }
     const clientId = uuid()
     const path = `${ORG}/bookings/${uuid()}.pdf`
+    // the app uploads the file before it saves the booking, and the database now attaches only a file that is there
+    await sb.admin(`insert into storage.objects(bucket_id, name) values ('receipts', $1)`, [path])
     const made = await saveBooking({
       clientId,
       booking: buildBookingColumns({ ...fields, documentPath: path }, { baseCurrency: 'GBP', tripZone: 'Europe/London', tripId: trip, editing: false, seedDeadline: '' }),

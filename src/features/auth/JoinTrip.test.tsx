@@ -14,6 +14,7 @@ vi.mock('../../lib/queries', () => ({ useCurrentUserRow: () => ({ data: { first_
 import { supabaseMock, resetSupabaseMock } from '../../test/supabaseMock'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { JoinTrip } from './JoinTrip'
+import { clearPendingSignup, storePendingSignup } from './lib/finalizeSignup'
 
 const PREVIEW = [{ trip_name: 'Chamonix 2027', location: 'France', start_date: '2027-03-01', end_date: '2027-03-05', accent_seed: 'x', estimated_cost: null, cost_currency: null, confirmed_count: 2, organizer_first_name: 'Sam' }]
 const NOT_A_LINK = { data: null, error: { message: 'This is a personal invitation code, not a trip link', code: '22023', hint: 'not_a_link' } }
@@ -45,7 +46,14 @@ const names = () => supabaseMock.rpc.mock.calls.map((c) => c[0]).filter((n) => n
 const join = async () => fireEvent.click(await screen.findByRole('button', { name: /join this trip/i }))
 const atTrip = () => waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/trip-9'))
 
-beforeEach(() => resetSupabaseMock())
+// no localStorage here: an in-memory one for the pending sign-up
+const kept = new Map<string, string>()
+vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), clear: () => kept.clear() })
+
+beforeEach(() => {
+  resetSupabaseMock()
+  clearPendingSignup()
+})
 
 describe('JoinTrip (signed in)', () => {
   it('shows the dates the same way everywhere (one date format)', async () => {
@@ -92,7 +100,24 @@ describe('JoinTrip (signed in)', () => {
     expect(names()).toEqual([])
   })
 
-  it('joins at once with ?auto=1', async () => {
+  // review 122, SHOULD-FIX 2: whoever sends a link must not be able to put somebody on a trip with one click
+  it('a link with ?auto=1 alone joins nothing: the button is there to tap', async () => {
+    answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
+    page('/join/abc123?auto=1')
+    expect(await screen.findByRole('button', { name: /join this trip/i })).toBeTruthy()
+    expect(names()).toEqual([])
+  })
+
+  it('nor when the sign-up kept on this device was for another code', async () => {
+    storePendingSignup({ invitationId: 'i1', code: 'OTHER999', firstName: 'Ada', lastName: 'L', tripId: null, avatarData: null })
+    answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
+    page('/join/abc123?auto=1')
+    expect(await screen.findByRole('button', { name: /join this trip/i })).toBeTruthy()
+    expect(names()).toEqual([])
+  })
+
+  it('joins at once with ?auto=1 when the sign-up kept on this device used this code', async () => {
+    storePendingSignup({ invitationId: 'i1', code: 'ABC123', firstName: 'Ada', lastName: 'L', tripId: null, avatarData: null })
     answer({ link: () => Promise.resolve({ data: { trip_id: 'trip-9', joined: true, already_member: false }, error: null }) })
     page('/join/abc123?auto=1')
     await atTrip()

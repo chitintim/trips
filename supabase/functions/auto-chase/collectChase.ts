@@ -17,6 +17,7 @@ import {
 import { answerDescription, checkinDescription, claimDescription, conditionalDateDescription, noTransportDescription, rsvpDescription, travelDescription } from './chaseCopy.ts'
 import { chaseScopes, isChaseableParticipant, isSectionClosed } from './chaseScope.ts'
 import { isUnclaimedChaseRetired } from './receiptPasses.ts'
+import { localDate } from './localTime.ts'
 import { readInWithFallback, readWithFallback } from './loaders.ts'
 import type { AnswerPass } from '../_shared/answers/answers.ts'
 import type { ChaseKind } from './chaseKinds.ts'
@@ -146,6 +147,7 @@ export async function collectQuestions({ db, now, appBaseUrl, trip, participants
       const zone = recipientZoneFor(uid)
       out.push(makeItem(trip, uid, own ? 'unfilled_order' : 'unvoted_poll', 'planning_section', s.id, answerDescription(s.title, own, s.vote_deadline as string, zone, now), emailLink(appBaseUrl, trip.id, DEEP_LINKS.question(s.id)), {
         title: `${own ? 'Choose your own for' : 'Answer'} "${s.title}"`,
+        day: localDate(new Date(s.vote_deadline as string), zone),
         hasTime: true,
       }))
     }
@@ -190,6 +192,7 @@ export function collectRsvp({ now, appBaseUrl, trip, participants }: CollectCtx)
     .filter((p) => recipients.has(p.user_id))
     .map((p) => makeItem(trip, p.user_id, 'pending_rsvp', 'trip_participant', trip.id, rsvpDescription(trip.name, day), emailLink(appBaseUrl, trip.id, DEEP_LINKS.rsvp()), {
       title: `Are you coming to ${trip.name}?`,
+      ...(day ? { day } : {}),
     }))
 }
 

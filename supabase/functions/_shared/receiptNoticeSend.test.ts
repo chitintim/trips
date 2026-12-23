@@ -60,6 +60,7 @@ function fakeAdmin(
   const client = {
     from: (n: string) => builder(n),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'emails_held_back') return Promise.resolve({ data: [], error: null }) // everybody joined (joinedByOwnAction.test.ts covers the rest)
       calls.rpc.push({ fn, args })
       const data = rpc(fn, args)
       if (data && typeof data === 'object' && '__error' in (data as object)) return Promise.resolve({ data: null, error: { message: 'rpc failed' } })
@@ -598,4 +599,29 @@ Deno.test('result: after a reopen and a second close, one more notice only if th
   assert(d.tables.notifications.some((r) => r.dedupe_key === 'notice:receipt:e1:marj:result:450'))
   assertEquals((await sendReceiptResultNotice(d.client, sender, RES('marj', { leftoverAmountMinor: 100 }))).reason, 'capped')
   assertEquals(sent.length, 2)
+})
+
+Deno.test('two switches: reminders off still gets the receipt sent to the table, not the reminder; the personal switch is the other way round', async () => {
+  const run = async (marj: Record<string, unknown>) => {
+    const d = base()
+    Object.assign(d.users[1], marj)
+    const { sender, sent } = fakeSender()
+    const r = await sendReceiptTableNotice(fakeAdmin(d).client, sender, T('marj', { links: { secret: 'u'.repeat(32), functionsBaseUrl: 'https://proj.example/functions/v1' } }))
+    return { r, sent }
+  }
+  const on = await run({ email_notifications_enabled: false, personal_emails_enabled: true })
+  assertEquals(on.r.sent, true)
+  assert(on.sent[0].unsubscribeUrl?.includes('/email-unsubscribe?t='))
+  assertStringIncludes(on.sent[0].text, "Tap what you had. On ")
+  assertStringIncludes(on.sent[0].text, 'https://trips.fontem.ai/?profile=emails')
+  assertEquals((await run({ email_notifications_enabled: true, personal_emails_enabled: false })).r, { sent: false, reason: 'opt_out' })
+})
+
+Deno.test('the reader\'s clock, or the trip\'s when theirs says only UTC', async () => {
+  const d = base()
+  Object.assign(d.users[1], { time_zone: 'Etc/UTC' })
+  const { sender, sent } = fakeSender()
+  assert((await sendReceiptTableNotice(fakeAdmin(d).client, sender, T())).sent)
+  assertStringIncludes(sent[0].text, '(UK time).')
+  assertFalse(sent[0].text.includes('UTC'))
 })

@@ -14,7 +14,8 @@ Deno.test('live: each person due gets ONE email with their own to-do, claimed be
   assertEquals(w.sender.sent.length, 1) // only Sam has anything open
   const mail = w.sender.sent[0]
   assertEquals(mail.toEmail, 'sam@example.invalid')
-  assertStringIncludes(mail.subject, 'Book flights')
+  assertEquals(mail.subject, 'Japow: a to-do is due tomorrow')
+  assertStringIncludes(mail.text, 'Book flights')
   assertStringIncludes(mail.text, 'https://trips.example/' + TRIP + '?open=todo:' + ACTION)
   assertStringIncludes(mail.text, 'Stop all reminder emails')
   assert(mail.unsubscribeUrl?.startsWith('https://proj.example/functions/v1/email-unsubscribe?t='))
@@ -200,7 +201,7 @@ Deno.test('dry run (the default until the table says live): nothing is sent or c
   assertEquals(w.db.rows('trip_action_reminders').length, 0)
   assertEquals(r.planned.length, 1)
   assertEquals(r.planned[0].user_id, SAM)
-  assertStringIncludes(r.planned[0].subject, 'Book flights')
+  assertEquals(r.planned[0].subject, 'Japow: a to-do is due tomorrow')
   assertEquals(r.planned[0].local_time, '08:30')
   const log = w.db.rows('reminder_run_log')
   assertEquals(log.length, 1)

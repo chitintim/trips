@@ -5,19 +5,20 @@
 //  - an offer that ran out is CLEARED, and that person counts as "offered": the next person is offered the place (before, the first in line was
 //    re-offered every 48 hours for ever and nobody behind them was reached);
 //  - the queue only cycles back to someone already offered when everyone has been offered, and nobody is offered more than 3 times in one stint;
-//  - the engine writes an offer only for someone who can be emailed (an address, and reminder emails not turned off). An offer an organiser made by hand
-//    is never refused, but it is emailed like any other: ANY live offer without a sent email gets one on the next hourly run (kind waitlist_offer,
-//    key offer:<trip>:<user>:<expiry epoch seconds>, so a new offer to the same person is a new email);
+//  - everybody gets their turn, whether or not they can be emailed (the app shows the offer); only a deleted account is passed over. ANY live offer
+//    without a sent email gets one on the next hourly run (kind waitlist_offer, key offer:<trip>:<user>:<expiry epoch seconds>, so a new offer to
+//    the same person is a new email). Where none can go, a "skipped" row says why; it counts as their turn, so an offer that runs out moves on;
 //  - this is a transactional email (it answers a place that is theirs for 48 hours): not held for 08:00, not in the daily cap, not switched off by the
-//    trip's reminder switches. Only the person's own opt-out stops it.
+//    trip's reminder switches. Only the person's "money and place" switch stops it (users.personal_emails_enabled).
 //
 // INTERFACE WITH THE WAITLIST RULES (the people migration, W4-A): the engine reads trip_participants.(confirmation_status = 'waitlist',
 // waitlist_offer_expires_at, waitlisted_at | created_at, active) and trips.(capacity_limit, confirmation_enabled). It writes only
 // waitlist_offer_expires_at (compare-and-set), and writes notifications rows. Nothing else is needed from the database.
+import { loadHeldBack } from '../_shared/heldBack.ts'
 import { renderWaitlistOfferEmail } from '../_shared/emailTemplate.ts'
 import { fetchAllIn } from '../_shared/fetchAll.ts'
 import { tripPlaces } from '../_shared/todos/deps/rsvpStanding.ts'
-import { unsubscribePageUrl, unsubscribeUrlFor } from '../_shared/unsubscribeToken.ts'
+import { hasTwoSwitches, personalEmailLinks, wantsPersonal } from '../_shared/paymentNoticeSwitches.ts'
 import { momentText } from './chaseCopy.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { chaseScopes } from './chaseScope.ts'
@@ -102,10 +103,14 @@ export async function runWaitlist(
     db.from('notifications').select('user_id, entity_id, dedupe_key, sent_at, status, channel').eq('kind', OFFER_KIND).in('entity_id', ids).order('id').range(from, to))
 
   const users = await loadUsers(db, [...new Set(queueRows.map((r) => r.user_id))])
-  const canNotify = (uid: string) => {
+  // Who may be OFFERED a place: everybody who can still sign in and see it. Whether they are emailed is decided below.
+  const canBeOffered = (uid: string) => {
     const u = users.get(uid)
-    return !!u?.email && u.email_notifications_enabled !== false
+    return !!u && !u.deleted_at
   }
+
+  // their turn is kept (the offer is in the app); only the email is held back
+  const held = await loadHeldBack(db, tripIds)
 
   for (const trip of tripsWithList) {
     try {
@@ -135,7 +140,7 @@ export async function runWaitlist(
       if (capacity !== null) {
         let spots = capacity - going - queue.filter((w) => hasLiveOffer(w, now)).length
         while (spots > 0) {
-          const next = pickNextForOffer(queue, now, history, canNotify)
+          const next = pickNextForOffer(queue, now, history, canBeOffered)
           if (!next) break
           const expiresAt = new Date(now.getTime() + OFFER_HOURS * 3600_000).toISOString()
           if (!dry) {
@@ -157,19 +162,28 @@ export async function runWaitlist(
         const key = offerKey(trip.id, w.user_id, expiresAt)
         if (offerRows.some((r) => r.dedupe_key === key && (isSentRow(r) || r.status === 'skipped'))) continue
         const user = users.get(w.user_id)
-        const suppression = decideEmailSuppression({ emailChannelAvailable: sender.available, hasEmailAddress: !!user?.email, emailNotificationsEnabled: user?.email_notifications_enabled })
+        if (user?.deleted_at) continue // nothing to send and nobody to tell
+        if (held(trip.id, w.user_id)) {
+          if (!dry) {
+            const c = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
+            if (c.claimed) await finishNotification(db, c.id, { status: 'skipped', detail: 'not_joined', now })
+          }
+          continue
+        }
+        const suppression = decideEmailSuppression({ emailChannelAvailable: sender.available, hasEmailAddress: !!user?.email, emailNotificationsEnabled: wantsPersonal(user) })
         if (!suppression.canSend) {
-          if (suppression.skipReason === 'opt_out') {
-            counts.offer_emails_skipped_opt_out++
-            if (!dry) {
-              const c = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
-              if (c.claimed) await finishNotification(db, c.id, { status: 'skipped', detail: 'opted_out', now })
-            }
+          const off = suppression.skipReason === 'opt_out'
+          if (off) counts.offer_emails_skipped_opt_out++
+          if (!dry) {
+            const c = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
+            // No provider is our fault and may be put right within the offer: 'failed' is tried again. The other two are the person's own.
+            const detail = off ? (hasTwoSwitches(user) ? 'personal_off' : 'opted_out') : suppression.skipReason === 'no_email' ? 'no_email' : 'no_provider'
+            if (c.claimed) await finishNotification(db, c.id, { status: detail === 'no_provider' ? 'failed' : 'skipped', detail, now })
           }
           continue
         }
         const zone = recipientZone(user, [trip.zone])
-        const rendered = renderWaitlistOfferEmail(await offerInput(user, w.user_id, trip, expiresAt, zone, now, opts))
+        const rendered = renderWaitlistOfferEmail(await offerInput(user, trip, expiresAt, zone, now, opts))
         if (dry) {
           counts.offer_emails_would_send++
           planned.push({ user_id: w.user_id, kind: 'waitlist_offer', trip_ids: [trip.id], kinds: [OFFER_KIND], items: 1, subject: rendered.subject, local_date: localDate(now, zone), local_time: localTimeText(now, zone), zone })
@@ -177,8 +191,8 @@ export async function runWaitlist(
         }
         const claim = await claimNotification(db, { trip_id: trip.id, user_id: w.user_id, kind: OFFER_KIND, entity_type: 'trip_participant', entity_id: trip.id, dedupe_key: key, title: `A place on ${trip.name}` }, now)
         if (!claim.claimed) continue
-        const unsubscribeUrl = await unsubscribeUrlFor({ userId: w.user_id, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
-        const message = { toEmail: user!.email as string, toName: user?.full_name ?? undefined, subject: rendered.subject, text: rendered.text, html: rendered.html, unsubscribeUrl: unsubscribeUrl ?? undefined }
+        const { unsubscribeUrl } = await personalEmailLinks(user, opts.appBaseUrl, { secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })
+        const message = { toEmail: user!.email as string, toName: user?.full_name ?? undefined, subject: rendered.subject, text: rendered.text, html: rendered.html, unsubscribeUrl }
         const sent = await sendSafely(sender, { ...message, idempotencyKey: await contentKey(key, message) })
         await finishNotification(db, claim.id, { status: sent.ok ? 'sent' : 'failed', detail: sent.ok ? null : sent.detail, now: new Date() })
         if (sent.ok) counts.offer_emails_sent++
@@ -192,12 +206,12 @@ export async function runWaitlist(
   return { counts, planned, offers }
 }
 
-async function offerInput(user: UserRow | undefined, userId: string, trip: TripCtx, expiresAt: string, zone: string, now: Date, opts: RunOptions) {
+async function offerInput(user: UserRow | undefined, trip: TripCtx, expiresAt: string, zone: string, now: Date, opts: RunOptions) {
   return {
     greetingName: firstNameOf(user) ?? 'there',
     tripName: trip.name,
     expiresLabel: momentText(expiresAt, zone, now),
     openUrl: emailLink(opts.appBaseUrl, trip.id, DEEP_LINKS.rsvp()),
-    footer: { unsubscribeUrl: unsubscribePageUrl(await unsubscribeUrlFor({ userId, secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl }), opts.appBaseUrl), profileUrl: `${opts.appBaseUrl}/` },
+    footer: (await personalEmailLinks(user, opts.appBaseUrl, { secret: opts.unsubscribeSecret, functionsBaseUrl: opts.functionsBaseUrl })).footer,
   }
 }

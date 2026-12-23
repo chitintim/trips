@@ -33,3 +33,17 @@ export const RATE = {
   ipWrite: { limit: 60, windowSeconds: 600 },
   tokenWrite: { limit: 40, windowSeconds: 600 },
 } as const
+
+/**
+ * The answer with the trip's time zone beside the receipt (`receipt.expense.trip_time_zone`), so the page can name the trip's clock in "Reply by".
+ * `zoneOf`: the stored zone, null when the trip has none (London, as everywhere in the database), undefined when the trip was not found.
+ * Fail-soft: the page words the time on the reader's own clock without it.
+ */
+export async function withTripZone(body: Record<string, unknown>, zoneOf: (tripId: string) => Promise<string | null | undefined>): Promise<Record<string, unknown>> {
+  const receipt = body.receipt as { expense?: { trip_id?: unknown } } | undefined
+  const tripId = receipt?.expense?.trip_id
+  if (typeof tripId !== 'string') return body
+  const zone = await zoneOf(tripId).catch(() => undefined)
+  if (zone === undefined) return body
+  return { ...body, receipt: { ...receipt, expense: { ...receipt!.expense, trip_time_zone: zone ?? 'Europe/London' } } }
+}

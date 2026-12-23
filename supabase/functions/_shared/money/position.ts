@@ -1,0 +1,108 @@
+/**
+ * MANUAL MIRROR of src/lib/money/position.ts (Deno edge functions cannot import from src/).
+ * Keep the code identical; only import specifiers and comments may differ.
+ * Enforced by scripts/check-contract-drift.mjs (FILE_PAIRS).
+ */
+/**
+ * Where a person stands (review 115 section 1.1), one rule for every screen, message and assistant answer that says "owe" or "owed":
+ * the ledger balance (expenses, received payments, money carried over) + every payment they sent that is still waiting - every payment sent
+ * to them that is still waiting. In both directions, whether or not the receiver says it has not arrived; the trip's currency only; two
+ * payments that look like the same one count once. No other file may add or subtract a waiting payment itself.
+ */
+import { computeBalances, settleFrozenDrift, withMoneyParticipants } from './balances.ts'
+import { toMinorUnits } from './minorUnits.ts'
+import type { ExpenseWithDetails } from './balanceTypes.ts'
+import type { Settlement, SettlementCarryover } from './balanceTypes.ts'
+
+export interface DuplicatePaymentGroup {
+  key: string
+  from: string
+  to: string
+  amount: number
+  currency: string
+  /** Oldest first (by created_at, then id). Always at least two rows. */
+  rows: Settlement[]
+}
+
+/** Two rows count as the same payment only if created within this window (mirrors remove_duplicate_settlement). */
+export const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/** True when two rows were created within 24h of each other (rows with no timestamp are assumed close). */
+export function withinDuplicateWindow(a: Pick<Settlement, 'created_at'>, b: Pick<Settlement, 'created_at'>): boolean {
+  if (!a.created_at || !b.created_at) return true
+  return Math.abs(new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) < DUPLICATE_WINDOW_MS
+}
+
+/**
+ * Detection for payments recorded twice: two or more NON-suggested settlement
+ * rows (marked_paid or confirmed) between the same pair with the same amount
+ * and currency, each created within 24 hours of the previous one. It is only a
+ * hint, since two genuine identical payments are possible, so nothing removes
+ * one automatically. Suggested rows are ignored (they are proposals, and a
+ * refreeze replaces them). Rows further apart than 24h are separate payments.
+ */
+export function findDuplicatePayments(settlements: Settlement[], baseCurrency: string): DuplicatePaymentGroup[] {
+  const groups = new Map<string, DuplicatePaymentGroup>()
+  for (const s of settlements) {
+    if (s.status === 'suggested') continue
+    const currency = s.currency ?? baseCurrency
+    const key = `${s.from_user_id}:${s.to_user_id}:${toMinorUnits(s.amount, currency)}:${currency}`
+    const g = groups.get(key)
+    if (g) g.rows.push(s)
+    else groups.set(key, { key, from: s.from_user_id, to: s.to_user_id, amount: s.amount, currency, rows: [s] })
+  }
+  const out: DuplicatePaymentGroup[] = []
+  for (const g of groups.values()) {
+    if (g.rows.length < 2) continue
+    const sorted = [...g.rows].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
+    let cluster: Settlement[] = []
+    const flush = () => {
+      if (cluster.length > 1) out.push({ ...g, key: `${g.key}:${cluster[0].id}`, rows: cluster })
+      cluster = []
+    }
+    for (const r of sorted) {
+      const prev = cluster[cluster.length - 1]
+      if (prev && !withinDuplicateWindow(prev, r)) flush()
+      cluster.push(r)
+    }
+    flush()
+  }
+  return out
+}
+
+/**
+ * The payments as the sums count them: a waiting ('marked_paid') payment in the trip's currency is turned into a received one, and a look-alike
+ * pair is counted once (none at all when a received row of the pair is already in the ledger). The returned rows are for the maths only, never
+ * written back.
+ */
+export function countWaiting(settlements: Settlement[], baseCurrency: string): Settlement[] {
+  const notCounted = new Set<string>()
+  for (const g of findDuplicatePayments(settlements, baseCurrency)) {
+    const hasConfirmed = g.rows.some((r) => r.status === 'confirmed')
+    g.rows.forEach((r, i) => {
+      if (r.status === 'marked_paid' && (hasConfirmed || i > 0)) notCounted.add(r.id)
+    })
+  }
+  return settlements.map((s) =>
+    s.status === 'marked_paid' && !notCounted.has(s.id) && (s.currency ?? baseCurrency) === baseCurrency ? { ...s, status: 'confirmed' } : s
+  )
+}
+
+export interface PositionInput {
+  expenses: ExpenseWithDetails[]
+  settlements: Settlement[]
+  participantIds: string[]
+  baseCurrency: string
+  carryovers?: SettlementCarryover[]
+  /** The trip's balances are frozen: a few minor units of old rounding are "settled". Applied last. */
+  frozen?: boolean
+}
+
+/** Each person's position in minor units: below zero = they owe, above = they are owed. Sums to zero. */
+export function positions({ expenses, settlements, participantIds, baseCurrency, carryovers = [], frozen = false }: PositionInput): Map<string, number> {
+  const counted = countWaiting(settlements, baseCurrency)
+  const ids = withMoneyParticipants(participantIds, expenses, counted, baseCurrency, carryovers)
+  const raw = computeBalances(expenses, counted, ids, baseCurrency, carryovers).balances
+  const balances = frozen ? settleFrozenDrift(raw, expenses, counted, baseCurrency) : raw
+  return new Map(balances.map((b) => [b.userId, b.netBalanceMinor]))
+}

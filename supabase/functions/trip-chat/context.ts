@@ -60,37 +60,41 @@ export function historyWindowStart(total: number): number {
 }
 
 export async function loadTripAndRoster(client: SupabaseClient, tripId: string, userId: string): Promise<{ trip: ChatTrip; roster: RosterPerson[]; viewer: ChatViewer }> {
-  const [tripRes, rosterRes, userRes] = await Promise.all([
+  const [tripRes, rosterRes, userRes, adminRes] = await Promise.all([
     client.from('trips').select('id, name, location, start_date, end_date, status, base_currency, created_by, confirmation_enabled, confirmation_deadline, capacity_limit, settlement_snapshot, time_zone').eq('id', tripId).single(),
-    client.from('trip_participants').select('user_id, role, active, confirmation_status, conditional_type, conditional_date, waitlist_offer_expires_at, user:user_id(full_name, email)').eq('trip_id', tripId),
-    client.from('users').select('full_name, email, role').eq('id', userId).maybeSingle(),
+    client.from('trip_participants').select('user_id, role, active, confirmation_status, conditional_type, conditional_date, waitlist_offer_expires_at, user:user_id(full_name, first_name, deleted_at)').eq('trip_id', tripId),
+    client.from('users').select('full_name').eq('id', userId).maybeSingle(),
+    // not the role column: after the later lockdown a person cannot select it (review 115 section 2)
+    client.rpc('is_admin', { p_user_id: userId }),
   ])
   if (tripRes.error || !tripRes.data) throw new Error('Trip not found')
   const trip = tripRes.data as unknown as ChatTrip
   // deno-lint-ignore no-explicit-any
   const roster: RosterPerson[] = ((rosterRes.data ?? []) as any[]).map((p) => ({
     userId: p.user_id,
-    name: p.user?.full_name || p.user?.email || 'Someone',
+    // never the address: it is for the person, their organisers and site admins only, and these names reach everybody who chats
+    name: p.user?.full_name || p.user?.first_name || 'Someone',
     role: p.role ?? null,
-    // a deleted account keeps its row for the money history, with a placeholder address: it is offered for nothing new (no split, payment or to-do)
-    active: p.active !== false && !String(p.user?.email ?? '').endsWith('@deleted.invalid'),
+    // a deleted account keeps its row for the money history: it is offered for nothing new (no split, payment or to-do)
+    active: p.active !== false && !p.user?.deleted_at,
     confirmationStatus: p.confirmation_status ?? null,
     conditionalType: p.conditional_type ?? null,
     conditionalDate: p.conditional_date ?? null,
     waitlistOfferExpiresAt: p.waitlist_offer_expires_at ?? null,
   }))
-  return { trip, roster, viewer: computeViewer(userId, userRes.data as { full_name?: string; email?: string; role?: string } | null, trip, roster) }
+  const me = userRes.data as { full_name?: string } | null
+  return { trip, roster, viewer: computeViewer(userId, { full_name: me?.full_name, role: adminRes.data === true ? 'admin' : null }, trip, roster) }
 }
 
 /** Same rules as src/hooks/useTripPermissions: canManageTrip = site admin OR active organiser OR creator. */
-export function computeViewer(userId: string, user: { full_name?: string | null; email?: string | null; role?: string | null } | null, trip: Pick<ChatTrip, 'created_by'>, roster: RosterPerson[]): ChatViewer {
+export function computeViewer(userId: string, user: { full_name?: string | null; role?: string | null } | null, trip: Pick<ChatTrip, 'created_by'>, roster: RosterPerson[]): ChatViewer {
   const mine = roster.find((p) => p.userId === userId)
   const isSiteAdmin = user?.role === 'admin'
   const isOrganiser = !!mine && mine.active && mine.role === 'organizer'
   const out = !mine || !mine.active || mine.confirmationStatus === 'declined' || mine.confirmationStatus === 'cancelled'
   return {
     userId,
-    name: user?.full_name || user?.email || mine?.name || 'You',
+    name: user?.full_name || mine?.name || 'You',
     canManageTrip: isSiteAdmin || isOrganiser || trip.created_by === userId,
     isSiteAdmin,
     isOnRoster: !!mine,

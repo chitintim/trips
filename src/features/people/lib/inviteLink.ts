@@ -5,7 +5,7 @@ import { appPath } from '../../../lib/appPath'
  * Always build it here, never by hand: `appPath` follows the site's base path.
  *
  *   signed-out new person  -> the join page shows the trip, then sends them to `/signup?code=<CODE>`
- *   signed-in person       -> the join page offers "Join this trip" (or joins at once with `?auto=1`) through the database function join_trip_via_link
+ *   signed-in person       -> the join page offers "Join this trip" (`?auto=1` joins at once only after a sign-up with this code on this device) through the database function join_trip_via_link
  */
 export const INVITE_LINK_DAYS = 14
 export const INVITE_LINK_MAX_PEOPLE = 30

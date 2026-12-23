@@ -6,8 +6,12 @@
 //   POST            body {"t": token, "action": "check" | "stop" | "resume"}; "check" changes nothing.
 //   POST ?t=        the one-click unsubscribe of RFC 8058 (body "List-Unsubscribe=One-Click"): the address in the
 //                   List-Unsubscribe header, which a mail client posts to by itself. Same as "stop".
-//   scope 'all'  -> users.email_notifications_enabled
-//   scope 'trip' -> trip_participants.reminders_muted for that trip
+//   scope 'all'      -> both switches: the link in an email sent before there were two said "stop all emails" (security review 117, M3)
+//   scope 'all', reminders only (the link in a reminder email sent now) -> users.email_notifications_enabled alone
+//   scope 'trip'     -> trip_participants.reminders_muted for that trip
+//   scope 'personal' -> users.personal_emails_enabled (money and place)
+// A link changes only its own switch. Following one (GET, or a mail program's POST) can only stop; turning back on is the page's button.
+// Every answer says what still comes (`stillComes`), so the page can, and `split`: whether money and place emails have their own switch yet.
 // Idempotent, so it is not rate limited in the database (it has no cost and no way to hurt anyone but the token's owner).
 // Nothing secret is logged: no token, no address.
 import { verifyUnsubscribeToken } from '../_shared/unsubscribeToken.ts'
@@ -15,9 +19,15 @@ import { corsHeaders } from '../_shared/cors.ts'
 
 export interface UnsubscribeStore {
   tripName(tripId: string): Promise<string | null>
-  /** false = the person was not found. */
+  /** Both switches (the database sets the second one with the first). false = the person was not found. */
   setAllEmails(userId: string, enabled: boolean): Promise<boolean>
+  /** The reminder switch alone (the only one before there are two). false = the person was not found. */
+  setReminderEmails(userId: string, enabled: boolean): Promise<boolean>
   setTripMuted(tripId: string, userId: string, muted: boolean): Promise<'ok' | 'not_member' | 'unavailable'>
+  /** 'unavailable' = the column is not there yet. */
+  setPersonalEmails(userId: string, enabled: boolean): Promise<'ok' | 'not_found' | 'unavailable'>
+  /** The person's switches as they are now. `personal` is null while there is only one switch. */
+  choices(userId: string): Promise<{ reminders: boolean; personal: boolean | null } | null>
 }
 
 export interface UnsubscribeDeps {
@@ -29,8 +39,22 @@ export interface UnsubscribeDeps {
 
 export type UnsubscribeAction = 'check' | 'stop' | 'resume'
 export type UnsubscribeReply =
-  | { ok: true; state: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip'; tripName: string | null }
+  | { ok: true; state: 'confirm' | 'stopped' | 'resumed'; scope: 'all' | 'trip' | 'personal'; tripName: string | null; stillComes: string; split: boolean }
   | { ok: false; state: 'invalid' | 'unavailable' | 'error' }
+
+const SIGN_IN = 'Sign-in emails always come.'
+const PERSONAL_STILL = 'Emails still come when somebody says they paid you, when there is a receipt to fill in and when a place is offered to you.'
+
+/** What keeps arriving after this link's switch is off, in the page's words. */
+export function stillComes(scope: 'all' | 'trip' | 'personal', now: { reminders: boolean; personal: boolean | null } | null, everything = false): string {
+  if (scope === 'all' && everything) return SIGN_IN
+  if (scope === 'trip') {
+    return now?.personal === false ? `Reminders for your other trips still come. ${SIGN_IN}` : `${PERSONAL_STILL} Reminders for your other trips still come. ${SIGN_IN}`
+  }
+  if (scope === 'personal') return now?.reminders === false ? SIGN_IN : `Reminder emails still come, one a day at most. ${SIGN_IN}`
+  // only one switch yet (null), or the person has turned the other one off too
+  return now?.personal === true ? `${PERSONAL_STILL} ${SIGN_IN}` : SIGN_IN
+}
 
 const HEADERS: Record<string, string> = {
   ...corsHeaders,
@@ -59,7 +83,9 @@ async function readPost(req: Request, queryToken: string): Promise<{ token: stri
       token = body?.t ?? queryToken
       action = body?.action ?? null
     } else if (type.includes('application/x-www-form-urlencoded') || type.includes('text/plain') || type === '') {
+      // A form is what a mail program posts. It can ask ("check") or stop; it can never turn anything back on.
       action = new URLSearchParams(await req.text()).get('action')
+      if (action === 'resume') action = 'stop'
     } // anything else (multipart/form-data is also allowed by RFC 8058) carries no action
   } catch {
     return null
@@ -88,7 +114,12 @@ export async function handleUnsubscribe(req: Request, deps: UnsubscribeDeps): Pr
     const wantEmails = post.action === 'resume'
     try {
       if (claims.scope === 'all') {
-        if (!(await deps.store.setAllEmails(claims.userId, wantEmails))) return INVALID()
+        const set = claims.remindersOnly ? deps.store.setReminderEmails : deps.store.setAllEmails
+        if (!(await set.call(deps.store, claims.userId, wantEmails))) return INVALID()
+      } else if (claims.scope === 'personal') {
+        const r = await deps.store.setPersonalEmails(claims.userId, wantEmails)
+        if (r === 'unavailable') return UNAVAILABLE()
+        if (r === 'not_found') return INVALID()
       } else {
         const r = await deps.store.setTripMuted(claims.tripId!, claims.userId, !wantEmails)
         if (r === 'unavailable') return UNAVAILABLE()
@@ -100,5 +131,6 @@ export async function handleUnsubscribe(req: Request, deps: UnsubscribeDeps): Pr
   }
   const tripName = claims.scope === 'trip' ? await deps.store.tripName(claims.tripId!).catch(() => null) : null
   const state = post.action === 'check' ? 'confirm' : post.action === 'resume' ? 'resumed' : 'stopped'
-  return json({ ok: true, state, scope: claims.scope, tripName })
+  const now = await deps.store.choices(claims.userId).catch(() => null)
+  return json({ ok: true, state, scope: claims.scope, tripName, stillComes: stillComes(claims.scope, now, !claims.remindersOnly), split: now !== null && now.personal !== null })
 }

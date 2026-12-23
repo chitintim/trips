@@ -127,7 +127,8 @@ async function openEverything(page: Page, mock: MockBackend, seen: Seen) {
   await expect(page.getByRole('button', { name: 'Download my data' })).toBeVisible()
   await fine(page, seen)
   preview(mock)
-  await visit('Join page', '/join/ABCD1234', /People on this trip can see your name/)
+  // signed in and already on the trip: what joining means is not said
+  await visit('Join page', '/join/ABCD1234', /You're already on this trip/)
   await expect(page.getByText('Bring your passport (https://example.test/p)')).toBeVisible()
 }
 

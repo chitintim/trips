@@ -167,8 +167,9 @@ test('at 320px the plan’s neighbouring buttons stand 8px apart', async ({ page
   }
   const make = page.getByRole('button', { name: /^Make it an event: Villa/ }).first()
   const row = page.getByRole('button', { name: /Villa Shirakaba, 7 nights.*Check-in/ }).first()
-  expect(await gap(row, make)).toBeGreaterThanOrEqual(8)
+  await expect.poll(() => gap(row, make)).toBeGreaterThanOrEqual(8)
   await page.goto(`${T}/plan?open=item:${uid(5)}`)
   const item = page.getByRole('dialog', { name: 'Dinner' })
-  expect(await gap(item.getByRole('button', { name: 'Copy address' }), item.getByRole('link', { name: 'Open in Maps' }))).toBeGreaterThanOrEqual(8)
+  // Polled: the sheet is still sliding up when it first shows.
+  await expect.poll(() => gap(item.getByRole('button', { name: 'Copy address' }), item.getByRole('link', { name: 'Open in Maps' }))).toBeGreaterThanOrEqual(8)
 })

@@ -3,7 +3,7 @@ import { Button, IconButton } from '../../ui'
 import { MetaText } from '../../ui/MetaText'
 
 export interface TripHeaderProps {
-  /** The trip's whole name. The header shows one line of it; the trip menu is headed with all of it. */
+  /** The trip's whole name. The header shows one line of it (two where there is no subline); the trip menu is headed with all of it. */
   name: string
   /** The trip's dates and how far off they are, under the name. Left out on Today, which says it already. */
   subline?: string
@@ -22,7 +22,7 @@ export const TripHeader = forwardRef<HTMLElement, TripHeaderProps>(({ name, subl
       <IconButton icon="back" label="Back to your trips" onClick={onBack} className="md:hidden" />
       <div className="relative flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1">
         {/* design-ok: the one place text may be cut; the trip menu is headed with all of it */}
-        <h1 data-trip-title="" title={name} className="truncate text-body font-semibold leading-5 text-[var(--text-primary)]">{name}</h1>
+        <h1 data-trip-title="" title={name} className={`${subline ? 'truncate' : 'line-clamp-2 break-words'} text-body font-semibold leading-5 text-[var(--text-primary)]`}>{name}</h1>
         {subline && <p className="text-pretty break-words text-meta text-[var(--text-muted)]"><MetaText text={subline} /></p>}
         {/* Tapping the name opens the menu, which shows all of it. Laid over the words, 8px in from the buttons on each side. */}
         <button

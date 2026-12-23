@@ -140,11 +140,13 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   // Date-derived presets (UX_REDESIGN.md Part 3): rendered, never stored.
   // Recomputed from trip + bookings + already-materialized events every
   // render — no separate query, no cache to invalidate.
+  // Stays and flights from bookings only. The list's "Arrival day" and "Departure day" markers are left out here (the day headings say the first and
+  // last day, and people's own travel says when they arrive); the list itself keeps them, being mirrored under supabase/.
   const milestones = useMemo(
-    () => deriveMilestones({ trip, bookings: bookings || [], events: events || [] }),
+    () => deriveMilestones({ trip, bookings: bookings || [], events: events || [] }).filter((m) => m.kind !== 'arrival_day' && m.kind !== 'departure_day'),
     [trip, bookings, events]
   )
-  // Every derived row shows on its day: "Arrival day", "Departure day", stays and flights from bookings.
+  // Every derived row shows on its day.
   const milestonesByDate = useMemo(() => {
     const map = new Map<string, DerivedMilestone[]>()
     for (const m of milestones) map.set(m.date, [...(map.get(m.date) ?? []), m])

@@ -73,7 +73,17 @@ async function expectTidy(page: Page) {
   }
 }
 
-test('the next trip is first and its card opens it, "New trip" is the one filled button, and past trips show without a tap', async ({ page, mock }) => {
+/** "New trip" beside the heading while a current trip is listed: there, a real target, outlined, and nothing on the screen filled. */
+async function expectOutlinedNewTrip(page: Page) {
+  const button = page.getByRole('button', { name: 'New trip' })
+  await expect(button).toBeVisible()
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect(await button.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth))).toBeGreaterThanOrEqual(1)
+  expect(await filled(page)).toEqual([])
+  await expect(page.getByRole('button', { name: 'Open trip' })).toHaveCount(0)
+}
+
+test('the next trip is first and its card opens it, "New trip" is outlined beside it, and past trips show without a tap', async ({ page, mock }) => {
   await signIn(page, mock, 'participant')
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Your trips' })).toBeVisible()
@@ -81,8 +91,13 @@ test('the next trip is first and its card opens it, "New trip" is the one filled
   await expect(page.getByText('60 days to go · 3 going')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Past trips' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Harbour Settled' })).toBeVisible()
-  expect(await filled(page)).toEqual(['New trip'])
-  await expect(page.getByRole('button', { name: 'Open trip' })).toHaveCount(0)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expectOutlinedNewTrip(page)
+    }
+  }
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0)
   await expectTidy(page)
   // The whole card is the way in, its last line included.
@@ -112,7 +127,7 @@ test('eleven trips with a long name: under way first, "Needs you" moves nothing,
   const names = await page.getByRole('heading', { level: 3 }).allTextContents()
   expect(names.slice(0, 3)).toEqual(['Under way now', LONG, 'Far away'])
   expect(names).toHaveLength(11)
-  expect(await filled(page)).toEqual(['New trip'])
+  await expectOutlinedNewTrip(page)
   const colours = await page.locator('[data-trip-hue]').evaluateAll((tiles) => tiles.map((t) => getComputedStyle(t).backgroundColor))
   expect(new Set(colours).size).toBeGreaterThan(1)
   await expectTidy(page)
@@ -172,7 +187,7 @@ test('from 1024px: two columns when there is something for the second one, else 
   expect((await at('Trips')).x).toBe(card.x)
   const profile = (await page.getByRole('button', { name: 'Profile' }).boundingBox())!
   expect(Math.abs(profile.x + profile.width - 8 - (past.x + past.width))).toBeLessThanOrEqual(1)
-  expect(await filled(page)).toEqual(['New trip'])
+  await expectOutlinedNewTrip(page)
 
   await page.setViewportSize({ width: 1024, height: 800 })
   expect(await sideways()).toBeLessThanOrEqual(0)

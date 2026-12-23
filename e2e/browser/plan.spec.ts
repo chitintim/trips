@@ -256,15 +256,64 @@ test('a row says its kind, a clash hides neither it nor the place, and no time c
   expect(empty).toBe(0)
 })
 
+for (const who of ['organiser', 'participant'] as const) {
+  test(`Days says nothing about an arrival or departure day, and an early event still has its place, for ${who}`, async ({ page, mock }) => {
+    addEvent(mock, 1, 'Airport hotel', day(58))
+    await signIn(page, mock, who)
+    await openDays(page)
+    await expect(page.getByRole('region', { name: 'Before the trip' }).getByRole('button', { name: /Airport hotel/ })).toBeVisible()
+    await expect(page.getByText('Fly out')).toBeVisible()
+    await expect(page.getByText(/^(Arrival|Departure) day$/)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /(Arrival|Departure) day/ })).toHaveCount(0)
+  })
+}
+
+test('a saved event keeps its name, whatever the name is', async ({ page, mock }) => {
+  addEvent(mock, 1, 'Arrival day', day(60), { start_time: null, end_time: null, metadata: { derived_key: 'arrival_day:trip' } })
+  await signIn(page, mock)
+  await openDays(page)
+  await expect(page.getByRole('button', { name: /Arrival day/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /^Make it an event/ })).toHaveCount(0)
+})
+
+test('a new trip says "Nothing planned yet.", with one filled button and the ways in before and after', async ({ page, mock }) => {
+  mock.db.trip_timeline_events.length = 0
+  mock.db.planning_sections.length = 0
+  mock.db.options.length = 0
+  await signIn(page, mock)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`${T}/plan`)
+    await page.getByRole('tab', { name: /^Days/ }).click()
+    await expect(page.getByRole('heading', { name: 'Nothing planned yet.' })).toBeVisible()
+    for (const name of ['Add something', 'Add something before the trip', 'Add something after the trip']) {
+      const button = page.getByRole('button', { name, exact: true })
+      await expect(button).toBeVisible()
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+    const filled = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.background = 'var(--action)'
+      document.body.append(probe)
+      const action = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return [...document.querySelectorAll('main button, main a')].filter((e) => getComputedStyle(e).backgroundColor === action).map((e) => e.textContent?.trim())
+    })
+    expect(filled).toEqual(['Add something'])
+    await expect(page.getByText(/^(Arrival|Departure) day$/)).toHaveCount(0)
+  }
+})
+
 test('"Make it an event" is words, under the title on a narrow phone, and a day’s plus only opens the Add sheet', async ({ page, mock }) => {
+  mock.db.bookings.push({ id: ID.booking, trip_id: ID.tripPlan, title: 'Chalet Morgenstern by the old mill', status: 'booked', vendor: null, confirmation_ref: null, amount: null, currency: 'GBP', booking_date: day(61), end_date: day(64), notes: null, option_id: null, timeline_event_id: null, expense_id: null, cancellation_deadline: null, created_at: new Date().toISOString() })
   await signIn(page, mock)
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 })
     await openDays(page)
-    const button = page.getByRole('button', { name: 'Make it an event: Arrival day' })
+    const button = page.getByRole('button', { name: 'Make it an event: Chalet Morgenstern by the old mill' })
     await expect(button).toHaveText('Make it an event')
     const box = (await button.boundingBox())!
-    const title = (await page.getByText('Arrival day', { exact: true }).boundingBox())!
+    const title = (await button.locator('xpath=ancestor::div[contains(@class, "row-line")][1]').getByText('Chalet Morgenstern by the old mill').boundingBox())!
     expect(box.height).toBeGreaterThanOrEqual(44)
     expect(title.width).toBeGreaterThanOrEqual(80)
     // On a phone the words would be squeezed beside it, so it sits under them.

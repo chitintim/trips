@@ -693,3 +693,132 @@ test('receipts: a PDF is a named tile, not a broken picture, and a file that can
   await expect(pdf.locator('img')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Couldn't load\. Tap to try again.*A lost receipt/ })).toBeVisible()
 })
+
+/**
+ * The picture of a receipt on the row that opens it, inside an expense that is there to read (an archived trip's). None in the list.
+ * The expense is the fixtures' "Welcome dinner" (not itemised), given each kind of file in turn.
+ */
+test.describe('the receipt row inside an expense', () => {
+  const signs = (mock: MockBackend) => mock.log.filter((l) => l.includes('storage/v1/object/sign/receipts'))
+
+  async function archived(page: Page, mock: MockBackend, file: string) {
+    mock.db.trips.find((t) => t.id === ID.tripPlan)!.archived_at = new Date().toISOString()
+    mock.db.expenses.find((e) => e.id === ID.expDinner)!.receipt_url = file
+    await money(page, mock)
+    await openDayGroups(page)
+  }
+  const open = async (page: Page) => {
+    await page.getByRole('button', { name: /Welcome dinner/ }).first().click()
+    const sheet = page.getByRole('dialog', { name: 'Expense' })
+    await expect(sheet).toBeVisible()
+    return sheet
+  }
+  const viewRow = (page: Page) => page.getByRole('dialog', { name: 'Expense' }).getByRole('button', { name: /^View receipt/ })
+  const square = (page: Page) => page.locator('[data-receipt-preview]')
+
+  async function expectSquare(page: Page, state: 'picture' | 'pdf' | 'failed' | 'loading') {
+    await expect(square(page)).toHaveAttribute('data-receipt-preview', state)
+    const seen = await square(page).evaluate((el) => {
+      const s = getComputedStyle(el)
+      const box = el as HTMLElement
+      const img = el.querySelector('img')
+      // Layout sizes: the sheet may still be growing into place.
+      return { w: box.offsetWidth, h: box.offsetHeight, radius: s.borderRadius, border: s.borderTopWidth, animation: s.animationName, drawn: !!img && img.naturalWidth > 0, icon: !!el.querySelector('svg'), alt: img?.getAttribute('alt') ?? null }
+    })
+    expect(seen).toMatchObject({ w: 48, h: 48, radius: '10px', border: '1px', animation: 'none' })
+    expect(seen.drawn).toBe(state === 'picture')
+    expect(seen.icon).toBe(state === 'pdf' || state === 'failed')
+    if (state === 'picture') expect(seen.alt).toBe('')
+  }
+
+  const cases = [
+    ['a photo', 'u/photo.png', 'picture', 'View receipt'],
+    ['a PDF', 'u/bill.pdf', 'pdf', 'View receipt PDF'],
+    ['a link that fails', 'u/gone.png', 'failed', 'View receipt Couldn’t load the picture'],
+    ['a picture that cannot be drawn', 'u/broken.png', 'failed', 'View receipt Couldn’t load the picture'],
+  ] as const
+
+  for (const [what, file, state, name] of cases) {
+    test(`${what}: a 48px square in both themes at 390 and 320, and the row opens the viewer`, async ({ page, mock }) => {
+      if (file === 'u/gone.png') mock.override({ match: (t) => t.includes('object/sign') && t.includes('gone'), status: 404, body: { message: 'not found' } })
+      await page.route(/object\/sign\/receipts\/u\/broken\.png\?/, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: 'not a picture', headers: { 'access-control-allow-origin': '*' } }))
+      await archived(page, mock, file)
+      // Opening Money asks for no receipt.
+      await page.waitForLoadState('networkidle')
+      expect(signs(mock)).toEqual([])
+      await open(page)
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme })
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 800 })
+          await expectSquare(page, state)
+          await expect(viewRow(page)).toHaveAccessibleName(name)
+          expect((await viewRow(page).boundingBox())!.height).toBeGreaterThanOrEqual(56)
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+        }
+      }
+      // From the keyboard.
+      await viewRow(page).focus()
+      await page.keyboard.press('Enter')
+      const viewer = page.getByRole('dialog', { name: 'Welcome dinner' })
+      await expect(viewer).toBeVisible()
+      if (state === 'failed') {
+        await expect(viewer.getByRole('alert')).toHaveText("Couldn't load the receipt.")
+        await expect(viewer.getByRole('button', { name: 'Try again' })).toBeVisible()
+      } else if (state === 'pdf') await expect(viewer.locator('iframe')).toBeAttached()
+      else await expect(viewer.getByRole('img', { name: 'Welcome dinner' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(viewer).toHaveCount(0)
+      await viewRow(page).click()
+      await expect(viewer).toBeVisible()
+    })
+  }
+
+  test('"Try again" in the viewer works', async ({ page, mock }) => {
+    mock.override({ match: (t) => t.includes('object/sign'), status: 404, body: { message: 'not found' } })
+    await archived(page, mock, 'u/later.png')
+    await open(page)
+    await expectSquare(page, 'failed')
+    await viewRow(page).click()
+    const viewer = page.getByRole('dialog', { name: 'Welcome dinner' })
+    await expect(viewer.getByRole('alert')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Download' })).toBeDisabled()
+    mock.overrides.length = 0
+    await viewer.getByRole('button', { name: 'Try again' }).click()
+    await expect(viewer.getByRole('img', { name: 'Welcome dinner' })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Download' })).toBeEnabled()
+  })
+
+  test('slow: an empty still square of the same size, then the picture, and nothing moves', async ({ page, mock }) => {
+    mock.override({ match: (t, method) => method === 'POST' && t.includes('object/sign'), delay: 2500, times: 1 })
+    await archived(page, mock, 'u/slow.png')
+    await open(page)
+    await expectSquare(page, 'loading')
+    // Its size, and its place in the sheet, as laid out (the sheet itself may still be moving into place).
+    const place = () =>
+      viewRow(page).evaluate((el) => {
+        const row = el as HTMLElement
+        return [row.offsetWidth, row.offsetHeight, row.offsetTop]
+      })
+    const before = await place()
+    await expectSquare(page, 'picture')
+    expect(await place()).toEqual(before)
+  })
+
+  test('offline: the row says the picture did not load and still opens; back online it loads by itself', async ({ page, mock, context }) => {
+    await archived(page, mock, 'u/offline.png')
+    await page.waitForLoadState('networkidle')
+    await page.route(/storage\/v1\/object/, (route) => route.abort('internetdisconnected'))
+    await context.setOffline(true)
+    await open(page)
+    await expectSquare(page, 'failed')
+    await viewRow(page).click()
+    const viewer = page.getByRole('dialog', { name: 'Welcome dinner' })
+    await expect(viewer.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await page.unroute(/storage\/v1\/object/)
+    await context.setOffline(false)
+    await expect(viewer.getByRole('img', { name: 'Welcome dinner' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expectSquare(page, 'picture')
+  })
+})

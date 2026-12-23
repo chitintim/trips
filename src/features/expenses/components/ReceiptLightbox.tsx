@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Modal, Button, Skeleton } from '../../../components/ui'
-import { getReceiptUrl } from '../../../lib/receiptUpload'
+import { useReceiptPicture } from '../lib/useReceiptPicture'
 
 export interface ReceiptLightboxProps {
   /** Storage path (expenses.receipt_url), NOT a signed URL -- this component fetches its own via getReceiptUrl. */
@@ -26,21 +26,11 @@ export interface ReceiptLightboxProps {
  * user can still get the file via the browser's own save dialog.
  */
 export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) {
-  const [url, setUrl] = useState<string | null>(null)
+  const { url, isPdf, failed, slow, onError, retry } = useReceiptPicture(path)
   const [downloading, setDownloading] = useState(false)
+  // A picture that is slow is left to arrive; with no link at all after the wait there is nothing to wait for.
+  const broken = failed || (slow && !url)
 
-  useEffect(() => {
-    let cancelled = false
-    setUrl(null)
-    getReceiptUrl(path)
-      .then((u) => !cancelled && setUrl(u))
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [path])
-
-  const isPdf = /\.pdf(\?|$)/i.test(path)
   const fileName = path.split('/').pop() || 'receipt'
 
   const handleDownload = async () => {
@@ -68,7 +58,16 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
   return (
     <Modal isOpen onClose={onClose} title={title || 'Receipt'} size="lg">
       <div className="space-y-3">
-        {url ? (
+        {broken ? (
+          <div className="space-y-3">
+            <p role="alert" className="text-body text-[var(--text-secondary)]">
+              Couldn't load the receipt.
+            </p>
+            <Button variant="secondary" size="sm" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        ) : url ? (
           isPdf ? (
             <iframe
               src={url}
@@ -76,7 +75,7 @@ export function ReceiptLightbox({ path, title, onClose }: ReceiptLightboxProps) 
               className="w-full h-[70vh] rounded-control border border-[var(--border-subtle)]"
             />
           ) : (
-            <img src={url} alt={title || 'Receipt'} className="w-full h-auto rounded-control" />
+            <img src={url} alt={title || 'Receipt'} className="w-full h-auto rounded-control" onError={onError} />
           )
         ) : (
           <Skeleton variant="card" style={{ height: 'auto', aspectRatio: '1' }} />

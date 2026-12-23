@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Banner, Modal, Button, Card, Row, Section, UserAvatar, useToast } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import { NudgeDraftSheet } from '../../organizer/components/NudgeDraftSheet'
 import { isOrganiserOwn, todoToBlocker } from '../../organizer/lib/blockers'
 import { shownTitle } from '../../actions/lib/todoText'
@@ -93,7 +94,7 @@ export function PersonSheet(props: PersonSheetProps) {
             <div className="space-y-1 text-body text-[var(--text-primary)]">
               {lines.map((l) => (
                 <p key={l as string} className="break-words">
-                  {l}
+                  <MetaText text={l as string} />
                 </p>
               ))}
               {extraCount > 0 && (

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, Card, Modal, Row, Section } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { tripLink } from '../../../lib/share/tripLinks'
@@ -34,7 +35,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
                   key={`${r.userId}-${r.direction}`}
                   leading={<span className="w-12 text-meta tabular-nums text-[var(--text-secondary)]">{r.time ? formatTime(r.time) : ''}</span>}
                   title={r.name}
-                  meta={travelRowMeta(r)}
+                  meta={<MetaText text={travelRowMeta(r)} />}
                 />
               ))}
             </Card>

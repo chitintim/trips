@@ -13,8 +13,7 @@
  *   D5  a trip I hid from my list asks nothing (the trip itself still does once opened).
  *   Not compared at all: travel details and the organiser's other jobs (decide, book, set up, freeze) are not kinds; a to-do without a date is never overdue.
  *
- * `needs P7`: to-dos for everyone also wait for somebody on the waitlist or not sure. P7 changes `splitHeldTodos` for that at the same moment, so the expectation
- * here is written by the rule (`byTheRule`), which changes nothing once P7 is merged.
+ * To-dos for everyone also wait for somebody on the waitlist or not sure (before the trip, replies on): the engine does that itself, so nothing is adjusted here.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cleanup, waitFor } from '@testing-library/react'
@@ -24,7 +23,6 @@ import { todoSurfaceCore } from '../../../../src/lib/queries/todoSurfaces'
 import { buildTripSnapshot } from '../../../functions/_shared/todos/snapshot'
 import { useTrips, type AttentionItem, type AttentionKind, type TripWithCount } from '../../../../src/lib/queries/useTrip'
 import type { Todo, TripSnapshot } from '../../../../src/lib/todos/types'
-import { effectiveTripStage, tripStageRank } from '../../../../src/lib/tripStage'
 import { U, one, sb, uuid } from '../world'
 import { render } from '../harness'
 
@@ -169,11 +167,7 @@ async function engine(who: string, tripId: string) {
 }
 
 /** The engine's list, turned into what the badge should say, by the rules in the header. */
-function byTheRule(who: string, shown: Todo[], snapshot: TripSnapshot): Want {
-  const me = snapshot.participants.find((p) => p.user_id === who)
-  const mayNotCome = snapshot.trip.confirmation_enabled === true && ['waitlist', 'interested', 'conditional'].includes(me?.confirmation_status ?? '')
-    && tripStageRank(effectiveTripStage(snapshot.trip, new Date())) < tripStageRank('trip_ongoing')
-  const forEveryone = new Set(snapshot.actions.filter((a) => !a.assigned_to).map((a) => a.id))
+function byTheRule(shown: Todo[], snapshot: TripSnapshot): Want {
   const sent = new Set(snapshot.expenses.filter((e) => !!e.claims_sent_at).map((e) => e.id))
   const kindOf = (t: Todo): AttentionKind | null => {
     switch (t.kind) {
@@ -184,7 +178,7 @@ function byTheRule(who: string, shown: Todo[], snapshot: TripSnapshot): Want {
       case 'pay': return t.id.startsWith('pay:settle:') ? null : 'pay' // D1
       case 'answer': return 'questions'
       case 'claim': return !t.id.endsWith(':payer') && sent.has(t.entityId) ? 'receipts' : null // D3, D4
-      case 'task': return t.overdue && !(mayNotCome && forEveryone.has(t.entityId)) ? 'todos' : null // needs P7
+      case 'task': return t.overdue ? 'todos' : null
       case 'org_setup': return t.id === 'org_setup:offer_place' ? 'offer_place' : null
       default: return null // travel, decide / tie / book
     }
@@ -264,9 +258,9 @@ const CASES: Case[] = [
   c('to-dos: due today at UTC-12', {}, { zone: 'Etc/GMT+12' }, {}, todos({ due: 0 })),
   c('to-dos: due yesterday at UTC-12', { todos: 1 }, { zone: 'Etc/GMT+12' }, {}, todos({ due: -1 })),
   c('to-dos: not replied, all held', { reply: 1 }, asking, { [ME]: { cs: 'pending' } }, threeTodos),
-  c('to-dos: waitlist, only mine (needs P7)', { todos: 1 }, { ...asking, capacity: 5 }, waitingList({ cs: 'waitlist' }), threeTodos),
-  c('to-dos: not sure, only mine (needs P7)', { todos: 1 }, asking, { [ME]: { cs: 'interested' } }, threeTodos),
-  c('to-dos: waiting for a date, only mine (needs P7)', { todos: 1 }, asking, { [ME]: { cs: 'conditional', type: 'date', date: 9 } }, threeTodos),
+  c('to-dos: waitlist, only mine', { todos: 1 }, { ...asking, capacity: 5 }, waitingList({ cs: 'waitlist' }), threeTodos),
+  c('to-dos: not sure, only mine', { todos: 1 }, asking, { [ME]: { cs: 'interested' } }, threeTodos),
+  c('to-dos: waiting for a date, only mine', { todos: 1 }, asking, { [ME]: { cs: 'conditional', type: 'date', date: 9 } }, threeTodos),
   c('to-dos: not sure but the trip is under way', { todos: 2 }, { ...asking, start: -1, end: 3 }, { [ME]: { cs: 'interested' } }, threeTodos),
   c('to-dos: not going', {}, asking, { [ME]: { cs: 'declined' } }, threeTodos),
   c('to-dos: a finished trip', {}, { start: -20, end: -16 }, {}, threeTodos),
@@ -332,7 +326,7 @@ describe('needs you: the dashboard and the trip agree', () => {
     expect(row.attention_items, 'the dashboard').toEqual(items(x.want))
     expect(row.attention_count, 'attention is the sum').toBe(Object.values(x.want).reduce((n, v) => n + (v ?? 0), 0))
     const { shown, snapshot } = await engine(who, x.id)
-    expect(byTheRule(who, shown, snapshot), 'the to-do engine').toEqual(x.engine ?? x.want)
+    expect(byTheRule(shown, snapshot), 'the to-do engine').toEqual(x.engine ?? x.want)
   })
 })
 

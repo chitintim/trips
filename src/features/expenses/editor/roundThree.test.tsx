@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 /** The third round's behaviour of the expense form, on the real component. */
+import { todayLocal } from '../../../lib/localDate'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -94,7 +95,8 @@ const submitForm = async () => {
 }
 
 const splitAmong = (ids: string[], split_type: string) => ids.map((user_id) => ({ user_id, split_type, amount: 189 / ids.length, percentage: null, shares: null }))
-const today = () => new Date().toISOString().slice(0, 10)
+// The form's day is the device's, not UTC's.
+const today = () => todayLocal()
 
 describe('the currency you are in', () => {
   const underWay = { ...trip, start_date: '2020-01-01', end_date: '2099-01-01' }

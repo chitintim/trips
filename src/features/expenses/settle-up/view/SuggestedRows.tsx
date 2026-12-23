@@ -5,13 +5,15 @@ import { formatMoney } from '../../lib/formatMoney'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
 import type { PaymentContext } from './PaymentCard'
 import { paymentSentence } from './paymentSentence'
+import { DoubledPayment } from './DoubledPayment'
+import { NeedsSignal } from './NeedsSignal'
 
 type Suggestion = ReturnType<typeof computeRemainingSuggestions>[number]
 
 export interface SuggestedRowsProps {
   suggested: Suggestion[]
   context: PaymentContext
-  /** "I've paid this" under each of mine; null while it is not offered (offline, archived). */
+  /** "I've paid this" under each of mine; null while it is not offered (archived). */
   onPaid?: ((t: Suggestion) => void) | null
   /** "I've paid this" on the first row is the screen's one filled button. */
   filled?: boolean
@@ -32,10 +34,16 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
         const toMe = t.to === c.viewerId
         const person = fromMe ? { id: t.to, name: t.toName } : { id: t.from, name: t.fromName }
         const words = paymentSentence(t.fromName, t.toName, fromMe, toMe, false)
+        const held = c.isDoubled(t.from, t.to)
         return (
           <div key={`${t.from}:${t.to}`}>
             <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
-            {fromMe && (
+            {held && (
+              <div className="px-4 pb-3">
+                <DoubledPayment />
+              </div>
+            )}
+            {fromMe && !held && (
               <div className="space-y-2 px-4 pb-3 empty:hidden">
                 {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}
                 {onPaid && (
@@ -43,9 +51,10 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
                     I&apos;ve paid this
                   </Button>
                 )}
+                {onPaid && <NeedsSignal />}
               </div>
             )}
-            {toMe && onRemind && (
+            {toMe && !held && onRemind && (
               <div className="px-4 pb-3">
                 <Button variant="quiet" onClick={() => onRemind(t)}>
                   Send a reminder

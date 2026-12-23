@@ -19,6 +19,7 @@ import { OnBehalfMenu } from '../OnBehalfMenu'
 import { DisputeActions } from '../DisputeActions'
 import { RemoveRecordedPaymentButton } from '../RemoveRecordedPaymentButton'
 import { paymentSentence } from './paymentSentence'
+import { DoubledPayment } from './DoubledPayment'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
 const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
@@ -38,6 +39,8 @@ export interface PaymentContext {
   managerIds: Set<string>
   disputeOn: boolean
   mismatches: Map<string, number>
+  /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
+  isDoubled: (from: string, to: string) => boolean
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -66,10 +69,12 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
+  const held = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
+
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
   if (s.status === 'suggested') {
-    caption = c.archived ? null : fromMe ? "Still owed — mark it paid once you've sent the money." : toMe ? `Waiting for ${fromName} to pay.` : null
+    caption = c.archived || held ? null : fromMe ? "Still owed — mark it paid once you've sent the money." : toMe ? `Waiting for ${fromName} to pay.` : null
   } else if (s.status === 'marked_paid') {
     const via = s.payment_method ? ` via ${s.payment_method}` : ''
     caption = fromMe
@@ -122,17 +127,18 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
-      {!c.archived && fromMe && s.status === 'suggested' && (
+      {held && <DoubledPayment />}
+      {!held && !c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid
         </Button>
       )}
-      {!c.archived && toMe && s.status === 'suggested' && (
+      {!held && !c.archived && toMe && s.status === 'suggested' && (
         <Button variant="quiet" onClick={() => c.onRemind(s)}>
           Send a reminder
         </Button>
       )}
-      {fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
+      {!held && fromMe && s.status !== 'confirmed' && c.payPanel(s.to_user_id, toMinorUnits(Number(s.amount), currency), currency, s.id, s.status === 'suggested')}
     </>
   )
 
@@ -155,17 +161,20 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
       <Row
         leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />}
         title={words.who}
-        meta={words.does}
-        trailing={
-          <>
-            <span className="block">{amount}</span>
-            {s.status !== 'suggested' && (
+        // the badge sits under the words, not beside the amount, so that at 320px a name still has room for its words
+        meta={
+          s.status === 'suggested' ? (
+            words.does
+          ) : (
+            <>
+              <span className="block">{words.does}</span>
               <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm">
                 {STATUS_LABELS[s.status] ?? s.status}
               </Badge>
-            )}
-          </>
+            </>
+          )
         }
+        trailing={amount}
         action={behalfActions.length > 0 ? menu : undefined}
       />
       <div className="space-y-2 px-4 pb-3 empty:hidden">{details}</div>

@@ -18,6 +18,7 @@ import { clearPayment, usePendingPayment, type PendingPayment } from './pendingP
 import { buildPayReturnDetails } from '../paymentPayloads'
 import { amountText } from './providers'
 import { RecordPaymentSheet } from '../RecordPaymentSheet'
+import { NeedsSignal } from '../view/NeedsSignal'
 
 export interface PayReturnPromptProps {
   tripId: string
@@ -187,7 +188,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
         )}
         {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={() => void sameOne()} onAnyway={duplicate.existing.gone ? recordIt : anyway} onNotNow={clearPayment} />}
         <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
-          <Button type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
+          <Button write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
             {warning ? 'Record it anyway' : 'Yes, mark as paid'}
           </Button>
           <Button type="button" variant="quiet" disabled={working} onClick={clearPayment}>
@@ -199,6 +200,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
             </Button>
           )}
         </div>
+        {!duplicate && <NeedsSignal />}
       </Banner>
     </div>
   )

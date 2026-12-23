@@ -34,6 +34,9 @@ import {
   type RecordPaymentForm,
 } from './recordPaymentLogic'
 import { PayOptions } from './pay/PayOptions'
+import { hiddenDetailsLine } from './pay/changeLine'
+import { NeedsSignal } from './view/NeedsSignal'
+import { useOnline } from '../../../lib/useOnline'
 import { PayReturnPrompt } from './pay/PayReturnPrompt'
 import { clearPayment, rememberPayment, startPayment } from './pay/pendingPayment'
 import { EMPTY_PAYEE, usePayees } from './pay/usePayees'
@@ -68,7 +71,10 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const { showToast } = useToast()
   const { data: participants = [] } = useParticipants(tripId)
   const record = useRecordPayment(tripId)
-  const tripName = useTrip(isOpen ? tripId : undefined).data?.name ?? 'Trip'
+  const trip = useTrip(isOpen ? tripId : undefined).data
+  const tripName = trip?.name ?? 'Trip'
+  const organises = (!!trip?.created_by && trip.created_by === user?.id) || participants.some((p) => p.user_id === user?.id && p.role === 'organizer' && p.active !== false)
+  const online = useOnline()
 
   const initial = useRef(blankForm(presetOtherUserId, presetAmountText))
   const [form, setForm] = useState<RecordPaymentForm>(initial.current)
@@ -188,7 +194,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
   const name = form.otherUserId ? otherName(form.otherUserId) : 'them'
 
   const save = (confirmOver: boolean, anywayId?: string) => {
-    if (submitting.current || !check.ok || !user) return
+    // nothing is kept to send later
+    if (submitting.current || !check.ok || !user || !online) return
     submitting.current = true
     setError(null)
     const iPaid = form.direction === 'i_paid'
@@ -392,10 +399,13 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               tripName={tripName}
               payerName={participants.find((p) => p.user_id === user.id)?.user?.full_name ?? ''}
               canPay
+              viewerOrganises={organises}
               onStart={(method) => startPayment(started(method))}
               onRemember={() => rememberPayment(started('Bank transfer'))}
             />
           )}
+          {/* before an amount is typed there are no pay buttons to say it, so it is said here */}
+          {form.direction === 'i_paid' && !check.ok && payees?.[form.otherUserId]?.visible === false && <p className="text-meta text-[var(--text-muted)]">{hiddenDetailsLine(name, organises)}</p>}
           {!fromQuestion && <PayReturnPrompt tripId={tripId} userId={user?.id} onDone={onClose} changeable={false} />}
 
           {warning && (
@@ -421,15 +431,18 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             />
           ) : warning ? (
             <div className="space-y-2">
-              <Button type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending} disabled={record.isPending}>
+              <Button write type="button" variant="primary" fullWidth onClick={() => save(true)} isLoading={record.isPending} disabled={record.isPending}>
                 Record it anyway
               </Button>
               <Button type="button" variant="secondary" fullWidth onClick={() => setWarning(null)} disabled={record.isPending}>
                 Change the amount
               </Button>
+              <NeedsSignal />
             </div>
           ) : (
+            <div className="space-y-1">
             <Button
+              write
               type="submit"
               variant="primary"
               fullWidth
@@ -439,6 +452,8 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
             >
               {recordButtonLabel(form, baseCurrency, name, check)}
             </Button>
+            <NeedsSignal />
+            </div>
           )}
         </form>
       )}

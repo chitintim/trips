@@ -1,0 +1,50 @@
+// @vitest-environment happy-dom
+// Money from other trips: a debt that has already been sent (waiting to be confirmed) is not offered to be carried over, or it could be paid twice.
+import { describe, expect, it, vi } from 'vitest'
+import { waitFor } from '@testing-library/react'
+
+const db = vi.hoisted(() => ({ settlements: [] as Record<string, unknown>[] }))
+
+vi.mock('../../../lib/supabase', () => {
+  const rows = (table: string, filters: Record<string, unknown>) => {
+    if (table === 'trips') return { base_currency: 'GBP' }
+    if (table === 'trip_participants') {
+      if (filters['neq:trip_id']) return [{ trip_id: 'old', trips: { id: 'old', name: 'Sicily', status: 'trip_completed', base_currency: 'GBP' } }]
+      return [{ user_id: 'me', user: { full_name: 'Me' } }, { user_id: 'sam', user: { full_name: 'Sam Jones' } }]
+    }
+    // Sam paid £100 for the two of us: I owe Sam £50
+    if (table === 'expenses')
+      return [{ id: 'e1', trip_id: 'old', paid_by: 'sam', amount: 100, currency: 'GBP', base_currency_amount: 100, fx_rate: 1, participant_ids: ['me', 'sam'], ai_parsed: false, status: null, splits: [{ user_id: 'me', amount: 50, base_currency_amount: 50 }, { user_id: 'sam', amount: 50, base_currency_amount: 50 }] }]
+    if (table === 'settlements') return db.settlements
+    return []
+  }
+  const from = (table: string) => {
+    const filters: Record<string, unknown> = {}
+    const q: Record<string, unknown> = {
+      then: (resolve: (v: unknown) => void) => resolve({ data: rows(table, filters), error: null }),
+    }
+    for (const m of ['select', 'eq', 'neq', 'in', 'order', 'single']) q[m] = (column?: string, value?: unknown) => ((filters[`${m}:${column}`] = value ?? true), q)
+    return q
+  }
+  return { supabase: { from } }
+})
+
+import { renderHookWithProviders } from '../../../test/renderWithProviders'
+import { useCarryoverCandidates } from './useCarryoverCandidates'
+
+const waiting = (from: string, to: string, amount: number) => ({ id: `s-${from}-${amount}`, trip_id: 'old', from_user_id: from, to_user_id: to, amount, currency: 'GBP', status: 'marked_paid', created_at: '2026-01-01T00:00:00Z' })
+
+describe('money from other trips with a payment waiting to be confirmed', () => {
+  it.each([
+    ['nothing sent', [], [-50]],
+    ['sent in full: nothing to carry over', [waiting('me', 'sam', 50)], []],
+    ['part of it sent: only the rest', [waiting('me', 'sam', 20)], [-30]],
+    ['more than it sent: the difference comes back', [waiting('me', 'sam', 80)], [30]],
+    ['one in the other direction adds to it', [waiting('sam', 'me', 10)], [-60]],
+  ])('%s', async (_name, settlements, expected) => {
+    db.settlements = settlements as Record<string, unknown>[]
+    const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect((result.current.data ?? []).map((c) => c.netAmount)).toEqual(expected)
+  })
+})

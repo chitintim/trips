@@ -21,7 +21,7 @@ export const DISPUTED_PAYMENT_PAUSE = 'A payment is in question — sort that ou
 /**
  * Payments the receiver has flagged "hasn't arrived" and nobody has answered.
  *
- * NOTE (kept on purpose): a flagged payment STILL COUNTS AS SENT in the money maths (withSentPaymentsCounted, the freeze
+ * NOTE (kept on purpose): a flagged payment STILL COUNTS AS SENT in the money maths (countWaiting, the freeze
  * suggestions, the Money header). Un-counting it would make a refreeze insert a second suggestion for the same debt while
  * the marked_paid row exists, and the payer could end up asked to pay twice if the money does turn up. The explicit way
  * back is the payer's "Undo" (back to suggested), after which a refreeze recomputes the debt correctly. To stop a

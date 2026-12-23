@@ -98,11 +98,13 @@ test('the person owed records it at the same moment: the duplicate question, and
   expect(records(mock)).toHaveLength(1)
 })
 
-test('with no connection there is no "I\'ve paid this"', async ({ page, context, mock }) => {
+test('with no connection "I\'ve paid this" is there, unavailable, and says why', async ({ page, context, mock }) => {
   await open(page, mock)
-  await expect(page.getByRole('button', { name: "I've paid this" })).toBeVisible()
+  const paid = page.getByRole('button', { name: "I've paid this" })
+  await expect(paid).not.toHaveAttribute('aria-disabled', 'true')
   await context.setOffline(true)
-  await expect(page.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
+  await expect(paid).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('dialog').getByText('Needs signal').first()).toBeVisible()
   await context.setOffline(false)
 })
 

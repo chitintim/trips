@@ -264,7 +264,7 @@
     // T5 (20261223130000_payment_handles.sql)
     'set_payment_handles']
   const missingSrc = []
-  for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if (!f.n || !f.x) missingSrc.push(r) }
+  for (const r of rpcs.src) if (![...L.anon, ...L.auth, ...LATER_WAVE1].includes(r)) { const f = await existsFn(r, 'authenticated'); if ((!f.n && !FOURTH_NEW.has(r)) || (f.n && !f.x)) missingSrc.push(r) }
   eq('every RPC the web app calls is granted to signed-in people (list from scripts/list-client-rpcs.mjs)', missingSrc, [])
   const EDGE_CALLER_SIGN_IN = ['consume_rate_limit', 'is_trip_participant', 'is_trip_organizer', 'is_admin', 'send_receipt_to_table']
   eq('every RPC an edge function calls with the person\'s own sign-in is granted to signed-in people', EDGE_CALLER_SIGN_IN.filter(r => !L.auth.includes(r) || !rpcs.functions.includes(r)), [])

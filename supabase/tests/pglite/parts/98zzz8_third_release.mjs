@@ -23,7 +23,7 @@
     const rpcs = JSON.parse(fs.readFileSync(path.join(ROOT, 'supabase/tests/lib/client-rpcs.json'), 'utf8'))
     const migB = fs.readFileSync(M + '20261221090000_api_surface_hardening.sql', 'utf8')
     const listB = name => [...new RegExp(`v_${name} text\\[\\] := ARRAY\\[([^\\]]*)\\]`).exec(migB)[1].matchAll(/'([^']+)'/g)].map(x => x[1])
-    const absent = new Set([...listB('anon'), ...listB('auth'), ...listB('svc')])   // several of these are live-only and not in this stub
+    const absent = new Set([...FOURTH_NEW, ...listB('anon'), ...listB('auth'), ...listB('svc')])   // several of these are live-only and not in this stub; the fourth batch is not applied here
     const lacking = async (names, role) => { const out = []; for (const n of names) { const r = await q1(`select count(*)::int n, coalesce(bool_and(has_function_privilege($2, p.oid, 'EXECUTE')), false) x from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=$1`, [n, role]); if ((!r.n && !absent.has(n)) || (r.n && !r.x)) out.push(n) } return out }
     eq('third: every RPC the web app calls is granted to signed-in people', await lacking(rpcs.src, 'authenticated'), [])
     eq('third: every RPC an edge function calls is granted to the service role', await lacking(rpcs.functions, 'service_role'), [])

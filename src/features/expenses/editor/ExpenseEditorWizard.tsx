@@ -24,6 +24,7 @@ import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
+import { openingCurrency, currencyChips, lastCurrency, rememberCurrency } from './opening'
 import { createSubmitGuard } from './submitGuard'
 import { generateLinkCode } from '../../../lib/receiptParsing'
 import { useTripActivityLog } from '../../organizer/lib/activity'
@@ -180,12 +181,20 @@ export function ExpenseEditorWizard({
   // expense with no stored list is seeded from the same default.
   const defaultTaggedIds = defaultTaggedParticipantIds(participants, isConfirmationEnabled(trip))
 
+  /** The currency of this person's last expense here, as the form opened. */
+  const [remembered] = useState(() => lastCurrency(draftOwnerId, trip.id))
+
   const initialValue = useMemo(
     () => {
       const hour = new Date().getHours()
       return openingDraft({
         editing: editingExpense,
-        blank: emptyWizardDraft({ today: todayLocal(), baseCurrency: trip.base_currency, currentUserId: user?.id ?? '', allParticipantIds: defaultTaggedIds }),
+        blank: emptyWizardDraft({
+          today: todayLocal(),
+          baseCurrency: editingExpense ? trip.base_currency : openingCurrency({ remembered, trip, expenses: allExpenses, today: todayLocal() }),
+          currentUserId: user?.id ?? '',
+          allParticipantIds: defaultTaggedIds,
+        }),
         defaultTagged: defaultTaggedIds,
         active: participants.map((p) => p.user_id),
         parsed: initialParsedData,
@@ -567,6 +576,7 @@ export function ExpenseEditorWizard({
         await invalidateAfterCreateExpense(queryClient, trip.id)
         logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         showToast({ type: 'success', message: 'Expense added' })
+        rememberCurrency(user.id, trip.id, seen.currency)
         clearDraft()
         handleClosed()
         return
@@ -941,6 +951,7 @@ export function ExpenseEditorWizard({
         })
         logActivity({ verb: 'expense_added', entity: { type: 'expense', id: created.id, label: created.description } })
         showToast({ type: 'success', message: 'Itemised expense created' })
+        rememberCurrency(user.id, trip.id, params.currency)
         goToWhoHadWhat = created.code // a retried save answers with the first link
       }
       clearDraft()
@@ -1334,6 +1345,7 @@ export function ExpenseEditorWizard({
             : undefined
         }
         baseCurrency={trip.base_currency}
+        currencyChips={isEditMode ? [] : currencyChips(draft.currency, remembered, trip.base_currency)}
         today={todayLocal()}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
         moneyLockedNote={moneyLocked ? MONEY_LOCKED_NOTE : undefined}

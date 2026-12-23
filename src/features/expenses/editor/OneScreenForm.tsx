@@ -20,6 +20,8 @@ export interface OneScreenFormProps {
   onChange: (patch: Partial<ExpenseWizardDraft>) => void
   participants: ParticipantWithUser[]
   baseCurrency: string
+  /** A tap changes the currency, as the picker does: the last used and the trip's. */
+  currencyChips?: string[]
   today: string
   isEdit: boolean
   isSaving: boolean
@@ -149,6 +151,15 @@ export function OneScreenForm(props: OneScreenFormProps) {
         askId={asking ? `${formId}-which` : undefined}
         noAsk={!!props.currencyQuestion}
       />
+      {!lockNote && !!props.currencyChips?.length && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {props.currencyChips.map((code) => (
+            <Chip key={code} aria-label={`Use ${code}`} aria-pressed={undefined} onClick={() => onChange({ currency: code })}>
+              {code}
+            </Chip>
+          ))}
+        </div>
+      )}
       {/* Where the box could mean two amounts in this currency too, it offers its own two readings: one set of choices, not two. */}
       {!props.currencyQuestion && !isAmbiguous(readHeld(draft.amount, draft.currency)) && (
         <WhichAmount

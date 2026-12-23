@@ -27,6 +27,7 @@ import { rebase, changedOnly, moneyKey, keptLine } from './rebase'
 import { checkReceiptSave, checkSplitSave, clearedUnsaid, differsFromSaid, type ReceiptWrite, type Snapshot } from './saveCheck'
 import { CURRENCY_LIST } from '../lib/currencyList'
 import { stillOffered } from './mergeScan'
+import { openingCurrency, currencyChips } from './opening'
 import {
   adjustmentProblems,
   addLineItem,
@@ -649,7 +650,7 @@ function check(before: World, after: World, name: string) {
     if (held(was) !== null && draft.amount !== '' && name !== 'reopen') expect(held(draft), 'the number a box holds').toBe(held(was))
   }
   // A figure already on the form is not turned into another currency except by the person, on screen.
-  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
+  const relabels = ['pickRounded', 'pickBack', 'pickRoundedShare', 'pickBackShare', 'pickRoundedLine', 'chooseGBP', 'chooseEUR', 'chooseJPY', 'chooseKWD', 'chooseByLastChip', 'chooseByTripChip', 'readAmount', 'useReceiptValues', 'itemise', 'undoItemise', 'keepCurrency', 'discard', 'undoDiscard', 'reopen']
   // (A scan that reads a total puts the receipt's own figure there, with its currency, unless the figure is theirs.)
   const ownTotal = name.startsWith('scan') && !['scanNoTotal', 'scanNothing', 'scanFails'].includes(name) && !session.changed.has('amount')
   if (!relabels.includes(name) && !ownTotal && was.amount.trim() !== '' && draft.amount === was.amount) {
@@ -898,16 +899,16 @@ const key = (w: World) => {
 
 interface Walk { found: Array<{ sequence: string[]; rule: string }>; seen: Map<string, number> }
 /** How many sequences of at most `depth` events leave this state (each one checked). */
-function walk(start: World, depth: number, path: string[], out: Walk): number {
+function walk(start: World, depth: number, path: string[], out: Walk, events: Record<string, Apply> = EVENTS): number {
   const memo = depth > 1 ? `${depth}:${key(start)}` : ''
   const known = out.seen.get(memo)
   if (known !== undefined) return known
   let count = 0
   const failures = out.found.length
-  for (const name of Object.keys(EVENTS)) {
+  for (const name of Object.keys(events)) {
     let next: World | null
     try {
-      next = EVENTS[name](start)
+      next = events[name](start)
       if (!next) continue
       check(start, next, name)
     } catch (err) {
@@ -915,7 +916,7 @@ function walk(start: World, depth: number, path: string[], out: Walk): number {
       continue
     }
     count++
-    if (depth > 1) count += walk(next, depth - 1, [...path, name], out)
+    if (depth > 1) count += walk(next, depth - 1, [...path, name], out, events)
   }
   if (memo && out.found.length === failures) out.seen.set(memo, count)
   return count
@@ -1583,5 +1584,54 @@ describe('the receipt photo and "keep my form": every pair of changes', () => {
 
   it('the currency question has one line for the buttons that wait for it', () => {
     expect(CURRENCY_FIRST).toBe('Answer the question above first.')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The third round's events, in every order with the ones they can meet. A table of their own, so that the main one stays as fast as it was.
+// ---------------------------------------------------------------------------
+
+/** A new expense as the component opens it for somebody whose last one here was in `remembered`. */
+const openedIn = (remembered: string | null, expenses: Array<{ currency: string; created_at: string }> = [], today = '2026-03-01') => {
+  const trip = { base_currency: 'GBP', start_date: '2026-02-27', end_date: '2026-03-05' }
+  return { ...BLANK(), currency: openingCurrency({ remembered, trip, expenses, today }) }
+}
+const chip = (which: 'last' | 'trip'): Apply =>
+  onForm((w) => {
+    if (w.editing) return null
+    const code = which === 'last' ? 'JPY' : 'GBP'
+    return currencyChips(draftOf(w).currency, 'JPY', 'GBP').includes(code) ? choose(code)(w) : null
+  })
+
+const ROUND3: Record<string, Apply> = {
+  chooseByLastChip: chip('last'),
+  chooseByTripChip: chip('trip'),
+}
+const MET = ['typeAmount', 'typeFraction', 'typeAmbiguous', 'emptyAmount', 'typeTitle', 'chooseEUR', 'splitShares', 'splitCustom', 'typeShares', 'splitEqual', 'tickOnForm', 'scan', 'scanNoCurrency', 'scanNothing', 'itemise', 'back', 'typeItem', 'discard', 'undoDiscard', 'reopen', 'close', 'closeAndDiscard', 'save']
+const roundThreeEvents = (): Record<string, Apply> => ({ ...Object.fromEntries(MET.map((n) => [n, EVENTS[n]])), ...ROUND3 })
+
+const ROUND3_STARTS: Record<string, () => World> = {
+  inYen: () => world(openedIn('JPY')),
+  inTripCurrency: () => world(openedIn(null)),
+  newestExpense: () => world(openedIn(null, [{ currency: 'EUR', created_at: '1' }, { currency: 'JPY', created_at: '2' }])),
+  restoredOverRemembered: () => world({ ...openedIn('JPY'), currency: 'GBP', amount: '55.20', description: 'Lift passes' }, {}, true),
+}
+
+describe('the third round: every order of its events', () => {
+  it.each(Object.keys(ROUND3_STARTS))('%s', (start) => {
+    const out: Walk = { found: [], seen: new Map() }
+    const sequences = walk(ROUND3_STARTS[start](), DEPTH, [start], out, roundThreeEvents())
+    const rules = new Map<string, string>()
+    for (const f of [...out.found].sort((a, b) => a.sequence.length - b.sequence.length)) if (!rules.has(f.rule)) rules.set(f.rule, f.sequence.join(' > '))
+    expect([...rules]).toEqual([])
+    expect(sequences).toBeGreaterThan(50)
+  }, 900_000)
+
+  it('the currency it opens in: last used, else the newest expense while the trip is on, else the trip\'s; a scan and a restored draft win', () => {
+    expect(ROUND3_STARTS.inYen().state.draft.currency).toBe('JPY')
+    expect(ROUND3_STARTS.newestExpense().state.draft.currency).toBe('JPY')
+    expect(openedIn(null, [{ currency: 'JPY', created_at: '2' }], '2026-03-09').currency).toBe('GBP')
+    expect(after(world(openedIn('EUR')), 'scan').state.draft).toMatchObject({ currency: 'JPY', amount: '2000' })
+    expect(after(ROUND3_STARTS.restoredOverRemembered(), 'reopen').state.draft.currency).toBe('GBP')
   })
 })

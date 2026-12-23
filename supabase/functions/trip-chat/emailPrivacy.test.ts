@@ -18,10 +18,10 @@ Deno.test('the roster never asks for an address, names somebody without one "Som
   d.rpc = { is_admin: () => ({ data: true, error: null }) }
   const selects: string[] = []
   const client = fakeClient(d)
-  // deno-lint-ignore no-explicit-any
-  const from = (client as any).from.bind(client)
-  // deno-lint-ignore no-explicit-any
-  ;(client as any).from = (t: string) => {
+  type Query = { select: (cols?: string) => unknown }
+  const wrapped = client as unknown as { from: (t: string) => Query }
+  const from = wrapped.from.bind(client)
+  wrapped.from = (t: string) => {
     const q = from(t)
     const select = q.select.bind(q)
     q.select = (cols?: string) => { selects.push(`${t}: ${cols}`); return select(cols) }
@@ -30,7 +30,8 @@ Deno.test('the roster never asks for an address, names somebody without one "Som
   const { roster, viewer } = await loadTripAndRoster(client, IDS.trip, IDS.ana)
   assertEquals(roster.map((p) => [p.name, p.active]), [['Sam', true], ['Someone', true], ['Deleted member', false]])
   assertEquals([viewer.name, viewer.isSiteAdmin], ['Someone', true])
-  assert(selects.every((s) => !/email|role, /.test(s.replace('user_id, role,', ''))), selects.join(' | '))
+  assert(selects.length >= 3 && selects.every((s) => !s.includes('email')), selects.join(' | '))
+  assert(selects.some((s) => s === 'users: full_name'), 'the site role is not read from the row')
   assert(!JSON.stringify([roster, viewer]).includes('invalid.example'))
 })
 

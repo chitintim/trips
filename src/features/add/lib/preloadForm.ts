@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { preloadExpenseEditor } from '../../expenses/editor/LazyExpenseEditor'
+import { preloadExpenseEditor } from '../../expenses/editor/loadExpenseEditor'
 
 export const PRELOAD_AFTER_MS = 2_000
 

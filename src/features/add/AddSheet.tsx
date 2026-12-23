@@ -1,7 +1,7 @@
 import { Icon, Modal, Row } from '../../components/ui'
 import { useEffect } from 'react'
 import { useOnline } from '../../lib/useOnline'
-import { preloadExpenseEditor } from '../expenses/editor/LazyExpenseEditor'
+import { preloadExpenseEditor } from '../expenses/editor/loadExpenseEditor'
 import type { AddSheetItem, AddSheetKey } from './lib/addSheetItems'
 import { usePreloadExpenseForm } from './lib/preloadForm'
 

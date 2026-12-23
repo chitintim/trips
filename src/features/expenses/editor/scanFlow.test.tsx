@@ -11,7 +11,7 @@ import { parseReceipt, type ParsedReceiptData } from '../../../lib/receiptParsin
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import type { Trip } from '../../../types'
 import { newItemisedWrite } from './testWrites'
-import { preloadExpenseEditor } from './LazyExpenseEditor'
+import { preloadExpenseEditor } from './loadExpenseEditor'
 
 const writes = vi.hoisted(() => ({ itemised: vi.fn(async () => ({ id: 'e9', code: 'c', description: 'x' })), plain: vi.fn(async () => ({ id: 'e9', description: 'x' })) }))
 vi.mock('../../../lib/supabase', async () => (await import('../../../test/supabaseMock')).supabaseModule())

@@ -147,7 +147,7 @@ test('with the columns locked, an organiser and site admin gets addresses only f
   await openEverything(page, mock, seen)
   seen.page = 'Admin users'
   await page.goto('/admin?tab=users')
-  await expect(page.getByText('pat@example.test')).toBeVisible()
+  await expect(page.getByText('pat@example.test').filter({ visible: true }).first()).toBeVisible()
   await fine(page, seen)
   console.log(`AN ORGANISER'S BROWSER RECEIVED, of others:\n${[...seen.received].sort().join('\n') || 'nothing private'}`)
   expect([...seen.received].filter((r) => !/(list_users_for_admin|get_trip_emails|get_payees)/.test(r))).toEqual([])

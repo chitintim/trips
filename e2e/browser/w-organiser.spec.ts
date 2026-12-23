@@ -66,7 +66,7 @@ async function toPeopleStep(page: Page, start: string, end: string) {
   return sheet
 }
 
-test('a new trip: replies, places and a reply-by date are part of making it, and the invite link is seven taps away', async ({ page, mock }) => {
+test('a new trip: replies, places and a reply-by date are part of making it, and the invite link is a few taps away', async ({ page, mock }) => {
   answerRpcs(mock)
   await withShareSheet(page)
   await signIn(page, mock, 'participant')

@@ -18,6 +18,8 @@ import { isViewerOut } from '../../decisions/lib/answerModel'
 import { PlanItemCard } from './PlanItemCard'
 import { notScheduledHeading } from '../lib/itemSheet'
 import { isTripFinished } from '../../../lib/answers/answers'
+import { useElementHeight, useWindowHeight } from '../../../lib/useElementHeight'
+import { maySitStuck } from '../lib/stickiness'
 import { ConsolidatedTravelRow } from './ConsolidatedTravelRow'
 import { DerivedMilestoneRow } from './DerivedMilestoneRow'
 import { CompanionSuggestionCard } from './CompanionSuggestionCard'
@@ -83,6 +85,8 @@ export interface PlanBoardProps {
   onOpenItem: (item: PlanItem) => void
   /** An entry made from a suggestion was changed or removed. */
   onChanged?: AnnounceChange
+  /** Pixels of bars already stuck above the day headings. */
+  stuckAbove?: number
 }
 
 /**
@@ -90,7 +94,7 @@ export interface PlanBoardProps {
  * (runs of empty days share one heading), and "After the trip". On the trip the past days fold away and today is first. Questions live in the
  * Questions lens. Day headings stick under the Plan control (z-20: header, control, day).
  */
-export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions, onChanged }: PlanBoardProps) {
+export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questionsBanner = null, onOpenQuestions, onChanged, stuckAbove = 0 }: PlanBoardProps) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -336,7 +340,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
 
   const outsideSection = (title: string, dates: string[]) =>
     dates.some(hasContent) ? (
-      <DaySection key={title} id={dayAnchorId(dates[0])} title={title}>
+      <DaySection key={title} id={dayAnchorId(dates[0])} title={title} stuckAbove={stuckAbove}>
         <Card noPadding>{dates.flatMap((d) => rowsFor(d, true))}</Card>
       </DaySection>
     ) : null
@@ -344,7 +348,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   const renderBlock = (block: DayBlock, index: number, list: DayBlock[]) => {
     if (block.kind === 'gap') {
       const label = dayRangeLabel(block.from, block.to)
-      return <DaySection key={block.from} id={dayAnchorId(block.from)} title={`${label}: nothing planned`} quiet action={addButton(block.from, label)} />
+      return <DaySection key={block.from} id={dayAnchorId(block.from)} title={`${label}: nothing planned`} stuckAbove={stuckAbove} quiet action={addButton(block.from, label)} />
     }
     const { date } = block
     const header = formatDayHeader(date, trip.start_date, trip.end_date)
@@ -353,6 +357,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       <DaySection
         key={date}
         id={dayAnchorId(date)}
+        stuckAbove={stuckAbove}
         title={header.label}
         note={`${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
         action={
@@ -514,19 +519,25 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   )
 }
 
-/** A day's heading, which sticks under the Plan control, and what is under it. `quiet` is a run of empty days. */
-function DaySection({ id, title, note, action, quiet = false, children }: { id: string; title: string; note?: string; action?: ReactNode; quiet?: boolean; children?: ReactNode }) {
+/**
+ * A day's heading, which sticks under the Plan control, and what is under it. `quiet` is a run of empty days. Where the words need the width (large
+ * text) the buttons drop to their own line, and a heading too tall to keep on screen scrolls away with its day (stickiness.ts).
+ */
+function DaySection({ id, title, note, action, quiet = false, stuckAbove, children }: { id: string; title: string; note?: string; action?: ReactNode; quiet?: boolean; stuckAbove: number; children?: ReactNode }) {
+  const [ref, height] = useElementHeight()
+  const sticks = maySitStuck(height, stuckAbove, useWindowHeight())
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px))]">
       <div
+        ref={ref}
         data-plan-day-header
-        className="sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))] z-20 flex min-h-[3.25rem] items-center justify-between gap-3 bg-[var(--surface-page)] pb-2"
+        className={`${sticks ? 'sticky top-[calc(var(--header-h,0px)+var(--subheader-h,0px))]' : 'relative'} z-20 flex min-h-[3.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-[var(--surface-page)] pb-2`}
       >
-        <h2 id={`${id}-title`} className={`min-w-0 break-words ${quiet ? 'text-body font-medium text-[var(--text-muted)]' : 'text-heading text-[var(--text-primary)]'}`}>
+        <h2 id={`${id}-title`} className={`min-w-[min(8rem,100%)] flex-1 ${quiet ? 'text-body font-medium text-[var(--text-muted)]' : 'text-heading text-[var(--text-primary)]'}`}>
           {title}
           {note && <span className="text-body font-normal text-[var(--text-muted)]"> {note}</span>}
         </h2>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className="ml-auto shrink-0">{action}</div>}
       </div>
       {children}
     </section>

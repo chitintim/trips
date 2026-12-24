@@ -341,6 +341,13 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Under the phone's fixed bottom bar is not on screen: what takes the focus is scrolled to above it. */
+@media (max-width: 767.98px) {
+  html:has(nav[aria-label='Trip sections']) {
+    scroll-padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px);
+  }
+}
+
 body {
   background-color: var(--surface-page);
   color: var(--text-primary);

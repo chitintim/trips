@@ -55,8 +55,8 @@ export function OptionCard({ title, meta, kind, selected = false, rank, onClick,
   const mark = kind === 'one' || kind === 'many' || kind === 'rank'
   const aria = kind === 'one' ? { role: 'radio', 'aria-checked': selected } : kind === 'many' ? { role: 'checkbox', 'aria-checked': selected } : kind === 'go' ? {} : { 'aria-pressed': selected }
   return (
-    <div id={id} className={`rounded-card outline -outline-offset-1 ${selected ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : `outline-1 ${kind === 'none' ? 'outline-[var(--border-default)]' : 'outline-[var(--border-control)]'}`}`}>
-      <button ref={button} type="button" onKeyDown={onKeyDown} {...aria} aria-label={label} aria-describedby={label && meta ? metaId : undefined} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-50">
+    <div id={id} className={`rounded-card outline -outline-offset-1 ${disabled ? `bg-[var(--surface-sunken)] outline-[var(--border-default)] ${selected ? 'outline-2' : 'outline-1'}` : selected ? 'bg-[var(--action-soft)] outline-2 outline-[var(--action)]' : `outline-1 ${kind === 'none' ? 'outline-[var(--border-default)]' : 'outline-[var(--border-control)]'}`}`}>
+      <button ref={button} type="button" onKeyDown={onKeyDown} {...aria} aria-label={label} aria-describedby={label && meta ? metaId : undefined} onClick={onClick} disabled={disabled} className="flex min-h-14 w-full items-start gap-3 rounded-control px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:[&_span]:text-[var(--text-secondary)]">
         {mark && (
           <span
             aria-hidden="true"

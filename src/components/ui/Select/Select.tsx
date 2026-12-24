@@ -95,7 +95,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       text-[var(--text-primary)]
       transition-colors duration-150
       focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
       appearance-none
       bg-no-repeat
       cursor-pointer

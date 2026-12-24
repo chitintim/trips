@@ -172,7 +172,7 @@ const Tab = forwardRef<HTMLButtonElement, TabProps>(
           relative shrink-0 min-h-11 px-3 py-2 text-body font-medium whitespace-nowrap
           transition-colors duration-150
           focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--action)]
-          disabled:opacity-40 disabled:cursor-not-allowed
+          disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)] disabled:cursor-not-allowed
           ${isActive
             ? 'text-[var(--text-action)]'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

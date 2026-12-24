@@ -96,7 +96,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       transition-colors duration-150
       placeholder:text-[var(--text-muted)]
       focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
     `
 
     // Every size is 48px high with 16px text; `size` is still accepted.

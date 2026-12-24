@@ -553,8 +553,8 @@ export function measure() {
     }
   }
 
-  // With no connection, nothing that saves looks usable.
-  const offlineFaults = navigator.onLine
+  // With no connection, or once the sign-in has ended (the banner says so), nothing that saves looks usable.
+  const offlineFaults = navigator.onLine && !document.body.innerText.includes('Your sign-in has ended')
     ? []
     : [...root.querySelectorAll('[data-write]'), ...(bar ? bar.querySelectorAll('[data-write]') : [])].filter((el) => visible(el) && el.getAttribute('aria-disabled') !== 'true').map((el) => label(el))
 

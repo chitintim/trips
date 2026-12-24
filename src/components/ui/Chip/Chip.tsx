@@ -39,7 +39,7 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onCl
 export const Chip = forwardRef<HTMLButtonElement, ChipProps>(
   ({ selected = false, onClick, onDismiss, icon, size: _size, disabled, className = '', children, ...props }, ref) => {
     // The look is the `chip` utility in src/index.css, shared with the wrapped tabs.
-    const shared = 'chip transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40'
+    const shared = 'chip transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:border-[var(--border-default)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]'
     const chosen = selected ? '' : undefined
 
     const body = (

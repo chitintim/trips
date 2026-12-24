@@ -1,7 +1,8 @@
 import { FormEvent, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, type MissingField } from '../Button'
-import { useOnline } from '../../../lib/useOnline'
+import { useCanWrite } from '../../../lib/useCanWrite'
+import type { Blocked } from '../blocked'
 import { SheetFooterContext } from '../Modal/sheetFooterContext'
 
 export interface SheetFormProps {
@@ -13,7 +14,9 @@ export interface SheetFormProps {
   pending?: boolean
   /** What still has to be filled in: the button stays filled, and tapping it says so and moves to the field (see Button). */
   missing?: MissingField | null
-  /** Only for "not possible now" (offline, balances frozen). For an incomplete form use `missing`. */
+  /** Why it cannot be saved now, or where that has to be put right (see Button). No signal and an ended sign-in are said without being asked. */
+  blocked?: Blocked | null
+  /** Only "busy elsewhere". For an incomplete form use `missing`; for a reason, `blocked`. */
   submitDisabled?: boolean
   submitVariant?: 'primary' | 'danger'
   /** With `submitVariant="danger"` and `onCancel`: an outlined way out beside the red button. Otherwise not drawn, a sheet's X closes it. Give the Modal the same handler. */
@@ -57,7 +60,7 @@ export function SheetForm(props: SheetFormProps) {
     className = '',
     children,
   } = props
-  const online = useOnline()
+  const cannot = useCanWrite()
   const formRef = useRef<HTMLFormElement>(null)
   const runningRef = useRef(false)
   const focusedRef = useRef(false)
@@ -101,9 +104,9 @@ export function SheetForm(props: SheetFormProps) {
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (runningRef.current || pending || !online) return
-    // Enter can submit without the button having been tapped: let the button say what is missing.
-    if (stillMissing) {
+    if (runningRef.current || pending) return
+    // Enter can submit without the button having been tapped: let the button say why not, or what is missing.
+    if (cannot || props.blocked || stillMissing) {
       submitRef.current?.click()
       return
     }
@@ -132,6 +135,7 @@ export function SheetForm(props: SheetFormProps) {
       isLoading={pending}
       disabled={submitDisabled}
       missing={buttonMissing}
+      {...('blocked' in props ? { blocked: props.blocked ?? null } : {})}
       write
     >
       {submitLabel}

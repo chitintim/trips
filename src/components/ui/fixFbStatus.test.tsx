@@ -62,13 +62,13 @@ describe('status regions', () => {
 })
 
 describe('without signal', () => {
-  it('a row that needs it is faded except for the line that says why', () => {
+  it('a row that needs it is grey, nothing of it faded', () => {
     online(false)
     render(<Row write title="Record a payment" meta="Needs signal" onClick={() => {}} />)
     const button = screen.getByRole('button')
     expect(button.getAttribute('aria-disabled')).toBe('true')
     for (let n: HTMLElement | null = screen.getByText('Needs signal'); n; n = n.parentElement) expect(n.className).not.toMatch(/(^| |aria-disabled:)opacity-50/)
-    expect(screen.getByText('Record a payment').className).toMatch(/opacity-50/)
+    expect(screen.getByText('Record a payment').className).toContain('--text-secondary')
   })
 })
 

@@ -97,7 +97,7 @@ describe('Button: a disabled or offline button is not drawn like one that is onl
     expect(screen.getByText('Add a title.')).toBeTruthy()
   })
 
-  it('disabled: faded, no outline, no line', () => {
+  it('disabled: grey and unfaded, no line', () => {
     render(
       <Button missing={missing} disabled>
         Save
@@ -105,12 +105,13 @@ describe('Button: a disabled or offline button is not drawn like one that is onl
     )
     const button = screen.getByRole('button')
     expect(button.hasAttribute('data-incomplete')).toBe(false)
-    expect(button.className).toContain('disabled:opacity-50')
-    expect(button.className).not.toContain('border-[var(--action)]')
+    expect(button.className).toContain('bg-[var(--surface-sunken)]')
+    expect(button.className).not.toContain('opacity-50')
+    expect(button.className).not.toContain('bg-[var(--action)]')
     expect(screen.queryByText('Add a title.')).toBeNull()
   })
 
-  it('offline: a button that saves is faded, says it is unavailable and does nothing', () => {
+  it('offline: a button that saves is blocked, says so and does nothing', () => {
     const onClick = vi.fn()
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     render(

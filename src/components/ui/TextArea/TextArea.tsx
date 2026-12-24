@@ -85,7 +85,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
       transition-colors duration-150
       placeholder:text-[var(--text-muted)]
       focus:outline-2 focus:-outline-offset-1 focus:outline-[var(--action)]
-      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-muted)]
+      disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)] disabled:text-[var(--text-secondary)]
       resize-y
     `
 

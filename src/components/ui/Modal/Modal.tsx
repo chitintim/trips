@@ -352,7 +352,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
                     type="button"
                     onClick={onClose}
                     disabled={closeDisabled}
-                    className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-[var(--text-secondary)] hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--action)] disabled:cursor-not-allowed disabled:bg-[var(--surface-sunken)]"
                     aria-label="Close"
                   >
                     <Icon name="close" />

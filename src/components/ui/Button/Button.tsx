@@ -1,5 +1,7 @@
-import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useRef, useState } from 'react'
-import { useOnline } from '../../../lib/useOnline'
+import { ButtonHTMLAttributes, MouseEvent, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { useCanWrite } from '../../../lib/useCanWrite'
+import { BLOCKED_LOOK, type Blocked } from '../blocked'
+import { useSharedReason } from '../useSharedReason'
 import { Icon } from '../Icon'
 import { focusThing, isField } from '../focusThing'
 
@@ -59,9 +61,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   missing?: MissingField | null
 
   /**
-   * This button saves something, or opens the form that does. With no connection it is drawn unavailable (faded, `aria-disabled`)
-   * and does nothing: nothing is queued, and the offline banner says why. It stays focusable.
+   * Why it cannot work now, or where it has to be put right (never on this screen: that is `missing`). Drawn grey with an icon and the reason
+   * under it, `aria-disabled` and focusable; a tap only repeats the reason. Wins over `missing`.
    */
+  blocked?: Blocked | null
+
+  /** This button saves something, or opens the form that does: blocked by itself while nothing can be saved (useCanWrite). */
   write?: boolean
 }
 
@@ -89,6 +94,9 @@ function resolveVariant(
   return variant ?? 'primary'
 }
 
+/** The classes that say where a button sits among its neighbours: they go to the wrapper too, so it takes the same place. */
+const placing = (className: string) => className.split(/\s+/).filter((c) => /^(?:[a-z-]+:)*(?:flex-(?:1|auto|none)|grow|shrink-0|self-|ml-auto|mr-auto|col-span-|min-w-|max-w-)/.test(c)).join(' ')
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
@@ -99,6 +107,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       leftIcon,
       rightIcon,
       missing,
+      blocked: given,
       write = false,
       disabled,
       children,
@@ -110,10 +119,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const resolvedVariant = resolveVariant(variant)
     // Busy is not `disabled`: a disabled button drops the focus to the page. It is marked unavailable instead and ignores taps.
-    const isDisabled = disabled
-    const online = useOnline()
-    const offline = write && !online
-    const unusable = disabled || offline
+    const cannot = useCanWrite()
+    // Passed at all (`null` included), so the wrapper below does not come and go as the reason does.
+    const takesReason = given !== undefined
+    const block: (Blocked & { icon: 'offline' | 'blocked' }) | null =
+      write && cannot
+        ? { text: cannot.text, icon: cannot.why === 'offline' ? 'offline' : 'blocked' }
+        : given
+          ? { ...given, icon: 'blocked' }
+          : null
+    // Not `disabled` while blocked: it stays focusable and says why.
+    const isDisabled = disabled && !block
+    const unusable = isDisabled || !!block
 
     // Double-submit guard: a ref (not state) so a second click in the same tick is already ignored.
     const busyRef = useRef(false)
@@ -128,6 +145,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     const showSpinner = isLoading || pending
 
     const noteId = useId()
+    const node = useRef<HTMLButtonElement>(null)
+    // A wrapper that appears or goes draws the button afresh: the focus goes with it. Read before the new drawing is put on the page.
+    const hadFocus = useRef(false)
+    hadFocus.current = typeof document !== 'undefined' && !!node.current && document.activeElement === node.current
+    useLayoutEffect(() => {
+      if (hadFocus.current && (!document.activeElement || document.activeElement === document.body)) node.current?.focus({ preventScroll: true })
+    })
+    useImperativeHandle(ref, () => node.current as HTMLButtonElement)
+    // Said again, and heavier, each time a blocked button is tapped.
+    const [tapped, setTapped] = useState(0)
+    if (!block && tapped) setTapped(0)
+    // Several in one place: the reason is written once, under the main button; the others are described by that line.
+    const main = resolvedVariant === 'primary' || resolvedVariant === 'danger'
+    const sharedId = useSharedReason(node, block && !main && !block.action ? block.text : null, noteId)
     const [showMissing, setShowMissing] = useState(false)
     // Once it has been filled in, a later gap waits for the next tap before saying so again.
     if (!missing && showMissing) setShowMissing(false)
@@ -155,8 +186,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       }
     })
     const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
-      if (offline || isLoading) {
+      if (block || isLoading) {
         e.preventDefault()
+        if (block) setTapped((n) => n + 1)
         return
       }
       if (missing) {
@@ -191,7 +223,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       transition-colors duration-150
       press-scale
       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--action)]
-      disabled:cursor-not-allowed ${disabled ? 'disabled:opacity-50' : ''} ${offline || isLoading ? 'cursor-not-allowed opacity-50' : ''}
+      disabled:cursor-not-allowed ${isLoading ? 'cursor-not-allowed' : ''}
       select-none
       ${fullWidth ? 'w-full' : ''}
     `
@@ -211,26 +243,29 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       'danger-quiet': 'text-[var(--text-danger)] hover:bg-[var(--surface-danger-soft)] active:bg-[var(--surface-danger-soft)]',
     }
 
+    // Blocked and `disabled` are one look for every variant, red ones included: grey, never faded. Busy keeps its own colour.
+    const look = block || (isDisabled && !showSpinner) ? BLOCKED_LOOK : variantStyles[resolvedVariant]
     const buttonClasses = `
       ${baseStyles}
       ${sizeStyles[size]}
-      ${variantStyles[resolvedVariant]}
+      ${look}
       ${className}
     `.trim().replace(/\s+/g, ' ')
 
     const button = (
       <button
-        ref={ref}
+        ref={node}
         // A button submits a form only when it says so: an unmarked one inside a sheet must never save it by accident.
         type="button"
         disabled={isDisabled}
         aria-busy={showSpinner || undefined}
         data-incomplete={missing && !unusable ? '' : undefined}
+        data-blocked={block ? '' : undefined}
         data-write={write ? '' : undefined}
-        aria-disabled={offline || isLoading || undefined}
+        aria-disabled={!!block || isLoading || undefined}
         className={buttonClasses}
         {...props}
-        aria-describedby={[props['aria-describedby'], missing && !unusable ? noteId : null].filter(Boolean).join(' ') || undefined}
+        aria-describedby={[props['aria-describedby'], block ? (sharedId ?? noteId) : missing && !unusable ? noteId : null].filter(Boolean).join(' ') || undefined}
         onClick={handleClick}
       >
         {showSpinner && (
@@ -257,7 +292,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           </svg>
         )}
 
-        {!showSpinner && leftIcon && (
+        {!showSpinner && block && <Icon name={block.icon} size={20} />}
+
+        {!showSpinner && !block && leftIcon && (
           <span className="inline-flex shrink-0" aria-hidden="true">
             {leftIcon}
           </span>
@@ -265,27 +302,42 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
         {children && <span>{children}</span>}
 
-        {!showSpinner && rightIcon && (
+        {!showSpinner && !block && rightIcon && (
           <span className="inline-flex shrink-0" aria-hidden="true">
             {rightIcon}
           </span>
         )}
       </button>
     )
-    if (missing === undefined) return button
+    const reason = block && !sharedId
+    // A button that only saves has no wrapper until it has something to say, so it sits in its row or column as any button.
+    if (missing === undefined && !takesReason && !reason) return button
     // The same elements whether or not something is missing: a changed wrapper would remount the button and lose its focus.
     return (
-      <span className={`inline-flex min-w-0 flex-col gap-1 ${fullWidth ? 'w-full' : ''}`}>
+      <span className={`inline-flex min-w-0 flex-col ${block?.action ? 'gap-2' : 'gap-1'} ${fullWidth ? 'w-full' : ''} ${placing(className)}`}>
         {button}
-        <span id={noteId} className={`block min-h-5 text-center text-meta text-pretty ${showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-secondary)]'}`}>
-          {/* A new element on the tap, so that it is read out. Red only after a tap. */}
-          {missing && !unusable && (showMissing ? (
-            <span role="alert" className="inline-flex items-start justify-center gap-1">
-              <Icon name="error" size={20} />
-              <span>{missing.text}</span>
-            </span>
-          ) : missing.text)}
+        <span
+          id={noteId}
+          data-blocked-line={reason && main ? block.text : undefined}
+          className={`block text-center text-meta text-pretty ${missing === undefined && !reason ? 'hidden' : 'min-h-5'} ${!block && showMissing && missing ? 'text-[var(--text-danger)]' : 'text-[var(--text-secondary)]'} ${tapped ? 'font-semibold' : ''}`}
+        >
+          {/* A new element on the tap, so that it is read out. Red only for what is missing, and only after a tap. */}
+          {block ? (
+            reason && (tapped ? <span key={tapped} role="alert">{block.text}</span> : block.text)
+          ) : (
+            missing && !unusable && (showMissing ? (
+              <span role="alert" className="inline-flex items-start justify-center gap-1">
+                <Icon name="error" size={20} />
+                <span>{missing.text}</span>
+              </span>
+            ) : missing.text)
+          )}
         </span>
+        {reason && block.action && (
+          <Button variant="quiet" size="sm" className="self-center" onClick={block.action.onClick}>
+            {block.action.label}
+          </Button>
+        )}
       </span>
     )
   }

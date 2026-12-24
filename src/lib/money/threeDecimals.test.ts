@@ -6,6 +6,8 @@ import type { ExpenseWithDetails } from '../queries/useExpenses'
 import { getCurrencyExponent } from './currencyExponent'
 import { convertToBaseMinor, toMinorExact } from './ledger'
 import { settleUnavailable } from './settleSupport'
+import { validateForm } from '../../features/expenses/editor/expenseFormLogic'
+import { emptyWizardDraft } from '../../features/expenses/editor/wizardState'
 
 const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
 const stored = (n: number) => Math.round(n * 100) / 100 // numeric(10,2)
@@ -37,5 +39,13 @@ describe('an expense in a currency with 0, 2 or 3 decimal places', () => {
   it('settling up is offered for every currency the database can hold, and refused in words for the rest', () => {
     expect([settleUnavailable('GBP'), settleUnavailable('JPY')]).toEqual([null, null])
     for (const c of ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']) expect(settleUnavailable(c)).toBe(`Settling up isn't available for trips in ${c} yet.`)
+  })
+})
+
+describe('typing a custom split in dinars', () => {
+  const draft = (a: string, b: string) => ({ ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'a', allParticipantIds: ['a', 'b'] }), currency: 'KWD', amount: '10', description: 'x', splitMode: 'custom' as const, splitEntries: [{ userId: 'a', value: a }, { userId: 'b', value: b }] })
+  it('refuses a third decimal, which the database would round, and takes two', () => {
+    expect(validateForm(draft('3.334', '6.666'), { title: true, amount: true }).errors.split).toBe('KWD amounts can be saved with at most 2 decimal places.')
+    expect(validateForm(draft('3.33', '6.67'), { title: true, amount: true }).canSubmit).toBe(true)
   })
 })

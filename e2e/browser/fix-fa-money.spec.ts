@@ -198,3 +198,44 @@ test('a debt brought into another trip is not asked for again here', async ({ pa
   await expect(dialog(page).getByText('Some of this was moved to another trip.', { exact: false })).toBeVisible()
   await expect(dialog(page).getByRole('button', { name: "I've paid this" })).toHaveCount(0)
 })
+
+test('320px at twice the text size: the money sheets do not scroll sideways', async ({ page, mock, isMobile }) => {
+  test.skip(!isMobile, 'phone widths')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await signIn(page, mock)
+  await page.goto(`${T}/money`)
+  await large(page)
+  const sideways = () =>
+    page.evaluate(() => {
+      const root = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].pop()!
+      return [root, ...root.querySelectorAll<HTMLElement>('*')]
+        .filter((el) => /(auto|scroll)/.test(getComputedStyle(el).overflowX) || el === root)
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 && !['INPUT', 'TEXTAREA', 'TABLE'].includes(el.tagName))
+        .map((el) => {
+          const edge = el.getBoundingClientRect().left + el.clientWidth
+          const out = [...el.querySelectorAll<HTMLElement>('*')].filter((c) => !c.closest('.sr-only') && c.getBoundingClientRect().right > edge + 1)
+          return `${el.scrollWidth}>${el.clientWidth} ${out.filter((c) => !out.some((o) => o !== c && c.contains(o))).slice(0, 4).map((c) => `${c.tagName}.${c.className.toString().slice(0, 60)} "${c.textContent?.slice(0, 30)}" @${Math.round(c.getBoundingClientRect().right)}`).join(' ; ')}`
+        })
+    })
+  const check = async (what: string) => {
+    await page.waitForTimeout(400)
+    expect(await sideways(), what).toEqual([])
+  }
+  await openAddExpense(page)
+  await dialog(page).getByRole('button', { name: /^Split equally/ }).click()
+  await check('add expense, split open')
+  await page.keyboard.press('Escape')
+  await page.goto(`${T}/money`)
+  await large(page)
+  await page.getByRole('button', { name: 'Settle up', exact: true }).click()
+  await check('settle up')
+  await dialog(page).getByRole('button', { name: 'My statement' }).click()
+  await check('statement')
+  await page.keyboard.press('Escape')
+  await dialog(page).getByRole('button', { name: 'Record a payment' }).first().click()
+  await check('record a payment')
+  await page.goto(`${T}/money`)
+  await large(page)
+  await page.getByRole('button', { name: 'How this adds up' }).click()
+  await check('how this adds up')
+})

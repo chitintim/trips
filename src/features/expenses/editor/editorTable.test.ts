@@ -622,6 +622,8 @@ const held = (d: ExpenseWizardDraft) => {
 const READ_AS = ['¥2,000', '£14.25', '£12.75']
 
 function check(before: World, after: World, name: string) {
+  // A kept expense opened again from its row is a new sitting on what was kept: nothing of the closed one is in it.
+  if (name === 'openKept') return void expect(after.state.draft, 'what is opened is what was kept').toEqual(after.kept)
   const { draft, session } = after.state
   const was = draftOf(before)
   const attached = session.picked ?? draft.receiptPath

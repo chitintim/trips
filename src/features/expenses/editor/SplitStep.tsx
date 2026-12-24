@@ -158,7 +158,7 @@ export function SplitStep({
     <div className="space-y-4">
       {/* Four ways on one line; itemising is its own screen, so it is a row that says what it does. */}
       <div role="group" aria-label="How to split it">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {SPLIT_MODE_OPTIONS.map((o) => (
             <Chip key={o.value} selected={draft.splitMode === o.value} onClick={() => handleModeChange(o.value)} className="flex-auto whitespace-nowrap !px-2">
               {o.label}

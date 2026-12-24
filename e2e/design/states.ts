@@ -695,7 +695,7 @@ const STEPS: Record<string, Step> = {
 
   'essentials-twelve-bookings': { before: ({ mock }) => { const b = mock.db.bookings[2]; for (let i = 0; i < 12; i++) mock.db.bookings.push({ ...b, id: uid(400 + i), title: `Booking number ${i + 1} with a longish name`, confirmation_ref: `LONGREFERENCE-${1000 + i}`, booking_date: '2027-01-26' }) }, act: essentialsCard },
   'essentials-stay-no-address': { before: ({ mock }) => { for (const p of mock.db.places) if (p.name === 'Villa Shirakaba') p.address = null; Object.assign(stay(mock.db), { location: null }) }, act: essentialsCard },
-  'essentials-nothing': { before: ({ mock }) => { mock.db.bookings = []; mock.db.trip_timeline_events = mock.db.trip_timeline_events.filter((e) => e.category !== 'accommodation') } },
+  'essentials-nothing': { before: ({ mock }) => { mock.db.bookings = []; mock.db.trip_timeline_events = mock.db.trip_timeline_events.filter((e) => e.category !== 'accommodation') }, act: async (c) => into(c, 'Add expense') },
   'essentials-show-at-the-door': { act: async (c) => { await essentialsCard(c); await tap(c, 'the stay', button(c.page.getByRole('region', { name: 'Good to have' }), /^Villa Shirakaba/)); await sheet(c) } },
   'essentials-bookings-and-references': { act: async (c) => { await essentialsCard(c); await tap(c, 'All bookings', button(c.page.getByRole('region', { name: 'Good to have' }), /All bookings/)); await sheet(c) } },
   'plan-days-references': { act: async (c) => { await planLens(c, 'Days'); await onPage(c, 'Past days'); await into(c, /REF-1001/) } },
@@ -895,7 +895,7 @@ const STEPS: Record<string, Step> = {
   'cost-logged-and-planned': { before: ({ mock }) => void (mock.db.expenses = mock.db.expenses.filter((e) => e.trip_id !== D.japow || e.category === 'food'), mock.db.bookings = []), act: async (c) => intoRegion(c, 'Your cost') },
   'cost-unsure': { before: ({ mock }) => { const e = mock.db.expenses.find((x) => x.id === D.expVilla)!; Object.assign(e, { category: 'accommodation', option_id: null, booking_id: null }); mock.db.bookings = mock.db.bookings.map((b) => ({ ...b, expense_id: null })) }, act: async (c) => intoRegion(c, 'Your cost') },
   'cost-waitlist': { before: ({ mock }) => void (mock.db.expense_splits = mock.db.expense_splits.filter((s) => s.user_id !== P.hannah)), act: async (c) => intoRegion(c, 'Your cost') },
-  'cost-finished': { act: async (c) => intoRegion(c, 'Your share') },
+  'cost-finished': { act: async (c) => { await onPage(c, /See what.s in it/); await idle(c.page) } },
   'cost-whats-in-it': { act: async (c) => { await intoRegion(c, 'Your cost'); const b = button(c.page.getByRole('region', { name: 'Your cost' }), /What’s in it/); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); await into(c, 'Already bought') } },
   'today-recent-activity': { act: async (c) => { await onPage(c, 'Recent activity'); await into(c, /added the expense|added/) } },
 

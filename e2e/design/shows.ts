@@ -49,7 +49,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   49: ['After you reply'],
   50: ["You're owed",'£5,769.79'],
   51: ['You owe','£1,205.45'],
-  52: ['Expenses'],
+  52: ['Welcome hamper order'],
   53: ['How this adds up','The biggest parts'],
   54: ['Goggles bulk order','Your part'],
   55: ['Add ¥100 as service'],
@@ -115,7 +115,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   120: ['Not now. Nothing was changed.'],
   121: ['Got it'],
   122: ['Rifugio lunches','Paid by you'],
-  123: ['You owe','Expenses'],
+  123: ['You owe', 'Shared minibus from the airport'],
   124: ['Record a payment'],
   125: ['No signal. What you see may be out of date.','You owe'],
   126: ['Spending by category'],
@@ -128,7 +128,7 @@ export const SHOWS: Readonly<Record<number, Words>> = {
   133: ['Codes that let new people join'],
   134: ['Is this expense in pounds or yen?'],
   135: ['Which amount did you mean?'],
-  136: ['Add ¥100 as service'],
+  136: ['Jun Tanaka (left the trip)'],
   137: ['This changes what others owe'],
   138: ['You both changed the amount and split.'],
   139: ['can be read two ways.'],
@@ -145,4 +145,36 @@ export const SHOWS: Readonly<Record<number, Words>> = {
 /** Entries of wanted.ts, by id, where the words asked of them are not the words that prove the state. */
 export const SHOWN: Readonly<Record<string, Words>> = {
   'join-places-reply-by-message': ['2 places left', 'Reply by', 'From Olivia'],
+}
+
+/**
+ * Screens whose pictures are the same, byte for byte, truthfully: two ways into one state, or a state that differs only below what is pictured.
+ * By number; the other side of each pair.
+ */
+export const SAME: Readonly<Record<number, readonly number[]>> = {
+  131: [4], // six trips is the dashboard the design data gives everybody
+  173: [3],
+  174: [2],
+  186: [10], // the sidebar is a desktop thing
+  260: [10, 186], // the payment to confirm is what Today opens on
+  194: [104],
+  197: [51],
+  356: [126],
+  266: [14], // reminders off says the same as on: the line about email is not there either way
+  368: [14, 266], // every finished, frozen trip says so as it opens
+  393: [150],
+  90: [170],
+  184: [75],
+  199: [53],
+  225: [68],
+  247: [245],
+  287: [46],
+  315: [61],
+  395: [306], // the fourth batch off changes nothing above the fold
+  456: [307],
+  457: [310],
+  392: [86],
+  394: [47],
+  435: [415],
+  463: [94],
 }

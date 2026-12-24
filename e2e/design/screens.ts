@@ -9,7 +9,7 @@ import { expect } from '../support/test'
 import { RECEIPT_PNG, type MockBackend } from '../support/mock'
 import { J, dialog, idle, tap, button, choice, askButton, sheet, hold, planLens, openMenu, addSlot, openDays, openExpense, editExpense, addByHand, fillYen, scanned, settleUp, dinnerQuestion, profile, payHandles, invitationRows, answer } from './steps'
 import { wantedScreens } from './states'
-import { SHOWS } from './shows'
+import { SAME, SHOWS } from './shows'
 import { COVERED } from './wanted'
 import { CLAIM_CODE_DESIGN, D, P, addChatThread, addOpenTrip, at } from '../support/fixtures/design/db'
 
@@ -108,6 +108,7 @@ const FIRST: Screen[] = [
     viewer: 'participant',
     url: '/',
     desktop: true,
+    keepScroll: true,
     act: async (c) => {
       c.steps.push('scroll to Past trips (always on the page now)')
       await c.page.getByRole('heading', { name: /^Past trips/ }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
@@ -246,6 +247,7 @@ const FIRST: Screen[] = [
   { nn: 41, screen: 'people', state: 'list', viewer: 'participant', url: `${J}/people` },
   {
     nn: 42,
+    keepScroll: true,
     screen: 'people',
     state: 'waitlist',
     viewer: 'organiser',
@@ -803,7 +805,7 @@ const FIRST: Screen[] = [
     before: ({ mock }) => {
       const base = mock.db.expenses.find((e) => e.trip_id === D.japow)!
       for (let i = 0; i < 200; i++)
-        mock.db.expenses.push({ ...base, id: `00000000-0000-4000-8000-0000000d${String(i).padStart(4, '0')}`, description: i % 7 ? `Coffee ${i}` : `Shared minibus from the airport to the villa and back again, with the skis ${i}`, client_id: null, receipt_url: null })
+        mock.db.expenses.push({ ...base, id: `00000000-0000-4000-8000-0000000d${String(i).padStart(4, '0')}`, payment_date: at(-1).slice(0, 10), description: i % 7 ? `Coffee ${i}` : `Shared minibus from the airport to the villa and back again, with the skis ${i}`, client_id: null, receipt_url: null })
     },
   },
   {
@@ -1103,4 +1105,4 @@ const FIRST: Screen[] = [
 ]
 
 /** The numbers in use before wanted.ts: 1 to 147, never renumbered. */
-export const SCREENS: Screen[] = [...FIRST.map((s) => ({ ...s, words: COVERED[s.nn]?.words, absent: COVERED[s.nn]?.absent, shows: SHOWS[s.nn] ?? COVERED[s.nn]?.words })), ...wantedScreens()]
+export const SCREENS: Screen[] = [...FIRST.map((s) => ({ ...s, words: COVERED[s.nn]?.words, absent: COVERED[s.nn]?.absent, shows: SHOWS[s.nn] ?? COVERED[s.nn]?.words })), ...wantedScreens()].map((s) => ({ ...s, sameAs: SAME[s.nn] }))

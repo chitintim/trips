@@ -189,7 +189,7 @@ export const WANTED: Wanted[] = [
   // ------------------------------------------------------------- P8: on the trip
   w('essentials-twelve-bookings', 'organiser', J, 'under way, twelve more bookings', ['All bookings (', 'Villa Shirakaba'], '120 P8, 124 integration', during),
   w('essentials-stay-no-address', 'participant', J, 'the stay has no address', ['Villa Shirakaba'], '120 P8', during),
-  w('essentials-nothing', 'participant', J, 'no stay and no bookings', ['Day 2 of 8'], '120 P8', { db: 'during', absent: ['Show this at the door'] }),
+  w('essentials-nothing', 'participant', J, 'no stay and no bookings', ['Day 2 of 8'], '120 P8', { db: 'during', absent: ['Show this at the door'], keepScroll: true, shows: ['Add expense'] }),
   w('essentials-show-at-the-door', 'participant', J, 'the big view of the stay', ['Show this at the door', 'Echoland', 'REF-1001'], '120 P8', during),
   w('essentials-bookings-and-references', 'participant', J, 'every booking', ['Bookings and references', 'REF-1001'], '120 P8', during),
   w('plan-days-references', 'participant', `${J}/plan`, 'under way, references on their days', ['REF-1003', 'REF-1001'], '120 P8', during),

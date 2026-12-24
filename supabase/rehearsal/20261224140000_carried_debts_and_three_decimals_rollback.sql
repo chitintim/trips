@@ -1,10 +1,13 @@
 -- Undoes 20261224140000_carried_debts_and_three_decimals.sql. No data is lost. A balance carried into another trip is asked for on BOTH trips again, three-decimal currencies can be
--- chosen again, and a carried line is no longer checked against what is owed. Put the front end that expects the old sum back first.
+-- chosen again, and a carried line is no longer checked against what is owed. Listed payments already lowered or removed on a frozen source trip stay so (unfreeze and
+-- freeze again there). Put the front end that expects the old sum back first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 DROP TRIGGER IF EXISTS scrub_client_error ON public.client_errors;
 DROP FUNCTION IF EXISTS public.scrub_client_error();
+DROP TRIGGER IF EXISTS zz_trim_carried_proposals ON public.settlement_carryovers;
+DROP FUNCTION IF EXISTS public.trim_carried_proposals();
 DROP TRIGGER IF EXISTS zz_guard_carried_debt ON public.settlement_carryovers;
 DROP FUNCTION IF EXISTS public.guard_carried_debt();
 DROP FUNCTION IF EXISTS public._pair_owed_minor(uuid, uuid, uuid);

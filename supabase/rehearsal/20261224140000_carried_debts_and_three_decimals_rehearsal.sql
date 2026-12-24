@@ -50,6 +50,8 @@ SET LOCAL statement_timeout = '60s';
 --      balance carried OUT of a trip off that trip. People on the source trip can read those lines. Taking the line back in the other trip puts the debt back.
 --   3. WHO MAY CARRY WHAT. Because a line now changes the trip it came from, somebody who is not an organiser of that trip (nor a site admin) may only carry what one person
 --      really owes the other there (hint carry_more_than_owed), into a trip where both of them are (hint not_allowed). This holds for the function and for a direct insert.
+--      On a FROZEN source trip the listed payments that are still only proposals ("suggested") stop asking for what was carried: each is lowered to what its payer still
+--      owes and its receiver is still owed there, or removed. The to-do, the attention list and the payment reminder all read those rows. The trip stays frozen.
 --   4. The error log stores no invite code: "/join/<code>" in a report's address, message or stack loses the code (security review 127, note 7).
 --
 -- DEPENDS ON: 20261221130000 (the ledger) and 20261223150000 (add_settlement_carryover). NOT on the money lockdown: before or after it.
@@ -328,6 +330,56 @@ $$;
 REVOKE ALL ON FUNCTION public.guard_carried_debt() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS zz_guard_carried_debt ON public.settlement_carryovers;
 CREATE TRIGGER zz_guard_carried_debt BEFORE INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.guard_carried_debt();
+
+-- after a balance has left a frozen trip, its proposals must not go on asking for it
+CREATE OR REPLACE FUNCTION public.trim_carried_proposals()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_base text;
+  v_unit numeric;
+  v_standing jsonb;
+  v_pay numeric;
+  r record;
+BEGIN
+  SELECT coalesce(t.base_currency, 'GBP') INTO v_base FROM public.trips t WHERE t.id = NEW.source_trip_id AND t.settlement_snapshot IS NOT NULL;
+  IF NOT FOUND OR NEW.currency <> v_base THEN
+    RETURN NULL;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || NEW.source_trip_id::text, 0));
+  v_unit := power(10::numeric, public.currency_exponent(v_base));
+  -- where each person stands now, payments already sent counted as sent (minor units; below zero = owes)
+  SELECT coalesce(jsonb_object_agg(x.uid, x.n), '{}'::jsonb) INTO v_standing FROM (
+    SELECT m.uid, sum(m.d) AS n FROM (
+      SELECT l.user_id AS uid, l.net_minor::numeric AS d FROM public.trip_ledger_minor(NEW.source_trip_id) l
+      UNION ALL SELECT s.from_user_id, round(s.amount * v_unit) FROM public.settlements s WHERE s.trip_id = NEW.source_trip_id AND s.status = 'marked_paid' AND coalesce(s.currency, v_base) = v_base
+      UNION ALL SELECT s.to_user_id, -round(s.amount * v_unit) FROM public.settlements s WHERE s.trip_id = NEW.source_trip_id AND s.status = 'marked_paid' AND coalesce(s.currency, v_base) = v_base
+    ) m GROUP BY m.uid) x;
+  FOR r IN SELECT s.id, s.from_user_id, s.to_user_id, round(s.amount * v_unit) AS minor FROM public.settlements s
+            WHERE s.trip_id = NEW.source_trip_id AND s.status = 'suggested' AND coalesce(s.currency, v_base) = v_base
+            ORDER BY (s.from_user_id = NEW.from_user_id AND s.to_user_id = NEW.to_user_id), s.amount, s.id
+  LOOP
+    v_pay := greatest(0, least(r.minor, -coalesce((v_standing ->> r.from_user_id::text)::numeric, 0), coalesce((v_standing ->> r.to_user_id::text)::numeric, 0)));
+    v_standing := v_standing || jsonb_build_object(r.from_user_id::text, coalesce((v_standing ->> r.from_user_id::text)::numeric, 0) + v_pay,
+                                                   r.to_user_id::text, coalesce((v_standing ->> r.to_user_id::text)::numeric, 0) - v_pay);
+    IF r.from_user_id NOT IN (NEW.from_user_id, NEW.to_user_id) AND r.to_user_id NOT IN (NEW.from_user_id, NEW.to_user_id) THEN
+      CONTINUE;   -- a payment between two other people is not this line's business
+    END IF;
+    IF v_pay <= 1 THEN
+      DELETE FROM public.settlements s WHERE s.id = r.id;
+    ELSIF v_pay < r.minor THEN
+      UPDATE public.settlements s SET amount = v_pay / v_unit WHERE s.id = r.id;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION public.trim_carried_proposals() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS zz_trim_carried_proposals ON public.settlement_carryovers;
+CREATE TRIGGER zz_trim_carried_proposals AFTER INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.trim_carried_proposals();
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 4. No invite code in the error log

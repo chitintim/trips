@@ -140,6 +140,21 @@
   }
   eq('S1: over random pairs of trips, carrying changes nobody\'s total', bad.slice(0, 2), [])
 
+  // a frozen source trip: its listed payments stop asking for what was carried (the attention list, the to-do and the payment reminder all read these rows)
+  {
+    const F = await mk('GBP', [2, 3, 4], { done: true }), G = await mk('GBP', [2, 3], { done: true })
+    await expense(F, 3, [2, 3], 50)   // 2 owes 3 fifty
+    await expense(F, 3, [4, 3], 20)   // 4 owes 3 twenty
+    eq('S1 frozen: freeze', said(await freeze(F, [{ from: P(2), to: P(3), amount: 50, currency: 'GBP' }, { from: P(4), to: P(3), amount: 20, currency: 'GBP' }])), 'ok')
+    const listed = async () => (await own(`select from_user_id f, amount::float a from settlements where trip_id = $1 and status = 'suggested' order by 1`, [F])).map(r => [r.f, r.a])
+    eq('S1 frozen: part of it carried', said(await carry(ORG, G, F, 2, 3, 30)), 'ok')
+    eq('S1 frozen: that payment is for what is left', await listed(), [[P(2), 20], [P(4), 20]])
+    const H = await mk('GBP', [3, 4], { done: true })
+    eq('S1 frozen: all of another carried', said(await carry(ORG, H, F, 4, 3, 20)), 'ok')
+    eq('S1 frozen: that payment is gone, the others stay', await listed(), [[P(2), 20]])
+    eq('S1 frozen: the trip stays frozen', (await own(`select settlement_snapshot is not null f from trips where id = $1`, [F]))[0].f, true)
+  }
+
   // the other trip's people can read the line that shrinks their trip
   const A3 = await mk('GBP', [2, 3, 4], { done: true }), B3 = await mk('GBP', [2, 3], { done: true })
   await expense(A3, 3, [2, 3], 10)

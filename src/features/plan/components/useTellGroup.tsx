@@ -3,10 +3,9 @@ import { useState } from 'react'
 import { useToast } from '../../../components/ui'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
 import { useAuth } from '../../../hooks/useAuth'
-import { useBookings } from '../../../lib/queries/useBookings'
-import { useEssentials } from '../../../lib/queries/useEssentials'
 import { useGroupUpdate } from '../../../lib/queries/useGroupUpdate'
 import { useParticipants } from '../../../lib/queries/useTrip'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { tripLink } from '../../../lib/share/tripLinks'
 import { changeMessage, isMoved, type PlanMoment } from '../lib/planShare'
 import type { Trip } from '../../../types'
@@ -28,8 +27,7 @@ export function useTellGroup(trip: Trip) {
   const { showToast } = useToast()
   const { user } = useAuth()
   const { data: people = [] } = useParticipants(trip.id)
-  const { data: bookings = [] } = useBookings(trip.id)
-  const essentials = useEssentials(trip.id)
+  const secrets = useTripSecrets(trip.id)
   const { emailGroup } = useGroupUpdate(trip.id, 'plan')
   const [message, setMessage] = useState<{ key: number; text: string } | null>(null)
 
@@ -42,7 +40,7 @@ export function useTellGroup(trip: Trip) {
       before: change.before,
       after: change.after,
       link: change.after ? tripLink(trip.id, `item:${change.eventId}`) : `${tripLink(trip.id)}/plan`,
-      secrets: [...bookings.map((b) => b.confirmation_ref), ...essentials.items.map((e) => e.value)],
+      secrets,
     })
     showToast({ type: 'success', message: change.after ? 'Saved' : 'Deleted', action: { label: 'Tell the group', onClick: () => setMessage({ key: Date.now(), text }) } })
     return true

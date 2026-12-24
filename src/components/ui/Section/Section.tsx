@@ -19,7 +19,8 @@ export function Section({ title, count, action, level = 2, id, className = '', c
   const Heading = level === 2 ? 'h2' : 'h3'
   return (
     <section id={id} aria-labelledby={headingId} className={`scroll-mt-[calc(var(--header-h,0px)+var(--subheader-h,0px)+8px)] ${className}`.trim()}>
-      <div className="flex min-h-11 items-center justify-between gap-3">
+      {/* A button in the heading stands clear of whatever can be tapped just under it. */}
+      <div className={`flex min-h-11 items-center justify-between gap-3 ${action ? 'mb-2' : ''}`}>
         <Heading id={headingId} className="min-w-0 break-words text-heading text-[var(--text-primary)]">
           {title}
           {!!count && <span className="text-[var(--text-muted)]"> {count}</span>}

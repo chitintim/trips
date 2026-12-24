@@ -1,40 +1,16 @@
 /**
- * Public surface of the Plan feature (UX_REDESIGN.md §2: the unified Plan
- * surface replacing the old Plan + Timeline + Map tabs). Other
- * features/pages should only import from this barrel, not from
- * src/features/plan/** internals directly.
- *
- * The coordinator wires `planTabConfig` into the app's tab/space list.
- * `PlanTab` takes `{ trip, onNavigate? }` — `onNavigate` is how the Plan
- * surface asks the shell to jump to another space (currently only "Money",
- * for a linked-expense chip tap); the coordinator supplies the actual
- * cross-space navigation behind that callback.
+ * Public surface of the Plan feature (UX_REDESIGN.md §2: the unified Plan surface). No screen is named here but the one sheet Today opens,
+ * and that one is fetched when first opened: a barrel that names a component carries its code into every page that imports anything from here.
  */
-import type { ComponentType } from 'react'
-import { PlanTab, type PlanTabProps } from './components/PlanTab'
-
-export { PlanTab } from './components/PlanTab'
-export type { PlanTabProps, PlanFocus } from './components/PlanTab'
-
+export type { PlanFocus } from './components/PlanTab'
+export { AddToPlanSheet } from './later'
 export { pickNowNext } from './lib/nowNext'
 export type { NowNext, WallClockNow } from './lib/nowNext'
-
-export { PlanBoard } from './components/PlanBoard'
-export type { PlanBoardProps } from './components/PlanBoard'
 
 // NOTE: `PlanMapLens` is deliberately NOT re-exported (type only): it pulls
 // in react-leaflet/leaflet and is lazy-loaded inside PlanTab — a static
 // re-export here would drag leaflet back into the main chunk (same
 // exception the places barrel makes for PlaceMapThumb).
-export type { PlanMapLensProps } from './components/PlanMapLens'
-
-export { QuestionsView } from './components/QuestionsView'
-export type { QuestionsViewProps } from './components/QuestionsView'
-
-export { AnswerFlow } from './components/AnswerFlow'
-export type { AnswerFlowProps } from './components/AnswerFlow'
-
-
 
 export {
   computeQuestionStates,
@@ -44,14 +20,6 @@ export {
 } from './lib/responseState'
 export type { ResponseState, QuestionState, QuestionStateInput, GroupProgress } from './lib/responseState'
 
-export { PlanItemCard } from './components/PlanItemCard'
-export type { PlanItemCardProps } from './components/PlanItemCard'
-
-export { PlanItemSheet } from './components/PlanItemSheet'
-export type { PlanItemSheetProps } from './components/PlanItemSheet'
-
-export { AddToPlanSheet } from './components/AddToPlanSheet'
-export type { AddToPlanSheetProps } from './components/AddToPlanSheet'
 export type { AddIntent } from './lib/addFlow'
 
 export {
@@ -72,15 +40,3 @@ export type {
 
 export { usePlanItems } from './lib/usePlanItems'
 export type { UsePlanItemsResult } from './lib/usePlanItems'
-
-export const planTabConfig: {
-  tabId: 'plan'
-  label: string
-  icon: string
-  Component: ComponentType<PlanTabProps>
-} = {
-  tabId: 'plan',
-  label: 'Plan',
-  icon: 'plan',
-  Component: PlanTab,
-}

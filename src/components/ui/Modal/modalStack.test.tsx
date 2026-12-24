@@ -99,3 +99,37 @@ describe('modalStack: closing and navigating', () => {
     expect(window.location.pathname).toBe('/dash')
   })
 })
+
+describe('modalStack: a skeleton sheet replaced by the real one', () => {
+  it('the sheet takes over the entry, so the history does not move and one Back closes it', async () => {
+    function Later() {
+      const [ready, setReady] = useState(false)
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          {!ready && open && (
+            <Modal isOpen placeholder onClose={() => setOpen(false)} title="Search">
+              <button onClick={() => setReady(true)}>arrive</button>
+            </Modal>
+          )}
+          {ready && (
+            <Modal isOpen={open} onClose={() => setOpen(false)} title="Search">results</Modal>
+          )}
+        </>
+      )
+    }
+    render(<Later />)
+    await settle()
+    const backSpy = vi.spyOn(window.history, 'back')
+    fireEvent.click(screen.getByText('arrive'))
+    await settle(100)
+    expect(backSpy).not.toHaveBeenCalled()
+    backSpy.mockRestore()
+    expect(window.history.state?.__sheet).toBeDefined()
+    await back()
+    expect(screen.queryByText('results')).toBeNull()
+    expect(window.location.pathname).toBe('/trip1')
+    await back()
+    expect(window.location.pathname).toBe('/dash')
+  })
+})

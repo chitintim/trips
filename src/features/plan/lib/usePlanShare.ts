@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { useBookings } from '../../../lib/queries/useBookings'
-import { useEssentials } from '../../../lib/queries/useEssentials'
 import { usePlaces } from '../../../lib/queries/usePlaces'
 import { useSections } from '../../../lib/queries/usePlanning'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useAllParticipants } from '../../../lib/queries/useTrip'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { tripLink } from '../../../lib/share/tripLinks'
 import { bookingViews } from '../../essentials/lib/essentialsModel'
 import { deriveMilestones } from './derivedMilestones'
@@ -21,12 +21,11 @@ export function usePlanShare(trip: Trip, items: PlanItem[]) {
   const { data: places } = usePlaces(trip.id)
   const { data: sections } = useSections(trip.id)
   const { data: people } = useAllParticipants(trip.id)
-  const essentials = useEssentials(trip.id)
+  const secrets = useTripSecrets(trip.id)
 
   return useMemo(() => {
     const eventsById = new Map((events ?? []).map((e) => [e.id, e]))
     const placeById = new Map((places ?? []).map((p) => [p.id, p]))
-    const secrets = [...(bookings ?? []).map((b) => b.confirmation_ref), ...essentials.items.map((e) => e.value)]
     const decided = new Set((sections ?? []).filter((s) => s.status === 'completed').map((s) => s.id))
 
     const lineOf = (item: PlanItem, date: string | null): ShareLine | null => {
@@ -66,5 +65,5 @@ export function usePlanShare(trip: Trip, items: PlanItem[]) {
       },
       secrets,
     }
-  }, [trip, items, bookings, events, places, sections, people, essentials.items])
+  }, [trip, items, bookings, events, places, sections, people, secrets])
 }

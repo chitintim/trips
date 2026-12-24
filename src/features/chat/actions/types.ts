@@ -46,7 +46,7 @@ export interface LiveData {
   checklists: ChecklistItem[]
   /** The trip's plan rows (travel included). undefined = not loaded (or the last load failed): never act on travel from it. */
   events: TimelineEvent[] | undefined
-  /** The trip row (reply tracking, capacity, reply-by date). */
+  /** The trip row (replies, places, reply-by date). */
   trip?: Trip
   /** The participant rows as the screens hold them. undefined = not loaded. */
   participants?: ParticipantWithUser[]

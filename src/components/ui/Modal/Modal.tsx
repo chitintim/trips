@@ -65,6 +65,9 @@ export interface ModalProps extends HTMLAttributes<HTMLDivElement> {
    * Action row pinned under the scrolling content (always visible, above the phone's keyboard and home bar).
    */
   footer?: ReactNode
+
+  /** Only for the stand-in drawn while a sheet's code is fetched (see modalStack.ts). */
+  placeholder?: boolean
 }
 
 // ============================================================================
@@ -149,6 +152,7 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       closeOnEscape = true,
       historyKey,
       footer,
+      placeholder,
       children,
       className = '',
       ...props
@@ -177,10 +181,11 @@ export const Modal = forwardRef<HTMLDivElement, ModalProps>(
       return registerModal({
         id: uid,
         historyKey: key,
+        placeholder,
         requestClose: () => onCloseRef.current(),
         getRoot: () => rootRef.current,
       })
-    }, [isOpen, uid, key])
+    }, [isOpen, uid, key, placeholder])
 
     // Escape and Tab belong to the top sheet only.
     useEffect(() => {

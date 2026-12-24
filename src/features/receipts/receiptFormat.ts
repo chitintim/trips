@@ -1,10 +1,10 @@
-import { formatDay, formatTime } from '../../lib/time/format'
+import { formatDay, formatDeadline as formatDeadlineOnClock, formatTime } from '../../lib/time/format'
 import { addDays } from '../../lib/time/ymd'
-import { deviceZone, fromZonedInput, sameClock, todayInZone, wallClock, wallTimeToInstant, zoneTimeLabel } from '../../lib/time/zones'
+import { deviceZone, fromZonedInput, isValidZone, todayInZone, wallClock, wallTimeToInstant } from '../../lib/time/zones'
 /**
  * Wording and dates shared by the public receipt page (/receipt) and the signed-in screens.
- * ONE RULE for the reader: the deadline is shown on THEIR clock, the same day the to-dos show (src/lib/todos/copy.ts). When the trip's clock differs,
- * the trip's time follows in brackets and is named. No "UTC". The emails word their own times.
+ * A deadline reads as everywhere else (lib/time/format, review 141 section 4.6): the reader's own time first, the trip's in brackets when that clock
+ * differs. No "UTC". The emails word their own times.
  */
 
 function parts(date: Date, timeZone: string | undefined): { day: string; time: string } {
@@ -12,21 +12,13 @@ function parts(date: Date, timeZone: string | undefined): { day: string; time: s
   return { day: formatDay(at.date), time: formatTime(at.time) }
 }
 
-/**
- * "Fri 20 Nov, 10:00" on the reader's clock; "Fri 20 Nov, 10:00 (19:00 Tokyo time)" when the trip's clock differs, with the trip's day too when it is
- * another day. `localZone` is only for tests; the default is the device's own zone. `tripZone` is left out where the trip's clock is not known.
- */
+/** `localZone` is only for tests; the default is the device's own zone. `tripZone` is left out where the trip's clock is not known. */
 export function formatDeadline(iso: string, localZone?: string, tripZone?: string | null): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const local = parts(date, localZone)
-  const line = `${local.day}, ${local.time}`
-  if (!tripZone || sameClock(date, tripZone, localZone ?? deviceZone())) return line
-  const there = parts(date, tripZone)
-  return `${line} (${there.day === local.day ? there.time : `${there.day}, ${there.time}`} ${zoneTimeLabel(tripZone)})`
+  const viewerTz = localZone ?? deviceZone()
+  return formatDeadlineOnClock(iso, isValidZone(tripZone) ? tripZone : viewerTz, { viewerTz })
 }
 
-/** "Reply by Fri 20 Nov, 10:00 (19:00 Tokyo time)". */
+/** "Reply by Fri 20 Nov, 10:00 your time (19:00 in Tokyo)". */
 export const replyByLine = (iso: string, localZone?: string, tripZone?: string | null): string => `Reply by ${formatDeadline(iso, localZone, tripZone)}`
 
 /** "Sat 21 Nov": the reader's own day, for short lines (the same day the to-dos show). */

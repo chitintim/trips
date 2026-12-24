@@ -51,7 +51,7 @@ SET LOCAL statement_timeout = '60s';
 --   3. WHO MAY CARRY WHAT (review 143 items 8 and 18). Because a line now changes the trip it came from, NOBODY signed in, organiser of either trip or site admin included,
 --      can write one unless both people are on this trip and on the source trip (hint not_allowed; somebody who has left the source trip still counts there) and the
 --      source trip's position between them supports the amount (hint carry_more_than_owed): at most greatest(0, least(-position(from), position(to))), so nothing at all
---      when either is square. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
+--      when either is square, or when the payer owes only through money not yet confirmed. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
 --      less a frozen trip's few units of old rounding). A line must be in the currency both trips count in. This holds for the function and for a direct insert; a call
 --      with no signed-in person is not checked, as before.
 --      On a FROZEN source trip the listed payments that are still only proposals ("suggested") stop asking for what was carried: each is lowered to what its payer still
@@ -338,6 +338,7 @@ DECLARE
   v_base text;
   v_from numeric;
   v_to numeric;
+  v_before numeric;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN NEW;
@@ -359,14 +360,19 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.trip_participants p WHERE p.trip_id = NEW.trip_id AND p.active AND p.user_id IN (NEW.from_user_id, NEW.to_user_id)) < 2
      OR (SELECT count(*) FROM public.trip_participants p WHERE p.trip_id = NEW.source_trip_id AND p.user_id IN (NEW.from_user_id, NEW.to_user_id)) < 2 THEN
-    RAISE EXCEPTION 'Both people have to be on this trip to bring their balance over. An organiser of the other trip can also do it.' USING ERRCODE = '42501', HINT = 'not_allowed';
+    RAISE EXCEPTION 'Both people have to be on this trip to bring their balance over.' USING ERRCODE = '42501', HINT = 'not_allowed';
   END IF;
   SELECT coalesce(t.base_currency, 'GBP') INTO v_source_base FROM public.trips t WHERE t.id = NEW.source_trip_id;
   SELECT coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.from_user_id), 0), coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.to_user_id), 0)
     INTO v_from, v_to FROM public._trip_position_minor(NEW.source_trip_id) p;
+  -- held (heldPayers): owes only through money not yet confirmed, that is, not below zero without the waiting payments. Nothing is carried off them.
+  SELECT coalesce(sum(l.net_minor), 0) INTO v_before FROM public.trip_ledger_minor(NEW.source_trip_id) l WHERE l.user_id = NEW.from_user_id;
+  IF v_before >= 0 THEN
+    v_from := 0;
+  END IF;
   IF NEW.currency IS DISTINCT FROM v_source_base OR NEW.currency IS DISTINCT FROM v_base
      OR round(NEW.amount * power(10::numeric, public.currency_exponent(v_source_base))) > greatest(0, least(-v_from, v_to)) THEN
-    RAISE EXCEPTION 'That is more than is owed between them on the other trip. An organiser of that trip can bring it over.' USING ERRCODE = 'P0001', HINT = 'carry_more_than_owed';
+    RAISE EXCEPTION 'That is more than is owed between them on the other trip.' USING ERRCODE = 'P0001', HINT = 'carry_more_than_owed';
   END IF;
   RETURN NEW;
 END

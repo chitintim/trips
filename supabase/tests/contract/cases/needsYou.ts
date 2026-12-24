@@ -24,6 +24,7 @@ import { buildTripSnapshot } from '../../../functions/_shared/todos/snapshot'
 import { useTrips, type AttentionItem, type AttentionKind, type TripWithCount } from '../../../../src/lib/queries/useTrip'
 import type { Todo, TripSnapshot } from '../../../../src/lib/todos/types'
 import { U, one, sb, uuid } from '../world'
+import held from '../../../functions/_shared/money/heldCases.json'
 import { render } from '../harness'
 
 const ME = U(951)
@@ -85,6 +86,13 @@ const payments = (...rows: Pay[]) => async (id: string) => {
     await sql(`insert into settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at)
                values ($1, $2, $3, $4, 'GBP', $5, now(), $2, case when $6 then now() end)`, [id, r.from ?? ME, r.to ?? BOSS, r.amount ?? 7, r.status, r.disputed ?? false])
   }
+}
+
+/** I really owe Bo: without it, money Bo says they sent me is all I would owe, and nothing is asked until I have answered (147 HP 1). */
+const debt = async (id: string) => {
+  const e = uuid()
+  await sql(`insert into expenses(id, trip_id, paid_by, amount, currency, description) values ($1, $2, $3, 7, 'GBP', 'Taxi')`, [e, id, BOSS])
+  await sql(`insert into expense_splits(expense_id, user_id, amount, split_type) values ($1, $2, 7, 'equal')`, [e, ME])
 }
 
 interface Todo_ { to?: string | null; anyone?: boolean; due?: number | 'none' | 'before'; ticked?: string[]; done?: boolean; section?: string; zone?: string }
@@ -251,8 +259,8 @@ const CASES: Case[] = [
   c('payments: confirmed', {}, { frozen: true }, {}, payments({ from: BOSS, to: ME, status: 'confirmed' }, { status: 'confirmed' })),
   c('payments: mine, not arrived', { respond_payment: 1 }, {}, {}, payments({ status: 'marked_paid', disputed: true })),
   c('payments: mine, not arrived, on a finished frozen trip I said no to', { respond_payment: 1 }, { ...asking, start: -20, end: -16, frozen: true }, { [ME]: { cs: 'declined' } }, payments({ status: 'marked_paid', disputed: true })),
-  c('payments: not going still pays and confirms', { confirm_payment: 1, pay: 1 }, { ...asking, frozen: true }, { [ME]: { cs: 'declined' } }, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' })),
-  c('payments: a finished trip', { confirm_payment: 1, pay: 1 }, { start: -20, end: -16, frozen: true }, {}, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' })),
+  c('payments: not going still pays and confirms', { confirm_payment: 1, pay: 1 }, { ...asking, frozen: true }, { [ME]: { cs: 'declined' } }, all(debt, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' }))),
+  c('payments: a finished trip', { confirm_payment: 1, pay: 1 }, { start: -20, end: -16, frozen: true }, {}, all(debt, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' }))),
   // to-dos
   c('to-dos: mine and for everyone, overdue', { todos: 2 }, {}, {}, threeTodos),
   c('to-dos: ticked, done, undated, ahead, another person', {}, {}, {}, todos({ to: null, ticked: [ME] }, { done: true }, { due: 'none' }, { due: 2 }, { to: BOSS }, { to: null, anyone: true }, { due: 'before' })),
@@ -300,7 +308,7 @@ const CASES: Case[] = [
     all(payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' }), todos({}), questions({}), receipts({}))),
   c('archived: an organiser is not asked to offer', {}, { ...asking, capacity: 3, archived: true }, freePlace(), undefined, { who: BOSS }),
   c('everything at once, in order', { confirm_payment: 1, pay: 1, questions: 1, todos: 2 }, { frozen: true }, {},
-    all(payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' }), questions({}), todos({}, { to: null }))),
+    all(debt, payments({ status: 'suggested' }, { from: BOSS, to: ME, status: 'marked_paid' }), questions({}), todos({}, { to: null }))),
   c('hidden from my list (D5)', {}, { start: -20, end: -16, hidden: true, frozen: true }, {}, payments({ status: 'suggested' }), { engine: { pay: 1 } }),
 ]
 
@@ -422,5 +430,28 @@ describe('needs you: other people at the same time', () => {
     }
     expect((await one<{ n: number }>(`select count(*)::int as n from pg_proc where proname = 'my_dashboard'`)).n).toBe(1)
     expect((await dashboard(ME)).get(id)!.attention_items).toEqual(items({ confirm_payment: 1 }))
+  })
+})
+
+// Held payments (review 143 item 2; 147 HP 1): the cases the app and the Deno tests read, here through the badge and the to-do rule together.
+describe('needs you: somebody who owes only because of money not yet confirmed is not asked to pay', () => {
+  const who: Record<string, string> = { sam: ME, olivia: BOSS }
+  it.each(held.cases)('$name', async (c) => {
+    const id = await trip({ start: -20, end: -16, frozen: true }, {}, async (tripId) => {
+      for (const e of c.expenses) {
+        const eid = uuid()
+        await sql(`insert into expenses(id, trip_id, paid_by, amount, currency, description) values ($1, $2, $3, $4, 'GBP', 'Dinner')`, [eid, tripId, who[e.paid_by], e.amount])
+        for (const sp of e.splits) await sql(`insert into expense_splits(expense_id, user_id, amount, split_type) values ($1, $2, $3, 'equal')`, [eid, who[sp.user_id], sp.amount])
+      }
+      for (const r of c.settlements) {
+        await sql(`insert into settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at, created_at)
+                   values ($1, $2, $3, $4, 'GBP', $5, now(), $2, $6, '2026-08-02T10:00:00Z')`, [tripId, who[r.from_user_id], who[r.to_user_id], r.amount, r.status, r.receipt_disputed_at])
+      }
+    })
+    const payer = who[c.payer]!
+    const asked = !(c.held as string[]).includes(c.payer)
+    const badge = (await dashboard(payer)).get(id)!.attention_items ?? []
+    const list = (await engine(payer, id)).shown.filter((t) => t.kind === 'pay')
+    expect([badge.filter((i) => i.kind === 'pay').length > 0, list.length > 0]).toEqual([asked, asked])
   })
 })

@@ -9,7 +9,7 @@ vi.mock('../../../src/lib/supabase', async () => {
 import { computeBalances } from '../../../src/features/expenses/lib/balances'
 import { carriedOutAsLines } from '../../../src/lib/money/carried'
 import { carryOffers, type CarrySource } from '../../../src/features/expenses/settle-up/carryOffers'
-import { findDuplicatePayments, positions } from '../../../src/lib/money/position'
+import { findDuplicatePayments, heldPayers, positions } from '../../../src/lib/money/position'
 import { computeRemainingSuggestions, buildSnapshot } from '../../../src/features/expenses/settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../../../src/features/expenses/settle-up/settleUpPeople'
 import { buildFreezeSuggestions, knownPaidIds } from '../../../src/features/expenses/settle-up/settlementFreeze'
@@ -244,12 +244,15 @@ describe('the database never takes a carried debt nobody owes', () => {
           const db = new Map((await sb.admin<{ user_id: string; net_minor: string }>(`select * from public.trip_ledger_minor($1)`, [t.id])).map((r) => [r.user_id, Number(r.net_minor)]))
           for (const p of t.ids) if ((app.get(p) ?? 0) !== (db.get(p) ?? 0)) wrong.push({ c, step, k, what: 'ledger', p, app: app.get(p), db: db.get(p) })
 
-          const at = positions({ expenses: s.expenses, settlements: s.settlements, participantIds: t.ids, baseCurrency: currency, carryovers: s.carryovers, frozen: s.frozen })
+          const sums = { expenses: s.expenses, settlements: s.settlements, participantIds: t.ids, baseCurrency: currency, carryovers: s.carryovers, frozen: s.frozen }
+          const at = positions(sums)
+          const held = heldPayers(sums)
           const taken = new Set((await sb.admin<{ k: string }>(`select from_user_id || '>' || to_user_id as k from public.settlement_carryovers where source_trip_id = $1`, [t.id])).map((r) => r.k))
           const offered = new Map(t.ids.map((me) => [me, carryOffers(s, me)]))
           for (const from of t.ids) for (const to of t.ids) {
             if (from === to || taken.has(`${from}>${to}`)) continue
-            const ceiling = Math.max(0, Math.min(-(at.get(from) ?? 0), at.get(to) ?? 0))
+            // nothing is carried off somebody who owes only because of money not yet confirmed (147 HP 1)
+            const ceiling = held.has(from) ? 0 : Math.max(0, Math.min(-(at.get(from) ?? 0), at.get(to) ?? 0))
             const offer = offered.get(to)!.get(from) ?? 0
             const say = (what: string, extra: unknown) => wrong.push({ c, step, k, currency, what, extra, ceiling, offer, from: at.get(from), to: at.get(to) })
             if (offer > ceiling) say('offer above the ceiling', offer)
@@ -313,6 +316,17 @@ describe('the database never takes a carried debt nobody owes', () => {
     expect(await wouldTake(ORG, both, from, BEN, ANNA, 1000, 'GBP')).toBe('taken')
     // another currency than the source counts in is no debt of that trip
     expect(await wouldTake(ORG, both, from, BEN, ANNA, 1000, 'EUR')).toBe('carry_more_than_owed')
+  })
+
+  it('refuses a balance owed only through money not yet confirmed, until it is confirmed', async () => {
+    const from = await seedTrip([ANNA, BEN], { status: 'trip_completed', start: -20, end: -15 })
+    const into = await seedTrip([ANNA, BEN], {})
+    // no debt at all: Anna says she sent Ben £40, so £40 would go back once he confirms
+    await sb.admin(`insert into public.settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by) values ($1,$2,$3,40,'GBP','marked_paid',now(),$2)`, [from, ANNA, BEN])
+    expect(await wouldTake(ORG, into, from, BEN, ANNA, 4000, 'GBP')).toBe('carry_more_than_owed')
+    const [row] = await sb.admin<{ id: string }>(`select id from public.settlements where trip_id = $1`, [from])
+    expect((await as(BEN, 'set_payment_status', { p_settlement_id: row!.id, p_from: 'marked_paid', p_to: 'confirmed', p_details: {} })).error).toBeNull()
+    expect(await wouldTake(ORG, into, from, BEN, ANNA, 4000, 'GBP')).toBe('taken')
   })
 
   it('counts a payment sent twice once, and a frozen trip\'s old rounding as square', async () => {

@@ -2,7 +2,7 @@
 /** After the run: index.json for the shots, and one summary across every screen's measurements. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { folderProblems, listProblems, readIndex } from './folder'
+import { folderProblems, listProblems, readIndex, samePictures } from './folder'
 import { MEASUREMENTS, SHOTS, TRIP_SET } from './out'
 // @ts-expect-error -- a plain script with no types
 import { rolesAndStates } from './check.mjs'
@@ -35,7 +35,11 @@ export default async function summarise() {
   if (TRIP_SET) return
   const problems = folderProblems(SHOTS, index)
   // Only a full run can be asked for every screen. (Imported here: screens.ts brings the whole test harness with it.)
-  if (!process.env.DESIGN_PARTIAL) problems.push(...listProblems((await import('./screens')).SCREENS, index))
+  if (!process.env.DESIGN_PARTIAL) {
+    const { SCREENS } = await import('./screens')
+    problems.push(...listProblems(SCREENS, index))
+    problems.push(...samePictures(SCREENS, index, (file) => fs.readFileSync(path.join(SHOTS, file))))
+  }
   fs.writeFileSync(path.join(SHOTS, 'READ-ME-FIRST.md'), notes(new Date().toISOString().slice(0, 10)))
 
   const files = fs.readdirSync(MEASUREMENTS).filter((f) => f.endsWith('.json')).sort()

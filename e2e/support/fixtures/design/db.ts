@@ -334,7 +334,8 @@ function makeBeforeDb(): Db {
     member(J, P.jun, 'participant', 'confirmed'),
     member(J, P.barty, 'participant', 'confirmed'),
     member(J, P.elif, 'participant', 'confirmed'),
-    member(J, P.tom, 'participant', 'waitlist', { waitlist_offer_expires_at: at(1.5), waitlisted_at: at(-22) }),
+    // No offer here: with all eight places taken the database would offer none. The offer screens free a place and set one (states.ts, `offered`).
+    member(J, P.tom, 'participant', 'waitlist', { waitlisted_at: at(-22) }),
     member(J, P.hannah, 'participant', 'waitlist', { waitlisted_at: at(-9) }),
     // Not sure, and waiting on somebody: "Who's waiting on whom" has a line to show.
     member(J, P.diego, 'participant', 'conditional', { conditional_type: 'users', conditional_user_ids: [P.hannah], confirmation_note: 'Waiting to hear about leave from work, should know next week.' }),
@@ -616,9 +617,9 @@ function makeBeforeDb(): Db {
     ...extra,
   })
   const bookings = [
-    booking(1, 'Villa Shirakaba, 7 nights', 'Hakuba Stays K.K.', 'paid', 4960, 'GBP', { booking_date: '2027-01-24', end_date: '2027-01-31', option_id: uid(601), expense_id: D.expVilla, timeline_event_id: uid(805), place_id: uid(901), cancellation_deadline: at(2).slice(0, 10) }),
+    booking(1, 'Villa Shirakaba, 7 nights', 'Hakuba Stays K.K.', 'paid', 4960, 'GBP', { booking_date: '2027-01-24', end_date: '2027-01-31', option_id: uid(601), expense_id: D.expVilla, timeline_event_id: uid(805), place_id: uid(901), cancellation_deadline: at(2) }),
     booking(2, 'Private coach, both ways', 'Alpico Transport', 'paid', 148000, 'JPY', { booking_date: '2027-01-24', option_id: uid(603), expense_id: uid(410), timeline_event_id: uid(804) }),
-    booking(3, 'Ski and boot hire for eight', 'Spicy Rentals', 'reserved', 96000, 'JPY', { booking_date: '2027-01-25', cancellation_deadline: '2027-01-17' }),
+    booking(3, 'Ski and boot hire for eight', 'Spicy Rentals', 'reserved', 96000, 'JPY', { booking_date: '2027-01-25', cancellation_deadline: '2027-01-17T23:59:00+09:00' }),
     booking(4, 'Snowcat tour', 'Hakuba Cat Co', 'cancelled', 88000, 'JPY', { booking_date: '2027-01-28', notes: 'Cancelled by the operator, full refund.' }),
   ]
 

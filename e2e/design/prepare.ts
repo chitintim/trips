@@ -180,6 +180,7 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen, 
   const steps = [screen.viewer === 'anonymous' ? 'signed out' : `signed in as ${screen.viewer}`]
   const ctx = { page, mock, steps }
   await prepare(page, mock, screen, tripSet)
+  if (screen.viewport) await page.setViewportSize(screen.viewport)
   await screen.before?.(ctx)
   steps.push(`open ${screen.url}`)
   await page.goto(screen.url, { waitUntil: screen.busy ? 'commit' : 'load' })
@@ -193,6 +194,11 @@ export async function openScreen(page: Page, mock: MockBackend, screen: Screen, 
   await page.waitForTimeout(500)
   // Some cards arrive after the network first goes quiet: wait for the loading rows to go and the mock to have answered.
   if (!screen.busy) await settled(page, mock, `${screen.nn} ${screen.screen} ${screen.state} (${screen.viewer})`)
+  if (screen.textSize) {
+    steps.push(`text at ${screen.textSize}%`)
+    await page.addStyleTag({ content: `html{font-size:${screen.textSize}% !important}` })
+    await page.waitForTimeout(400)
+  }
   await wordsAreThere(page, screen)
   return steps
 }

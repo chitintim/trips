@@ -29,6 +29,8 @@ export default defineConfig({
     { name: 'iphone-dark', use: { ...iphone, colorScheme: 'dark' } },
     // Measurements only (see capture.spec.ts): the narrowest phone the design allows for.
     { name: 'iphone-320', use: { ...iphone, viewport: { width: 320, height: 844 }, screen: { width: 320, height: 844 }, colorScheme: 'light' } },
+    // Pictures only (see large.ts).
+    { name: 'iphone-large', use: { ...iphone, colorScheme: 'light' } },
     { name: 'desktop-light', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', colorScheme: 'light' } },
   ],
   webServer: {

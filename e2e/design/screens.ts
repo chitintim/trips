@@ -9,6 +9,7 @@ import { expect } from '../support/test'
 import { RECEIPT_PNG, type MockBackend } from '../support/mock'
 import { J, dialog, idle, tap, button, choice, askButton, sheet, hold, planLens, openMenu, addSlot, openDays, openExpense, editExpense, addByHand, fillYen, scanned, settleUp, dinnerQuestion, profile, payHandles, invitationRows, answer } from './steps'
 import { wantedScreens } from './states'
+import { SHOWS } from './shows'
 import { COVERED } from './wanted'
 import { CLAIM_CODE_DESIGN, D, P, addChatThread, addOpenTrip, at } from '../support/fixtures/design/db'
 
@@ -44,6 +45,18 @@ export interface Screen {
   otherPlaces?: boolean
   /** Words that must not be there: what a switched-off part would say. */
   absent?: ReadonlyArray<string | RegExp>
+  /** The words that prove the state: they must be inside the window in the first picture or in the `--at-` one. */
+  shows?: ReadonlyArray<string | RegExp>
+  /** Screens whose pictures may be the same as this one's, byte for byte, because two routes end in one place. */
+  sameAs?: readonly number[]
+  /** The picture is of the screen as the steps left it (a pop-up is open, or the scroll is the state), not of the screen as it opens. */
+  keepScroll?: boolean
+  /** A phone of another size than 390 by 844. */
+  viewport?: { width: number; height: number }
+  /** Root text size in percent, set after the steps. */
+  textSize?: number
+  /** The phone's time zone, when not London. */
+  zone?: string
 }
 
 /**
@@ -1090,4 +1103,4 @@ const FIRST: Screen[] = [
 ]
 
 /** The numbers in use before wanted.ts: 1 to 147, never renumbered. */
-export const SCREENS: Screen[] = [...FIRST.map((s) => ({ ...s, words: COVERED[s.nn]?.words, absent: COVERED[s.nn]?.absent })), ...wantedScreens()]
+export const SCREENS: Screen[] = [...FIRST.map((s) => ({ ...s, words: COVERED[s.nn]?.words, absent: COVERED[s.nn]?.absent, shows: SHOWS[s.nn] ?? COVERED[s.nn]?.words })), ...wantedScreens()]

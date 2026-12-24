@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '../support/test'
-import { forget, folderProblems, isPartial, listProblems, readIndex, startFolders, type Listed } from './folder'
+import { forget, folderProblems, isPartial, listProblems, missingFromList, readIndex, samePictures, startFolders, type Listed } from './folder'
 import { SCREENS } from './screens'
 import { ORPHAN_STEPS } from './states'
 import { COVERED, EARLIER, WANTED, numberOf } from './wanted'
@@ -69,4 +69,27 @@ test('a partial run after a full one adds to it and leaves a complete index; a s
   fs.rmSync(path.join(shots, '02-b-y--organiser--iphone-light.png'))
   expect(folderProblems(shots, readIndex(shots))).toEqual(['not in the index: stray.png', 'in the index but not in the folder: 02-b-y--organiser--iphone-light.png'])
   expect(listProblems([...screens, { nn: 3, screen: 'c', state: 'z', viewer: 'participant' }], readIndex(shots))).toHaveLength(2)
+})
+
+test('two screens with the same pictures are found, unless one says it is the same as the other', () => {
+  const screens: Listed[] = [
+    { nn: 1, screen: 'a', state: 'x', viewer: 'participant' },
+    { nn: 2, screen: 'b', state: 'y', viewer: 'participant' },
+  ]
+  const entry = (id: string, kind = 'viewport') => ({ file: `${id}--participant--iphone-light${kind === 'at' ? '--at-x' : ''}.png`, kind, profile: 'iphone', colourScheme: 'light' })
+  const index = [entry('01-a-x'), entry('02-b-y')]
+  const same = () => Buffer.from('one picture')
+  expect(samePictures(screens, index, same)).toEqual(['the same pictures: 01-a-x--participant and 02-b-y--participant'])
+  expect(samePictures([screens[0], { ...screens[1], sameAs: [1] }], index, same)).toEqual([])
+  expect(samePictures(screens, index, (file) => Buffer.from(file))).toEqual([])
+  // The same as it opens, but one of them has something further down: not the same.
+  expect(samePictures(screens, [...index, entry('02-b-y', 'at')], same)).toEqual([])
+})
+
+// eslint-disable-next-line no-empty-pattern -- only the test info is needed
+test('a list that names a missing picture fails', ({}, info) => {
+  const folder = info.outputPath('list')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'there.png'), 'png')
+  expect(missingFromList(['there.png', 'gone--end.png'], folder)).toEqual(['the list names a file that does not exist: gone--end.png'])
 })

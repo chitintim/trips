@@ -2,7 +2,8 @@
 import { test, expect } from '../support/test'
 import { openScreen } from './prepare'
 import { SCREENS } from './screens'
-import { emptyPictures, LIVE_HOST, scrollSheet, sheetBehind, showLiveHost } from './pictures'
+import { emptyPictures, hidePinned, LIVE_HOST, scrollSheet, sheetBehind, showLiveHost } from './pictures'
+import { picturesProve } from './prove'
 
 const screen = (nn: number) => SCREENS.find((s) => s.nn === nn)!
 
@@ -71,4 +72,36 @@ test('126: no blank receipt', async ({ page, mock }) => {
     )
     .toBe(0)
   await expect.poll(() => page.evaluate(emptyPictures)).toEqual([])
+})
+
+// The rules of the pictures, each broken on a small page to show that it is noticed.
+const LONG = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;font:16px sans-serif">
+  <h1>At the top</h1><div style="height:1500px"></div><p id="low">Far down the page</p><div style="height:1500px"></div>
+  <p id="hidden" style="position:fixed;left:8px;bottom:8px;margin:0">Under the bar</p>
+  <div id="bar" style="position:fixed;left:0;right:0;bottom:0;height:60px;background:#000"></div>`
+const made = (shows: Array<string | RegExp>) => ({ nn: 0, screen: 'made', state: 'up', viewer: 'participant' as const, url: '/', shows })
+
+test('words at the top need no second picture; words further down get an --at- picture that holds them', async ({ page }) => {
+  await page.setContent(LONG)
+  let shots = 0
+  await picturesProve(page, made(['At the top']), 'x', async () => void shots++)
+  expect(shots).toBe(0)
+  await picturesProve(page, made(['At the top', 'Far down the page']), 'x', async () => void shots++)
+  expect(shots).toBe(1)
+})
+
+test('words that no picture can hold fail the capture: not there at all, or drawn under the bar', async ({ page }) => {
+  await page.setContent(LONG)
+  await expect(picturesProve(page, made(['Nowhere at all']), 'x', async () => undefined)).rejects.toThrow('in neither picture: "Nowhere at all"')
+  await expect(picturesProve(page, made(['Under the bar']), 'x', async () => undefined)).rejects.toThrow('in neither picture')
+})
+
+test('a picture of the whole page has no bar across it, and the bar comes back', async ({ page }) => {
+  await page.setContent(LONG)
+  const bar = page.locator('#bar')
+  await page.evaluate(hidePinned, true)
+  await expect(bar).toBeHidden()
+  await expect(page.locator('#hidden')).toBeHidden()
+  await page.evaluate(hidePinned, false)
+  await expect(bar).toBeVisible()
 })

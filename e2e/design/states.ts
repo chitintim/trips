@@ -2,12 +2,14 @@
 /** How to get to each entry of wanted.ts: what the data is made to be, and the taps. Keyed by the entry's id. */
 import type { Page } from '@playwright/test'
 import { SUPABASE_URL, STORAGE_KEY } from '../support/env'
+import { sessionFor } from '../support/mock'
 import { RECEIPT_PNG, type MockBackend, type Override } from '../support/mock'
 import type { Db, Row } from '../support/fixtures'
 import { expect } from '../support/test'
 import { D, P, addOpenTrip, at } from '../support/fixtures/design/db'
 import type { Ctx, Screen } from './screens'
 import { WANTED, numberOf } from './wanted'
+import { SHOWN } from './shows'
 import { addByHand, addSlot, button, choice, dialog, editExpense, idle, openDays, openExpense, openMenu, payHandles, planLens, profile, scanned, settleUp, sheet, tap } from './steps'
 
 type Step = Pick<Screen, 'before' | 'act'>
@@ -60,6 +62,8 @@ const HARD: Record<string, (db: Db) => void> = {
   reverse: (db) => db.settlements.push(payment('w-reverse', P.olivia, P.priya, 40)),
   'too-much': (db) => db.settlements.push(payment('w-much', P.priya, P.olivia, 150)),
   'look-alike': (db) => db.settlements.push(payment('w-one', P.priya, P.olivia, 30), payment('w-two', P.priya, P.olivia, 30)),
+  three: (db) => db.settlements.push(payment('w-one', P.priya, P.olivia, 30), payment('w-two', P.priya, P.olivia, 30), payment('w-third', P.priya, P.olivia, 30)),
+  waiting: (db) => db.settlements.push(payment('w-part', P.priya, P.olivia, 40)),
 }
 /** Marcus owes Priya £60 and Priya owes Olivia £100: "fewest payments" and "everyone pays back" give different lists. */
 function chain(db: Db) {
@@ -340,7 +344,11 @@ const hard = (id: string): Step => {
 /* ------------------------------------------------------------------ the states */
 
 /** A place held for Tom is a place that is free: the offer screens have one more place than the eight who are going. */
-const offered = (mock: MockBackend) => void (japow(mock.db).capacity_limit = 9)
+const offered = (mock: MockBackend) => void (japow(mock.db).capacity_limit = 9, tp(mock.db, P.tom, { waitlist_offer_expires_at: at(1.5) }))
+
+/** An organiser's message of more than 500 characters, each sentence said once. */
+const LONG_MESSAGE =
+  "**Villa sleeps eight.** Flights are your own, and most of us land at Narita on the Sunday morning. We share the coach up to Hakuba, lift passes and most dinners, and settle up at the end. Ski and boot hire is booked for the Monday, so send me your height and shoe size before Christmas. The villa has one shared bathroom upstairs and a drying room for wet kit. Bring travel insurance that covers skiing off the marked runs if you want to join the guided day. If you can only do part of the week, say so and we will work out a fair share."
 
 const STEPS: Record<string, Step> = {
   'stand-offer-live': { before: ({ mock }) => offered(mock) },
@@ -356,11 +364,11 @@ const STEPS: Record<string, Step> = {
   },
   'people-invite-message': { act: (c) => onPage(c, /^Invite someone/) },
 
-  'offline-saved-trip': { act: async (c) => { await see(c, 'Onsen'); await reopen(c); await see(c, /saved copy/) } },
-  'offline-saved-plan': { act: async (c) => { await see(c, 'Onsen'); await reopen(c); await see(c, /saved copy/) } },
-  'offline-saved-money': { act: async (c) => { await see(c, /You owe/); await reopen(c); await see(c, /saved copy/) } },
+  'offline-saved-trip': { act: async (c) => { await see(c, 'Onsen'); await reopen(c, { clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
+  'offline-saved-plan': { act: async (c) => { await see(c, 'Onsen'); await reopen(c, { clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
+  'offline-saved-money': { act: async (c) => { await see(c, /You owe/); await reopen(c, { clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
   'offline-saved-another-day': { act: async (c) => { await see(c, 'Onsen'); await reopen(c, { clockOn: '2027-01-26T14:00:00.000Z' }); await see(c, /saved copy/) } },
-  'offline-saved-your-trips': { act: async (c) => { await see(c, 'Your trips'); await reopen(c, { listOnly: true }); await see(c, /saved copy/) } },
+  'offline-saved-your-trips': { act: async (c) => { await see(c, 'Your trips'); await reopen(c, { listOnly: true, clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
   'offline-server-unreachable': { act: async (c) => { await see(c, 'Onsen'); await reopen(c, { sayOffline: false }); await see(c, /Getting the latest/) } },
   'offline-page-already-open': { act: async (c) => { await see(c, 'Onsen'); await offline(c); await see(c, /No signal/) } },
   'offline-trip-not-saved': {
@@ -413,7 +421,7 @@ const STEPS: Record<string, Step> = {
       await into(c, /not added yet/)
     },
   },
-  'join-places-reply-by-message': { before: ({ mock }) => preview(mock, { capacity: 8, places_left: 2, is_full: false, reply_by: '2027-01-13', organizer_message: `**Villa sleeps eight.** Flights are your own. ${'We share transfers, lift passes and most dinners, and settle up at the end. '.repeat(8)}` }) },
+  'join-places-reply-by-message': { before: ({ mock }) => preview(mock, { capacity: 8, places_left: 2, is_full: false, reply_by: '2027-01-13', organizer_message: LONG_MESSAGE }) },
   'join-full': { before: ({ mock }) => preview(mock, { capacity: 8, places_left: 0, is_full: true, reply_by: '2027-01-13' }) },
   'sign-up-code-ok': { before: ({ mock }) => signup(mock) },
   'sign-up-more-choices': { before: ({ mock }) => signup(mock), act: async (c) => { await onPage(c, 'More choices'); await into(c, /^Password/) } },
@@ -1139,12 +1147,186 @@ async function payBack(c: Ctx) {
   await idle(c.page)
 }
 
+const hardMoney = (state: string): NonNullable<Step['before']> => ({ mock }) => {
+  simpleMoney(mock.db)
+  HARD[state](mock.db)
+}
+/** Nobody owes anybody anything, and Priya has sent Olivia £40.00. */
+const noDebt: NonNullable<Step['before']> = ({ mock }) => {
+  simpleMoney(mock.db, [])
+  mock.db.settlements.push(payment('w-nodebt', P.priya, P.olivia, 40))
+}
+const statementSheet = async (c: Ctx) => {
+  await settleUp(c)
+  await open(c, 'My statement')
+}
+const longPreview: NonNullable<Step['before']> = ({ mock }) => preview(mock, { capacity: 8, places_left: 2, is_full: false, reply_by: '2027-01-13', organizer_message: LONG_MESSAGE })
+const readMore = async (c: Ctx) => {
+  await onPage(c, 'Read more')
+  await into(c, /work out a fair share/)
+}
+/** A conversation whose last answer is one card waiting to be confirmed. */
+function askCard(db: Db, user: string, kind: string, params: Row, basis: Row = {}) {
+  const turn = uid(96)
+  const msg = (n: number, role: string, content: string) => ({ id: uid(97 + n), trip_id: D.japow, role, content, user_id: user, thread_user_id: user, turn_id: turn, metadata: null, actions_executed: null, had_write_actions: false, created_at: at(-0.01 + n / 10000) })
+  db.trip_chat_messages.push(msg(0, 'user', 'Please do that for me'), msg(1, 'assistant', 'Nothing is sent until you confirm it.'))
+  db.chat_actions.push({ id: uid(99), trip_id: D.japow, user_id: user, turn_id: turn, message_id: uid(98), kind, params, preview: {}, basis, requires: 'review', status: 'proposed', result: null, error: null, edited: false, created_at: at(-0.009), expires_at: at(1), started_at: null, finished_at: null })
+}
+const openAsk = async (c: Ctx) => {
+  await onPage(c, 'Ask the assistant')
+  await expect(c.page.getByTestId('action-card')).toBeVisible()
+  await idle(c.page)
+}
+/** The summit hut lunch, with 1,870 yen of service that is on no item. */
+const withService: NonNullable<Step['before']> = ({ mock }) => {
+  const e = mock.db.expenses.find((x) => x.id === D.expPendingClaim)!
+  const rate = Number(e.base_currency_amount) / Number(e.amount)
+  Object.assign(e, { amount: 20570, base_currency_amount: Math.round(20570 * rate * 100) / 100 })
+}
+const takeBackStep = async (c: Ctx) => {
+  await onPage(c, 'Withdraw offer')
+  await expect(c.page.getByRole('dialog', { name: /^Take the offer back from/ })).toBeVisible()
+}
+
+/** Fix round 2: how to get to each of its entries. */
+const A_MINUTE_ON = '2027-01-25T09:13:05.000Z'
+const ROUND_TWO: Record<string, Step> = {
+  'three-money-olivia': { before: hardMoney('three') },
+  'three-settle-up-olivia': { before: hardMoney('three'), act: settleUp },
+  'three-today-olivia': { before: hardMoney('three') },
+  'three-settle-up-marcus': { before: hardMoney('three'), act: settleUp },
+  'nodebt-money-priya': { before: noDebt },
+  'nodebt-money-olivia': { before: noDebt },
+  'nodebt-sum-priya': { before: noDebt, act: (c) => open(c, /How this adds up/) },
+  'nodebt-sum-olivia': { before: noDebt, act: (c) => open(c, /How this adds up/) },
+  'waiting-settle-up-olivia': { before: hardMoney('waiting'), act: settleUp },
+  'statement-csv-olivia': { before: hardMoney('too-much'), act: statementSheet },
+  'settle-methods-scrolled-priya': {
+    before: payHandles,
+    act: async (c) => {
+      await settleUp(c)
+      await into(c, /PayPal/i)
+    },
+  },
+  'offer-today-tokyo': { before: ({ mock }) => offered(mock) },
+  'offer-sheet-tokyo': { before: ({ mock }) => offered(mock), act: async (c) => { await onPage(c, /^A place is offered to you/); await sheet(c) } },
+  'offer-today-take': { before: ({ mock }) => offered(mock), act: async (c) => { await onPage(c, 'Take the place'); await sheet(c) } },
+  'offer-takeback-step': { before: ({ mock }) => offered(mock), act: takeBackStep },
+  'offer-takeback-taken': {
+    before: ({ mock }) => offered(mock),
+    act: async (c) => {
+      await takeBackStep(c)
+      c.steps.push('Tom takes the place meanwhile')
+      tp(c.mock.db, P.tom, { confirmation_status: 'confirmed', waitlist_offer_expires_at: null })
+      await press(c, 'Take it back')
+      await see(c, /just taken the place/)
+    },
+  },
+  'undecided-plan': { before: ({ mock }) => datesAsked(mock.db), act: (c) => planLens(c, 'Days') },
+  'undecided-money': { before: ({ mock }) => datesAsked(mock.db) },
+  'undecided-people': { before: ({ mock }) => datesAsked(mock.db) },
+  'undecided-join': { before: ({ mock }) => preview(mock, { dates_pending: true }) },
+  'undecided-reply': { before: ({ mock }) => datesAsked(mock.db), act: sheet },
+  'offline-saved-people': { act: async (c) => { await see(c, 'Priya'); await reopen(c, { clockOn: A_MINUTE_ON }); await see(c, /saved copy/) } },
+  'join-long-folded-664': { before: longPreview },
+  'join-long-folded-568': { before: longPreview },
+  'join-long-open-844': { before: longPreview, act: readMore },
+  'join-long-open-664': { before: longPreview, act: readMore },
+  'join-long-open-568': { before: longPreview, act: readMore },
+  'travel-you-arrive': { before: ({ mock }) => void travel(mock.db, P.priya, '2027-01-23', '09:15:00') },
+  'travel-before-moved-start': { before: ({ mock }) => void travel(mock.db, P.priya, '2027-01-09', '09:15:00') },
+  'message-remind-private': { before: shareSheetBefore(), act: (c) => remind(c, 'Priya') },
+  'message-group-private': {
+    act: async (c) => {
+      await consoleView(c, /By item/)
+      await tap(c, 'the passport to-do', button(dialog(c.page), /passport number/))
+      await press(c, 'One message to the group')
+      await sheet(c)
+    },
+  },
+  'people-sheet-owes': { act: (c) => person(c, 'Priya') },
+  'organise-finished-to-pay': { act: async (c) => { await sheet(c); await into(c, /something to pay/) } },
+  'profile-emails-no-trips': { before: ({ mock }) => missing(mock, 'get_my_profile'), act: sheet },
+  'admin-one-to-check': {
+    before: ({ mock }) => reply(mock, 'rpc/admin_health', { generated_at: at(0), checks: [{ key: 'emails', title: 'Email delivery', status: 'amber', summary: '2 emails bounced in the last 7 days.', todo: 'Check the address on the profile.', details: {} }, { key: 'storage', title: 'Receipt storage', status: 'green', summary: '38 MB of 1 GB used.', todo: 'Nothing to do.', details: {} }] }),
+  },
+  'sign-up-had-account': {
+    before: ({ mock }) => {
+      signup(mock)
+      mock.currentUserId = P.nora
+      const session = sessionFor(mock.user())
+      Object.assign(session.user, { email_confirmed_at: at(-30), last_sign_in_at: at(0) })
+      reply(mock, 'auth/v1/verify', session)
+      reply(mock, 'rpc/join_trip_via_link', { trip_id: D.japow })
+    },
+    act: async (c) => {
+      await c.page.getByLabel(/^Email/).fill('nora@example.test')
+      await c.page.getByLabel(/^First name/).fill('Nora')
+      await c.page.getByLabel(/^Last name/).fill('Sample')
+      await onPage(c, 'Send my code')
+      await c.page.getByRole('textbox', { name: '6-digit code' }).fill('123456')
+      await onPage(c, 'Verify and create my account')
+      await see(c, /You already had an account/)
+    },
+  },
+  'ask-what-you-had': {
+    before: ({ mock }) => {
+      const line = mock.db.expense_line_items.find((l) => l.expense_id === D.expPendingClaim && l.name_english === 'Gyoza plate')!
+      askCard(mock.db, P.priya, 'claim_items', { expense_id: D.expPendingClaim, lines: [{ line_item_id: line.id, quantity: 1 }] })
+    },
+    act: openAsk,
+  },
+  'ask-reply-so-far': {
+    before: ({ mock }) => {
+      japow(mock.db).capacity_limit = 12
+      askCard(mock.db, P.nora, 'rsvp', { answer: 'in', status: 'confirmed', user_id: P.nora, note: null }, { previous_status: 'pending' })
+    },
+    act: openAsk,
+  },
+  'claim-closed-early': { before: ({ mock }) => void Object.assign(mock.db.expenses.find((e) => e.id === D.expPendingClaim)!, { claims_closed_at: at(-0.1) }) },
+  'money-part-picked': { before: withService, act: async (c) => { await openDays(c); await into(c, /of ¥[\d,]+ picked/) } },
+  'money-read-part-picked': { before: withService, act: async (c) => { await openExpense(c, 'Lunch at the summit hut'); await into(c, 'Service or rounding, on no item') } },
+  'form-trip-date': { act: async (c) => { await add(c) } },
+  'form-save-failed': {
+    before: async ({ page }) => { await page.route('**/rest/v1/rpc/save_expense', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'Something in this expense was refused.' }) })) },
+    act: async (c) => { await add(c); await amount(c).fill('48'); await title(c).fill('Ramen'); await submit(c).click(); await see(c, "Couldn't save the expense") },
+  },
+  'form-scrolled-40': {
+    act: async (c) => {
+      await add(c)
+      c.steps.push('scroll the sheet by 40px')
+      await c.page.evaluate(() => {
+        const d = [...document.querySelectorAll('[role="dialog"]')].pop()!
+        for (const el of d.querySelectorAll('*')) if (/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = 40
+      })
+    },
+  },
+  'form-tapped-incomplete': { act: async (c) => { await add(c); c.steps.push('tap the filled button with nothing typed'); await submit(c).click(); await c.page.waitForTimeout(600) } },
+  'note-server-failure': {
+    before: async ({ page }) => { await page.route('**/rest/v1/trip_announcements*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' }) : route.fallback())) },
+    act: async (c) => { await postNote(c, 'Bring cash for the small places.'); await see(c, /our side, not you/) },
+  },
+  'good-to-have-320': { before: ({ mock }) => codes(mock), act: essentialsCard },
+  'todos-was-due': { act: async (c) => { await sheet(c); await into(c, /Was due/) } },
+  'decided-lost': {
+    before: ({ mock }) => {
+      const [first, second] = mock.db.options.filter((o) => o.section_id === D.qPass)
+      Object.assign(mock.db.planning_sections.find((s) => s.id === D.qPass)!, { status: 'completed' })
+      first.status = 'selected'
+      mock.db.option_votes = mock.db.option_votes.filter((v) => v.option_id !== first.id && v.option_id !== second.id)
+      mock.db.option_votes.push({ id: uid(620), option_id: second.id, user_id: P.priya, rank: null, created_at: at(-10) })
+    },
+    act: async (c) => see(c, /The group chose/),
+  },
+}
+Object.assign(STEPS, ROUND_TWO)
+
 export function wantedScreens(): Screen[] {
   return WANTED.flatMap((w, i) => {
     if (w.impossible) return []
     const step = w.id.startsWith('hard-') ? hard(w.id) : (STEPS[w.id] ?? {})
     const [screen, ...rest] = w.id.split('-')
-    return [{ nn: numberOf(i), screen, state: rest.join('-'), viewer: w.viewer, url: w.url, db: w.db, now: w.now, busy: w.busy, desktop: w.desktop, words: w.words, absent: w.absent, otherPlaces: w.otherPlaces, ...step }]
+    return [{ nn: numberOf(i), screen, state: rest.join('-'), viewer: w.viewer, url: w.url, db: w.db, now: w.now, busy: w.busy, desktop: w.desktop, words: w.words, absent: w.absent, otherPlaces: w.otherPlaces, shows: w.shows ?? SHOWN[w.id], sameAs: w.sameAs, keepScroll: w.keepScroll, viewport: w.viewport, textSize: w.textSize, zone: w.zone, ...step }]
   })
 }
 

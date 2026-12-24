@@ -2,6 +2,7 @@
  * What a run leaves on disk, kept complete: a full run starts from empty folders; a partial one (a filter, one project) adds to what is there. The
  * index is made from one small file per screen and profile, which stay, so it lists every picture whichever run made it.
  */
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -68,6 +69,39 @@ export function readIndex(shots: string): Entry[] {
     .sort((a, b) => a.file.localeCompare(b.file))
 }
 
+/**
+ * Two screens whose pictures as they open (and `--at-` pictures) are the same, byte for byte: one of the two is not showing what it says, unless
+ * one of them says it is the same as the other (`sameAs`).
+ */
+export function samePictures(screens: Listed[], index: Entry[], bytes: (file: string) => Buffer): string[] {
+  const by = new Map<string, Map<string, string[]>>()
+  for (const e of index) {
+    if (e.tripColours || (e.kind !== 'viewport' && e.kind !== 'at') || e.profile === 'large') continue
+    const id = e.file.split(`--${e.profile}-`)[0]
+    const profile = `${e.profile}-${e.colourScheme}`
+    const ids = by.get(profile) ?? new Map<string, string[]>()
+    by.set(profile, ids)
+    ids.set(id, [...(ids.get(id) ?? []), `${e.kind}:${createHash('sha256').update(bytes(e.file)).digest('hex')}`])
+  }
+  const of = new Map(screens.map((s) => [idOf(s), s]))
+  const allowed = (a: string, b: string) => !!(of.get(a)?.sameAs?.includes(of.get(b)!.nn) || of.get(b)?.sameAs?.includes(of.get(a)!.nn))
+  const found = new Set<string>()
+  for (const ids of by.values()) {
+    const seen = new Map<string, string[]>()
+    for (const [id, hashes] of ids) {
+      const key = hashes.sort().join(' ')
+      for (const other of seen.get(key) ?? []) if (!allowed(id, other)) found.add(`the same pictures: ${other} and ${id}`)
+      seen.set(key, [...(seen.get(key) ?? []), id])
+    }
+  }
+  return [...found].sort()
+}
+
+/** A list for somebody who looks may name only pictures that are there. */
+export function missingFromList(files: string[], folder: string): string[] {
+  return files.filter((f) => !fs.existsSync(path.join(folder, f))).map((f) => `the list names a file that does not exist: ${f}`)
+}
+
 /** A picture with no entry, or an entry with no picture. */
 export function folderProblems(shots: string, index: Entry[]): string[] {
   const listed = new Set(index.map((e) => e.file))
@@ -82,12 +116,13 @@ export interface Listed {
   state: string
   viewer: string
   desktop?: boolean
+  sameAs?: readonly number[]
 }
 export const idOf = (s: Listed) => `${String(s.nn).padStart(2, '0')}-${s.screen}-${s.state}--${s.viewer}`
 
 /** After a full run: every screen of the list has its pictures, and nothing else is there. */
 export function listProblems(screens: Listed[], index: Entry[]): string[] {
-  const have = new Set(index.filter((e) => e.kind === 'viewport' && !e.tripColours).map((e) => e.file.replace(/\.png$/, '')))
+  const have = new Set(index.filter((e) => e.kind === 'viewport' && !e.tripColours && e.profile !== 'large').map((e) => e.file.replace(/\.png$/, '')))
   const want = screens.flatMap((s) => ['iphone-light', 'iphone-dark', ...(s.desktop ? ['desktop-light'] : [])].map((p) => `${idOf(s)}--${p}`))
   const wanted = new Set(want)
   return [...want.filter((n) => !have.has(n)).map((n) => `no picture of: ${n}`), ...[...have].filter((n) => !wanted.has(n)).map((n) => `not in the list: ${n}`)]

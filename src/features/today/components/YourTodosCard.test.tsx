@@ -11,7 +11,7 @@ const todo = (kind: string, id: string, title: string, extra: Partial<Todo> = {}
   ({ id: `${kind}:${id}`, kind, title, subtitle: null, link: `?open=${kind}:${id}`, overdue: false, group: 'personal', ...extra }) as unknown as Todo
 const state = vi.hoisted(() => ({ todos: [] as unknown[], isError: false }))
 
-vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos: state.todos, info: [], isLoading: false, isError: state.isError }) }))
+vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos: state.todos, info: [], isLoading: false, isError: state.isError, snapshot: state.isError ? null : {} }) }))
 vi.mock('../../actions/lib/useTodoGroups', () => ({ useTodoGroups: () => ({ groups: [], isLoading: true, failed: false, isParticipant: true, finished: false }) }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' } }) }))
 vi.mock('../lib/useTickTodo', () => ({ useTickTodo: () => ({ ticked: [], tick: () => {} }) }))

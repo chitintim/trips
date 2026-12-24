@@ -1,3 +1,4 @@
+import { DATES_UNDECIDED, datesUndecided } from '../../../lib/tripDates'
 import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useState } from 'react'
@@ -162,10 +163,12 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const s = stats.superlatives
   const money = (minor: number) => <Money minor={minor} currency={baseCurrency} />
   const nameOf = (userId: string) => namesById.get(userId) ?? 'Someone'
-  const when = [trip.start_date, trip.end_date]
-    .filter(Boolean)
-    .map((d) => formatDay(d, { year: true }))
-    .join(' to ')
+  const when = datesUndecided(trip)
+    ? DATES_UNDECIDED
+    : [trip.start_date, trip.end_date]
+        .filter(Boolean)
+        .map((d) => formatDay(d, { year: true }))
+        .join(' to ')
 
   return (
     <div className="space-y-6">

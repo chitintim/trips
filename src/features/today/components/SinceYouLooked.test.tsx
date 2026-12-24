@@ -9,7 +9,7 @@ import { setSavedCopyAt } from '../../../lib/offline/savedCopy'
 
 const data: Record<string, unknown[]> = {}
 let failed = ''
-const query = (name: string) => () => ({ data: data[name], isSuccess: true, isError: failed === name, isFetching: false })
+const query = (name: string) => () => ({ data: data[name], isSuccess: failed !== name, isError: failed === name, isFetching: false })
 vi.mock('../../../hooks/useAuth', () => {
   const user = { id: 'me' }
   return { useAuth: () => ({ user }) }

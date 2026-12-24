@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { readableTitle } from '../../../lib/readableTitle'
 import { useTripToday } from '../../../lib/time'
@@ -206,7 +207,7 @@ export function PlanItemSheet({
     ? ['edit_event', 'delete']
     : itemMenuActions({ isOrganizer, editTarget, hasBooking: !!booking, canSchedule, canMarkBooked }).filter((a) => !(ownTravel && a === 'edit_event'))
   const canEditDate = ownJustMe || (!ownTravel && menuActions.some((a) => a === 'edit_event' || a === 'edit_option'))
-  const note = item.date ? dateNote(item.date, trip.start_date, trip.end_date) : null
+  const note = item.date && !datesUndecided(trip) ? dateNote(item.date, trip.start_date, trip.end_date) : null
   const runMenuAction = (action: ItemMenuAction) => {
     if (action === 'edit_event') setEditEventOpen(true)
     else if (action === 'edit_option') setEditOptionOpen(true)

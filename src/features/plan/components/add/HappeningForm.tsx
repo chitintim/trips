@@ -36,7 +36,7 @@ interface HappeningFormProps {
 export function HappeningForm({ values, onChange, pickedPlace, onPickPlace, onClearPlace, attendees, onPullLink, tripStart, tripEnd, justMe = false, selfId }: HappeningFormProps) {
   const toggleAttendee = (id: string) =>
     onChange({ attendeeIds: values.attendeeIds.includes(id) ? values.attendeeIds.filter((a) => a !== id) : [...values.attendeeIds, id] })
-  const note = values.day ? dateNote(values.day, tripStart, tripEnd) : null
+  const note = values.day && tripStart ? dateNote(values.day, tripStart, tripEnd) : null
   const onlyMe = !!selfId && values.attendeeIds.length === 1 && values.attendeeIds[0] === selfId
   return (
     <div className="space-y-4">

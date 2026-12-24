@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { useEffect, useState } from 'react'
 import { offerable } from '../../../lib/deletedMember'
 import { Banner, Modal, Button, SheetForm, Icon, Input, TextArea, Select, Chip, useToast, ConfirmDiscardSheet } from '../../../components/ui'
@@ -183,7 +184,7 @@ export function EventEditorSheet({ isOpen, onClose, trip, event, defaultDate, de
         : `${formatMoney(costAmountNumber, values.costCurrency)} total, split between everyone going`
       : null
 
-  const dateHelp = values.eventDate ? dateNote(values.eventDate, trip.start_date, trip.end_date)?.text : undefined
+  const dateHelp = values.eventDate && !datesUndecided(trip) ? dateNote(values.eventDate, trip.start_date, trip.end_date)?.text : undefined
 
   const toggleParticipant = (userId: string) => {
     setValues((prev) => {

@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { loadView } from '../../../lib/queries/loadView'
 import { useEffect, useMemo, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
@@ -98,7 +99,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
       .map((item) => ({ item, place: placesById.get(item.placeId!) }))
       .filter((x): x is { item: PlanItem; place: NonNullable<typeof x.place> } => !!x.place && x.place.lat != null && x.place.lng != null)
       .map(({ item, place }) => {
-        const where = item.date ? placeDate(item.date, trip.start_date, trip.end_date).place : 'during'
+        const where = item.date && !datesUndecided(trip) ? placeDate(item.date, trip.start_date, trip.end_date).place : 'during'
         const outside = where === 'before' || where === 'way_before' ? 'Before the trip' : where === 'after' || where === 'way_after' ? 'After the trip' : null
         const color = outside ? OUTSIDE_PIN_COLOR : colorForDayIndex(item.date ? dayIndexFor(item.date, trip.start_date) : 0)
         const icon = (item.category && CATEGORY_CONFIG[item.category as keyof typeof CATEGORY_CONFIG]?.icon) || 'pin'
@@ -106,7 +107,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
         return { item, place, color, icon, isSolid, outside }
       })
       .sort((a, b) => `${a.item.date ?? '9999'} ${a.item.startTime ?? ''}`.localeCompare(`${b.item.date ?? '9999'} ${b.item.startTime ?? ''}`))
-  }, [mapItems, placesById, trip.start_date, trip.end_date])
+  }, [mapItems, placesById, trip])
 
   const points: LatLngTuple[] = useMemo(() => pins.map((p) => [p.place.lat!, p.place.lng!] as LatLngTuple), [pins])
   const bounds: LatLngBoundsExpression | null = points.length > 0 ? points : null

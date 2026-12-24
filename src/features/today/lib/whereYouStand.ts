@@ -35,7 +35,7 @@ export interface StandingInput {
 /** Line 1: how you stand. Null when replies are off, or there is nothing to say (no reply yet: the question itself is elsewhere). */
 export function standingLine({ trackingOn, status, waitlistPosition, offerEndsAt, tripZone, now }: StandingInput): string | null {
   if (!trackingOn) return null
-  if (offerEndsAt) return `A place is yours until ${formatDeadline(offerEndsAt, tripZone, { now })}`
+  if (offerEndsAt) return `There's a place for you until ${formatDeadline(offerEndsAt, tripZone, { now })}`
   switch (status) {
     case 'confirmed':
       return "You're going"

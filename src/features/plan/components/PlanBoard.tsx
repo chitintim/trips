@@ -1,3 +1,4 @@
+import { datesUndecided } from '../../../lib/tripDates'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { readableTitle } from '../../../lib/readableTitle'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
@@ -263,12 +264,16 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
   // "Today" is the trip's own calendar day, and rolls over by itself at midnight.
   const today = useTripToday({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null })
   const finished = isTripFinished(trip)
-  const onTrip = !finished && today >= trip.start_date && today <= trip.end_date
+  // While the group is choosing the dates the stored ones are a placeholder: no day is drawn, numbered or split from them.
+  const undecided = datesUndecided(trip)
+  const onTrip = !undecided && !finished && today >= trip.start_date && today <= trip.end_date
   const hasContent = (date: string) => !!byDate.get(date)?.length || !!milestonesByDate.get(date)?.length || !!looseByDate.get(date)?.length
 
-  const before = dayDates.filter((d) => d < trip.start_date)
-  const after = dayDates.filter((d) => d > trip.end_date)
-  const during = dayBlocks(generateDateRange(trip.start_date, trip.end_date), hasContent, onTrip ? today : null)
+  const before = undecided ? [] : dayDates.filter((d) => d < trip.start_date)
+  const after = undecided ? [] : dayDates.filter((d) => d > trip.end_date)
+  const during: DayBlock[] = undecided
+    ? dayDates.filter(hasContent).map((date) => ({ kind: 'day', date }))
+    : dayBlocks(generateDateRange(trip.start_date, trip.end_date), hasContent, onTrip ? today : null)
   const isPast = (block: DayBlock) => onTrip && (block.kind === 'day' ? block.date : block.to) < today
   const pastBlocks = during.filter(isPast)
   const blocks = during.filter((b) => !isPast(b))
@@ -285,7 +290,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         place={item.placeId ? placesById.get(item.placeId) : undefined}
         where={event?.location}
         onOpen={onOpenItem}
-        checkDate={isItemBeyondTravelWindow(item, trip.start_date, trip.end_date)}
+        checkDate={!undecided && isItemBeyondTravelWindow(item, trip.start_date, trip.end_date)}
         subline={event && isMainTravelLeg(event) ? travelLegSummary(event) : null}
         timeClash={clashes.has(item.id)}
         clashesWith={clashes.get(item.id)}
@@ -353,7 +358,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
       return <DaySection key={block.from} id={dayAnchorId(block.from)} title={`${label}: nothing planned`} stuckAbove={stuckAbove} quiet action={addButton(block.from, label)} />
     }
     const { date } = block
-    const header = formatDayHeader(date, trip.start_date, trip.end_date)
+    const header = undecided ? formatDayHeader(date, date, date) : formatDayHeader(date, trip.start_date, trip.end_date)
     const dateOf = (b: DayBlock | undefined) => (b ? (b.kind === 'day' ? b.date : b.from) : undefined)
     return (
       <DaySection
@@ -361,7 +366,7 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
         id={dayAnchorId(date)}
         stuckAbove={stuckAbove}
         title={header.label}
-        note={`${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
+        note={undecided ? undefined : `${header.dayLabel}${onTrip && date === today ? ', today' : ''}`}
         action={
           ((share.hasDay(date) && !readOnly) || canAdd) && (
             <div className="flex items-center gap-2">
@@ -380,12 +385,12 @@ export function PlanBoard({ trip, items, isOrganizer = false, onOpenItem, questi
 
   // People travel and plan things a few days either side of the trip: a way in at each end of the list, whether or not anything is there yet.
   // The Add sheet opens on the day just outside, and any date can be picked from there.
-  const addBefore = canAdd ? (
+  const addBefore = canAdd && !undecided ? (
     <Button write variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.start_date, -1))}>
       Add something before the trip
     </Button>
   ) : null
-  const addAfter = canAdd ? (
+  const addAfter = canAdd && !undecided ? (
     <Button write variant="quiet" fullWidth onClick={() => setAddOnDate(addDays(trip.end_date, 1))}>
       Add something after the trip
     </Button>

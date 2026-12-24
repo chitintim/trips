@@ -61,9 +61,8 @@ export function SinceYouLooked({ trip }: { trip: Trip }) {
   const settlements = useSettlements(trip.id)
   const notes = useNotes(trip.id)
   const queries = [participants, sections, votes, events, bookings, expenses, settlements, notes]
-  const loaded = !!user && savedCopyAt === null && queries.every((q) => q.data !== undefined)
-  // Only an answer that has just arrived is remembered as seen: not one whose refresh failed, nor one still on its way.
-  const fresh = loaded && queries.every((q) => q.isSuccess && !q.isFetching)
+  const loaded = !!user && savedCopyAt === null && queries.every((q) => q.isSuccess)
+  const fresh = loaded && queries.every((q) => !q.isFetching)
   const today = useTripToday(trip)
   const deviceToday = useTodayLocal()
 

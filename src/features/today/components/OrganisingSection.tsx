@@ -63,12 +63,15 @@ export function OrganisingSection({ trip, effectiveStage, readOnly, onOpenConsol
   const [sheet, setSheet] = useState<'dates' | 'stage' | null>(null)
 
   const mine = organiserOnlyTodos(todos)
+  // Shown when somebody else still owes something of their own; the number is the board's list, so the row and what it opens agree.
+  const listed = waitingOn?.byPerson ?? []
+  const othersOwe = listed.some((p) => p.userId !== user?.id && p.todos.some((t) => t.group === 'personal'))
   const rows = organisingList({
     deadlines: cancellationsSoon(trip, bookings),
     todos: mine,
     winningDates: winner?.dates ?? null,
     stage: stage?.suggestion ?? null,
-    waitingPeople: waitingOn?.byPerson.filter((p) => p.userId !== user?.id && p.todos.some((t) => t.group === 'personal')).length ?? 0,
+    waitingPeople: othersOwe ? listed.length : 0,
     readOnly,
     zone: tripZone(trip),
   }).filter((r) => !omit.includes(r.id))

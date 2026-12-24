@@ -58,7 +58,7 @@ $f$;
 DO $rh$
 BEGIN
   PERFORM pg_temp.rh_rec('pre.version', (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'my_dashboard'
-    AND (md5(prosrc) = '67412c9d721dedd3b51d931650559fb7' OR prosrc LIKE '%needs-you:20261224090000%')) = 1, 'my_dashboard is the version of 20261223110000 (or this one already)');
+    AND (md5(prosrc) IN ('67412c9d721dedd3b51d931650559fb7', '0f5910a0af912c67720d0934f9aa6a18') OR prosrc LIKE '%needs-you:20261224090000%')) = 1, 'my_dashboard is the version of 20261223110000 (or this one already)');
   INSERT INTO _rh_ctx VALUES ('notif0', (SELECT count(*) FROM public.notifications)::text), ('act0', (SELECT count(*) FROM public.activity_feed)::text),
     ('trips0', (SELECT count(*) FROM public.trips)::text), ('users0', (SELECT count(*) FROM public.users)::text);
 END
@@ -111,7 +111,7 @@ BEGIN
   END IF;
   SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure;
   -- the body of 20261223110000, or this migration's own (a second run)
-  IF v_md5 <> '67412c9d721dedd3b51d931650559fb7' AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure AND p.prosrc LIKE '%needs-you:20261224090000%') THEN
+  IF v_md5 NOT IN ('67412c9d721dedd3b51d931650559fb7', '0f5910a0af912c67720d0934f9aa6a18') AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure AND p.prosrc LIKE '%needs-you:20261224090000%') THEN
     RAISE EXCEPTION 'needs-you migration: my_dashboard() is not the version this was written from (md5 %); inspect it before applying', v_md5;
   END IF;
 
@@ -330,7 +330,7 @@ AS $$
       ORDER BY t.start_date DESC, t.id
     ),
     '[]'::jsonb
-  )
+  ) || public._public_trip_cards()
   FROM public.trips t
   LEFT JOIN cnt c ON c.trip_id = t.id
   LEFT JOIN mine m ON m.trip_id = t.id

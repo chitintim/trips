@@ -17,7 +17,7 @@
   const run = async sql => { try { await ndb.exec(`BEGIN;\n${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await ndb.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
   const fn = async () => (await rows(`select md5(prosrc) m, prosecdef d, provolatile v, proconfig::text c, has_function_privilege('anon', oid, 'EXECUTE') a, has_function_privilege('authenticated', oid, 'EXECUTE') u
     from pg_proc where pronamespace = 'public'::regnamespace and proname = 'my_dashboard'`))
-  const OLD = '67412c9d721dedd3b51d931650559fb7'
+  const OLD = '0f5910a0af912c67720d0934f9aa6a18'   // my_dashboard() as the public hotfix (20261223148000) left it
   eq('the version replaced is the one the header names', (await fn())[0].m, OLD)
   const oldSrc = (await rows(`select prosrc from pg_proc where proname = 'my_dashboard'`))[0].prosrc
 

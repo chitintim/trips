@@ -58,7 +58,7 @@ $f$;
 DO $rh$
 BEGIN
   PERFORM pg_temp.rh_rec('pre.version', (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'my_dashboard'
-    AND (md5(prosrc) = '67412c9d721dedd3b51d931650559fb7' OR prosrc LIKE '%needs-you:20261224090000%')) = 1, 'my_dashboard is the version of 20261223110000 (or this one already)');
+    AND (md5(prosrc) IN ('67412c9d721dedd3b51d931650559fb7', '0f5910a0af912c67720d0934f9aa6a18') OR prosrc LIKE '%needs-you:20261224090000%')) = 1, 'my_dashboard is the version of 20261223110000 (or this one already)');
   INSERT INTO _rh_ctx VALUES ('notif0', (SELECT count(*) FROM public.notifications)::text), ('act0', (SELECT count(*) FROM public.activity_feed)::text),
     ('trips0', (SELECT count(*) FROM public.trips)::text), ('users0', (SELECT count(*) FROM public.users)::text);
 END

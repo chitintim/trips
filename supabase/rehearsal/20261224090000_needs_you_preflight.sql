@@ -2,7 +2,7 @@
 --   a: version = 'from 20261223110000' (after it: 'already applied'; anything else: stop and inspect)
 --   b: no rows (every column the function reads is there)
 --   c: invoker, stable, anon_may_call = false
-SELECT 'a' AS check, CASE WHEN p.prosrc LIKE '%needs-you:20261224090000%' THEN 'already applied' WHEN md5(p.prosrc) = '67412c9d721dedd3b51d931650559fb7' THEN 'from 20261223110000' ELSE 'UNEXPECTED ' || md5(p.prosrc) END AS version
+SELECT 'a' AS check, CASE WHEN p.prosrc LIKE '%needs-you:20261224090000%' THEN 'already applied' WHEN md5(p.prosrc) IN ('67412c9d721dedd3b51d931650559fb7', '0f5910a0af912c67720d0934f9aa6a18') THEN 'from 20261223110000' ELSE 'UNEXPECTED ' || md5(p.prosrc) END AS version
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'my_dashboard';
 
 SELECT x.t || '.' || x.c AS b_missing_column

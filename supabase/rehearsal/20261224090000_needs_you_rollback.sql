@@ -131,7 +131,7 @@ AS $$
       ORDER BY t.start_date DESC, t.id
     ),
     '[]'::jsonb
-  )
+  ) || public._public_trip_cards()   -- public-trip-cards:20261223148000 (public trips I am not on: the card only)
   FROM public.trips t
   LEFT JOIN cnt c ON c.trip_id = t.id
   LEFT JOIN mine m ON m.trip_id = t.id

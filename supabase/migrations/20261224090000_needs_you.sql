@@ -44,7 +44,7 @@ BEGIN
   END IF;
   SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure;
   -- the body of 20261223110000, or this migration's own (a second run)
-  IF v_md5 <> '67412c9d721dedd3b51d931650559fb7' AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure AND p.prosrc LIKE '%needs-you:20261224090000%') THEN
+  IF v_md5 NOT IN ('67412c9d721dedd3b51d931650559fb7', '0f5910a0af912c67720d0934f9aa6a18') AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = 'public.my_dashboard()'::regprocedure AND p.prosrc LIKE '%needs-you:20261224090000%') THEN
     RAISE EXCEPTION 'needs-you migration: my_dashboard() is not the version this was written from (md5 %); inspect it before applying', v_md5;
   END IF;
 
@@ -263,7 +263,7 @@ AS $$
       ORDER BY t.start_date DESC, t.id
     ),
     '[]'::jsonb
-  )
+  ) || public._public_trip_cards()
   FROM public.trips t
   LEFT JOIN cnt c ON c.trip_id = t.id
   LEFT JOIN mine m ON m.trip_id = t.id

@@ -241,7 +241,7 @@
     eq('p16: an unknown code is nothing', await see('NOSUCHCODE'), [])
     ok('p16: ... and is counted', (await one(`select count(*)::int n from invitation_attempts where code_attempted='NOSUCHCODE' and not success`)).n === 1)
     await own(`insert into invitation_attempts(code_attempted, success) select $1, false from generate_series(1, 31)`, [code])
-    eq('p16: a code guessed at too often is locked out', await see(), [])
+    eq('p16: failures written against a code do not lock it (20261223148000: the lock is on the caller)', (await see()).length, 1)
     await own(`delete from invitation_attempts`)
     await own(`update invitations set expires_at = now() - interval '1 minute' where code = $1`, [code])
     eq('p16: an expired or switched-off link is nothing', await see(), [])

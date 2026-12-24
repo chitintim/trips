@@ -5,6 +5,7 @@ import { Banner, Button, Card, Disclosure, Icon, Modal, Note, Row, UserAvatar } 
 import { MetaText } from '../../../components/ui/MetaText'
 import { SumRows } from '../components/SumRows'
 import { heldPayers } from '../settle-up/heldPayments'
+import { pairAmount } from '../../../lib/money/positionWords'
 import { firstNames } from '../settle-up/firstNames'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { formatMoney } from '../lib/formatMoney'
@@ -400,7 +401,7 @@ function PositionCard({
                         <Row
                           leading={<UserAvatar avatarData={person?.user} size="xs" alt="" />}
                           title={personName}
-                          meta={`${theyOweMe ? 'owes you' : 'you owe'} ${formatMoneyMinor(Math.abs(row.netMinor), baseCurrency)}`}
+                          meta={pairAmount(theyOweMe, formatMoneyMinor(Math.abs(row.netMinor), baseCurrency), !!view.held)}
                           metaTone={theyOweMe ? 'success' : 'muted'}
                           onClick={() => setExpandedPersonId((v) => (v === row.userId ? null : row.userId))}
                           aria-expanded={isOpen}
@@ -415,7 +416,9 @@ function PositionCard({
                                 text={
                                   theyOweMe
                                     ? `+ adds to what ${nameOf(row.userId)} owes you · − takes off it`
-                                    : `+ adds to what you owe ${nameOf(row.userId)} · − takes off it`
+                                    : view.held
+                                      ? `+ adds to what would go back to ${nameOf(row.userId)} · − takes off it`
+                                      : `+ adds to what you owe ${nameOf(row.userId)} · − takes off it`
                                 }
                               />
                             </p>

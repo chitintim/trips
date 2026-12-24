@@ -24,7 +24,7 @@ import {
 } from '../../../_shared/money/balances.ts'
 import { fromMinorUnits, toMinorExact, toMinorUnits } from '../../../_shared/money/minorUnits.ts'
 import { countWaiting, findDuplicatePayments, positions } from '../../../_shared/money/position.ts'
-import { confirmWords, positionSums, positionWords, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
+import { confirmWords, HELD_CONFIRM, HELD_DISPUTED, positionSums, positionWords, saysTheySent, shareNoteWords, type LookAlike, type PositionWordsInput, type Waiting } from '../../../_shared/money/positionWords.ts'
 import type { ExpenseWithDetails, Settlement } from '../../../_shared/money/balanceTypes.ts'
 import { snapshotHeld, type SnapshotData } from '../../../_shared/todos/snapshot.ts'
 import { S, dateWords, failed, loadData, moneyExact, nameOf, personName, readTool, settlementStatusWords, z } from './shared.ts'
@@ -181,7 +181,7 @@ export function myMoneyHeadline(m: MoneyComputation, ctx: Pick<ToolCtx, 'userId'
     }))
   // without the waiting payments, so that what is printed adds up to the figure
   const ledgerMinor = position - sum(sentRows) + sum(receivedRows)
-  const words: PositionWordsInput = { currency: base, ledgerMinor, positionMinor: position, waiting, lookAlikes }
+  const words: PositionWordsInput = { currency: base, ledgerMinor, positionMinor: position, waiting, lookAlikes, held: snapshotHeld(data).has(ctx.userId) }
   const said = positionWords(words)
 
   // The one payment waiting for this person has its own card in the app: what each answer to it would leave (M20 to M24).
@@ -226,8 +226,8 @@ export function heldSentence(m: MoneyComputation, userId: string): string | null
   if (!snapshotHeld(m.data).has(userId)) return null
   const mine = m.data.settlements.filter((s) => s.to_user_id === userId && s.status === 'marked_paid')
   return mine.every((s) => !!s.receipt_disputed_at)
-    ? "Nothing to pay back while you're saying it hasn't arrived."
-    : "Nothing to pay back until you've confirmed it."
+    ? HELD_DISPUTED
+    : HELD_CONFIRM
 }
 
 /** A listed payment whose payer is held is not asked for yet: its state says so instead of "to pay". */
@@ -330,9 +330,12 @@ export const getMyMoneyTool: ToolModule = readTool({
     const notYet = heldSentence(m, ctx.userId)
     // Frozen and square (a few pence of old rounding): pair figures within the same tolerance are not listed.
     const pairTolerance = frozen(data) && h.kind === 'settled' ? frozenDriftToleranceMinor(data.expenses, ctx.userId, base) : 0
-    const perPerson = pairwiseBreakdown(data.expenses, mergeSettlements({ ...data, settlements: countWaiting(data.settlements, base) }, m), m.ledgerIds, ctx.userId, base).filter((p) => Math.abs(p.netMinor) > pairTolerance).map((p) =>
-      p.netMinor > 0 ? `${personName(ctx, p.userId)} owes you ${money(fromMinorUnits(p.netMinor, base))}` : `You owe ${personName(ctx, p.userId)} ${money(fromMinorUnits(-p.netMinor, base))}`
-    )
+    const perPerson = pairwiseBreakdown(data.expenses, mergeSettlements({ ...data, settlements: countWaiting(data.settlements, base) }, m), m.ledgerIds, ctx.userId, base).filter((p) => Math.abs(p.netMinor) > pairTolerance).map((p) => {
+      const amount = money(fromMinorUnits(Math.abs(p.netMinor), base))
+      const name = personName(ctx, p.userId)
+      if (p.netMinor > 0) return `${name} owes you ${amount}`
+      return held.has(ctx.userId) ? `${amount} would go back to ${name}` : `You owe ${name} ${amount}`
+    })
     const waiting = data.settlements
       .filter((s) => (s.from_user_id === ctx.userId || s.to_user_id === ctx.userId) && s.status !== 'confirmed')
       .map((s) => ({
@@ -392,6 +395,12 @@ export const getBalancesTool: ToolModule = readTool({
     const waitingSum = (id: string, side: 'from_user_id' | 'to_user_id') => counted.filter((s) => s[side] === id).reduce((a, s) => a + toMinorExact(s.amount, base), 0)
     const stands = (id: string) => m.position.get(id) ?? 0
     const held = snapshotHeld(data)
+    // a held person is worded as their own screen words it, never as owing
+    const nameFor = firstNames(ctx.roster)
+    const heldBalance = (id: string) => {
+      const received = counted.filter((s) => s.to_user_id === id).map((s) => ({ personId: s.from_user_id, name: s.from_user_id === ctx.userId ? 'you' : nameFor(s.from_user_id), minor: toMinorExact(s.amount, base) }))
+      return saysTheySent(received, base, id === ctx.userId ? 'you' : nameFor(id))
+    }
     const fullBalances = [...m.result.balances]
       .sort((a, b) => stands(b.userId) - stands(a.userId))
       .map((b) => {
@@ -410,7 +419,7 @@ export const getBalancesTool: ToolModule = readTool({
           ...(sentWaiting > 0 ? { sent_waiting: money(fromMinorUnits(sentWaiting, base)) } : {}),
           ...(toThemWaiting > 0 ? { sent_to_them_waiting: money(fromMinorUnits(toThemWaiting, base)) } : {}),
           ...(held.has(b.userId) ? { nothing_to_pay_yet: true } : {}),
-          balance: at === 0 ? 'All square' : at > 0 ? `Is owed ${money(net)}` : `Owes ${money(net)}`,
+          balance: held.has(b.userId) ? heldBalance(b.userId) : at === 0 ? 'All square' : at > 0 ? `Is owed ${money(net)}` : `Owes ${money(net)}`,
         }
       })
     // Everyone's balance is the point of this tool: on a big trip the rows are written compactly (name and balance only)

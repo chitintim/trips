@@ -43,6 +43,19 @@ for (const c of held.cases as Any[]) {
     assertEquals(answer.payments.some((p: Any) => p.state === 'to pay'), !isHeld, JSON.stringify(answer.payments))
   })
 
+  Deno.test(`where a held person stands, in the app's words: ${c.name}`, async () => {
+    const mine = (await getMyMoneyTool.run({}, makeCtx(db(c), me))).content as Any
+    const all = (await getBalancesTool.run({}, makeCtx(db(c), me))).content as Any
+    const line = (await computeMyMoneyLine(makeCtx(db(c), me)))!
+    if (!isHeld) return assert(!/says? they sent you [^.]*would go back/.test(JSON.stringify(mine)), JSON.stringify(mine))
+    const want = new RegExp('^' + c.headline.replace('{name}', '.+') + '$')
+    assert(want.test(mine.headline), mine.headline)
+    // the person's own row of the balances is worded the same, and nothing of theirs says they owe
+    const row = all.balances.find((b: Any) => want.test(b.balance))
+    assert(row, JSON.stringify(all.balances))
+    for (const said of [mine.headline, mine.how_it_adds_up.join(' '), (mine.per_person ?? []).join(' '), line, JSON.stringify(row)]) assert(!/You owe\b|Owes |All square/.test(said), said)
+  })
+
   Deno.test(`get_balances: ${c.name}`, async () => {
     const answer = (await getBalancesTool.run({}, makeCtx(db(c), me))).content as Any
     assertEquals(answer.payments.some((p: Any) => p.state === 'to pay'), !isHeld, JSON.stringify(answer.payments))

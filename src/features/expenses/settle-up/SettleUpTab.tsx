@@ -96,6 +96,7 @@ import { SuggestedRows } from './view/SuggestedRows'
 import { ClosingCard } from './view/ClosingCard'
 import { FreezeSection, FrozenSection } from './view/FreezeSection'
 import { FreezeStep } from './view/FreezeStep'
+import { WaitingListed } from './view/WaitingListed'
 import { freezeListKey } from './view/freezeList'
 import { CarriedOver, OtherTripsDisclosure } from './view/OtherTrips'
 import { buildExpenseLedgerCsv, buildSettlementSummaryCsv, downloadCsv } from '../lib/csvExport'
@@ -1031,6 +1032,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         </Section>
       )}
 
+      {isFrozen && (
+        <WaitingListed
+          rows={currentSettlements.filter((s) => s.status === 'suggested' && held.has(s.from_user_id))}
+          viewerId={user?.id}
+          nameOf={firstName}
+          settlements={settlements}
+        />
+      )}
+
       {fromLastFreeze.length > 0 && (
         <p className="text-meta text-[var(--text-muted)]" role="status">
           {PREVIOUS_FREEZE_LABEL}
@@ -1055,6 +1065,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         carryovers={carryovers}
         excluded={carryoverPartition}
         viewerId={user?.id}
+        held={!!user && held.has(user.id)}
         nameOf={(id) => nameById[id] ?? 'Someone'}
       />
 
@@ -1121,6 +1132,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           viewerId={user?.id}
           nameOf={shortNameOf}
           freezing={isFreezing}
+          held={held}
+          settlements={settlements}
           blocked={freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : freezeBlockedByDuplicates ? freezeBlockedByLookAlikes(freezeBlockedByDuplicates) : freezeBlockedByDisputes ? DISPUTED_PAYMENT_PAUSE : null}
           onFreeze={handleFreeze}
         />

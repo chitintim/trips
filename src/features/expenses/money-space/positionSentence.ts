@@ -44,7 +44,8 @@ export function positionParagraphs(eq: MoneyEquation): string[] {
   for (const c of carried.values()) {
     // M119, M120. A moved line counts the other way round from the debt it was.
     if (c.moved) out.push(`${money(c.total)} ${c.owe ? 'you were owed' : 'you owed'} is on ${c.label} now.`)
-    else if (c.owe ? position < 0 : position > 0) out.push(`${money(c.total)} of what ${c.owe ? 'you owe' : "you're owed"} is from ${c.label}.`)
+    // (a held person is not told that any of it is owed: they are told what was)
+    else if (c.owe ? position < 0 && !eq.held : position > 0) out.push(`${money(c.total)} of what ${c.owe ? 'you owe' : "you're owed"} is from ${c.label}.`)
     else out.push(`You ${c.owe ? 'owed' : 'were owed'} ${money(c.total)} from ${c.label}.`)
   }
 

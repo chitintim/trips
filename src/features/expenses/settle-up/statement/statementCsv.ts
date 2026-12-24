@@ -1,7 +1,7 @@
 import { getCurrencyExponent } from '../../../../lib/money/currencyExponent'
 import type { Statement, StatementExpenseLine } from './buildStatement'
 import { formatMoney, formatMoneyMinor } from '../../../../lib/money/format'
-import { sumRows, type SumLine, type SumRow } from '../../../../lib/money/positionWords'
+import { HELD_RESULT, saysTheySent, sumRows, type SumLine, type SumRow } from '../../../../lib/money/positionWords'
 
 /** One CSV cell. Text starting with = + - @ tab or CR is read as a formula by spreadsheets, so it gets a leading apostrophe. */
 function cell(value: string | number | null | undefined): string {
@@ -33,10 +33,17 @@ function totals(statement: Statement, other: string | null): SumLine[] {
   ]
 }
 
+/** Where a held person stands: "Ben says they sent you £40.00", naming them (`other`) on somebody else's statement. Null for everybody else. */
+export function heldStands(statement: Statement, other: string | null): string | null {
+  if (!statement.held) return null
+  const received = statement.waitingForConfirmation.filter((p) => p.counted && p.direction === 'received')
+  return saysTheySent(received.map((p) => ({ personId: p.otherId, name: p.otherName, minor: p.amountMinor })), statement.currency, other ?? 'you')
+}
+
 /** "Adding it up": the printed rows, the last of them where the person stands (the same figure as Money's). */
 export function statementRows(statement: Statement, other: string | null): SumRow[] {
   const net = statement.headlineNetMinor
-  const label = net < 0 ? (other ? `${other} owes` : 'You owe') : net > 0 ? (other ? `${other} is owed` : "You're owed") : 'All square'
+  const label = net < 0 ? (statement.held ? HELD_RESULT : other ? `${other} owes` : 'You owe') : net > 0 ? (other ? `${other} is owed` : "You're owed") : 'All square'
   return sumRows(totals(statement, other), { label, minor: net }, statement.currency)
 }
 
@@ -61,14 +68,17 @@ export function conversionLine(e: Pick<StatementExpenseLine, 'converted'>, baseC
 const CSV_SIGN: Record<string, 1 | -1> = { paid: 1, share: -1, sent: 1, received: -1, from: 1, moved: 1, sentWaiting: 1, receivedWaiting: -1 }
 const ALWAYS = new Set(['paid', 'share', 'sent', 'received'])
 
-export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null }): string {
+export function buildStatementCsv(statement: Statement, meta: { tripName: string; personName: string; /** Their first name, on somebody else's. */ other?: string | null; /** For a held person: why nothing is asked, or that a payment is waiting. */ heldLine?: string | null }): string {
   const c = statement.currency
   const m = (n: number) => minorToDecimal(n, c)
+  const held = heldStands(statement, meta.other ?? null)
+  const minus = held ? 'minus means it would go back' : 'minus means you owe'
   const out: string[] = [
     row(['Statement']),
     row(['Trip', meta.tripName]),
     row(['Person', meta.personName]),
     row(['Currency', c]),
+    ...(held ? [row(['Where you stand', meta.heldLine ? `${held}. ${meta.heldLine}` : held])] : []),
     '',
     row(['Expenses']),
     row(['Date', 'Description', 'Paid by', 'You paid', 'Your share', 'Converted']),
@@ -96,9 +106,9 @@ export function buildStatementCsv(statement: Statement, meta: { tripName: string
     row(['Totals']),
     // The same labels as the sheet, with the signed numbers the CSV has always had (share and money received are positive).
     ...confirmed.filter((l) => l.minor !== 0 || ALWAYS.has(l.key)).map((l) => row([l.label, m(CSV_SIGN[l.key] * l.minor)])),
-    row(['Total without the unconfirmed payments (minus means you owe)', m(statement.netMinor)]),
+    row([`Total without the unconfirmed payments (${minus})`, m(statement.netMinor)]),
     ...waiting.map((l) => row([l.label, m(CSV_SIGN[l.key] * l.minor)])),
-    row(['Total with the unconfirmed payments (minus means you owe)', m(statement.headlineNetMinor)])
+    row([`Total with the unconfirmed payments (${minus})`, m(statement.headlineNetMinor)])
   )
   return out.join('\n')
 }

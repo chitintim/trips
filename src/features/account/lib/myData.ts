@@ -8,7 +8,7 @@ import { callRpc } from '../../../lib/callRpc'
 import { fetchAll, type PageResult } from '../../../lib/queries/fetchAll'
 import { fetchMyProfile } from '../../../lib/queries/myProfile'
 import { fromMinorUnits } from '../../../lib/money'
-import { positions } from '../../../lib/money/position'
+import { heldPayers, positions } from '../../../lib/money/position'
 import { csvEscape } from '../../expenses/lib/csvExport'
 import { computeBalances, expenseLedgerLines, settleFrozenDrift, withMoneyParticipants } from '../../expenses/lib/balances'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
@@ -131,6 +131,8 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
   const balances = tripRows[0]?.settlement_snapshot != null ? settleFrozenDrift(computed.balances, expenses, settled, base) : computed.balances
   const mine = balances.find((b) => b.userId === me)
   const position = positions({ expenses, settlements: settled, participantIds: ids, baseCurrency: base, carryovers: carried, frozen: tripRows[0]?.settlement_snapshot != null }).get(me) ?? 0
+  // somebody who owes only because of money not yet confirmed is not told they owe
+  const held = heldPayers({ expenses, settlements: settled, participantIds: ids, baseCurrency: base, carryovers: carried, frozen: tripRows[0]?.settlement_snapshot != null }).has(me)
   const major = (minor: number) => fromMinorUnits(minor, base)
 
   const myExpenses: MyExpense[] = []
@@ -168,7 +170,7 @@ async function tripMoney(tripId: string, me: string, base: string, names: (ids: 
       you_paid: major(mine?.totalPaidMinor ?? 0),
       your_share: major(mine?.totalOwedMinor ?? 0),
       balance: major(position),
-      balance_means: position > 0 ? 'you are owed this' : position < 0 ? 'you owe this' : 'settled',
+      balance_means: held ? 'a payment to you is waiting to be confirmed' : position > 0 ? 'you are owed this' : position < 0 ? 'you owe this' : 'settled',
       balance_received_payments_only: major(mine?.netBalanceMinor ?? 0),
     },
     expenses: myExpenses,

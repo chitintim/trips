@@ -30,7 +30,18 @@ export interface PositionWordsInput {
   /** The waiting payments that are counted in the figure. */
   waiting: Waiting[]
   lookAlikes: LookAlike[]
+  /**
+   * The reader owes only because of money not yet confirmed (`heldPayers`). Nothing is asked of them: they are told who says they sent it,
+   * never that they owe, and never that they are square.
+   */
+  held?: boolean
 }
+
+/** Why nothing is asked of a held person; the second once they have answered that none of it arrived. */
+export const HELD_CONFIRM = "Nothing to pay back until you've confirmed it."
+export const HELD_DISPUTED = "Nothing to pay back while you're saying it hasn't arrived."
+/** The result line of a held person's sum, and the row of their statement, where anybody else reads "You owe". */
+export const HELD_RESULT = 'Would go back'
 
 const print = (minor: number, currency: string) => formatMoneyExact(fromMinorUnits(Math.abs(minor), currency), currency)
 
@@ -40,12 +51,12 @@ function andList(names: string[]): string {
 }
 
 /** The people in a list of payments, each once. */
-function peopleOf(list: Waiting[]): { names: string; several: boolean } {
+function peopleOf(list: ReadonlyArray<Pick<Waiting, 'personId' | 'name'>>): { names: string; several: boolean } {
   const byId = new Map(list.map((p) => [p.personId, p.name]))
   return { names: andList([...byId.values()]), several: byId.size > 1 }
 }
 
-const sumOf = (list: Waiting[]) => list.reduce((s, p) => s + p.minor, 0)
+const sumOf = (list: ReadonlyArray<Pick<Waiting, 'minor'>>) => list.reduce((s, p) => s + p.minor, 0)
 
 /** M42. */
 export function lookAlikeSentence(l: LookAlike, currency: string): string {
@@ -53,8 +64,18 @@ export function lookAlikeSentence(l: LookAlike, currency: string): string {
   return `${many} payments of ${print(l.minor, currency)} ${l.direction === 'sent' ? 'to' : 'from'} ${l.name} look the same, so it's counted once until that's sorted out.`
 }
 
+/** "Ben says they sent you £40.00"; `to` names a held person on somebody else's screen. */
+export function saysTheySent(received: ReadonlyArray<Pick<Waiting, 'personId' | 'name' | 'minor'>>, currency: string, to = 'you'): string {
+  const { names, several } = peopleOf(received)
+  return `${names} ${several ? 'say' : 'says'} they sent ${to} ${print(sumOf(received), currency)}`
+}
+
+/** One person's line between the reader and somebody else. A held reader is not told they owe it. */
+export const pairAmount = (theyOweMe: boolean, amount: string, held: boolean) => (theyOweMe ? `owes you ${amount}` : held ? `${amount} would go back` : `you owe ${amount}`)
+
 function headlineOf(i: PositionWordsInput, sent: Waiting[], received: Waiting[]): string {
   const money = (m: number) => print(m, i.currency)
+  if (i.held && received.length > 0) return saysTheySent(received, i.currency)
   if (i.positionMinor < 0) return `You owe ${money(i.positionMinor)}`
   if (i.positionMinor > 0) {
     return sent.length > 0 && i.ledgerMinor <= 0 ? `You've sent ${money(i.positionMinor)} more than you owe` : `You're owed ${money(i.positionMinor)}`
@@ -64,10 +85,7 @@ function headlineOf(i: PositionWordsInput, sent: Waiting[], received: Waiting[])
     if (received.length === 0 && sent.every((p) => p.disputed)) return `${money(sumOf(sent))} sent, and ${names} ${several ? 'say' : 'says'} it hasn't arrived`
     return `${money(sumOf(sent))} sent, waiting for ${names} to confirm`
   }
-  if (received.length > 0) {
-    const { names, several } = peopleOf(received)
-    return `${names} ${several ? 'say' : 'says'} they sent you ${money(sumOf(received))}`
-  }
+  if (received.length > 0) return saysTheySent(received, i.currency)
   return 'All square'
 }
 
@@ -301,7 +319,7 @@ export function positionSums(
       return { key: `carried:${c.id}`, label: `${c.moved ? 'Now on' : 'From'} ${c.trip}: ${youOwed ? `you owed ${c.person}` : `${c.person} owed you`}`, minor: c.minor }
     }),
   ]
-  const now = position < 0 ? 'You owe' : position > 0 ? "You're owed" : 'All square'
+  const now = position < 0 ? (i.held ? HELD_RESULT : 'You owe') : position > 0 ? "You're owed" : 'All square'
   if (i.waiting.length === 0) return [{ heading: null, rows: sumRows(lines, { label: now, minor: position }, currency) }]
 
   const before = ledger < 0 ? 'You owed' : ledger > 0 ? 'You were owed' : 'You were all square'

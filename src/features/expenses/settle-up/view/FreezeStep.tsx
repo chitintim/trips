@@ -10,6 +10,7 @@ import { fromMinorUnits, toMinorUnits } from '../../../../lib/money/minorUnits'
 import { useHoldFocus } from '../../lib/focus'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
 import { paymentSentence } from './paymentSentence'
+import { listedWaits, sentTo, yoursWaits } from '../../lib/heldWords'
 
 type Suggestion = ReturnType<typeof computeRemainingSuggestions>[number]
 
@@ -23,10 +24,14 @@ export interface FreezeStepProps {
   /** Why it cannot be frozen any more, if something turned up while this was open. */
   blocked: string | null
   onFreeze: (fewest: boolean, shown: string) => Promise<'changed' | void>
+  /** Who owes only because of money not yet confirmed (`heldPayers`): their line is listed as ever, and nothing tells them to pay it. */
+  held?: ReadonlySet<string>
+  /** The trip's payments: whose money a held person has to confirm. */
+  settlements?: Parameters<typeof sentTo>[0]
 }
 
 /** Mounted only while it is open, so the choice starts at "Fewest payments" each time. */
-export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freezing, blocked, onFreeze }: FreezeStepProps) {
+export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freezing, blocked, onFreeze, held, settlements = [] }: FreezeStepProps) {
   const [fewest, setFewest] = useState(true)
   const [changed, setChanged] = useState(false)
   const holdFocus = useHoldFocus()
@@ -40,7 +45,8 @@ export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freez
     const sum = (mine: Suggestion[]) => fromMinorUnits(mine.reduce((t, r) => t + toMinorUnits(r.amount, currency), 0), currency)
     const get = rows.filter((r) => r.to === viewerId)
     const pay = rows.filter((r) => r.from === viewerId)
-    const mine = get.length > 0 ? ` You get ${formatMoney(sum(get), currency)}.` : pay.length > 0 ? ` You pay ${formatMoney(sum(pay), currency)}.` : ''
+    const paying = () => (viewerId && held?.has(viewerId) ? ` ${yoursWaits(formatMoney(sum(pay), currency), viewerId, sentTo(settlements, viewerId), nameOf)}` : ` You pay ${formatMoney(sum(pay), currency)}.`)
+    const mine = get.length > 0 ? ` You get ${formatMoney(sum(get), currency)}.` : pay.length > 0 ? paying() : ''
     return `${rows.length} ${rows.length === 1 ? 'payment' : 'payments'}.${mine}`
   }
   const markOf = (t: Suggestion) => {
@@ -102,12 +108,21 @@ export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freez
           <ul aria-label="Payments to freeze" className="divide-y divide-[var(--border-subtle)]">
             {list.map((t) => {
               const words = paymentSentence(nameOf(t.from), nameOf(t.to), t.from === viewerId, t.to === viewerId, false)
+              const waits = held?.has(t.from) ? listedWaits(t.from, sentTo(settlements, t.from), viewerId, nameOf) : null
+              const mark = markOf(t)
               return (
                 <li key={`${t.from}:${t.to}`}>
                   <Row
-                    title={`${words.who} ${words.does}`}
+                    title={waits && t.from === viewerId ? `Your payment to ${nameOf(t.to)}` : `${words.who} ${words.does}`}
                     trailing={formatMoney(t.amount, currency)}
-                    meta={markOf(t) ? <Badge variant="warning" size="sm">{markOf(t)}</Badge> : undefined}
+                    meta={
+                      waits || mark ? (
+                        <>
+                          {waits && <span className="block">{waits}</span>}
+                          {mark && <Badge variant="warning" size="sm">{mark}</Badge>}
+                        </>
+                      ) : undefined
+                    }
                   />
                 </li>
               )

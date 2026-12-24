@@ -39,7 +39,7 @@ import { planDeepLink, type DeepLinkContext } from '../../../pages/tripDeepLinks
 import { blockerSentences, type LeaveBlocker } from '../../trip-lifecycle/lib/lifecycle'
 import { removalReason } from '../../people/lib/removalReason'
 import { evaluateRemovalGuard } from '../../people/lib/removalGuard'
-import { freezeDetail } from '../../../lib/queries/freezeDetail'
+import { unblocksLabel } from '../../../lib/todos/copy'
 import { heldPayers, positions } from '../../../lib/money/position'
 import { StatementSheet } from '../settle-up/statement/StatementSheet'
 import { MarkPaidSheet } from '../settle-up/MarkPaidSheet'
@@ -252,11 +252,11 @@ describe('S5: sentences to organisers', () => {
   })
 
   it('the freeze to-do counts both kinds truthfully', () => {
-    expect(freezeDetail(1, 0)).toBe('1 person has something to pay')
-    expect(freezeDetail(0, 1)).toBe('1 person has a payment waiting to be confirmed')
-    expect(freezeDetail(0, 2)).toBe('2 people have a payment waiting to be confirmed')
-    expect(freezeDetail(2, 1)).toBe('2 people have something to pay, 1 has a payment waiting to be confirmed')
-    expect(freezeDetail(1, 2)).toBe('1 person has something to pay, 2 have a payment waiting to be confirmed')
+    expect(unblocksLabel(1, 0)).toBe('1 person has something to pay')
+    expect(unblocksLabel(1, 1)).toBe('1 person has a payment waiting to be confirmed')
+    expect(unblocksLabel(2, 2)).toBe('2 people have a payment waiting to be confirmed')
+    expect(unblocksLabel(3, 1)).toBe('2 people have something to pay, 1 has a payment waiting to be confirmed')
+    expect(unblocksLabel(3, 2)).toBe('1 person has something to pay, 2 have a payment waiting to be confirmed')
   })
 })
 
@@ -315,7 +315,7 @@ describe('"My statement"', () => {
   }
 
   it('says under a held person’s figure that nothing is to be paid back yet', () => {
-    expect(said(SCENES.advance)).toContain(`You owe £40.00${CONFIRM}`)
+    expect(said(SCENES.advance)).toContain(`Ben says they sent you £40.00${CONFIRM}`)
   })
 
   it('says only the figure to a person who really owes', () => {

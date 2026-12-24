@@ -14,6 +14,8 @@ export interface Blocker {
   currency?: string
   /** The trip is archived, so nothing on it can be settled until an organiser unarchives it. */
   archived?: boolean
+  /** A balance they owe only because of money not yet confirmed (`my_pay_held`): nothing is asked of them for it. */
+  held?: boolean
 }
 
 export interface DeletionCheck {
@@ -27,7 +29,18 @@ export interface DeletionCheck {
 export async function checkAccountDeletion(): Promise<DeletionCheck> {
   const { data, error } = await callRpc<DeletionCheck>('account_deletion_check', {})
   if (error || !data) throw new Error(friendlyMessage(error))
-  return data
+  return { ...data, blockers: await markHeld(data.blockers) }
+}
+
+/** Marks the balances that are held. Only ever asked about the caller; where it cannot be told, the balance is worded as before. */
+async function markHeld(blockers: Blocker[]): Promise<Blocker[]> {
+  return Promise.all(
+    blockers.map(async (b) => {
+      if (b.kind !== 'balance' || !b.trip_id || (b.amount_minor ?? 0) >= 0) return b
+      const { data } = await callRpc<boolean>('my_pay_held', { p_trip_id: b.trip_id })
+      return data === true ? { ...b, held: true } : b
+    })
+  )
 }
 
 export type DeletionResult = { ok: true } | { ok: false; message: string; blockers: Blocker[]; signedOut?: boolean }
@@ -42,7 +55,7 @@ export async function requestDeletion(request: { action: 'delete_me' } | { actio
   return {
     ok: false,
     message: body?.error || "We couldn't delete the account. Check your connection and try again.",
-    blockers: body?.blockers ?? [],
+    blockers: request.action === 'delete_me' ? await markHeld(body?.blockers ?? []) : (body?.blockers ?? []),
     // 401: this device is no longer signed in, so pressing again can never work (usually the reply to a finished deletion was lost)
     ...(context instanceof Response && context.status === 401 && { signedOut: true }),
   }
@@ -54,6 +67,7 @@ export function blockerText(b: Blocker, subject: 'you' | 'they' = 'you'): string
   const trip = b.trip_name ?? 'a trip'
   switch (b.kind) {
     case 'balance': {
+      if (b.held && you) return `A payment to you on ${trip} is waiting to be confirmed. It has to be settled before you can delete your account.`
       const minor = b.amount_minor ?? 0
       const currency = b.currency ?? 'GBP'
       const money = formatMoneyExact(fromMinorUnits(Math.abs(minor), currency), currency)

@@ -10,7 +10,7 @@ import { formatMoneyMinor } from '../../lib/formatMoney'
 import { downloadCsv } from '../../lib/csvExport'
 import type { Trip } from '../../../../types'
 import { buildStatement } from './buildStatement'
-import { buildStatementCsv, conversionLine, notCounted, statementFilename, statementRows } from './statementCsv'
+import { buildStatementCsv, conversionLine, heldStands, notCounted, statementFilename, statementRows } from './statementCsv'
 import { SumRows } from '../../components/SumRows'
 import { displayNames } from '../../claims/claimNames'
 import { useHeldAsk } from '../useHeldAsk'
@@ -66,6 +66,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
   // somebody who owes only because of money not yet confirmed: the figure stands, and nothing is to be paid yet
   const ask = useHeldAsk(trip.id, forUserId)
   const heldLine = ask && (other ? `${paymentWaitingFor(other)}.` : ask)
+  const held = statement && heldStands(statement, other)
   /** "You paid Olivia" / "Priya paid Olivia"; received the other way round. */
   const paidLine = (direction: 'sent' | 'received', name: string) =>
     direction === 'sent' ? `${other ?? 'You'} paid ${name}` : `${name} paid ${other ?? 'you'}`
@@ -80,7 +81,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
         <div className="space-y-6">
           <div className="space-y-1">
             <p className="text-meta text-[var(--text-muted)]">Where {other ? `${other} stands` : 'you stand'}</p>
-            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{netWords(statement.headlineNetMinor, c, other)}</p>
+            <p data-testid="statement-net" className="text-heading tabular-nums text-[var(--text-primary)]">{held ?? netWords(statement.headlineNetMinor, c, other)}</p>
             {heldLine && <p className="text-meta text-[var(--text-muted)]">{heldLine}</p>}
           </div>
 
@@ -162,7 +163,7 @@ export function StatementSheet({ isOpen, onClose, trip, forUserId, forName }: St
             variant="primary"
             size="md"
             fullWidth
-            onClick={() => downloadCsv(statementFilename(trip.name, forName), buildStatementCsv(statement, { tripName: trip.name, personName: forName, other }))}
+            onClick={() => downloadCsv(statementFilename(trip.name, forName), buildStatementCsv(statement, { tripName: trip.name, personName: forName, other, heldLine }))}
           >
             Download statement (CSV)
           </Button>

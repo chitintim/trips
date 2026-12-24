@@ -119,7 +119,8 @@ function printedSums(eq: MoneyEquation): number {
     carried = figure(last.amount)
   }
   const end = sums[sums.length - 1]!.rows.slice(-1)[0]!
-  if (end.label === 'You owe') return -figure(end.amount)
+  // (a held person's sum ends in "Would go back": the same figure, worded as nothing to pay)
+  if (end.label === 'You owe' || end.label === 'Would go back') return -figure(end.amount)
   if (end.label === "You're owed" || end.label === 'More than you owed') return figure(end.amount)
   return figure(end.amount) === 0 ? 0 : NaN
 }
@@ -198,8 +199,9 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
       }
 
       // Today's line under "what this trip costs you".
+      // (a held person's line names what was sent, not a figure to pay: moneySeams.test.tsx has it)
       const line12 = payLine({ position: { kind: eq.headline.kind, view: { headline: eq2.headline, square: eq2.square }, hasExpenses: expenses.length > 0 }, frozen, organisers: ['Olivia'], viewerOrganises: false })
-      if ((eq.headline.kind === 'owe' || eq.headline.kind === 'owed') && !eq2.square) {
+      if ((eq.headline.kind === 'owe' || eq.headline.kind === 'owed') && !eq2.square && !eq.held) {
         same('12 Today pay line', said(eq.headline.kind, values(line12.text.split('.').slice(0, currency === 'JPY' ? 1 : 2).join('.'), currency)[0]))
       }
 

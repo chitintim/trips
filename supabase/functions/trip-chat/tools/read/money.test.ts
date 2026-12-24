@@ -84,10 +84,10 @@ const CASES: Array<[string, Any[], Any[], Any[], Any[]?]> = [
     ['owed', 140, "You're owed £140.00", "That's the £100.00 you were owed, plus £40.00 you sent Sam, which they'd be paying back. Sam hasn't confirmed the £40.00 yet. If you didn't send it, take it back in Settle up and you're owed £100.00."]],
   ['waiting, more than the debt', [sent('sam', 'olivia', 150)],
     ['overpaid', 50, "You've sent £50.00 more than you owe", 'You owed £100.00 and sent Olivia £150.00. The £50.00 is owed back to you once Olivia confirms the payment arrived.'],
-    ['owe', 50, 'You owe £50.00', "You were owed £100.00 and Sam says they sent you £150.00, so £50.00 would go back. If it arrived, you owe £50.00 back. If it didn't, you're owed £100.00 again once Sam takes it back. Nothing to pay back until you've confirmed it."]],
+    ['owe', 50, 'Sam says they sent you £150.00', "You were owed £100.00 and Sam says they sent you £150.00, so £50.00 would go back. If it arrived, you owe £50.00 back. If it didn't, you're owed £100.00 again once Sam takes it back. Nothing to pay back until you've confirmed it."]],
   ['waiting, no debt', [sent('sam', 'olivia', 40)],
     ['overpaid', 40, "You've sent £40.00 more than you owe", "You didn't owe anything and sent Olivia £40.00. It's owed back to you once Olivia confirms it arrived."],
-    ['owe', 40, 'You owe £40.00', "You were all square and Sam says they sent you £40.00, so that would go back. If it arrived, you owe £40.00. If it didn't, you're all square again once Sam takes it back. Nothing to pay back until you've confirmed it."], []],
+    ['owe', 40, 'Sam says they sent you £40.00', "You were all square and Sam says they sent you £40.00, so that would go back. If it arrived, you owe £40.00. If it didn't, you're all square again once Sam takes it back. Nothing to pay back until you've confirmed it."], []],
   ['disputed, part', [sent('sam', 'olivia', 40, { receipt_disputed_at: '2026-08-03T00:00:00Z' })],
     ['owe', 60, 'You owe £60.00', "That's the £100.00 you owed, less £40.00 you sent Olivia. Olivia says it hasn't arrived. It still counts for now, so nobody asks you for it twice. If you didn't send it, take it back in Settle up and you owe £100.00."],
     ['owed', 60, "You're owed £60.00", "That's the £100.00 you were owed, less £40.00 you said hasn't arrived. It still counts until Sam answers. If they take it back, you're owed £100.00."]],
@@ -105,7 +105,7 @@ Deno.test('the headline says the ruled figure for every case of review 115 secti
 
 Deno.test('a disputed payment that turns the debt round: the receiver who owes is told not to pay that part yet', () => {
   const h = headline('olivia', [sent('sam', 'olivia', 150, { receipt_disputed_at: '2026-08-03T00:00:00Z' })])
-  assertEquals(h.slice(0, 3), ['owe', 50, 'You owe £50.00'])
+  assertEquals(h.slice(0, 3), ['owe', 50, 'Sam says they sent you £150.00'])
   assertEquals(h[3], "You were owed £100.00 and Sam says they sent you £150.00, so £50.00 would go back. It still counts until Sam answers. If they take it back, you're owed £100.00.")
 })
 

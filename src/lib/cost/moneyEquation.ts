@@ -110,7 +110,7 @@ export interface PositionHeadline {
   kind: PositionHeadlineKind
   /** The amount in the headline (0 for settled). */
   amount: number
-  /** "You owe £120" | "£120.00 sent, waiting for Sam to confirm" | "You're owed £84" | "Sam says they sent you £84.00" | "All square" (lib/money/positionWords). */
+  /** "You owe £120" | "£120.00 sent, waiting for Sam to confirm" | "You're owed £84" | "Sam says they sent you £84.00" (also to a held person) | "All square" (lib/money/positionWords). */
   text: string
   /** What the figure is made of while something is waiting ("That's the £100.00 you owed, less …"), else null. */
   why: string | null
@@ -344,7 +344,9 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     minor: toMinorUnits(p.amount, baseCurrency),
     disputed: !!p.disputed,
   }))
+  const held = heldPayers({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }).has(currentUserId)
   const wordsInput: PositionWordsInput = {
+    held,
     currency: baseCurrency,
     // without the waiting payments, so that what is printed adds up to the figure (also where old pennies were settled by a freeze)
     ledgerMinor: standsMinor - minorOf(sentRows) + minorOf(receivedRows),
@@ -405,7 +407,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     net,
     position: fromMinorUnits(standsMinor, baseCurrency),
     kind,
-    held: heldPayers({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }).has(currentUserId),
+    held,
     ledgerAmount,
     carriedOver,
     excludedForeign,

@@ -7,15 +7,17 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ me: 'anna', expenses: [] as unknown[], settlements: [] as unknown[] }))
-const people = vi.hoisted(() => ['anna', 'ben'].map((id) => ({ user_id: id, role: 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
+const people = vi.hoisted(() => ['anna', 'ben', 'cal'].map((id) => ({ user_id: id, role: 'participant', active: true, confirmation_status: 'confirmed', user: { id, full_name: `${id[0]!.toUpperCase()}${id.slice(1)} Person` } })))
 const trip = vi.hoisted(() => ({ id: 't', base_currency: 'GBP', start_date: '2027-03-01', end_date: '2027-03-07', status: 'booking_details', confirmation_enabled: false, settlement_snapshot: null }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: state.me } }) }))
 vi.mock('../../../hooks/useTripPermissions', () => ({ useTripPermissions: () => ({ canManageTrip: false }) }))
 vi.mock('../money-space/useMoneyInputsSettled', () => ({ useMoneyInputsSettled: () => true }))
-vi.mock('../../../lib/queries/useTrip', () => ({ useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }), useTrips: () => ({ data: [] }) }))
+vi.mock('../../../lib/queries/useTrip', () => ({ useTrip: () => ({ data: trip }), useParticipants: () => ({ data: people }), useAllParticipants: () => ({ data: people }), useTrips: () => ({ data: [] }) }))
 vi.mock('../../../lib/queries/useExpenses', () => ({ useExpenses: () => ({ data: { expenses: state.expenses } }) }))
 vi.mock('../../../lib/queries/useSettlements', () => ({ useSettlements: () => ({ data: state.settlements }), useSettlementCarryovers: () => ({ data: [] }) }))
 // The assistant's money tool is a server file: its one Deno-style import is pointed at the same library.
+// the statement sheet's words, drawn where it stands (a sheet needs a browser to be drawn elsewhere)
+vi.mock('../../../components/ui', async (original) => ({ ...(await original<Record<string, unknown>>()), Modal: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock('npm:zod@3', async () => await import('zod'))
 
 import { MoneyNowSection, SettleStatusCard } from '../../today/components/SettleStatusCard'
@@ -27,12 +29,14 @@ import { buildMoneyPositionView } from '../money-space/moneyPositionView'
 import { explainMoneyPosition } from '../../../lib/cost/moneyEquation'
 import { settleStatement } from '../settle-up/settleStatement'
 import { lookAlikeCards } from '../settle-up/confirmPayments'
-import { statementRows } from '../settle-up/statement/statementCsv'
+import { buildStatementCsv, statementRows } from '../settle-up/statement/statementCsv'
+import { StatementSheet } from '../settle-up/statement/StatementSheet'
 import { buildStatement } from '../settle-up/statement/buildStatement'
 import { computeInfo, computeTodos } from '../../../lib/todos/computeTodos'
 import { moneyForTodos } from '../../../lib/queries/useTodos'
 import type { TripSnapshot } from '../../../lib/todos/types'
 import type { Trip } from '../../../types'
+import heldCases from '../../../../supabase/functions/_shared/money/heldCases.json'
 
 /** The words of a piece of the screen as they are read, from its markup (node, not a browser: the server file next to it needs node). */
 const words = (html: string) => html.replace(/<\/(p|h2|h3|div|button|li)>/g, ' ').replace(/<[^>]*>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
@@ -41,6 +45,9 @@ const words = (html: string) => html.replace(/<\/(p|h2|h3|div|button|li)>/g, ' '
 const ASSISTANT = '../../../../supabase/functions/trip-chat/tools/read/money'
 interface Assistant {
   computeMoney: (data: unknown) => unknown
+  computeMyMoneyLine: (ctx: unknown) => Promise<string | null>
+  getMyMoneyTool: { run: (input: unknown, ctx: unknown) => Promise<{ content: unknown }> }
+  getBalancesTool: { run: (input: unknown, ctx: unknown) => Promise<{ content: unknown }> }
   myMoneyHeadline: (m: unknown, ctx: unknown) => { text: string; note: string | null }
   heldSentence: (m: unknown, userId: string) => string | null
 }
@@ -64,6 +71,9 @@ interface Said {
   cost: string
   statement: ReturnType<typeof settleStatement>
   statementLast: string
+  sheet: string
+  csv: string
+  sums: string
   assistant: { text: string; held: string | null }
   payees: string[]
   todos: string[]
@@ -74,8 +84,8 @@ async function surfaces(me: string, expenses: unknown[], settlements: unknown[])
   state.me = me
   state.expenses = expenses
   state.settlements = settlements
-  const names = { anna: 'Anna', ben: 'Ben' }
-  const equation = explainMoneyPosition({ expenses: expenses as never, settlements: settlements as never, participantUserIds: ['anna', 'ben'], currentUserId: me, baseCurrency: 'GBP', names })
+  const names = { anna: 'Anna', ben: 'Ben', cal: 'Cal' }
+  const equation = explainMoneyPosition({ expenses: expenses as never, settlements: settlements as never, participantUserIds: ['anna', 'ben', 'cal'], currentUserId: me, baseCurrency: 'GBP', names })
   const view = buildMoneyPositionView(equation)
   const text = (node: React.ReactElement) => {
     const html = renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>)
@@ -94,9 +104,9 @@ async function surfaces(me: string, expenses: unknown[], settlements: unknown[])
   const server = (await import(/* @vite-ignore */ ASSISTANT)) as Assistant
   const m = server.computeMoney({ trip: { base_currency: 'GBP', settlement_snapshot: null }, participants: people.map((p) => ({ user_id: p.user_id })), expenses, settlements, carryovers: [] })
   const roster = people.map((p) => ({ userId: p.user_id, name: p.user.full_name }))
-  const statement = buildStatement({ userId: me, expenses: expenses as never, settlements: settlements as never, carryovers: [], participantIds: ['anna', 'ben'], baseCurrency: 'GBP', nameOf: (id) => names[id as 'anna'], frozen: false })
+  const statement = buildStatement({ userId: me, expenses: expenses as never, settlements: settlements as never, carryovers: [], participantIds: ['anna', 'ben', 'cal'], baseCurrency: 'GBP', nameOf: (id) => names[id as 'anna'], frozen: false })
   const last = statementRows(statement, null).slice(-1)[0]!
-  const snapshot = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses, settlements, travelEvents: [], bookings: [], ...moneyForTodos(trip as never, ['anna', 'ben'], expenses as never, settlements as never, [], NOW) } as unknown as TripSnapshot
+  const snapshot = { trip, participants: people, allParticipants: people, sections: [], votes: [], passes: [], actions: [], checklists: [], expenses, settlements, travelEvents: [], bookings: [], ...moneyForTodos(trip as never, ['anna', 'ben', 'cal'], expenses as never, settlements as never, [], NOW) } as unknown as TripSnapshot
   return {
     headline: view.headline,
     money: money.all,
@@ -105,6 +115,9 @@ async function surfaces(me: string, expenses: unknown[], settlements: unknown[])
     cost: payLine({ position: { kind: equation.headline.kind, view, hasExpenses: expenses.length > 0 }, frozen: false }).text,
     statement: settleStatement({ equation, view, frozen: false, paymentsDone: false }),
     statementLast: `${last.label} ${last.amount}`,
+    sheet: text(<StatementSheet isOpen onClose={() => {}} trip={trip as unknown as Trip} forUserId={me} forName={names[me as 'anna']} />).all,
+    csv: buildStatementCsv(statement, { tripName: 'Trip', personName: names[me as 'anna'], heldLine: view.held?.ask }),
+    sums: JSON.stringify(view.sums),
     assistant: { text: server.myMoneyHeadline(m, { userId: me, roster }).text, held: server.heldSentence(m, me) },
     payees,
     todos: [...computeTodos(snapshot, me, NOW).map((t) => `${t.kind}: ${t.title}`), ...computeInfo(snapshot, me, NOW).map((t) => `info: ${t.text}`)],
@@ -117,7 +130,9 @@ describe('(a) one person, one set of words', () => {
     ['owes', 'ben', paidByAnna(100), [], 'You owe £100.00'],
     ['is owed', 'anna', paidByAnna(100), [], "You're owed £100.00"],
     ['square', 'ben', paidByAnna(100), [pay('a', 'ben', 'anna', 100, 'confirmed')], 'All square'],
-    ['held', 'anna', [], [pay('a', 'ben', 'anna', 40, 'marked_paid')], 'You owe £40.00'],
+    ['held', 'anna', [], [pay('a', 'ben', 'anna', 40, 'marked_paid')], 'Ben says they sent you £40.00'],
+    ['held, two senders', 'anna', [], [pay('a', 'ben', 'anna', 40, 'marked_paid'), pay('bb', 'cal', 'anna', 25, 'marked_paid')], 'Ben and Cal say they sent you £65.00'],
+    ['held, a look-alike pair', 'anna', [], [pay('a', 'ben', 'anna', 40, 'marked_paid'), pay('b', 'ben', 'anna', 40, 'marked_paid')], 'Ben says they sent you £40.00'],
     ['overpaid', 'ben', paidByAnna(100), [pay('a', 'ben', 'anna', 150, 'marked_paid')], "You've sent £50.00 more than you owe"],
   ]
   it.each(STATES)('%s', async (name, me, expenses, settlements, headline) => {
@@ -129,12 +144,22 @@ describe('(a) one person, one set of words', () => {
     else expect(said.row).toContain('All square')
     expect(said.statement.headline).toBe(headline)
     expect(said.assistant.text).toBe(headline)
-    const held = name === 'held'
+    // (the statement sheet words money sent past a debt as the sum's result, as its last row does: not part of the held ruling)
+    if (name !== 'overpaid') expect(said.sheet).toContain(headline)
+    const held = name.startsWith('held')
+    if (held) {
+      // nothing they can read says they owe, or that they are square
+      for (const [where, what] of Object.entries({ money: said.money, card: said.card, row: said.row, cost: said.cost, sheet: said.sheet, csv: said.csv, sums: said.sums, settle: JSON.stringify(said.statement), assistant: said.assistant.text, todos: said.todos.join(' ') })) {
+        expect(what, where).not.toMatch(/You owe\b|you owe\)|All square|Nobody owes|you owe nothing/)
+      }
+      expect(said.statementLast).toMatch(/^Would go back /)
+      expect(said.csv).toContain(`Where you stand,${headline}. ${CONFIRM}`)
+    }
     // held: Today's card and the assistant say the same sentence; the cost row says what there is to confirm in its place
     expect(said.assistant.held).toBe(held ? CONFIRM : null)
     expect(said.card.includes(CONFIRM)).toBe(held)
     expect(said.row.includes(CONFIRM)).toBe(held)
-    if (held) expect(said.cost).toBe(`Ben says they sent you £40.00. ${CONFIRM}`)
+    if (held) expect(said.cost).toBe(`${headline}. ${CONFIRM}`)
     if (name === 'owes') expect(said.cost).toContain('You can pay now')
   })
 })
@@ -146,17 +171,18 @@ describe('(b) after "Only one arrived"', () => {
 
   it('the receiver is held: the figure, why nothing is asked, and nothing to press that pays', async () => {
     const said = await surfaces('anna', expenses, answered)
-    expect(said.headline).toBe('You owe £30.00')
-    for (const where of [said.money, said.card, said.row]) {
-      expect(where).toContain('You owe £30.00')
+    expect(said.headline).toBe('Ben says they sent you £30.00')
+    for (const where of [said.money, said.card, said.row, said.sheet]) {
+      expect(where).toContain('Ben says they sent you £30.00')
+      expect(where).not.toContain('You owe')
       expect(where).toContain(DISPUTED)
       expect(where).not.toMatch(ASKS_TO_PAY)
     }
     expect(said.money).toContain('It still counts until Ben answers.')
     expect(said.cost).toBe(`Ben says they sent you £30.00. ${DISPUTED}`)
     expect(said.statement.lines).toContain(DISPUTED)
-    expect(said.statementLast).toBe('You owe £30.00')
-    expect(said.assistant).toEqual({ text: 'You owe £30.00', held: DISPUTED })
+    expect(said.statementLast).toBe('Would go back £30.00')
+    expect(said.assistant).toEqual({ text: 'Ben says they sent you £30.00', held: DISPUTED })
     expect(said.payees).toEqual([])
     expect(said.filledSettleUp).toBe(false)
     expect(said.todos.filter((t) => /^(pay|confirm_payment|info)/.test(t))).toEqual([])
@@ -179,5 +205,18 @@ describe('(b) after "Only one arrived"', () => {
     expect(said.payees).toEqual([])
     expect(said.todos.some((t) => t.startsWith('respond_payment'))).toBe(true)
     expect(said.todos.filter((t) => /^(pay|info)/.test(t))).toEqual([])
+  })
+})
+
+describe('(c) the shared held cases: the app and the assistant read the same headline', () => {
+  it.each(heldCases.cases.filter((c) => (c.held as string[]).includes(c.payer)))('$name', async (c) => {
+    const server = (await import(/* @vite-ignore */ ASSISTANT)) as Assistant
+    const names = { sam: 'Sam', olivia: 'Olivia' } as Record<string, string>
+    const sender = c.payer === 'sam' ? 'Olivia' : 'Sam'
+    const want = (c as { headline?: string }).headline!.replace('{name}', sender)
+    const equation = explainMoneyPosition({ expenses: c.expenses as never, settlements: c.settlements as never, participantUserIds: heldCases.people, currentUserId: c.payer, baseCurrency: 'GBP', names })
+    expect(buildMoneyPositionView(equation).headline).toBe(want)
+    const m = server.computeMoney({ trip: { base_currency: 'GBP', settlement_snapshot: null }, participants: heldCases.people.map((u) => ({ user_id: u })), expenses: c.expenses, settlements: c.settlements, carryovers: [] })
+    expect(server.myMoneyHeadline(m, { userId: c.payer, roster: heldCases.people.map((u) => ({ userId: u, name: names[u] })) }).text).toBe(want)
   })
 })

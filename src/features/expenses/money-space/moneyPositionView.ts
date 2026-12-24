@@ -7,7 +7,7 @@
 import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import { formatMoney } from '../../../lib/money/format'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
-import { positionSums, positionWords, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
+import { positionSums, saysTheySent, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
 import { HELD_CONFIRM, HELD_DISPUTED } from '../lib/heldWords'
 import type { MoneyEquation } from '../../../lib/cost/moneyEquation'
 
@@ -51,7 +51,7 @@ export interface MoneyPositionView {
 }
 
 export interface HeldView {
-  /** "Ben says they sent you £40.00". */
+  /** "Ben says they sent you £40.00": also their headline. */
   said: string
   /** Why nothing is asked, in one sentence. */
   ask: string
@@ -62,11 +62,9 @@ export interface HeldView {
 function heldOfView(eq: MoneyEquation): HeldView | null {
   if (!eq.held) return null
   const received = eq.words.waiting.filter((p) => p.direction === 'received')
-  // the headline for money that is only waiting for them: "Ben says they sent you £40.00"
-  const said = positionWords({ ...eq.words, ledgerMinor: 0, positionMinor: 0, waiting: received, lookAlikes: [] }).headline
   const disputed = received.length > 0 && received.every((p) => p.disputed)
   const ask = disputed ? HELD_DISPUTED : HELD_CONFIRM
-  return { said, ask, note: disputed || eq.words.lookAlikes.length > 0 ? ask : null }
+  return { said: saysTheySent(received, eq.currency), ask, note: disputed || eq.words.lookAlikes.length > 0 ? ask : null }
 }
 
 export const duplicatePaymentsHint = (count: number) => `${lookAlikeLead(count)} look the same`
@@ -96,7 +94,8 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
   const money = (v: number) => formatMoney(v, cur, { mode: 'exact' })
   const h = eq.headline
   const square = h.kind === 'settled' && !eq.stale
-  const tone: PositionTone = square ? 'settled' : h.kind === 'owe' || h.kind === 'overpaid' ? 'owe' : h.kind === 'owed' ? 'owed' : 'waiting'
+  // a held person's headline is a sentence, not a figure owed
+  const tone: PositionTone = square ? 'settled' : eq.held ? 'waiting' : h.kind === 'owe' || h.kind === 'overpaid' ? 'owe' : h.kind === 'owed' ? 'owed' : 'waiting'
   const stale = h.stale ?? null
   const sums = sumsOf(eq)
 

@@ -42,8 +42,9 @@ describe("the statement's printed rows", () => {
           expect(sum, `${n} ${userId}`).toBe(last.minor)
           const stood = stands.get(userId) ?? 0
           expect(last.amount).toBe(formatMoneyMinor(Math.abs(stood), currency))
-          const you = stood < 0 ? 'You owe' : stood > 0 ? "You're owed" : 'All square'
-          const them = stood < 0 ? 'Priya owes' : stood > 0 ? 'Priya is owed' : 'All square'
+          // somebody held reads the same figure as what would go back, never as owing
+          const you = stood < 0 ? (st.held ? 'Would go back' : 'You owe') : stood > 0 ? "You're owed" : 'All square'
+          const them = stood < 0 ? (st.held ? 'Would go back' : 'Priya owes') : stood > 0 ? 'Priya is owed' : 'All square'
           expect(last.label).toBe(other ? them : you)
           expect([last.sign, last.spoken]).toEqual(['=', 'comes to'])
           for (const r of rows) expect(r.minor).toBeGreaterThanOrEqual(0)

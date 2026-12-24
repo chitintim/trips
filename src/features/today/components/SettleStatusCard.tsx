@@ -20,6 +20,7 @@ const frozen = (trip: Trip) => trip.settlement_snapshot != null
 /** The amount is always in the title, and what is owed names who it goes to: "You owe £1,205.45 to Olivia". Any other position keeps Money's words. */
 function title({ view, kind, amount, currency }: MoneyPosition, payees: string[]): string {
   if (view.square) return 'All square'
+  if (view.held) return view.headline
   const figure = formatMoney(amount, currency, { mode: 'exact' })
   if (kind === 'owe') return `You owe ${figure}${payees.length === 1 ? ` to ${payees[0]}` : payees.length > 1 ? ` to ${payees.length} people` : ''}`
   if (kind === 'owed') return `You're owed ${figure}`

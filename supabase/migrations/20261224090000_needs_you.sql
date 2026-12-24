@@ -64,8 +64,9 @@ END
 $$;
 
 -- Am I asked to pay on this trip, or do I owe only through money not yet confirmed (heldPayers, src/lib/money/position.ts)? About the signed-in person only.
--- True = held: below zero now, and not below zero with the waiting payments left out. The position rule (_trip_position_minor) arrives with
--- 20261224140000; until it is applied this answers false and the badge is as before.
+-- True = held: below zero now, and not below zero with the waiting payments made TO me (money somebody says they sent me, which I have not confirmed) left out;
+-- my own sent payments still count. The position rule (_trip_position_minor) arrives with 20261224140000; until it is applied this answers false and the badge is
+-- as before. False at once for somebody with no place on the trip, so nothing is worked out for an id a stranger picked.
 CREATE OR REPLACE FUNCTION public.my_pay_held(p_trip_id uuid)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -78,14 +79,15 @@ DECLARE
   v_now numeric;
   v_before numeric;
 BEGIN
-  IF v_uid IS NULL OR to_regprocedure('public._trip_position_minor(uuid)') IS NULL THEN
+  IF v_uid IS NULL OR to_regprocedure('public._trip_position_minor(uuid,uuid)') IS NULL
+     OR NOT EXISTS (SELECT 1 FROM public.trip_participants tp WHERE tp.trip_id = p_trip_id AND tp.user_id = v_uid) THEN
     RETURN false;
   END IF;
   SELECT coalesce(sum(p.minor), 0) INTO v_now FROM public._trip_position_minor(p_trip_id) p WHERE p.user_id = v_uid;
   IF v_now >= 0 THEN
     RETURN false;
   END IF;
-  SELECT coalesce(sum(l.net_minor), 0) INTO v_before FROM public.trip_ledger_minor(p_trip_id) l WHERE l.user_id = v_uid;
+  SELECT coalesce(sum(p.minor), 0) INTO v_before FROM public._trip_position_minor(p_trip_id, v_uid) p WHERE p.user_id = v_uid;
   RETURN v_before >= 0;
 END
 $$;

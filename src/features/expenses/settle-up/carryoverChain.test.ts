@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import { carryOffers } from './carryOffers'
-import { heldPayers } from './heldPayments'
 import { carriedOutAsLines } from '../../../lib/money/carried'
 import { positions } from '../../../lib/money/position'
 
@@ -30,14 +29,24 @@ const expense = (trip: number, n: number, payer: string, minor: number, currency
   } as unknown as ExpenseWithDetails
 }
 
-/** Somebody on trip `i` owes only because of money not yet confirmed (the rule Settle up asks by). */
-const holds = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>
-  heldPayers({
+/**
+ * Somebody on trip `i` owes only because of money not yet confirmed (the rule Settle up asks by). Worked out here, not asked of heldPayers: they owe, and
+ * would not if what the other says they sent them, not yet confirmed, were not counted. Payments here are days apart, so none looks like another.
+ */
+const holds = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) => {
+  const unit = currency === 'JPY' ? 1 : 100
+  const at = positions({
     ...trips[i]!,
     carryovers: [...carried.filter((c) => c.trip_id === `t${i}`), ...carriedOutAsLines(`t${i}`, carried, trips.map((_, n) => ({ id: `t${n}`, base_currency: currency })), [ME, SAM])],
     participantIds: [ME, SAM],
     baseCurrency: currency,
-  }).size > 0
+  })
+  return [ME, SAM].some((p) => {
+    const incoming = trips[i]!.settlements.filter((r) => r.to_user_id === p && r.status === 'marked_paid').reduce((a, r) => a + Math.round(Number(r.amount) * unit), 0)
+    const now = at.get(p) ?? 0
+    return now < 0 && now + incoming >= 0
+  })
+}
 
 /** What one trip offers: the same function the screen uses. */
 const offered = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>

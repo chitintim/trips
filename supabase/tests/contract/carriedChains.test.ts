@@ -14,7 +14,8 @@ import { computeRemainingSuggestions, buildSnapshot } from '../../../src/feature
 import { buildSettleUpPeople } from '../../../src/features/expenses/settle-up/settleUpPeople'
 import { buildFreezeSuggestions, knownPaidIds } from '../../../src/features/expenses/settle-up/settlementFreeze'
 import { fetchSettlementCarryovers, type SettlementCarryover } from '../../../src/lib/queries/useSettlements'
-import { fromMinorUnits, toMinorUnits } from '../../../src/lib/money/minorUnits'
+import { fromMinorUnits, toMinorUnits, toMinorUnits } from '../../../src/lib/money/minorUnits'
+import heldCases from '../../functions/_shared/money/heldCases.json'
 import { moneyOf } from './live'
 import { ADMIN, ANNA, BEN, CAT, DAN, ORG, buildWorld, iso, sb, seedTrip, uuid } from './world'
 
@@ -157,6 +158,24 @@ describe('the database never takes a carried debt nobody owes', () => {
     return { data: data as T, error }
   }
 
+  // the shared held cases (heldCases.json: the app's and the server's tests read the same file): my_pay_held and the carry ceiling give the same answer
+  it.each(heldCases.cases)('held case, at the database: $name', async (c) => {
+    const who: Record<string, string> = { sam: ANNA, olivia: ORG }
+    const src = await seedTrip([ANNA], { status: 'trip_completed', start: -20, end: -15, currency: 'GBP' })
+    const target = await seedTrip([ANNA], { currency: 'GBP' })
+    for (const e of c.expenses) {
+      const id = uuid()
+      await sb.admin(`insert into public.expenses(id, trip_id, paid_by, amount, currency, description, payment_date) values ($1,$2,$3,$4,'GBP','r',$5)`, [id, src, who[e.paid_by], e.amount, iso(-16)])
+      for (const sp of e.splits) await sb.admin(`insert into public.expense_splits(expense_id, user_id, amount) values ($1,$2,$3)`, [id, who[sp.user_id], sp.amount])
+    }
+    for (const r of c.settlements) await sb.admin(`insert into public.settlements(trip_id, from_user_id, to_user_id, amount, currency, status, settled_at, created_by, receipt_disputed_at) values ($1,$2,$3,$4,'GBP',$5,now(),$2,$6)`, [src, who[r.from_user_id], who[r.to_user_id], r.amount, r.status, r.receipt_disputed_at])
+    const payer = who[c.payer]!
+    const held = (c.held as string[]).includes(c.payer)
+    expect((await as(payer, 'my_pay_held', { p_trip_id: src })).data).toBe(held)
+    // one penny of the payer's debt to the other: refused for a held payer, taken for anybody else who owes
+    expect(await wouldTake(ORG, target, src, payer, who[c.receiver]!, 1, 'GBP')).toBe(held ? 'carry_more_than_owed' : 'taken')
+  })
+
   interface ChainTrip { id: string; ids: string[]; currency: string; fewest: boolean }
 
   async function source(currency: 'GBP' | 'JPY', everyone: string[]): Promise<ChainTrip> {
@@ -226,7 +245,7 @@ describe('the database never takes a carried debt nobody owes', () => {
 
   it('takes every offer of the app, refuses a unit more, and refuses anything when either is square, organisers and site admins too', async () => {
     const wrong: unknown[] = []
-    const n = { chains: 0, offers: 0, over: 0, square: 0, carried: 0 }
+    const n = { chains: 0, offers: 0, over: 0, square: 0, carried: 0, held: 0 }
     for (let c = 0; c < 64 && !wrong.length; c++) {
       const currency = c % 2 === 0 ? 'GBP' : 'JPY'
       const everyone = CROWD.slice(0, 3 + roll(3))
@@ -246,7 +265,17 @@ describe('the database never takes a carried debt nobody owes', () => {
 
           const sums = { expenses: s.expenses, settlements: s.settlements, participantIds: t.ids, baseCurrency: currency, carryovers: s.carryovers, frozen: s.frozen }
           const at = positions(sums)
-          const held = heldPayers(sums)
+          // Held, worked out here rather than asked of heldPayers: they owe, and would not if what others say they sent them (not yet confirmed) were not counted.
+          // Look-alikes (same pair and amount; every payment here is made within the hour) count once, and not at all beside one that arrived.
+          const held = new Set(t.ids.filter((p) => {
+            const incoming = new Map<string, number>()
+            for (const r of s.settlements) if (r.to_user_id === p && r.status === 'marked_paid') incoming.set(`${r.from_user_id}:${r.amount}`, toMinorUnits(r.amount, currency))
+            for (const r of s.settlements) if (r.to_user_id === p && r.status === 'confirmed') incoming.delete(`${r.from_user_id}:${r.amount}`)
+            const now = at.get(p) ?? 0
+            return now < 0 && now + [...incoming.values()].reduce((a, v) => a + v, 0) >= 0
+          }))
+          for (const p of t.ids) if (held.has(p) !== heldPayers(sums).has(p)) wrong.push({ c, step, k, what: 'held', p, at: at.get(p) })
+          if (held.size) n.held++
           const taken = new Set((await sb.admin<{ k: string }>(`select from_user_id || '>' || to_user_id as k from public.settlement_carryovers where source_trip_id = $1`, [t.id])).map((r) => r.k))
           const offered = new Map(t.ids.map((me) => [me, carryOffers(s, me)]))
           for (const from of t.ids) for (const to of t.ids) {
@@ -297,6 +326,7 @@ describe('the database never takes a carried debt nobody owes', () => {
     expect(n.offers).toBeGreaterThan(100)
     expect(n.square).toBeGreaterThan(1000)
     expect(n.carried).toBeGreaterThan(20)
+    expect(n.held).toBeGreaterThan(0)
   }, 900_000)
 
   it('refuses a line unless both people are on both trips, whoever asks', async () => {

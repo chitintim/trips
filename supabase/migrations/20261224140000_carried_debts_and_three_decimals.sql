@@ -13,11 +13,15 @@ SET LOCAL statement_timeout = '60s';
 --   3. WHO MAY CARRY WHAT (review 143 items 8 and 18). Because a line now changes the trip it came from, NOBODY signed in, organiser of either trip or site admin included,
 --      can write one unless both people are on this trip and on the source trip (hint not_allowed; somebody who has left the source trip still counts there) and the
 --      source trip's position between them supports the amount (hint carry_more_than_owed): at most greatest(0, least(-position(from), position(to))), so nothing at all
---      when either is square, or when the payer owes only through money not yet confirmed. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
+--      when either is square, or when the payer owes only through money sent to them that they have not confirmed. The position is the app's one rule (_trip_position_minor: the ledger, plus payments still waiting with a look-alike pair counted once,
 --      less a frozen trip's few units of old rounding). A line must be in the currency both trips count in. This holds for the function and for a direct insert; a call
 --      with no signed-in person is not checked, as before.
+--      Somebody who may not write the line at all (does not organise this trip, cannot see the source trip, or names another writer) gets the row rule's own refusal
+--      before anything about the trips or the money is read (a_carry_caller, the first trigger to run): no error tells them a figure.
 --      On a FROZEN source trip the listed payments that are still only proposals ("suggested") stop asking for what was carried: each is lowered to what its payer still
---      owes and its receiver is still owed there, or removed. The to-do, the attention list and the payment reminder all read those rows. The trip stays frozen.
+--      owes and its receiver is still owed there, or removed. The to-do, the attention list and the payment reminder all read those rows. The trip stays frozen. Where that
+--      would leave somebody there owed, and somebody else owing, with nothing listed between them, a payment between the two is listed instead. Changing the list
+--      takes somebody who organises the source trip (hint not_allowed). If it still would not cover everybody it did, the line is refused (hint carry_breaks_list).
 --   4. The error log stores no invite code: "/join/<code>" in a report's address, message or stack loses the code (security review 127, note 7).
 --
 -- DEPENDS ON: 20261221130000 (the ledger) and 20261223150000 (add_settlement_carryover). NOT on the money lockdown: before or after it.
@@ -224,12 +228,41 @@ CREATE POLICY "Participants of the source trip can view carried balances" ON pub
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 3. Who may carry what
 -- ---------------------------------------------------------------------------------------------------------------------
+-- First of all, and before anything is read: a caller who may not write this line is told what the row rule would tell them, whatever the figures, the people or
+-- the trips. Row triggers run before the row rule and in name order, and the later ones (deleted account, frozen trip, the ceiling below) answer out of data this
+-- caller may not read; this one is named to run first. It asks only what the insert rule asks (20260707110000), and it raises rather than leaving the refusal to
+-- the rule, so it also holds for a database function a signed-in person calls. Like guard_frozen_trip_money it goes by the role the request runs as, so the
+-- service role and the database's owner are not checked (the row rule does not bind them either). An anonymous request is refused before any trigger runs.
+CREATE OR REPLACE FUNCTION public.guard_carry_caller()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF coalesce(current_setting('role', true), '') NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+  IF v_uid IS NOT NULL AND NEW.created_by IS NOT DISTINCT FROM v_uid
+     AND coalesce(public.is_trip_organizer(NEW.trip_id, v_uid), false) AND coalesce(public.can_view_trip(NEW.source_trip_id, v_uid), false) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'new row violates row-level security policy for table "settlement_carryovers"' USING ERRCODE = '42501';
+END
+$$;
+REVOKE ALL ON FUNCTION public.guard_carry_caller() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS a_carry_caller ON public.settlement_carryovers;
+CREATE TRIGGER a_carry_caller BEFORE INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.guard_carry_caller();
+
 DROP FUNCTION IF EXISTS public._pair_owed_minor(uuid, uuid, uuid);   -- an earlier draft of this file checked a figure between two people
 
 -- Where each person stands on a trip, the app's one position rule (src/lib/money/position.ts), in minor units of the trip currency (below zero = owes): the ledger,
 -- every payment still waiting counted as sent (two that look like the same one, each within 24 hours of the one before, count once, and not at all when one of
--- them has arrived), and on a frozen trip a few units of old rounding as square.
-CREATE OR REPLACE FUNCTION public._trip_position_minor(p_trip_id uuid)
+-- them has arrived), and on a frozen trip a few units of old rounding as square. p_without_to leaves out the waiting payments made TO that one person, everything
+-- else counted the same (heldPayers asks it: would they owe without money they have not confirmed?). NULL leaves nothing out.
+CREATE OR REPLACE FUNCTION public._trip_position_minor(p_trip_id uuid, p_without_to uuid)
 RETURNS TABLE (user_id uuid, minor numeric)
 LANGUAGE sql
 STABLE
@@ -265,7 +298,7 @@ AS $$
   ),
   waiting AS (
     SELECT n.from_user_id, n.to_user_id, n.units FROM numbered n, t
-     WHERE n.status = 'marked_paid' AND n.currency = t.base AND n.nth = 1 AND NOT n.one_arrived
+     WHERE n.status = 'marked_paid' AND n.currency = t.base AND n.nth = 1 AND NOT n.one_arrived AND n.to_user_id IS DISTINCT FROM p_without_to
   ),
   stands AS (
     SELECT m.uid, sum(m.d) AS n FROM (
@@ -285,6 +318,17 @@ AS $$
                 AND NOT EXISTS (SELECT 1 FROM public.settlements x WHERE x.trip_id = p_trip_id AND x.status = 'suggested' AND (x.from_user_id = s.uid OR x.to_user_id = s.uid))
            THEN 0 ELSE s.n END
     FROM stands s, t
+$$;
+REVOKE ALL ON FUNCTION public._trip_position_minor(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._trip_position_minor(p_trip_id uuid)
+RETURNS TABLE (user_id uuid, minor numeric)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT p.user_id, p.minor FROM public._trip_position_minor(p_trip_id, NULL::uuid) p
 $$;
 REVOKE ALL ON FUNCTION public._trip_position_minor(uuid) FROM PUBLIC, anon, authenticated;
 
@@ -327,8 +371,8 @@ BEGIN
   SELECT coalesce(t.base_currency, 'GBP') INTO v_source_base FROM public.trips t WHERE t.id = NEW.source_trip_id;
   SELECT coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.from_user_id), 0), coalesce(sum(p.minor) FILTER (WHERE p.user_id = NEW.to_user_id), 0)
     INTO v_from, v_to FROM public._trip_position_minor(NEW.source_trip_id) p;
-  -- held (heldPayers): owes only through money not yet confirmed, that is, not below zero without the waiting payments. Nothing is carried off them.
-  SELECT coalesce(sum(l.net_minor), 0) INTO v_before FROM public.trip_ledger_minor(NEW.source_trip_id) l WHERE l.user_id = NEW.from_user_id;
+  -- held (heldPayers): owes only through money sent to them that they have not confirmed, that is, not below zero without it. Nothing is carried off them.
+  SELECT coalesce(sum(p.minor), 0) INTO v_before FROM public._trip_position_minor(NEW.source_trip_id, NEW.from_user_id) p WHERE p.user_id = NEW.from_user_id;
   IF v_before >= 0 THEN
     v_from := 0;
   END IF;
@@ -343,7 +387,10 @@ REVOKE ALL ON FUNCTION public.guard_carried_debt() FROM PUBLIC, anon, authentica
 DROP TRIGGER IF EXISTS zz_guard_carried_debt ON public.settlement_carryovers;
 CREATE TRIGGER zz_guard_carried_debt BEFORE INSERT ON public.settlement_carryovers FOR EACH ROW EXECUTE FUNCTION public.guard_carried_debt();
 
--- after a balance has left a frozen trip, its proposals must not go on asking for it
+-- After a balance has left a frozen trip, its listed payments must not go on asking for it. A listed payment is lowered only as far as the source trip's position
+-- (_trip_position_minor, the guard's rule) stops supporting it, and only one with either of the line's two people on it. Taking one away can leave somebody owed
+-- and somebody else owing with nothing listed between them (the list paid them through the line's two people): that is listed between those two instead, so no
+-- debt drops off the list. Changing the list takes the source trip's organiser, and the whole line is refused when it would still not cover somebody it covered.
 CREATE OR REPLACE FUNCTION public.trim_carried_proposals()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -351,34 +398,92 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
+  v_uid uuid := auth.uid();
   v_base text;
   v_unit numeric;
-  v_standing jsonb;
+  v_room jsonb;       -- where each person stands now, less what the payments read so far ask (minor units; below zero = owes)
+  v_open_was jsonb;   -- position plus what they are listed to pay, less what they are listed to get, before this line: 0 = the list covers them
+  v_open_now jsonb;   -- the same after this line and the trim
+  v_cuts jsonb := '[]'::jsonb;
+  v_amount numeric;
   v_pay numeric;
+  v_adds jsonb := '[]'::jsonb;
+  v_gap jsonb;        -- what the trim would leave newly unlisted (below zero = owes with nobody to pay)
+  f text;
+  t text;
   r record;
 BEGIN
-  SELECT coalesce(t.base_currency, 'GBP') INTO v_base FROM public.trips t WHERE t.id = NEW.source_trip_id AND t.settlement_snapshot IS NOT NULL;
+  SELECT coalesce(x.base_currency, 'GBP') INTO v_base FROM public.trips x WHERE x.id = NEW.source_trip_id AND x.settlement_snapshot IS NOT NULL;
   IF NOT FOUND OR NEW.currency <> v_base THEN
     RETURN NULL;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('settlement_freeze:' || NEW.source_trip_id::text, 0));
   v_unit := power(10::numeric, public.currency_exponent(v_base));
-  -- where each person stands now, by the same rule the guard above reads (minor units; below zero = owes)
-  SELECT coalesce(jsonb_object_agg(x.user_id, x.minor), '{}'::jsonb) INTO v_standing FROM public._trip_position_minor(NEW.source_trip_id) x;
-  FOR r IN SELECT s.id, s.from_user_id, s.to_user_id, round(s.amount * v_unit) AS minor FROM public.settlements s
+  v_amount := round(NEW.amount * v_unit);
+  SELECT coalesce(jsonb_object_agg(x.user_id, x.minor), '{}'::jsonb) INTO v_room FROM public._trip_position_minor(NEW.source_trip_id) x;
+  v_open_now := v_room;
+  f := NEW.from_user_id::text;
+  t := NEW.to_user_id::text;
+  v_open_was := v_room || jsonb_build_object(f, coalesce((v_room ->> f)::numeric, 0) - v_amount, t, coalesce((v_room ->> t)::numeric, 0) + v_amount);
+  -- payments between two other people first (they stay as they are), the line's own pair last
+  FOR r IN SELECT s.id, s.from_user_id::text AS pf, s.to_user_id::text AS pt, round(s.amount * v_unit) AS minor,
+                  (s.from_user_id IN (NEW.from_user_id, NEW.to_user_id) OR s.to_user_id IN (NEW.from_user_id, NEW.to_user_id)) AS touched
+             FROM public.settlements s
             WHERE s.trip_id = NEW.source_trip_id AND s.status = 'suggested' AND coalesce(s.currency, v_base) = v_base
-            ORDER BY (s.from_user_id = NEW.from_user_id AND s.to_user_id = NEW.to_user_id), s.amount, s.id
+            ORDER BY 5, (s.from_user_id = NEW.from_user_id AND s.to_user_id = NEW.to_user_id), s.amount, s.id
   LOOP
-    v_pay := greatest(0, least(r.minor, -coalesce((v_standing ->> r.from_user_id::text)::numeric, 0), coalesce((v_standing ->> r.to_user_id::text)::numeric, 0)));
-    v_standing := v_standing || jsonb_build_object(r.from_user_id::text, coalesce((v_standing ->> r.from_user_id::text)::numeric, 0) + v_pay,
-                                                   r.to_user_id::text, coalesce((v_standing ->> r.to_user_id::text)::numeric, 0) - v_pay);
-    IF r.from_user_id NOT IN (NEW.from_user_id, NEW.to_user_id) AND r.to_user_id NOT IN (NEW.from_user_id, NEW.to_user_id) THEN
-      CONTINUE;   -- a payment between two other people is not this line's business
+    v_pay := r.minor;
+    IF r.touched THEN
+      v_pay := greatest(0, least(r.minor, -coalesce((v_room ->> r.pf)::numeric, 0), coalesce((v_room ->> r.pt)::numeric, 0)));
+      IF v_pay < r.minor THEN
+        IF v_pay <= 1 THEN
+          v_pay := 0;
+        END IF;
+        v_cuts := v_cuts || jsonb_build_object('id', r.id, 'minor', v_pay);
+      END IF;
     END IF;
-    IF v_pay <= 1 THEN
+    v_room := v_room || jsonb_build_object(r.pf, coalesce((v_room ->> r.pf)::numeric, 0) + v_pay, r.pt, coalesce((v_room ->> r.pt)::numeric, 0) - v_pay);
+    v_open_was := v_open_was || jsonb_build_object(r.pf, coalesce((v_open_was ->> r.pf)::numeric, 0) + r.minor, r.pt, coalesce((v_open_was ->> r.pt)::numeric, 0) - r.minor);
+    v_open_now := v_open_now || jsonb_build_object(r.pf, coalesce((v_open_now ->> r.pf)::numeric, 0) + v_pay, r.pt, coalesce((v_open_now ->> r.pt)::numeric, 0) - v_pay);
+  END LOOP;
+  IF v_cuts = '[]'::jsonb THEN
+    RETURN NULL;
+  END IF;
+  IF v_uid IS NOT NULL AND NOT coalesce(public.is_trip_organizer(NEW.source_trip_id, v_uid), false) THEN
+    RAISE EXCEPTION 'That changes who is listed to pay on the other trip, so somebody who organises both trips has to bring it over.' USING ERRCODE = '42501', HINT = 'not_allowed';
+  END IF;
+  -- list what the cuts would leave unlisted: the biggest debt to the biggest credit, until one side runs out
+  SELECT coalesce(jsonb_object_agg(n.key, n.value::numeric - coalesce((v_open_was ->> n.key)::numeric, 0)), '{}'::jsonb) INTO v_gap
+    FROM jsonb_each_text(v_open_now) n WHERE abs(n.value::numeric) > abs(coalesce((v_open_was ->> n.key)::numeric, 0)) + 1;
+  LOOP
+    SELECT g.key INTO f FROM jsonb_each_text(v_gap) g WHERE g.value::numeric < -1 ORDER BY g.value::numeric, g.key LIMIT 1;
+    SELECT g.key INTO t FROM jsonb_each_text(v_gap) g WHERE g.value::numeric > 1 ORDER BY g.value::numeric DESC, g.key LIMIT 1;
+    EXIT WHEN f IS NULL OR t IS NULL;
+    v_pay := least(-(v_gap ->> f)::numeric, (v_gap ->> t)::numeric);
+    v_adds := v_adds || jsonb_build_object('from', f, 'to', t, 'minor', v_pay);
+    v_gap := v_gap || jsonb_build_object(f, (v_gap ->> f)::numeric + v_pay, t, (v_gap ->> t)::numeric - v_pay);
+    v_open_now := v_open_now || jsonb_build_object(f, coalesce((v_open_now ->> f)::numeric, 0) + v_pay, t, coalesce((v_open_now ->> t)::numeric, 0) - v_pay);
+  END LOOP;
+  -- one minor unit of room: a listed penny that goes with the rounding
+  IF EXISTS (SELECT 1 FROM jsonb_each_text(v_open_now) n WHERE abs(n.value::numeric) > abs(coalesce((v_open_was ->> n.key)::numeric, 0)) + 1) THEN
+    RAISE EXCEPTION 'That would leave somebody on the other trip with nobody listed to pay them. Unfreeze that trip first, bring the balance over, then freeze it again.' USING ERRCODE = 'P0001', HINT = 'carry_breaks_list';
+  END IF;
+  FOR r IN SELECT (c ->> 'id')::uuid AS id, (c ->> 'minor')::numeric AS minor FROM jsonb_array_elements(v_cuts) c
+  LOOP
+    IF r.minor = 0 THEN
       DELETE FROM public.settlements s WHERE s.id = r.id;
-    ELSIF v_pay < r.minor THEN
-      UPDATE public.settlements s SET amount = v_pay / v_unit WHERE s.id = r.id;
+    ELSE
+      UPDATE public.settlements s SET amount = r.minor / v_unit WHERE s.id = r.id;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT (c ->> 'from')::uuid AS pf, (c ->> 'to')::uuid AS pt, (c ->> 'minor')::numeric AS minor FROM jsonb_array_elements(v_adds) c
+  LOOP
+    UPDATE public.settlements s SET amount = s.amount + r.minor / v_unit
+     WHERE s.id = (SELECT x.id FROM public.settlements x WHERE x.trip_id = NEW.source_trip_id AND x.status = 'suggested' AND coalesce(x.currency, v_base) = v_base
+                      AND x.from_user_id = r.pf AND x.to_user_id = r.pt ORDER BY x.id LIMIT 1);
+    IF NOT FOUND THEN
+      INSERT INTO public.settlements (trip_id, from_user_id, to_user_id, amount, currency, status, created_by, settled_at)
+      VALUES (NEW.source_trip_id, r.pf, r.pt, r.minor / v_unit, v_base, 'suggested', coalesce(v_uid, NEW.created_by), now());
     END IF;
   END LOOP;
   RETURN NULL;

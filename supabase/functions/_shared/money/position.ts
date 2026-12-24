@@ -108,12 +108,17 @@ export function positions({ expenses, settlements, participantIds, baseCurrency,
 }
 
 /**
- * The people who owe anything only because of money waiting for their confirmation (review 143 item 2): below zero now, and not below zero with the
- * waiting payments left out altogether. NOTHING is offered to, or asked of, one of them anywhere: Settle up, Today, the to-dos, reminder emails and
- * the assistant all ask this. A debt that stood before the waiting money is asked for as usual (141 M1).
+ * The people who owe anything only because of money somebody else says they sent them, not yet confirmed (review 143 item 2, corrected by money review
+ * S1): below zero now, and not below zero with the waiting payments made TO them left out, everything else counted as the position counts it, their own
+ * sent payments included. NOTHING is offered to, or asked of, one of them anywhere: Settle up, Today, the to-dos, reminder emails and the assistant
+ * all ask this, and the database's twin is my_pay_held and the carry-over guard. A debt that stands without that money is asked for as usual (141 M1).
  */
 export function heldPayers(input: PositionInput): Set<string> {
-  const now = positions(input)
-  const before = positions({ ...input, settlements: input.settlements.filter((s) => s.status !== 'marked_paid') })
-  return new Set([...now].filter(([id, minor]) => minor < 0 && (before.get(id) ?? 0) >= 0).map(([id]) => id))
+  const held = new Set<string>()
+  for (const [id, minor] of positions(input)) {
+    if (minor >= 0) continue
+    const without = input.settlements.filter((s) => !(s.status === 'marked_paid' && s.to_user_id === id))
+    if (without.length < input.settlements.length && (positions({ ...input, settlements: without }).get(id) ?? 0) >= 0) held.add(id)
+  }
+  return held
 }

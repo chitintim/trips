@@ -815,7 +815,7 @@ export function Signup() {
                         matches ProfileModal's avatar preview pattern (Photo
                         tab already has its own crop preview above). */}
                     {avatarTab !== 'photo' && (
-                      <div className="flex items-center justify-center gap-3 rounded-control bg-[var(--surface-sunken)] p-3">
+                      <div className="flex flex-wrap items-center justify-center gap-3 rounded-control bg-[var(--surface-sunken)] p-3">
                         <Avatar size="lg" alt="Preview" avatarData={compactAvatarPreview} />
                         <span className="text-meta text-[var(--text-muted)]">This is how you'll appear to others</span>
                       </div>

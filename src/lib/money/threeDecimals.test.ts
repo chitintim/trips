@@ -49,3 +49,12 @@ describe('typing a custom split in dinars', () => {
     expect(validateForm(draft('3.33', '6.67'), { title: true, amount: true }).canSubmit).toBe(true)
   })
 })
+
+describe('a dinar expense on a pound trip', () => {
+  // expenses.amount is numeric(10,2): 1.234 would be kept as 1.23, so the form says so rather than let the figure change (full three-decimal support is later work)
+  const draft = (amount: string) => ({ ...emptyWizardDraft({ today: '2026-03-01', baseCurrency: 'GBP', currentUserId: 'a', allParticipantIds: ['a', 'b'] }), currency: 'KWD', amount, description: 'x' })
+  it('is taken with up to two places and refused in words with a third', () => {
+    expect(validateForm(draft('1.234'), { title: true, amount: true }).errors.amount).toBe('KWD amounts can be saved with at most 2 decimal places.')
+    for (const amount of ['1.230', '1.23', '7']) expect(validateForm(draft(amount), { title: true, amount: true }).canSubmit, amount).toBe(true)
+  })
+})

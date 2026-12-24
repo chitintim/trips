@@ -22,7 +22,7 @@ export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilt
   const check = (on: boolean) => (on ? <Icon name="check" label="Chosen" /> : undefined)
 
   return (
-    <div className="flex flex-wrap gap-2.5">
+    <div className="flex flex-wrap gap-3">
       <Chip selected={isAll} onClick={() => onChange(() => EMPTY_FILTERS)}>
         All
       </Chip>

@@ -11,7 +11,7 @@ import { carryoverCandidateMinor } from '../../../src/features/expenses/settle-u
 import { computeRemainingSuggestions, buildSnapshot } from '../../../src/features/expenses/settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../../../src/features/expenses/settle-up/settleUpPeople'
 import { buildFreezeSuggestions, knownPaidIds } from '../../../src/features/expenses/settle-up/settlementFreeze'
-import { fetchSettlementCarryovers } from '../../../src/lib/queries/useSettlements'
+import { fetchSettlementCarryovers, type SettlementCarryover } from '../../../src/lib/queries/useSettlements'
 import { fromMinorUnits } from '../../../src/lib/money/minorUnits'
 import { moneyOf } from './live'
 import { ANNA, BEN, CAT, ORG, buildWorld, iso, sb, seedTrip, uuid } from './world'
@@ -41,12 +41,15 @@ async function randomTrip(base: 'GBP' | 'JPY', annaRuns: boolean) {
   return trip
 }
 
-async function appSums(trip: string, base: string) {
+async function appSums(trip: string) {
   sb.signIn(ORG)
   const carryovers = await fetchSettlementCarryovers(trip)
   sb.reset()
   return { ...(await moneyOf(trip)), carryovers }
 }
+
+/** The database's numerics arrive as strings. */
+const asNumbers = (rows: unknown[]) => (rows as SettlementCarryover[]).map((c) => ({ ...c, amount: Number(c.amount) }))
 
 describe('the app and the database on carried balances', () => {
   it('agree on every trip of a chain, and the app\'s offers and freeze are accepted', async () => {
@@ -57,11 +60,11 @@ describe('the app and the database on carried balances', () => {
       const chain = [await randomTrip(base, false), await randomTrip(base, true), await randomTrip(base, true)]
       for (let step = 0; step < 6 && !wrong.length; step++) {
         const i = rnd(3), target = chain[pick([1, 2].filter((k) => k !== i))]!, source = chain[i]!
-        const s = await appSums(source, base)
+        const s = await appSums(source)
         const into = await sb.admin<never>(`select * from public.settlement_carryovers where trip_id = $1`, [source])
         const out = await sb.admin<never>(`select * from public.settlement_carryovers where source_trip_id = $1`, [source])
         for (const other of PEOPLE.filter((p) => p !== ANNA)) {
-          const open = carryoverCandidateMinor({ expenses: s.expenses, settlements: s.settlements, carriedIn: (into as never[]).map((c: any) => ({ ...c, amount: Number(c.amount) })), carriedOut: (out as never[]).map((c: any) => ({ ...c, amount: Number(c.amount) })), participantIds: PEOPLE, baseCurrency: base, currentUserId: ANNA, otherUserId: other })
+          const open = carryoverCandidateMinor({ expenses: s.expenses, settlements: s.settlements, carriedIn: asNumbers(into), carriedOut: asNumbers(out), participantIds: PEOPLE, baseCurrency: base, currentUserId: ANNA, otherUserId: other })
           if (Math.abs(open) < 2) continue
           const [from, to] = open > 0 ? [other, ANNA] : [ANNA, other]
           sb.signIn(ANNA)
@@ -72,7 +75,7 @@ describe('the app and the database on carried balances', () => {
           break
         }
         for (const [k, trip] of chain.entries()) {
-          const now = await appSums(trip, base)
+          const now = await appSums(trip)
           const app = new Map(computeBalances(now.expenses, now.settlements, PEOPLE, base, now.carryovers).balances.map((b) => [b.userId, b.netBalanceMinor]))
           const db = new Map((await sb.admin<{ user_id: string; net_minor: string }>(`select * from public.trip_ledger_minor($1)`, [trip])).map((r) => [r.user_id, Number(r.net_minor)]))
           for (const p of PEOPLE) if ((app.get(p) ?? 0) !== (db.get(p) ?? 0)) wrong.push({ n, step, k, p, app: app.get(p), db: db.get(p) })
@@ -81,7 +84,7 @@ describe('the app and the database on carried balances', () => {
       if (wrong.length) break
       // freeze each trip with what the app suggests
       for (const trip of chain) {
-        const now = await appSums(trip, base)
+        const now = await appSums(trip)
         const roster = PEOPLE.map((id) => ({ user_id: id, active: true, user: { id, full_name: id } })) as never
         const people = buildSettleUpPeople({ expenses: now.expenses, settlements: now.settlements, carryovers: now.carryovers, baseCurrency: base, active: roster, all: roster })
         const list = computeRemainingSuggestions(now.expenses, now.settlements, people, base, true, now.carryovers)

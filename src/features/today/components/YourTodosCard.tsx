@@ -159,7 +159,8 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
       <Row
         key={todo.id}
         data-testid="today-todo"
-        className={done ? 'opacity-0 transition-opacity duration-[400ms]' : 'transition-opacity'}
+        // Large text: the words go under the tick circle rather than break (142 section 4.3).
+        className={`${done ? 'opacity-0 transition-opacity duration-[400ms]' : 'transition-opacity'} [&>button]:!min-w-[min(8em,100%)] [&>div]:!min-w-[min(8em,100%)]`}
         title={todoTitle(todo)}
         meta={todoMeta(todo) && <LateMeta text={todoMeta(todo) as string} own={isOwnTodo(todo)} />}
         control={

@@ -22,8 +22,8 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
   const saving = isOptimisticId(note.id)
 
   return (
-    <div className="flex items-start gap-2 row-line p-4">
-      <div className="min-w-0 flex-1 space-y-1">
+    <div className="flex flex-wrap items-start gap-2 row-line p-4">
+      <div className="text-room space-y-1">
         <p className="break-words text-meta text-[var(--text-muted)]">
           <MetaText
             parts={[
@@ -41,7 +41,7 @@ export function NoteCard({ note, canDelete, onDelete, copy = false }: NoteCardPr
           </div>
         )}
       </div>
-      {canDelete && <IconButton icon="delete" label="Delete note" tone="danger" disabled={saving} onClick={() => onDelete(note)} className="-mr-2 -mt-2" />}
+      {canDelete && <IconButton icon="delete" label="Delete note" tone="danger" disabled={saving} onClick={() => onDelete(note)} className="-mr-2 -mt-2 ml-auto" />}
     </div>
   )
 }

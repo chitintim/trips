@@ -22,7 +22,7 @@ import { useParticipants } from '../../../lib/queries/useTrip'
 import { useAuth } from '../../../hooks/useAuth'
 import { queryKeys } from '../../../lib/queries/queryKeys'
 import { dateNote } from '../../../lib/tripWindow'
-import { formatDay, formatDateTime, tripZone } from '../../../lib/time'
+import { formatDay, formatDeadline, tripZone } from '../../../lib/time'
 import { isTravelDetailsEvent } from '../../people/lib/travelDetails'
 import { isMyPlanItem, saveMyPlanItem, myPlanItemErrorMessage } from '../lib/myPlanItems'
 import { actualFromExpenses, matchOptionExpenses } from '../../../lib/cost/yourCost'
@@ -368,7 +368,7 @@ export function PlanItemSheet({
                   )}
                   {item.booking.vendor && <p>Booked with {item.booking.vendor}</p>}
                   {item.booking.cancellationDeadline && (
-                    <p>Free cancellation until {formatDateTime(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
+                    <p>Free cancellation until {formatDeadline(item.booking.cancellationDeadline, tripZone({ time_zone: (trip as { time_zone?: string | null }).time_zone ?? null }))}</p>
                   )}
                   {item.booking.cancelled && <p className="font-medium text-[var(--text-danger)]">Booking cancelled, needs rebooking</p>}
                 </div>

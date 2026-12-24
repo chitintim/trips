@@ -53,7 +53,7 @@ export function TripTop({ trip, stage, setOff, onChangeTravel, undecided = null 
   }
 
   return (
-    <div className="flex items-center gap-3" data-testid="trip-top">
+    <div className="flex flex-wrap items-center gap-3" data-testid="trip-top">
       {pending ? (
         // The stored dates are only a placeholder: no date is drawn.
         <span aria-hidden="true" className="flex h-[52px] w-12 shrink-0 items-center justify-center rounded-control bg-[var(--surface-sunken)] text-[var(--text-muted)]">
@@ -62,7 +62,7 @@ export function TripTop({ trip, stage, setOff, onChangeTravel, undecided = null 
       ) : (
         <DateTile seed={trip.id} date={day ? today : trip.start_date} />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="text-room">
         <p className="break-words text-heading text-[var(--text-primary)]">{headline}</p>
         {day && <ProgressBar size="sm" variant="neutral" value={day.n} max={day.m} aria-hidden="true" className="my-2" />}
         {lines.filter(Boolean).map((line) => (

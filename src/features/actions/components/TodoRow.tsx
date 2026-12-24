@@ -59,6 +59,8 @@ export function TodoRow({ view, participants, viewer, holding = false, busy = fa
   return (
     <Row
       id={rowDomId(view)}
+      // Large text: the words go under the tick circle rather than break (142 section 4.3).
+      className="[&>button]:!min-w-[min(8em,100%)] [&>div]:!min-w-[min(8em,100%)]"
       title={<span className={view.done ? 'text-[var(--text-muted)] line-through' : undefined}>{shownTitle(view.title)}</span>}
       meta={
         left ? (

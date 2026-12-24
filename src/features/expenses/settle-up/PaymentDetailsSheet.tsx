@@ -153,7 +153,7 @@ function Form({ userId, saved, onClose }: { userId: string; saved: Payee; onClos
           <p className="text-meta font-semibold text-[var(--text-secondary)]">Other ways to pay you</p>
           {rails.map((rail, i) => (
             <div key={i}>
-              <div className="flex items-end gap-2">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
                 <Input label={i === 0 ? 'Method' : undefined} aria-label="Method" placeholder="e.g. PayNow" maxLength={60} value={rail.label} onChange={(e) => updateRail(i, { label: e.target.value })} />
                 <Input label={i === 0 ? 'Handle / details' : undefined} aria-label="Handle or details" placeholder="Handle or account" maxLength={200} value={rail.value} onChange={(e) => updateRail(i, { value: e.target.value })} />
               </div>

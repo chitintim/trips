@@ -769,11 +769,11 @@ export function Signup() {
                 </Disclosure>
               </div>
 
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
                 <Button type="button" variant="secondary" onClick={() => setStep('invitation')} disabled={loading}>
                   Back
                 </Button>
-                <Button type="submit" variant="primary" fullWidth isLoading={loading}>
+                <Button type="submit" variant="primary" className="flex-1 basis-[8em]" isLoading={loading}>
                   Send my code
                 </Button>
               </div>

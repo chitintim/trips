@@ -438,7 +438,8 @@ function StatusModalBody({
 
   const footer =
     shownStep === 'answer' || shownStep === 'offer' ? undefined : (
-      <div className="flex items-start justify-between gap-3">
+      // at large text the two go one above the other rather than break a word
+      <div className="flex flex-wrap items-start justify-between gap-3 [&>span]:flex-1 [&>span]:basis-[8em]">
         <Button variant="secondary" onClick={handleBack} disabled={updateStatus.isPending}>
           Back
         </Button>

@@ -60,10 +60,10 @@ export function Dashboard() {
           scrollDirection === 'down' ? '-translate-y-full' : 'translate-y-0'
         }`}
       >
-        <div className="mx-auto flex min-h-14 max-w-[44rem] items-center justify-between gap-3 px-4 pb-1 lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]">
+        <div className="mx-auto flex min-h-14 max-w-[44rem] flex-wrap items-center justify-between gap-x-3 px-4 pb-1 lg:group-has-[[data-two-columns]]/page:max-w-[65.5rem]">
           <h1 className="text-body font-semibold text-[var(--text-primary)]">Trips</h1>
           {currentUser && (
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2">
               {isAdmin && (
                 <Link
                   to="/admin"

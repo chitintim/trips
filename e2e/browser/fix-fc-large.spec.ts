@@ -4,8 +4,6 @@ import { test, expect } from '../support/test'
 import { SCREENS } from '../design/screens'
 import { openScreen } from '../design/prepare'
 
-// Drawn by other packages' components: the assistant's admin tab (features/chat) and the payment details sheet (features/expenses).
-const ELSEWHERE = new Set([88, 108])
 const MINE = new Set(['sign-in', 'sign-up', 'join', 'forgot-password', 'dashboard', 'people', 'travel', 'profile', 'account', 'organise', 'admin'])
 
 function cut() {
@@ -43,7 +41,7 @@ function cut() {
   // fields whose value or placeholder does not fit
   for (const i of root.querySelectorAll<HTMLInputElement>('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])')) if (vis(i) && i.value && i.value.length <= 12 && i.scrollWidth > i.clientWidth + 2) out.cut.push(`field value "${i.value}" ${i.scrollWidth}>${i.clientWidth}`)
   // A closed native select shows what fits of the choice; the whole list opens full size. One squeezed to nothing is a fault.
-  for (const s of root.querySelectorAll('select')) if (vis(s) && s.clientWidth - parseFloat(getComputedStyle(s).paddingLeft) - parseFloat(getComputedStyle(s).paddingRight) < 40) out.cut.push(`select squeezed to ${s.clientWidth}`)
+  for (const s of root.querySelectorAll('select')) if (vis(s) && s.getClientRects().length && s.clientWidth - parseFloat(getComputedStyle(s).paddingLeft) - parseFloat(getComputedStyle(s).paddingRight) < 40) out.cut.push(`select squeezed to ${s.clientWidth}`)
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
     const a = rects[i], b = rects[j]
     if (a.e === b.e) continue
@@ -63,7 +61,7 @@ function cut() {
   return out
 }
 
-for (const screen of SCREENS.filter((s) => MINE.has(s.screen) && !ELSEWHERE.has(s.nn))) {
+for (const screen of SCREENS.filter((s) => MINE.has(s.screen) || [88, 108].includes(s.nn))) {
   test(`${screen.nn} ${screen.screen} ${screen.state} ${screen.viewer}: twice the text size`, async ({ page, mock, isMobile }) => {
     test.skip(!isMobile, 'phone widths')
     test.setTimeout(90_000)

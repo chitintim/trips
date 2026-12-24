@@ -105,6 +105,8 @@ export function AdminAssistantTab() {
               <p className="mb-1 text-meta font-semibold text-[var(--text-primary)]">Let it make changes on</p>
               <SegmentedControl
                 fullWidth
+                // side by side while the words fit, one under another at large text
+                className="grid! grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] [&_span]:whitespace-normal!"
                 aria-label="Where actions are allowed"
                 options={SCOPE_OPTIONS.map((o) => ({ ...o, disabled: scopeDisabled || save.isPending }))}
                 value={data.actionsScope}

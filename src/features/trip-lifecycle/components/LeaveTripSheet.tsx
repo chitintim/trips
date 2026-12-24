@@ -100,7 +100,7 @@ export function LeaveTripSheet({ tripId, tripName, userId, baseCurrency, partici
         {blockers.length > 0 && (
           <div role="alert" className="space-y-2">
             <p className="text-body font-semibold text-[var(--text-primary)]">You can’t leave {tripName} yet.</p>
-            <div className="-mx-4">
+            <div className="-mx-[16px]">
               {blockers.map((s) => (
                 <Row key={s} leading={<Icon name="blocked" />} title={s} />
               ))}

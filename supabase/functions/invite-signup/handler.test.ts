@@ -16,8 +16,8 @@ interface Mock {
   existingConfirmed?: boolean
 }
 
-function setup(m: Mock) {
-  const calls = { updates: [] as Array<[string, Record<string, unknown>]>, rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
+function setup(m: Mock, background?: (work: Promise<unknown>) => void) {
+  const calls = { updates: [] as Array<[string, Record<string, unknown>]>, rpc: [] as Array<[string, Record<string, unknown>]>, create: [] as Array<Record<string, unknown>>, resend: [] as Array<Record<string, unknown>>, otp: [] as Array<Record<string, unknown>>, rateKeys: [] as string[] }
   const admin = {
     rpc(fn: string, args: Record<string, unknown>) {
       calls.rpc.push([fn, args])
@@ -46,9 +46,10 @@ function setup(m: Mock) {
         getUserById() { return Promise.resolve({ data: { user: { email_confirmed_at: m.existingConfirmed ? '2026-01-01' : null } }, error: null }) },
       },
       resend(a: Record<string, unknown>) { calls.resend.push(a); return Promise.resolve({ error: m.resendError ?? null }) },
+      signInWithOtp(a: Record<string, unknown>) { calls.otp.push(a); return Promise.resolve({ data: {}, error: m.resendError ?? null }) },
     },
   } as unknown as SupabaseClient
-  return { calls, run: (body: unknown, init: RequestInit = {}) => handle(new Request('https://x/functions/v1/invite-signup', { method: 'POST', headers: { Origin: ORIGIN, 'content-type': 'application/json', 'x-real-ip': '1.2.3.4' }, body: JSON.stringify(body), ...init }), { admin, origins: [ORIGIN], now: () => NOW }) }
+  return { calls, run: (body: unknown, init: RequestInit = {}) => handle(new Request('https://x/functions/v1/invite-signup', { method: 'POST', headers: { Origin: ORIGIN, 'content-type': 'application/json', 'x-real-ip': '1.2.3.4' }, body: JSON.stringify(body), ...init }), { admin, origins: [ORIGIN], now: () => NOW, background }) }
 }
 
 const INV = { id: 'i1', trip_id: 't1', max_uses: null, current_uses: 0, used_by: null, expires_at: '2026-12-30T00:00:00Z', status: 'active' }
@@ -113,10 +114,32 @@ Deno.test('signup: the answer does not depend on the mail server', async () => {
   assertEquals((await (await run(SIGNUP)).json()).email_sent, true)
 })
 
-Deno.test('signup: existing CONFIRMED address answers like a new one and sends nothing', async () => {
+// 143 item 17: they were told to check their email and none came. The ordinary sign-in code goes out instead; the answer says nothing different.
+Deno.test('signup: existing CONFIRMED address answers like a new one and is sent the ordinary sign-in code', async () => {
   const { run, calls } = setup({ invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true })
   assertEquals(await (await run(SIGNUP)).json(), { status: 'verify', email_sent: true, invitation_id: 'i1', trip_id: 't1' })
-  assertEquals(calls.resend.length, 0)
+  assertEquals(calls.otp, [{ email: 'new@example.com', options: { shouldCreateUser: false } }])
+  assertEquals([calls.resend.length, calls.updates.length], [0, 0], 'their password is not touched')
+})
+
+Deno.test('signup: new, unconfirmed and confirmed addresses get one identical answer, without waiting for the mail, and one email each', async () => {
+  const kinds: Mock[] = [
+    { invitation: INV },
+    { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: false },
+    { invitation: INV, createError: { code: 'email_exists' }, existingUserId: 'u9', existingConfirmed: true },
+  ]
+  const answers: Array<[number, string, string[][]]> = []
+  for (const m of kinds) {
+    const later: Promise<unknown>[] = []
+    const { run, calls } = setup(m, (work) => later.push(work))
+    const res = await run(SIGNUP)
+    answers.push([res.status, await res.text(), [...res.headers.entries()]])
+    assertEquals(later.length, 1, 'the mail is left to run after the answer, so no kind of address is slower')
+    await Promise.all(later)
+    assertEquals(calls.resend.length + calls.otp.length, 1)
+  }
+  assertEquals(answers[1], answers[0])
+  assertEquals(answers[2], answers[0])
 })
 
 Deno.test('signup: existing UNCONFIRMED address gets a fresh code, same answer', async () => {

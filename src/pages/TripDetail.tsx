@@ -1,3 +1,4 @@
+import { loadView } from '../lib/queries/loadView'
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { useTripToday } from '../lib/time'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -143,7 +144,7 @@ function TripDetailScreen() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const { data: trip = null, isLoading: tripLoading, isError: tripError, error: tripErrorValue, refetch: refetchTrip } = useTrip(tripId)
+  const { data: trip = null, isLoading: tripLoading, error: tripError, refetch: refetchTrip } = useTrip(tripId)
   const { data: currentUserRow } = useCurrentUserRow(user?.id)
   const { data: participants = [], isLoading: participantsLoading } = useParticipants(tripId)
   const { data: expensesData } = useExpenses(tripId)
@@ -194,7 +195,9 @@ function TripDetailScreen() {
   })
   // One to-do engine for the whole screen: the Today tab's count and the
   // ?open= router read this, so they can never disagree with Today.
-  const { allTodos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(tripId)
+  const todosState = useTodos(tripId)
+  const { allTodos, count: todoCount, hasOverdue: todosOverdue, isLoading: todosLoading, snapshot } = todosState
+  const todosFailed = loadView({ ...todosState, data: snapshot ?? undefined }) === 'failed'
   const { showToast } = useToast()
   const { data: sectionsData } = useSections(tripId)
   const { data: timelineData } = useTimeline(tripId)
@@ -492,14 +495,14 @@ function TripDetailScreen() {
       const noSignal = savedCopyAt() !== null || !navigator.onLine
       applyDeepLinkPlan(noSignal && plan.toast ? { ...plan, toast: NEEDS_SIGNAL_TOAST } : plan)
     }
-    if (todosError) {
+    if (todosFailed) {
       fallback()
       return
     }
     const timer = setTimeout(fallback, DEEP_LINK_DATA_TIMEOUT_MS)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpen, todosError])
+  }, [pendingOpen, todosFailed])
 
   // "Your to-dos": scroll Today's card into view. Today renders it under
   // id="your-todos" (hook-up for slice 1C); until that anchor exists on the
@@ -576,7 +579,7 @@ function TripDetailScreen() {
 
   // A failed load (offline, a hiccup) is not the same as "no such trip": LoadFailure says which, and offers Retry only where it can help.
   if (!trip) {
-    return <LoadFailure error={tripError ? tripErrorValue : null} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
+    return <LoadFailure error={tripError} onRetry={() => void refetchTrip()} onBack={leaveTrip} />
   }
 
   const openQuickCapture = () => {

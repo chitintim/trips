@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, EmptyState, Icon, Money, Row, Section, Skeleton, UserAvatar, useToast } from '../../../components/ui'
@@ -33,7 +34,8 @@ const RECAP_PROMPT =
 export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
   const { showToast } = useToast()
   const { data: trip, isLoading: tripLoading, refetch: refetchTrip } = useTrip(tripId)
-  const { data: expensesData, isLoading: expensesLoading, isError: expensesError, refetch: refetchExpenses } = useExpenses(tripId)
+  const expensesQuery = useExpenses(tripId)
+  const { data: expensesData, isLoading: expensesLoading, refetch: refetchExpenses } = expensesQuery
   const { data: participants } = useParticipants(tripId)
   const { data: places } = usePlaces(tripId)
 
@@ -190,7 +192,7 @@ export function RetrospectivePanel({ tripId }: RetrospectivePanelProps) {
       )}
 
       {/* ---- Trip in numbers --------------------------------------------- */}
-      {expensesError ? (
+      {loadView(expensesQuery) === 'failed' ? (
         <EmptyState
           title="Couldn't load the expenses."
           action={

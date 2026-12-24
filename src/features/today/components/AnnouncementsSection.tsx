@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Button, Card, Disclosure, Icon, Modal, Section, Skeleton, useToast } from '../../../components/ui'
@@ -22,7 +23,9 @@ export interface AnnouncementsSectionProps {
 export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, onTrip = false }: AnnouncementsSectionProps) {
   const { user } = useAuth()
   const { showToast } = useToast()
-  const { data: notes, isLoading, isError, refetch } = useNotes(trip.id)
+  const notesQuery = useNotes(trip.id)
+  const { data: notes, refetch } = notesQuery
+  const view = loadView(notesQuery)
   const deleteNote = useDeleteNote(trip.id)
 
   const readOnly = !!tripWriteState(trip).readOnly
@@ -67,11 +70,11 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
     </div>
   )
 
-  const list = isLoading ? (
+  const list = view === 'loading' ? (
     <div className="p-4">
       <Skeleton variant="list" lines={1} />
     </div>
-  ) : isError ? (
+  ) : view === 'failed' ? (
     <div className="space-y-3 p-4">
       <p className="text-body text-[var(--text-primary)]">Couldn't load this trip's notes.</p>
       <Button variant="secondary" onClick={() => refetch()}>
@@ -110,7 +113,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
   )
 
   if (lookingBack) {
-    if (!isLoading && !isError && sorted.length === 0 && !composerOpen) return null
+    if (view === 'ready' && sorted.length === 0 && !composerOpen) return null
     return (
       <div id={NOTES_ANCHOR} className="row-line">
         <Disclosure
@@ -131,7 +134,7 @@ export function AnnouncementsSection({ trip, isOrganizer, lookingBack = false, o
     )
   }
 
-  if (readOnly && !isLoading && !isError && sorted.length === 0) return null
+  if (readOnly && view === 'ready' && sorted.length === 0) return null
 
   return (
     <Section

@@ -12,7 +12,7 @@ const todo = (kind: string, id: string, title: string, extra: Partial<Todo> = {}
 const state = vi.hoisted(() => ({ todos: [] as unknown[], isError: false }))
 
 vi.mock('../../../lib/queries/useTodos', () => ({ useTodos: () => ({ todos: state.todos, info: [], isLoading: false, isError: state.isError }) }))
-vi.mock('../../actions/lib/useTodoGroups', () => ({ useTodoGroups: () => ({ groups: [], isLoading: true, isError: false, isParticipant: true, finished: false }) }))
+vi.mock('../../actions/lib/useTodoGroups', () => ({ useTodoGroups: () => ({ groups: [], isLoading: true, failed: false, isParticipant: true, finished: false }) }))
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' } }) }))
 vi.mock('../lib/useTickTodo', () => ({ useTickTodo: () => ({ ticked: [], tick: () => {} }) }))
 

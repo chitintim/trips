@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -57,12 +58,14 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const sheet = useTodoGroups(tripId)
-  const { todos, held, info, isLoading, isError, waitingFor } = useTodos(tripId)
+  const state = useTodos(tripId)
+  const { todos, held, info, waitingFor } = state
+  const view = loadView({ ...state, data: state.snapshot ?? undefined })
   const { ticked, tick } = useTickTodo(tripId)
   const [expanded, setExpanded] = useState(false)
   const anchor = cardAbove || asking ? undefined : YOUR_TODOS_ANCHOR
 
-  if (isLoading) {
+  if (view === 'loading') {
     return (
       <div id={anchor}>
         <Card>
@@ -71,7 +74,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
       </div>
     )
   }
-  if (isError) {
+  if (view === 'failed') {
     return (
       <Section id={anchor} title="Your to-dos">
           <Card>
@@ -107,7 +110,7 @@ export function YourTodosCard({ tripId, onOpenAll, shownAbove = [], taken = [], 
   const hasList = listed.length > 0 || visible.length > 0
   const count = listed.length
 
-  const openCount = sheet.isLoading || sheet.isError ? 0 : openSheetCount(sheet.groups)
+  const openCount = sheet.isLoading || sheet.failed ? 0 : openSheetCount(sheet.groups)
   // While "Are you coming?" is asked, the held to-dos have their own row ("6 to-dos are waiting"). With none held, this is the only way to the sheet.
   const allRow = !onOpenAll
     ? null

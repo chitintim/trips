@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { useEffect, useMemo, useState } from 'react'
 import { readableTitle } from '../../../lib/readableTitle'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
@@ -84,7 +85,8 @@ export interface PlanMapLensProps {
  */
 export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: PlanMapLensProps) {
   const placesQuery = usePlaces(trip.id)
-  const { data: places, isLoading: placesLoading, isError: placesError } = placesQuery
+  const { data: places, isLoading: placesLoading } = placesQuery
+  const placesFailed = loadView(placesQuery) === 'failed'
   const placesById = useMemo(() => new Map((places || []).map((p) => [p.id, p])), [places])
   const { data: sections } = useSections(trip.id)
   // Options that lost a decided question are not pins any more (the Days lens drops them too).
@@ -130,7 +132,7 @@ export function PlanMapLens({ trip, items, isOrganizer = false, onOpenItem }: Pl
     return <Skeleton variant="card" height={420} />
   }
 
-  if (placesError) {
+  if (placesFailed) {
     return (
       <Banner
         tone="danger"

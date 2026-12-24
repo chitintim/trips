@@ -85,7 +85,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
   const [rsvpPreset, setRsvpPreset] = useState<RsvpAnswer | undefined>(undefined)
   const { canManageTrip } = useTripPermissions(trip)
   const organiser = isOrganizer || canManageTrip
-  const { todos: myTodos, held, info, isLoading: todosLoading, isError: todosError, snapshot } = useTodos(trip.id)
+  const { todos: myTodos, held, info, isLoading: todosLoading, snapshot } = useTodos(trip.id)
   const position = useMoneyPosition(trip)
   const { data: events } = useTimeline(trip.id)
   const today = useTripToday(trip)
@@ -170,7 +170,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       : null
   const next: NextThing | null = !hasCard
     ? null
-    : snapshot && !todosError
+    : snapshot
       ? nextThing({
           todos: myTodos,
           offer: !!offerEndsAt,
@@ -312,7 +312,7 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
       <>
         {standingCard}
         <SettleStatusCard trip={trip} position={position} onNavigate={onNavigate} filled={!readOnly && !confirmFilled} waiting={info.some((i) => i.kind === 'settle_waiting')}
-          nothingLeft={!todosLoading && !todosError && myTodos.length === 0}
+          nothingLeft={!!snapshot && myTodos.length === 0}
           willEmail={willEmail}
         />
       </>

@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
 import { useTripToday } from '../../../lib/time'
 import { useMemo } from 'react'
@@ -18,13 +19,18 @@ import { buildTodoViews, groupTodos } from './todoModel'
  */
 export function useTodoGroups(tripId: string) {
   const { user } = useAuth()
-  const { data: trip } = useTrip(tripId)
-  const { data: participants } = useParticipants(tripId)
-  const { data: actions, isLoading: actionsLoading, isError: actionsError } = useActions(tripId)
-  const { data: checklists, isLoading: checklistsLoading, isError: checklistsError } = useChecklists(tripId)
+  const tripQuery = useTrip(tripId)
+  const participantsQuery = useParticipants(tripId)
+  const { data: trip } = tripQuery
+  const { data: participants } = participantsQuery
+  const actionsQuery = useActions(tripId)
+  const { data: actions } = actionsQuery
+  const checklistsQuery = useChecklists(tripId)
+  const { data: checklists } = checklistsQuery
   const { data: sections } = useSections(tripId)
   const sectionVoters = useSectionVoters(tripId)
   const today = useTripToday(trip)
+  const view = loadView(tripQuery, participantsQuery, actionsQuery, checklistsQuery)
 
   const finished = trip ? isTripFinished(trip) : false
   const myParticipant = (participants ?? []).find((p) => p.user_id === user?.id)
@@ -67,7 +73,8 @@ export function useTodoGroups(tripId: string) {
     archived,
     isParticipant,
     today,
-    isLoading: actionsLoading || checklistsLoading || !trip || !participants,
-    isError: actionsError || checklistsError,
+    isLoading: view === 'loading',
+    /** Nothing to show and no way to read it: never true over saved data. */
+    failed: view === 'failed',
   }
 }

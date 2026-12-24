@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MetaText } from '../../../components/ui/MetaText'
@@ -57,14 +58,15 @@ export function YourCostCard({ trip }: { trip: Trip }) {
     [user, list, settlements.data, carryovers.data, participants, trip.base_currency]
   )
 
-  if (isLoading || [expenses, settlements].some((q) => q.isLoading || (!q.isSuccess && !q.isError))) {
+  const moneyView = loadView(expenses, settlements)
+  if (isLoading || moneyView === 'loading') {
     return (
       <Card>
         <Skeleton variant="text" lines={3} />
       </Card>
     )
   }
-  if (!model || expenses.isError) return null
+  if (!model || loadView(expenses) === 'failed') return null
 
   if (logged === 0 && viewerReply(trip, participants, user?.id) === 'waitlist') {
     return (
@@ -111,7 +113,7 @@ export function YourCostCard({ trip }: { trip: Trip }) {
   const over = stage === 'trip_ongoing' || stage === 'trip_completed'
   // Nothing of theirs at all (not going, on no expense): no line about paying, unless money is owed.
   const pay =
-    position && !over && !carryovers.isLoading && !settlements.isError && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
+    position && !over && !carryovers.isLoading && loadView(settlements) === 'ready' && (!view.empty || logged > 0 || owing || position.hasExpenses === false)
       ? payLine({
           position,
           frozen: trip.settlement_snapshot != null,

@@ -59,7 +59,7 @@ export function QuestionsView({
   creatingStarters = false,
   starterTitles = [],
 }: QuestionsViewProps) {
-  const { groups, bookedOptionIds, isLoading, isError, refetch } = list
+  const { groups, bookedOptionIds, isLoading, failed, refetch } = list
   const navigate = useNavigate()
   const { holding } = useTodos(trip.id)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -79,7 +79,7 @@ export function QuestionsView({
 
   if (isLoading) return <Skeleton variant="list" lines={4} />
 
-  if (isError) {
+  if (failed) {
     return (
       <EmptyState
         title="Couldn’t load the questions"

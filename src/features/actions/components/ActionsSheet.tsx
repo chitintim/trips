@@ -112,7 +112,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   const toggleItem = useToggleChecklistItem(tripId)
   const claimItem = useClaimChecklistItem(tripId)
 
-  const { views, groups, finished, archived, holding, waitingFor, isParticipant, today, isLoading, isError } = useTodoGroups(tripId)
+  const { views, groups, finished, archived, holding, waitingFor, isParticipant, today, isLoading, failed } = useTodoGroups(tripId)
   const todos = useTodos(tripId)
   const heldQuestions = holding ? todos.held.filter((t) => t.kind === 'answer') : []
 
@@ -141,7 +141,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
   useEffect(() => {
     if (highlightedIsDone) setShowDone(true)
   }, [highlightedIsDone])
-  const dataReady = !isLoading && !isError
+  const dataReady = !isLoading && !failed
   useEffect(() => {
     if (!dataReady) return
     let off: ReturnType<typeof setTimeout> | undefined
@@ -287,7 +287,7 @@ export function ActionsSheet({ isOpen, onClose, tripId, isOrganizer, initialSegm
 
         {isLoading || (holding && views.length === 0 && todos.isLoading) ? (
           <Skeleton variant="list" lines={4} />
-        ) : isError ? (
+        ) : failed ? (
           <EmptyState
             title="Couldn't load the to-dos"
             description="Check your connection and try again."

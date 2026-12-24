@@ -1,3 +1,4 @@
+import { loadView } from '../../../lib/queries/loadView'
 import { useMemo } from 'react'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { useSections, useVotes } from '../../../lib/queries/usePlanning'
@@ -13,8 +14,8 @@ export interface UsePlanItemsResult {
   items: PlanItem[]
   unlinkedBookings: Booking[]
   isLoading: boolean
-  /** True when any of the five underlying queries failed (UPGRADE_MASTER_PLAN.md audit item 2: previously only isLoading was surfaced, so a network failure silently rendered as "nothing on the plan yet"). */
-  isError: boolean
+  /** One of the five underlying queries has nothing to show and could not be read: never true while saved data is there (review 143 item 10). */
+  failed: boolean
   /** Re-fires every underlying query — for a caller's "Retry" action on the error branch. */
   refetch: () => void
 }
@@ -36,11 +37,12 @@ export function usePlanItems(tripId: string | undefined): UsePlanItemsResult {
   const { data: trip } = useTrip(tripId)
   const { data: money } = useExpenses(tripId)
 
-  const { data: events, isLoading: eventsLoading, isError: eventsError } = eventsQuery
-  const { data: sections, isLoading: sectionsLoading, isError: sectionsError } = sectionsQuery
-  const { data: votes, isLoading: votesLoading, isError: votesError } = votesQuery
-  const { data: bookings, isLoading: bookingsLoading, isError: bookingsError } = bookingsQuery
-  const { data: participants, isLoading: participantsLoading, isError: participantsError } = participantsQuery
+  const { data: events } = eventsQuery
+  const { data: sections } = sectionsQuery
+  const { data: votes } = votesQuery
+  const { data: bookings } = bookingsQuery
+  const { data: participants } = participantsQuery
+  const view = loadView(eventsQuery, sectionsQuery, votesQuery, bookingsQuery, participantsQuery)
 
   // In-scope headcount (people/lib/inScopePeople): confirmed people when
   // RSVP tracking is on and anyone has confirmed, otherwise everyone still
@@ -71,8 +73,8 @@ export function usePlanItems(tripId: string | undefined): UsePlanItemsResult {
   return {
     items: result.items,
     unlinkedBookings: result.unlinkedBookings,
-    isLoading: eventsLoading || sectionsLoading || votesLoading || bookingsLoading || participantsLoading,
-    isError: eventsError || sectionsError || votesError || bookingsError || participantsError,
+    isLoading: view === 'loading',
+    failed: view === 'failed',
     refetch: () => {
       eventsQuery.refetch()
       sectionsQuery.refetch()

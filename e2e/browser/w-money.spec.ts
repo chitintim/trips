@@ -35,9 +35,11 @@ test("what I'm owed adds up as printed, and the list starts at least 200px highe
   await japow(page, mock, 'olivia')
   await expect(page.getByRole('heading', { name: "You're owed £5,769.79" })).toBeVisible()
   await expect(page.getByTestId('position-sentence')).toHaveText(
-    'You paid £7,655.22 and your part is £1,335.43. £400.00 has been paid back to you. £150.00 more is waiting for you to confirm.'
+    'You paid £7,655.22 and your part is £1,335.43. £400.00 has been paid back to you.'
   )
-  expect(765522 - 133543 - 40000 - 15000).toBe(576979)
+  await expect(page.locator('main')).toContainText("That's the £5,919.79 you were owed, less £150.00 Jun says they sent you.")
+  expect(591979 - 15000).toBe(576979)
+  expect(765522 - 133543 - 40000).toBe(591979)
   await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('not in the balances')
   await expect(page.locator('main')).toContainText('your part ¥5,500 (£28.60)')
@@ -51,8 +53,11 @@ test('who to pay is the same in the headline, in "How this adds up" and in Settl
   await expect(page.getByRole('heading', { name: 'You owe £1,205.45' })).toBeVisible()
   await page.getByRole('button', { name: 'How this adds up' }).click()
   const sum = page.getByRole('dialog', { name: 'How this adds up' })
-  await expect(sum).toContainText("This isn't who to pay. To settle up, you pay Olivia Harrington £1,205.45.")
-  await expect(sum.getByRole('heading', { name: 'Where it comes from, person by person' })).toBeVisible()
+  await expect(sum.getByRole('button', { name: /You pay Olivia.*£1,205\.45/ }).or(sum.getByText('You pay Olivia'))).toBeVisible()
+  const people = sum.getByRole('button', { name: 'Between you and each person' })
+  await expect(people).toHaveAttribute('aria-expanded', 'false')
+  await people.click()
+  await expect(sum).toContainText("This is only what the two of you paid for each other. Settle up combines it all into fewer payments, so the amounts there are different: you pay Olivia £1,205.45.")
   await expect(sum).toContainText('£935.71')
   // The three biggest parts, each opening its expense over the sheet.
   await expect(sum.getByRole('heading', { name: 'The biggest parts' })).toBeVisible()
@@ -171,7 +176,7 @@ test('three letters find a dinner, and the chips say what they show', async ({ p
   await page.getByRole('button', { name: 'My part' }).click()
   await expect(row(page, 'Goggles bulk order')).toBeVisible()
   await expect(page.locator('main')).not.toContainText('Night bus seat reservation')
-  await expect(page.getByRole('button', { name: 'Not claimed' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Not picked yet' })).toBeVisible()
 })
 
 test('under eight expenses there is no search, and Add expense opens without signal', async ({ page, mock, context }) => {

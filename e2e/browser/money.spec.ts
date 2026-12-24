@@ -424,8 +424,8 @@ test.describe('receipts, settling up and the list', () => {
   test('a payment to confirm shows the note and what would be asked for without it', async ({ page, mock }) => {
     mock.db.settlements.push({ ...mock.db.settlements[0], id: '00000000-0000-4000-9000-000000000001', trip_id: ID.tripPlan, from_user_id: ID.pat, to_user_id: ID.olive, amount: 400, status: 'marked_paid', notes: 'Sent from the airport' })
     await money(page, mock)
-    await expect(page.getByText('Note from Pat Participant: "Sent from the airport"')).toBeVisible()
-    await expect(page.getByText(/Without this payment, .+ £[\d.,]+.*(to settle up|anything)/)).toBeVisible()
+    await expect(page.getByText('Note from Pat: "Sent from the airport"')).toBeVisible()
+    await expect(page.getByText(/so £[\d.,]+ of this is extra\./)).toBeVisible()
     await expect(page.getByText('Waiting for you to confirm', { exact: true })).toBeVisible()
   })
 

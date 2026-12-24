@@ -235,7 +235,7 @@ function PositionCard({
 
   return (
     <Card noPadding>
-      <div className="px-4 pb-2 pt-3">
+      <div className="px-[16px] pb-2 pt-3">
         <div>
           <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (
@@ -267,7 +267,7 @@ function PositionCard({
         </div>
       </div>
       {confirm}
-      <div className="space-y-2 px-4 pb-3 empty:hidden">
+      <div className="space-y-2 px-[16px] pb-3 empty:hidden">
         {missing > 0 && (
           <Banner tone="warn">
             {missing} expense{missing === 1 ? ' has' : 's have'} no exchange rate, so {missing === 1 ? "it isn't" : "they aren't"} counted.

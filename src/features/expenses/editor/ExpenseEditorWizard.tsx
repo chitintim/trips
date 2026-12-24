@@ -18,13 +18,14 @@ import { reportError } from '../../../lib/reportError'
 import { useAllParticipants } from '../../../lib/queries/useTrip'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { uploadReceipt, ReceiptUploadError, isPdfFile, RECEIPT_ACCEPT } from '../../../lib/receiptUpload'
-import { todayLocal } from '../../../lib/localDate'
+import { expenseDay } from '../../../lib/expenseDay'
+import { useTripToday, useTodayLocal } from '../../../lib/time/useNow'
 import { resolveExpenseFxFields, fxForExpenseEdit, FxLookupError } from '../../../lib/fx/resolveExpenseFxFields'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { toMinorUnits, fromMinorUnits } from '../../../lib/money'
 import { ALL_CATEGORIES, categoryIcon, categoryLabel } from '../lib/categoryStyle'
 import { newExpenseClientId } from './clientId'
-import { lastTime, namesList, notThereOn, leaveOutPatch } from './whoWasThere'
+import { lastTime, namesList, notThereOn, leaveOutPatch, partOfItPatch } from './whoWasThere'
 import { keepExpense, removeKept } from '../lib/keptExpenses'
 import { keptWords } from '../quick-capture/keptWords'
 import { KEPT_BLOCKED } from '../quick-capture/keptBlocked'
@@ -73,7 +74,8 @@ import { RebaseSheet } from './RebaseSheet'
 import { savedBy } from './savedBy'
 import { useExpenseHistory } from '../../../lib/queries/useExpenseUndo'
 import { tripZone } from '../../../lib/time'
-import { describeWriteError } from '../../../lib/writeRefusals'
+import { datesUndecided } from '../../../lib/tripDates'
+import { saveFailureWords } from './saveFailureWords'
 import { emptyWizardDraft, parsedLineCount, scanNotes, participantSelectionChanged, withDefaultPayer, type ExpenseWizardDraft } from './wizardState'
 import { fromReceiptParseResult, emptyItemizedDraft, itemizedWriteProblem, headerTextProblems, itemizedMissingHeader, type ItemizedDraft } from '../itemized/itemizedState'
 import { ItemizedEditorScreen, type ClearClaimsPreview, type ItemizedSaveParams } from '../itemized/ItemizedEditorScreen'
@@ -85,9 +87,6 @@ import type { Trip } from '../../../types'
 
 /** Stands for a photo picked on the form and not uploaded yet, when the form is compared with what somebody else saved. */
 const PICKED_HERE = 'picked-here'
-
-/** A readable message from whatever was thrown (supabase errors are plain objects, not Errors); a frozen-trip refusal gets its plain wording. */
-const errorText = describeWriteError
 
 /** The manual exchange rate typed on the form, read with comma decimals allowed; null when blank or unreadable (the form shows the reason under the field). */
 function manualRateOf(text: string | null): number | null {
@@ -209,8 +208,8 @@ export function ExpenseEditorWizard({
       return openingDraft({
         editing: editingExpense,
         blank: emptyWizardDraft({
-          today: todayLocal(),
-          baseCurrency: editingExpense ? trip.base_currency : openingCurrency({ remembered, trip, expenses: allExpenses, today: todayLocal() }),
+          today: expenseDay(trip),
+          baseCurrency: editingExpense ? trip.base_currency : openingCurrency({ remembered, trip, expenses: allExpenses, today: expenseDay(trip) }),
           currentUserId: user?.id ?? '',
           allParticipantIds: defaultTaggedIds,
         }),
@@ -254,6 +253,16 @@ export function ExpenseEditorWizard({
     setSession(next.session)
     return next
   }
+
+  /** The day a new expense is saved with when nobody picks one: today on the trip's calendar. */
+  const today = useTripToday(trip)
+  const phoneDay = useTodayLocal()
+  useEffect(() => {
+    run({ type: 'today', day: today })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today, draft.followsToday, draft.paymentDate])
+  /** The form's values as they are saved at this moment: a date nobody chose is the trip's day now. */
+  const datedNow = () => run({ type: 'today', day: expenseDay(trip) }).draft
 
   useEffect(() => {
     if (olderItems) run({ type: 'adoptOlderItems', items: olderItems })
@@ -445,7 +454,7 @@ export function ExpenseEditorWizard({
     const stale = (err as { hint?: unknown } | null)?.hint === 'stale' && !!editingExpense
     const now = stale ? await readStored().catch(() => undefined) : undefined
     if (now === null) return // what they saved is on the screen
-    showToast({ type: 'error', message, description: now ? CHANGED_WHILE_DECIDING : errorText(err) })
+    showToast({ type: 'error', message, description: now ? CHANGED_WHILE_DECIDING : saveFailureWords(err) })
   }
   const stateKey = (s: Snapshot) =>
     JSON.stringify([contentKey(s.expense), s.expense.updated_at, (s.expense.claims ?? []).map((c) => JSON.stringify([c.line_item_id, c.user_id, c.quantity_claimed, c.amount_owed, c.leftover_quantity, c.leftover_amount])).sort(), [...s.done].sort(), [...s.notThere].sort(), s.people.filter((p) => p.active !== false).map((p) => p.user_id).sort()])
@@ -497,7 +506,10 @@ export function ExpenseEditorWizard({
 
   // Offered on a new expense only, and never applied by itself.
   const again = isEditMode || !user ? null : lastTime(allExpenses, user.id, active, seen.participantIds)
-  const away = isEditMode ? null : notThereOn(timelineEvents, draft.paymentDate, seen.participantIds, draft.leftOutAsked, trip.start_date)
+  const away =
+    isEditMode || !user
+      ? null
+      : notThereOn(timelineEvents, draft.paymentDate, seen.participantIds, { me: user.id, payer: draft.paidBy, answered: draft.leftOutAsked, start: trip.start_date, end: trip.end_date, undecided: datesUndecided(trip) })
 
   const duplicates = useMemo(
     () =>
@@ -556,7 +568,8 @@ export function ExpenseEditorWizard({
   /** Written down on this phone, under the id it will be saved with. */
   const keep = () => {
     if (!user || question) return showQuestion()
-    if (!keepExpense(user.id, trip.id, { ...seen, clientId })) return setNotKept(true)
+    // A kept expense keeps the day it was written down on.
+    if (!keepExpense(user.id, trip.id, { ...asSeen(datedNow(), allowed), clientId, followsToday: undefined })) return setNotKept(true)
     showToast({ type: 'success', message: 'Kept on this phone' })
     clearDraft()
     handleClosed()
@@ -608,7 +621,7 @@ export function ExpenseEditorWizard({
           return
         }
       }
-      showToast({ type: 'error', message: "Couldn't save expense", description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't save the expense", description: saveFailureWords(err) })
     } finally {
       setChangingStored(false)
     }
@@ -632,6 +645,8 @@ export function ExpenseEditorWizard({
     // Nothing saves before the people have loaded, on any of the editor's screens.
     if (participants.length === 0) return
     if (question) return showQuestion()
+    const draft = datedNow()
+    const seen = asSeen(draft, allowed)
     setIsSaving(true)
     try {
       let receiptUrl = draft.receiptPath
@@ -656,7 +671,7 @@ export function ExpenseEditorWizard({
         // don't apply to itemized expenses.
         // No currency is sent here either, so a changed one would be dropped without a word: it has to be saved with the items.
         if (path === 'choose-items') {
-          showToast({ type: 'error', message: "Couldn't save expense", description: `To change this to ${currencyWords(draft.currency)}, choose Itemised and save the items.` })
+          showToast({ type: 'error', message: "Couldn't save the expense", description: `To change this to ${currencyWords(draft.currency)}, choose Itemised and save the items.` })
           return
         }
         const stored = await readStored()
@@ -691,7 +706,7 @@ export function ExpenseEditorWizard({
           manualRate: seen.currency === trip.base_currency ? null : manualRateOf(seen.fxRateOverride),
         }
         try {
-          const sending = createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId })
+          const sending = createExpenseWithSplits(trip.id, { draft: seen, amountMajor, receiptUrl, baseCurrency: trip.base_currency, clientId, today: expenseDay(trip) })
           // An answer that comes after all still shows up in the list.
           if (canKeep) void sending.then(() => invalidateAfterCreateExpense(queryClient, trip.id), () => {})
           const created = await (canKeep ? answerWithin(sending) : sending)
@@ -748,7 +763,7 @@ export function ExpenseEditorWizard({
       // A share for somebody who has left can only be kept where they already have one: the database refuses a new one.
       const refused = writeSplits ? refusedPeople({ shares: splitRows.map((r) => r.user_id), hadShares, active, former, nameOf }) : null
       if (refused) {
-        showToast({ type: 'error', message: "Couldn't save expense", description: refused })
+        showToast({ type: 'error', message: "Couldn't save the expense", description: refused })
         return
       }
       // A saved split written again: what it does to other people's shares is said, and agreed to, first. "Was" is what is stored.
@@ -822,7 +837,7 @@ export function ExpenseEditorWizard({
       clearDraft()
       handleClosed()
     } catch (err) {
-      await saveFailed(err, "Couldn't save expense")
+      await saveFailed(err, "Couldn't save the expense")
     } finally {
       setIsSaving(false)
     }
@@ -900,12 +915,13 @@ export function ExpenseEditorWizard({
       setConfirmingDelete(false)
       handleClosed()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't delete expense", description: errorText(err) })
+      showToast({ type: 'error', message: "Couldn't delete the expense", description: saveFailureWords(err) })
     }
   }
 
   /** What an itemised save is built from, shared by the Save-time preview and the save itself. */
   const buildItemizedWrite = async (params: ItemizedSaveParams, receiptUrl: string | null) => {
+    const draft = datedNow()
     // Same FX persistence as the regular save path -- itemized claims are
     // converted via the expense's fx_rate at balance time, so a missing
     // rate excludes the whole expense there too.
@@ -915,7 +931,7 @@ export function ExpenseEditorWizard({
       // an edit sends the rate only when the currency, total, date or manual rate changed; a failed lookup stops the save (FxLookupError)
       fx = (await fxForExpenseEdit({ stored: storedFxOf(editingExpense), currency: draft.currency, amountMajor: params.totalMajor, paymentDate: draft.paymentDate, baseCurrency: trip.base_currency, manualRate })).send
     } else {
-      fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate })
+      fx = await resolveExpenseFxFields({ amountMajor: params.totalMajor, currency: draft.currency, baseCurrency: trip.base_currency, paymentDate: draft.paymentDate, manualRate, today: expenseDay(trip) })
       if (fx.lookupFailed) throw new FxLookupError()
     }
     // "Who was at this meal?" decides the participants, by name; a saved receipt nothing was changed on keeps its own list.
@@ -1007,11 +1023,11 @@ export function ExpenseEditorWizard({
       params.lineItems,
     ) ?? itemizedCurrencyProblem(draft, params)
     if (writeProblem) {
-      showToast({ type: 'error', message: "Couldn't save itemised expense", description: writeProblem })
+      showToast({ type: 'error', message: "Couldn't save the receipt", description: writeProblem })
       return false
     }
     if (isFrozen(trip)) {
-      showToast({ type: 'error', message: "Couldn't save itemised expense", description: FROZEN_EXPENSES_MESSAGE })
+      showToast({ type: 'error', message: "Couldn't save the receipt", description: FROZEN_EXPENSES_MESSAGE })
       return false
     }
     setIsSaving(true)
@@ -1104,7 +1120,7 @@ export function ExpenseEditorWizard({
         const now = await readFresh(editingExpense.id, trip.id).catch(() => null)
         if (!now) {
           // Saved, and it cannot be read back: the form is closed rather than left on a copy from before the write.
-          showToast({ type: 'error', message: "Couldn't open the receipt", description: errorText(err) })
+          showToast({ type: 'error', message: "Couldn't open the receipt", description: saveFailureWords(err) })
           clearDraft()
           handleClosed()
           return false
@@ -1115,7 +1131,7 @@ export function ExpenseEditorWizard({
         opened.current = Promise.resolve(now)
         chosen.current = null
       }
-      await saveFailed(err, "Couldn't save itemised expense")
+      await saveFailed(err, "Couldn't save the receipt")
       return false
     } finally {
       setIsSaving(false)
@@ -1521,7 +1537,7 @@ export function ExpenseEditorWizard({
         participants={shownPeople}
         goingIds={defaultTaggedIds}
         lastTime={again && { label: namesList(again.ids, user!.id, nameOf), onUse: () => patchDraft(again.patch) }}
-        awayNote={away && { text: away.words(plainName(nameOf(away.userId))), button: `Leave ${plainName(nameOf(away.userId))} out`, onLeaveOut: () => patchDraft(leaveOutPatch(draft, away.userId)) }}
+        awayNote={away && { text: away.words(plainName(nameOf(away.userId))), button: `Leave ${plainName(nameOf(away.userId))} out`, onLeaveOut: () => patchDraft(leaveOutPatch(draft, away.userId)), onKeep: () => patchDraft(partOfItPatch(draft, away.userId)) }}
         formerPayer={
           formerPayer
             ? { ...(everyone.find((p) => p.user_id === formerPayer) ?? ({ user_id: formerPayer, user: { id: formerPayer, full_name: 'Former member', email: '' } } as ParticipantWithUser)), active: false }
@@ -1540,7 +1556,9 @@ export function ExpenseEditorWizard({
             : undefined
         }
         currencyChips={isEditMode ? [] : currencyChips(draft.currency, remembered, trip.base_currency)}
-        today={todayLocal()}
+        // "Today" only where the phone agrees what day it is; a traveller's phone is shown the date.
+        today={today === phoneDay ? today : ''}
+        rateDay={today}
         amountLockedNote={wasItemized && draft.splitMode === 'itemized' ? 'Edit the items to change the total.' : undefined}
         moneyLockedNote={moneyLocked ? MONEY_LOCKED_NOTE : undefined}
         peopleLoaded={participants.length > 0}

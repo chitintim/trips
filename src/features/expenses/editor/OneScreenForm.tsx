@@ -26,6 +26,8 @@ export interface OneScreenFormProps {
   /** A tap changes the currency, as the picker does: the last used and the trip's. */
   currencyChips?: string[]
   today: string
+  /** The trip's day, for the exchange rate. */
+  rateDay: string
   isEdit: boolean
   isSaving: boolean
   onSubmit: () => void
@@ -77,7 +79,7 @@ export interface OneScreenFormProps {
   /** A chip naming who the last expense was split between, where that is another set. */
   lastTime?: { label: string; onUse: () => void } | null
   /** Somebody ticked who was not there on the day. */
-  awayNote?: { text: string; button: string; onLeaveOut: () => void } | null
+  awayNote?: { text: string; button: string; onLeaveOut: () => void; onKeep: () => void } | null
   /** False until the trip's people have arrived: nothing saves before that. */
   peopleLoaded?: boolean
   /** Set when the total belongs to the items (an itemised receipt being edited): the amount and currency are shown but locked, with this explanation. */
@@ -233,7 +235,7 @@ export function OneScreenForm(props: OneScreenFormProps) {
       {lockNote ? (
         <p className="text-meta text-[var(--text-muted)]">{lockNote}</p>
       ) : (
-        <FxCard draft={draft} onChange={onChange} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} stored={props.storedRate} />
+        <FxCard draft={draft} onChange={onChange} today={props.rateDay} baseCurrency={baseCurrency} later={!!props.keep && !draft.fxRateOverride} stored={props.storedRate} />
       )}
       {splitProblem && open !== 'split' && (
         <p className="text-meta text-[var(--text-danger)]" role="alert">
@@ -294,9 +296,14 @@ export function OneScreenForm(props: OneScreenFormProps) {
         <Banner
           role="status"
           action={
-            <Button type="button" variant="secondary" size="sm" onClick={props.awayNote.onLeaveOut}>
-              {props.awayNote.button}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={props.awayNote.onLeaveOut}>
+                {props.awayNote.button}
+              </Button>
+              <Button type="button" variant="quiet" size="sm" onClick={props.awayNote.onKeep}>
+                They were part of it
+              </Button>
+            </div>
           }
         >
           {props.awayNote.text}

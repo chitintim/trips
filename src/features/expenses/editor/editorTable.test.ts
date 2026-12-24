@@ -32,7 +32,7 @@ import { moneyBack, fromNewAmount } from './moneyBack'
 import { replayDifference, type Sent, type StoredExpense } from './replay'
 import { keepExpense, listKept, removeKept, KEPT_LIMIT } from '../lib/keptExpenses'
 import { purgeExpiredDrafts } from '../../../lib/forms/useFormDraft'
-import { everyoneGoing, lastTime, notThereOn, leaveOutPatch, stepShares } from './whoWasThere'
+import { everyoneGoing, lastTime, notThereOn, leaveOutPatch, partOfItPatch, stepShares, type AskedAbout } from './whoWasThere'
 import {
   adjustmentProblems,
   addLineItem,
@@ -377,6 +377,7 @@ function nextTicks(now: string[], w: World): string[] {
 const untickedAfter = (w: World, was: string[], next: string[]) => [...new Set([...w.unticked.filter((id) => !next.includes(id)), ...was.filter((id) => !next.includes(id))])]
 
 const EVENTS: Record<string, Apply> = {
+  dayTurns: onForm((w) => run(w, { type: 'today', day: NEXT_DAY })),
   typeAmount: type('20'),
   /** An amount that yen cannot hold without becoming nothing. */
   typeSmall: type('0.40'),
@@ -634,8 +635,18 @@ function check(before: World, after: World, name: string) {
     expect([after.stored, after.server, after.kept, after.done, after.mine], 'the signal stored, sent or kept something').toEqual([before.stored, before.server, before.kept, before.done, before.mine])
   }
 
-  // Spending dated before the trip never asks who had arrived.
-  if (draft.paymentDate < TRIP_START) expect(notThereOn(TRAVEL, draft.paymentDate, draft.participantIds, draft.leftOutAsked, TRIP_START), 'asked who was there for spending before the trip').toBeNull()
+  // "Were they part of it?" is only about somebody else, not the payer, not asked before, and only for money spent on the trip.
+  const asked = whoIsAsked(draft)
+  if (asked) {
+    expect(draft.paymentDate >= TRIP_START && draft.paymentDate <= TRIP_END, 'asked who was there for spending outside the trip').toBe(true)
+    expect(['u1', draft.paidBy, ...(draft.leftOutAsked ?? [])], 'asked about the person filling in, the payer, or somebody already asked about').not.toContain(asked.userId)
+  }
+  // A date the person chose never moves; one nobody chose is the trip's day.
+  if (name === 'dayTurns') {
+    expect(draft.paymentDate, 'the date after the day turns over').toBe(!after.editing && !session.kept && was.followsToday ? NEXT_DAY : was.paymentDate)
+    expect([session.dirty, draft.amount], 'the day turning over is nobody\'s work').toEqual([before.state.session.dirty, was.amount])
+  }
+  if (after.mine.paymentDate !== undefined) expect(draft.followsToday, 'a chosen date that still moves').toBeFalsy()
 
   // Every state can be drawn: the items screen's sums never throw.
   const drawn = itemsOf(after)
@@ -1658,6 +1669,11 @@ const sameAsLast = (ids: string[], shares?: number[]): Apply =>
 const TRAVEL = [{ id: 't', category: 'flight', event_date: '2026-03-03', participant_ids: ['u2'], metadata: { travel_details: true, direction: 'arrival' }, title: 'Sam arrives', updated_at: '1' }] as never
 /** Between the date an event can set (20 Feb, bought ahead) and a new expense's own (1 Mar, on the trip and before Sam). */
 const TRIP_START = '2026-02-25'
+const TRIP_END = '2026-03-10'
+/** The day after the one a new form opens on. */
+const NEXT_DAY = '2026-03-02'
+const whoIsAsked = (d: ExpenseWizardDraft, ticked = d.participantIds, over: Partial<AskedAbout> = {}) =>
+  notThereOn(TRAVEL, d.paymentDate, ticked, { me: 'u1', payer: d.paidBy, answered: d.leftOutAsked, start: TRIP_START, end: TRIP_END, undecided: false, ...over })
 const tick = (ids: (w: World) => string[]): Apply =>
   onForm((w) => {
     const was = asSeen(draftOf(w), allowedIn(w)).participantIds
@@ -1691,12 +1707,21 @@ const ROUND3: Record<string, Apply> = {
   sameAsLastShares: sameAsLast(['u1', 'u2'], [1, 0.5]),
   leaveSamOut: onForm((w) => {
     if (w.editing) return null
-    const away = notThereOn(TRAVEL, draftOf(w).paymentDate, asSeen(draftOf(w), allowedIn(w)).participantIds, draftOf(w).leftOutAsked, TRIP_START)
+    const away = whoIsAsked(draftOf(w), asSeen(draftOf(w), allowedIn(w)).participantIds)
     if (!away) return null
     const next = tick((x) => leaveOutPatch(draftOf(x), away.userId).participantIds!)(w)!
     const marked = run(next, { type: 'edit', patch: { leftOutAsked: leaveOutPatch(draftOf(w), away.userId).leftOutAsked } })
-    expect(notThereOn(TRAVEL, draftOf(marked).paymentDate, ['u1', 'u2'], draftOf(marked).leftOutAsked, TRIP_START), 'asked again after it was answered').toBeNull()
+    expect(whoIsAsked(draftOf(marked), ['u1', 'u2']), 'asked again after it was answered').toBeNull()
     return marked
+  }),
+  samWasPartOfIt: onForm((w) => {
+    if (w.editing) return null
+    const away = whoIsAsked(draftOf(w), asSeen(draftOf(w), allowedIn(w)).participantIds)
+    if (!away) return null
+    const next = run(w, { type: 'edit', patch: partOfItPatch(draftOf(w), away.userId) })
+    expect(draftOf(next).participantIds, '"They were part of it" unticked somebody').toEqual(draftOf(w).participantIds)
+    expect(whoIsAsked(draftOf(next), ['u1', 'u2']), 'asked again after "They were part of it"').toBeNull()
+    return next
   }),
   fewerShares: shareStep(-1),
   moreShares: shareStep(1),
@@ -1770,7 +1795,7 @@ function checkKept(before: World, next: World, name: string) {
   }
 }
 
-const MET = ['typeAmount', 'typeFraction', 'typeAmbiguous', 'emptyAmount', 'typeTitle', 'chooseEUR', 'splitShares', 'splitCustom', 'typeShares', 'splitEqual', 'tickOnForm', 'scan', 'scanNoCurrency', 'scanNothing', 'itemise', 'back', 'typeItem', 'discard', 'undoDiscard', 'reopen', 'close', 'closeAndDiscard', 'save']
+const MET = ['dayTurns', 'setDate', 'typeAmount', 'typeFraction', 'typeAmbiguous', 'emptyAmount', 'typeTitle', 'chooseEUR', 'splitShares', 'splitCustom', 'typeShares', 'splitEqual', 'tickOnForm', 'scan', 'scanNoCurrency', 'scanNothing', 'itemise', 'back', 'typeItem', 'discard', 'undoDiscard', 'reopen', 'close', 'closeAndDiscard', 'save']
 const roundThreeEvents = (): Record<string, Apply> =>
   Object.fromEntries(
     Object.entries({ ...Object.fromEntries(MET.map((n) => [n, EVENTS[n]])), ...ROUND3, ...lost }).map(([name, apply]) => [
@@ -1955,5 +1980,35 @@ describe('the third round: every order of its events', () => {
     expect(openedIn(null, [{ currency: 'JPY', created_at: '2' }], '2026-03-09').currency).toBe('GBP')
     expect(after(world(openedIn('EUR')), 'scan').state.draft).toMatchObject({ currency: 'JPY', amount: '2000' })
     expect(after(ROUND3_STARTS.restoredOverRemembered(), 'reopen').state.draft.currency).toBe('GBP')
+  })
+})
+
+// ---- the day of the trip, and who was there -----------------------------------------------------------------------------------------------------
+
+describe('"Were they part of it?": every case', () => {
+  const on = (paymentDate: string, paidBy = 'u1'): ExpenseWizardDraft => ({ ...BLANK(), paymentDate, paidBy })
+  /** Bea (u2) flies in on 3 Mar; the trip is 25 Feb to 10 Mar. */
+  it.each([
+    ['before the trip', on('2026-02-24'), {}, null],
+    ['on the first day', on('2026-02-25'), {}, 'u2'],
+    ['after they arrived, on the last day', on('2026-03-10'), {}, null],
+    ['after the trip', on('2026-03-11'), {}, null],
+    ['with the dates not decided', on('2026-02-26'), { undecided: true }, null],
+    ['about yourself', on('2026-02-26'), { me: 'u2' }, null],
+    ['about the payer', on('2026-02-26', 'u2'), {}, null],
+    ['a second time', { ...on('2026-02-26'), leftOutAsked: ['u2'] } as ExpenseWizardDraft, {}, null],
+  ] as Array<[string, ExpenseWizardDraft, Partial<AskedAbout>, string | null]>)('%s', (_name, draft, over, who) => {
+    expect(whoIsAsked(draft, ['u1', 'u2'], over)?.userId ?? null).toBe(who)
+  })
+
+  it('says who, what their travel says, and asks', () => {
+    expect(whoIsAsked(on('2026-02-26'), ['u1', 'u2'])!.words('Tom')).toBe("Tom's travel says they arrive on 3 Mar, after this. Were they part of it?")
+  })
+
+  it('a date nobody chose follows the day; a picked, a scanned and a restored chosen one stay', () => {
+    const moved = (w: World) => draftOf(run(w, { type: 'today', day: NEXT_DAY })).paymentDate
+    expect(moved(world())).toBe(NEXT_DAY)
+    expect(moved(after(world(), 'setDate'))).toBe('2026-02-20')
+    expect(moved(after(world(), 'scan'))).toBe('2026-02-14')
   })
 })

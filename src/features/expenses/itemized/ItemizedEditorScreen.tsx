@@ -15,7 +15,7 @@ import { reitemizeErrorMessage } from '../editor/reitemizeRun'
 import { CANNOT_CHECK } from '../editor/freshReceipt'
 import { OwedList, type Owed } from '../editor/OwedList'
 import { owedTitle } from '../editor/owedWords'
-import { friendlyMessage } from '../../../lib/errors/friendlyError'
+import { saveFailureWords } from '../editor/saveFailureWords'
 
 export type { ItemizedSaveLine } from './itemizedState'
 
@@ -163,7 +163,7 @@ export function ItemizedEditorScreen({
     try {
       await fn()
     } catch (err) {
-      setSaveError(err instanceof Error && err.message ? friendlyMessage(err) : "We couldn't save this receipt. Try again.")
+      setSaveError(saveFailureWords(err))
     }
   }
 

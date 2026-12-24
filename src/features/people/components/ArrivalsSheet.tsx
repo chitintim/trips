@@ -4,6 +4,7 @@ import { MetaText } from '../../../components/ui/MetaText'
 import { ShareMessageSheet } from '../../../components/ui/ShareMessageSheet'
 import { useTimeline } from '../../../lib/queries/useTimeline'
 import { tripLink } from '../../../lib/share/tripLinks'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { formatDay, formatTime } from '../../../lib/time/format'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { notSaidLine, travelByDay, travelMessage, travelRowMeta } from '../lib/arrivals'
@@ -21,6 +22,7 @@ interface ArrivalsSheetProps {
 export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackingOn }: ArrivalsSheetProps) {
   const { data: events = [] } = useTimeline(tripId)
   const [sharing, setSharing] = useState(false)
+  const secrets = useTripSecrets(tripId)
   const list = travelByDay(events, travelPeople(participants, trackingOn))
 
   return (
@@ -29,7 +31,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
         {list.days.length === 0 && <p className="text-body text-[var(--text-secondary)]">Nobody has added their travel yet.</p>}
         {list.days.map((day) => (
           <Section key={day.date} title={formatDay(day.date)} level={3}>
-            <Card noPadding className="-mx-4">
+            <Card noPadding className="-mx-[16px]">
               {day.rows.map((r) => (
                 <Row
                   key={`${r.userId}-${r.direction}`}
@@ -48,7 +50,7 @@ export function ArrivalsSheet({ onClose, tripId, tripName, participants, trackin
           </Button>
         )}
       </div>
-      {sharing && <ShareMessageSheet title="Share arrivals" message={travelMessage(tripName, list, tripLink(tripId))} onClose={() => setSharing(false)} />}
+      {sharing && <ShareMessageSheet secrets={secrets} title="Share arrivals" message={travelMessage(tripName, list, tripLink(tripId))} onClose={() => setSharing(false)} />}
     </Modal>
   )
 }

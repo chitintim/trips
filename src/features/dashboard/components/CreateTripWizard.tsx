@@ -4,6 +4,7 @@ import { Modal, Button, Icon, IconButton, Input, SegmentedControl, Select, Sheet
 import { useCreateTrip, useParticipants, useTrip, useUpdateTrip } from '../../../lib/queries/useTrip'
 import { useAddParticipant, useResetConfirmations } from '../../../lib/queries/useConfirmations'
 import { useGroupUpdate } from '../../../lib/queries/useGroupUpdate'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
 import { useAuth } from '../../../hooks/useAuth'
 import { offerable } from '../../../lib/deletedMember'
 import { tripLink } from '../../../lib/share/tripLinks'
@@ -24,6 +25,8 @@ import { basicsBlockedReason, changedTripColumns, datesBlockedReason, movesBackw
 import type { TripUpdate } from '../../../types'
 import type { Trip, TripStatus } from '../../../types'
 import { buildNewTrip } from '../lib/newTrip'
+import { canBeMainCurrency, isMainCurrencyRefusal, mainCurrencyRefusal } from '../lib/mainCurrency'
+import { useStepFocus } from '../../people/lib/keepFocus'
 
 type StepKey = 'basics' | 'dates' | 'extras'
 type DatesMode = 'fixed' | 'vote'
@@ -60,7 +63,7 @@ const STEPS = [
   { key: 'extras', label: 'People' },
 ]
 
-const CURRENCY_OPTIONS = CURRENCY_LIST.slice(0, 12).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))
+const CURRENCY_OPTIONS = CURRENCY_LIST.filter((c) => canBeMainCurrency(c.code)).slice(0, 12).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))
 
 const zoneOf = (trip: Trip) => (trip as unknown as { time_zone?: string | null }).time_zone ?? ''
 
@@ -113,6 +116,11 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const [estimatedCost, setEstimatedCost] = useState('')
   const [costCurrency, setCostCurrency] = useState('GBP')
   const [isPublic, setIsPublic] = useState(false)
+  // Only asked for when the trip being copied is kept in a currency a trip cannot be kept in; '' until one is picked.
+  const [otherMain, setOtherMain] = useState('')
+  const copiedMain = fromTrip?.base_currency || 'GBP'
+  const mainRefused = !canBeMainCurrency(copiedMain)
+  const mainCurrency = mainRefused ? otherMain : copiedMain
   const [saving, setSaving] = useState(false)
   // Made when the wizard opens and kept across retries (see the header): the trip can only be made once.
   const [clientId, setClientId] = useState(newClientId)
@@ -132,6 +140,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const editPeople = useParticipants(editTrip?.id)
   const reset_ = useResetConfirmations(editTrip?.id ?? '')
   const { emailGroup } = useGroupUpdate(editTrip?.id, 'dates')
+  const secrets = useTripSecrets(editTrip?.id)
   const { user } = useAuth()
   const fromPeople = useParticipants(fromTrip?.id)
   // Only says whether the server holds emails back until somebody joins (an organiser of the old trip makes the new one).
@@ -217,7 +226,9 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       { start: '', end: '' },
     ])
     setEstimatedCost('')
-    setCostCurrency(fromTrip?.accommodation_cost_currency || fromTrip?.base_currency || 'GBP')
+    setOtherMain('')
+    const costIn = fromTrip?.accommodation_cost_currency || fromTrip?.base_currency || 'GBP'
+    setCostCurrency(canBeMainCurrency(costIn) ? costIn : 'GBP')
   }
 
   // Fresh-state guarantee (Form & Flow Standard §5.2): every open seeds
@@ -244,6 +255,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const validRange = (r: CandidateRange) => r.start && r.end && r.end >= r.start
   const completeCandidates = candidates.filter(validRange)
 
+  // Each step's own title or field takes focus once "Next" or "Back" has gone.
+  useStepFocus(isOpen ? step : null)
   const basicsReason = basicsBlockedReason(name, location)
   const datesReason = datesBlockedReason({ mode: editTrip ? 'fixed' : datesMode, start: startDate, end: endDate, candidates })
   const canLeaveBasics = basicsReason === null
@@ -325,7 +338,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onSuccess?.()
       onClose()
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't update the trip", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't update the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(editTrip.base_currency) : (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -342,7 +355,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
   const costMissing: MissingField | null = Number(estimatedCost) < 0 ? { text: 'The rough cost can’t be negative.', field: 'trip-cost' } : null
   const firstDay = datesMode === 'vote' ? (completeCandidates.map((c) => c.start).sort()[0] ?? '') : startDate
   const offer = offeredReplyBy(todayLocal(), firstDay)
-  const createMissing: MissingField | null = (askReplies ? repliesProblem(places, replyBy, todayLocal()) : null) ?? costMissing
+  const mainMissing: MissingField | null = mainCurrency ? null : { text: 'Pick the main currency.', field: 'trip-main-currency' }
+  const createMissing: MissingField | null = mainMissing ?? (askReplies ? repliesProblem(places, replyBy, todayLocal()) : null) ?? costMissing
 
   const handleCreate = async () => {
     if (!canLeaveBasics || !canLeaveDates || createMissing) return
@@ -367,14 +381,16 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               currency: costCurrency,
             })
           : {}),
-        ...(fromTrip?.base_currency && fromTrip.base_currency !== 'GBP' ? { base_currency: fromTrip.base_currency } : {}),
+        ...(mainCurrency !== 'GBP' ? { base_currency: mainCurrency } : {}),
       }
       let saved = true
+      let refused = false
       if (Object.keys(patch).length > 0) {
         try {
           await createdUpdate.mutateAsync(patch as TripUpdate)
-        } catch {
+        } catch (err) {
           saved = false
+          refused = isMainCurrencyRefusal(err)
         }
       }
 
@@ -387,7 +403,8 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
         }
       }
 
-      if (!saved) showToast({ type: 'error', message: askReplies ? "Trip created. Replies aren't switched on yet." : "Trip created. Its currency couldn't be set." })
+      if (refused) showToast({ type: 'error', message: 'Trip created.', description: mainCurrencyRefusal(mainCurrency) })
+      else if (!saved) showToast({ type: 'error', message: askReplies ? "Trip created. Replies aren't switched on yet." : "Trip created. Its currency couldn't be set." })
       else showToast({ type: 'success', message: 'Trip created', description: [datesMode === 'vote' ? 'The dates question is live.' : null, fromEmails.available && bring.length > failed.length ? SEND_THE_LINK : null].filter(Boolean).join(' ') || undefined })
       if (failed.length > 0) showToast({ type: 'error', message: `Couldn't add ${nameList(failed)}.`, description: 'Add them from People.' })
       onSuccess?.()
@@ -395,7 +412,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
       onClose()
       navigate(`/${tripId}`)
     } catch (err) {
-      showToast({ type: 'error', message: "Couldn't create the trip", description: (err as Error).message })
+      showToast({ type: 'error', message: "Couldn't create the trip", description: isMainCurrencyRefusal(err) ? mainCurrencyRefusal(mainCurrency) : (err as Error).message })
     } finally {
       setSaving(false)
     }
@@ -427,7 +444,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
 
   // Outside the form: the form closes on save, the message to the group stays.
   const tellGroup = told && (
-    <ShareMessageSheet title="Tell the group" message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
+    <ShareMessageSheet secrets={secrets} title="Tell the group" message={told} emailGroup={emailGroup} onClose={() => setTold(null)} />
   )
 
   if (editTrip) {
@@ -443,7 +460,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
           )}
           <Input id="trip-name" label="Trip name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
             <Input id="trip-location" label="Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
-          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+          <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
               <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
@@ -520,7 +537,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
             />
 
             {datesMode === 'fixed' ? (
-              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-start" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
               <Input id="trip-end" label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
@@ -531,7 +548,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 </p>
                 {candidates.map((c, i) => (
                   <div key={i} className="flex items-end gap-2">
-                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+                    <div className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
                       <Input id={`trip-from-${i}`} label={i === 0 ? 'From' : undefined} aria-label={`From, choice ${i + 1}`} type="date" value={c.start} onChange={(e) => updateCandidate(i, { start: e.target.value })} />
                       <Input id={`trip-to-${i}`} label={i === 0 ? 'To' : undefined} aria-label={`To, choice ${i + 1}`} type="date" value={c.end} onChange={(e) => updateCandidate(i, { end: e.target.value })} />
                     </div>
@@ -566,12 +583,24 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
               </Button>
             }
           >
+            {mainRefused && (
+              <div className="space-y-2">
+                <p className="text-body text-[var(--text-primary)]">{mainCurrencyRefusal(copiedMain)}</p>
+                <Select
+                  id="trip-main-currency"
+                  label="Main currency"
+                  value={otherMain}
+                  onChange={(e) => setOtherMain(e.target.value)}
+                  options={[{ value: '', label: 'Choose one' }, ...CURRENCY_OPTIONS]}
+                />
+              </div>
+            )}
             <label className="flex min-h-11 cursor-pointer items-center gap-3">
               <input type="checkbox" checked={askReplies} onChange={(e) => setAskReplies(e.target.checked)} className="h-6 w-6 shrink-0 accent-[var(--action)]" />
               <span className="text-body text-[var(--text-primary)]">Ask people if they&apos;re coming</span>
             </label>
             {askReplies && (
-              <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-2">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-start gap-3">
                 <Input id="trip-places" label="Places (optional)" type="number" min="1" inputMode="numeric" value={places} onChange={(e) => setPlaces(e.target.value)} placeholder="e.g. 8" />
                 <div className="space-y-1">
                   <Input id="trip-reply-by" label="Reply by (optional)" type="date" value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />
@@ -583,7 +612,7 @@ export function CreateTripWizard({ isOpen, onClose, editTrip = null, fromTrip = 
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input id="trip-cost" label={ROUGH_COST_LABEL} type="number" min="0" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} placeholder="e.g. 450" />
               <Select label="Currency" value={costCurrency} onChange={(e) => setCostCurrency(e.target.value)} options={CURRENCY_OPTIONS} />
             </div>

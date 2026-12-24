@@ -7,6 +7,8 @@ import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useUnsavedChangesGuard } from '../../../lib/forms/useUnsavedChangesGuard'
 import { useSubmitGuard } from '../../../lib/submitGuard'
 import { firstNameOf, personName } from '../lib/personName'
+import { keepFocus, rememberFocus } from '../lib/keepFocus'
+import { answeredThemselves, ONLY_THEY } from '../lib/ownAnswer'
 import { rsvpStatusLabel } from '../lib/rsvpLabels'
 import { NOTE_IS_SHARED } from '../lib/rsvpTerms'
 
@@ -28,7 +30,7 @@ interface ReplyForSheetProps {
 
 /** "Priya told me yes at dinner": an organiser writes it down for her. */
 /** What the database refuses for a reason that trying again will not change (set_reply_for). */
-const REFUSALS = new Set(['they_said_no', 'they_said_yes', 'trip_over', 'replies_off', 'archived'])
+const REFUSALS = new Set(['they_said_no', 'they_said_yes', 'they_answered', 'trip_over', 'replies_off', 'archived'])
 
 export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onClose }: ReplyForSheetProps) {
   const name = firstNameOf(person.user) || personName(person.user)
@@ -53,8 +55,19 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
 
   const save = async () => {
     if (!choice) return
+    const back = rememberFocus()
     setSaving(true)
     try {
+      // Read again first: they may have answered for themselves since this list was read, and that must be seen, not written over.
+      if (navigator.onLine) {
+        await queryClient.refetchQueries({ queryKey: queryKeys.participants(tripId) })
+        const fresh = queryClient.getQueryData<ParticipantWithUser[]>(queryKeys.participants(tripId))?.find((p) => p.user_id === person.user_id)
+        if (fresh && JSON.stringify([fresh.confirmation_status, fresh.confirmation_note]) !== signature) {
+          setSaving(false)
+          back()
+          return
+        }
+      }
       const stored = await setReply(person.user_id, choice, note.trim() || undefined)
       await queryClient.invalidateQueries({ queryKey: queryKeys.participants(tripId) })
       showToast(
@@ -65,28 +78,35 @@ export function ReplyForSheet({ tripId, person, notJoined = false, setReply, onC
       onClose()
     } catch (err) {
       setSaving(false)
-      if (err instanceof Error && REFUSALS.has((err as Error & { hint?: string }).hint ?? '')) {
-        setRefusal(err.message.replace(/\.?$/, '.'))
+      const hint = (err as Error & { hint?: string }).hint ?? ''
+      if (err instanceof Error && REFUSALS.has(hint)) {
+        setRefusal(hint === 'they_answered' ? `They have answered for themselves, ${ONLY_THEY}` : err.message.replace(/\.?$/, '.'))
         setChoice(null)
+        keepFocus(() => document.getElementById('reply-for'))
         return
       }
+      back()
       showToast({ type: 'error', message: "Couldn't save their reply", description: err instanceof Error ? err.message : undefined })
     }
   }
 
   return (
     <Modal isOpen onClose={() => confirmClose(onClose)} title={`Reply for ${name}`} size="md">
-      <SheetForm onSubmit={() => guard.run(save)} submitLabel="Save reply" pending={saving} missing={choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
+      <SheetForm onSubmit={() => guard.run(save)} autoFocusSingleField={false} submitLabel="Save reply" pending={saving} missing={answeredThemselves(person) ? { text: `They answered for themselves, ${ONLY_THEY}` } : choice ? null : { text: 'Choose a reply.', field: 'reply-for' }}>
         {refusal && (
           <Banner tone="warn" role="alert">
             {refusal}
           </Banner>
         )}
-        {changed && !refusal && (
-          <Banner tone="warn" role="status">
-            {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}. Choose again if you still want to change it.
-          </Banner>
-        )}
+        {/* Always here, so that the warning is read out when it arrives. */}
+        <div role="status" className="empty:hidden">
+          {changed && !refusal && (
+            <Banner tone="warn">
+              {name}&apos;s reply changed while you had this open. It now says {rsvpStatusLabel(person.confirmation_status)}.{' '}
+              {answeredThemselves(person) ? `They answered for themselves, ${ONLY_THEY}` : 'Choose again if you still want to change it.'}
+            </Banner>
+          )}
+        </div>
         <div id="reply-for" tabIndex={-1} role="radiogroup" aria-label="Their reply" className="space-y-2">
           {CHOICES.map((c) => (
             <OptionCard key={c.value} kind="one" selected={choice === c.value} onClick={() => {

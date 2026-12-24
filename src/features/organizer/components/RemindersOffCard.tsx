@@ -5,6 +5,7 @@ import { parseChaseSettings } from '../lib/chaseSettings'
 import { dismissKey, remindersCardShows } from '../lib/remindersCard'
 import type { Trip } from '../../../types'
 import { buildRemindersOnUpdate } from '../lib/chaseWrites'
+import { keepFocus, rememberFocus, sheetTitle } from '../../people/lib/keepFocus'
 
 export interface RemindersOffCardProps {
   trip: Trip
@@ -25,15 +26,19 @@ export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
 
   if (dismissed || !remindersCardShows(trip)) return null
 
+  // The card goes once it has done its job: focus goes to the sheet's title.
   const turnOn = async () => {
+    const back = rememberFocus()
     try {
       await updateTrip.mutateAsync(buildRemindersOnUpdate(trip.chase_settings))
+      keepFocus(sheetTitle)
       showToast({
         type: 'success',
         message: paused ? 'Reminders resumed' : 'Reminders are on',
         description: 'Each person gets at most one email a day, at about 8 am on their own clock.',
       })
     } catch (err) {
+      back()
       showToast({ type: 'error', message: "Couldn't turn reminders on", description: (err as Error).message })
     }
   }
@@ -45,6 +50,7 @@ export function RemindersOffCard({ trip, onNotNow }: RemindersOffCardProps) {
       // private mode: it just comes back next time
     }
     setDismissed(true)
+    keepFocus(sheetTitle)
     onNotNow?.()
   }
 

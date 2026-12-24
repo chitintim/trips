@@ -82,7 +82,7 @@ export function ViewUserTripsModal({
       ) : trips.length === 0 ? (
         <EmptyState title={`${user.full_name || user.email} hasn't been added to any trips yet.`} />
       ) : (
-        <Card noPadding className="-mx-4">
+        <Card noPadding className="-mx-[16px]">
           {trips.map((trip) => {
             const timing = getTripTiming(trip.start_date, trip.end_date, tripToday(trip))
             return (

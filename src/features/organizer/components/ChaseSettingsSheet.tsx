@@ -192,7 +192,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
           </span>
         </label>
 
-        <div className="grid grid-cols-2 items-end gap-3">
+        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
           <Input
             id="chase-delay"
             label="Wait before the first reminder (hours)"
@@ -229,7 +229,7 @@ export function ChaseSettingsSheet({ isOpen, onClose, trip }: ChaseSettingsSheet
             </p>
           )}
           {values.quietEnabled && (
-            <div className="grid grid-cols-2 gap-3 pl-8">
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 pl-8">
               <Select
                 label="From"
                 value={values.quietStart}

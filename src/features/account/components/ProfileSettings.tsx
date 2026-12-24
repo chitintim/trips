@@ -157,7 +157,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
         <EmailSwitch checked={on} onChange={(v) => void chooseEmails(v)} title={EMAIL_WORDS.all} detail={EMAIL_WORDS.allDetail} saved={saved === 'emails'} />
       )}
       {zone.data && (
-        <div className="space-y-1">
+        <div className="space-y-1 overflow-hidden">
           <Select
             label="Time zone"
             value={chosen}

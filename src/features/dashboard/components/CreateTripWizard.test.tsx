@@ -174,3 +174,39 @@ describe('CreateTripWizard (edit)', () => {
     expect(updates[0]).toEqual({ time_zone: 'Asia/Tokyo' })
   })
 })
+
+describe('a main currency with three decimals', () => {
+  const sentence = 'Trips can\'t use KWD as the main currency yet — pick another, and add costs in KWD as you go.'
+  const kuwait = { id: 'old', name: 'Kuwait', location: 'Kuwait City', start_date: '2025-01-01', end_date: '2025-01-05', base_currency: 'KWD', accommodation_cost_currency: null, capacity_limit: null, confirmation_enabled: false, time_zone: 'Asia/Kuwait' } as unknown as Trip
+  const toExtras = () => {
+    type(/trip name/i, 'Kuwait again')
+    next()
+    type(/start date/i, '2027-03-01')
+    type(/end date/i, '2027-03-05')
+    next()
+  }
+
+  it('copied from the last trip: the form says so, refuses, and takes another', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: 'x', error: null })
+    supabaseMock.from.mockReturnValue({ update: () => ({ eq: () => ({ select: async () => ({ data: [{ id: 'x' }], error: null }) }) }), select: () => ({ eq: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) }) } as never)
+    renderWizard({ fromTrip: kuwait })
+    toExtras()
+    expect(screen.getByText(sentence)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
+    expect(supabaseMock.rpc.mock.calls.filter(([fn]) => fn === 'create_trip_v2')).toHaveLength(0)
+    const main = screen.getByLabelText(/main currency/i) as HTMLSelectElement
+    expect([...main.options].map((o) => o.value)).not.toContain('KWD')
+    fireEvent.change(main, { target: { value: 'EUR' } })
+    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
+    await waitFor(() => expect(supabaseMock.rpc.mock.calls.filter(([fn]) => fn === 'create_trip_v2')).toHaveLength(1))
+  })
+
+  it('refused by the server: the same sentence', async () => {
+    supabaseMock.rpc.mockResolvedValueOnce({ data: null, error: { message: 'no', code: 'P0001', hint: 'three_decimal_base' } })
+    renderWizard({ fromTrip: { ...kuwait, base_currency: 'GBP' } as Trip })
+    toExtras()
+    expect(screen.queryByLabelText(/main currency/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /create trip/i }))
+    expect(await screen.findByText(/can't use GBP as the main currency yet/)).toBeTruthy()
+  })
+})

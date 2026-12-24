@@ -265,7 +265,7 @@ function AdminTripsTab() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-3">
         <StatCard label="Ongoing" value={String(buckets.ongoing.length)} icon={<Icon name="mountain" />} size="sm" />
         <StatCard label="Upcoming" value={String(buckets.upcoming.length)} icon={<Icon name="plan" />} size="sm" />
         <StatCard label="Past" value={String(buckets.past.length)} icon={<Icon name="flag" />} size="sm" />
@@ -329,7 +329,7 @@ function AdminTripsTab() {
               header: 'Dates',
               cell: (trip) => (
                 <>
-                  <span className="whitespace-nowrap">{formatDate(trip.start_date)} –</span> <span className="whitespace-nowrap">{formatDate(trip.end_date)}</span>
+                  <span className="inline-block">{formatDate(trip.start_date)} –</span> <span className="inline-block">{formatDate(trip.end_date)}</span>
                 </>
               ),
             },
@@ -461,7 +461,7 @@ function AdminUsersTab() {
         <p className="text-body text-[var(--text-secondary)]">Everyone with an account, and their trips</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
         <StatCard label="Users" value={String(users?.length ?? 0)} icon={<Icon name="people" />} size="sm" />
         <StatCard label="Admins" value={String(admins.length)} icon={<Icon name="shield" />} size="sm" />
       </div>
@@ -635,7 +635,7 @@ function AdminInvitationsTab() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3 md:grid-cols-4">
         <StatCard label="Active" value={String(counts.active)} icon={<Icon name="clock" />} size="sm" />
         <StatCard label="Pending email" value={String(counts.pending_verification)} icon={<Icon name="mail" />} size="sm" />
         <StatCard label="Completed" value={String(counts.completed)} icon={<Icon name="done" />} size="sm" />
@@ -669,7 +669,7 @@ function AdminInvitationsTab() {
           rows={found.rows}
           rowKey={(invitation) => invitation.invitation_id}
           columns={[
-            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="whitespace-nowrap font-mono">{invitation.code}</span> },
+            { key: 'code', header: 'Code', phone: 'title', cell: (invitation) => <span className="break-all font-mono md:break-normal md:whitespace-nowrap">{invitation.code}</span> },
             {
               key: 'status',
               header: 'Status',
@@ -850,7 +850,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
               ...trips.map((t) => ({ value: t.id, label: t.name })),
             ]}
           />
-          <div className="grid grid-cols-1 items-end gap-3 min-[360px]:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
             <Select
               label="Expires in"
               value={values.expiresInDays}

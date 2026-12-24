@@ -308,7 +308,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
         <h3 id={`${idBase}-heading`} className="text-heading text-[var(--text-primary)]">
           {arrival ? 'Getting there' : 'Going home'}
         </h3>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
           <Input
             id={`${idBase}-date`}
             label={arrival ? 'Arrive on' : 'Leave on'}
@@ -328,7 +328,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
         {renderNote(m.date)}
         {arrival && user?.id && sameDay(m.date, m.airportCode) && <p className="text-meta text-[var(--text-secondary)]">{sameDay(m.date, m.airportCode)}</p>}
         {justAfterMidnight(m.date, m.time) && <p className="text-meta text-[var(--text-secondary)]">{justAfterMidnight(m.date, m.time)}</p>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
           <Input
             label="Flight or train (optional)"
             value={m.flightRef}
@@ -348,7 +348,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
 
         {otherOpen ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
               <Input
                 label={arrival ? 'Set off on' : 'Get home on'}
                 type="date"
@@ -393,7 +393,7 @@ export function TravelDetailsSheet({ isOpen, onClose, tripId }: TravelDetailsShe
                 placeholder="e.g. Flight to Tokyo"
                 onChange={(e) => updateExtra(list, i, { title: e.target.value })}
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid [&_input]:px-[4px] grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
                 <Input
                   label="Date"
                   type="date"

@@ -48,7 +48,7 @@ export function DeleteAccountSheet({ onClose, onDeleted = leaveAfterDeletion }: 
       ) : blockers.length > 0 ? (
         <div className="space-y-2">
           <p className="text-body font-semibold text-[var(--text-primary)]">Your account cannot be deleted yet.</p>
-          <div className="-mx-4">
+          <div className="-mx-[16px]">
             {blockers.map((b, i) => (
               <Row key={i} leading={<Icon name="blocked" />} title={blockerText(b)} />
             ))}

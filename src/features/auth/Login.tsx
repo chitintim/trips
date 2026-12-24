@@ -176,6 +176,8 @@ export function Login() {
         <Card.Content className="space-y-4">
           <SegmentedControl
             fullWidth
+            // at twice the text size the two words do not fit side by side on a small phone: the second goes underneath
+            className="flex-wrap [&>button]:flex-auto"
             value={mode}
             onChange={(v) => {
               setMode(v)

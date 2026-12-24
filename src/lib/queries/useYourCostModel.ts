@@ -70,14 +70,15 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
   const model = useMemo(() => {
     if (!sections) return null
     return buildYourCost({
-      trip: {
+      // with its time zone: "finished" is asked on the trip's calendar, as the header does
+      trip: Object.assign({
         start_date: trip.start_date,
         end_date: trip.end_date,
         status: trip.status,
         base_currency: base,
         estimated_accommodation_cost: trip.estimated_accommodation_cost,
         accommodation_cost_currency: trip.accommodation_cost_currency,
-      },
+      }, { time_zone: (trip as { time_zone?: string | null }).time_zone }),
       userId: user?.id ?? null,
       headcount,
       sections,

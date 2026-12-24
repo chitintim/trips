@@ -68,7 +68,7 @@ async function cache(): Promise<Cache | null> {
 
 async function keep(store: Cache, key: string, file: Blob): Promise<void> {
   try {
-    await store.put(key, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream' } }))
+    await store.put(key, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-kept-at': String(Date.now()) } }))
     const all = await store.keys()
     for (const old of all.slice(0, Math.max(0, all.length - KEPT_FILES_MAX))) await store.delete(old)
   } catch {

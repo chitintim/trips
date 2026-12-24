@@ -21,6 +21,9 @@ import { clearSessionEnded, signOutLooksInvoluntary } from './sessionEnded'
 import { readStoredUser } from './storedSession'
 import { markSignInRefused } from './signOutNotice'
 import { forgetSavedCopies } from '../offline/forget'
+import { claimDevice, forgetAfterForcedSignOut } from './traces'
+import { sweepExpired } from '../offline/store'
+import { hasUnfinishedWork } from '../unfinishedWork'
 import { startedFromKeptPage } from '../offline/bootedFromKept'
 
 /** How long to wait for the client before showing what is on this device to the person who is stored (a mountain: "online", and nothing answers). */
@@ -90,6 +93,7 @@ function publishStoredUser(): boolean {
   const user = readStoredUser()
   if (!user) return false
   if (state.user?.id !== user.id) {
+    claimDevice(user.id, user.email)
     if (cacheOwnerId === null) cacheOwnerId = user.id
     publish({ user, session: null, loading: false })
   }
@@ -108,22 +112,42 @@ export function signedOutOnThisDevice(): void {
   publish({ user: null, session: null, loading: false })
 }
 
+/** Something on screen that leaving would throw away: a form that says so, an open sheet with fields, or words in a box. */
+function somethingTyped(): boolean {
+  if (hasUnfinishedWork()) return true
+  if (typeof document === 'undefined') return false
+  return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type]), input[type=text], input[type=number], input[type=email], input[type=tel], input[type=url]')].some(
+    (field) => field.value.trim() !== '',
+  )
+}
+
+function endSignIn(event: string): void {
+  markSignInRefused()
+  clearSessionEnded()
+  resetQueryCacheOnAuthChange(event, null)
+  zoneSyncedFor = null
+  publish({ user: null, session: null, loading: false })
+}
+
 export function handleAuthEvent(event: string, session: Session | null): void {
+  if (session?.user) {
+    signingOut = false
+    claimDevice(session.user.id, session.user.email)
+  }
+  // Whoever ended it, and whatever is on screen: what was saved for them leaves the phone (their unsent work stays, for them alone).
+  if (event === 'SIGNED_OUT') void forgetAfterForcedSignOut({ ended: true })
   // No session, and the sign-in is still on the device: the client could not renew it (no network), it was not refused.
   if (!session && event !== 'SIGNED_OUT' && publishStoredUser()) return
   if (event === 'SIGNED_OUT' && state.user && !state.session && !signingOut) {
     // Shown from this device only, and the server has now refused the sign-in: nothing saved stays on screen or on the phone.
-    markSignInRefused()
-    void forgetSavedCopies()
-    clearSessionEnded()
-    resetQueryCacheOnAuthChange(event, null)
-    zoneSyncedFor = null
-    publish({ user: null, session: null, loading: false })
+    endSignIn(event)
     return
   }
-  if (event === 'SIGNED_OUT' && state.user && signOutLooksInvoluntary()) {
-    // The sign-in ran out underneath the person. Keep the screen; the banner explains.
-    publish(state.loading ? { ...state, loading: false } : state)
+  if (event === 'SIGNED_OUT' && state.user && !signingOut && signOutLooksInvoluntary()) {
+    // The sign-in ran out underneath the person. With something half written the screen is kept and the banner explains; with nothing to lose,
+    // their trip does not stay on screen.
+    if (somethingTyped()) publish(state.loading ? { ...state, loading: false } : state)
+    else endSignIn(event)
     return
   }
   resetQueryCacheOnAuthChange(event, session?.user.id ?? null)
@@ -143,11 +167,17 @@ export const authStore = {
   start: (): void => {
     if (started) return
     started = true
+    // Now, not once the client has answered: with no signal that takes half a minute, and what is past its 60 days must not be shown first.
+    const here = readStoredUser()
+    if (here) void sweepExpired(here.id)
     // Offline the client spends up to 30 seconds trying to renew an expired token: do not wait for it.
     if (navigator.onLine === false || startedFromKeptPage()) publishStoredUser()
     else deviceTimer = setTimeout(() => { if (state.loading) publishStoredUser() }, DEVICE_AFTER_MS)
     void supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (deviceTimer) clearTimeout(deviceTimer)
+      if (session?.user) claimDevice(session.user.id, session.user.email)
+      // No sign-in at all: it may have been refused while nothing was listening, so nothing saved stays.
+      else if (!readStoredUser()) void forgetAfterForcedSignOut({ ended: false })
       if (cacheOwnerId === null) cacheOwnerId = session?.user.id ?? null
       // An auth event may already have answered (INITIAL_SESSION); only fill in when nothing has.
       if (state.loading) {

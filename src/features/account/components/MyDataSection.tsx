@@ -87,7 +87,7 @@ export function MyDataSection({ userId }: { userId: string }) {
               <div role="status" className="space-y-2">
                 <p className="text-body font-medium text-[var(--text-success)]">Your file has been downloaded.</p>
                 {spreadsheets.length > 0 && (
-                  <div className="-mx-4">
+                  <div className="-mx-[16px]">
                     {spreadsheets.map((t, i) => (
                       <Row
                         key={`${t.name}-${i}`}

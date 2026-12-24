@@ -6,6 +6,7 @@ import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/us
 import { displayNames } from '../../expenses/claims/claimNames'
 import { computeRemainingSuggestions } from '../../expenses/settle-up/settleUpLogic'
 import { buildSettleUpPeople } from '../../expenses/settle-up/settleUpPeople'
+import { heldPayers } from '../../expenses/settle-up/heldPayments'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import type { Trip } from '../../../types'
 
@@ -31,6 +32,8 @@ export function usePayees(trip: Trip, owed: number | null): string[] {
       ? settlements.filter((s) => s.status === 'suggested').map((s) => ({ from: s.from_user_id, to: s.to_user_id, amount: Number(s.amount), currency: s.currency || trip.base_currency }))
       : computeRemainingSuggestions(expenses, settlements, people, trip.base_currency, true, carryovers).map((t) => ({ from: t.from, to: t.to, amount: t.amount, currency: trip.base_currency }))
     if (rows.some((r) => r.to === user.id)) return []
+    // somebody who owes only because of money not yet confirmed pays nobody yet, as on Settle up
+    if (heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency: trip.base_currency, carryovers, frozen }).has(user.id)) return []
     const mine = rows.filter((r) => r.from === user.id)
     const minor = (amount: number) => toMinorUnits(amount, trip.base_currency)
     if (mine.some((r) => r.currency !== trip.base_currency) || mine.reduce((sum, r) => sum + minor(r.amount), 0) !== minor(owed)) return []

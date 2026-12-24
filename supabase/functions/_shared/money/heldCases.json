@@ -1,0 +1,397 @@
+{
+ "about": "Held payments (review 143 item 2): who owes only because of money not yet confirmed, and so is asked for nothing anywhere. Read by the app's tests, the Deno tests and the database contract test. Invented people and figures; GBP.",
+ "people": [
+  "sam",
+  "olivia"
+ ],
+ "cases": [
+  {
+   "name": "sent more than the debt, not confirmed",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 200,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "olivia",
+       "amount": 100
+      },
+      {
+       "user_id": "sam",
+       "amount": 100
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p1",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 150,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p2",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 50,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    }
+   ],
+   "payer": "olivia",
+   "receiver": "sam",
+   "owes": 50,
+   "held": [
+    "olivia"
+   ]
+  },
+  {
+   "name": "sent with no debt at all, not confirmed",
+   "expenses": [],
+   "settlements": [
+    {
+     "id": "p3",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p4",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    }
+   ],
+   "payer": "olivia",
+   "receiver": "sam",
+   "owes": 40,
+   "held": [
+    "olivia"
+   ]
+  },
+  {
+   "name": "sent with no debt, the receiver says it has not arrived",
+   "expenses": [],
+   "settlements": [
+    {
+     "id": "p5",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": "2026-08-03T10:00:00Z",
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p6",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    }
+   ],
+   "payer": "olivia",
+   "receiver": "sam",
+   "owes": 40,
+   "held": [
+    "olivia"
+   ]
+  },
+  {
+   "name": "sent twice with no debt: counted once",
+   "expenses": [],
+   "settlements": [
+    {
+     "id": "p7",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 30,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p8",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 30,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p9",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 30,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    }
+   ],
+   "payer": "olivia",
+   "receiver": "sam",
+   "owes": 30,
+   "held": [
+    "olivia"
+   ]
+  },
+  {
+   "name": "a debt that stood before the waiting money",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 200,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "olivia",
+       "amount": 100
+      },
+      {
+       "user_id": "sam",
+       "amount": 100
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p10",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 40,
+     "currency": "GBP",
+     "status": "marked_paid",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    },
+    {
+     "id": "p11",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 140,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    }
+   ],
+   "payer": "sam",
+   "receiver": "olivia",
+   "owes": 140,
+   "held": []
+  },
+  {
+   "name": "more than the debt, but confirmed",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 200,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "olivia",
+       "amount": 100
+      },
+      {
+       "user_id": "sam",
+       "amount": 100
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p12",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 150,
+     "currency": "GBP",
+     "status": "confirmed",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    },
+    {
+     "id": "p13",
+     "trip_id": "t",
+     "from_user_id": "olivia",
+     "to_user_id": "sam",
+     "amount": 50,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "olivia"
+    }
+   ],
+   "payer": "olivia",
+   "receiver": "sam",
+   "owes": 50,
+   "held": []
+  },
+  {
+   "name": "a plain debt",
+   "expenses": [
+    {
+     "id": "e",
+     "description": "Dinner",
+     "amount": 200,
+     "currency": "GBP",
+     "fx_rate": null,
+     "paid_by": "olivia",
+     "payment_date": "2026-08-01",
+     "ai_parsed": false,
+     "status": null,
+     "splits": [
+      {
+       "user_id": "olivia",
+       "amount": 100
+      },
+      {
+       "user_id": "sam",
+       "amount": 100
+      }
+     ],
+     "line_items": [],
+     "claims": [],
+     "allocation_link": null
+    }
+   ],
+   "settlements": [
+    {
+     "id": "p14",
+     "trip_id": "t",
+     "from_user_id": "sam",
+     "to_user_id": "olivia",
+     "amount": 100,
+     "currency": "GBP",
+     "status": "suggested",
+     "created_at": "2026-08-02T10:00:00Z",
+     "settled_at": "2026-08-02T10:00:00Z",
+     "receipt_disputed_at": null,
+     "notes": null,
+     "payment_method": null,
+     "created_by": "sam"
+    }
+   ],
+   "payer": "sam",
+   "receiver": "olivia",
+   "owes": 100,
+   "held": []
+  }
+ ]
+}

@@ -10,7 +10,7 @@ import { useClaimResponses, withClaimResponses } from './useClaimResponses'
 import { useSettlements, useSettlementCarryovers } from './useSettlements'
 import { useTimeline } from './useTimeline'
 import { useBookings } from './useBookings'
-import { positions } from '../money/position'
+import { heldPayers, positions, type PositionInput } from '../money/position'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
@@ -38,14 +38,36 @@ export interface TripSnapshotResult {
 type Loaded<T> = { [K in keyof T]: T[K] | undefined | null }
 
 /**
+ * The money the to-do engine takes as given: who is held (nothing is asked of them; read while balances are frozen or the trip is finished) and,
+ * on a finished trip, each person's position in base-currency major units (negative = owes; waiting payments counted).
+ */
+export function moneyForTodos(
+  trip: Parameters<typeof isTripFinished>[0] & { base_currency: string; settlement_snapshot?: unknown },
+  participantIds: string[],
+  expenses: PositionInput['expenses'],
+  settlements: PositionInput['settlements'],
+  carryovers: PositionInput['carryovers'],
+  now: Date = new Date()
+): { balances?: Record<string, number>; held?: string[] } {
+  const finished = isTripFinished(trip, now)
+  const frozen = trip.settlement_snapshot != null
+  if (!finished && !frozen) return {}
+  const base = trip.base_currency
+  const input = { expenses, settlements, participantIds, baseCurrency: base, carryovers, frozen }
+  const held = [...heldPayers(input)]
+  if (!finished) return { held }
+  return { held, balances: Object.fromEntries([...positions(input)].map(([id, minor]) => [id, fromMinorUnits(minor, base)])) }
+}
+
+/**
  * All-or-nothing: returns null unless EVERY input the engine needs is present
  * (a snapshot built from partial data would show a wrong count). `balances` is
  * legitimately absent except on Finished trips.
  */
-export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances'>>> & { balances?: TripSnapshot['balances']; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
-  const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, balances, passes, passesAvailable } = inputs
+export function assembleSnapshot(inputs: Loaded<Required<Omit<TripSnapshot, 'passes' | 'passesAvailable' | 'balances' | 'held'>>> & { balances?: TripSnapshot['balances']; held?: TripSnapshot['held']; passes?: TripSnapshot['passes']; passesAvailable?: boolean }): TripSnapshot | null {
+  const { trip, participants, allParticipants, sections, votes, actions, checklists, expenses, settlements, travelEvents, bookings, balances, held, passes, passesAvailable } = inputs
   if (!trip || !participants || !allParticipants || !sections || !votes || !actions || !checklists || !expenses || !settlements || !travelEvents || !bookings) return null
-  return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, balances, travelEvents, bookings }
+  return { trip, participants, allParticipants, sections, votes, passes, passesAvailable, actions, checklists, expenses, settlements, balances, held, travelEvents, bookings }
 }
 
 /** Assemble the engine's snapshot from the TanStack cache. */
@@ -92,15 +114,13 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
   const timelineData = timeline.data
   const bookingData = bookings.data
 
-  // Each person's position (base-currency major units, negative = owes; waiting payments counted) is only read on
-  // Finished trips, so only pay for the maths there.
-  const balances = useMemo(() => {
+  // What the engine needs to know about money, worked out only where it reads it.
+  const money = useMemo(() => {
     if (!tripData || !participantData || !rawExpenseList || !settlementList || !carryoverData) return undefined
-    if (!isTripFinished(tripData)) return undefined
-    const base = tripData.base_currency
-    const at = positions({ expenses: rawExpenseList, settlements: settlementList, participantIds: participantData.map((p) => p.user_id), baseCurrency: base, carryovers: carryoverData, frozen: tripData.settlement_snapshot != null })
-    return Object.fromEntries([...at].map(([id, minor]) => [id, fromMinorUnits(minor, base)]))
+    return moneyForTodos(tripData, participantData.map((p) => p.user_id), rawExpenseList, settlementList, carryoverData)
   }, [tripData, participantData, rawExpenseList, settlementList, carryoverData])
+  const balances = money?.balances
+  const held = money?.held
 
   const passesPending = questionPasses.isPending || claimResponses.isPending
   const passList = questionPasses.passes
@@ -122,10 +142,11 @@ export function useTripSnapshot(tripId: string | undefined): TripSnapshotResult 
         expenses: expenseList,
         settlements: settlementList,
         balances,
+        held,
         travelEvents: timelineData,
         bookings: bookingData,
       }),
-    [passesPending, passList, passesAvailable, tripData, participantData, allParticipantData, sectionData, voteData, actionData, checklistData, expenseList, settlementList, balances, timelineData, bookingData]
+    [passesPending, passList, passesAvailable, tripData, participantData, allParticipantData, sectionData, voteData, actionData, checklistData, expenseList, settlementList, balances, held, timelineData, bookingData]
   )
 
   return { snapshot, isLoading: !snapshot && !isError && !!tripId, isError }

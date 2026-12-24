@@ -106,3 +106,14 @@ export function positions({ expenses, settlements, participantIds, baseCurrency,
   const balances = frozen ? settleFrozenDrift(raw, expenses, counted, baseCurrency) : raw
   return new Map(balances.map((b) => [b.userId, b.netBalanceMinor]))
 }
+
+/**
+ * The people who owe anything only because of money waiting for their confirmation (review 143 item 2): below zero now, and not below zero with the
+ * waiting payments left out altogether. NOTHING is offered to, or asked of, one of them anywhere: Settle up, Today, the to-dos, reminder emails and
+ * the assistant all ask this. A debt that stood before the waiting money is asked for as usual (141 M1).
+ */
+export function heldPayers(input: PositionInput): Set<string> {
+  const now = positions(input)
+  const before = positions({ ...input, settlements: input.settlements.filter((s) => s.status !== 'marked_paid') })
+  return new Set([...now].filter(([id, minor]) => minor < 0 && (before.get(id) ?? 0) >= 0).map(([id]) => id))
+}

@@ -3,6 +3,7 @@ import { Button, Card, Row, Section } from '../../../components/ui'
 import { formatMoney } from '../../../lib/money/format'
 import { DEEP_LINKS } from '../../../lib/todos/copy'
 import type { MoneyPosition } from '../lib/useMoneyPosition'
+import { useHeld } from '../lib/useHeld'
 import { usePayees } from '../lib/usePayees'
 import type { Trip } from '../../../types'
 import { tripWriteState } from '../../trip-lifecycle/lib/tripWritable'
@@ -49,8 +50,10 @@ export function MoneyNowSection({ trip, position, onNavigate }: SettleStatusCard
 export function SettleStatusCard({ trip, position, onNavigate, filled, waiting = false, nothingLeft = false, willEmail = false }: SettleStatusCardProps & { filled: boolean; waiting?: boolean; nothingLeft?: boolean; willEmail?: boolean }) {
   const navigate = useNavigate()
   const payees = usePaidTo(trip, position)
+  const held = useHeld(trip)
   if (!position) return null
-  const owe = position.kind === 'owe' && !position.view.square
+  // Money that is only waiting to be confirmed is nothing to pay yet: no way to Settle up is offered for it.
+  const owe = position.kind === 'owe' && !position.view.square && !held
   const notes = [
     position.view.square && nothingLeft && `Nothing here needs you any more.${willEmail && !tripWriteState(trip).readOnly ? " We'll email you if that changes." : ''}`,
     ...underTitle(trip, position),

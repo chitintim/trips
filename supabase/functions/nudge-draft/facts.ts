@@ -14,6 +14,7 @@
 
 import { ValidationError } from '../_shared/errors.ts'
 import { isPrivateTitle } from '../_shared/share/privateTitle.ts'
+import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
 import type { BlockerType } from '../_shared/contracts/nudgeDraft.ts'
 
 export interface NudgeReader {
@@ -24,6 +25,8 @@ export interface NudgeReader {
   /** Votes, passes and picks the person already made on this section (0 = none). */
   answersBy(sectionId: string, userId: string): Promise<number>
   booking(id: string): Promise<{ trip_id: string } | null>
+  /** True when the person owes only because of money not yet confirmed (`heldPayers`), or when that cannot be read: they are not chased to pay. */
+  held(tripId: string, userId: string): Promise<boolean>
 }
 
 export interface VerifiedNudge {
@@ -34,6 +37,7 @@ export interface VerifiedNudge {
 /** For a question or receipt whose title is about a personal detail (141 section 5.2): the title is not sent to the model. */
 const PRIVATE = 'They have something left on their list.'
 const NOT_WAITING = "That isn't waiting on them any more, so there's nothing to remind them about."
+const HELD = "They have nothing to pay until a payment is confirmed, so there's nothing to remind them about."
 
 export async function verifyNudge(
   reader: NudgeReader,
@@ -50,9 +54,14 @@ export async function verifyNudge(
       return { detail: 'They have not confirmed whether they are joining the trip yet.' }
     }
     case 'unpaid_settlement': {
-      if (!entityId) return { detail: '' }
+      if (!entityId) {
+        if (await reader.held(tripId, targetUserId)) throw new ValidationError(HELD)
+        return { detail: '' }
+      }
       const s = await reader.settlement(entityId)
       if (!s || s.trip_id !== tripId) throw new ValidationError(NOT_WAITING)
+      // asked to pay (a listed payment of theirs): not while what they owe is only money waiting to be confirmed
+      if (s.status === 'suggested' && s.from_user_id === targetUserId && (await reader.held(tripId, targetUserId))) throw new ValidationError(HELD)
       const money = `${s.currency ?? ''} ${s.amount}`.trim()
       if (s.status === 'suggested' && s.from_user_id === targetUserId) return { detail: `They have an unpaid payment of ${money}.` }
       if (s.status === 'marked_paid' && s.to_user_id === targetUserId && !s.receipt_disputed_at) return { detail: `Someone says they have paid them ${money}, and they have not yet confirmed it arrived.` }
@@ -125,6 +134,10 @@ export function supabaseNudgeReader(db: any): NudgeReader {
       }
       const passes = await db.from('question_passes').select('section_id', { count: 'exact', head: true }).eq('user_id', userId).eq('section_id', sectionId)
       return n + (passes.count ?? 0)
+    },
+    async held(tripId, userId) {
+      const data = await fetchSnapshotData(db, tripId)
+      return !data || snapshotHeld(data).has(userId)
     },
     async booking(id) {
       const { data } = await db.from('bookings').select('trip_id').eq('id', id).maybeSingle()

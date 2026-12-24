@@ -8,9 +8,12 @@ import type { MoneyPosition } from '../lib/useMoneyPosition'
 
 const payees = vi.hoisted(() => ({ names: [] as string[] }))
 vi.mock('../lib/usePayees', () => ({ usePayees: () => payees.names }))
+const holding = vi.hoisted(() => ({ held: false }))
+vi.mock('../lib/useHeld', () => ({ useHeld: () => holding.held }))
 afterEach(() => {
   cleanup()
   payees.names = []
+  holding.held = false
 })
 
 const trip = { id: 't', settlement_snapshot: {}, settlement_snapshot_at: '2027-02-01T10:00:00Z' } as never
@@ -40,5 +43,25 @@ describe.each([
     cleanup()
     payees.names = ['Olivia', 'Marcus']
     expect(text(position({ kind: 'owe', amount: 1205.45 }))).toContain('You owe £1,205.45 to 2 people')
+  })
+})
+
+describe('held payments (147 HP 1)', () => {
+  const owe = position({ kind: 'owe', amount: 50, why: "That's money you'd be paying back.", toConfirm: true })
+  const card = () => render(<MemoryRouter><SettleStatusCard trip={trip} position={owe} onNavigate={() => {}} filled waiting /></MemoryRouter>).container.textContent!
+
+  it('offers nothing to pay to somebody who owes only because of money not yet confirmed', () => {
+    holding.held = true
+    const said = card()
+    expect(said).not.toContain('Settle up')
+    expect(said).not.toContain('You can pay now')
+    expect(said).toContain('Open Money')
+    expect(said).toContain('Check it in Money.')
+  })
+
+  it('and offers Settle up to anybody else who owes', () => {
+    const said = card()
+    expect(said).toContain('Settle up')
+    expect(said).toContain('You can pay now')
   })
 })

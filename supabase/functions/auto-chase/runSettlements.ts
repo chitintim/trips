@@ -7,6 +7,7 @@
 import { isSentRow } from './send.ts'
 import { confirmPaymentDescription, lookAlikePaymentDescription, payDescription } from './chaseCopy.ts'
 import { findDuplicatePayments } from '../_shared/money/position.ts'
+import { fetchSnapshotData, snapshotHeld } from '../_shared/todos/snapshot.ts'
 import { DEEP_LINKS, emailLink } from './chaseEngine.ts'
 import { makeItem, type CollectCtx } from './collectChase.ts'
 import { firstNameOf, readInWithFallback, readWithFallback } from './loaders.ts'
@@ -69,6 +70,13 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
     for (const id of waiting.slice(1)) covered.add(id)
   }
 
+  // Nobody is chased to pay who owes only because of money not yet confirmed (the rule Settle up offers by). Where that cannot be read, nobody is.
+  let held: Set<string> | null = new Set()
+  if (settlements.some((s) => s.status === 'suggested')) {
+    const data = await fetchSnapshotData(db, trip.id)
+    held = data ? snapshotHeld(data) : null
+  }
+
   const out: ChaseItem[] = []
   for (const s of settlements) {
     if (covered.has(s.id)) continue
@@ -76,6 +84,7 @@ export async function collectSettlements({ db, now, appBaseUrl, trip }: CollectC
     if (!chase) continue // confirmed, or the receiver already said "it hasn't arrived": nobody is chased
     const currency = s.currency ?? trip.base_currency ?? 'GBP'
     if (chase.kind === 'unpaid_settlement') {
+      if (!held || held.has(chase.userId)) continue
       out.push(makeItem(trip, chase.userId, 'unpaid_settlement', 'settlement', s.id, payDescription(trip.name, s.amount, currency, nameById.get(s.to_user_id)), emailLink(appBaseUrl, trip.id, DEEP_LINKS.payment(s.id)), {
         title: `Pay ${nameById.get(s.to_user_id) ?? 'your share'} to settle up`,
       }))

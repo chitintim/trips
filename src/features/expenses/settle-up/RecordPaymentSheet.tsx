@@ -8,6 +8,7 @@ import { useAllParticipants, useParticipants, useTrip } from '../../../lib/queri
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlements, useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import { computeRemainingSuggestions } from './settleUpLogic'
+import { heldPayers } from './heldPayments'
 import { buildSettleUpPeople } from './settleUpPeople'
 import { inTripCurrencyMinor, tripForeignRates } from './foreignPaid'
 import { amountText as moneyText } from './pay/providers'
@@ -123,7 +124,9 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
     if (!user || !expensesData || !settlements) return []
     const people = buildSettleUpPeople({ expenses, settlements, carryovers, baseCurrency, active: participants, all: allParticipants })
     const both = [true, false].flatMap((simplify) => computeRemainingSuggestions(expenses, settlements, people, baseCurrency, simplify, carryovers).map((t) => ({ ...t, simplify })))
-    return both.filter((t) => t.from === user.id || t.to === user.id)
+    // nothing is filled in for somebody who owes only because of money not yet confirmed
+    const held = heldPayers({ expenses, settlements, participantIds: participants.map((p) => p.user_id), baseCurrency, carryovers })
+    return both.filter((t) => (t.from === user.id || t.to === user.id) && !held.has(t.from))
   }, [user, expensesData, expenses, settlements, carryovers, baseCurrency, participants, allParticipants])
   const suggestedFor = (otherId: string, direction: PaymentDirection) => {
     const t = mySuggestions.find((s) => s.simplify && (direction === 'i_paid' ? s.from === user?.id && s.to === otherId : s.to === user?.id && s.from === otherId))

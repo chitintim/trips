@@ -14,7 +14,8 @@ export function SumRows({ rows }: { rows: Array<SumRow & { good?: boolean }> }) 
           <li key={row.key} className={`col-span-3 grid grid-cols-subgrid items-baseline ${rule}`.trim()}>
             <span className="min-w-0 break-words @max-[14em]:col-span-3">
               <MetaText text={row.label} />
-              {row.note && <span className="block text-meta font-normal text-[var(--text-secondary)]">{row.note}</span>}
+              {/* long small text is hard to read: from 120 characters a note is 16px, as `Note` does */}
+              {row.note && <span className={`block font-normal text-[var(--text-secondary)] ${row.note.length >= 120 ? 'text-body' : 'text-meta'}`}>{row.note}</span>}
             </span>
             <span aria-hidden="true" className="text-right tabular-nums @max-[14em]:col-start-2">
               {row.sign}

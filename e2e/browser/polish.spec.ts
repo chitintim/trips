@@ -160,7 +160,9 @@ test('the expense editor, offline: a new expense is kept on this phone and nothi
   const add = sheet.getByRole('button', { name: /^Add ¥/ })
   const keep = sheet.getByRole('button', { name: 'Keep on this phone' })
   await expect(add).toBeVisible()
-  const before = mock.writes.length
+  // What has been sent, leaving out the dashboard read (an RPC, so the mock counts it): coming back online above re-reads it, and it can arrive after this line.
+  const sent = () => mock.writes.filter((w) => w.target !== 'rpc/my_dashboard').length
+  const before = sent()
   await context.setOffline(true)
   await expect(keep).toBeVisible()
   await expect(add).toHaveCount(0)
@@ -170,5 +172,5 @@ test('the expense editor, offline: a new expense is kept on this phone and nothi
   await keep.click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('1 expense on this phone, not added yet')).toBeVisible()
-  expect(mock.writes.length).toBe(before)
+  expect(sent()).toBe(before)
 })

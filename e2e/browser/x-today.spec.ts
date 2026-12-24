@@ -191,6 +191,8 @@ test('with a booked stay as well, the card is still under 45% of the screen', as
   await loaded(p)
   await expect(essentials(p)).toContainText('sakura2027')
   await expect(essentials(p)).toContainText('Arriving today: Jun, 14:20')
-  await expect(essentials(p).getByRole('button', { name: 'All bookings (1)' })).toBeVisible()
+  const above = (await essentials(p).getByRole('button', { name: 'All bookings (1)' }).boundingBox())!
+  const below = (await essentials(p).getByRole('link', { name: 'Directions' }).boundingBox())!
+  expect(below.y - (above.y + above.height), 'the heading’s button and "Directions" stand apart').toBeGreaterThanOrEqual(8)
   expect((await essentials(p).boundingBox())!.height).toBeLessThanOrEqual(844 * 0.45)
 })

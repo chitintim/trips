@@ -120,6 +120,15 @@ for (let it = 0; it < ITER; it++) {
     const s = await state(t)
     ok('same row: their own yes is never lost', a.ok && s[anna].s === 'confirmed' && s[anna].b === null, { a, b, s })
   }
+  // their first "no" against the organiser writing "going" for somebody who had not answered: whichever lands second, the row ends as their own
+  {
+    const t = await newTrip(2, [[anna, 'pending']])
+    const [a, b] = await race('no against going', ['they_said_no'], mine(anna, t, 'declined'), theirs(t, anna, 'confirmed'))
+    const s = await state(t)
+    ok('no against going: their own no stands', a.ok && s[anna].s === 'declined' && s[anna].b === null, { a, b, s })
+    const again = await tx(conns[1], org, `select set_reply_for($1, $2, 'interested') s`, [t, anna])
+    ok('no against going: and stays closed to the organiser', again.hint === 'they_said_no', again)
+  }
   // an offer that ends while the organiser saves (the hourly job lapses it at the same moment)
   {
     const t = await newTrip(1, [[cat, 'confirmed']])
@@ -128,6 +137,8 @@ for (let it = 0; it < ITER; it++) {
     await q(`update trip_participants set waitlisted_at = now() - interval '2 days' where trip_id = $1 and user_id = $2`, [t, anna])
     await q(`update trip_participants set confirmation_status = 'declined' where trip_id = $1 and user_id = $2`, [t, cat])
     await q(`update trip_participants set waitlist_offer_expires_at = now() + interval '8 milliseconds' where trip_id = $1 and user_id = $2`, [t, ben])
+    // ben's place in the queue is one the organiser wrote down (a person's own answer would not be written over at all)
+    await q(`update trip_participants set reply_set_by = $2, reply_set_at = now() where trip_id = $1 and user_id = $3`, [t, org, ben])
     const [a, b] = await race('offer ends', [], theirs(t, ben, 'confirmed'), ['svc', `select lapse_expired_waitlist_offers($1) n`, [t]])
     const s = await state(t)
     ok('offer ends: both calls succeed', a.ok && b.ok, [a, b])

@@ -95,11 +95,12 @@
   // ------------------------------------------------------------------------------------------------ S1: an organiser's direct write is marked as theirs
   const row = async (t, u) => (await own(`select confirmation_status::text s, confirmation_note note, reply_set_by b from trip_participants where trip_id=$1 and user_id=$2`, [t, u]))[0]
   await answer(T, LINK, 'confirmed')
-  eq('S1: direct write over somebody\'s own "going"', [said(await answer(T, GOING, 'declined')), said(await as(ORG, `update trip_participants set confirmation_status='declined' where trip_id=$1 and user_id=$2`, [T, LINK])), await row(T, LINK)], ['ok', 'ok', { s: 'declined', note: null, b: ORG }])
+  // round 3, behaviour M1: their own answer is not written over at all, directly either; a person with no answer of their own still is, and the write is marked
+  eq('S1: direct write over somebody\'s own "going"', [said(await answer(T, GOING, 'declined')), said(await as(ORG, `update trip_participants set confirmation_status='declined' where trip_id=$1 and user_id=$2`, [T, LINK])), await row(T, LINK)], ['ok', 'they_said_yes', { s: 'confirmed', note: null, b: null }])
   eq('S1: a person who had not replied', [said(await as(ORG, `update trip_participants set confirmation_status='confirmed' where trip_id=$1 and user_id=$2`, [T, NOREPLY])), (await row(T, NOREPLY)).b], ['ok', ORG])
   eq('S1: so it can be corrected', said(await as(ORG, `select set_reply_for($1,$2,'declined')`, [T, NOREPLY])), 'ok')
-  eq('S1: a note alone is marked too', [said(await as(ORG, `update trip_participants set confirmation_note='x' where trip_id=$1 and user_id=$2`, [T, NO])), (await row(T, NO)).b], ['ok', ORG])
-  eq('S1: their own answer clears it', [said(await answer(T, NO, 'declined', 'no')), (await row(T, NO)).b], ['ok', null])
+  eq('S1: a note alone over their own answer is refused too', [said(await as(ORG, `update trip_participants set confirmation_note='x' where trip_id=$1 and user_id=$2`, [T, NO])), (await row(T, NO)).b], ['they_said_no', null])
+  eq('S1: their own answer clears the mark', [said(await answer(T, NOREPLY, 'declined', 'no')), (await row(T, NOREPLY)).b], ['ok', null])
   eq('S1: a reset to "no reply" marks nothing', [said(await as(ORG, `update trip_participants set confirmation_status='pending', confirmation_note=null where trip_id=$1 and user_id=$2`, [T, LINK])), (await row(T, LINK)).b], ['ok', null])
   const invited = uuid()
   await own(`insert into auth.users(id, email) values ($1,'review-ins@invalid.example')`, [invited])
@@ -108,7 +109,7 @@
   // ------------------------------------------------------------------------------------------------ S2: a person's own "no" is not written over
   await answer(T, NOREPLY, 'declined', 'I cannot afford it')
   eq('S2: "going" over their own "not going" is refused', [said(await as(ORG, `select set_reply_for($1,$2,'confirmed')`, [T, NOREPLY])), await row(T, NOREPLY)], ['they_said_no', { s: 'declined', note: 'I cannot afford it', b: null }])
-  eq('S2: "not sure" over it keeps their note', [said(await as(ORG, `select set_reply_for($1,$2,'interested')`, [T, NOREPLY])), await row(T, NOREPLY)], ['ok', { s: 'interested', note: 'I cannot afford it', b: ORG }])
+  eq('S2: nor is it softened to "not sure", the first of the two saves', [said(await as(ORG, `select set_reply_for($1,$2,'interested')`, [T, NOREPLY])), await row(T, NOREPLY)], ['they_said_no', { s: 'declined', note: 'I cannot afford it', b: null }])
 
   // ------------------------------------------------------------------------------------------------ S3: a receipt path is not a key
   const rc = `${GOING}/receipt-old.jpg`, gone = P(34)

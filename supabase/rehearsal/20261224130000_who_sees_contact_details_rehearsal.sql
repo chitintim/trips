@@ -35,8 +35,8 @@ BEGIN
 END
 $f$;
 
--- the rehearsal only (it rolls back): say when the contact hotfix went on, if the engineer has not
-SELECT set_config('contacts.hotfix_applied_at', coalesce(nullif(current_setting('contacts.hotfix_applied_at', true), ''), now()::text), true);
+-- the cut-off, the documented constant: the moment the contact hotfix went on (review/125)
+SELECT set_config('contacts.hotfix_applied_at', '2026-12-24 02:40:34+00', true);
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261224130000_who_sees_contact_details.sql) =====
 SET LOCAL lock_timeout = '5s';
@@ -72,8 +72,9 @@ SET LOCAL statement_timeout = '60s';
 -- WHO IS ALREADY JOINED when this is applied (review 122, M2): nothing that somebody else could have written is read. EVERY participant row made before the contact hotfix
 -- (20261223147000) went on is trusted. A row made after it needs a real action: the person used the invite, or made the trip. "After" is the row's own time, and, because an organiser
 -- can change that, also any "added by an organiser" line in the activity log (which no client can change or remove).
--- THE TIME OF THE HOTFIX is read from the applied time of its schema_migrations row where the database records one; otherwise the engineer gives it, from the release log, in the same
--- transaction:  SET LOCAL contacts.hotfix_applied_at = '2026-..-.. ..:..:..+00';  Without it this file fails and changes nothing. It never assumes "now".
+-- THE CUT-OFF is one documented constant, the moment the contact hotfix went on in production: 2026-12-24 02:40:34+00 (review/125). The engineer states it in the same
+-- transaction, written exactly so:  SET LOCAL contacts.hotfix_applied_at = '2026-12-24 02:40:34+00';  Any other value, or none, and the file fails and changes nothing;
+-- it also fails where supabase_migrations.schema_migrations has no row for 20261223147000. It never assumes "now" and accepts no other past time (review 127, note 3).
 --
 -- OLD SCREENS keep working: they read the same tables; for somebody who does not pass the rule the handles simply come back empty.
 -- DEPENDS ON: 20261223147000 (the contact hotfix), 20261224110000 (codes and booking files) and 20261224120000 (reply_set_by). NOT on the money lockdown: before or after it.
@@ -147,21 +148,21 @@ REVOKE ALL ON FUNCTION public._counts_as_joining(text, text) FROM PUBLIC, anon, 
 
 DO $$
 DECLARE
-  v_cut timestamptz;
+  v_cut CONSTANT timestamptz := '2026-12-24 02:40:34+00';
+  v_given text := current_setting('contacts.hotfix_applied_at', true);
+  v_recorded boolean := false;
 BEGIN
   IF to_regclass('public.trip_joins') IS NOT NULL THEN
     RETURN;   -- the backfill runs only once
   END IF;
-  -- the time the contact hotfix went on: from its own record where there is one (the column is looked for by name, so a database without it is fine), else given by the engineer
+  IF v_given IS DISTINCT FROM '2026-12-24 02:40:34+00' THEN
+    RAISE EXCEPTION 'contact details: the cut-off must be stated exactly. In the same transaction, before this file: SET LOCAL contacts.hotfix_applied_at = ''2026-12-24 02:40:34+00''; (given: %). Nothing was changed.', coalesce(nullif(v_given, ''), 'nothing');
+  END IF;
   IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE $q$SELECT (to_jsonb(m) ->> 'inserted_at')::timestamptz FROM supabase_migrations.schema_migrations m WHERE m.version = '20261223147000'$q$ INTO v_cut;
+    EXECUTE $q$SELECT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261223147000')$q$ INTO v_recorded;
   END IF;
-  v_cut := coalesce(v_cut, nullif(current_setting('contacts.hotfix_applied_at', true), '')::timestamptz);
-  IF v_cut IS NULL THEN
-    RAISE EXCEPTION 'contact details: the time the contact hotfix 20261223147000 was applied is not known. From the release log, run SET LOCAL contacts.hotfix_applied_at = ''<that time, with its zone>'' in the same transaction, before this file. Nothing was changed.';
-  END IF;
-  IF v_cut > now() THEN
-    RAISE EXCEPTION 'contact details: the hotfix time given (%) is in the future. Nothing was changed.', v_cut;
+  IF NOT v_recorded THEN
+    RAISE EXCEPTION 'contact details: the hotfix 20261223147000 is not in supabase_migrations.schema_migrations. Apply it and record it first. Nothing was changed.';
   END IF;
 
   CREATE TABLE public.trip_joins (

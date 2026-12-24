@@ -1,9 +1,13 @@
--- Undoes 20261224120000_invites_and_replies_for_someone.sql. WHO WROTE EACH REPLY AND EVERY "show this on the invitation" TICK ARE LOST (the replies themselves and the activity lines stay).
+-- Undoes 20261224120000_invites_and_replies_for_someone.sql. THE MEMORY OF EACH PERSON'S OWN ANSWER, WHO WROTE EACH REPLY AND EVERY "show this on the invitation" TICK ARE LOST (the replies themselves and the activity lines stay).
 -- Put back with them: an organiser's direct write of somebody's reply is no longer marked, and whoever once made a trip can again switch its replies off.
 -- The app then stops offering "reply for someone" by itself (it looks for the columns), and the invitation page shows what it showed before.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+DROP TRIGGER IF EXISTS zz_own_reply ON public.trip_participants;
+DROP FUNCTION IF EXISTS public.keep_own_reply();
+DROP FUNCTION IF EXISTS public._refuse_own_reply(text, text);
+DROP TABLE IF EXISTS public.trip_own_replies;
 DROP TRIGGER IF EXISTS zz_clear_participant_reply_mark ON public.trip_participants;
 DROP FUNCTION IF EXISTS public.clear_participant_reply_mark();
 DROP FUNCTION IF EXISTS public.set_reply_for(uuid, uuid, text, text);

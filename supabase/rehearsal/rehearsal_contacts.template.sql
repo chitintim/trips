@@ -35,8 +35,8 @@ BEGIN
 END
 $f$;
 
--- the rehearsal only (it rolls back): say when the contact hotfix went on, if the engineer has not
-SELECT set_config('contacts.hotfix_applied_at', coalesce(nullif(current_setting('contacts.hotfix_applied_at', true), ''), now()::text), true);
+-- the cut-off, the documented constant: the moment the contact hotfix went on (review/125)
+SELECT set_config('contacts.hotfix_applied_at', '2026-12-24 02:40:34+00', true);
 
 -- ===== BEGIN MIGRATION (verbatim copy of supabase/migrations/20261224130000_who_sees_contact_details.sql) =====
 @@MIGRATION@@

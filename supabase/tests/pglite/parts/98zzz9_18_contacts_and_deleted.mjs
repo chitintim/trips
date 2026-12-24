@@ -65,9 +65,12 @@
   await own('set session_replication_role = origin')
   await own(`update trip_participants set active=false, left_at = case when user_id = $3 then now() end where trip_id=$1 and user_id in ($2,$3)`, [t1, P(13), P(14)])
 
-  // the contact hotfix "went on" now: everybody above was there before it, except 5, whose row is made after it (added only)
-  await d.exec("SELECT set_config('contacts.hotfix_applied_at', clock_timestamp()::text, false)")
-  await own(`update trip_participants set created_at = clock_timestamp() where trip_id = $1 and user_id = $2`, [t1, P(5)])
+  // the contact hotfix: everybody above was there before the cut-off, except 5, whose row is made after it (added only)
+  const { HOTFIX_CUTOFF, HOTFIX_RECORDED, HOTFIX_SET } = await import('../../lib/hotfixAt.mjs')
+  await d.exec(HOTFIX_RECORDED)
+  await own(`update trip_participants set created_at = timestamptz '${HOTFIX_CUTOFF}' - interval '1 day'`)
+  await own(`update activity_feed set created_at = timestamptz '${HOTFIX_CUTOFF}' - interval '1 day' where verb = 'participant_joined'`)
+  await own(`update trip_participants set created_at = now() where trip_id = $1 and user_id = $2`, [t1, P(5)])
 
   eq('contacts: the owner saves their handles', said(await as(P(1), `select set_payment_handles('{"monzo":"ownermonzo"}'::jsonb)`)), 'ok')
   await own(`update users set payment_details = '{"note":"free text with an account"}'::jsonb where id = $1`, [P(1)])
@@ -79,7 +82,8 @@
   ok('contacts: the pre-flight says go and counts who loses sight', ['handles_applied', 'policy_is_expected', 'functions_free', 'deleted_guard_present'].every(k => preRows[0]?.[k] === true)
     && Number(preRows[0]?.people_with_handles) === 1 && Number(preRows[0]?.pairs_that_lose_sight) > 0, preRows)
   const rehearse = async () => live.rehearse(d, MIGC.replace('.sql', '_rehearsal.sql'))
-  eq('contacts: applies', await apply(read('migrations/' + MIGC)), null)
+  const applyAsReleased = async sql => { try { await d.exec(`BEGIN; SET LOCAL money_lockdown.rehearsal = 'on';\n${HOTFIX_SET}${sql}\n;COMMIT;`); await reset(); return null } catch (e) { await d.exec('ROLLBACK').catch(() => {}); await reset(); return e.message } }
+  eq('contacts: applies', await applyAsReleased(read('migrations/' + MIGC)), null)
   eq('contacts: applies again', await apply(read('migrations/' + MIGC)), null)
   // the number the owner is told before applying is the number that is left over afterwards
   eq('contacts: the pre-flight counted exactly the people left as not joined', Number(preRows[0]?.participants_not_yet_joined),

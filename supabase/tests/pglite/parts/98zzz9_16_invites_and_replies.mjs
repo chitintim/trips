@@ -68,9 +68,12 @@
   const feed = async t => (await own(`select actor, entity, metadata from activity_feed where trip_id=$1 and verb='rsvp_changed'`, [t]))
 
   // ---------------- every status x asked x capacity (and the three offer states of the waitlist)
-  const states = {
-    pending: ['pending'], confirmed_own: ['confirmed'], confirmed_org: ['confirmed', { by: P(1) }], interested: ['interested'], declined: ['declined'], conditional: ['conditional'],
-    waitlist: ['waitlist'], waitlist_live: ['waitlist', { offer: 'live' }], waitlist_expired: ['waitlist', { offer: 'expired' }],
+  // every answer twice: the person's own (nobody recorded as writing it) and one an organiser wrote down (round 3, behaviour M1: only the second may be written over)
+  const answers = { confirmed: ['confirmed'], interested: ['interested'], declined: ['declined'], conditional: ['conditional'], waitlist: ['waitlist'], waitlist_live: ['waitlist', { offer: 'live' }], waitlist_expired: ['waitlist', { offer: 'expired' }] }
+  const states = { pending: ['pending'] }
+  for (const [name, [status, o]] of Object.entries(answers)) {
+    states[`${name}_own`] = [status, o]
+    states[`${name}_org`] = [status, { ...o, by: P(1) }]
   }
   let combos = 0
   const wrong = []
@@ -83,12 +86,12 @@
         const was = await row(t, 2)
         const got = await reply(P(1), t, P(2), asked)
         const now = await row(t, 2)
-        const refusedYes = name === 'confirmed_own' && asked !== 'confirmed'
-        const refusedNo = name === 'declined' && asked === 'confirmed' // their own "not going" (review 117, S2)
-        const same = !refusedYes && !refusedNo && (asked === status || (asked === 'confirmed' && status === 'waitlist' && size === 'full'))
-        const want = refusedYes ? 'they_said_yes' : refusedNo ? 'they_said_no' : same ? status : asked === 'confirmed' && size === 'full' ? 'waitlist' : asked
-        const written = !refusedYes && !refusedNo && !same
-        const fine = got === want && now.s === (refusedYes || refusedNo ? status : want) && (written ? now.by === P(1) && !!now.at && now.ct === 'none' : now.by === was.by) &&
+        const theirs = !o?.by && status !== 'pending'
+        const same = asked === status || (!theirs && asked === 'confirmed' && status === 'waitlist' && size === 'full')
+        const refused = theirs && !same ? (status === 'confirmed' ? 'they_said_yes' : status === 'declined' ? 'they_said_no' : 'they_answered') : null
+        const want = refused ?? (same ? status : asked === 'confirmed' && size === 'full' ? 'waitlist' : asked)
+        const written = !refused && !same
+        const fine = got === want && now.s === (refused ? status : want) && (written ? now.by === P(1) && !!now.at && now.ct === 'none' : now.by === was.by) &&
           (await feed(t)).length === (written ? 1 : 0) && (now.s === 'confirmed') === !!now.c && (now.s === 'waitlist') === !!now.w
         if (!fine) wrong.push({ name, asked, size, got, want, now })
         combos++
@@ -96,14 +99,14 @@
     }
   }
   eq('p16: every status x asked x capacity x offer', wrong.slice(0, 5), [])
-  eq('p16: ... all of them were run', combos, 81)
+  eq('p16: ... all of them were run', combos, 135)
 
   // ---------------- never more than capacity, the queue, offers
   {
-    const t = await trip([[2, 'confirmed'], [3, 'waitlist', { joined: 1 }], [4, 'waitlist', { joined: 2, offer: 'live' }], [5, 'pending']], { cap: 2 })
+    const t = await trip([[2, 'confirmed', { by: P(1) }], [3, 'waitlist', { joined: 1, by: P(1) }], [4, 'waitlist', { joined: 2, offer: 'live', by: P(1) }], [5, 'pending']], { cap: 2 })
     eq('p16: somebody not waiting cannot jump the queue', await reply(P(1), t, P(5), 'confirmed'), 'waitlist')
     eq('p16: the queue waits for the offer holder', await reply(P(1), t, P(3), 'confirmed'), 'waitlist')
-    eq('p16: ... and was not moved', [(await row(t, 3)).by, new Date((await row(t, 3)).w).getUTCMinutes()], [null, 1])
+    eq('p16: ... and was not moved', [(await row(t, 3)).by, new Date((await row(t, 3)).w).getUTCMinutes()], [P(1), 1])
     eq('p16: a live offer is taken', await reply(P(1), t, P(4), 'confirmed'), 'confirmed')
     eq('p16: going never exceeds capacity', (await one(`select count(*)::int n from trip_participants where trip_id=$1 and active and confirmation_status='confirmed'`, [t])).n, 2)
   }
@@ -112,11 +115,10 @@
   let ran = 0
   for (const c of cases) {
     const num = id => Number(id.slice(1)) + 1 // u01 -> person 2 (person 1 is the organiser)
-    const t = await trip(c.people.map(p => [num(p.id), p.status, p]), { cap: c.capacity || null, tracking: c.tracking !== false })
+    // every reply in the case is one an organiser wrote down, so that the capacity rule is what is being asked (a person's own answer would be refused first)
+    const t = await trip(c.people.map(p => [num(p.id), p.status, p.status === 'pending' ? p : { ...p, by: P(1) }]), { cap: c.capacity || null, tracking: c.tracking !== false })
     const got = await reply(P(1), t, P(num(c.actor)), 'confirmed')
-    // their own "not going" is not written over with "going" (review 117, S2): only the person's own tap does that
-    const saidNo = c.people.find(p => p.id === c.actor)?.status === 'declined'
-    eq(`p16 parity: ${c.name}`, got, c.tracking === false ? 'replies_off' : saidNo ? 'they_said_no' : c.expect)
+    eq(`p16 parity: ${c.name}`, got, c.tracking === false ? 'replies_off' : c.expect)
     ran++
   }
   eq('p16: every parity case ran', ran, cases.length)

@@ -630,7 +630,7 @@ const STEPS: Record<string, Step> = {
     },
   },
   'form-photo-buttons-no-signal': { act: async (c) => { await add(c); await title(c).fill('Lift pass'); await scanButton(c); await offline(c); await into(c, 'Needs signal. What you typed is kept.') } },
-  'form-upload-signal-lost': { act: async (c) => { await add(c); await title(c).fill('Lift pass'); await scanButton(c); const chooser = await choosePhoto(c); await offline(c); await c.page.route(`${SUPABASE_URL}/**`, (r) => r.abort()); await chooser.setFiles(PHOTO); await into(c, /the photo wasn't uploaded/) } },
+  'form-upload-signal-lost': { act: async (c) => { await add(c); await title(c).fill('Lift pass'); await scanButton(c); const chooser = await choosePhoto(c); await offline(c); await c.page.route(`${SUPABASE_URL}/**`, (r) => r.abort()); await chooser.setFiles(PHOTO); await into(c, /Type the items in now/) } },
   'form-read-signal-lost': {
     act: async (c) => {
       await c.page.route('**/functions/v1/parse-receipt', async (route) => {
@@ -641,7 +641,7 @@ const STEPS: Record<string, Step> = {
       await title(c).fill('Lift pass')
       await scanButton(c)
       await (await choosePhoto(c)).setFiles(PHOTO)
-      await into(c, /the receipt wasn't read/)
+      await into(c, /Your photo is kept\. Type the items in now/)
     },
   },
   'form-still-loading': {

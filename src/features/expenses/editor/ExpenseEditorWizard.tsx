@@ -1226,7 +1226,7 @@ export function ExpenseEditorWizard({
             )
           }
           title={receiptFile.name}
-          meta={online ? 'Attached when you save' : isEditMode ? 'Needs signal' : 'No signal. Remove it to keep this expense on your phone, or add it when you have signal.'}
+          meta={online ? 'Attached when you save' : isEditMode ? 'Needs signal' : "Attaching needs a connection. Remove it to keep this expense on your phone, or add it when you're back online."}
           action={<IconButton icon="delete" label="Remove receipt" onClick={() => run({ type: 'removePickedFile' })} />}
         />
       ) : draft.receiptPath ? (

@@ -132,9 +132,9 @@ export function parseFailed(s: QuickCaptureState, runId: number, failure: ScanFa
   return { ...s, stage: 'failed', failure: { code: failure.code, message: failure.message, retryable: failure.retryable } }
 }
 
-/** Said where the signal went while the photo was on its way. The form and what was typed in it are untouched. */
-export const NO_SIGNAL_UPLOAD = "No signal, so the photo wasn't uploaded. What you typed is kept."
-export const NO_SIGNAL_READ = "No signal, so the receipt wasn't read. The photo and what you typed are kept."
+/** Said where the signal went while the photo was on its way. The banner above already says "No signal", so these say what can still be done. */
+export const NO_SIGNAL_UPLOAD = "Scanning needs a connection. Type the items in now, or scan when you're back online."
+export const NO_SIGNAL_READ = "Scanning needs a connection. Your photo is kept. Type the items in now, or scan when you're back online."
 
 export const SCAN_TIMEOUT_FAILURE: ScanFailure = {
   code: 'timeout',

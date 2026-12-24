@@ -81,7 +81,7 @@ test('the signal goes while the file is being picked: the form says so, and noth
   // The mock answers even with the switch off, so the requests are dropped as a lost signal would drop them.
   await page.route(`${SUPABASE_URL}/**`, (route) => route.abort())
   await picker.setFiles({ name: 'r.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
-  await expect(page.getByText("No signal, so the photo wasn't uploaded. What you typed is kept.")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText("Scanning needs a connection. Type the items in now, or scan when you're back online.")).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Enter it yourself instead' }).click()
   await expect(page.getByRole('textbox', { name: 'What was it for?' })).toHaveValue('Lift pass')
   expect(mock.writes.filter((w) => w.target.startsWith('functions/') || w.target.startsWith('rpc/save'))).toEqual([])

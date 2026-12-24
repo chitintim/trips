@@ -159,8 +159,8 @@ export const WANTED: Wanted[] = [
   w('form-receipt-row-no-signal', 'participant', `${J}/money`, 'the form opened with no signal', ['Scan or attach a receipt', 'Needs signal'], '124 W6', during),
   w('form-photo-then-no-signal', 'participant', `${J}/money`, 'a photo picked, then no signal', ['No signal'], '124 W6', during),
   w('form-photo-buttons-no-signal', 'participant', `${J}/money`, 'signal lost on the photo buttons', ['Needs signal. What you typed is kept.'], '124 W6', during),
-  w('form-upload-signal-lost', 'participant', `${J}/money`, 'signal lost while the photo goes up', ["No signal, so the photo wasn't uploaded."], '124 W6', during),
-  w('form-read-signal-lost', 'participant', `${J}/money`, 'signal lost while the receipt is read', ["the receipt wasn't read"], '124 W6', during),
+  w('form-upload-signal-lost', 'participant', `${J}/money`, 'signal lost while the photo goes up', ["Scanning needs a connection. Type the items in now"], '124 W6', during),
+  w('form-read-signal-lost', 'participant', `${J}/money`, 'signal lost while the receipt is read', ["Your photo is kept. Type the items in now"], '124 W6', during),
   w('form-still-loading', 'participant', `${J}/money`, 'the form has not arrived yet', ['Add expense'], '124 W6', { db: 'during', busy: true }),
   w('form-would-not-load', 'participant', `${J}/money`, 'the form will not load', ["Couldn't open the form. Try again."], '124 W6', during),
   // ------------------------------------------------------------- P7: where you stand

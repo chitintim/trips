@@ -17,11 +17,8 @@ const said = () =>
     (el) => [...el.childNodes].some((n) => n.nodeType === 3 && /No signal/.test(n.textContent ?? '')) && el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' && !el.closest('.sr-only')
   ).length
 
-// 192 keeps a line of its own on the page behind the sheet, and 245 to 248 one in the sheet: their packages' words.
-const OWN_WORDS: Record<number, string> = { 192: '@X3', 245: '@X2', 247: '@X2', 248: '@X2' }
-
 for (const nn of [191, 192, 212, 213, 214, 232, 243, 244, 245, 246, 247, 248]) {
-  test(`${nn}: "No signal" is said once, by the top layer ${OWN_WORDS[nn] ?? ''}`.trim(), async ({ page, mock }) => {
+  test(`${nn}: "No signal" is said once, by the top layer`, async ({ page, mock }) => {
     test.skip(!screen(nn) || !!screen(nn).impossible, 'not in the list')
     await openScreen(page, mock, screen(nn))
     expect(await page.evaluate(said)).toBe(1)

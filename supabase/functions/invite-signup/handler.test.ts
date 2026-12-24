@@ -140,16 +140,16 @@ Deno.test('signup is refused (and creates nothing) for a bad code', async () => 
   const { run, calls } = setup({ invitation: { ...INV, used_by: 'u', current_uses: 1 } })
   assertEquals((await (await run(SIGNUP)).json()).code, 'used')
   assertEquals(calls.create.length, 0)
-  assertEquals(calls.rateKeys.length, 2, 'the address allowance is not spent on a code that does not work')
+  assertEquals(calls.rateKeys.length, 1, 'the address allowance is not spent on a code that does not work')
 })
 
-Deno.test('rate limits: per ip, per code, per email; hashed keys; fail closed', async () => {
+Deno.test('rate limits: per ip, per email; hashed keys; fail closed', async () => {
   const { run, calls } = setup({ invitation: INV })
   await run(SIGNUP)
-  assertEquals(calls.rateKeys.length, 3)
+  assertEquals(calls.rateKeys.length, 2)
   assertEquals(calls.rateKeys.every((k) => /^[0-9a-f]{64}$/.test(k)), true)
 
-  for (const nth of [0, 1, 2]) {
+  for (const nth of [0, 1]) {
     let i = 0
     const m = setup({ invitation: INV, rateAllow: () => i++ !== nth })
     const res = await m.run(SIGNUP)
@@ -162,10 +162,23 @@ Deno.test('rate limits: per ip, per code, per email; hashed keys; fail closed', 
   assertEquals(broken.calls.create.length, 0)
 })
 
-Deno.test('check uses only the ip and code counters', async () => {
+Deno.test('check uses only the ip counter', async () => {
   const { run, calls } = setup({ invitation: INV })
   await run({ action: 'check', code: 'abcd1234' })
-  assertEquals(calls.rateKeys.length, 2)
+  assertEquals(calls.rateKeys.length, 1)
+})
+
+Deno.test('a stranger who has a real code cannot lock the invitee out of it', async () => {
+  // a counter that really counts: each hashed key has its own allowance, at the limit the function asks for
+  const used = new Map<string, number>()
+  const m = setup({ invitation: INV, rateAllow: (key) => { used.set(key, (used.get(key) ?? 0) + 1); return used.get(key)! <= 30 } })
+  const from = (ip: string) => ({ headers: { Origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': ip } })
+  const check = { action: 'check', code: 'abcd1234' }
+  // three addresses hammer the code well past any per-code allowance
+  for (const ip of ['203.0.113.1', '203.0.113.2', '203.0.113.3']) for (let i = 0; i < 40; i++) await m.run(check, from(ip))
+  assertEquals((await (await m.run(check, from('203.0.113.1'))).json()).code, 'too_many', 'their own address is limited')
+  assertEquals((await (await m.run(check, from('198.51.100.7'))).json()).status, 'valid')
+  assertEquals((await (await m.run(SIGNUP, from('198.51.100.7'))).json()).status, 'verify')
 })
 
 Deno.test('an organiser link (multi_use = true) is accepted for check and sign-up, however many have used it, and nothing uses it up here', async () => {

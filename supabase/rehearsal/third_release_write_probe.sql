@@ -39,18 +39,18 @@ BEGIN
 END
 $$;
 
--- one statement; p_as = 'me' / 'm' (signed in, row security on) or 'owner' (the admin's claims, row security off). A write that touches no row fails too.
+-- one statement; p_as = 'me' / 'm' / 'm2' (signed in, row security on), 'anon' (signed out) or 'owner' (the admin's claims, row security off). A write that touches no row fails too.
 -- p_refusal: the hint this step is expected to be refused with (NULL = must succeed)
 CREATE FUNCTION pg_temp.p(p_step text, p_as text, p_sql text, p_refusal text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE
-  v_uid uuid := pg_temp.id(CASE WHEN p_as = 'm' THEN 'm' ELSE 'me' END);
+  v_uid uuid := pg_temp.id(CASE WHEN p_as IN ('m', 'm2') THEN p_as ELSE 'me' END);
   v_n integer; v_hint text; v_err text;
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   BEGIN
-    IF p_as <> 'owner' THEN SET LOCAL ROLE authenticated; END IF;
+    IF p_as = 'anon' THEN SET LOCAL ROLE anon; ELSIF p_as <> 'owner' THEN SET LOCAL ROLE authenticated; END IF;
     EXECUTE p_sql;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     RESET ROLE;
@@ -129,6 +129,7 @@ DECLARE
   t uuid := pg_temp.id('trip'); me uuid := pg_temp.id('me'); m uuid := pg_temp.id('m'); e uuid := pg_temp.id('e'); ei uuid := pg_temp.id('ei');
   v_a boolean := to_regprocedure('public.delete_expense(uuid)') IS NOT NULL;   -- money part A is in
   v_exp jsonb; v_split jsonb;
+  pub uuid := gen_random_uuid();
   nt uuid := pg_temp.id('nt'); rc uuid := pg_temp.id('rc'); rcl uuid := pg_temp.id('rcl'); sp uuid := pg_temp.id('sp'); sp2 uuid := pg_temp.id('sp2');
   m2 uuid := pg_temp.id('m2'); q uuid := pg_temp.id('q'); q2 uuid := pg_temp.id('q2');
   pic text; stored text;
@@ -138,6 +139,14 @@ DECLARE
   stamp text := '(select updated_at from public.expenses where id = %L)';
 BEGIN
   PERFORM pg_temp.p('old.dashboard', 'me', 'select public.my_dashboard()');
+  -- public trips (20261223148000): a new public trip of its own. What its member does, and the one thing the live app shows somebody who is not on it: the card.
+  PERFORM pg_temp.p('old.public.create', 'me', format('select public.create_trip_v2(%L::jsonb, null, %L::uuid)', jsonb_build_object('name', 'probe public', 'location', 'probe place', 'start_date', current_date + 30, 'end_date', current_date + 31, 'is_public', true), pub));
+  PERFORM pg_temp.p('old.public.member_is_on_it', 'owner', format('insert into public.trip_participants(trip_id, user_id, role) values (%L, %L, ''participant'')', pub, m));
+  PERFORM pg_temp.p('old.public.member.trip', 'm', format('select 1 from public.trips where id = %L', pub));
+  PERFORM pg_temp.p('old.public.member.own_row', 'm', format('select 1 from public.trip_participants where trip_id = %L and user_id = %L', pub, m));
+  PERFORM pg_temp.p('old.public.member.note', 'm', format('insert into public.trip_notes(trip_id, user_id, content) values (%L, %L, ''probe'')', pub, m));
+  PERFORM pg_temp.p('old.public.member.dashboard', 'm', format('select 1 from jsonb_array_elements(public.my_dashboard()) x where x -> ''trip'' ->> ''id'' = %L and (x ->> ''is_member'')::boolean', pub));
+  PERFORM pg_temp.p('old.public.non_member.card', 'm2', format('select 1 from jsonb_array_elements(public.my_dashboard()) x where x -> ''trip'' ->> ''id'' = %L and not (x ->> ''is_member'')::boolean and (x -> ''trip'' ->> ''is_public'')::boolean and x -> ''trip'' ->> ''name'' = ''probe public'' and x -> ''trip'' ->> ''location'' = ''probe place'' and x -> ''trip'' ->> ''start_date'' is not null and (x ->> ''participant_count'')::int = 2', pub));
   PERFORM pg_temp.p('old.reply', 'm', format('update public.trip_participants set confirmation_status = ''confirmed'', conditional_type = ''none'', conditional_date = null where trip_id=%L and user_id=%L', t, m));
   PERFORM pg_temp.p('old.reminders_mute', 'm', format('update public.trip_participants set reminders_muted = reminders_muted where trip_id=%L and user_id=%L', t, m));
   PERFORM pg_temp.p('old.trip.edit', 'me', format('update public.trips set name = name where id=%L', t));
@@ -186,6 +195,8 @@ BEGIN
   PERFORM pg_temp.p('old.time_zone', 'm', 'select public.set_my_time_zone(''Europe/London'')');
   PERFORM pg_temp.p('old.person.add', 'me', format('select public.add_trip_participant(%L::uuid, %L::uuid)', t, m2));
   PERFORM pg_temp.p('old.person.role', 'me', format('select public.set_participant_role(%L::uuid, %L::uuid, ''organizer'')', t, m2));
+  PERFORM pg_temp.p('old.invite.preview.signed_out', 'anon', format('select * from public.get_invitation_preview(%L)', current_setting('app.probe_code', true)));
+  PERFORM pg_temp.p('old.invite.validate.signed_out', 'anon', format('select 1 from public.validate_invitation_code(%L) where is_valid', current_setting('app.probe_code', true)));
   PERFORM pg_temp.p('old.join_link.already_on', 'm', format('select public.join_trip_via_link(%L)', current_setting('app.probe_code', true)));
   PERFORM pg_temp.p('old.profile.full_save', 'm', format('update public.users set full_name = full_name, first_name = first_name, last_name = last_name, avatar_url = avatar_url, avatar_data = avatar_data, email_notifications_enabled = email_notifications_enabled where id=%L', m));
   -- the live app's one email switch promises that off stops everything (20261224100000 makes a second switch; a direct write of the old one must set both)

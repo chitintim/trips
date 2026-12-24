@@ -7,7 +7,7 @@ import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, formatMoney a
 import { formatMoney } from '../lib/formatMoney'
 import { parseMoneyInput, decimalOr } from '../../../lib/money/parseMoneyInput'
 import { minorIn, heldOf, askedOf, isAmbiguous } from './heldMoney'
-import { getCurrencyExponent } from '../../../lib/money'
+import { thirdDecimalMessage } from './thirdDecimal'
 import { validateSplitSum, hasUnreadableEntry } from './computeSplits'
 import type { ExpenseWizardDraft } from './wizardState'
 import { headerTextProblems, itemsAsk } from '../itemized/itemizedState'
@@ -52,8 +52,7 @@ export function draftAmountMajor(draft: Pick<ExpenseWizardDraft, 'amount' | 'cur
 /** What the database will not hold: two decimals at most, and under 100,000,000 (see save_expense). */
 function unsavableAmount(amountMajor: number, currency: string): string | null {
   if (amountMajor >= 100_000_000) return 'Enter an amount under 100,000,000.'
-  if (getCurrencyExponent(currency) > 2 && Math.abs(amountMajor * 100 - Math.round(amountMajor * 100)) > 1e-6) return `${currency} amounts can be saved with at most 2 decimal places.`
-  return null
+  return thirdDecimalMessage(toMinorUnits(amountMajor, currency), currency)
 }
 
 /** How far a custom or percent split is from the total: "¥400 still to share out", "¥400 too much". */

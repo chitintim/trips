@@ -20,6 +20,7 @@ import { toMinorUnits, fromMinorUnits, largestRemainderDistribute, sumMinorUnits
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { parseMoneyInput, parseDecimalInput } from '../../../lib/money/parseMoneyInput'
 import { heldOf, heldNumber, heldMinor, readHeld, unread, isAmbiguous, convertExact, convertRounded, type Held } from '../editor/heldMoney'
+import { thirdDecimalMessage } from '../editor/thirdDecimal'
 
 export interface ItemizedLineItemDraft {
   lineNumber: number
@@ -70,13 +71,16 @@ const ADJUSTMENT_NAMES: Record<AdjustmentField, string> = { tip: 'Tip', discount
 
 /** Why an adjustment box stops the save, or nothing. */
 export function adjustmentProblems(draft: ItemizedDraft): string[] {
-  return (Object.entries(draft.unreadable ?? {}) as Array<[AdjustmentField, string]>).map(([field, text]) => {
+  const printed = heldOf(draft.printedTotal, draft.printed, draft.currency).minor
+  const third = printed === null ? null : thirdDecimalMessage(printed, draft.currency)
+  const boxes = (Object.entries(draft.unreadable ?? {}) as Array<[AdjustmentField, string]>).map(([field, text]) => {
     const from = draft.unreadableIn?.[field] ?? draft.currency
     // A box that can be read two ways has its two choices under it.
     if (isAmbiguous(readHeld(text.replace(/^\s*[-−–+]/, ''), from))) return 'Choose which price you meant.'
     const r = parseMoneyInput(text.replace(/^\s*[-−–+]/, ''), draft.currency)
-    return `${ADJUSTMENT_NAMES[field]} on Tax & service: ${r.ok ? "that amount can't be read." : r.reason}`
+    return `${ADJUSTMENT_NAMES[field]} on Tax & service: ${r.ok ? (thirdDecimalMessage(r.minor, draft.currency) ?? "that amount can't be read.") : r.reason}`
   })
+  return third ? [`Printed total on Tax & service: ${third}`, ...boxes] : boxes
 }
 
 /** One line as saved: the money shape the wizard hands to the mutation, plus which saved row (if any) it continues. */
@@ -116,7 +120,7 @@ const FLAT_KEYS = { service: 'flatServiceMinor', tax: 'flatTaxMinor', rounding: 
 /** The person says which amount an ambiguous adjustment box means. One the items' currency cannot hold stays on the box, to be put right. */
 export function answerAdjustment(draft: ItemizedDraft, field: AdjustmentField, text: string, from: string): ItemizedDraft {
   const held = moveBox(text, readHeld(text, from), from, draft.currency)
-  if (held.minor === null) return { ...draft, unreadable: { ...draft.unreadable, [field]: held.text }, unreadableIn: { ...draft.unreadableIn, [field]: draft.currency } }
+  if (held.minor === null || thirdDecimalMessage(held.minor, draft.currency)) return { ...draft, unreadable: { ...draft.unreadable, [field]: held.text }, unreadableIn: { ...draft.unreadableIn, [field]: draft.currency } }
   const minor = field === 'rounding' && /^\s*[-−–]/.test(draft.unreadable?.[field] ?? '') ? -held.minor : held.minor
   const unreadable = { ...draft.unreadable }
   delete unreadable[field]
@@ -165,7 +169,9 @@ const major = (text: string, held: Held | undefined, currency: string): number =
 /** A money box with a reason attached when it cannot be used: negative, or not readable as an amount. null = fine (or blank). */
 function moneyBoxProblem(text: string, held: Held | undefined, currency: string, negativeMessage: string): string | null {
   const t = text.trim()
-  if (t === '' || heldOf(text, held, currency).minor !== null) return null
+  const minor = heldOf(text, held, currency).minor
+  if (t === '') return null
+  if (minor !== null) return thirdDecimalMessage(minor, currency)
   if (/^[-−–]/.test(t)) return negativeMessage
   const r = parseMoneyInput(text, currency)
   return r.ok ? "That amount can't be read. Type it again." : r.reason

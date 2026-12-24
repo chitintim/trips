@@ -6,6 +6,7 @@ import { SERVICE_TAX_PERCENT_QUICK_SELECTS } from '../lib/adjustmentDistribution
 import { formatMoneyMinor } from '../lib/formatMoney'
 import { WhichAmount } from '../editor/WhichAmount'
 import { readHeld, canonicalText } from '../editor/heldMoney'
+import { thirdDecimalMessage } from '../editor/thirdDecimal'
 import { computeDraftReconciliation, setPrintedTotal, answerBox, answerAdjustment, type AdjustmentField, type ItemizedDraft } from './itemizedState'
 import type { AdjustmentMode } from '../lib/adjustmentDistribution'
 
@@ -37,7 +38,7 @@ const HEADINGS: Record<AdjustmentField, string> = {
 export function AdjustmentsPanel({ draft, onChange }: AdjustmentsPanelProps) {
   const reconciliation = computeDraftReconciliation(draft)
   const printedRead = draft.printedTotal.trim() === '' || (draft.printed?.text === draft.printedTotal && draft.printed.minor !== null) ? null : parseMoneyInput(draft.printedTotal, draft.currency)
-  const printedProblem = printedRead && !printedRead.ok ? printedRead.reason : undefined
+  const printedProblem = printedRead && !printedRead.ok ? printedRead.reason : ((draft.printed?.minor != null && thirdDecimalMessage(draft.printed.minor, draft.currency)) || undefined)
 
   /** A money box's edit: its amount, or, when it cannot be read, its text kept (and nothing saves until it is put right). */
   const commit = (field: AdjustmentField, next: ItemizedDraft, text: string | null) => {
@@ -234,7 +235,8 @@ function FlatMinorInput({
   const read = (t: string) => {
     const negative = allowNegative && /^\s*[-−–]/.test(t)
     const r = parseMoneyInput(allowNegative ? t.replace(/^\s*[-−–+]/, '') : t, currency)
-    return { minor: r.ok ? (negative ? -r.minor : r.minor) : 0, problem: r.ok || r.empty || (allowNegative && t.trim() === '-') ? null : r.reason }
+    const third = r.ok ? thirdDecimalMessage(r.minor, currency) : null
+    return { minor: r.ok && !third ? (negative ? -r.minor : r.minor) : 0, problem: third ?? (r.ok || r.empty || (allowNegative && t.trim() === '-') ? null : r.reason) }
   }
   const [held, setHeld] = useState(() => ({ text: unreadable ?? format(minor), minor, currency }))
   if (held.minor !== minor || held.currency !== currency) setHeld({ text: unreadable ?? format(minor), minor, currency })

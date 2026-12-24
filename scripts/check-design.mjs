@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // Design check: finds what the design system does not allow. Exits 0 with a list; --strict exits 1 if anything is found.
 //
-//   node scripts/check-design.mjs [--strict] [--next] [--summary] [file or folder ...]      (default: src)
-//
-// --next turns on the rules of round 3's last builds (review 142), which the screens are still being brought to: without it nothing changes.
+//   node scripts/check-design.mjs [--strict] [--summary] [file or folder ...]      (default: src)
 //
 // Silence one line that is right as written with a trailing comment that says why:  // design-ok: <reason>   (in JSX: {/* design-ok: <reason> */} on the line above)
 // A file whose filled buttons are never on screen together says so once:  // one-primary: <reason>
@@ -35,7 +33,12 @@ export const RULES = [
   ['spacing', /(?<![\w-])-?(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y|space-x|space-y)-(?:0\.5|1\.5|2\.5|3\.5|5|7|9|10|11|14)(?![\w.-])/g, 'steps 1, 2, 3, 4, 6, 8 (4, 8, 12, 16, 24, 32px)'],
   ['emoji', /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{2139}\u{25A0}-\u{25FF}\u{22EF}\u{FF0B}]/gu, '<Icon name="...">, or just the words'],
   ['arrow', /[→←↗]/gu, 'the chevron of a Row, or just the words'],
+  ['faded', /(?<![\w-])(?:(?:disabled|aria-disabled|group-disabled|peer-disabled):)?opacity-(?:40|50)(?![\w-])/g, 'the blocked look (components/ui/blocked.ts), never faded'],
+  // A screen shows an error only when there is no data to show: loadView (lib/queries) decides it, nothing else reads the flag.
+  ['is-error', /(?<![\w.-])isError(?![\w-])|\.isError(?![\w-])/g, 'loadView() from lib/queries/loadView'],
+  ['small-dot', /(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])[^"'`]*bg-\[var\(--(?:text-)?(?:danger|warn)\)\]|bg-\[var\(--(?:text-)?(?:danger|warn)\)\][^"'`]*(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])/g, 'words or an icon: a dot says something is wrong without saying what'],
 ]
+/** The rules that need the shape of the JSX are in shapeRules below. */
 
 /** Files that hold people's own emoji and avatar colours, or drawings: exempt from the named rules. */
 const EXEMPT = {
@@ -55,18 +58,6 @@ const EXEMPT = {
   'src/features/places/lib/mapMarkers.ts': ['hex'],
   // the owner's own uncommitted work: not in use after the redesign, see the build brief, package D8
   'src/features/expenses/expenses-tab/ExpenseCard.tsx': '*',
-}
-
-/** [name, pattern, what to do], only with --next. The rules that need the shape of the JSX are in nextJsx below. */
-export const NEXT_RULES = [
-  ['faded', /(?<![\w-])(?:(?:disabled|aria-disabled|group-disabled|peer-disabled):)?opacity-(?:40|50)(?![\w-])/g, 'the blocked look (components/ui/blocked.ts), never faded'],
-  // A screen shows an error only when there is no data to show: loadView (lib/queries) decides it, nothing else reads the flag.
-  ['is-error', /(?<![\w.-])isError(?![\w-])|\.isError(?![\w-])/g, 'loadView() from lib/queries/loadView'],
-  ['small-dot', /(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])[^"'`]*bg-\[var\(--(?:text-)?(?:danger|warn)\)\]|bg-\[var\(--(?:text-)?(?:danger|warn)\)\][^"'`]*(?<![\w-])(?:h|w|size)-(?:1|2|1\.5|2\.5)(?![\w.-])/g, 'words or an icon: a dot says something is wrong without saying what'],
-]
-
-/** Exempt from a --next rule. */
-const NEXT_EXEMPT = {
   'src/components/ui/Avatar': ['faded'],
   'src/components/Avatar': ['faded'],
   'src/components/ui/CheckRow/': ['raw-check'],
@@ -77,7 +68,7 @@ const TIGHT = /(?<![\w-])(?:space-y-1|gap-1|gap-y-1|py-1)(?![\w.-])/
 const TAPPABLE = new Set(['Button', 'IconButton', 'Chip', 'Input', 'Select', 'label', 'a', 'button'])
 
 /** The rules that depend on which element holds which. Read with the TypeScript parser, so that text in braces and comments cannot mislead. */
-function nextJsx(text, file) {
+function shapeRules(text, file) {
   const out = []
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
@@ -120,11 +111,9 @@ function nextJsx(text, file) {
 }
 
 /** Problems in one file's text. Exported for the unit test. */
-export function checkText(text, file = 'x.tsx', { next = false } = {}) {
+export function checkText(text, file = 'x.tsx') {
   const exempt = Object.entries(EXEMPT).filter(([k]) => file.startsWith(k)).flatMap(([, v]) => v)
   if (exempt.includes('*')) return []
-  const nextExempt = Object.entries(NEXT_EXEMPT).filter(([k]) => file.startsWith(k)).flatMap(([, v]) => v)
-  const rules = next ? [...RULES, ...NEXT_RULES.filter(([name]) => !nextExempt.includes(name))] : RULES
   const out = []
   const lines = text.split('\n')
   let inBlock = false
@@ -136,7 +125,7 @@ export function checkText(text, file = 'x.tsx', { next = false } = {}) {
     if (t.startsWith('//') || /design-ok:/.test(raw) || /design-ok:/.test(lines[i - 1] ?? '')) return
     const line = raw.replace(/\s\/\/\s.*$/, '')
     if (/^\s*(import|export \* from)\b/.test(line)) return
-    for (const [rule, re, use] of rules) {
+    for (const [rule, re, use] of RULES) {
       if (exempt.includes(rule)) continue
       for (const m of line.matchAll(re)) {
         if (rule === 'hex' && !/['"`(\s:[]$/.test(line.slice(0, m.index))) continue
@@ -145,10 +134,8 @@ export function checkText(text, file = 'x.tsx', { next = false } = {}) {
       }
     }
   })
-  if (next) {
-    const silenced = (line) => /design-ok:/.test(lines[line - 1] ?? '') || /design-ok:/.test(lines[line - 2] ?? '')
-    out.push(...nextJsx(text, file).filter((h) => !silenced(h.line) && !nextExempt.includes(h.rule) && !exempt.includes(h.rule)))
-  }
+  const silenced = (line) => /design-ok:/.test(lines[line - 1] ?? '') || /design-ok:/.test(lines[line - 2] ?? '')
+  out.push(...shapeRules(text, file).filter((h) => !silenced(h.line) && !exempt.includes(h.rule)))
   // A <Button> with no variant is filled. JSX tags span lines, so look at the whole text.
   if (file.endsWith('.tsx') && !/one-primary:/.test(text)) {
     for (const m of text.matchAll(/<Button\b((?:[^>"'{}=]|=(?!>)|"[^"]*"|'[^']*'|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*)>/g)) {
@@ -175,7 +162,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const hits = []
   for (const t of targets.length ? targets : ['src']) for (const f of walk(path.resolve(root, t))) {
     const rel = path.relative(root, f)
-    for (const h of checkText(fs.readFileSync(f, 'utf8'), rel, { next: args.includes('--next') })) hits.push({ file: rel, ...h })
+    for (const h of checkText(fs.readFileSync(f, 'utf8'), rel)) hits.push({ file: rel, ...h })
   }
   if (args.includes('--summary')) {
     const by = new Map()

@@ -152,7 +152,7 @@ describe('words and lines', () => {
     const h = 3_600_000
     expect([at(120 * h), at(30 * h), at(6 * h), at(h), at(20 * 60_000), at(-48 * h), at(-25 * h, 'offer'), at(-h)]).toEqual([
       '5\u00a0days left', '1\u00a0day left', '6\u00a0hours left', '1\u00a0hour left', '20\u00a0minutes left',
-      'Deadline passed · 2\u00a0days ago', 'Offer expired · 1\u00a0day ago', 'Deadline passed',
+      'Was due 8 Jan', 'Offer expired · 1\u00a0day ago', 'Was due 10 Jan',
     ])
   })
 

@@ -3,7 +3,7 @@ import { formatDateFull, replyByInstant, tripZone, type TripZoneSource } from '.
 
 /**
  * The instant the reply-by deadline ends: the END of its calendar day on the TRIP's clock (docs/TIME.md rule 5), so the
- * chip says "Deadline passed" at the same moment for every viewer.
+ * chip turns to passed at the same moment for every viewer.
  */
 export function replyByEnd(deadline: string | null | undefined, trip?: TripZoneSource | null): string | null {
   const zone = tripZone(trip)

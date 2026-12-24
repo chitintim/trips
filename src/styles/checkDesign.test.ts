@@ -29,12 +29,9 @@ describe('design check', () => {
   })
 })
 
-describe('design check, the --next rules', () => {
-  const next = (text: string, file = 'x.tsx') => checkText(text, file, { next: true }).map((h) => h.rule)
+describe('design check, the rules of review 142', () => {
+  const next = (text: string, file = 'x.tsx') => checkText(text, file).map((h) => h.rule)
 
-  it('changes nothing without --next', () => {
-    expect(rules(`<div className="space-y-1 opacity-50"><label><input type="checkbox" /></label> a · b</div>`)).toEqual([])
-  })
   it('faded: no control is drawn by fading it', () => {
     expect(next(`<p className="disabled:opacity-50">x</p>`)).toEqual(['faded'])
     expect(next(`<p className="opacity-40">x</p>`)).toEqual(['faded'])

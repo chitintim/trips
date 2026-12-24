@@ -1,5 +1,7 @@
 import { Badge, Banner, Button, Card, Icon, Skeleton } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
 import { clientErrorGroups, STATUS_WORDS, type HealthCheck, type HealthStatus } from '../lib/health'
+import { loadView } from '../../../lib/queries/loadView'
 import { useAdminHealth } from '../lib/useAdminHealth'
 
 const BADGE: Record<HealthStatus, 'success' | 'warning' | 'error'> = { green: 'success', amber: 'warning', red: 'error' }
@@ -53,8 +55,9 @@ function AiLine({ check }: { check: HealthCheck }) {
 function HealthCard({ check }: { check: HealthCheck }) {
   return (
     <Card data-testid={`health-${check.key}`} data-status={check.status}>
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h2>
+      {/* The badge goes under the title when the two do not fit side by side. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <h2 className="min-w-[min(100%,7em)] flex-1 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h2>
         <Badge variant={BADGE[check.status]} size="sm">
           {STATUS_WORDS[check.status]}
         </Badge>
@@ -78,10 +81,12 @@ function HealthCard({ check }: { check: HealthCheck }) {
  * the RPC enforces it too). One call, eight cards, each with a colour, a plain summary and a "what to do" line.
  */
 export function AdminHealthTab() {
-  const { data, isLoading, isError, refetch, isFetching } = useAdminHealth(true)
+  const health = useAdminHealth(true)
+  const { data, refetch, isFetching } = health
+  const view = loadView(health)
 
-  if (isLoading) return <Skeleton variant="card" height={160} />
-  if (isError || !data) {
+  if (view === 'loading') return <Skeleton variant="card" height={160} />
+  if (view === 'failed' || !data) {
     return (
       <Banner
         tone="danger"
@@ -115,22 +120,23 @@ export function AdminHealthTab() {
   )
 }
 
-/** The tab's label with a coloured dot when anything is not green. Shares the tab's query, so it costs nothing extra. */
+/** The tab's label, saying how many checks are not green when any is not. Shares the tab's query, so it costs nothing extra. */
 export function AdminHealthTabLabel() {
   const { data } = useAdminHealth(true)
   const status = data?.overall
+  const toCheck = data?.checks.filter((c) => c.status !== 'green').length ?? 0
   return (
     <span className="inline-flex items-center gap-2">
       <span className="contents max-md:hidden">
         <Icon name="health" size={20} />
       </span>
-      Health
-      {status && status !== 'green' && (
-        <span
-          role="img"
-          aria-label={status === 'red' ? 'Needs attention' : 'Worth a look'}
-          className={`inline-block h-2 w-2 rounded-full ${status === 'red' ? 'bg-[var(--danger)]' : 'bg-[var(--text-warn)]'}`}
-        />
+      {status && status !== 'green' && toCheck > 0 ? (
+        // Where room is short the count goes under the word, so the tabs keep to their lines.
+        <span className={`max-w-[min(5.5em,calc(100vw-4rem))] whitespace-normal text-meta font-semibold max-lg:-my-1 max-lg:leading-4 lg:max-w-none ${status === 'red' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>
+          <MetaText parts={['Health', `${toCheck} to check`]} />
+        </span>
+      ) : (
+        'Health'
       )}
     </span>
   )

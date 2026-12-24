@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { completeSignupVerification, type VerifyDeps } from './verifySignup'
+import { completeSignupVerification, hadAccount, type VerifyDeps } from './verifySignup'
 
 const deps = (o: Partial<VerifyDeps> = {}): VerifyDeps & { verifyOtp: ReturnType<typeof vi.fn>; setPassword: ReturnType<typeof vi.fn> } =>
   ({ verifyOtp: vi.fn().mockResolvedValue({ userId: 'u1' }), setPassword: vi.fn().mockResolvedValue({}), ...o }) as never
@@ -42,5 +42,20 @@ describe('completeSignupVerification', () => {
     const r = await completeSignupVerification({ ...base, mode: 'password', password: 'x' }, d)
     expect(r).toMatchObject({ ok: true, userId: 'u1', passwordSaved: false })
     expect((r as { passwordNote: string }).passwordNote).toMatch(/add one later/)
+  })
+})
+
+describe('somebody who already had an account (review 143 item 17)', () => {
+  it('signs in with the code and keeps their password, even with one typed', async () => {
+    const d = deps({ verifyOtp: vi.fn().mockResolvedValue({ userId: 'u1', existing: true }) })
+    expect(await completeSignupVerification({ ...base, mode: 'password', password: 'hunter22' }, d)).toEqual({ ok: true, userId: 'u1', passwordSaved: false, passwordNote: null, existing: true })
+    expect(d.setPassword).not.toHaveBeenCalled()
+  })
+
+  it('is told by an address confirmed well before this sign-in', () => {
+    expect(hadAccount({ email_confirmed_at: '2026-11-01T10:00:00Z', last_sign_in_at: '2026-12-24T10:00:00Z' })).toBe(true)
+    expect(hadAccount({ email_confirmed_at: '2026-12-24T10:00:00Z', last_sign_in_at: '2026-12-24T10:00:00.400Z' })).toBe(false)
+    expect(hadAccount({})).toBe(false)
+    expect(hadAccount(null)).toBe(false)
   })
 })

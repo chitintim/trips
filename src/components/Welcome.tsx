@@ -4,8 +4,11 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { isDeletedMember } from '../lib/deletedMember'
 import { AnyAvatarData, User, Trip } from '../types'
-import { Avatar, Button, Card, DateTile, Skeleton, UserAvatar } from './ui'
+import { Avatar, Button, Card, Skeleton, UserAvatar } from './ui'
 import { formatDateRange } from '../lib/time'
+import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
+import { TripMark } from '../features/dashboard/components/TripMark'
+import type { TripWithCount } from '../lib/queries/useTrip'
 
 interface WelcomeProps {
   firstName: string
@@ -112,11 +115,11 @@ export function Welcome({ firstName, avatarUrl, avatarData, tripId, onContinue }
                 <p className="text-body text-[var(--text-secondary)]">You're joining friends on</p>
 
                 <div className="flex items-start gap-3 text-left">
-                  <DateTile seed={trip.id} date={trip.start_date} />
+                  <TripMark trip={trip as unknown as TripWithCount} />
                   <div className="min-w-0 flex-1">
                     <h2 className="break-words text-heading text-[var(--text-primary)]">{trip.name}</h2>
                     <p className="break-words text-meta text-[var(--text-muted)]">{trip.location}</p>
-                    <p className="text-meta text-[var(--text-muted)]">{formatDateRange(trip.start_date, trip.end_date)}</p>
+                    <p className="text-meta text-[var(--text-muted)]">{datesUndecided(trip) ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date)}</p>
                   </div>
                 </div>
 

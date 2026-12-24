@@ -44,7 +44,7 @@ describe('UnsubscribePage', () => {
     expect(window.location.hash).toBe('')
     expect(sessionStorage.getItem(UNSUBSCRIBE_TOKEN_KEY)).toBe('tok-1')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop these emails' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop reminders about Alps week' }))
     expect(await screen.findByText('Done. No more reminder emails about Alps week.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Turn them back on' }))
     expect(await screen.findByText('Reminder emails about Alps week are on again.')).toBeTruthy()
@@ -56,8 +56,8 @@ describe('UnsubscribePage', () => {
     open()
     expect(await screen.findByText('Stop all emails from Trips?')).toBeTruthy()
     // With one switch on the server, stopping it stops these too: said before the button.
-    expect(screen.getByText('Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Stop these emails' })).toBeTruthy()
+    expect(screen.getByText("Without these you won't hear when somebody sends you money, when there's a receipt to look at, or when you're offered a place. Sign-in emails always come.")).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Stop all emails' })).toBeTruthy()
   })
 
   it('once the server has two switches, says what still comes, and warns for the money and places one', async () => {
@@ -65,13 +65,15 @@ describe('UnsubscribePage', () => {
     replies = [split('all'), split('all')]
     open()
     expect(await screen.findByText('Stop all reminder emails?')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Stop reminder emails' })).toBeTruthy()
     expect(screen.getByText('Still sent: somebody paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
     cleanup()
     window.history.replaceState(null, '', '/unsubscribe#t=tok-2')
     replies = [split('personal'), split('personal')]
     open()
     expect(await screen.findByText('Stop emails about your money and your place?')).toBeTruthy()
-    expect(screen.getByText('You could miss a place, or be given a share of what nobody claimed.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Stop emails about my money and place' })).toBeTruthy()
+    expect(screen.getByText('With these off, look in the app now and then: a place offer runs out after two days.')).toBeTruthy()
   })
 
   // every sentence here is the server's own, from its `stillComes`, not typed by hand
@@ -93,7 +95,9 @@ describe('UnsubscribePage', () => {
     open()
     expect(await screen.findByText(before)).toBeTruthy()
     expect(screen.getByText(sentence)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Stop these emails' }))
+    // The button says the question again.
+    const yes = before.startsWith('Stop all emails') ? 'Stop all emails' : before.startsWith('Stop all reminder') ? 'Stop reminder emails' : before.includes('Alps week') ? 'Stop reminders about Alps week' : 'Stop emails about my money and place'
+    fireEvent.click(screen.getByRole('button', { name: yes }))
     expect(await screen.findByText(after)).toBeTruthy()
     expect(screen.getByText(sentence)).toBeTruthy()
   })
@@ -112,7 +116,7 @@ describe('UnsubscribePage', () => {
   it('Try again after a failed stop repeats the stop', async () => {
     replies = [reply('confirm'), reply('confirm'), 'network', reply('stopped')]
     open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop these emails' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop reminders about Alps week' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/^Done\./)).toBeTruthy()
     expect(calls.slice(-2).map((c) => c.body.action)).toEqual(['stop', 'stop'])

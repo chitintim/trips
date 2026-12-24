@@ -480,9 +480,10 @@ export function ChatSheet({ isOpen, onClose, trip, context, onOpenLink }: ChatSh
       }
     >
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between gap-2 pb-2">
-          <p className="min-w-0 break-words text-meta text-[var(--text-muted)]">{threadsLive ? 'Only you see this chat' : 'Ask about plans, money and who is coming'}</p>
-          <div className="flex shrink-0 items-center gap-2">
+        {/* At large text the buttons go under the line rather than off the sheet. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+          <p className="min-w-[min(100%,8em)] flex-1 break-words text-meta text-[var(--text-muted)]">{threadsLive ? 'Only you see this chat' : 'Ask about plans, money and who is coming'}</p>
+          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
             <IconButton icon="info" label="What can the assistant do?" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)} />
             {threadsLive && (
               <Button size="sm" variant="quiet" onClick={() => void onNewChat()} disabled={sending}>

@@ -46,7 +46,7 @@ export function SignOutRow({ asButton = false }: { asButton?: boolean }) {
           size="sm"
           title="Sign out?"
           footer={
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <Button type="button" variant="secondary" fullWidth onClick={() => setOpen(false)} disabled={signingOut}>
                 {kept > 0 ? 'Stay signed in' : 'Not now'}
               </Button>

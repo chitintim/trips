@@ -2,7 +2,7 @@ import { saveProfile } from '../features/account/lib/profileWrites'
 import { useEffect, useState, FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { WhatOthersSee } from '../features/account/components/WhatOthersSee'
-import { Modal, SheetDone, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
+import { Modal, Button, Input, SegmentedControl, ConfirmDiscardSheet, Avatar, Banner, Card, Icon, Row } from './ui'
 import { AvatarBuilder } from './AvatarBuilder'
 import { HomeScreenHelp } from './HomeScreenHelp'
 import { AvatarIconPicker } from './AvatarIconPicker'
@@ -15,6 +15,7 @@ import { buildProfileUpdate } from '../features/account/lib/profileUpdate'
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { EmailAddressSheet } from '../features/account/components/EmailAddressSheet'
 import { MyDataSection } from '../features/account/components/MyDataSection'
+import { EmailText } from '../features/account/components/EmailText'
 import { ProfileSettings } from '../features/account/components/ProfileSettings'
 import { SignOutRow } from '../features/account/components/SignOutRow'
 import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
@@ -161,8 +162,11 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           {error && <Banner tone="danger" role="alert">{error}</Banner>}
           {success && <Banner tone="success" role="status">Profile updated</Banner>}
 
+          {/* At large text the words take a line of their own rather than a column beside the cross. */}
           {showRefreshHint && (
-            <Banner onDismiss={dismissHint}>Add a photo or pick a travel icon.</Banner>
+            <Banner onDismiss={dismissHint} className="flex-wrap [&>div]:basis-[8em]">
+              Add a photo or pick a travel icon.
+            </Banner>
           )}
 
           {pictureOpen ? (
@@ -221,7 +225,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         </form>
 
         <Card noPadding>
-          <Row leading={<Icon name="mail" />} title="Email address" meta={user.email} aria-haspopup="dialog" onClick={() => setSheet('email')} />
+          <Row leading={<Icon name="mail" />} title="Email address" meta={user.email && <EmailText email={user.email} />} aria-haspopup="dialog" onClick={() => setSheet('email')} />
           <Row leading={<Icon name="bell" />} title="Emails and reminders" meta="Reminders for each trip, and your time zone" aria-haspopup="dialog" onClick={() => setSheet('emails')} />
           <Row leading={<Icon name="cash" />} title="How you'd like to be paid" meta="Edit payment details: Monzo, PayPal, bank and more" aria-haspopup="dialog" onClick={() => setSheet('payment')} />
           {/* One private calendar link for every trip (each trip also has its own, in the trip menu) */}
@@ -238,8 +242,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
       {sheet === 'email' && <EmailAddressSheet email={user.email || ''} onClose={closeSheet} />}
       {sheet === 'emails' && (
         <Modal isOpen onClose={closeSheet} title="Emails and reminders">
-          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} />
-          <SheetDone onDone={closeSheet} />
+          <ProfileSettings userId={user.id} emailsOn={user.email_notifications_enabled ?? undefined} onChanged={onUpdate} onDone={closeSheet} />
         </Modal>
       )}
       {sheet === 'seen' && <WhatOthersSee onClose={closeSheet} />}

@@ -13,7 +13,7 @@ import { FINISHED_CARD_MESSAGE, formatDay, isBool, isDay, isNonEmptyStr, isStrOr
 export function reminderWords(who: 'me' | 'person' | 'everyone' | 'anyone', whoName: string): string {
   if (who === 'anyone') return 'No reminder email until someone takes it.'
   const subject = who === 'me' ? "you'll get" : who === 'person' ? `${whoName} gets` : 'people who have not done it get'
-  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's overdue.`
+  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's overdue.` // copy-ok: review 141 gives no new words for this sentence
 }
 
 const p = (a: { params: Record<string, unknown> }) => a.params as unknown as AddTodoParams

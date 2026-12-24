@@ -1,7 +1,7 @@
 import { saveEmailSwitch, saveTimeZone } from '../lib/profileWrites'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Select, LABEL_CLASS } from '../../../components/ui'
+import { Banner, Button, ButtonStack, CheckGroup, CheckRow, Icon, Select, SheetDone, SheetFooter, LABEL_CLASS } from '../../../components/ui'
 import { supabase } from '../../../lib/supabase'
 import { deviceZone, todayInZone } from '../../../lib/time'
 import { friendlyMessage } from '../../../lib/errors/friendlyError'
@@ -21,8 +21,6 @@ function zoneList(current: string | null): string[] {
   return [...new Set([...(current ? [current] : []), deviceZone(), 'Europe/London', 'UTC', ...all])].sort()
 }
 
-const BOX = 'h-6 w-6 shrink-0 accent-[var(--action)]'
-
 /** "Saved", beside the thing that was just saved. */
 function Saved({ show }: { show: boolean }) {
   return (
@@ -37,13 +35,10 @@ function EmailSwitch({ checked, onChange, title, detail, warning, saved }: { che
   return (
     <div>
       <div className="flex items-start gap-3">
-        <label className="flex min-h-11 flex-1 cursor-pointer items-start gap-3">
-          <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className={BOX} />
-          <span className="min-w-0">
-            <span className="block text-body font-medium text-[var(--text-primary)]">{title}</span>
-            <span className="block text-body text-[var(--text-muted)]">{detail}</span>
-          </span>
-        </label>
+        <div className="min-w-0 flex-1">
+          {/* The detail is long, so it is read at 16px. */}
+          <CheckRow type="checkbox" checked={checked} onChange={onChange} title={title} hint={<span className="block text-body">{detail}</span>} />
+        </div>
         <Saved show={saved} />
       </div>
       {warning && !checked && (
@@ -63,7 +58,7 @@ function EmailSwitch({ checked, onChange, title, detail, warning, saved }: { che
  * The switches are enforced by the email functions on the server and never affect sign-in emails
  * (confirmation, password reset), which don't go through auto-chase at all.
  */
-export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: string; emailsOn: boolean | undefined; onChanged: () => void }) {
+export function ProfileSettings({ userId, emailsOn, onChanged, onDone }: { userId: string; emailsOn: boolean | undefined; onChanged: () => void; onDone?: () => void }) {
   const queryClient = useQueryClient()
   const setMuted = useSetRemindersMuted()
   const [error, setError] = useState<string | null>(null)
@@ -143,11 +138,36 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
 
   const chosen = zone.data?.time_zone_manual ? (zone.data.time_zone ?? '') : ''
 
+  // What can be changed here. With neither the switches nor a trip to read, nothing is, and the sheet does not say that changes save.
+  const listed = !!trips.data?.length
+  const nothing = emailsOn === undefined && !listed && !trips.isLoading && !zone.data
+  const retry = () => {
+    onChanged()
+    void queryClient.invalidateQueries({ queryKey: queryKeys.currentUser(userId) })
+    void trips.refetch()
+  }
+
   return (
     <div className="space-y-6">
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
       {emailsOn === undefined ? (
-        <p className="text-body text-[var(--text-secondary)]">Your email settings aren't available just now.</p>
+        <section className="space-y-2">
+          <h3 className={LABEL_CLASS}>{EMAIL_WORDS.all}</h3>
+          <div className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-3">
+            {/* Blocked, not broken: a tap on it does nothing. "Try again" stands outside it. */}
+            <div role="group" aria-disabled="true" data-blocked="" aria-describedby="email-switches-why" className="flex items-start gap-3 text-body text-[var(--text-secondary)]">
+              <Icon name="blocked" size={20} />
+              <span id="email-switches-why" className="min-w-0 flex-1">
+                {listed || trips.isLoading ? "We can't show the main email switches just now. The ones for each trip below still work." : "We can't show your email settings just now. Try again later."}
+              </span>
+            </div>
+            <ButtonStack>
+              <Button type="button" variant="secondary" fullWidth onClick={retry}>
+                Try again
+              </Button>
+            </ButtonStack>
+          </div>
+        </section>
       ) : choices.split ? (
         <div className="space-y-4">
           <EmailSwitch checked={on} onChange={(v) => void chooseEmails(v)} title={EMAIL_WORDS.reminders} detail={EMAIL_WORDS.remindersDetail} saved={saved === 'emails'} />
@@ -157,7 +177,7 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
         <EmailSwitch checked={on} onChange={(v) => void chooseEmails(v)} title={EMAIL_WORDS.all} detail={EMAIL_WORDS.allDetail} saved={saved === 'emails'} />
       )}
       {zone.data && (
-        <div className="space-y-1 overflow-hidden">
+        <div className="flex flex-col gap-2 overflow-hidden">
           <Select
             label="Time zone"
             value={chosen}
@@ -169,26 +189,29 @@ export function ProfileSettings({ userId, emailsOn, onChanged }: { userId: strin
         </div>
       )}
       {!!trips.data?.length && (
-        <fieldset>
-          <legend className={LABEL_CLASS}>Reminder emails by trip</legend>
-          <ul className="space-y-2">
-            {trips.data.map((t) => (
-              <li key={t.trip_id} className="flex items-center gap-3">
-                <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 text-body text-[var(--text-primary)]">
-                  <input
-                    type="checkbox"
-                    className={BOX}
-                    checked={!t.reminders_muted}
-                    onChange={(e) => void save(['profile-mutes', userId], t.trip_id, () => setMuted(t.trip_id, userId, !e.target.checked))}
-                  />
-                  <span className="min-w-0 break-words">{t.trips!.name}</span>
-                </label>
-                <Saved show={saved === t.trip_id} />
-              </li>
-            ))}
-          </ul>
-        </fieldset>
+        <CheckGroup legend="Reminder emails by trip" id="reminders-by-trip">
+          {trips.data.map((t) => (
+            <div key={t.trip_id} className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <CheckRow type="checkbox" checked={!t.reminders_muted} onChange={(next) => void save(['profile-mutes', userId], t.trip_id, () => setMuted(t.trip_id, userId, !next))} title={t.trips!.name} />
+              </div>
+              <Saved show={saved === t.trip_id} />
+            </div>
+          ))}
+        </CheckGroup>
       )}
+      {onDone &&
+        (nothing ? (
+          <SheetFooter>
+            <ButtonStack>
+              <Button variant="secondary" fullWidth onClick={onDone}>
+                Done
+              </Button>
+            </ButtonStack>
+          </SheetFooter>
+        ) : (
+          <SheetDone onDone={onDone} />
+        ))}
     </div>
   )
 }

@@ -33,6 +33,8 @@ export interface InvitationPreview {
   /** 'YYYY-MM-DD'. */
   reply_by?: string | null
   organizer_message?: string | null
+  /** The group is still choosing the dates: start and end are placeholders. Absent until the database sends it. */
+  dates_pending?: boolean | null
 }
 
 /**

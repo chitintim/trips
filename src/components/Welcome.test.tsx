@@ -37,4 +37,16 @@ describe('the welcome screen', () => {
     expect(asked).toContainEqual(['neq', 'user_id', 'me'])
     expect(String(asked[0][1])).not.toContain('email')
   })
+
+  it('does not show placeholder dates while the group is still choosing them', async () => {
+    supabaseMock.from.mockImplementation((table: string) => {
+      const rows = table === 'trips' ? { id: 't1', name: 'Alps', location: 'France', start_date: '2027-03-01', end_date: '2027-03-05', chase_settings: { dates_pending: true } } : []
+      const chain: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok), single: async () => ({ data: rows, error: null }) }
+      for (const m of ['select', 'eq', 'neq', 'limit']) chain[m] = () => chain
+      return chain as never
+    })
+    renderWithProviders(<Welcome firstName="Me" tripId="t1" onContinue={() => {}} />)
+    expect(await screen.findByText('Dates not decided yet')).toBeTruthy()
+    expect(screen.queryByText('1–5 Mar 2027')).toBeNull()
+  })
 })

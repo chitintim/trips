@@ -222,7 +222,7 @@ test('the link from an email opens Emails and reminders; the switch says what it
   await page.goto(`${T}?profile=emails`)
   const emails = page.getByRole('dialog', { name: 'Emails and reminders' })
   await expect(emails.getByRole('checkbox', { name: /^All emails from Trips/ })).toBeVisible()
-  await expect(emails.getByText('Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeVisible()
+  await expect(emails.getByText("Without these you won't hear when somebody sends you money, when there's a receipt to look at, or when you're offered a place. Sign-in emails always come.")).toBeVisible()
   await fitsEverywhere(page)
   await emails.getByRole('button', { name: 'Done' }).click()
   await expect(emails).toHaveCount(0)

@@ -158,7 +158,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
 
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
             <p className="text-body font-semibold text-[var(--text-primary)]">Full name</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 value={fullNameDraft}
                 onChange={(e) => setFullNameDraft(e.target.value)}
@@ -184,7 +184,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
               just a corrected address. The new address will need to be reconfirmed afterwards (resend or mark
               confirmed).
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 type="email"
                 value={emailDraft}
@@ -222,7 +222,7 @@ export function ManageInvitationAccountSheet({ isOpen, onClose, detail }: Manage
           size="sm"
           title={pendingConfirm.title}
           footer={
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <Button type="button" variant="secondary" fullWidth onClick={() => setPendingConfirm(null)} disabled={accountAction.isPending}>
                 Not now
               </Button>

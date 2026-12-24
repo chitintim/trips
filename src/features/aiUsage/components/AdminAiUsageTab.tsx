@@ -1,6 +1,7 @@
 import { Banner, Button, Card, DataList, Skeleton, type DataColumn } from '../../../components/ui'
 import { useAiUsage } from '../lib/useAiUsage'
 import { cacheShare, formatUsd, groupByDay, groupByFunction, totalsOf, type ActionRow } from '../lib/usageSummary'
+import { loadView } from '../../../lib/queries/loadView'
 
 const num = (v: number) => v.toLocaleString('en-GB')
 type Totals = ReturnType<typeof totalsOf>
@@ -48,10 +49,12 @@ const heading = 'mb-2 text-body font-semibold text-[var(--text-primary)]'
  * only shows admin tabs when users.role === 'admin'; the RPC enforces it too).
  */
 export function AdminAiUsageTab() {
-  const { data, isLoading, isError, refetch } = useAiUsage(true)
+  const summary = useAiUsage(true)
+  const { data, refetch } = summary
+  const view = loadView(summary)
 
-  if (isLoading) return <Skeleton variant="card" height={160} />
-  if (isError) {
+  if (view === 'loading') return <Skeleton variant="card" height={160} />
+  if (view === 'failed') {
     return (
       <Banner tone="danger" action={<Button type="button" variant="secondary" size="sm" onClick={() => refetch()}>Try again</Button>}>
         Couldn't load usage.

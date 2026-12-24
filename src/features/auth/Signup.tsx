@@ -15,6 +15,7 @@ import { processAndUploadAvatar } from '../../lib/avatarUpload'
 import { type AvatarIconName } from '../../components/ui/Avatar'
 import { AvatarData, AnyAvatarData } from '../../types'
 import { AuthLayout } from './AuthLayout'
+import { HadAccount } from './HadAccount'
 import { INLINE_LINK } from './linkStyles'
 import { validateEmail, validatePassword, validateRequired } from './lib/validation'
 import { finalizeSignup, storePendingSignup, clearPendingSignup } from './lib/finalizeSignup'
@@ -25,11 +26,11 @@ import {
   signupErrorMessage,
   RESEND_COOLDOWN_SECONDS,
 } from './lib/inviteSignup'
-import { completeSignupVerification } from './lib/verifySignup'
+import { completeSignupVerification, hadAccount } from './lib/verifySignup'
 import { filledValue, focusFirstProblem } from './lib/filledValue'
 import { reportError } from '../../lib/reportError'
 
-type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome'
+type Step = 'checking' | 'invitation' | 'details' | 'otp-verify' | 'welcome' | 'had-account'
 type AvatarTab = 'photo' | 'icons' | 'emoji'
 
 // Matches ProfileModal's DEFAULT_ICON (same default icon/color for both
@@ -125,6 +126,8 @@ export function Signup() {
 
   const [signupError, setSignupError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+
+  const existingAccount = useRef(false)
 
   // Set when the auth user exists but finalizeAccount failed (profile
   // update / invitation consumption) -- drives the "Try again" button so
@@ -260,6 +263,21 @@ export function Signup() {
    */
   const finalizeAccount = async (userId: string) => {
     if (!invitation) return
+
+    // Somebody who already had an account keeps their name, picture and password: only the invitation is accepted, and they are told so.
+    if (existingAccount.current) {
+      const result = await finalizeSignup({ userId, code: invitationCode.trim(), profileUpdate: null })
+      if (!result.ok) {
+        setFinalizeRetryUserId(userId)
+        setOtpError(`${result.errors.join(' ')} Your account was created — tap Try again to finish setting it up.`)
+        return
+      }
+      setFinalizeRetryUserId(null)
+      clearPendingSignup()
+      clearSignupDraft()
+      setStep('had-account')
+      return
+    }
 
     // Avatar system v2: mirrors ProfileModal.handleSubmit's branching. Photo
     // upload can only happen now (not in signUp's options.data) because it
@@ -435,14 +453,25 @@ export function Signup() {
     }
   }
 
+  /**
+   * The same request as the first one: the server sends a new address its confirmation code and an address that already has an account the
+   * sign-in code, and answers both alike (review 143 item 17). Supabase's own resend sends nothing to a confirmed account.
+   */
   const handleResendCode = async () => {
     if (resendWait > 0) return
     setOtpError(null)
     setOtpNotice(null)
     setLoading(true)
     try {
-      const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() })
-      if (error) setOtpError(resendErrorMessage(error.message))
+      const result = await requestInviteSignup({
+        code: invitationCode.trim(),
+        email: email.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        avatarData: avatarMetadataForSignup() ?? null,
+      })
+      if (!result.ok) setOtpError(signupErrorMessage(result.code))
+      else if (!result.emailSent) setOtpError(resendErrorMessage(undefined))
       else setOtpNotice('We’ve sent you a new code.')
       setResendWait(RESEND_COOLDOWN_SECONDS)
     } catch {
@@ -475,7 +504,7 @@ export function Signup() {
         {
           verifyOtp: async (addr, code) => {
             const { user, error } = await verifyEmailOtp(addr, code)
-            return { userId: user?.id ?? null, errorMessage: error?.message }
+            return { userId: user?.id ?? null, errorMessage: error?.message, existing: hadAccount(user) }
           },
           setPassword: async (pw) => {
             const { error } = await supabase.auth.updateUser({ password: pw })
@@ -487,6 +516,7 @@ export function Signup() {
         setOtpError(outcome.message)
         return
       }
+      existingAccount.current = !!outcome.existing
       setPasswordNote(outcome.passwordNote)
       await finalizeAccount(outcome.userId)
     } catch {
@@ -494,6 +524,10 @@ export function Signup() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (step === 'had-account') {
+    return <HadAccount tripId={invitation?.trip_id} onOpen={() => navigate(invitation?.trip_id ? `/${invitation.trip_id}` : '/', { replace: true })} />
   }
 
   if (step === 'welcome') {
@@ -678,7 +712,7 @@ export function Signup() {
               <div className="overflow-hidden rounded-card border border-[var(--border-subtle)]">
                 <Disclosure
                   title="More choices"
-                  meta="A password and your picture. Both can wait."
+                  meta="Add a password or a picture now, or later."
                   open={moreOpen}
                   onOpenChange={(open) => {
                     if (!loading) setMoreOpen(open)

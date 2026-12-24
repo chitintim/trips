@@ -1,12 +1,15 @@
 // one-primary: each admin tab and each sheet has one; only one of them is on screen
 import { friendlyMessage } from '../lib/errors/friendlyError'
-import { addDays, deviceZone, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
+import { addDays, deviceZone, formatDateRange, formatDay, isYmd, todayInZone, todayLocal, tripToday } from '../lib/time'
 import { placesCell } from '../features/people/lib/peopleWords'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { useScrollDirection } from '../hooks/useScrollDirection'
+import { useElementHeight, useWindowHeight } from '../lib/useElementHeight'
+import { stuckHeader } from '../lib/stickiness'
+import { DATES_UNDECIDED, datesUndecided } from '../lib/tripDates'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { supabase } from '../lib/supabase'
 import { appPath } from '../lib/appPath'
@@ -34,6 +37,7 @@ import {
 } from '../components/ui'
 import { LoadFailure } from '../components/LoadFailure'
 import { ProfileModal } from '../components/ProfileModal'
+import { EmailText } from '../features/account/components/EmailText'
 import { SignOutRow } from '../features/account/components/SignOutRow'
 import { RemoveTestAccounts } from '../features/admin/components/RemoveTestAccounts'
 import { ViewUserTripsModal } from '../components/ViewUserTripsModal'
@@ -84,6 +88,10 @@ export function AdminPage() {
   const [accountOpen, setAccountOpen] = useState(false)
 
   const { data: currentUser, isLoading, error, refetch } = useCurrentUserRow(user?.id)
+  // Large text: the header is kept on screen only while it is a small share of the window (stickiness.ts).
+  const [headerRef, headerHeight] = useElementHeight()
+  const windowHeight = useWindowHeight()
+  const sticks = headerHeight === 0 || stuckHeader(headerHeight, windowHeight) > 0
 
   if (isLoading) {
     return (
@@ -125,8 +133,9 @@ export function AdminPage() {
     <div className="min-h-screen bg-[var(--surface-page)]">
       {/* Header. On a phone it is long (the places wrap), so there it scrolls away with the page. */}
       <header
-        className={`border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out md:sticky md:top-0 md:z-sticky ${
-          scrollDirection === 'down' ? 'md:-translate-y-full' : ''
+        ref={headerRef}
+        className={`border-b border-[var(--border-subtle)] bg-[var(--surface-bar)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-in-out ${
+          sticks ? `md:sticky md:top-0 md:z-sticky ${scrollDirection === 'down' ? 'md:-translate-y-full' : ''}` : ''
         }`}
       >
         <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pb-1 sm:px-6 lg:px-8">
@@ -328,9 +337,7 @@ function AdminTripsTab() {
               key: 'dates',
               header: 'Dates',
               cell: (trip) => (
-                <>
-                  <span className="inline-block">{formatDate(trip.start_date)} –</span> <span className="inline-block">{formatDate(trip.end_date)}</span>
-                </>
+                <>{datesUndecided(trip) ? DATES_UNDECIDED : formatDateRange(trip.start_date, trip.end_date)}</>
               ),
             },
             {
@@ -391,7 +398,7 @@ function AdminPager({ found, noun, onPage }: { found: { rows: unknown[]; total: 
         {found.total === 0 ? `No ${noun} match your search.` : `${found.total} ${noun} · page ${found.page} of ${found.pages}`}
       </p>
       {found.pages > 1 && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" disabled={found.page <= 1} onClick={() => onPage(found.page - 1)}>
             Previous
           </Button>
@@ -494,11 +501,12 @@ function AdminUsersTab() {
               header: 'User',
               phone: 'title',
               cell: (u) => (
-                <div className="flex items-center gap-3">
+                <div className="@container flex flex-wrap items-center gap-3">
                   <UserAvatar avatarData={u} size="sm" />
-                  <div className="min-w-0 flex-1">
+                  {/* At large text a long name takes some of the card's padding rather than break a word. */}
+                  <div className="min-w-[min(100%,8em)] flex-1 @max-[8em]:-mx-[12px]">
                     <p className="break-words font-medium">{u.full_name || 'Unnamed user'}</p>
-                    <p className="break-all text-meta font-normal text-[var(--text-muted)]">{u.email}</p>
+                    <p className="break-words text-meta font-normal text-[var(--text-muted)]">{u.email && <EmailText email={u.email} />}</p>
                   </div>
                 </div>
               ),
@@ -744,7 +752,7 @@ function AdminInvitationsTab() {
                 ? `"${pendingDelete.code}" is still active and can be used to sign up — once deleted, the code stops working.`
                 : `Delete ${invitationStatus(pendingDelete).replace(/_/g, ' ')} invitation "${pendingDelete.code}"? This can't be undone.`}
             </p>
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap justify-end gap-3">
               <Button variant="quiet" onClick={() => setPendingDelete(null)}>
                 Keep it
               </Button>
@@ -823,7 +831,7 @@ function CreateInvitationSheet({ isOpen, onClose, trips }: { isOpen: boolean; on
             <p className="mt-1 break-all font-mono text-title text-[var(--text-primary)]">{createdCode}</p>
             <p className="mt-2 break-all text-meta text-[var(--text-muted)]">{invitationLink(createdCode)}</p>
           </div>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button variant="quiet" onClick={onClose}>
               Done
             </Button>

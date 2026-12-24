@@ -4,7 +4,7 @@ import { test, expect, signIn, ID } from '../support/test'
 import { address, expectPageFree } from '../support/app'
 import type { MockBackend } from '../support/mock'
 
-const PHONE_TABS = ['Health', 'Trips', 'Users', 'Invites', 'Announcements', 'AI usage', 'Assistant']
+const PHONE_TABS = ['Health · 1 to check', 'Trips', 'Users', 'Invites', 'Announcements', 'AI usage', 'Assistant']
 const HEADINGS: Array<[string, string]> = [
   ['Trips', 'Trips'],
   ['Users', 'Users'],
@@ -38,7 +38,7 @@ const strip = (page: Page) =>
     const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => {
       const b = tab.getBoundingClientRect()
       const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
-      return { name: tab.textContent!.trim(), shown: tab.innerText.trim(), left: b.left, right: b.right, top: Math.round(b.top), bottom: b.bottom, width: b.width, height: b.height, onTop: !!at && tab.contains(at) }
+      return { name: tab.textContent!.trim(), shown: tab.innerText.replace(/\s+/g, ' ').trim(), left: b.left, right: b.right, top: Math.round(b.top), bottom: b.bottom, width: b.width, height: b.height, onTop: !!at && tab.contains(at) }
     })
     const style = getComputedStyle(list)
     return {
@@ -118,6 +118,9 @@ test('on a phone the admin bar scrolls away with the page; from 768px it stays a
   await page.setViewportSize({ width: 1280, height: 400 })
   await expect(page.getByRole('tab', { name: 'Invitations', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Invites', exact: true })).toHaveCount(0)
+  // Kept on screen only while it is at most a quarter of the window (142, 4.1: stickiness.ts).
+  await expect(page.locator('header').first()).not.toHaveCSS('position', 'sticky')
+  await page.setViewportSize({ width: 1280, height: 800 })
   await expect(page.locator('header').first()).toHaveCSS('position', 'sticky')
 })
 

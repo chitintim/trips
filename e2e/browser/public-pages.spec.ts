@@ -60,8 +60,8 @@ for (const who of WHO) {
       mock.override({ match: (t, m, body) => t === 'functions/email-unsubscribe' && (body as { action?: string } | null)?.action !== 'stop', body: { ok: true, state: 'confirm', scope: 'all', tripName: null } })
       mock.override({ match: (t, m, body) => t === 'functions/email-unsubscribe' && (body as { action?: string } | null)?.action === 'stop', body: { ok: true, state: 'stopped', scope: 'all', tripName: null } })
       await page.goto('/unsubscribe#t=fake-unsubscribe-token')
-      await page.getByRole('button', { name: 'Stop these emails' }).click()
-      await expect(page.getByRole('button', { name: 'Stop these emails' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Stop all emails' }).click()
+      await expect(page.getByRole('button', { name: 'Stop all emails' })).toHaveCount(0)
       await expect.poll(() => mock.writesTo('functions/email-unsubscribe').length).toBeGreaterThanOrEqual(2)
     })
 

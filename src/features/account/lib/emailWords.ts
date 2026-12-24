@@ -4,10 +4,10 @@
  */
 export const EMAIL_WORDS = {
   all: 'All emails from Trips',
-  allDetail: 'Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.',
+  allDetail: "Without these you won't hear when somebody sends you money, when there's a receipt to look at, or when you're offered a place. Sign-in emails always come.",
   reminders: 'Reminders',
   remindersDetail: 'One email a day at most, about 08:00. Messages from organisers come in it.',
   personal: 'My money and my place',
-  personalDetail: 'Somebody paid you, a receipt to fill in, a place offered to you.',
-  personalOff: 'You could miss a place, or be given a share of what nobody claimed.',
+  personalDetail: "When somebody sends you money, when there's a receipt to look at, and when you're offered a place.",
+  personalOff: 'With these off, look in the app now and then: a place offer runs out after two days.',
 } as const

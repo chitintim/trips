@@ -39,7 +39,7 @@ describe('the email switches', () => {
     open()
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)
     expect(screen.getByRole('checkbox', { name: /^All emails from Trips/ })).toBeTruthy()
-    expect(screen.getByText('Off also stops these: somebody says they paid you, a receipt to fill in, a place offered to you. Sign-in emails always come.')).toBeTruthy()
+    expect(screen.getByText("Without these you won't hear when somebody sends you money, when there's a receipt to look at, or when you're offered a place. Sign-in emails always come.")).toBeTruthy()
   })
 
   it('two switches once the server has them, with a warning only while the money and places one is off', async () => {
@@ -47,8 +47,8 @@ describe('the email switches', () => {
     open()
     expect(screen.getAllByRole('checkbox')).toHaveLength(2)
     expect(screen.getByRole('checkbox', { name: /^Reminders One email a day at most, about 08:00\./ })).toBeTruthy()
-    const money = screen.getByRole('checkbox', { name: /^My money and my place Somebody paid you, a receipt to fill in, a place offered to you\./ })
-    const warning = 'You could miss a place, or be given a share of what nobody claimed.'
+    const money = screen.getByRole('checkbox', { name: /^My money and my place When somebody sends you money, when there's a receipt to look at, and when you're offered a place\./ })
+    const warning = 'With these off, look in the app now and then: a place offer runs out after two days.'
     expect(screen.queryByText(warning)).toBeNull()
     fireEvent.click(money)
     expect(await screen.findByText(warning)).toBeTruthy()
@@ -76,7 +76,8 @@ describe('what the profile writes', () => {
   it('offers no switch and no time zone for a row it could not read, so nothing can be saved over either', async () => {
     own.full = false
     open(null)
-    expect(screen.getByText("Your email settings aren't available just now.")).toBeTruthy()
+    expect(await screen.findByText("We can't show your email settings just now. Try again later.")).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByRole('combobox')).toBeNull()

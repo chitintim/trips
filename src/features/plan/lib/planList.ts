@@ -29,7 +29,7 @@ export interface DerivedMilestone {
   derivedKey: string
   kind: DerivedMilestoneKind
   title: string
-  /** Short muted-style subtitle, e.g. "Check-in" or "Arrival day". */
+  /** Short muted-style subtitle, e.g. "Staying here" or "Arrival day". */
   subtitle: string | null
   /** Start date this row is anchored to (for single-day rows, the only date). */
   date: string
@@ -181,7 +181,7 @@ export function deriveMilestones(input: DeriveMilestonesInput): DerivedMilestone
       derivedKey: key,
       kind: 'accommodation_span',
       title: booking.title,
-      subtitle: 'Check-in',
+      subtitle: 'Staying here',
       date: start,
       endDate: end,
       isSpan: end !== start,

@@ -282,7 +282,8 @@ test('who is left: names for the organiser, only the count for a member, nothing
   await signIn(page, mock)
   await page.goto(`${T}?open=todos-all`)
   const row = todosSheet(page).locator('[data-row]').filter({ hasText: 'Send me your passport number' })
-  await expect(row).toContainText(/Still to do: \w+, \w+ and \d+ more/)
+  // Three names, the people with a place: whoever is held back is neither named nor counted (159 M1).
+  await expect(row).toContainText('Still to do: Olive, Pat and Gina')
 })
 
 for (const [who, ticked, counted] of [['participant', 0, true], ['participant', 2, true], ['nora', 2, false]] as const) {

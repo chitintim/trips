@@ -154,7 +154,10 @@ test('signing out takes the pictures with it', async ({ page, mock }) => {
   await page.goto('/')
   await page.locator('header').getByRole('button').first().click() // the avatar, which opens Profile
   await page.getByRole('dialog', { name: 'Profile' }).getByRole('button', { name: 'Sign out' }).click()
+  // Sign-out ends by loading the sign-in page afresh: wait for that document, not only for the address.
+  const leftThePage = page.waitForEvent('load')
   await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
+  await leftThePage
   await expect(page).toHaveURL(/\/login$/)
   await page.waitForLoadState('networkidle')
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('trips.seen.')))).toEqual([])

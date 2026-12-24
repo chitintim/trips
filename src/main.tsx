@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './lib/queries/queryClient'
 import { blockInstallBanner } from './lib/blockInstallBanner'
 import { installRefreshOnReturn } from './lib/queries/refreshOnReturn'
+import { ensureDraftOwnerTracking } from './lib/forms/useFormDraft'
 import { registerShareTargetSw } from './lib/registerShareTargetSw'
 import { reportError } from './lib/reportError'
 import { rearmChunkReload, reloadForNewVersion } from './lib/chunkRecovery'
@@ -25,6 +26,10 @@ if (window.top && window.top !== window.self) {
 }
 
 registerShareTargetSw()
+
+// Whose half-typed forms these are, asked at once: the first form opened after a reload must find its draft. It used to be asked by whichever
+// form hook happened to mount first, which was a sheet drawn closed on the trip page.
+ensureDraftOwnerTracking()
 
 // Errors nobody caught used to die in a person's console. Report them (deduped and capped by reportError), so they can be read later.
 window.addEventListener('error', (event) => {

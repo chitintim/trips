@@ -39,7 +39,7 @@ import { computeMoneyPosition, type MoneyPositionKind } from '../../features/exp
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
-import { countWaiting, findDuplicatePayments, positions } from '../money/position'
+import { countWaiting, findDuplicatePayments, heldPayers, positions } from '../money/position'
 import { positionWords, type LookAlike, type PositionWordsInput, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
@@ -158,6 +158,8 @@ export interface MoneyEquation {
   kind: MoneyPositionKind
   /** Where the person stands (lib/money/position, review 115): below zero = you owe, above = you are owed, waiting payments counted both ways. THE figure for every "owe" and "owed". */
   position: number
+  /** They owe only because of money not yet confirmed (`heldPayers`): nothing is asked of them anywhere. */
+  held: boolean
   /** What the ledger says before pending payments are considered (amount for 'owe' / 'owed', else 0). */
   ledgerAmount: number
   /** Debts / credits carried in from other trips, described as such. */
@@ -403,6 +405,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     net,
     position: fromMinorUnits(standsMinor, baseCurrency),
     kind,
+    held: heldPayers({ expenses, settlements, participantIds: participantUserIds, baseCurrency, carryovers, frozen: input.frozen }).has(currentUserId),
     ledgerAmount,
     carriedOver,
     excludedForeign,

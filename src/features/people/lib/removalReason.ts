@@ -1,5 +1,6 @@
 import type { RemovalGuardResult } from './removalGuard'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
+import { paymentWaitingFor } from '../../expenses/lib/heldWords'
 
 const list = (parts: string[]) => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
@@ -24,6 +25,7 @@ export function removalReason({
   if (guard.loading) return 'Checking the balance…'
   const money = (minor: number) => formatMoneyMinor(minor, currency)
   if (guard.hasBalance) {
+    if (guard.held) return firstName ? `${paymentWaitingFor(firstName)}. Once that's settled you can remove them.` : `${paymentWaitingFor('you')}.`
     if (!firstName) return 'Settle up first.'
     const net = guard.netBalanceMinor ?? 0
     const owes = net < 0

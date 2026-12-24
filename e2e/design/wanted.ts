@@ -338,7 +338,8 @@ function hardStates(): Wanted[] {
   ] as const
   return states.flatMap((s) =>
     (['priya', 'olivia'] as const).flatMap((who) =>
-      places.map((p) => w(`hard-${s.key}-${p.key}-${who}`, who === 'priya' ? 'participant' : 'organiser', p.url, s.data, [s.words[who]], 'W8 item 3, 124 W1, W2'))
+      // before the trip, Today says to somebody who owes only because of money not yet confirmed what there is to confirm, never "You owe £50.00"
+      places.map((p) => w(`hard-${s.key}-${p.key}-${who}`, who === 'priya' ? 'participant' : 'organiser', p.url, s.data, [s.key === 'too-much' && who === 'olivia' && p.key === 'today' ? 'Priya says they sent you £150.00' : s.words[who]], 'W8 item 3, 124 W1, W2'))
     )
   )
 }

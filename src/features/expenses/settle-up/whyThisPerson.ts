@@ -23,7 +23,8 @@ export function whyThisPerson(input: { suggested: ReadonlyArray<Transaction>; di
   const same = mine.length === alone.size && mine.every((t) => Math.abs(minor(t.amount) - (alone.get(t.to) ?? -Infinity)) <= ROUNDING_MINOR)
   if (same) return null
 
-  const paysTheLot = mine.length === 1 && minor(mine[0].amount) > (alone.get(mine[0].to) ?? 0) + ROUNDING_MINOR
+  // "they pass on what the others are due" only of somebody who does owe others: not after a balance has moved to another trip, where they keep it all
+  const paysTheLot = mine.length === 1 && minor(mine[0].amount) > (alone.get(mine[0].to) ?? 0) + ROUNDING_MINOR && direct.some((t) => t.from === mine[0].to)
   return {
     sentence: paysTheLot
       ? `You pay ${firstName(mine[0].to)} the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.`

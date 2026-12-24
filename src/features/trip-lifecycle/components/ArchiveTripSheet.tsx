@@ -4,6 +4,7 @@ import { friendlyMessage } from '../../../lib/errors/friendlyError'
 import { formatMoneyMinor } from '../../../lib/money'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
 import { useSettleRows } from '../../people/lib/useSettleRows'
+import { paymentWaitingFor } from '../../expenses/lib/heldWords'
 import { useSetTripArchived } from '../lib/useTripLifecycle'
 
 interface Props {
@@ -75,10 +76,16 @@ export function ArchiveTripSheet(props: Props) {
           <p className="text-body text-[var(--text-primary)]">Everybody can still read the trip. Nobody can change it, and it leaves the list.</p>
           {open.length > 0 && (
             <Banner tone="warn" role="alert" title="Some money isn't settled yet">
-              {open.map((r) => (
-                <p key={`${r.from}:${r.to}`}>
-                  {r.fromName} pays {r.toName} {formatMoneyMinor(r.minor, r.currency, { mode: 'exact' })}
-                </p>
+              {open
+                .filter((r) => !r.held)
+                .map((r) => (
+                  <p key={`${r.from}:${r.to}`}>
+                    {r.fromName} pays {r.toName} {formatMoneyMinor(r.minor, r.currency, { mode: 'exact' })}
+                  </p>
+                ))}
+              {/* still not settled, and nothing for them to pay: said once for each person */}
+              {[...new Set(open.filter((r) => r.held).map((r) => r.fromName))].map((name) => (
+                <p key={name}>{paymentWaitingFor(name)}</p>
               ))}
               <p>Who owes what stays visible, but nobody can record a payment until the trip is unarchived.</p>
             </Banner>

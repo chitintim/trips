@@ -103,7 +103,7 @@ export const loggedFigure = (logged: number, currency: string): string => `${for
 
 export interface PayLineInput {
   /** From useMoneyPosition: the same words and figure as Money. */
-  position: { kind: string; view: { headline: string; square: boolean }; hasExpenses: boolean }
+  position: { kind: string; view: { headline: string; square: boolean; held?: { said: string; ask: string } | null }; hasExpenses: boolean }
   frozen: boolean
   /** No longer said on the line; lib/cost/onePosition.test.ts still passes them. */
   organisers?: string[]
@@ -119,6 +119,8 @@ export interface PayLine {
 /** When to pay. The amount is never worked out here. */
 export function payLine({ position, frozen }: PayLineInput): PayLine {
   const { kind, view, hasExpenses } = position
+  // somebody who owes only because of money not yet confirmed is told what there is to confirm, never that they owe or can pay; the row leads to Money
+  if (view.held) return { text: `${view.held.said}. ${view.held.ask}`, owes: false }
   if (!hasExpenses && (view.square || kind === 'settled')) return { text: 'Nothing to pay yet', owes: false }
   if (view.square) return { text: 'All square. Nothing to pay.', owes: false }
   if (kind === 'owe') {

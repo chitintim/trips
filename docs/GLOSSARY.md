@@ -37,6 +37,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | Use | Instead of | Notes |
 |---|---|---|
 | **to-do** | task, action, checklist item, chore | "Your to-dos", "Shared to-dos", "New to-do". The header count says "3 to-dos". |
+| **Was due 5 Jan** | overdue, overdue by N days, N days late, deadline passed | A date that has gone by is named, never counted, and never in red. Never said in a message to somebody. |
+| **place** | spot, slot, seat | "There's a place for you". |
 | **Full** | Sold out, No space, At capacity | The badge when no place is free. |
 | **places taken** | spots filled, capacity used | "8 of 8 places taken". |
 | **bring list** | packing list, packing & bring-list | Things to bring. |
@@ -49,6 +51,7 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 
 | Use | Instead of | Notes |
 |---|---|---|
+| **Dates not decided yet** | Dates not decided, the placeholder dates | Wherever a trip's dates would be, while the group is choosing. No countdown beside it. |
 | **Plan** | itinerary, timeline, schedule | Days view stays "Days". "Add to plan", "Put it on the plan". |
 | **Trip stages** | | Who's coming, Planning, Ready to go, On the trip, Finished. The same five everywhere (create wizard, edit, badges). Timing badge: "Happening now" (lower-case n). |
 | **Notes** | Announcements (inside a trip), Post (as a noun) | The site-wide popup from the admin is an "Announcement" and only that. |
@@ -65,10 +68,17 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 | **By category and day** | Spending breakdown, Charts | The row on Money. Its second line: "What you paid and owe". |
 | **itemise** / **itemised** | itemize, itemized | "Itemise this receipt", "Itemised expense". |
 | **Who had what** | Claim items, Edit claims, claim yours, tagged | The screen where people say which lines were theirs. Buttons today: "I had some of this too", "Not mine". |
-| **leftovers** | unclaimed, the rest | What nobody claimed. Button: "Share the leftovers". |
+| **pick**, **picked** | claim, claimed, assign | What a person does with their items: "Pick what you had", "Not picked yet". Somebody else did it for them: "put you down for". |
+| **leftovers** | unclaimed, the rest | What nobody picked. Button: "Share the leftovers". |
 | **Settle up** | Settle, Settlement (as a screen name) | The screen and the button. `settlement` stays in code. |
-| **balances** | frozen balances (as a heading), locked, closed | Only the state: "Balances are frozen" / "Balances are final". Action: "Freeze balances". |
+| **balances** | frozen balances (as a heading), locked, closed, final | Only in "Freeze balances" (the organiser's button, with its one-line explanation under it) and "Balances are frozen". Anywhere else: "the amounts", "what people owe". |
 | **payment** | transfer, settlement (to a person) | Money moving between two people. "Record a payment", "Payment details". |
+| **sent** | paid, marked paid (for a payment nobody has confirmed) | "Olivia says they sent you £40.00". Once it is confirmed it is "paid". |
+| **not confirmed yet** | waiting, pending, waiting to be confirmed, in progress, in question | A payment that was sent. The receiver's button stays "Confirm received". |
+| **take it back** | undo, retract, unmark | What the sender does to a payment they did not send. |
+| **look the same** | duplicate, recorded twice, look like the same one | Two payments that may be one: "counted once until that's sorted out". |
+| **who pays whom** | suggested payments, transfers | The list in Settle up. |
+| **from {trip}**, **now on {trip}** | carried over, carryover, moved, brought forward | Money from another trip. |
 | **Received** | Confirmed (for a payment), Paid and received | Status of a payment the other person has confirmed. "Mark paid" and "Confirm received" stay as the two buttons. |
 | **Your share** | My spending | Only once the trip's costs are final. Before that: "Your cost". |
 | **Planned so far** | So far (by itself), Estimated total, Your cost so far | The estimate shown to somebody who has not replied. |
@@ -105,7 +115,8 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 
 | Use | Instead of | Notes |
 |---|---|---|
-| **Trips** | Tim's Trip Planner, Trip Planner (in the app) | The app: header, manifest and home-screen name, page title and public pages. |
+| **Trips** | Tim's Trip Planner, Trip Planner (in the app) | The app: header, manifest and home-screen name, page title and public pages. In a sentence say "this app": "Trips" reads as a plural. |
+| **Blocked** | disabled, faded, greyed out (for what cannot work) | Grey, flat, with an icon and the reason in words. Fixable here: filled, and the tap takes you there. Not now, or fixable elsewhere: blocked. Never yours to do: not shown. |
 | **Tim's Trip Planner** | Trips (in email) | EMAIL only: the sender name and the header and footer brand line (`BRAND_NAME` in `supabase/functions/_shared/emailTemplate.ts`). The owner's decision; `scripts/check-copy.mjs` checks both names. |
 
 ## Style rules
@@ -113,7 +124,9 @@ Every string a person reads in the app (buttons, headings, toasts, emails, assis
 - **Sentence case** for every button, heading, title and menu item: "Save changes", "Add person", not "Save Changes". Proper nouns keep their capitals.
 - **Plus:** an "add" button that is only an icon draws the `add` icon. A button with words has no plus, in the words or beside them ("Add expense", not "+ Add expense").
 - **Close and Cancel:** a sheet has an X. A form's only pinned button is named for what it does ("Save changes", "Add to plan", "Send"); there is no Cancel. The X asks before throwing typing away. An "Are you sure?" step has the action and "Keep it" or "Not now".
-- **Incomplete forms:** the button stays filled, never pale or disabled, with one quiet line under it saying what is missing ("Add an amount.", 45 characters at most).
+- **Incomplete forms:** the button stays filled, never pale or disabled, with one quiet line under it saying what is missing ("Add an amount.", 45 characters at most). A tap says it in red and goes to the field. A button that cannot work at all is *blocked*: see Blocked.
+- **Messages people send:** in the sender's own voice. Nobody is named to the group for something not done, nothing says how late it is, nothing asks for a personal detail, and the link is alone on the last line.
+- **Deadlines:** the reader's time first: "Sat 9 Jan, 21:30 your time (Sun 10 Jan, 06:30 in Tokyo)". One time when the clocks agree. Emails: one time, with its zone.
 - **Button labels:** while something is missing the label is the plain verb ("Add expense", not "Add ¥18,400"): it never promises what a tap will not do.
 - **Destructive buttons:** red words beside other actions, a red outline alone or while something has to be typed, filled red only at the last step; never faded, and Edit and Delete are never neighbours.
 - **Errors:** "Couldn't save the expense. Try again." Say what failed, then what to do. Never "Could not", "Failed to", "Unexpected error", "Something went wrong", "malformed", and never a raw message from the database or the network. Where the reason helps, put it after: "Couldn't save the expense. Check your connection and try again."

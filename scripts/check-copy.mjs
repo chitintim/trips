@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const strict = args.includes('--strict')
+// --next turns on the words round 3's last builds take out (review 141, 9.3). Without it nothing changes.
+const next = args.includes('--next')
 const summary = args.includes('--summary')
 const dirs = args.filter(a => !a.startsWith('--'))
 if (!dirs.length) dirs.push('src')
@@ -44,6 +46,21 @@ export const RULES = [
   [/\bfinali[sz]e[sd]? balances\b/i, 'Freeze balances', 'Money'],
   [/\b(latest|all) announcements\b|\blatest announcement\b/i, 'Latest note / All notes', 'Plan and trip'],
 ]
+/** Only with --next. */
+export const NEXT_RULES = [
+  [/\boverdue\b/i, 'Was due 5 Jan', 'Things to do'],
+  [/\bdays? late\b/i, 'Was due 5 Jan', 'Things to do'],
+  [/\bdeadline passed\b/i, 'Was due 5 Jan', 'Things to do'],
+  [/\bcarr(y|ied) ?over|\bcarryover/i, 'from {trip} / now on {trip}', 'Money'],
+  [/\bsuperlatives\b/i, 'name the thing itself', 'Plan and trip'],
+  [/\bclaim(s|ed|ing)?\b/i, 'pick / picked', 'Money'],
+  [/\bduplicate payments?\b/i, 'two payments that look the same', 'Money'],
+  [/\btransfers?\b/i, 'payment / who pays whom', 'Money'],
+  [/\bspots?\b/i, 'place', 'Things to do'],
+]
+/** The owner's own uncommitted work: exempt from the --next words. */
+const NEXT_EXEMPT = ['src/features/expenses/expenses-tab/ExpenseCard.tsx']
+
 // Title Case on two or more words in a button or heading, e.g. "Save Changes", "Add Participant" (known offenders only, to stay quiet).
 const TITLE_CASE = /\b(Save Changes|Add Participant|Select User|Add Option|Add Expense|Add Person)\b/
 
@@ -86,7 +103,10 @@ for (const d of dirs) {
         if (/^\s*[(,]\s*\w+(:| &&)/.test(s)) continue // code that looked like JSX text
         if (!/[A-Za-z]/.test(s) || (/^[a-z0-9_:./#-]+$/.test(s))) continue // a single lower-case token: a key, enum value, class or route
         if (/^[\w-]+\s*(\|\s*[\w-]+\s*)*$/.test(s) && !/[A-Z]/.test(s.slice(1)) && !/\s/.test(s)) continue
-        for (const [re, use, section] of RULES) if (re.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use, section })
+        // The --next words are matched in what people read: not in a name in camelCase, a pattern or a piece of code that looked like text.
+        const read = !/^[a-z]+[A-Z]\w*$/.test(s) && !/\\\/|\|\||=>/.test(s)
+        const rules = next && read && !NEXT_EXEMPT.includes(path.relative(root, file)) ? [...RULES, ...NEXT_RULES] : RULES
+        for (const [re, use, section] of rules) if (re.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use, section })
         if (TITLE_CASE.test(s)) hits.push({ file: path.relative(root, file), line: i + 1, text: s.trim().slice(0, 90), use: 'sentence case', section: 'Style rules' })
       }
     })

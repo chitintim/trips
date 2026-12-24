@@ -235,7 +235,7 @@ function PositionCard({
 
   return (
     <Card noPadding>
-      <div className="px-4 py-3">
+      <div className="px-4 pb-2 pt-3">
         <div>
           <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (

@@ -44,8 +44,9 @@ test("what I'm owed adds up as printed, and the list starts at least 200px highe
   await expect(page.locator('main')).not.toContainText('not in the balances')
   await expect(page.locator('main')).toContainText('your part ¥5,500 (£28.60)')
   await expect(page.getByText(/Before the trip/)).toHaveCount(1)
-  // It was at y = 1141 before this change.
-  expect((await row(page, 'Lunch at the summit hut').boundingBox())!.y).toBeLessThanOrEqual(941)
+  // It was at y = 1141 before this change, and 941 while the waiting payment was one quiet line. The why line and the box with both outcomes
+  // (141 sections 1.3 and 1.4, required words) take about 20px of that back.
+  expect((await row(page, 'Lunch at the summit hut').boundingBox())!.y).toBeLessThanOrEqual(962)
 })
 
 test('who to pay is the same in the headline, in "How this adds up" and in Settle up', async ({ page, mock }) => {

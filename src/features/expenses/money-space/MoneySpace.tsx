@@ -246,7 +246,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
           user && toConfirm.length > 0
             ? [
                 ...lookAlikes.map((g, i) => (
-                  <div key={g.key} className="inset-line px-4 py-3">
+                  <div key={g.key} className="inset-line px-4 py-2">
                     <LookAlikeCard
                       tripId={trip.id}
                       group={g}
@@ -259,7 +259,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
                   </div>
                 )),
                 ...alone.map((s, i) => (
-                  <div key={s.id} className="inset-line px-4 py-3">
+                  <div key={s.id} className="inset-line px-4 py-2">
                     <PaymentToConfirmCard
                       tripId={trip.id}
                       settlement={s}

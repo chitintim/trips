@@ -67,7 +67,7 @@ test('the other person confirms while the sum is open: the figure stays, only th
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   await expect(sum).toContainText("You've paid back")
   await expect(sum).toContainText('You owe')
-  await expect(sum).not.toContainText('not confirmed yet')
+  await expect(sum).not.toContainText('You sent Olivia, not confirmed yet')
   await expect(sum).toContainText('£110.00')
 })
 

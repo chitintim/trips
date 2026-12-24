@@ -171,8 +171,8 @@ test('with no signal "I\'ve paid this" and "Record a payment" say so, and nothin
   // Each says why, by its own line or the one line they share.
   await expect(paid).toHaveAccessibleDescription(/Needs signal/)
   await expect(record).toHaveAccessibleDescription(/Needs signal/)
-  // said once: under the main button, which the others are described by
-  await expect(sheet.getByText('Needs signal', { exact: true })).toHaveCount(1)
+  // said by each control where it is, and no loose line beside them: under "I've paid this" and on the "Record a payment" row
+  await expect(sheet.getByText('Needs signal', { exact: true })).toHaveCount(2)
   await paid.click({ force: true })
   await record.click({ force: true })
   await expect(page.getByRole('region', { name: 'Did you pay?' })).toHaveCount(0)

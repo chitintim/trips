@@ -58,7 +58,7 @@ describe('explainMoneyPosition: Sicily', () => {
       ['received', '−', 10543.13],
     ])
     expect(eq.equationText).toBe('You paid £11,563.80 − your share £5,719.28 − paid back to you £10,543.13 = you owe £4,698.61')
-    expect(eq.headline).toEqual({ kind: 'owe', amount: 4698.61, text: 'You owe £4,698.61', note: null })
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 4698.61, text: 'You owe £4,698.61', why: null, next: null, note: null })
   })
 
   it('agrees with the existing money position headline', () => {
@@ -87,6 +87,8 @@ describe('explainMoneyPosition: Sicily', () => {
       kind: 'sent_waiting',
       amount: 4698.61,
       text: '£4,698.61 sent, waiting for Alex to confirm',
+      why: "That's everything you owed.",
+      next: null,
       note: null,
     })
     expect(eq.headline.text).not.toMatch(/You owe/)
@@ -128,14 +130,14 @@ describe('explainMoneyPosition: being owed', () => {
   it('all of it reported paid: confirm receipt headline', () => {
     const eq = explain([pay('r', ALEX, ME, 3000, 'marked_paid'), pay('r2', BEN, ME, 2844.52, 'marked_paid')])
     expect(eq.headline.kind).toBe('confirm_receipt')
-    expect(eq.headline.text).toBe("Alex and Ben say they've paid you £5,844.52 — confirm receipt")
+    expect(eq.headline.text).toBe('Alex and Ben say they sent you £5,844.52')
   })
   it('settled', () => {
     const eq = explain([pay('r', ALEX, ME, 3000, 'confirmed'), pay('r2', BEN, ME, 2844.52, 'confirmed')])
     expect(eq.kind).toBe('settled')
     // the ledger: paid 11563.80 - share 5719.28 - received 5844.52 = 0
     expect(eq.net).toBe(0)
-    expect(eq.headline).toEqual({ kind: 'settled', amount: 0, text: 'All square', note: null })
+    expect(eq.headline).toEqual({ kind: 'settled', amount: 0, text: 'All square', why: null, next: null, note: null })
   })
 })
 
@@ -253,7 +255,7 @@ describe('D3/E3: money in another currency is never read 1:1', () => {
     expect(eq.ledgerAmount).toBeCloseTo(4698.61, 2)
     expect(eq.sentWaiting).toBe(2349.3)
     expect(eq.hasDuplicatePayments).toBe(true)
-    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', note: '£2,349.30 sent, waiting for Alex to confirm · Two payments of £2,349.30 to Alex look like the same one, so one is counted.' })
+    expect(eq.headline).toEqual({ kind: 'owe', amount: 2349.31, text: 'You owe £2,349.31', note: '£2,349.30 sent, waiting for Alex to confirm · Two payments of £2,349.30 to Alex look the same, so it\'s counted once until that\'s sorted out.', why: "That's the £4,698.61 you owed, less £2,349.30 you sent Alex. Two payments of £2,349.30 look the same, so it's counted once until that's sorted out.", next: "If you sent both, £0.01 is left once Alex confirms them. If you sent one, take the other back in Settle up." })
   })
 
   it('sent beyond the debt by payments that are not look-alikes is an overpayment', () => {
@@ -345,5 +347,22 @@ describe('a trip frozen before the one ledger rule (pennies of drift) is settled
   it('frozen with a payment still to make is never square', () => {
     const eq = explainMoneyPosition({ ...input, settlements: [pay('p2', 'c', 'a', 2.77, 'confirmed'), pay('s1', 'b', 'a', 2.77, 'suggested')], frozen: true })
     expect(eq.kind).not.toBe('settled')
+  })
+})
+
+describe('the headline carries the words of review 141', () => {
+  it('headline, why and what next for a part sent', () => {
+    const eq = explain([...confirmedBack, pay('p1', ME, ALEX, 2000, 'marked_paid')])
+    expect(eq.headline.text).toBe('You owe £2,698.61')
+    expect(eq.headline.why).toBe("That's the £4,698.61 you owed, less £2,000.00 you sent Alex.")
+    expect(eq.headline.next).toBe("Alex hasn't confirmed the £2,000.00 yet. £2,698.61 is what's left once they do.")
+  })
+  it('nothing waiting: the figure alone', () => {
+    expect(explain(confirmedBack).headline).toMatchObject({ text: 'You owe £4,698.61', why: null, next: null })
+  })
+  it('a payment to confirm is said as sent', () => {
+    const eq = explain([pay('p1', ALEX, ME, 3000, 'marked_paid'), pay('p2', BEN, ME, 2844.52, 'marked_paid')])
+    expect(eq.headline.text).toBe('Alex and Ben say they sent you £5,844.52')
+    expect(eq.headline.why).toBe('Before these, you were owed £5,844.52. Alex says they sent you £3,000.00, not confirmed yet. Ben says they sent you £2,844.52, not confirmed yet.')
   })
 })

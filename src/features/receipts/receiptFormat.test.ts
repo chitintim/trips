@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { formatDeadline, formatDeadlineDay, pickDeadline, replyByLine, eveningUtc } from './receiptFormat'
+
+// the year is printed only when it is not this one
+beforeAll(() => vi.useFakeTimers({ now: new Date('2026-11-16T12:00:00Z'), toFake: ['Date'] }))
+afterAll(() => vi.useRealTimers())
 
 describe('formatDeadline', () => {
   it('is on the reader’s clock, with no UTC', () => {
@@ -8,8 +12,8 @@ describe('formatDeadline', () => {
     expect(formatDeadline('2026-11-20T18:00:00Z', 'UTC')).toBe('Fri 20 Nov, 18:00')
   })
   it('adds the trip’s time, named, only when that clock differs, with its day when it is another one', () => {
-    expect(formatDeadline('2026-11-20T10:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 10:00 (19:00 Tokyo time)')
-    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 18:00 (Sat 21 Nov, 03:00 Tokyo time)')
+    expect(formatDeadline('2026-11-20T10:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 10:00 your time (19:00 in Tokyo)')
+    expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/London', 'Asia/Tokyo')).toBe('Fri 20 Nov, 18:00 your time (Sat 21 Nov, 03:00 in Tokyo)')
     expect(formatDeadline('2026-11-20T18:00:00Z', 'Asia/Seoul', 'Asia/Tokyo')).toBe('Sat 21 Nov, 03:00')
     expect(formatDeadline('2026-11-20T18:00:00Z', 'Europe/London', null)).toBe('Fri 20 Nov, 18:00')
   })

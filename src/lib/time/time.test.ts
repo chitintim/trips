@@ -3,7 +3,7 @@
 // The Deno twin (supabase/functions/_shared/time/time.test.ts) runs the same rows from cases.ts.
 import { describe, expect, it } from 'vitest'
 import {
-  ADD_DAYS, DATE_RANGE, DAY_EDGES, DAY_TEXT, DEADLINE_TEXT, DIFF_DAYS, PLAN_TIME_TEXT, RELATIVE_DAY, RELATIVE_INSTANT, REPLY_BY, REPLY_BY_CLOSED,
+  ADD_DAYS, DATE_RANGE, DAY_EDGES, DAY_TEXT, DEADLINE_TEXT, DIFF_DAYS, PLAN_TIME_TEXT, RELATIVE_DAY, RELATIVE_INSTANT, ZONE_PLACE, REPLY_BY, REPLY_BY_CLOSED,
   WALL, WALL_TO_INSTANT, WEEKDAYS, YMD_VALID,
 } from './cases'
 import {
@@ -17,7 +17,7 @@ import { CLOCK_STYLE, clockText } from './format'
 import { todayLocal, tripToday, tripWallClock, tripZone } from './tripToday'
 import { isReplyByClosed, replyByDate, replyByEndsAt, replyByInstant } from './replyBy'
 import {
-  formatDate, formatDateFull, formatDateLong, formatDateRange, formatDateShort, formatDateTime, formatDay, formatDeadline, formatInstantDay,
+  formatDate, formatDateFull, formatDateLong, formatDateRange, formatDateShort, formatDateTime, formatDay, formatDeadline, zonePlace, formatInstantDay,
   formatInstantTime, formatMonthDay, formatMonthYear, formatPlanTime, formatRelative, formatRelativeDay, formatTime, formatTimeRange,
 } from './format'
 
@@ -244,6 +244,9 @@ describe('format: one set of words, en-GB', () => {
   })
   it.each(DEADLINE_TEXT)('deadline %s in %s for a viewer in %s (now %s) reads %j', (iso, trip, viewer, now, want) => {
     expect(formatDeadline(iso, trip, { viewerTz: viewer, now })).toBe(want)
+  })
+  it.each(ZONE_PLACE)('the place for %s is %s', (tz, place) => {
+    expect(zonePlace(tz)).toBe(place)
   })
   it('a deadline can always name its zone (email)', () => {
     expect(formatDeadline('2026-12-12T09:00:00Z', 'Asia/Hong_Kong', { viewerTz: 'Asia/Hong_Kong', always: true, now: '2026-11-16T12:00:00Z' })).toBe('Sat 12 Dec, 17:00 (HK time)')

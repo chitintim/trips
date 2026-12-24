@@ -175,16 +175,24 @@ export const DAY_TEXT: Array<[string, string, string]> = [
   ['2028-02-29', 'Tue 29 Feb', 'Tuesday 29 February 2028'],
 ]
 
-/** [instant, trip zone, viewer zone, now, expected formatDeadline] */
+/** [instant, trip zone, viewer zone, now, expected formatDeadline]: the reader's own time first, the trip's in brackets (review 141 section 4.6) */
 export const DEADLINE_TEXT: Array<[string, string, string, string, string]> = [
-  ['2026-12-12T09:00:00Z', 'Asia/Hong_Kong', 'Europe/London', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 17:00 (HK time)'],
+  ['2027-01-09T21:30:00Z', 'Asia/Tokyo', 'Europe/London', '2027-01-02T12:00:00Z', 'Sat 9 Jan, 21:30 your time (Sun 10 Jan, 06:30 in Tokyo)'],
+  ['2027-01-09T21:30:00Z', 'Asia/Tokyo', 'Asia/Tokyo', '2027-01-02T12:00:00Z', 'Sun 10 Jan, 06:30'],
+  ['2026-11-20T10:00:00Z', 'Asia/Tokyo', 'Europe/London', '2026-11-16T12:00:00Z', 'Fri 20 Nov, 10:00 your time (19:00 in Tokyo)'],
+  ['2026-12-12T09:00:00Z', 'Asia/Hong_Kong', 'Europe/London', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 09:00 your time (17:00 in Hong Kong)'],
   ['2026-12-12T09:00:00Z', 'Asia/Hong_Kong', 'Asia/Hong_Kong', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 17:00'],
   ['2026-12-12T09:00:00Z', 'Asia/Hong_Kong', 'Asia/Shanghai', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 17:00'], // same clock, different name
-  ['2026-12-12T09:00:00Z', 'Asia/Hong_Kong', 'America/Los_Angeles', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 17:00 (HK time)'],
-  ['2026-12-12T17:00:00Z', 'Europe/London', 'Asia/Tokyo', '2026-11-16T12:00:00Z', 'Sat 12 Dec, 17:00 (UK time)'],
+  ['2026-12-12T17:00:00Z', 'Europe/London', 'Asia/Tokyo', '2026-11-16T12:00:00Z', 'Sun 13 Dec, 02:00 your time (Sat 12 Dec, 17:00 in the UK)'],
   ['2026-07-12T16:00:00Z', 'Europe/London', 'Europe/London', '2026-06-01T12:00:00Z', 'Sun 12 Jul, 17:00'],
-  ['2027-01-08T03:00:00Z', 'Asia/Tokyo', 'Europe/London', '2026-12-21T12:00:00Z', 'Fri 8 Jan 2027, 12:00 (Tokyo time)'],
+  ['2027-01-08T03:00:00Z', 'Asia/Tokyo', 'Europe/London', '2026-12-21T12:00:00Z', 'Fri 8 Jan 2027, 03:00 your time (12:00 in Tokyo)'],
   ['2026-12-31T23:30:00Z', 'Pacific/Auckland', 'Pacific/Auckland', '2026-12-21T12:00:00Z', 'Fri 1 Jan 2027, 12:30'],
+]
+
+/** [zone, zonePlace]: what goes after "in" */
+export const ZONE_PLACE: Array<[string, string]> = [
+  ['Asia/Tokyo', 'Tokyo'], ['Europe/London', 'the UK'], ['Asia/Hong_Kong', 'Hong Kong'], ['America/New_York', 'New York'],
+  ['Asia/Kolkata', 'India'], ['America/Argentina/Buenos_Aires', 'Buenos Aires'], ['UTC', 'UTC'],
 ]
 
 /** [stored plan time, plan date, trip zone, viewer zone, expected formatPlanTime] */

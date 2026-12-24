@@ -9,6 +9,7 @@
  *   - src/lib/money/{currencyExponent,minorUnits}.ts
  *                                   <-> supabase/functions/_shared/money/*
  *   - src/lib/time/*                <-> supabase/functions/_shared/time/*  (the time model; docs/TIME.md)
+ *   - src/lib/share/{secrets,privateTitle}.ts <-> supabase/functions/_shared/share/*
  *   - the "Your to-dos" engine (src/lib/answers, src/lib/todos and the pure
  *     modules they import) <-> supabase/functions/_shared/{answers,todos}/*.
  *     Those files import across the src/ feature folders, so FILE_PAIRS
@@ -80,6 +81,11 @@ const FILE_PAIRS = [
     '../queries/useExpenses': './balanceTypes',
     '../queries/useSettlements': './balanceTypes',
   }],
+  // the words about where a person stands (141 sections 1 and 2): the money formatter is spelled differently on the edge side
+  ['src/lib/money/positionWords.ts', 'supabase/functions/_shared/money/positionWords.ts', 'money-words', {
+    './format': '../paymentMoney',
+    './minorUnits': './minorUnits',
+  }],
   ['src/lib/todos/computeTodos.ts', 'supabase/functions/_shared/todos/computeTodos.ts', 'todos', {
     '../tripStage': './deps/tripStage',
     '../../features/people/lib/inScopePeople': './deps/inScopePeople',
@@ -123,6 +129,12 @@ const FILE_PAIRS = [
     '../../../types/database.types': './json',
   }],
 ]
+
+/** Which titles a message must not repeat (141 section 5.2), and the code guesses it uses: the app's messages and nudge-draft. */
+FILE_PAIRS.push(
+  ['src/lib/share/secrets.ts', 'supabase/functions/_shared/share/secrets.ts', 'share', {}],
+  ['src/lib/share/privateTitle.ts', 'supabase/functions/_shared/share/privateTitle.ts', 'share', {}],
+)
 
 /** The one "what is on the plan" derivation (the Plan screen and the assistant's get_plan). */
 FILE_PAIRS.push(['src/features/plan/lib/planList.ts', 'supabase/functions/_shared/plan/planList.ts', 'plan-list', {

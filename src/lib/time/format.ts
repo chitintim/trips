@@ -2,7 +2,7 @@
 // numeric wall clock of a NAMED zone, so the text is the same on every device and every ICU version ("Sep" never becomes "Sept").
 // A twin of this file lives in supabase/functions/_shared/time/. See docs/TIME.md for what each kind of value is shown in.
 import { dayOfWeek, diffDays, parseYmd } from './ymd'
-import { deviceZone, sameClock, toInstant, todayInZone, wallClock, zoneParts, zoneTimeLabel, wallTimeToInstant, parseTime, type InstantInput } from './zones'
+import { deviceZone, sameClock, toInstant, todayInZone, wallClock, zoneName, zoneParts, zoneTimeLabel, wallTimeToInstant, parseTime, type InstantInput } from './zones'
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -112,9 +112,16 @@ export function formatPlanTime(time: string | null | undefined, date: string, tr
   return sameClock(at, tripTz, viewerTz) ? t : `${t} ${zoneTimeLabel(tripTz)}`
 }
 
+/** The trip zone's short place name, as it reads after "in": "Tokyo", "the UK", "Hong Kong". */
+export function zonePlace(tz: string): string {
+  const name = zoneName(tz)
+  return name === 'UK' ? 'the UK' : name === 'HK' ? 'Hong Kong' : name
+}
+
 /**
- * An instant on the trip's clock, with the zone named when the viewer's clock differs: "Fri 12 Dec, 17:00 (HK time)", or "Fri 12 Dec, 17:00" for a viewer
- * on the same clock. The year is added when it is not the year of `now` ("Fri 12 Dec 2027, 17:00"). `{ always: true }` always names the zone (emails).
+ * A deadline: the reader's own time first, the trip's time in brackets, and "your" only when the two clocks differ.
+ *   "Sun 10 Jan, 06:30" · "Sat 9 Jan, 21:30 your time (Sun 10 Jan, 06:30 in Tokyo)" · "Fri 20 Nov, 10:00 your time (19:00 in Tokyo)"
+ * The year is added to a date that is not in the year of `now`. `{ always: true }` (emails) gives one time, the trip's, with its zone named.
  */
 export function formatDeadline(
   instant: InstantInput | null | undefined,
@@ -123,11 +130,18 @@ export function formatDeadline(
 ): string {
   const dt = toInstant(instant)
   if (!dt) return NO_DATE
-  const w = wallClock(dt, tripTz)
   const nowAt = toInstant(opts.now ?? new Date()) ?? dt
-  const sameYear = parseYmd(todayInZone(nowAt, tripTz))?.y === parseYmd(w.date)?.y
-  const label = opts.always || !sameClock(dt, tripTz, opts.viewerTz ?? deviceZone()) ? ` (${zoneTimeLabel(tripTz)})` : ''
-  return `${formatDay(w.date, { year: !sameYear })}, ${formatTime(w.time)}${label}`
+  const on = (tz: string) => {
+    const w = wallClock(dt, tz)
+    const sameYear = parseYmd(todayInZone(nowAt, tz))?.y === parseYmd(w.date)?.y
+    return { date: w.date, day: formatDay(w.date, { year: !sameYear }), time: formatTime(w.time) }
+  }
+  const there = on(tripTz)
+  if (opts.always) return `${there.day}, ${there.time} (${zoneTimeLabel(tripTz)})`
+  const viewerTz = opts.viewerTz ?? deviceZone()
+  if (sameClock(dt, tripTz, viewerTz)) return `${there.day}, ${there.time}`
+  const here = on(viewerTz)
+  return `${here.day}, ${here.time} your time (${here.date === there.date ? there.time : `${there.day}, ${there.time}`} in ${zonePlace(tripTz)})`
 }
 
 /** An instant as a date only on the trip's calendar: "Fri 12 Dec" (the day a deadline falls on). */

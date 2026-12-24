@@ -140,6 +140,7 @@ const HINT_MESSAGES: Record<string, { kind: ErrorKind; title: string; next: stri
   confirmed: { kind: 'refused', title: 'That is already confirmed.', next: 'Reload to see the latest.' },
   duplicate_payments: { kind: 'conflict', title: 'That payment was already recorded.', next: 'Reload to see it.' },
   no_profile: { kind: 'refused', title: "Your profile isn't set up yet.", next: 'Finish setting it up, then try again.' },
+  holds_code: { kind: 'refused', title: "This has a door code or booking number in it, so it can't go in an email.", next: 'Take it out and try again. People who are going can see it in the app.' },
   not_authenticated: { kind: 'session', title: 'You need to sign in again.', next: 'Sign in, then try again. What you typed is kept on this screen.' },
 }
 
@@ -239,9 +240,9 @@ export function friendlyError(err: unknown): FriendlyError {
       : make('busy', "This is busy right now.", 'Try again in a minute.', true, technical)
   }
 
-  // 9. Our side.
-  if ((p.status !== null && p.status >= 500) || /^(PGRST0|XX|53|57|58|08)/.test(p.code) || p.name === 'FunctionsRelayError') {
-    return make('server', "Couldn't do that because of a problem on our side.", 'Try again in a minute. If it keeps happening, tell an organiser.', true, technical)
+  // 9. Our side. A bare "internal error" says nothing a person could act on, so it is ours too.
+  if ((p.status !== null && p.status >= 500) || /^(PGRST0|XX|53|57|58|08)/.test(p.code) || p.name === 'FunctionsRelayError' || (!p.code && /^\s*internal( server)? error\.?\s*$/i.test(msg))) {
+    return make('server', "That didn't work, and it's our side, not you.", 'Try again in a minute.', true, technical)
   }
 
   // 10. A message written for people (our SQL raises, edge functions and screens use plain sentences): keep it.

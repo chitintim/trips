@@ -40,6 +40,7 @@ import { withMoneyParticipants } from '../../features/expenses/lib/balances'
 import { formatMoney } from '../money/format'
 import { fromMinorUnits, toMinorUnits } from '../money/minorUnits'
 import { countWaiting, findDuplicatePayments, positions } from '../money/position'
+import { lookAlikeSentence, positionWords, type LookAlike, type Waiting } from '../money/positionWords'
 import type { ExpenseWithDetails } from '../queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../queries/useSettlements'
 
@@ -97,8 +98,12 @@ export interface PositionHeadline {
   kind: PositionHeadlineKind
   /** The amount in the headline (0 for settled). */
   amount: number
-  /** "You owe £120" | "£120 sent — waiting for Sam to confirm" | "You're owed £84" | "Sam says they've paid you £84 — confirm receipt" | "All square". */
+  /** "You owe £120" | "£120.00 sent, waiting for Sam to confirm" | "You're owed £84" | "Sam says they sent you £84.00" | "All square" (lib/money/positionWords). */
   text: string
+  /** What the figure is made of while something is waiting ("That's the £100.00 you owed, less …"), else null. */
+  why: string | null
+  /** What happens next, for somebody with no card to act on, else null. */
+  next: string | null
   /** Second line when something is also waiting ("£50 sent — waiting for Sam to confirm"), else null. */
   note: string | null
 }
@@ -326,9 +331,31 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const notArrived =
     flagged(sentRows).length > 0 &&
     `${names(flagged(sentRows))} ${new Set(flagged(sentRows).map((p) => p.counterpartyId)).size > 1 ? 'say' : 'says'} ${money(sumOf(flagged(sentRows)))} hasn't arrived`
-  const twice = lookAlikes
+  const alike: LookAlike[] = lookAlikes
     .filter((g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid'))
-    .map((g) => `${g.rows.length === 2 ? 'Two' : g.rows.length} payments of ${money(g.amount)} ${g.from === currentUserId ? `to ${nameOf(g.to)}` : `from ${nameOf(g.from)}`} look like the same one, so one is counted.`)
+    .map((g) => ({
+      direction: g.from === currentUserId ? 'sent' : 'received',
+      name: nameOf(g.from === currentUserId ? g.to : g.from),
+      minor: toMinorUnits(g.amount, baseCurrency),
+      count: g.rows.length,
+    }))
+  const twice = alike.map((l) => lookAlikeSentence(l, baseCurrency))
+  const waiting: Waiting[] = [...sentRows, ...receivedRows].map((p) => ({
+    direction: sentRows.includes(p) ? 'sent' : 'received',
+    personId: p.counterpartyId,
+    name: p.counterpartyName,
+    minor: toMinorUnits(p.amount, baseCurrency),
+    disputed: !!p.disputed,
+  }))
+  const words = positionWords({
+    currency: baseCurrency,
+    // without the waiting payments, so that what is printed adds up to the figure (also where old pennies were settled by a freeze)
+    ledgerMinor: standsMinor - minorOf(sentRows) + minorOf(receivedRows),
+    positionMinor: standsMinor,
+    waiting,
+    lookAlikes: alike,
+  })
+  const said = { text: words.headline, why: words.why, next: words.next }
   const mySentPlain = plain(sentRows)
   const theirsPlain = plain(receivedRows)
   const theirsFlagged = flagged(receivedRows)
@@ -338,14 +365,14 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     headline = {
       kind: 'overpaid',
       amount: overpaid,
-      text: `You've sent ${money(overpaid)} more than you owe`,
+      ...said,
       note: joinNotes(mySentPlain.length > 0 && sentSentence(mySentPlain), notArrived, ...twice),
     }
   } else if (standsMinor < 0) {
     headline = {
       kind: 'owe',
       amount: remainingToPay,
-      text: `You owe ${money(remainingToPay)}`,
+      ...said,
       note: joinNotes(
         mySentPlain.length > 0 && sentSentence(mySentPlain),
         notArrived,
@@ -358,7 +385,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     headline = {
       kind: 'owed',
       amount: remainingToReceive,
-      text: `You're owed ${money(remainingToReceive)}`,
+      ...said,
       note: joinNotes(
         mySentPlain.length > 0 && `${money(sumOf(mySentPlain))} of this is money you sent ${names(mySentPlain)}, waiting for them to confirm`,
         notArrived,
@@ -371,13 +398,13 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     headline = {
       kind: 'sent_waiting',
       amount: sentWaiting,
-      text: sentSentence(sentRows),
+      ...said,
       note: joinNotes(notArrived, receivedRows.length > 0 && `${paidYou(receivedRows)} — confirm receipt`, ...twice),
     }
   } else if (receivedRows.length > 0) {
-    headline = { kind: 'confirm_receipt', amount: receivedWaiting, text: `${paidYou(receivedRows)} — confirm receipt`, note: joinNotes(...twice) }
+    headline = { kind: 'confirm_receipt', amount: receivedWaiting, ...said, note: joinNotes(...twice) }
   } else {
-    headline = { kind: 'settled', amount: 0, text: 'All square', note: joinNotes(...twice) }
+    headline = { kind: 'settled', amount: 0, ...said, note: joinNotes(...twice) }
   }
 
   // Frozen: the pay to-dos are the suggested rows. If those to and from you no longer net to where you stand, the headline must not
@@ -387,7 +414,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   const stale = !!input.frozen && !settleUnavailable(baseCurrency) && input.inputsSettled !== false && suggestedRows > 0 && Math.abs(suggestedNet - standsMinor) > Math.max(1, frozenDriftMinor)
   if (stale) {
     if (headline.kind === 'settled') {
-      headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: STALE_BALANCES_NOTE, note: null }
+      headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: STALE_BALANCES_NOTE, why: null, next: null, note: null }
     } else {
       headline = { ...headline, note: headline.note ? `${headline.note} · ${STALE_BALANCES_NOTE}` : STALE_BALANCES_NOTE }
     }

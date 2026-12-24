@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { heldPayers } from '../../../lib/money/position'
+import { HELD_RESULT } from '../../../lib/money/positionWords'
 import { Banner, Card, Section, Skeleton } from '../../../components/ui'
 import { MetaText } from '../../../components/ui/MetaText'
 import { loadView } from '../../../lib/queries/loadView'
@@ -80,6 +82,8 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
 
   const money = (v: number) => formatMoney(v, trip.base_currency)
   const owed = overview.netBalanceMajor >= 0
+  // somebody who owes only because of money not yet confirmed is never told they owe (`heldPayers`): the figure is what would go back
+  const held = !!user && heldPayers({ expenses, settlements, participantIds: people.map((p) => p.userId), baseCurrency: trip.base_currency, carryovers, frozen: trip.settlement_snapshot != null }).has(user.id)
   const figures: [string, string][] = [
     ['I paid', money(overview.totalPaidMajor)],
     ['My share', money(overview.myShareMajor)],
@@ -90,7 +94,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
     <div className="space-y-6">
       <Card className="space-y-3">
         <div>
-          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Net balance', owed ? 'owed to you' : 'you owe']} /></p>
+          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Net balance', owed ? 'owed to you' : held ? HELD_RESULT.toLowerCase() : 'you owe']} /></p>
           <p className={`break-words text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
         </div>
         <dl className="space-y-1 text-body">

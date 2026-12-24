@@ -86,6 +86,11 @@ const FILE_PAIRS = [
     './format': '../paymentMoney',
     './minorUnits': './minorUnits',
   }],
+  // who is held back and so who is counted in an "of N" (behaviour review 159 M1)
+  ['src/lib/todos/counted.ts', 'supabase/functions/_shared/todos/counted.ts', 'todos', {
+    '../../features/people/lib/rsvpStanding': './deps/rsvpStanding',
+    '../tripStage': './deps/tripStage',
+  }],
   ['src/lib/todos/computeTodos.ts', 'supabase/functions/_shared/todos/computeTodos.ts', 'todos', {
     '../tripStage': './deps/tripStage',
     '../../features/people/lib/inScopePeople': './deps/inScopePeople',

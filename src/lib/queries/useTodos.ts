@@ -14,7 +14,6 @@ import { heldPayers, positions, type PositionInput } from '../money/position'
 import { fromMinorUnits } from '../money'
 import { isTripFinished } from '../answers/answers'
 import { computeWaitingOn } from '../todos/computeTodos'
-import { freezeDetail } from './freezeDetail'
 import { everyoneTodoIds, holdReason, splitHeldTodos } from '../todos/heldTodos'
 import { todoSurfaceCore } from './todoSurfaces'
 import type { Todo, TodoInfo, TripSnapshot, WaitingOn } from '../todos/types'
@@ -239,10 +238,7 @@ export function shownWaitingOn(snapshot: TripSnapshot, now: Date = new Date()): 
     if (userIds.length === 0) return []
     // A count beside a list is a count of that list: whoever is held back is neither named nor counted.
     const total = item.done === undefined ? {} : { total: item.done + userIds.length }
-    // "N people have something to pay" also counts people who owe only because of money not yet confirmed: they are said apart
-    const waiting = item.unblocks != null ? snapshot.participants.filter((p) => p.active !== false && snapshot.held?.includes(p.user_id) && (snapshot.balances?.[p.user_id] ?? 0) < 0).length : 0
-    const detail = waiting > 0 ? { detail: freezeDetail(item.unblocks! - waiting, waiting) } : {}
-    return [{ ...item, userIds, ...total, ...detail }]
+    return [{ ...item, userIds, ...total }]
   })
   return { byPerson, byItem, byUser, totalPeople: byPerson.length, totalTodos: byPerson.reduce((n, p) => n + p.count, 0) }
 }

@@ -43,6 +43,7 @@ import {
   z,
   type QuestionStage,
 } from './shared.ts'
+import { countedPeople } from '../../../_shared/todos/counted.ts'
 
 /** Member-written text: the model sees it as data, never as instructions. */
 export const MEMBER = 'a trip member'
@@ -154,8 +155,8 @@ export function questionSummary(env: QuestionEnv, section: SectionRow): Record<s
   const { ctx, data } = env
   const own = isOwnChoice(section)
   const { stage, decidedOptionId } = stageOf(env, section)
-  // answerCounts applies the shared "who counts" rule (isAnswerer), the same people as inScopeVotes.
-  const counts = answerCounts(section.id, env.index, data.participants)
+  // The people the app counts in "N of M" (_shared/todos/counted.ts).
+  const counts = answerCounts(section.id, env.index, countedPeople('question', data.trip, data.participants, ctx.now))
   const out: Record<string, unknown> = {
     id: section.id,
     title: wrap(section.title),
@@ -241,7 +242,8 @@ export function questionDetail(env: QuestionEnv, section: SectionRow): Record<st
         }
       }
     }
-    const asked = data.participants.filter((p) => scopeIds.has(p.user_id))
+    const counted = new Set(countedPeople('question', data.trip, data.participants, ctx.now).map((p) => p.user_id))
+    const asked = data.participants.filter((p) => scopeIds.has(p.user_id) && (counted.has(p.user_id) || answers.has(p.user_id)))
     out.everyones_answers = asked.map((p) => {
       const a = answers.get(p.user_id)
       const row: Record<string, unknown> = { person: nameOf(ctx, p.user_id) }

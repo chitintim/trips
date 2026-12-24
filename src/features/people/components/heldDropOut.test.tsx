@@ -23,7 +23,7 @@ describe('dropping out', () => {
     state.settlements = [sent]
     state.expenses = []
     const said = draw('anna')
-    expect(said).toContain("A payment to you is waiting to be confirmed. Nothing to pay back until you've confirmed it.")
+    expect(said).toContain("A payment to you isn't confirmed yet. Nothing to pay back until you've confirmed it.")
     expect(said).not.toContain('you owe')
     expect(renderHook(() => useSettleRows('t')).result.current?.map((r) => r.held)).toEqual([true])
   })

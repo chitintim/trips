@@ -188,6 +188,11 @@ export const getWaitingOnTool: ToolModule = readTool({
         return { ...p, todos, overdueCount: todos.filter((t) => t.overdue).length }
       }),
     }
+    // As the app's board: a person's list holds what an item names them for, so somebody held back from a question is not listed for it.
+    const listed = waiting.byPerson.flatMap((p) => {
+      const todos = p.todos.filter((t) => waiting.byItem.some((i) => i.todoIds[p.userId] === t.id && i.userIds.includes(p.userId)))
+      return todos.length === 0 ? [] : [{ ...p, todos, count: todos.length, overdueCount: todos.filter((t) => t.overdue).length }]
+    })
     if (question_id) {
       const item = waiting.byItem.find((i) => i.kind === 'answer' && i.entityId === question_id)
       return {
@@ -200,8 +205,8 @@ export const getWaitingOnTool: ToolModule = readTool({
       }
     }
     return {
-      content: boundedResult({ people_waiting: waiting.totalPeople, total_to_dos: waiting.totalTodos }, [
-        { key: 'by_person', noun: 'people', rest: 'pass a question_id for one question', share: 0.5, rows: waiting.byPerson.map((p) => ({
+      content: boundedResult({ people_waiting: listed.length, total_to_dos: listed.reduce((n, p) => n + p.count, 0) }, [
+        { key: 'by_person', noun: 'people', rest: 'pass a question_id for one question', share: 0.5, rows: listed.map((p) => ({
           person: p.name,
           count: p.count,
           overdue: p.overdueCount,

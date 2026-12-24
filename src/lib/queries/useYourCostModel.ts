@@ -1,4 +1,4 @@
-import { todayLocal } from '../time/tripToday'
+import { useTripToday } from '../time'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../hooks/useAuth'
@@ -15,14 +15,13 @@ import { isConfirmationEnabled } from '../tripStatus'
 import type { Trip } from '../../types'
 
 /** Latest cached rates (base per 1 unit) for every non-base currency a price uses. */
-function useFxRates(base: string, currencies: string[]): Record<string, number> {
+function useFxRates(base: string, currencies: string[], date: string): Record<string, number> {
   const key = [...currencies].sort().join(',')
   const { data } = useQuery({
-    queryKey: ['fx-latest', base, key],
+    queryKey: ['fx-latest', base, key, date],
     enabled: currencies.length > 0,
     staleTime: 60 * 60 * 1000,
     queryFn: async (): Promise<Record<string, number>> => {
-      const date = todayLocal()
       const entries = await Promise.all(
         currencies.map(async (c) => {
           const r = await getFXRate(date, c as Currency, base as Currency).catch(() => null)
@@ -60,7 +59,8 @@ export function useYourCostModel(trip: Trip): { model: YourCostModel | null; isL
     if (trip.accommodation_cost_currency && trip.accommodation_cost_currency !== base) set.add(trip.accommodation_cost_currency)
     return [...set]
   }, [sections, events, bookings, base, trip.accommodation_cost_currency])
-  const fxRates = useFxRates(base, foreign)
+  // The rate of the day it is on the trip's calendar, as "finished" is.
+  const fxRates = useFxRates(base, foreign, useTripToday(trip))
 
   const organizerName = useMemo(() => {
     const organizer = participants.find((p) => p.role === 'organizer')

@@ -537,27 +537,16 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       await createCarryover.mutateAsync(buildCarryover(candidate, user.id))
       showToast({ type: 'success', message: "Added to this trip's payments" })
     } catch (err) {
-      // Postgres unique violation (23505, surfaced as PostgrestError.code)
-      // on the (source_trip_id, from_user_id, to_user_id) unique index
-      // means this pair's debt was ALREADY folded -- possibly into another
-      // trip's settlement, or by a second organizer racing this click. The
-      // candidate list is stale: refresh it so the offer disappears instead
-      // of inviting endlessly-failing retries.
-      const code = (err as { code?: string } | null)?.code
-      if (code === '23505') {
-        showToast({
-          type: 'info',
-          message: 'Already added',
-          description: "This balance was already added to another trip's payments. Refreshing the list.",
-        })
-        queryClient.invalidateQueries({ queryKey: ['carryoverCandidates'] })
-      } else {
-        showToast({
-          type: 'error',
-          message: "Couldn't add this balance",
-          description: err instanceof Error ? err.message : undefined,
-        })
-      }
+      // What is open on the other trip changed while this screen was up (paid there, or already brought over): the offers are read again and
+      // the refusal's own sentence is said. 23505 is the one-line-per-trip-and-direction index, hit by a second organiser.
+      const { code, hint } = err as { code?: string; hint?: string }
+      const stale = code === '23505' || hint === 'already_carried' || hint === 'carry_more_than_owed'
+      if (stale) await queryClient.invalidateQueries({ queryKey: ['carryoverCandidates'] })
+      showToast({
+        type: stale ? 'info' : 'error',
+        message: "Couldn't add this balance",
+        description: code === '23505' ? 'That balance has already been brought over. Remove it first to bring it over differently.' : err instanceof Error ? err.message : undefined,
+      })
     }
   }
 

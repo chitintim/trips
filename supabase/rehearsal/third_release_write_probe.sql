@@ -78,6 +78,51 @@ BEGIN
 END
 $f$;
 
+-- The profile picture, as the storage server writes it (supabase/tests/fixtures/storage-objects-live-shape.md): first it asks as the person, with a statement it
+-- always rolls back; then it writes as its own role. "Replace" is ON CONFLICT on the current-version index, which is partial: the predicate must be named.
+CREATE FUNCTION pg_temp.upsert(p_name text, p_owner uuid, p_version text, p_probe boolean DEFAULT true) RETURNS text LANGUAGE sql AS $f$
+  SELECT format('insert into storage.objects(name, bucket_id, owner, owner_id, metadata, version, is_delete_marker, is_versioned) values (%L, ''avatars'', %L, %L, ''{"mimetype":"image/jpeg","size":1}'', %L, false, %L)'
+    || ' on conflict (bucket_id, name collate "C") where archived_at is null do update set owner = excluded.owner, owner_id = excluded.owner_id, metadata = excluded.metadata, version = excluded.version%s returning bucket_id, name, version',
+    p_name, p_owner, p_owner::text, p_version, p_probe, CASE WHEN p_probe THEN '' ELSE ', is_delete_marker = excluded.is_delete_marker, is_versioned = excluded.is_versioned' END)
+$f$;
+-- "remove": what the person is asked about, and what the server then runs
+CREATE FUNCTION pg_temp.remove(p_name text) RETURNS text LANGUAGE sql AS $f$
+  SELECT format('delete from storage.objects where bucket_id = ''avatars'' and name collate "C" = any(array[%L]) and archived_at is null returning name', p_name)
+$f$;
+-- one step: exactly one row, as the person 'm' with row security (p_after NULL; rolled back) or as the storage server (kept until the end; p_after must then be true)
+CREATE FUNCTION pg_temp.st(p_step text, p_sql text, p_after text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE
+  v_uid uuid := pg_temp.id('m');
+  v_n integer; v_err text; v_ok boolean := true;
+BEGIN
+  PERFORM set_config('request.jwt.claims', CASE WHEN p_after IS NULL THEN json_build_object('sub', v_uid, 'role', 'authenticated')::text ELSE '{"role":"service_role"}' END, true);
+  PERFORM set_config('request.jwt.claim.sub', CASE WHEN p_after IS NULL THEN v_uid::text ELSE '' END, true);
+  PERFORM set_config('request.jwt.claim.role', CASE WHEN p_after IS NULL THEN 'authenticated' ELSE 'service_role' END, true);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  BEGIN
+    IF p_after IS NULL THEN SET LOCAL ROLE authenticated; ELSE SET LOCAL ROLE service_role; END IF;
+    EXECUTE p_sql;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    IF p_after IS NULL THEN RAISE EXCEPTION USING ERRCODE = 'PRUND'; END IF;
+    RESET ROLE;
+  EXCEPTION WHEN SQLSTATE 'PRUND' THEN
+    RESET ROLE;
+  WHEN OTHERS THEN
+    RESET ROLE;
+    v_err := SQLSTATE || ' ' || left(SQLERRM, 100);
+  END;
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  IF v_err IS NULL AND v_n IS DISTINCT FROM 1 THEN v_err := 'rows ' || coalesce(v_n::text, 'unknown') || ', expected 1'; END IF;
+  IF v_err IS NULL AND p_after IS NOT NULL THEN
+    EXECUTE 'select ' || p_after INTO v_ok;
+    IF v_ok IS NOT TRUE THEN v_err := 'the write did not leave what it should'; END IF;
+  END IF;
+  INSERT INTO _probe (step, ok, detail) VALUES (p_step, v_err IS NULL, coalesce(v_err, ''));
+END
+$f$;
+
 -- ===== A. what the live front end does, signed in =====
 DO $$
 DECLARE
@@ -86,6 +131,7 @@ DECLARE
   v_exp jsonb; v_split jsonb;
   nt uuid := pg_temp.id('nt'); rc uuid := pg_temp.id('rc'); rcl uuid := pg_temp.id('rcl'); sp uuid := pg_temp.id('sp'); sp2 uuid := pg_temp.id('sp2');
   m2 uuid := pg_temp.id('m2'); q uuid := pg_temp.id('q'); q2 uuid := pg_temp.id('q2');
+  pic text; stored text;
   opt1 text; v_ask boolean := to_regprocedure('public.record_payment(uuid,uuid,numeric,text,uuid,uuid,text,date,boolean,boolean)') IS NOT NULL;
   -- record_payment exactly as the live front end calls it: nine named arguments, no p_ask_duplicate
   pay9 text := 'select public.record_payment(p_trip_id => %L::uuid, p_to_user => %L::uuid, p_amount => 1, p_note => null, p_client_id => %L::uuid, p_from_user => %L::uuid, p_method => ''Cash'', p_paid_on => current_date, p_confirm_over => true)';
@@ -304,9 +350,17 @@ BEGIN
     PERFORM pg_temp.p('old.leave', 'm', format('select public.leave_trip(%L::uuid)', nt));
     PERFORM pg_temp.chk('old.leave.stored', format('exists (select 1 from public.trip_participants where trip_id=%L and user_id=%L and not active)', nt, m));
   END IF;
-  -- the app uploads <user id>/avatar.jpg with "replace": the second write needs to read the person's own row. A probe name is used, so no real picture is touched.
-  PERFORM pg_temp.p('old.avatar.upload', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
-  PERFORM pg_temp.p('old.avatar.replace', 'm', format('insert into storage.objects(bucket_id, name, owner) values (''avatars'', %L, %L) on conflict (bucket_id, name) do update set updated_at = now() returning id', m::text || '/probe-upsert-' || e::text || '.jpg', m));
+  -- the app uploads <user id>/avatar.jpg with "replace": that needs INSERT, SELECT and UPDATE on the person's own row. A probe name is used, so no real picture
+  -- is touched. (The app has no "remove picture" at present; the delete is kept working for it.)
+  pic := m::text || '/probe-upsert-' || e::text || '.jpg';
+  stored := format('(select count(*) = 1 and bool_and(version = %%L and owner = %L and not is_versioned and archived_at is null) from storage.objects where bucket_id = ''avatars'' and name = %L)', m, pic);
+  PERFORM pg_temp.st('old.avatar.upload', pg_temp.upsert(pic, m, 'probe-1'));
+  PERFORM pg_temp.st('old.avatar.upload.stored', pg_temp.upsert(pic, m, 'probe-1', false), format(stored, 'probe-1'));
+  PERFORM pg_temp.st('old.avatar.list_own', format('select name from storage.objects where bucket_id = ''avatars'' and name = %L and archived_at is null', pic));
+  PERFORM pg_temp.st('old.avatar.replace', pg_temp.upsert(pic, m, 'probe-2'));
+  PERFORM pg_temp.st('old.avatar.replace.stored', pg_temp.upsert(pic, m, 'probe-2', false), format(stored, 'probe-2'));
+  PERFORM pg_temp.st('old.avatar.delete', pg_temp.remove(pic));
+  PERFORM pg_temp.st('old.avatar.delete.stored', pg_temp.remove(pic), format('not exists (select 1 from storage.objects where bucket_id = ''avatars'' and name = %L)', pic));
 END
 $$;
 

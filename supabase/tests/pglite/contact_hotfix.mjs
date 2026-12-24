@@ -45,7 +45,46 @@ const insert = (who, trip, person) => as(who, `insert into trip_participants(tri
 const listFolders = who => as(who, `select name from storage.objects where bucket_id = 'avatars' order by name`)
 
 await as(B, `update users set payment_details = '{"notes":"FAKE bank text"}'::jsonb where id = $1`, [B])
-await as(B, `insert into storage.objects(bucket_id,name,owner) values ('avatars',$1,$2)`, [`${B}/avatar.jpg`, B])
+// ---- storage, as the storage server writes it (fixtures/storage-objects-live-shape.md): ask as the caller and roll back, then write as the service role
+const upsertSql = probe => `insert into storage.objects(name, bucket_id, owner, owner_id, version, is_delete_marker, is_versioned) values ($1, 'avatars', $2, $2::uuid::text, $3, false, ${probe})
+  on conflict (bucket_id, name collate "C") where archived_at is null do update set owner = excluded.owner, owner_id = excluded.owner_id, version = excluded.version${probe ? '' : ', is_versioned = excluded.is_versioned'}
+  returning bucket_id, name, version`
+const removeSql = `delete from storage.objects where bucket_id = 'avatars' and name collate "C" = any($1::text[]) and archived_at is null returning name`
+const asProbe = async (uid, sql, p) => {
+  await reset(); await claims(uid)
+  await db.exec(`BEGIN; SET LOCAL storage.allow_delete_query = 'true'; SET LOCAL ROLE ${uid === 'anon' ? 'anon' : 'authenticated'}`)
+  try { const r = await db.query(sql, p); return { n: r.rows.length } } catch (e) { return { e, n: 0 } } finally { await db.exec('ROLLBACK'); await reset(); await claims(null) }
+}
+const asService = async (sql, p) => {
+  await reset(); await claims(null)
+  await db.exec(`BEGIN; SET LOCAL storage.allow_delete_query = 'true'; SET LOCAL ROLE service_role`)
+  const r = await db.query(sql, p)
+  await db.exec('COMMIT'); await reset()
+  return r.rows.length
+}
+const mayUpload = (who, name, owner = who) => asProbe(who, upsertSql(true), [name, owner === 'anon' ? B : owner, 'probe'])
+const upload = async (who, name, version) => {
+  const p = await mayUpload(who, name)
+  if (p.e) return p.e.message
+  return (await asService(upsertSql(false), [name, who, version])) === 1 ? null : 'not written'
+}
+const stored = async name => (await own(`select version, owner, is_versioned from storage.objects where bucket_id = 'avatars' and name = $1`, [name])).map(r => [r.version, r.owner, r.is_versioned])
+const refusal = r => [r.e?.code ?? null, r.e?.message ?? 'it was allowed']
+const RLS = ['42501', 'new row violates row-level security policy for table "objects"']
+
+// the stand-in's storage.objects is live's: indexes, constraints, triggers and columns, read from the fixture
+const fixture = read('tests/fixtures/storage-objects-live-shape.md')
+const block = tag => fixture.split('```' + tag + '\n')[1].split('\n```')[0].split('\n')
+const list = async sql => (await own(sql)).map(r => r.d)
+await own('set search_path = public')
+eq('stand-in: the indexes are live\'s', await list(`select pg_get_indexdef(indexrelid) d from pg_index where indrelid = 'storage.objects'::regclass order by indexrelid::regclass::text collate "C"`), block('sql indexes'))
+eq('stand-in: the constraints are live\'s', await list(`select conname || ': ' || pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'storage.objects'::regclass and contype in ('p','f','u','c','x') order by conname`), block('text constraints'))
+eq('stand-in: the triggers are live\'s', await list(`select tgname::text d from pg_trigger where tgrelid = 'storage.objects'::regclass and not tgisinternal order by 1`), block('text triggers'))
+eq('stand-in: the columns are live\'s', await list(`select a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || case when attnotnull then 'yes' else 'no' end d from pg_attribute a where attrelid = 'storage.objects'::regclass and attnum > 0 and not attisdropped order by attnum`),
+  fixture.split('## Columns')[1].split('## Indexes')[0].split('\n').filter(l => l.startsWith('| ')).slice(1).map(l => l.split('|').slice(1, 4).map(x => x.trim()).join(' ')))
+
+eq('the victim uploads a picture', await upload(B, `${B}/avatar.jpg`, 'v-victim'), null)
+eq('a conflict target without the index predicate is refused, as on live (42P10)', (await as(B, `insert into storage.objects(bucket_id,name,owner) values ('avatars',$1,$2) on conflict (bucket_id,name) do update set updated_at = now()`, [`${B}/avatar.jpg`, B])).e?.code, '42P10')
 
 // ---------------------------------------------------------------------------------------------------------------- before: the hole
 const clean = await preflight()
@@ -83,10 +122,31 @@ eq('the address and payment text are not readable', (await contact(A)).n, 0)
 eq('signed out lists no folder', (await listFolders('anon')).n, 0)
 eq('a stranger lists no folder', (await listFolders(A)).n, 0)
 eq('the owner of a picture lists their own', (await listFolders(B)).rows.map(r => r.name), [`${B}/avatar.jpg`])
-const upsert = who => as(who, `insert into storage.objects(bucket_id,name,owner) values ('avatars',$1,$2) on conflict (bucket_id,name) do update set updated_at = now() returning id`, [`${B}/avatar.jpg`, who])
-eq('replacing their own picture', (await upsert(B)).n, 1)
-ok('nobody else can replace it', !!(await upsert(A)).e)
+
+// what the new SELECT policy and the existing INSERT / UPDATE / DELETE policies allow, with the server's statements
+const mineFile = `${A}/avatar.jpg`, theirs = `${B}/avatar.jpg`
+eq('upload own picture', await upload(A, mineFile, 'v1'), null)
+eq('... stored', await stored(mineFile), [['v1', A, false]])
+eq('replace own picture', await upload(A, mineFile, 'v2'), null)
+eq('... one row, the new version', await stored(mineFile), [['v2', A, false]])
+eq('lists own folder only', (await listFolders(A)).rows.map(r => r.name), [mineFile])
+eq('cannot list another folder', (await as(A, `select name from storage.objects where bucket_id = 'avatars' and name like $1`, [`${B}/%`])).n, 0)
+eq('... nor signed out', (await listFolders('anon')).n, 0)
+eq('cannot upload into another folder', refusal(await mayUpload(A, `${B}/other.jpg`)), RLS)
+eq('cannot replace another picture', refusal(await mayUpload(A, theirs)), RLS)
+eq('signed out cannot upload', refusal(await mayUpload('anon', theirs, 'anon')), RLS)
+eq('... the victim\'s picture is untouched', await stored(theirs), [['v-victim', B, false]])
+eq('cannot delete another picture', (await asProbe(A, removeSql, [[theirs]])).n, 0)
+eq('may delete own picture', (await asProbe(A, removeSql, [[mineFile]])).n, 1)
+eq('... and the server deletes it', [await asService(removeSql, [[mineFile]]), await stored(mineFile)], [1, []])
 eq('the bucket stays public (picture links do not use the policy)', (await own(`select public from storage.buckets where id = 'avatars'`))[0].public, true)
+// the steps are not vacuous: without the own-folder SELECT policy the same upload-with-replace is refused, for a new picture and an existing one
+const policy = 'CREATE POLICY "Users can read their own avatar" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = \'avatars\' AND (storage.foldername(name))[1] = auth.uid()::text)'
+await own('DROP POLICY "Users can read their own avatar" ON storage.objects')
+eq('control, no SELECT policy: a first upload is refused', refusal(await mayUpload(A, mineFile)), RLS)
+eq('control, no SELECT policy: a replace is refused', refusal(await mayUpload(B, theirs)), RLS)
+await own(policy)
+eq('... and allowed again with it', (await mayUpload(B, theirs)).n, 1)
 
 // the app's ways in
 const t = await make(O)

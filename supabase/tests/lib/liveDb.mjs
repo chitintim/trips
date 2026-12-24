@@ -103,14 +103,39 @@ export async function buildLiveDb({ seed = true, target, before } = {}) {
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'))::text $$;
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''),'{}')::jsonb $$;
-    CREATE TABLE storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-    CREATE TABLE storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now(), updated_at timestamptz default now(), metadata jsonb);
-    CREATE UNIQUE INDEX bucketid_objname ON storage.objects(bucket_id, name); -- as the platform's table: an upload with "replace" is ON CONFLICT on it
+    CREATE TABLE storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[], versioning_status text not null default 'DISABLED');
+    -- storage.objects exactly as live has it (supabase/tests/fixtures/storage-objects-live-shape.md). The unique indexes on (bucket_id, name) are PARTIAL.
+    CREATE TABLE storage.objects(id uuid not null default gen_random_uuid() constraint objects_pkey primary key,
+      bucket_id text constraint "objects_bucketId_fkey" references storage.buckets(id), name text, owner uuid,
+      created_at timestamptz default now(), updated_at timestamptz default now(), last_accessed_at timestamptz default now(), metadata jsonb,
+      path_tokens text[] generated always as (string_to_array(name, '/')) stored, version text, owner_id text, user_metadata jsonb,
+      archived_at timestamptz, is_delete_marker boolean not null default false, is_versioned boolean not null default false);
+    CREATE INDEX idx_objects_bucket_id_name ON storage.objects (bucket_id, name COLLATE "C");
+    CREATE INDEX idx_objects_bucket_id_name_lower ON storage.objects (bucket_id, lower(name) COLLATE "C");
+    CREATE UNIQUE INDEX idx_objects_current_version ON storage.objects (bucket_id, name COLLATE "C") WHERE (archived_at IS NULL);
+    CREATE INDEX idx_objects_delete_markers ON storage.objects (bucket_id, name COLLATE "C") WHERE is_delete_marker;
+    CREATE UNIQUE INDEX idx_objects_null_version ON storage.objects (bucket_id, name COLLATE "C") WHERE (NOT is_versioned);
+    CREATE INDEX name_prefix_search ON storage.objects (name text_pattern_ops);
+    CREATE INDEX objects_archived_due_idx ON storage.objects (bucket_id, archived_at, name COLLATE "C") INCLUDE (id, version, is_delete_marker) WHERE (archived_at IS NOT NULL);
+    CREATE UNIQUE INDEX objects_archived_order_uq ON storage.objects (bucket_id, name COLLATE "C", archived_at) WHERE (archived_at IS NOT NULL);
+    CREATE UNIQUE INDEX objects_bucket_id_name_version_key ON storage.objects (bucket_id, name COLLATE "C", version) NULLS NOT DISTINCT;
+    CREATE FUNCTION storage.protect_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF COALESCE(current_setting('storage.allow_delete_query', true), 'false') != 'true' THEN
+        RAISE EXCEPTION 'Direct deletion from storage tables is not allowed. Use the Storage API instead.' USING ERRCODE = '42501';
+      END IF;
+      RETURN NULL;
+    END $$;
+    CREATE FUNCTION storage.update_updated_at_column() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
+    CREATE TRIGGER protect_objects_delete BEFORE DELETE ON storage.objects FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+    CREATE TRIGGER update_objects_updated_at BEFORE UPDATE ON storage.objects FOR EACH ROW EXECUTE FUNCTION storage.update_updated_at_column();
+    ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ select (string_to_array(name,'/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
     GRANT USAGE ON SCHEMA public, auth, storage, extensions TO anon, authenticated, service_role;
     GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth, storage TO anon, authenticated, service_role;
-    GRANT ALL ON storage.objects TO anon, authenticated, service_role;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects, storage.buckets TO anon, authenticated;
+    GRANT ALL ON storage.objects, storage.buckets TO service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;

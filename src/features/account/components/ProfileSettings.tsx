@@ -154,12 +154,13 @@ export function ProfileSettings({ userId, emailsOn, onChanged, onDone }: { userI
         <section className="space-y-2">
           <h3 className={LABEL_CLASS}>{EMAIL_WORDS.all}</h3>
           <div className="space-y-3 rounded-card bg-[var(--surface-sunken)] p-3">
-            <p className="flex items-start gap-3 text-body text-[var(--text-secondary)]">
+            {/* Blocked, not broken: a tap on it does nothing. "Try again" stands outside it. */}
+            <div role="group" aria-disabled="true" data-blocked="" aria-describedby="email-switches-why" className="flex items-start gap-3 text-body text-[var(--text-secondary)]">
               <Icon name="blocked" size={20} />
-              <span className="min-w-0 flex-1">
+              <span id="email-switches-why" className="min-w-0 flex-1">
                 {listed || trips.isLoading ? "We can't show the main email switches just now. The ones for each trip below still work." : "We can't show your email settings just now. Try again later."}
               </span>
-            </p>
+            </div>
             <ButtonStack>
               <Button type="button" variant="secondary" fullWidth onClick={retry}>
                 Try again

@@ -15,6 +15,7 @@ import { buildProfileUpdate } from '../features/account/lib/profileUpdate'
 import { friendlyMessage } from '../lib/errors/friendlyError'
 import { EmailAddressSheet } from '../features/account/components/EmailAddressSheet'
 import { MyDataSection } from '../features/account/components/MyDataSection'
+import { EmailText } from '../features/account/components/EmailText'
 import { ProfileSettings } from '../features/account/components/ProfileSettings'
 import { SignOutRow } from '../features/account/components/SignOutRow'
 import { CalendarLinkSheet } from '../features/calendar/CalendarLinkPanel'
@@ -161,8 +162,11 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
           {error && <Banner tone="danger" role="alert">{error}</Banner>}
           {success && <Banner tone="success" role="status">Profile updated</Banner>}
 
+          {/* At large text the words take a line of their own rather than a column beside the cross. */}
           {showRefreshHint && (
-            <Banner onDismiss={dismissHint}>Add a photo or pick a travel icon.</Banner>
+            <Banner onDismiss={dismissHint} className="flex-wrap [&>div]:basis-[8em]">
+              Add a photo or pick a travel icon.
+            </Banner>
           )}
 
           {pictureOpen ? (
@@ -221,7 +225,7 @@ export function ProfileModal({ isOpen, onClose, user, onUpdate }: ProfileModalPr
         </form>
 
         <Card noPadding>
-          <Row leading={<Icon name="mail" />} title="Email address" meta={user.email} aria-haspopup="dialog" onClick={() => setSheet('email')} />
+          <Row leading={<Icon name="mail" />} title="Email address" meta={user.email && <EmailText email={user.email} />} aria-haspopup="dialog" onClick={() => setSheet('email')} />
           <Row leading={<Icon name="bell" />} title="Emails and reminders" meta="Reminders for each trip, and your time zone" aria-haspopup="dialog" onClick={() => setSheet('emails')} />
           <Row leading={<Icon name="cash" />} title="How you'd like to be paid" meta="Edit payment details: Monzo, PayPal, bank and more" aria-haspopup="dialog" onClick={() => setSheet('payment')} />
           {/* One private calendar link for every trip (each trip also has its own, in the trip menu) */}

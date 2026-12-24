@@ -37,6 +37,7 @@ import {
 } from '../components/ui'
 import { LoadFailure } from '../components/LoadFailure'
 import { ProfileModal } from '../components/ProfileModal'
+import { EmailText } from '../features/account/components/EmailText'
 import { SignOutRow } from '../features/account/components/SignOutRow'
 import { RemoveTestAccounts } from '../features/admin/components/RemoveTestAccounts'
 import { ViewUserTripsModal } from '../components/ViewUserTripsModal'
@@ -500,11 +501,12 @@ function AdminUsersTab() {
               header: 'User',
               phone: 'title',
               cell: (u) => (
-                <div className="flex items-center gap-3">
+                <div className="@container flex flex-wrap items-center gap-3">
                   <UserAvatar avatarData={u} size="sm" />
-                  <div className="min-w-0 flex-1">
+                  {/* At large text a long name takes some of the card's padding rather than break a word. */}
+                  <div className="min-w-[min(100%,8em)] flex-1 @max-[8em]:-mx-[12px]">
                     <p className="break-words font-medium">{u.full_name || 'Unnamed user'}</p>
-                    <p className="break-all text-meta font-normal text-[var(--text-muted)]">{u.email}</p>
+                    <p className="break-words text-meta font-normal text-[var(--text-muted)]">{u.email && <EmailText email={u.email} />}</p>
                   </div>
                 </div>
               ),

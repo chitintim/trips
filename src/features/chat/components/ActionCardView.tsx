@@ -91,9 +91,9 @@ export function ActionCardView(props: ActionCardViewProps) {
       data-tier={p.tier}
     >
       {review && (
-        <p className={`flex items-center gap-2 break-words font-semibold ${titleIsHeading ? 'text-body text-[var(--text-primary)]' : 'text-meta text-[var(--text-muted)]'}`}>
+        <p className={`flex flex-wrap items-center gap-2 break-words font-semibold ${titleIsHeading ? 'text-body text-[var(--text-primary)]' : 'text-meta text-[var(--text-muted)]'}`}>
           {p.view.icon && <Icon name={p.view.icon} size={20} />}
-          <span className="min-w-0">{p.view.title}</span>
+          <span className="min-w-[min(100%,10em)] flex-1">{p.view.title}</span>
         </p>
       )}
       {/* A stuck card must not read as an offer to do it again: its title and facts say what it was. */}

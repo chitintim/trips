@@ -55,8 +55,9 @@ function AiLine({ check }: { check: HealthCheck }) {
 function HealthCard({ check }: { check: HealthCheck }) {
   return (
     <Card data-testid={`health-${check.key}`} data-status={check.status}>
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h2>
+      {/* The badge goes under the title when the two do not fit side by side. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <h2 className="min-w-[min(100%,7em)] flex-1 break-words text-body font-semibold text-[var(--text-primary)]">{check.title}</h2>
         <Badge variant={BADGE[check.status]} size="sm">
           {STATUS_WORDS[check.status]}
         </Badge>
@@ -130,7 +131,8 @@ export function AdminHealthTabLabel() {
         <Icon name="health" size={20} />
       </span>
       {status && status !== 'green' && toCheck > 0 ? (
-        <span className={`text-meta font-semibold ${status === 'red' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>
+        // Where room is short the count goes under the word, so the tabs keep to their lines.
+        <span className={`max-w-[min(5.5em,calc(100vw-4rem))] whitespace-normal text-meta font-semibold max-lg:-my-1 max-lg:leading-4 lg:max-w-none ${status === 'red' ? 'text-[var(--text-danger)]' : 'text-[var(--text-warn)]'}`}>
           <MetaText parts={['Health', `${toCheck} to check`]} />
         </span>
       ) : (

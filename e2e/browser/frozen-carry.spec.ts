@@ -112,6 +112,8 @@ for (const c of carried.cases) {
 
       let sheet = await settleSheet(page, ID.tripDone)
       for (const line of want.settle) await expect.poll(() => text(sheet)).toContain(line)
+      await expect(sheet).toContainText('Moved to another trip')
+      await expect(sheet).not.toContainText('From other trips')
       // the listed payments of the frozen trip, as the database left them: the carried debt is in none of them
       const listed = c.listed_after.filter(([from, to]) => from === k || to === k)
       expect((await text(sheet)).match(/(pays you|You pay \w+ \w+) £/g)?.length ?? 0).toBe(listed.length)
@@ -126,6 +128,19 @@ for (const c of carried.cases) {
     })
   }
 }
+
+test('somebody who organises only the trip it would come to is told why it cannot be added, and is offered no button', async ({ page, mock }) => {
+  const c = carried.cases[0]!
+  frozenTrip(mock, c)
+  // Olive still organises the trip being planned, not the frozen one
+  Object.assign(mock.db.trip_participants.find((p) => p.trip_id === ID.tripDone && p.user_id === WHO.a)!, { role: 'participant' })
+  Object.assign(mock.db.trips.find((t) => t.id === ID.tripDone)!, { created_by: WHO.c })
+  await signInAs(page, mock, WHO.a)
+  const sheet = await settleSheet(page, ID.tripPlan)
+  await sheet.getByRole('button', { name: 'Not settled on other trips' }).click()
+  await expect(sheet).toContainText('Balances on Harbour Settled are frozen, so only somebody who organises both trips can bring this over.')
+  await expect(sheet.getByRole('button', { name: 'Add to this trip' })).toHaveCount(0)
+})
 
 test('somebody who organises both trips is offered a listed payment on the frozen one, and adding it leaves the list the database keeps', async ({ page, mock }) => {
   const c = carried.cases[0]!

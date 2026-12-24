@@ -18,7 +18,6 @@ import { clearPayment, usePendingPayment, type PendingPayment } from './pendingP
 import { buildPayReturnDetails } from '../paymentPayloads'
 import { amountText } from './providers'
 import { RecordPaymentSheet } from '../RecordPaymentSheet'
-import { NeedsSignal } from '../view/NeedsSignal'
 import { settleUnavailable } from '../../../../lib/money/settleSupport'
 import { focusOn, useHoldFocus } from '../../lib/focus'
 
@@ -210,7 +209,6 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
             </Button>
           )}
         </div>
-        {!duplicate && <NeedsSignal />}
       </Banner>
     </div>
   )

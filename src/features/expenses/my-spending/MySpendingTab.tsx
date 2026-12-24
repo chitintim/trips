@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
 import { Banner, Card, Section, Skeleton } from '../../../components/ui'
+import { MetaText } from '../../../components/ui/MetaText'
+import { loadView } from '../../../lib/queries/loadView'
 import { useAuth } from '../../../hooks/useAuth'
 import { useExpenses } from '../../../lib/queries/useExpenses'
 import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
@@ -24,7 +26,8 @@ export interface MySpendingTabProps {
  */
 export function MySpendingTab({ trip }: MySpendingTabProps) {
   const { user } = useAuth()
-  const { data, isLoading, isError, refetch } = useExpenses(trip.id)
+  const query = useExpenses(trip.id)
+  const { data, refetch } = query
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
   // Folded cross-trip carryovers move real money here -- without them the
@@ -65,11 +68,13 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
     [expenses, settlements, people, trip.base_currency, carryovers]
   )
 
-  if (isLoading || (!overview && !isError)) {
+  // Saved figures with a failed refresh are shown as they are (143 item 10).
+  const loaded = loadView(query)
+  if (loaded === 'loading' || (loaded === 'ready' && !overview)) {
     return <Skeleton variant="list" lines={6} />
   }
 
-  if (isError || !overview) {
+  if (loaded === 'failed' || !overview) {
     return <ExpenseFetchErrorState label="your spending" onRetry={() => refetch()} />
   }
 
@@ -85,7 +90,7 @@ export function MySpendingTab({ trip }: MySpendingTabProps) {
     <div className="space-y-6">
       <Card className="space-y-3">
         <div>
-          <p className="text-meta text-[var(--text-muted)]">Net balance · {owed ? 'owed to you' : 'you owe'}</p>
+          <p className="text-meta text-[var(--text-muted)]"><MetaText parts={['Net balance', owed ? 'owed to you' : 'you owe']} /></p>
           <p className={`text-title tabular-nums ${overview.netBalanceMajor > 0 ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>{money(Math.abs(overview.netBalanceMajor))}</p>
         </div>
         <dl className="space-y-1 text-body">

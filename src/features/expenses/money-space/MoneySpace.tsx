@@ -5,6 +5,11 @@ import { Button, Card, Input, Modal, Section, Skeleton } from '../../../componen
 import { useSavedCopyAt } from '../../../lib/offline/savedCopy'
 import { EXPENSE_PARAM } from '../../../lib/share/tripLinks'
 import { PaymentToConfirmCard } from './PaymentToConfirmCard'
+import { LookAlikeCard } from '../settle-up/view/LookAlikeCard'
+import { lookAlikeCards, receiverWords } from '../settle-up/confirmPayments'
+import { firstNames } from '../settle-up/firstNames'
+import { frozenReader as readerOf } from '../settle-up/frozenReader'
+import { loadView } from '../../../lib/queries/loadView'
 import { QuickCaptureSheet } from '../quick-capture/QuickCaptureSheet'
 import { KeptExpensesRow } from '../quick-capture/KeptExpensesRow'
 import { useHoldFocus } from '../lib/focus'
@@ -63,7 +68,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { canManageTrip } = useTripPermissions(trip)
-  const { data, isLoading, isError, refetch } = useExpenses(trip.id)
+  const expensesQuery = useExpenses(trip.id)
+  const { data, refetch } = expensesQuery
   const { data: participants = [] } = useParticipants(trip.id)
   const { data: allParticipants = [] } = useAllParticipants(trip.id)
   const { data: carryovers = [] } = useSettlementCarryovers(trip.id)
@@ -108,7 +114,12 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
   const grouped = useMemo(() => groupMoneyFeedByDay(filtered, filteredSettlements), [filtered, filteredSettlements])
   // Somebody says they paid you (and you have not said it hasn't arrived): that comes first.
   const toConfirm = settlements.filter((s) => s.status === 'marked_paid' && s.to_user_id === user?.id && !isDisputed(s))
-  const nameOf = (id: string) => participantsByUserId[id]?.user.full_name || 'Someone'
+  const shortNames = firstNames(allParticipants, participants)
+  const nameOf = (id: string) => shortNames[id] ?? 'Someone'
+  // Payments that look the same are one card with one question, not a "Confirm received" each (143 item 4).
+  const lookAlikes = lookAlikeCards(settlements, trip.base_currency, user?.id)
+  const grouped_ids = new Set(lookAlikes.flatMap((g) => g.rows.map((r) => r.id)))
+  const alone = toConfirm.filter((s) => !grouped_ids.has(s.id))
 
   // What Settle up would suggest now, to say when a payment waiting here no longer matches it (the same sum as on Settle up).
   const mismatches = useMemo(() => {
@@ -190,7 +201,8 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     setAdding(true)
   }
 
-  if (isLoading) {
+  const loaded = loadView(expensesQuery)
+  if (loaded === 'loading') {
     return (
       <div className="space-y-6">
         <Skeleton variant="card" height={220} />
@@ -201,7 +213,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     )
   }
 
-  if (isError) {
+  if (loaded === 'failed') {
     return <ExpenseFetchErrorState label="expenses" onRetry={() => refetch()} />
   }
 
@@ -209,20 +221,6 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
     <div ref={holdFocus} className="space-y-4">
       {/* Back from a banking app after a reload: ask here too, not only inside Settle up. */}
       {!settleUpOpen && !archived && <PayReturnPrompt tripId={trip.id} userId={user?.id} primary={asking} suggestedNowMinor={inputsSettled ? suggestedNowMinor : undefined} />}
-
-      {toConfirm.map((s, i) => (
-        <PaymentToConfirmCard
-          key={s.id}
-          tripId={trip.id}
-          settlement={s}
-          payerName={nameOf(s.from_user_id)}
-          receiverName={nameOf(s.to_user_id)}
-          baseCurrency={trip.base_currency}
-          primary={i === 0}
-          canDispute={disputeSupported(settlements)}
-          mismatch={mismatches.get(s.id)}
-        />
-      ))}
 
       <KeptExpensesRow trip={trip} />
 
@@ -237,6 +235,62 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
         frozen={isFrozen}
         inputsSettled={inputsSettled}
         settleIsSecondary={toConfirm.length > 0 || asking}
+        frozenReader={readerOf({
+          frozenBy: trip.settlement_snapshot_by,
+          viewerId: user?.id,
+          canManage: canManageTrip,
+          organiserIds: participants.filter((p) => p.role === 'organizer').map((p) => p.user_id),
+          nameOf: (id) => shortNames[id],
+        })}
+        confirm={
+          user && toConfirm.length > 0
+            ? [
+                ...lookAlikes.map((g, i) => (
+                  <div key={g.key} className="inset-line px-[16px] py-2">
+                    <LookAlikeCard
+                      tripId={trip.id}
+                      group={g}
+                      payerName={nameOf(g.from)}
+                      receiverName={nameOf(g.to)}
+                      primary={i === 0}
+                      canDispute={disputeSupported(settlements)}
+                      onSomeOfThem={() => setSettleUpOpen(true)}
+                    />
+                  </div>
+                )),
+                ...alone.map((s, i) => (
+                  <div key={s.id} className="inset-line px-[16px] py-2">
+                    <PaymentToConfirmCard
+                      tripId={trip.id}
+                      settlement={s}
+                      payerName={nameOf(s.from_user_id)}
+                      receiverName={nameOf(s.to_user_id)}
+                      baseCurrency={trip.base_currency}
+                      primary={i === 0 && lookAlikes.length === 0}
+                      canDispute={disputeSupported(settlements)}
+                      words={
+                        inputsSettled
+                          ? receiverWords({
+                              expenses,
+                              settlements,
+                              carryovers,
+                              participantIds: participants.map((p) => p.user_id),
+                              baseCurrency: trip.base_currency,
+                              frozen: isFrozen,
+                              me: user.id,
+                              payment: s,
+                              sender: nameOf(s.from_user_id),
+                              expectedNothing: mismatches.get(s.id) === 0,
+                              canDispute: disputeSupported(settlements),
+                            })
+                          : null
+                      }
+                    />
+                  </div>
+                )),
+              ]
+            : null
+        }
         tripOver={!archived && effectiveTripStage(trip) === 'trip_completed'}
         onRecordPayment={moneyLocked || settleUnavailable(trip.base_currency) ? null : () => setRecordOpen(true)}
         onSettleUp={() => {
@@ -286,7 +340,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
               tripStartDate={trip.start_date}
               tripEndDate={trip.end_date}
               onOpen={(e) => read(e.id)}
-              onOpenClaim={(code) => navigate(`/claim/${code}`)}
+              onOpenClaim={(code) => navigate(`/claim/${code}`)} // copy-ok: a route
               locked={!!moneyLocked}
               onAddExpense={moneyLocked ? undefined : openAdd}
               canManage={canManageTrip}
@@ -333,7 +387,7 @@ export function MoneySpace({ trip, initialScreen = null, initialConfirmId = null
             setReading(null)
           }}
           onEdit={moneyLocked ? undefined : () => openExpense({ id: reading.id })}
-          onOpenClaim={(code) => navigate(`/claim/${code}`)}
+          onOpenClaim={(code) => navigate(`/claim/${code}`)} // copy-ok: a route
         />
       )}
 

@@ -32,11 +32,11 @@ describe('settleStatement: one statement of where the person stands', () => {
     [false, 'square', 'confirmed', 'ann', full('confirmed'), 'All square', true],
     [true, 'square', 'recorded', 'ann', full('marked_paid'), /says? they sent you/, false],
     [false, 'square', 'recorded', 'ann', full('marked_paid'), /says? they sent you/, false],
-    [true, 'owed', 'confirmed', 'ann', part('confirmed'), "Balances are frozen. You're still owed £10.00.", false],
+    [true, 'owed', 'confirmed', 'ann', part('confirmed'), "You're still owed £10.00", false],
     [false, 'owed', 'confirmed', 'ann', part('confirmed'), "You're owed £10.00", false],
     [true, 'owed', 'recorded', 'ann', part('marked_paid'), /£10\.00/, false],
     [false, 'owed', 'recorded', 'ann', part('marked_paid'), /£10\.00/, false],
-    [true, 'owing', 'confirmed', 'ben', part('confirmed'), 'Balances are frozen. You still owe £10.00.', false],
+    [true, 'owing', 'confirmed', 'ben', part('confirmed'), 'You still owe £10.00', false],
     [false, 'owing', 'confirmed', 'ben', part('confirmed'), 'You owe £10.00', false],
     [true, 'owing', 'recorded', 'ben', part('marked_paid'), 'You owe £10.00', false],
     [false, 'owing', 'recorded', 'ben', part('marked_paid'), 'You owe £10.00', false],
@@ -48,6 +48,6 @@ describe('settleStatement: one statement of where the person stands', () => {
   })
 
   it('a trip with no money says nothing at the top', () => {
-    expect(settleStatement({ equation: null, view: null, frozen: false, paymentsDone: false })).toEqual({ headline: null, note: null, showSettled: false })
+    expect(settleStatement({ equation: null, view: null, frozen: false, paymentsDone: false })).toEqual({ headline: null, lines: [], showSettled: false })
   })
 })

@@ -119,7 +119,7 @@ export function PayOptions({ payee, payeeName, payeeShort, amountMinor, currency
       {canPay && (
         <>
           {copies}
-          <p className="text-meta text-[var(--text-muted)]">These open another app or copy details. {TRUST_LINE}</p>
+          <p className="text-meta text-[var(--text-muted)]">These open another app or copy the details. The money goes straight to {short}, never through this app.</p>
         </>
       )}
     </div>
@@ -142,14 +142,14 @@ function Option({ option, money, payee, onStart }: { option: PayOption; money: s
     )
   }
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       <a
         className={LINK_CLASS}
         href={option.url}
         target="_blank"
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
-        title={`Opens ${option.name}. ${TRUST_LINE}`}
+        title={`Opens ${option.name}`}
         onClick={() => onStart?.(option.name)}
       >
         {option.amountInLink ? `Pay ${payee} ${money} with ${option.name}` : `Pay ${payee} with ${option.name}`}

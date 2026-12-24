@@ -47,12 +47,13 @@ test('the list is always fewest payments, and the choice is made in the freeze s
   await expect(page.getByRole('tablist', { name: 'Fewest payments' })).toHaveCount(0)
   await openStep(page)
   await expect(step(page).getByRole('radio', { name: /Fewest payments/ })).toHaveAttribute('aria-checked', 'true')
-  await expect(step(page)).toContainText("Fewer transfers. Nobody's total changes.")
+  await expect(step(page)).toContainText("Some people pay somebody who didn't pay for them. Nobody's total changes.")
+  await expect(step(page)).toContainText('2 payments. You get £45.00.')
   const list = step(page).getByRole('list', { name: 'Payments to freeze' }).getByRole('listitem')
   await expect(list).toHaveCount(2)
   await expect(list.filter({ hasText: '£35.00' })).toContainText('Pat pays you')
   await step(page).getByRole('radio', { name: /Everyone pays back who paid for them/ }).click()
-  await expect(step(page)).toContainText('More transfers, easier to follow.')
+  await expect(step(page)).toContainText('More payments, and easier to follow.')
   await expect(list).toHaveCount(3)
   expect(freezes(mock)).toHaveLength(0)
   await step(page).getByRole('button', { name: 'Freeze balances' }).dblclick()
@@ -110,7 +111,7 @@ test('somebody else freezes just after: theirs stands, and the first is not told
   await openStep(page)
   await step(page).getByRole('button', { name: 'Freeze balances' }).click()
   await expect(page.getByText('Pat froze the balances just after you. Their list is the one that stands.')).toBeVisible()
-  await expect(page.getByText('Balances frozen. Suggested payments created.')).toHaveCount(0)
+  await expect(page.getByText('Balances frozen. The list of who pays whom is ready.')).toHaveCount(0)
 })
 
 test('the list changes while the step is open: the new list is shown before anything is frozen', async ({ page, mock }) => {
@@ -141,9 +142,10 @@ test('two payments that look the same: rows with either person offer nothing to 
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f201', 5), payment('00000000-0000-4000-9000-00000000f202', 5))
   await open(page, mock)
   const sheet = page.getByRole('dialog')
-  const sentence = 'Two payments of £5.00 to Olive look like the same one, so one is counted.'
-  await expect(sheet.getByText(sentence)).toHaveCount(2)
-  await expect(sheet.getByText('Two payments look the same. Sort that out first.')).toBeVisible()
+  const sentence = "Two payments of £5.00 to Olive look the same, so it's counted once until that's sorted out."
+  await expect(sheet.getByText(sentence)).toHaveCount(0)
+  await expect(sheet).toContainText("Two payments of £5.00 look the same, so it's counted once until that's sorted out.")
+  await expect(sheet.getByText("Two payments look the same, so hold off on this one until that's sorted out.")).toBeVisible()
   await expect(sheet.getByRole('button', { name: "I've paid this" })).toHaveCount(0)
   await expect(sheet.getByRole('link', { name: /with Monzo/ })).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Look', exact: true }).click()
@@ -154,7 +156,7 @@ test('two payments that look the same: rows with either person offer nothing to 
 test('two payments that look the same: the person owed cannot send a reminder about them', async ({ page, mock }) => {
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f201', 5), payment('00000000-0000-4000-9000-00000000f202', 5))
   await open(page, mock, 'organiser')
-  await expect(page.getByRole('dialog').getByText('Two payments look the same. Sort that out first.').first()).toBeVisible()
+  await expect(page.getByRole('dialog').getByText("Two payments look the same, so hold off on this one until that's sorted out.").first()).toBeVisible()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Send a reminder' })).toHaveCount(0)
 })
 
@@ -169,7 +171,8 @@ test('with no signal "I\'ve paid this" and "Record a payment" say so, and nothin
   // Each says why, by its own line or the one line they share.
   await expect(paid).toHaveAccessibleDescription(/Needs signal/)
   await expect(record).toHaveAccessibleDescription(/Needs signal/)
-  await expect(sheet.getByText('Needs signal').first()).toBeVisible()
+  // said by each control where it is, and no loose line beside them: under "I've paid this" and on the "Record a payment" row
+  await expect(sheet.getByText('Needs signal', { exact: true })).toHaveCount(2)
   await paid.click({ force: true })
   await record.click({ force: true })
   await expect(page.getByRole('region', { name: 'Did you pay?' })).toHaveCount(0)
@@ -200,7 +203,7 @@ test('at 320px a name wraps only between words, and the amount keeps one line', 
   mock.db.users.find((u) => u.id === ID.olive)!.full_name = 'Olivia Harrington'
   mock.db.settlements.push(payment('00000000-0000-4000-9000-00000000f301', 1234.56), payment('00000000-0000-4000-9000-00000000f302', 2345.67, { status: 'confirmed' }))
   await open(page, mock)
-  await expect(page.getByRole('dialog').getByText('Waiting to be confirmed')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Not confirmed yet', { exact: true }).first()).toBeVisible()
   const split = await page.evaluate(() => {
     const out: string[] = []
     for (const row of document.querySelectorAll('[role="dialog"] [data-row]')) {

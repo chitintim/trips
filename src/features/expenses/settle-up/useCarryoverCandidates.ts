@@ -1,21 +1,15 @@
 /**
- * Cross-trip carryover discovery (plan §12): surfaces unsettled PAIRWISE
- * balances from other completed trips the current user shares with a
- * fellow participant of THIS trip, so they can "fold into this
- * settlement" (settlement_carryovers table). Computing full per-trip
- * balances for every other trip via the heavy useExpenses() hook would be
- * expensive to fan out; instead this queries expenses/splits/claims/
- * settlements directly for each candidate trip and reuses
- * computePairwiseBreakdown (the SAME pairwise math the Money position
- * header uses) for consistency.
+ * Cross-trip carryover discovery (plan §12): what is still open between the current user and a fellow participant of THIS trip on another
+ * finished trip, so an organiser can add it to this one. What is open there is that trip's own position (carryOffers, review 143 item 8),
+ * never pairs of expenses. Lightweight on purpose: only what the position needs, a trip at a time.
  */
 import { USER_PUBLIC_COLUMNS } from '../../../lib/queries/userColumns'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../../lib/supabase'
-import { BALANCE_EPSILON_MINOR } from '../lib/balances'
-import type { Settlement } from '../../../lib/queries/useSettlements'
-import { carryoverCandidateMinor, isEligibleCarryoverSourceTrip } from './carryoverDedupe'
-import { fromMinorUnits } from '../../../lib/money'
+import { fetchSettlementCarryovers, type Settlement } from '../../../lib/queries/useSettlements'
+import { isEligibleCarryoverSourceTrip } from './carryoverDedupe'
+import { carryOffers } from './carryOffers'
+import { fromMinorUnits } from '../../../lib/money/minorUnits'
 import type { ExpenseWithDetails, ExpenseLineItem, ExpenseItemClaim } from '../../../lib/queries/useExpenses'
 import type { Tables } from '../../../types/database.types'
 import type { User } from '../../../types'
@@ -25,7 +19,7 @@ export interface CarryoverCandidate {
   sourceTripName: string
   otherUserId: string
   otherUserName: string
-  /** Positive: the other user owes the current user; negative: current user owes the other user. Base currency of the SOURCE trip. Already net of any carryovers previously folded for this exact (source trip, pair) combination. */
+  /** Positive: the other user owes the current user; negative: current user owes the other user. Base currency of the SOURCE trip. Already net of everything settled, sent or carried elsewhere. */
   netAmount: number
   currency: string
 }
@@ -34,34 +28,6 @@ type ClaimWithUser = ExpenseItemClaim & { user: Pick<User, 'id' | 'full_name' | 
 
 const emptyResult = <T,>() => Promise.resolve({ data: [] as T[], error: null as null })
 
-/**
- * Finds unsettled TRUE PAIRWISE balances between `currentUserId` and any
- * other participant of `currentTripId`, across every OTHER completed trip
- * both were part of. Intentionally lightweight: fetches only what's needed
- * (expenses+splits+line_items+claims+settlements+existing carryovers) per
- * candidate trip.
- *
- * Two correctness fixes vs. the original version of this hook:
- *  1. Uses computePairwiseBreakdown (current user vs. THAT specific other
- *     participant) instead of broadcasting the current user's GROUP-level
- *     net balance on the source trip to every shared participant -- which
- *     let the same money be offered (and folded) against multiple people.
- *  2. Fetches real expense_line_items/expense_item_claims for the source
- *     trip's itemized expenses (mirroring useExpenses' assembly), instead
- *     of stubbing them to [] -- itemized expenses have no expense_splits
- *     rows (see ExpenseEditorWizard.tsx), so the stubbed version credited
- *     the payer without ever debiting a claimant.
- *
- * De-dupe: subtracts amounts already folded for the exact same (source
- * trip, currentUser, other participant) pair -- across ANY target trip, not
- * just this one, since the same source-trip debt must not be foldable into
- * two different trips' settlements. A pair fully folded (remaining amount
- * within BALANCE_EPSILON_MINOR of zero) is excluded entirely. The fold-in
- * UI (SettleUpTab's handleFoldInCarryover) always folds the full remaining
- * amount in one action -- there's no partial-amount input -- so "already
- * folded" in practice means "fully folded," but the running-subtraction
- * approach still degrades correctly if that ever changes.
- */
 export function useCarryoverCandidates(currentTripId: string | undefined, currentUserId: string | undefined) {
   return useQuery({
     queryKey: ['carryoverCandidates', currentTripId, currentUserId] as const,
@@ -78,11 +44,11 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
 
       const { data: myOtherTripRows } = await supabase
         .from('trip_participants')
-        .select('trip_id, trips!inner(id, name, status, base_currency)')
+        .select('trip_id, trips!inner(id, name, status, base_currency, settlement_snapshot)')
         .eq('user_id', currentUserId)
         .neq('trip_id', currentTripId)
 
-      type TripRow = Pick<Tables<'trips'>, 'id' | 'name' | 'status' | 'base_currency'>
+      type TripRow = Pick<Tables<'trips'>, 'id' | 'name' | 'status' | 'base_currency' | 'settlement_snapshot'>
       const otherTrips = ((myOtherTripRows || []) as unknown as Array<{ trip_id: string; trips: TripRow }>)
         .map((r) => r.trips)
         // Completed AND same base currency as the target trip -- carryovers
@@ -112,16 +78,10 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
         const rawExpenses = (expensesData || []) as unknown as ExpenseWithDetails[]
         const itemizedExpenseIds = rawExpenses.filter((e) => e.ai_parsed && e.status).map((e) => e.id)
 
-        const [settlementsRes, carriedInRes, existingCarryoversRes, lineItemsRes, claimsRes] = await Promise.all([
+        const [settlementsRes, carryovers, lineItemsRes, claimsRes] = await Promise.all([
           supabase.from('settlements').select('*').eq('trip_id', trip.id),
-          // Debts brought into this source trip: a payment of one made here is not money lent.
-          supabase.from('settlement_carryovers').select('*').eq('trip_id', trip.id),
-          // De-dupe source: every carryover row already folded FROM this
-          // source trip, regardless of which trip it was folded INTO --
-          // folding the same old debt into two different trips would double
-          // count it. (RLS only returns rows whose target trip the current
-          // user can still view -- see useCarryoverCandidates report notes.)
-          supabase.from('settlement_carryovers').select('*').eq('source_trip_id', trip.id),
+          // both ways: brought into that trip, and already taken out of it into another
+          fetchSettlementCarryovers(trip.id),
           itemizedExpenseIds.length > 0
             ? supabase.from('expense_line_items').select('*').in('expense_id', itemizedExpenseIds).order('line_number')
             : emptyResult<ExpenseLineItem>(),
@@ -152,20 +112,20 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
           expected_participants: [],
         }))
 
-        const allUserIds = (participants || []).map((p) => p.user_id)
-
-        for (const other of sharedParticipants) {
-          const remainingMinor = carryoverCandidateMinor({
+        const offers = carryOffers(
+          {
             expenses,
             settlements: (settlementsRes.data || []) as unknown as Settlement[],
-            carriedIn: carriedInRes.data || [],
-            carriedOut: existingCarryoversRes.data || [],
-            participantIds: allUserIds,
+            carryovers,
+            participantIds: (participants || []).map((p) => p.user_id),
             baseCurrency: trip.base_currency,
-            currentUserId,
-            otherUserId: other.user_id,
-          })
-          if (Math.abs(remainingMinor) < BALANCE_EPSILON_MINOR) continue // nothing left to fold (or nothing was ever owed)
+            frozen: !!trip.settlement_snapshot,
+          },
+          currentUserId
+        )
+        for (const other of sharedParticipants) {
+          const openMinor = offers.get(other.user_id)
+          if (!openMinor) continue
 
           const userInfo = (other as unknown as { user: { full_name: string | null } }).user
           candidates.push({
@@ -173,7 +133,7 @@ export function useCarryoverCandidates(currentTripId: string | undefined, curren
             sourceTripName: trip.name,
             otherUserId: other.user_id,
             otherUserName: userInfo?.full_name || 'Someone',
-            netAmount: fromMinorUnits(remainingMinor, trip.base_currency),
+            netAmount: fromMinorUnits(openMinor, trip.base_currency),
             currency: trip.base_currency,
           })
         }

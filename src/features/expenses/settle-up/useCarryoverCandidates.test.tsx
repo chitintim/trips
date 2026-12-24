@@ -3,20 +3,26 @@
 import { describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
-const db = vi.hoisted(() => ({ settlements: [] as Record<string, unknown>[], carryovers: [] as Record<string, unknown>[] }))
+const db = vi.hoisted(() => ({
+  settlements: [] as Record<string, unknown>[],
+  carryovers: [] as Record<string, unknown>[],
+  expenses: null as Record<string, unknown>[] | null,
+  people: ['me', 'sam'],
+}))
 
 vi.mock('../../../lib/supabase', () => {
   const rows = (table: string, filters: Record<string, unknown>) => {
-    if (table === 'trips') return { base_currency: 'GBP' }
+    if (table === 'trips') return 'in:id' in filters ? [{ id: 'old', base_currency: 'GBP' }, { id: 'now', base_currency: 'GBP' }] : { base_currency: 'GBP' }
     if (table === 'trip_participants') {
       if (filters['neq:trip_id']) return [{ trip_id: 'old', trips: { id: 'old', name: 'Sicily', status: 'trip_completed', base_currency: 'GBP' } }]
-      return [{ user_id: 'me', user: { full_name: 'Me' } }, { user_id: 'sam', user: { full_name: 'Sam Jones' } }]
+      return db.people.map((id) => ({ user_id: id, user: { full_name: id === 'sam' ? 'Sam Jones' : id } }))
     }
     // Sam paid £100 for the two of us: I owe Sam £50
+    if (table === 'expenses' && db.expenses) return db.expenses
     if (table === 'expenses')
       return [{ id: 'e1', trip_id: 'old', paid_by: 'sam', amount: 100, currency: 'GBP', base_currency_amount: 100, fx_rate: 1, participant_ids: ['me', 'sam'], ai_parsed: false, status: null, splits: [{ user_id: 'me', amount: 50, base_currency_amount: 50 }, { user_id: 'sam', amount: 50, base_currency_amount: 50 }] }]
     if (table === 'settlements') return db.settlements
-    if (table === 'settlement_carryovers') return db.carryovers.filter((c) => (filters['eq:source_trip_id'] ? c.source_trip_id === filters['eq:source_trip_id'] : c.trip_id === filters['eq:trip_id']))
+    if (table === 'settlement_carryovers') return db.carryovers.filter((c) => c.trip_id === 'old' || c.source_trip_id === 'old')
     return []
   }
   const from = (table: string) => {
@@ -24,7 +30,7 @@ vi.mock('../../../lib/supabase', () => {
     const q: Record<string, unknown> = {
       then: (resolve: (v: unknown) => void) => resolve({ data: rows(table, filters), error: null }),
     }
-    for (const m of ['select', 'eq', 'neq', 'in', 'order', 'single']) q[m] = (column?: string, value?: unknown) => ((filters[`${m}:${column}`] = value ?? true), q)
+    for (const m of ['select', 'eq', 'neq', 'in', 'or', 'order', 'range', 'single']) q[m] = (column?: string, value?: unknown) => ((filters[`${m}:${column}`] = value ?? true), q)
     return q
   }
   return { supabase: { from } }
@@ -53,11 +59,12 @@ describe('money from other trips with a payment waiting to be confirmed', () => 
   // What was folded before and what has been sent since come off the debt once each, never one of them twice.
   it.each([
     ['part folded, the rest sent: nothing left', 20, [waiting('me', 'sam', 30)], []],
-    ['part folded, part sent: only what neither covers', 20, [waiting('me', 'sam', 10)], [-20]],
+    // the database holds one line a source trip and direction, so a pair that has been brought over once is not offered again (already_carried)
+    ['part folded, part sent: not offered a second time', 20, [waiting('me', 'sam', 10)], []],
     ['all folded and nothing sent: nothing left', 50, [], []],
   ])('%s', async (_name, folded, settlements, expected) => {
     db.settlements = settlements as Record<string, unknown>[]
-    db.carryovers = [{ id: 'c1', source_trip_id: 'old', from_user_id: 'me', to_user_id: 'sam', amount: folded, currency: 'GBP' }]
+    db.carryovers = [{ id: 'c1', trip_id: 'now', source_trip_id: 'old', from_user_id: 'me', to_user_id: 'sam', amount: folded, currency: 'GBP' }]
     const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect((result.current.data ?? []).map((c) => c.netAmount)).toEqual(expected)
@@ -75,5 +82,22 @@ describe('money brought into the source trip', () => {
     const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', 'me'))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect((result.current.data ?? []).map((c) => c.netAmount)).toEqual(expected)
+  })
+})
+
+// 143 item 8, 140 fault B1: what is offered comes from each person's position on the source trip, never from pairs of expenses.
+describe('a source trip that is all square', () => {
+  it.each(['sam', 'me', 'kim'])('offers %s nothing, although two pairs of expenses do not cancel', async (viewer) => {
+    const lent = (id: string, payer: string, owes: string) => ({ id, trip_id: 'old', paid_by: payer, amount: 30, currency: 'GBP', fx_rate: 1, ai_parsed: false, status: null, splits: [{ user_id: owes, amount: 30, base_currency_amount: 30 }] })
+    db.people = ['me', 'sam', 'kim']
+    // Me paid for Sam, Sam paid for Kim: Kim paying me settles everybody
+    db.expenses = [lent('e1', 'me', 'sam'), lent('e2', 'sam', 'kim')]
+    db.settlements = [{ ...waiting('kim', 'me', 30), status: 'confirmed' }]
+    db.carryovers = []
+    const { result } = renderHookWithProviders(() => useCarryoverCandidates('now', viewer))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toEqual([])
+    db.people = ['me', 'sam']
+    db.expenses = null
   })
 })

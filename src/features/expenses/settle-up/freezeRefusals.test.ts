@@ -28,8 +28,8 @@ describe('carryover wording from the viewer\'s case', () => {
     expect(carryoverSentence(undefined, 'a', 'b', name)).toBe('Ana owes Ben')
   })
   it('words the candidate line', () => {
-    expect(carryoverCandidateLine('Rome', 5, '£5.00')).toContain('owed to you')
-    expect(carryoverCandidateLine('Rome', -5, '£5.00')).toContain('you owe')
+    expect(carryoverCandidateLine('Rome', 5, '£5.00', 'Marcus')).toBe('Marcus owes you £5.00 from Rome')
+    expect(carryoverCandidateLine('Rome', -5, '£5.00', 'Marcus')).toBe('You owe Marcus £5.00 from Rome')
   })
 })
 

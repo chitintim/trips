@@ -46,32 +46,82 @@ function values(text: string, currency: string): number[] {
   return (text.match(amounts) ?? []).map((t) => toMinorUnits(Number(t.replace(/,/g, '')), currency))
 }
 
-/** The sentence under the figure, added up as printed. */
+/** The sentences under the figure that say what was paid, what was paid back and what came from other trips, added up as printed. */
 function sentenceSum(sentence: string | null, currency: string): number {
   if (!sentence) return 0
   let sum = 0
   for (const part of sentence.split(/(?<=\.)\s+(?=[^a-z])/)) {
-    const found = values(part.replace(/carried over from .*$/, 'carried over'), currency)
+    const found = values(part.replace(/ (is )?from [^£¥]*\.$/, ' from').replace(/ is on .* now\.$/, ' moved'), currency)
     if (part.startsWith('You paid ')) sum += found[0] - (found[1] ?? 0)
     else if (part.startsWith('Your part is')) sum -= found[0]
-    else if (part.startsWith('You have paid back') || part.includes('you sent is waiting') || part.includes('owed to you is left')) sum += found[0]
-    else if (part.includes('has been paid back to you') || part.includes('waiting for you to') || part.includes('you owe is')) sum -= found[0]
-    else if (part.includes('is carried over from')) sum += found[0]
+    else if (part.startsWith('You have paid back') || part.includes('owed to you is left')) sum += found[0]
+    else if (part.includes('has been paid back to you') || part.includes('you owe is')) sum -= found[0]
+    else if (part.includes("of what you're owed is from") || part.startsWith('You were owed') || part.includes(' you owed is on ')) sum += found[0]
+    else if (part.includes('of what you owe is from') || part.startsWith('You owed') || part.includes(' you were owed is on ')) sum -= found[0]
     else return NaN
   }
   return sum
 }
 
-/** The last row of "How this adds up". */
-function lastRow(eq: MoneyEquation): number {
-  const rows = buildMoneyPositionView(eq).rows
-  const last = rows[rows.length - 1]
-  if (!last) return 0
-  const words = `${last.label} ${last.amount ?? ''}`
-  const v = values(words, eq.currency)[0]
-  if (/too much|you're owed|you were owed/i.test(words)) return v
-  if (/still to pay|you owe|you owed/i.test(words)) return -v
-  return 0
+/**
+ * The "why" line read back: what was owed before anything waiting, and what each waiting payment does to it (sent counts for me, received against).
+ * Null where it says nothing to add up (only look-alike sentences). NaN where a sentence is not one of 141 section 1.3's, or its "plus" or "less"
+ * does not agree with its own figures.
+ */
+function whySum(why: string | null, currency: string): { before: number; figure: number } | null {
+  if (!why) return null
+  const text = why
+    .split(/(?<=\.)\s+/)
+    .filter((x) => !/look the same|^[A-Z][a-z]+ says it hasn't arrived\.$/.test(x))
+    .join(' ')
+  if (!text) return null
+  const v = values(text, currency)
+  const sent = /you sent/i.test(text) || /and sent /.test(text)
+  let m: RegExpMatchArray | null
+  if (text.startsWith('Before these, ')) {
+    let before = 0
+    let figure = 0
+    for (const line of text.split(/(?<=\.)\s+/)) {
+      const n = values(line, currency)[0] ?? 0
+      if (line.startsWith('Before these')) before = line.includes('you owed') ? -n : line.includes('you were owed') ? n : 0
+      else if (line.startsWith('You sent ')) figure += n
+      else if (line.includes('says they sent you')) figure -= n
+    }
+    return { before, figure: before + figure }
+  }
+  if ((m = text.match(/^That's the .*? you (owed|were owed), (plus|less) /))) {
+    const before = m[1] === 'owed' ? -v[0] : v[0]
+    const figure = before + (sent ? v[1] : -v[1])
+    const grew = Math.abs(figure) > Math.abs(before)
+    return grew === (m[2] === 'plus') ? { before, figure } : { before, figure: NaN }
+  }
+  if (text.startsWith("That's everything you")) return { before: NaN, figure: 0 }
+  if (text.startsWith("You didn't owe anything")) return { before: 0, figure: v[0] }
+  if (text.startsWith('You were all square')) return { before: 0, figure: -v[0] }
+  if ((m = text.match(/^You owed .*? and sent .*?/))) return { before: -v[0], figure: -v[0] + v[1] }
+  if ((m = text.match(/^You were owed .* sent you .* would go back\./))) return { before: v[0], figure: v[0] - v[1] }
+  return { before: NaN, figure: NaN }
+}
+
+/** Each sum of "How this adds up", added and taken away as printed, gives its own last row; the last of all is what the page's headline says. */
+function printedSums(eq: MoneyEquation): number {
+  const sums = buildMoneyPositionView(eq).sums
+  if (sums.length === 0) return 0
+  const figure = (amount: string) => values(amount, eq.currency)[0]
+  let carried: number | null = null
+  for (const sum of sums) {
+    const lines = sum.rows.slice(0, -1)
+    const last = sum.rows[sum.rows.length - 1]!
+    const total = lines.reduce((t, r) => t + (r.sign === '\u2212' ? -figure(r.amount) : figure(r.amount)), 0)
+    if (lines.length > 0 && (total !== figure(last.amount) || lines[0]!.sign !== '')) return NaN
+    // the middle result is printed again as a line of the second sum
+    if (carried !== null && carried !== 0 && !sum.rows.some((r) => r.key === 'before' && figure(r.amount) === carried)) return NaN
+    carried = figure(last.amount)
+  }
+  const end = sums[sums.length - 1]!.rows.slice(-1)[0]!
+  if (end.label === 'You owe') return -figure(end.amount)
+  if (end.label === "You're owed" || end.label === 'More than you owed') return figure(end.amount)
+  return figure(end.amount) === 0 ? 0 : NaN
 }
 
 function snapshot(trip: Trip, stands: Map<string, number>, me: string) {
@@ -119,8 +169,11 @@ async function check(currency: string, variant: Variant, assistant: Assistant, f
       same('1 position on the equation', toMinorUnits(eq.position, currency))
       same('2 headline', said(eq.headline.kind, toMinorUnits(eq.headline.amount, currency)))
       if (eq.stale) fail('frozen a moment ago is never stale', me, 'stale', 'not stale')
-      same('3 sentence', sentenceSum(positionSentence(eq), currency))
-      same('4 last row of How this adds up', lastRow(eq))
+      const why = whySum(eq2.why, currency)
+      const paidSide = sentenceSum(positionSentence(eq), currency)
+      same('3 sentence and why line', why ? why.figure : paidSide)
+      if (why && !Number.isNaN(why.before) && paidSide !== why.before) fail('3 the why line starts from what the sentence adds up to', me, why.before, paidSide)
+      same('4 the printed rows of How this adds up', printedSums(eq))
 
       const by = computeMoneyPosition(expenses, rows, activeIds, me, currency, carryovers)
       const shown = visiblePairRows(by.perPerson, { frozen, square: eq2.square, toleranceMinor: 0 })

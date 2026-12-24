@@ -32,11 +32,11 @@ describe('disputeView', () => {
     expect(view(row('marked_paid', null), 'payer', true)).toEqual({ statusLine: null, actions: ['retract'], helpText: null })
     expect(view(row('suggested', null), 'payer').actions).toEqual([])
     expect(view(row('confirmed', null), 'payer').actions).toEqual([])
-    expect(ACTION_LABELS.retract).toBe("Undo — I haven't paid yet")
+    expect(ACTION_LABELS.retract).toBe("Take it back, I haven't sent it")
   })
   it('U2: the confirm text says so when an organizer recorded the payment', () => {
-    expect(retractConfirmBody('Tim')).toBe('Tim will be told.')
-    expect(retractConfirmBody('Tim', true)).toContain('An organiser recorded this payment as paid for you')
+    expect(retractConfirmBody('Tim')).toBe('It goes back to unpaid, and Tim will be told.')
+    expect(retractConfirmBody('Tim', true)).toContain('An organiser wrote this down for you')
     expect(retractConfirmBody('Tim', true)).toContain('Tim will be told')
   })
   it('D7: trip creators and site admins who are not on the roster get the same actions as organizers', () => {
@@ -47,7 +47,7 @@ describe('disputeView', () => {
     expect(view(row('marked_paid', 't'), 'p', plain.canManageTrip).actions).toEqual([])
   })
   it('disputed: receiver waits but can still confirm (no extra actions)', () => {
-    expect(view(row('marked_paid', 't'), 'rcv')).toEqual({ statusLine: "You said this hasn't arrived — waiting for Sam", actions: [], helpText: null })
+    expect(view(row('marked_paid', 't'), 'rcv')).toEqual({ statusLine: "You said this hasn't arrived. Sam has been told.", actions: [], helpText: null })
   })
   it('disputed: payer can ask again or retract', () => {
     expect(view(row('marked_paid', 't'), 'payer')).toEqual({ statusLine: "Tim says this hasn't arrived", actions: ['ask_again', 'retract'], helpText: null })
@@ -99,5 +99,5 @@ describe('D6: disputed payments pause Freeze / Unfreeze', () => {
     expect(disputedPayments(rows)).toHaveLength(1)
     expect(disputedPayments([])).toEqual([])
   })
-  it('has the agreed wording', () => expect(DISPUTED_PAYMENT_PAUSE).toBe('A payment is in question — sort that out first'))
+  it('has the agreed wording', () => expect(DISPUTED_PAYMENT_PAUSE).toBe("One payment hasn't arrived yet. Sort that out first."))
 })

@@ -24,7 +24,7 @@ describe('buildMoneyPositionView', () => {
     const v = run([expense('e1', 300, 'a')], [])
     expect(v.headline).toBe('You owe £100.00')
     expect(v.tone).toBe('owe')
-    expect(v.rows.map((r) => r.label)).toEqual(['You paid for the group', 'Your share of everything', 'So far you owe'])
+    expect(v.rows.map((r) => r.label)).toEqual(['Your share of everything', 'You owe'])
     expect(v.square).toBe(false)
   })
 
@@ -33,15 +33,18 @@ describe('buildMoneyPositionView', () => {
     expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
     expect(v.headline).not.toMatch(/You owe/)
     expect(v.tone).toBe('waiting')
-    expect(v.rows.some((r) => r.label === 'Sent, waiting for Sam to confirm' && r.amount === '£100.00')).toBe(true)
-    expect(v.rows[v.rows.length - 1]?.label).toBe('Nothing more to pay once confirmed')
+    const [first, second] = v.sums
+    expect(first!.rows.slice(-1)[0]).toMatchObject({ label: 'You owed', amount: '£100.00' })
+    expect(second!.heading).toBe("With what's not confirmed yet")
+    expect(second!.rows.map((r) => [r.sign, r.label, r.amount])).toEqual([['', 'You owed', '£100.00'], ['−', 'You sent Sam, not confirmed yet', '£100.00'], ['=', 'Nothing left to pay', '£0.00']])
   })
 
   it('part-sent: owe the rest, with the sent note', () => {
     const v = run([expense('e1', 300, 'a')], [settlement('s1', 'me', 'a', 40, 'marked_paid')])
     expect(v.headline).toBe('You owe £60.00')
-    expect(v.note).toBe('£40.00 sent, waiting for Sam to confirm')
-    expect(v.rows[v.rows.length - 1]).toMatchObject({ label: 'Still to pay', amount: '£60.00' })
+    expect(v.why).toBe("That's the £100.00 you owed, less £40.00 you sent Sam.")
+    expect(v.next).toBe("Sam hasn't confirmed the £40.00 yet. £60.00 is what's left once they do.")
+    expect(v.sums[1]!.rows.slice(-1)[0]).toMatchObject({ label: 'You owe', amount: '£60.00' })
   })
 
   it('square only when truly settled', () => {
@@ -89,7 +92,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
       })
     )
     expect(v.square).toBe(false)
-    expect(v.headline).toBe('Balances changed since they were frozen — ask the organiser to refresh')
+    expect(v.headline).toBe('The amounts have changed since they were frozen. Ask an organiser to bring them up to date.')
     expect(v.headline).not.toMatch(/square/)
     expect(v.footnote).toBeNull()
   })
@@ -106,7 +109,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
     expect(v.footnote).toBeNull()
   })
 
-  it('D1: a carried-over debt reads "Carried over from ...", not "Payments you received"', () => {
+  it('D1: a carried-over debt reads "From {trip}", not "Payments you received"', () => {
     const v = buildMoneyPositionView(
       explainMoneyPosition({
         expenses: [], settlements: [], participantUserIds: USERS, currentUserId: 'me', baseCurrency: 'GBP', names: NAMES,
@@ -114,7 +117,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
         carryoverTripNames: { x: 'Sicily' },
       })
     )
-    expect(v.rows.map((r) => r.label)).toContain('Carried over from Sicily (you owe Sam)')
+    expect(v.rows.map((r) => r.label)).toContain('From Sicily: you owed Sam')
     expect(v.rows.map((r) => r.label)).not.toContain('Paid back to you')
     expect(v.headline).toBe('You owe £20.00')
   })
@@ -128,7 +131,7 @@ describe('review D1/D2/D3/E1 in the view', () => {
       })
     )
     expect(v.headline).toBe('You owe £100.00')
-    expect(v.foreignNote).toBe("¥5,000 marked paid to Sam isn't counted above (different currency)")
+    expect(v.foreignNote).toBe("¥5,000 sent to Sam isn't in this sum, because it's in another currency.")
   })
 
   it('E1: the Today chip text (this headline) never says "You owe" for money already marked paid', () => {
@@ -140,10 +143,11 @@ describe('review D1/D2/D3/E1 in the view', () => {
     const dup = (id: string) => settlement(id, 'me', 'a', 100, 'marked_paid')
     const v = run([expense('e1', 300, 'a')], [dup('s1'), dup('s2')])
     expect(v.headline).toBe('£100.00 sent, waiting for Sam to confirm')
-    expect(v.note).toBe("Two payments of £100.00 to Sam look the same, so it's counted once until that's sorted out.")
-    expect(v.rows[v.rows.length - 1]).toMatchObject({ label: 'Nothing more to pay once confirmed', amount: null })
-    expect(v.rows.find((r) => r.key === 'ledger')).toMatchObject({ label: 'Before the payments still to confirm, you owed', amount: '£100.00' })
-    expect(v.settleHint).toBe('Some payments look recorded twice — check Settle up')
+    expect(v.why).toBe("That's everything you owed. Two payments of £100.00 look the same, so it's counted once until that's sorted out.")
+    expect(v.sums[1]!.rows.slice(-1)[0]).toMatchObject({ label: 'Nothing left to pay', amount: '£0.00' })
+    expect(v.sums[0]!.rows.slice(-1)[0]).toMatchObject({ label: 'You owed', amount: '£100.00' })
+    // the why line says it, so the hint row is not drawn too (141 1.3 rule 5)
+    expect(v.settleHint).toBeNull()
     expect(v.settleHintLink).toBe('?open=settle')
     expect(v.tone).toBe('waiting')
   })
@@ -175,16 +179,16 @@ describe('buildMoneyPositionView: unclaimed receipt value', () => {
 
   it('the payer gets the notice with a link per receipt and a memo row inside the share', () => {
     const v = run([dinner], [])
-    expect(v.unclaimedNotice?.text).toBe("£48.00 of your receipts isn't claimed yet — it's counted as yours until it's shared")
+    expect(v.unclaimedNotice?.text).toBe('Nobody has picked £48.00 of what you paid for. It counts as yours until somebody does.')
     expect(v.unclaimedNotice?.receipts).toEqual([{ key: 'din', label: 'Dinner at Le Bistrot', amount: '£48.00', claimCode: 'abc123' }])
-    expect(v.rows.map((r) => r.label)).toContain('includes receipts nobody has claimed yet, so it counts as yours for now')
+    expect(v.rows.find((r) => r.key === 'share')?.note).toBe('£48.00 of that is receipts nobody has picked from yet. They count as yours for now.')
     expect(v.headline).toBe("You're owed £72.00")
   })
 
   it('someone else on the receipt sees no notice', () => {
     const v = buildMoneyPositionView(explainMoneyPosition({ expenses: [dinner], settlements: [], participantUserIds: USERS, currentUserId: 'a', baseCurrency: 'GBP', names: NAMES }))
     expect(v.unclaimedNotice).toBeNull()
-    expect(v.rows.map((r) => r.key)).not.toContain('share-pending')
+    expect(v.rows.find((r) => r.key === 'share')?.note).toBeUndefined()
   })
 })
 
@@ -210,15 +214,14 @@ describe('visiblePairRows (frozen, all square)', () => {
 })
 
 describe('who has said they paid: the verb agrees', () => {
-  const waiting = (from: string[]) =>
-    run([expense('e1', 300, 'me')], from.map((f, i) => settlement(`s${i}`, f, 'me', 50, 'marked_paid'))).rows.find((r) => r.key === 'received-waiting')?.label
+  const why = (from: string[]) => run([expense('e1', 300, 'me')], from.map((f, i) => settlement(`s${i}`, f, 'me', 50 + i, 'marked_paid'))).why
 
-  it('one person says', () => expect(waiting(['a'])).toBe("Sam says they've paid you, confirm receipt"))
-  it('the same person twice still says', () => expect(waiting(['a', 'a'])).toBe("Sam says they've paid you, confirm receipt"))
-  it('several people say', () => expect(waiting(['a', 'b'])).toBe("2 people say they've paid you, confirm receipt"))
+  it('one person says', () => expect(why(['a'])).toBe("That's the £200.00 you were owed, less £50.00 Sam says they sent you."))
+  it('several payments are said one by one', () => expect(why(['a', 'b'])).toBe('Before these, you were owed £200.00. Sam says they sent you £50.00, not confirmed yet. Raine says they sent you £51.00, not confirmed yet.'))
   it('several people who have not received say', () => {
     const disputed = (id: string, to: string) => ({ ...settlement(id, 'me', to, 20, 'marked_paid'), receipt_disputed_at: '2027-01-03' }) as unknown as Settlement
     const v = run([expense('e1', 300, 'a')], [disputed('s1', 'a'), disputed('s2', 'b')])
-    expect(v.note).toContain("Sam and Raine say £40.00 hasn't arrived")
+    expect(v.note).toContain("Sam says it hasn't arrived.")
+    expect(v.note).toContain("Raine says it hasn't arrived.")
   })
 })

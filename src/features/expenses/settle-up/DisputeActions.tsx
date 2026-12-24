@@ -16,10 +16,12 @@ interface DisputeActionsProps {
   recordedOnBehalf?: boolean
   /** The payment was recorded with "Record a payment": there is no suggestion to go back to, so "I haven't paid yet" becomes "Remove this payment". */
   recordedByHand?: boolean
+  /** The viewer is the one who sent it: their button says they are taking it back, an organiser's says it is removed. */
+  sentByViewer?: boolean
 }
 
 /** The status line, quiet "It hasn't arrived", "ask again" and "I haven't paid yet" for one payment row. */
-export function DisputeActions({ tripId, settlementId, receiverName, view, recordedOnBehalf = false, recordedByHand = false }: DisputeActionsProps) {
+export function DisputeActions({ tripId, settlementId, receiverName, view, recordedOnBehalf = false, recordedByHand = false, sentByViewer = false }: DisputeActionsProps) {
   const { showToast } = useToast()
   const dispute = useReceiverDisputeReceipt(tripId)
   const askAgain = useAskReceiverAgain(tripId)
@@ -61,7 +63,7 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
               isLoading={(a === 'not_arrived' && dispute.isPending) || (a === 'ask_again' && askAgain.isPending)}
               onClick={() => run(a)}
             >
-              {a === 'retract' && recordedByHand ? 'Remove this payment' : ACTION_LABELS[a]}
+              {a === 'retract' && recordedByHand && !sentByViewer ? 'Remove this payment' : ACTION_LABELS[a]}
             </Button>
           ))}
         </div>
@@ -71,7 +73,7 @@ export function DisputeActions({ tripId, settlementId, receiverName, view, recor
       <Modal isOpen={confirmRetract} onClose={() => ((retract.isPending || removeRecorded.isPending) ? undefined : setConfirmRetract(false))} title={recordedByHand ? REMOVE_PAYMENT_TITLE : RETRACT_CONFIRM_TITLE} size="sm">
         <div className="space-y-4">
           <p className="text-body text-[var(--text-secondary)]">{recordedByHand ? removePaymentBody(receiverName, false) : retractConfirmBody(receiverName, recordedOnBehalf)}</p>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => setConfirmRetract(false)} disabled={retract.isPending || removeRecorded.isPending}>Keep it</Button>
             <Button
               variant={recordedByHand ? 'danger' : 'primary'}

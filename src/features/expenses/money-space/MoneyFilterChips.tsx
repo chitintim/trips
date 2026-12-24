@@ -33,7 +33,7 @@ export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilt
         My part
       </Chip>
       <Chip selected={filters.unclaimedOnly} onClick={() => onChange((f) => ({ ...f, unclaimedOnly: !f.unclaimedOnly }))}>
-        Not claimed
+        Not picked yet
       </Chip>
       <Chip selected={!!filters.category} onClick={() => setPicking(true)} aria-haspopup="dialog">
         {filters.category ? categoryLabel(filters.category) : 'Category'}

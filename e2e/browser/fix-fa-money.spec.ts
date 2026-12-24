@@ -152,6 +152,11 @@ test('"I\'ve paid this": the question takes the keyboard, and "Yes" leaves it on
 
 test('after "Freeze balances" the keyboard is on what replaced it; the two ways are one radio group', async ({ page, mock }) => {
   mock.db.expenses = mock.db.expenses.filter((e) => e.id !== ID.expReceipt)
+  // the two ways give different payments only where a debt goes through a third person: Gina paid for Pat
+  const taxi = mock.db.expenses.find((e) => e.id === ID.expTaxi)!
+  const lift = '00000000-0000-4000-9000-00000000fa11'
+  mock.db.expenses.push({ ...taxi, id: lift, paid_by: ID.gina, description: 'Lift passes', amount: 20, base_currency_amount: 20, participant_ids: [ID.pat] })
+  mock.db.expense_splits.push({ ...mock.db.expense_splits.find((s) => s.expense_id === ID.expTaxi)!, id: '00000000-0000-4000-9000-00000000fa12', expense_id: lift, user_id: ID.pat, amount: 20, base_currency_amount: 20 })
   mock.override({
     match: (t) => {
       if (t !== 'rpc/freeze_settlements') return false
@@ -174,7 +179,7 @@ test('after "Freeze balances" the keyboard is on what replaced it; the two ways 
   await page.keyboard.press('ArrowUp')
   await step.getByRole('button', { name: 'Freeze balances' }).press('Enter')
   await expect(step).toHaveCount(0)
-  await expect.poll(() => focused(page)).toContain('Balances frozen')
+  await expect.poll(() => focused(page)).toContain('Balances are frozen')
 })
 
 test('no answer to a save: the keyboard is on "Keep on this phone"', async ({ page, mock }) => {
@@ -195,10 +200,10 @@ test('a debt brought into another trip is not asked for again here', async ({ pa
   await page.goto(`${T}/money`)
   await expect(page.getByRole('heading', { name: 'All square' })).toBeVisible()
   await page.getByRole('button', { name: 'How this adds up' }).click()
-  await expect(page.getByRole('dialog', { name: 'How this adds up' })).toContainText(/Moved to .*you owed Olive/)
+  await expect(page.getByRole('dialog', { name: 'How this adds up' })).toContainText(/Now on .*you owed Olive/)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /^(Settle up|Open Settle up)/ }).first().click()
-  await expect(dialog(page).getByText('Moved to another trip. It is paid there, not here.')).toBeVisible()
+  await expect(dialog(page).getByText('This is on another trip now. Pay it there, not here.')).toBeVisible()
   await expect(dialog(page).getByRole('button', { name: "I've paid this" })).toHaveCount(0)
 })
 

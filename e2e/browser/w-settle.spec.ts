@@ -111,9 +111,9 @@ test('with no connection "I\'ve paid this" is there, unavailable, and says why',
 test('why this person: the sentence, and the person-by-person figures under it, closed', async ({ page, mock }) => {
   ginaPaysForPat(mock)
   await open(page, mock)
-  await expect(page.getByText('To save everyone transfers, you pay Olive the lot and they pass on what the others are due. Your total is the same.')).toBeVisible()
+  await expect(page.getByText('You pay Olive the lot, and they pass on what the others are due. That way there are fewer payments, and your total is the same.')).toBeVisible()
   await expect(page.getByText('You can pay now. If expenses change later, only the difference is left.')).toBeVisible()
-  const without = page.getByRole('button', { name: 'What you would pay without that' })
+  const without = page.getByRole('button', { name: "What you'd pay person by person" })
   await expect(without).toHaveAttribute('aria-expanded', 'false')
   await without.click()
   await expect(page.getByRole('dialog').getByText('£20.00')).toBeVisible()
@@ -122,7 +122,7 @@ test('why this person: the sentence, and the person-by-person figures under it, 
 
 test('nothing differs: nothing is said', async ({ page, mock }) => {
   await open(page, mock)
-  await expect(page.getByText(/To save everyone transfers/)).toHaveCount(0)
+  await expect(page.getByText(/fewer payments, and your total is the same|Payments are combined/)).toHaveCount(0)
 })
 
 test('the payee sends a reminder in two taps from Money, and copies who pays whom', async ({ page, mock }) => {
@@ -132,30 +132,30 @@ test('the payee sends a reminder in two taps from Money, and copies who pays who
   await open(page, mock, 'organiser')
   await page.getByRole('button', { name: 'Send a reminder' }).first().click()
   const origin = new URL(page.url()).origin
-  await expect(message(page)).toHaveValue(`Hi Gina, when you get a moment, could you send me £30.00 for Alpine Planning? How to pay me is here: ${origin}/${ID.tripPlan}?open=settle (as of 11 Jan)`)
+  await expect(message(page)).toHaveValue(`Hi Gina, when you get a moment, could you send me £30.00 for Alpine Planning? My payment details are in the app.\n${origin}/${ID.tripPlan}?open=settle`)
   await page.getByRole('dialog', { name: 'Remind Gina' }).getByRole('button', { name: 'Close' }).click()
 
   await page.getByRole('button', { name: 'Copy who pays whom' }).click()
-  await expect(message(page)).toHaveValue(`Who pays whom for Alpine Planning (as of 11 Jan):\nGina pays Olive £30.00\nPat pays Olive £15.00\n${origin}/${ID.tripPlan}?open=settle`)
+  await expect(message(page)).toHaveValue(`Alpine Planning, who pays whom as of 11 Jan:\nGina pays Olive £30.00\nPat pays Olive £15.00\nAlready paid? Mark it in the app and it drops off the list.\n${origin}/${ID.tripPlan}?open=settle`)
   expect(mock.writes.filter((w) => /settlement|record_payment|payment/.test(w.target))).toEqual([])
 })
 
 test('somebody who cannot freeze can ask, in a ready message', async ({ page, mock }) => {
   await open(page, mock)
-  await expect(page.getByText('Olive freezes balances once everything is in.')).toBeVisible()
+  await expect(page.getByText('Once everything is in, Olive freezes balances, so the amounts stay put. You can pay before that.')).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Fewest payments' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Ask them' }).click()
-  await expect(message(page)).toHaveValue(`Is everything in for Alpine Planning? If so, can you freeze balances so we all pay the final amounts? ${new URL(page.url()).origin}/${ID.tripPlan}?open=settle`)
+  await expect(message(page)).toHaveValue(`Hi Olive, I think everything is in for Alpine Planning. If you agree, could you tap Freeze balances in Settle up? Then the amounts stay put while we all pay.\n${new URL(page.url()).origin}/${ID.tripPlan}?open=settle`)
 })
 
 test('a finished trip that is not square shows the three steps', async ({ page, mock }) => {
   const trip = mock.db.trips.find((t) => t.id === ID.tripPlan)!
   Object.assign(trip, { start_date: '2020-01-01', end_date: '2020-01-08' })
   await open(page, mock, 'organiser')
-  const steps = page.getByRole('region', { name: 'Closing the books' })
+  const steps = page.getByRole('region', { name: "What's left to settle" })
   await expect(steps.getByRole('listitem')).toHaveCount(3)
-  await expect(steps).toContainText('1 Receipts claimed')
-  await expect(steps).toContainText('So everybody pays the same final amount')
+  await expect(steps).toContainText('1 Everybody has picked what they had')
+  await expect(steps).toContainText('So the amounts stay put while people pay')
   await expect(steps).toContainText('0 of 2 done')
   await expect(steps.getByRole('button', { name: 'Freeze balances' })).toBeVisible()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Freeze balances' })).toHaveCount(1)

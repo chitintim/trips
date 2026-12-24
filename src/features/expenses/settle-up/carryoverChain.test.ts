@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
-import { carryoverCandidateMinor } from './carryoverDedupe'
+import { carryOffers } from './carryOffers'
 import { carriedOutAsLines } from '../../../lib/money/carried'
 import { positions } from '../../../lib/money/position'
 
@@ -31,15 +31,16 @@ const expense = (trip: number, n: number, payer: string, minor: number, currency
 
 /** What one trip offers: the same function the screen uses. */
 const offered = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>
-  carryoverCandidateMinor({
-    ...trips[i]!,
-    carriedIn: carried.filter((c) => c.trip_id === `t${i}`),
-    carriedOut: carried.filter((c) => c.source_trip_id === `t${i}`),
-    participantIds: [ME, SAM],
-    baseCurrency: currency,
-    currentUserId: ME,
-    otherUserId: SAM,
-  })
+  carryOffers(
+    {
+      ...trips[i]!,
+      carryovers: [...carried.filter((c) => c.trip_id === `t${i}`), ...carriedOutAsLines(`t${i}`, carried, trips.map((_, n) => ({ id: `t${n}`, base_currency: currency })), [ME, SAM])],
+      participantIds: [ME, SAM],
+      baseCurrency: currency,
+      frozen: false,
+    },
+    ME,
+  ).get(SAM) ?? 0
 
 function run(seed: number, currency: 'GBP' | 'JPY') {
   const rand = random(seed)
@@ -89,14 +90,20 @@ function run(seed: number, currency: 'GBP' | 'JPY') {
       log.push(`reversed on t${i}`)
     }
     // Every trip's own figure (the headline, Settle up, and the database's ledger plus waiting payments) is what it would offer: nothing is asked for twice.
+    // The one difference: the database holds one carried line for each source trip and direction (already_carried), so what a trip still holds in a
+    // direction it has already sent on is owed there and is offered nowhere else.
+    let notOfferedAgain = 0
     const rows = trips.map((_, n) => ({ id: `t${n}`, base_currency: currency }))
     trips.forEach((t, n) => {
       const lines = [...carried.filter((c) => c.trip_id === `t${n}`), ...carriedOutAsLines(`t${n}`, carried, rows, [ME, SAM])]
       const stands = positions({ expenses: t.expenses, settlements: t.settlements, participantIds: [ME, SAM], baseCurrency: currency, carryovers: lines })
-      expect(stands.get(ME) ?? 0, `${seed}: t${n} asks for another figure: ${log.join(', ')}`).toBe(offered(trips, carried, n, currency))
+      const open = stands.get(ME) ?? 0
+      const sentOn = open !== 0 && carried.some((c) => c.source_trip_id === `t${n}` && c.from_user_id === (open > 0 ? SAM : ME))
+      if (sentOn) notOfferedAgain += open
+      expect(offered(trips, carried, n, currency), `${seed}: t${n} offers another figure than it asks for: ${log.join(', ')}`).toBe(sentOn ? 0 : open)
     })
     const total = trips.reduce((sum, _, n) => sum + offered(trips, carried, n, currency), 0)
-    expect(total + settled, `${seed}: offered + settled is not what was owed: ${log.join(', ')}`).toBe(owed)
+    expect(total + notOfferedAgain + settled, `${seed}: offered + settled is not what was owed: ${log.join(', ')}`).toBe(owed)
   }
 }
 
@@ -113,25 +120,23 @@ describe('debts carried between trips', () => {
   })
 })
 
-/**
- * EXPECTED TO FAIL until review/143 item 8 is done (re-walk fault 2, review/140 B1): the offer is worked out pair by pair, so a trip settled by the
- * fewest payments keeps a debt between two people who are square on it. When it passes, turn `it.fails` into `it`.
- */
+// Re-walk fault 2, review/140 B1: an offer worked out pair by pair kept a debt between two people who were square on a trip settled by the fewest payments.
 describe('a trip that is all square', () => {
-  it.fails('offers nothing to carry, however it was settled', () => {
+  it('offers nothing to carry, however it was settled', () => {
     const expense = (id: string, payer: string, owes: string) =>
       ({ id, trip_id: 't', paid_by: payer, amount: 30, currency: 'GBP', fx_rate: null, ai_parsed: false, status: null, line_items: [], claims: [], splits: [{ user_id: owes, amount: 30 }] }) as never
     // Anna paid for Ben, Ben paid for Cat: Cat paying Anna settles everybody
-    const open = carryoverCandidateMinor({
-      expenses: [expense('1', 'anna', 'ben'), expense('2', 'ben', 'cat')],
-      settlements: [{ id: 's', trip_id: 't', from_user_id: 'cat', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'confirmed' }] as never,
-      carriedIn: [],
-      carriedOut: [],
-      participantIds: ['anna', 'ben', 'cat'],
-      baseCurrency: 'GBP',
-      currentUserId: 'anna',
-      otherUserId: 'ben',
-    })
-    expect(open).toBe(0)
+    const open = carryOffers(
+      {
+        expenses: [expense('1', 'anna', 'ben'), expense('2', 'ben', 'cat')],
+        settlements: [{ id: 's', trip_id: 't', from_user_id: 'cat', to_user_id: 'anna', amount: 30, currency: 'GBP', status: 'confirmed' }] as never,
+        carryovers: [],
+        participantIds: ['anna', 'ben', 'cat'],
+        baseCurrency: 'GBP',
+        frozen: false,
+      },
+      'anna',
+    )
+    expect([...open]).toEqual([])
   })
 })

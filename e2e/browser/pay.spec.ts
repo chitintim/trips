@@ -46,7 +46,7 @@ test('each button opens exactly the built address, and nothing is written until 
   const name = (await paypal.textContent())!
   const amount = /£([0-9.]+)/.exec(name)![1]
   await expect(paypal).toHaveAttribute('rel', 'noopener noreferrer')
-  await expect(page.getByText('Trips never sees or moves your money.').first()).toBeVisible()
+  await expect(page.getByText(/The money goes straight to Olive, never through this app\./).first()).toBeVisible()
   await expect(page.getByText(/Olive.* changed how they'd like to be paid on/)).toBeVisible()
 
   await openLink(page, /with PayPal/)
@@ -162,8 +162,9 @@ test('a payment marked paid that is not what would be asked for now carries a no
   await signIn(page, mock, 'organiser')
   await page.goto(`/${ID.tripPlan}/money`)
   await page.getByRole('button', { name: 'Settle up', exact: true }).click()
-  const warning = page.getByRole('dialog').getByText(/^Without this payment, /)
+  // Olive is the one being paid: her card says what it means if it arrived and if it did not
+  const warning = page.getByRole('dialog').getByText(/^You were owed £[\d.,]+, so £[\d.,]+ of this is extra\./)
   await expect(warning).toBeVisible()
-  // drawn as the shared notice: its own tinted box with an icon
-  expect(await warning.evaluate((el) => getComputedStyle(el.closest('.rounded-card.flex')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  // drawn in its own tinted box
+  expect(await warning.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
 })

@@ -440,6 +440,8 @@ for (const width of [390, 320]) {
       await expect.poll(() => filledIn(tools)).toEqual(['Turn on'])
       await card.getByRole('button', { name: 'Not now' }).click()
       await expect(card).toHaveCount(0)
+      // "New to-do" moves up to where "Not now" was: the pointer left there would have it read in its hover colour.
+      await page.mouse.move(0, 0)
       await expect.poll(() => filledIn(tools)).toEqual(['New to-do'])
       expect(await tooSmallOrClose(tools)).toEqual({ small: [], close: [], sideways: 0 })
 

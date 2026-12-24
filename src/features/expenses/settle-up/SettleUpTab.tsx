@@ -409,10 +409,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       ])
       queryClient.setQueryData(queryKeys.settlements(trip.id), freshSettlements)
       const freshTrip = queryClient.getQueryData<Trip>(queryKeys.tripDetail(trip.id))
-      if (freshTrip?.settlement_snapshot) {
-        tellFrozenBy(freshTrip.settlement_snapshot_by)
-        return
-      }
+      // Frozen already: nothing is written, and the effect below says whose list this is (saying it here as well said it twice).
+      if (freshTrip?.settlement_snapshot) return
       if (unresolvedDuplicateGroups(freshSettlements, trip.base_currency).length > 0) throw new Error(FREEZE_BLOCKED_BY_DUPLICATES)
       if (disputedPayments(freshSettlements).length > 0) throw new Error(DISPUTED_PAYMENT_PAUSE)
 
@@ -496,9 +494,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   // somebody else froze while the step was open: it goes, and they are told whose list this now is
   useEffect(() => {
-    if (freezeStepOpen && isFrozen && !freezingNow.current) tellFrozenBy(trip.settlement_snapshot_by)
+    // `isFreezing`, not the ref: state is read at the same moment as `freezeStepOpen`, so a step this freeze has closed is never still seen open.
+    if (freezeStepOpen && isFrozen && !isFreezing) tellFrozenBy(trip.settlement_snapshot_by)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freezeStepOpen, isFrozen])
+  }, [freezeStepOpen, isFrozen, isFreezing])
 
   const handleUnfreeze = async () => {
     if (!user || freezeBlockedByDuplicates || freezeBlockedByDisputes) return

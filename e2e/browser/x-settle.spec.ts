@@ -75,11 +75,13 @@ test('unclaimed items are dealt with first, and then the freeze step opens with 
   expect(freezes(mock)).toHaveLength(0)
 })
 
-test('somebody else freezes while the step is open: told, and nothing is written', async ({ page, mock }) => {
+// Also with the trip the last of the re-reads to answer: then the screen turns frozen after the Freeze button's own work has seen it, and they were told twice.
+for (const slowTrip of [false, true]) test(`somebody else freezes while the step is open${slowTrip ? ', the trip the last to be re-read' : ''}: told once, and nothing is written`, async ({ page, mock }) => {
   answerFreeze(mock)
   await open(page, mock, 'organiser')
   await openStep(page)
   Object.assign(mock.db.trips.find((t) => t.id === ID.tripPlan)!, { settlement_snapshot: { transactions: [], balances: [] }, settlement_snapshot_by: ID.pat, settlement_snapshot_at: new Date().toISOString() })
+  if (slowTrip) await page.route(/\/rest\/v1\/trips\?/, async (route) => { await new Promise((r) => setTimeout(r, 500)); await route.fallback() })
   await step(page).getByRole('button', { name: 'Freeze balances' }).click()
   await expect(page.getByText('Pat froze the balances first. These are the payments listed.')).toBeVisible()
   await expect(step(page)).toHaveCount(0)

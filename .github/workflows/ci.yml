@@ -166,8 +166,9 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # The built app, signed in against a mocked backend (no real server is contacted). In four parts, each building the app once by the
-  # config's web server: in one job it needs about 22 minutes, more than the 20 it may take.
+  # The built app, signed in against a mocked backend (no real server is contacted). In eight parts, each building the app once by the
+  # config's web server. Parts follow the file order, so some hold only the iPhone WebKit project, the slowest here (about 4 s a test on
+  # two workers): in four parts such a one did not finish in the 20 minutes.
   e2e:
     needs: playwright-version
     runs-on: ubuntu-latest
@@ -175,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
       options: --user 1001 --ipc=host
@@ -186,8 +187,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: E2E browser pass (part ${{ matrix.shard }} of 4)
-        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/4 --reporter=list,html
+      - name: E2E browser pass (part ${{ matrix.shard }} of 8)
+        run: npx playwright test -c playwright.browser.config.ts --shard=${{ matrix.shard }}/8 --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
       - name: Keep the Playwright report when it fails

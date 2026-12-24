@@ -86,9 +86,10 @@ const wordFaults = (page: Page) =>
         while (getComputedStyle(box).display === 'inline' && box.parentElement) box = box.parentElement
         // A button's words have the whole button's room.
         box = el.closest<HTMLElement>('button, a[href]') ?? box
+        // The words' own lines: a dot or an icon beside them sits a pixel off and is not a second line.
         const range = document.createRange()
-        range.selectNodeContents(box)
-        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+        const rects = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim()).flatMap((n) => (range.selectNodeContents(n), [...range.getClientRects()]))
+        const lines = new Set(rects.map((r) => Math.round(r.top))).size
         const need = Math.min(8 * parseFloat(getComputedStyle(el).fontSize), 0.85 * inner(cardOf(el)))
         // One line holds all it says, however narrow.
         if (lines > 1 && box.getBoundingClientRect().width < need - 1) squeezed.push(`${own.slice(0, 40)} (${Math.round(box.getBoundingClientRect().width)} of ${Math.round(need)})`)

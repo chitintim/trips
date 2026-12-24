@@ -135,7 +135,7 @@ const preview = (mock: MockBackend, extra: Record<string, unknown>) =>
     body: [{ trip_name: 'Alpine Planning', location: 'Niseko', start_date: day(60), end_date: day(67), accent_seed: ID.tripPlan, estimated_cost: null, cost_currency: null, confirmed_count: 3, organizer_first_name: 'Olive', ...extra }],
   })
 
-const MEANS = ["Joining doesn't say you're coming. You answer that next.", 'Free, and nothing to install.', 'People on this trip can see your name, picture and email address.']
+const MEANS = ["Joining doesn't say you're coming. You answer that next.", "It's free, and it opens in your browser.", 'People on this trip can see your name, picture and email address.']
 
 test('the join page says what joining means, and nothing about places until the server does', async ({ page }) => {
   await page.goto('/join/ABCD1234')

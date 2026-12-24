@@ -160,7 +160,7 @@ test('Organiser tools at 320px: four views on one line, one reminder button per 
   expect(new Set(boxes.map((b) => b.top)).size, 'the four views share one line').toBe(1)
   expect(boxes.filter((b) => b.right > 320 || b.squeezed > 0), 'none is squeezed or off the screen').toEqual([])
 
-  const person = tools.getByRole('button', { name: /Person Number3.*overdue/ })
+  const person = tools.getByRole('button', { name: /Person Number3.*past their date/ })
   await expect(person).toHaveAttribute('aria-expanded', 'false')
   await expect(tools.getByRole('button', { name: /Send a reminder/ })).toHaveCount(0)
   await person.click()
@@ -310,27 +310,22 @@ test('an archived trip has no "After you reply": the to-dos sit under their own 
   await expect(sheet.getByRole('checkbox')).toHaveCount(0)
 })
 
-test('Waiting on: only the overdue count is red, any to-do can be reminded about, and names say who is left', async ({ page, mock }) => {
+test('Waiting on: nobody else’s lateness is red, any to-do can be reminded about, and names say who is left', async ({ page, mock }) => {
   addTodo(mock, 602, 'Send your passport number', { due_date: day(-5) })
   addTodo(mock, 603, 'Pack the adapters')
   await signIn(page, mock)
   await page.goto(`${T}?tab=console`)
   const tools = page.getByRole('dialog', { name: 'Organiser tools' })
-  const person = tools.getByRole('button', { name: /Pat Participant.*overdue/ })
-  const colours = await person.evaluate((b) => {
-    const red = b.querySelector('.text-meta span')!
-    return { line: getComputedStyle(red.parentElement!).color, red: getComputedStyle(red).color, words: red.textContent!.replace(/\s/g, ' ') }
-  })
-  expect(colours.words).toBe('1 overdue')
-  expect(colours.red).not.toBe(colours.line)
+  const person = tools.getByRole('button', { name: /Pat Participant.*past their date/ })
+  await expect(person).toContainText('1\u00a0past their date')
   // The picture is decoration beside the name: it says nothing to a screen reader.
   await expect(person.locator('span[aria-hidden="true"] > div').first()).toHaveText('P')
   await person.click()
   await tools.getByRole('button', { name: /Pack the adapters.*Send a reminder/ }).click()
-  await expect(page.getByRole('dialog', { name: 'Remind Pat Participant' })).toContainText('Pack the adapters')
+  await expect(page.getByRole('dialog', { name: 'Remind Pat Participant' })).toContainText('pack the adapters')
   await page.getByRole('dialog', { name: 'Remind Pat Participant' }).getByRole('button', { name: 'Close' }).click()
   await tools.getByRole('radio', { name: 'By item' }).or(tools.getByRole('tab', { name: 'By item' })).or(tools.getByRole('button', { name: 'By item' })).first().click()
-  await expect(tools.getByRole('button', { name: /Pack the adapters/ })).toContainText(/0 of \d+ done · Still to do: \w+, \w+ and \d+ more/)
+  await expect(tools.getByRole('button', { name: /Pack the adapters/ })).toContainText(/0 of \d+ done · Still to do: Olive, Pat and Gina/)
 })
 
 test('Reminder settings: the browser does not check the numbers, and a large stored one does not block a save', async ({ page, mock }) => {

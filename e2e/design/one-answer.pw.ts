@@ -42,14 +42,13 @@ function headline(text: string, place: string): Answer {
   const flat = text
     .replace(/’/g, "'")
     .replace(/\s+/g, ' ')
-    .replace(/Two payments of £[\d,.]+ (?:from|to) [^£]*?so it's counted once until that's sorted out\. ?/g, '')
+    .replace(/Two payments of £[\d,.]+ (?:(?:from|to) [^£]*?|look the same, )so it's counted once until that's sorted out\. ?/g, '')
     .replace(new RegExp(`${MONEY} (?:more is waiting for you to confirm\\.|of this is money you sent [^£]*?to confirm) ?`, 'g'), '')
     .replace(/(?:· )?Some payments look recorded twice — check Settle up ?/g, '')
     .replace(/Balances frozen since \w{3} \d{1,2} \w{3} ?/g, '')
-  for (const [pattern, says] of HEADLINES) {
-    const found = pattern.exec(flat)
-    if (found) return { says, amount: pounds(found[1]) }
-  }
+  const said = flat.replace(/(?:That's the|You were all square and|You didn't owe|You were owed £|You owed £)[^]*?(?:(?:they )?sent you|you sent \w+(?: \w+)?)[^.]*\. ?/g, '')
+  const first = HEADLINES.map(([pattern, says]) => ({ found: pattern.exec(said), says })).filter((x) => x.found).sort((a, b) => a.found!.index - b.found!.index)[0]
+  if (first) return { says: first.says, amount: pounds(first.found![1]) }
   if (/All square/i.test(flat)) return { says: 'square', amount: '£0.00' }
   throw new Error(`${place}: no amount read in: ${flat.slice(0, 500)}`)
 }
@@ -89,14 +88,14 @@ async function read(page: Page, mock: MockBackend, c: Case, who: Who): Promise<R
   await page.getByRole('button', { name: 'How this adds up' }).click()
   await quiet(page, mock)
   const sum = await lines(sheet(page))
-  const result = sum.split('The biggest parts')[0].split('=').at(-1)!
-  const toPay = /To settle up, (?:you pay (\w+)[^£]*|(\w+) [^£]*?pays you )£([\d,.]+?)\.(?: |$)/.exec(sum)
+  const result = await lines(sheet(page).locator('p.text-title'))
+  const toPay = /To settle up (?:.*?)(?:You pay (\w+) |(\w+) pays you )£([\d,.]+\d)/.exec(sum)
   put('sum', { ...headline(result, 'How this adds up'), person: toPay?.[1] ?? toPay?.[2] }, `${result} // ${toPay?.[0] ?? ''}`)
   if (toPay) out.sum.pair = pounds(toPay[3])
 
   await openSettleUp(page, mock)
   const settle = await lines(sheet(page))
-  const mine = headline(settle.slice(0, 200), 'Settle up')
+  const mine = headline(settle.slice(0, 260), 'Settle up')
   // The suggested row between these two people, if there is one.
   const name = NAME[other(who)]
   const row = new RegExp(`pay ${name}[^£]{0,30}£([\\d,.]+)|${name}[^£]{0,30} pays you £([\\d,.]+)`).exec(settle)
@@ -123,7 +122,7 @@ async function reminder(page: Page, mock: MockBackend, c: Case, about: Who): Pro
   const settle = await lines(sheet(page))
   if (!(await buttons.count())) {
     // With a pair that looks recorded twice, Settle up offers nothing for either person until it is sorted out, and says so.
-    if (/look like the same payment recorded twice/.test(settle)) return { answer: 'none offered (look-alike)', says: 'square', amount: '', text: '' }
+    if (/Is this one payment or two\?|look the same/.test(settle)) return { answer: 'none offered (look-alike)', says: 'square', amount: '', text: '' }
     expect(settle, 'no reminder button, so nothing should be owed to the sender by this person').not.toMatch(new RegExp(`${NAME[about]}[^£]{0,30} pays you`))
     return { answer: 'none (nothing to ask)', says: 'square', amount: '', text: '' }
   }
@@ -131,7 +130,7 @@ async function reminder(page: Page, mock: MockBackend, c: Case, about: Who): Pro
   const payers = [...settle.matchAll(/(\w+)(?: [^\s£]+){0,3}? pays you £/g)].map((m) => m[1])
   await buttons.nth(Math.max(0, payers.indexOf(NAME[about]))).click()
   const text = await sheet(page).getByRole('textbox', { name: 'Message' }).inputValue()
-  const found = /^Hi (\w+), when you get a moment, could you send me £([\d,.]+) /.exec(text)
+  const found = /^Hi (\w+), when you get a moment, could you send me (?:the other )?£([\d,.]+) /.exec(text)
   expect(found, text).not.toBeNull()
   expect(found![1]).toBe(NAME[about])
   const a: Answer = { says: 'owes', amount: pounds(found![2]), person: NAME[other(about)] }

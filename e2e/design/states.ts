@@ -344,7 +344,7 @@ const offered = (mock: MockBackend) => void (japow(mock.db).capacity_limit = 9)
 
 const STEPS: Record<string, Step> = {
   'stand-offer-live': { before: ({ mock }) => offered(mock) },
-  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'No signal: it is kept on this phone until you add it.') } },
+  'today-add-expense-no-signal': { act: async (c) => { await see(c, /You owe/); await offline(c); await into(c, 'It is kept on this phone until you add it.') } },
   'profile-emails-from-link': { act: sheet },
   'organise-emails-group-message': {
     before: ({ mock }) => void mock.db.notifications.push({ ...mock.db.notifications[0], id: uid(30), kind: 'group_update', dedupe_key: 'gu', sent_at: at(-0.01), channel: 'email', status: 'sent', detail: null }),
@@ -466,13 +466,13 @@ const STEPS: Record<string, Step> = {
       await sheet(c)
       archived(c.mock.db)
       await wake(c.page)
-      await see(c, /Somebody else has just archived/)
+      await see(c, /Somebody did it just before you/)
     },
   },
 
   'money-sum-organiser': { act: (c) => open(c, /How this adds up/) },
   'money-sum-participant': { act: (c) => open(c, /How this adds up/) },
-  'money-person-ledger-waiting': { act: async (c) => { await open(c, /How this adds up/); await press(c, /Jun Tanaka/); await into(c, /waiting for you to confirm/) } },
+  'money-person-ledger-waiting': { act: async (c) => { await open(c, /How this adds up/); await press(c, /Between you and each person/); await press(c, /Jun Tanaka/); await into(c, /not confirmed yet/) } },
   'money-read-plain': { act: (c) => openExpense(c, 'Goggles bulk order') },
   'money-read-foreign': { act: (c) => openExpense(c, 'Ramen crawl booking fee') },
   'money-read-itemised': { act: sheet },
@@ -484,8 +484,8 @@ const STEPS: Record<string, Step> = {
     act: async (c) => into(c, /Dolomites 2026|carried/i),
   },
 
-  'settle-why-this-person': { before: ({ mock }) => why(mock.db), act: async (c) => { await settleUp(c); await into(c, 'What you would pay without that') } },
-  'settle-why-open': { before: ({ mock }) => why(mock.db), act: async (c) => { await settleUp(c); await press(c, 'What you would pay without that'); await into(c, '1 other payment') } },
+  'settle-why-this-person': { before: ({ mock }) => why(mock.db), act: async (c) => { await settleUp(c); await into(c, "What you'd pay person by person") } },
+  'settle-why-open': { before: ({ mock }) => why(mock.db), act: async (c) => { await settleUp(c); await press(c, "What you'd pay person by person"); await into(c, '1 other payment') } },
   'settle-did-you-pay': { before: payHandles, act: async (c) => { await settleUp(c); await press(c, "I've paid this"); await into(c, /Did you pay/) } },
   'settle-amount-changed': {
     before: payHandles,
@@ -507,21 +507,21 @@ const STEPS: Record<string, Step> = {
   'did-you-pay-no-signal': { before: payHandles, act: async (c) => { await settleUp(c); await press(c, "I've paid this"); await offline(c); await into(c, 'Needs signal') } },
   'settle-payer-frozen': {
     before: ({ mock }) => void Object.assign(japow(mock.db), { settlement_snapshot: { transactions: [], balances: [], created_at: at(-1) }, settlement_snapshot_at: at(-1), settlement_snapshot_by: P.olivia }),
-    act: async (c) => { await settleUp(c); await into(c, /Totals are locked/) },
+    act: async (c) => { await settleUp(c); await into(c, /Nobody can add or change an expense/) },
   },
   'settle-remind-sheet': { before: payHandles, act: async (c) => { await settleUp(c); await press(c, 'Send a reminder'); await await idle(c.page) } },
   'settle-who-pays-whom': { act: async (c) => { await settleUp(c); await press(c, 'Copy who pays whom'); await idle(c.page) } },
   'settle-ask-them': { act: async (c) => { await settleUp(c); await press(c, 'Ask them'); await idle(c.page) } },
-  'settle-finished-organiser': { act: async (c) => { await settleUp(c); await into(c, 'Receipts claimed') } },
-  'settle-finished-member': { act: async (c) => { await settleUp(c); await into(c, 'Receipts claimed') } },
+  'settle-finished-organiser': { act: async (c) => { await settleUp(c); await into(c, 'Everybody has picked what they had') } },
+  'settle-finished-member': { act: async (c) => { await settleUp(c); await into(c, 'Everybody has picked what they had') } },
   'record-payment-other-currency': { act: async (c) => { await open(c, /Record a payment/); await press(c, 'Paid in another currency?'); await dialog(c.page).getByLabel('I paid ¥').fill('5500'); await into(c, /I paid/) } },
-  'settle-payment-rows': { act: async (c) => { await settleUp(c); await into(c, 'Waiting to be confirmed') } },
+  'settle-payment-rows': { act: async (c) => { await settleUp(c); await into(c, 'Not confirmed yet') } },
   'settle-other-trips': {
     before: ({ mock }) => void (mock.db.settlements = mock.db.settlements.filter((s) => s.trip_id !== D.dolomites), Object.assign(dolomites(mock.db), { settlement_snapshot: null, settlement_snapshot_at: null, settlement_snapshot_by: null })),
-    act: async (c) => { await settleUp(c); await tap(c, 'Unsettled from other trips', button(dialog(c.page), /from other trips/)); await into(c, 'Add to this trip') },
+    act: async (c) => { await settleUp(c); await tap(c, 'Not settled on other trips', button(dialog(c.page), /on other trips/)); await into(c, 'Add to this trip') },
   },
   'confirm-payment-not-received': { act: async (c) => into(c, "No, I haven't received it") },
-  'settle-freeze-before-unfreezing': { act: async (c) => { await sheet(c); await into(c, /Before unfreezing/) } },
+  'settle-freeze-before-unfreezing': { act: async (c) => { await sheet(c); await into(c, /If you unfreeze/) } },
 
   'form-last-currency': {
     act: async (c) => {
@@ -547,13 +547,13 @@ const STEPS: Record<string, Step> = {
       await into(c, 'Paying for a guest as well? Give yourself 2 shares.')
     },
   },
-  'form-same-as-last-time': { before: ({ mock }) => lastSplit(mock.db, [P.olivia, P.priya]), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Same as last time/) } },
-  'form-same-as-last-time-eight': { before: ({ mock }) => lastSplit(mock.db, [P.olivia, P.priya, P.alex, P.siobhan, P.barty, P.elif, P.marcus]), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Same as last time/) } },
-  'form-leave-them-out': { before: ({ mock }) => void travel(mock.db, P.jun, '2027-01-27', '14:00:00'), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Leave them out\?/) } },
+  'form-same-as-last-time': { before: ({ mock }) => lastSplit(mock.db, [P.olivia, P.priya]), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Split it like last time/) } },
+  'form-same-as-last-time-eight': { before: ({ mock }) => lastSplit(mock.db, [P.olivia, P.priya, P.alex, P.siobhan, P.barty, P.elif, P.marcus]), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Split it like last time/) } },
+  'form-leave-them-out': { before: ({ mock }) => void travel(mock.db, P.jun, '2027-01-27', '14:00:00'), act: async (c) => { await add(c); await amount(c).fill('90'); await title(c).fill('Taxi'); await into(c, /Were they part of it\?/) } },
   'form-no-signal-foreign': { act: async (c) => { await addOffline(c); if (await dialog(c.page).getByRole('button', { name: 'Currency: GBP' }).count()) await chooseYen(c); await amount(c).fill('4800'); await title(c).fill('Ramen'); await see(c, 'Keep on this phone') } },
   'form-no-answer': {
     before: async ({ page }) => { await page.route('**/rest/v1/rpc/save_expense', (route) => route.abort()) },
-    act: async (c) => { await add(c); await amount(c).fill('48'); await title(c).fill('Ramen'); await submit(c).click(); await see(c, 'No answer. Keep it on this phone?') },
+    act: async (c) => { await add(c); await amount(c).fill('48'); await title(c).fill('Ramen'); await submit(c).click(); await see(c, /We couldn't tell if that saved\./) },
   },
   'form-already-added': {
     act: async (c) => {
@@ -570,7 +570,7 @@ const STEPS: Record<string, Step> = {
       await amount(c).fill('48')
       await title(c).fill('Ramen')
       await submit(c).click()
-      await see(c, 'No answer. Keep it on this phone?')
+      await see(c, /We couldn't tell if that saved\./)
       await amount(c).fill('52')
       await press(c, 'Try again')
       await see(c, /This was already added as/)
@@ -727,8 +727,8 @@ const STEPS: Record<string, Step> = {
   'people-reply-first-step': { before: ({ mock }) => addOpenTrip(mock.db), act: sheet },
   'people-reply-im-in-terms': { before: ({ mock }) => { addOpenTrip(mock.db); mock.db.bookings.push({ ...mock.db.bookings[0], id: uid(60), trip_id: D.annecy, expense_id: null, timeline_event_id: null, option_id: null, place_id: null, status: 'paid' }) }, act: async (c) => rsvp(c, /^I.m in/) },
   'people-reply-not-sure': { before: ({ mock }) => addOpenTrip(mock.db), act: async (c) => { await rsvp(c, /^Not sure yet/); await press(c, 'A date'); await press(c, 'Someone else'); await into(c, 'Everyone on the trip can see this.') } },
-  'people-youre-going': { act: async (c) => { await onPage(c, /^Change my reply/); await into(c, /You currently owe/) } },
-  'people-cancel-my-place': { act: async (c) => { await onPage(c, /^Change my reply/); await press(c, "Can't make it: cancel my place"); await into(c, /You currently owe/) } },
+  'people-youre-going': { act: async (c) => { await onPage(c, /^Change my reply/); await into(c, /At the moment you owe/) } },
+  'people-cancel-my-place': { act: async (c) => { await onPage(c, /^Change my reply/); await press(c, "Can't make it: cancel my place"); await into(c, /At the moment you owe/) } },
   'people-reminded': { before: ({ mock }) => void mock.db.notifications.push({ ...mock.db.notifications[0], id: uid(61), user_id: P.nora, kind: 'pending_rsvp', sent_at: at(-2), status: 'sent' }), act: async (c) => into(c, /reminded 3 days ago/) },
   'people-sheet-organiser': { act: (c) => person(c, 'Alexander') },
   'people-sheet-member': { act: (c) => person(c, 'Alexander') },
@@ -765,7 +765,7 @@ const STEPS: Record<string, Step> = {
     act: async (c) => {
       await consoleView(c, /By item/)
       await tap(c, 'an item', button(dialog(c.page), /passport number|travel insurance/))
-      await press(c, 'One message to everybody')
+      await press(c, 'One message to the group')
       await sheet(c)
     },
   },
@@ -798,10 +798,10 @@ const STEPS: Record<string, Step> = {
 
   'claim-nothing-tapped': { act: async (c) => into(c, "That's everything") },
   'claim-how-sharing-works': { act: async (c) => { await onPage(c, 'How sharing works'); await into(c, /Tokyo/) } },
-  'claim-kept-picks': { act: async (c) => { await claimTap(c, /Increase claimed quantity for Gyoza/); await c.page.waitForTimeout(400); await c.page.reload(); await idle(c.page); await into(c, /Your picks were kept/) } },
+  'claim-kept-picks': { act: async (c) => { await claimTap(c, /One more Gyoza/); await c.page.waitForTimeout(400); await c.page.reload(); await idle(c.page); await into(c, /Your picks were kept/) } },
   'claim-not-saved': {
     act: async (c) => {
-      await claimTap(c, /Increase claimed quantity for Gyoza/)
+      await claimTap(c, /One more Gyoza/)
       c.steps.push('the payer closes the receipt meanwhile')
       Object.assign(c.mock.db.expenses.find((e) => e.id === D.expPendingClaim)!, { claims_closed_at: new Date().toISOString() })
       await wake(c.page)
@@ -814,7 +814,7 @@ const STEPS: Record<string, Step> = {
       const line = mock.db.expense_line_items.find((l) => l.expense_id === D.expPendingClaim && l.name_english === 'Gyoza plate')!
       for (const [i, u, q, m] of [[0, P.marcus, 2, 1400], [1, P.alex, 1, 700]] as const) mock.db.expense_item_claims.push({ ...base, id: uid(70 + i), line_item_id: line.id, user_id: u, quantity_claimed: q, amount_owed: m, created_by: u })
     },
-    act: async (c) => into(c, /paid, so ask them/),
+    act: async (c) => into(c, /picked this\./),
   },
   'claim-original-shown': { act: async (c) => { await onPage(c, 'Show the original'); await into(c, /カツカレー/) } },
   'receipt-link-no-signal': { act: async (c) => { await idle(c.page); await offline(c); await into(c, /No signal/) } },
@@ -903,7 +903,7 @@ const STEPS: Record<string, Step> = {
     },
   },
   'freeze-section': { before: ({ mock }) => chain(mock.db), act: async (c) => { await settleUp(c); await into(c, /^Freeze balances/) } },
-  'freeze-leftovers': { act: async (c) => { await settleUp(c); await press(c, 'Freeze balances'); await into(c, 'Share leftovers and continue') } },
+  'freeze-leftovers': { act: async (c) => { await settleUp(c); await press(c, 'Freeze balances'); await into(c, 'Share it out, then freeze') } },
   'freeze-somebody-just-after': {
     before: ({ mock }) => {
       chain(mock.db)
@@ -911,8 +911,8 @@ const STEPS: Record<string, Step> = {
     },
     act: async (c) => { await freezeStep(c); await press(c, 'Freeze balances'); await see(c, /froze the balances just after you/) },
   },
-  'settle-without-this-payment': { before: ({ mock }) => { chain(mock.db); answerFreeze(mock) }, act: async (c) => { await payBack(c); await settleUp(c); await into(c, /Without this payment/) } },
-  'money-without-this-payment': { before: ({ mock }) => { chain(mock.db); answerFreeze(mock) }, act: async (c) => { await payBack(c); await into(c, /Without this payment/) } },
+  'settle-without-this-payment': { before: ({ mock }) => { chain(mock.db); answerFreeze(mock) }, act: async (c) => { await payBack(c); await settleUp(c); await into(c, /This is part of it|more than needed|expecting a payment|this is extra|left to come|would be money to pay back/) } },
+  'money-without-this-payment': { before: ({ mock }) => { chain(mock.db); answerFreeze(mock) }, act: async (c) => { await payBack(c); await into(c, /this is extra|left to come|would be money to pay back/) } },
   'payment-details-hidden-member': { before: ({ mock }) => { simpleMoney(mock.db); mock.hiddenPayees.add(P.olivia) }, act: async (c) => { await settleUp(c); await into(c, /Ask an organiser/) } },
   'payment-details-hidden-record': { before: ({ mock }) => { simpleMoney(mock.db); mock.hiddenPayees.add(P.olivia) }, act: async (c) => { await settleUp(c); await press(c, 'Record a payment'); await sheet(c) } },
   'payment-details-hidden-organiser': { before: ({ mock }) => { simpleMoney(mock.db, [P.marcus]); mock.hiddenPayees.add(P.olivia) }, act: async (c) => { await settleUp(c); await into(c, /Ask Olivia how to pay/) } },
@@ -946,10 +946,10 @@ const STEPS: Record<string, Step> = {
       await moveAndTell(c)
       await field(c, 'Message').fill('New dates. The door is 4471.')
       await press(c, 'Put it in the next daily email')
-      await into(c, /That message has a saved code or number in it/)
+      await into(c, /This has a door code or booking number in it/)
     },
   },
-  'today-frozen-since': { act: async (c) => into(c, /Balances frozen since/) },
+  'today-frozen-since': { act: async (c) => into(c, /Balances are frozen/) },
 
   'people-not-joined': { before: ({ mock }) => void mock.notJoined.add(P.nora), act: async (c) => into(c, /hasn't joined yet/) },
   'people-not-joined-sheet': { before: ({ mock }) => { mock.notJoined.add(P.nora); link(mock.db) }, act: (c) => person(c, 'Nora') },

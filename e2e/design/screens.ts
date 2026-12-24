@@ -249,7 +249,7 @@ const FIRST: Screen[] = [
     viewer: 'organiser',
     url: `${J}/people`,
     act: async (c) => {
-      await tap(c, 'Replies that depend on others', button(c.page, /depend on others/i))
+      await tap(c, 'Coming if somebody else is', button(c.page, /coming if somebody else/i))
       await sheet(c)
     },
   },

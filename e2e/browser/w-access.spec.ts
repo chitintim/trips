@@ -6,7 +6,7 @@ import type { MockBackend } from '../support/mock'
 const T = `/${ID.tripPlan}`
 const KEPT = "Your picks were kept. Save them when you're ready."
 
-const more = (page: Page, item: string) => page.getByRole('button', { name: `Increase claimed quantity for ${item}` })
+const more = (page: Page, item: string) => page.getByRole('button', { name: `One more ${item}` })
 const lineOf = (page: Page, item: string) => page.getByRole('listitem').filter({ hasText: item })
 const receipt = (mock: MockBackend) => mock.db.expenses.find((e) => e.id === ID.expReceipt)!
 const line = (mock: MockBackend, name: string) => mock.db.expense_line_items.find((l) => l.name_english === name)!
@@ -62,7 +62,7 @@ test('picks not yet saved come back after a reload, and are forgotten once saved
 
   claim(mock, ID.pat, 'Yakitori', 1, 10)
   await page.getByRole('button', { name: 'Save my items' }).click()
-  await expect(page.getByText('Your claims are saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await reload(page)
   await expect(page.getByText('You: 1/2')).toBeVisible()
   await expect(page.getByText(KEPT)).toHaveCount(0)
@@ -106,7 +106,7 @@ test('somebody else claims the same item while my picks wait: the line says so a
   await more(page, 'Ramen').click()
   claim(mock, ID.olive, 'Yakitori', 2, 20)
   await page.getByRole('button', { name: 'Save my items' }).click()
-  await expect(lineOf(page, 'Yakitori').getByText('Not saved: somebody else has claimed this. Take yours off to save the rest.')).toBeVisible()
+  await expect(lineOf(page, 'Yakitori').getByText('Not saved: somebody picked this just before you. Take yours off to save the rest.')).toBeVisible()
   await expect(page.getByText('You: 1/2')).toHaveCount(2)
   await expect(lineOf(page, 'Ramen').getByText(/^Not saved/)).toHaveCount(0)
   await reload(page)
@@ -130,7 +130,7 @@ test('an item somebody claimed part of on their own has no share button and says
   claim(mock, ID.gina, 'Yakitori', 1, 6.67)
   await signIn(page, mock, 'participant')
   await page.goto(`/claim/${CLAIM_CODE}`)
-  await expect(lineOf(page, 'Yakitori').getByText('Olive and Gina have claimed this. Olive paid, so ask them to change it.')).toBeVisible()
+  await expect(lineOf(page, 'Yakitori').getByText('Olive and Gina picked this. If that\'s not right, Olive can change it.')).toBeVisible()
   await expect(lineOf(page, 'Yakitori').getByRole('button', { name: 'I had some of this too' })).toHaveCount(0)
 })
 

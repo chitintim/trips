@@ -261,9 +261,10 @@ test('somebody else archives while the sheet is open: the person is told, and no
     window.dispatchEvent(new Event('focus'))
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  await expect(confirm.getByText(/Somebody else has just archived/)).toBeVisible({ timeout: 15_000 })
-  await expect(confirm.getByRole('button', { name: 'Unarchive' })).toHaveCount(0)
-  await expect(confirm.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(0)
+  const done = page.getByRole('dialog', { name: 'Already archived' })
+  await expect(done.getByText("Somebody did it just before you. There's nothing left to do.")).toBeVisible({ timeout: 15_000 })
+  await expect(done.getByRole('button', { name: 'Unarchive' })).toHaveCount(0)
+  await expect(done.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(0)
   expect(mock.writesTo('rpc/set_trip_archived')).toHaveLength(0)
 })
 

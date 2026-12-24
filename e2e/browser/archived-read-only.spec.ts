@@ -130,7 +130,7 @@ test('frozen balances: no new expense and no hand-recorded payment is offered', 
   const gone = [/record a payment/i, /add expense/i]
   for (const name of gone) await expect(page.getByRole('button', { name }).filter({ visible: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Open Settle up' }).click()
-  await expect(page.getByRole('dialog').getByText('Balances frozen', { exact: false })).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Balances are frozen', { exact: false })).toBeVisible()
   for (const name of gone) await expect(page.getByRole('dialog').getByRole('button', { name })).toHaveCount(0)
 })
 

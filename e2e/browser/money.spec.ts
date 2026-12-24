@@ -274,14 +274,13 @@ for (const who of ['organiser', 'participant'] as const) {
     await page.getByRole('button', { name: 'Settle up', exact: true }).click()
     await page.getByRole('button', { name: 'My statement' }).click()
     const sheet = page.getByRole('dialog', { name: /Statement for/ })
-    const headline = (await sheet.locator('p').filter({ hasText: /^(You are owed|You're owed|You owe|All square)/ }).first().textContent())!
-    const net = (await sheet.locator('dt:text-is("Net") + dd').textContent())!
-    expect(net).toBe(headline)
-    expect(headline.replace(/^You are owed/, "You're owed")).toContain(shown)
-    // The four lines really add up to the net.
-    const amount = async (label: string) => Math.round(Number((await sheet.locator(`dt:text-is("${label}") + dd`).textContent())!.replace(/[^\d.-]/g, '')) * 100)
-    const total = (await amount('Paid for the group')) - (await amount('Your share of expenses')) + (await amount('Payments made')) - (await amount('Payments received'))
-    expect(Math.abs(total)).toBe(Math.round(Number(net.replace(/[^\d.]/g, '')) * 100))
+    const headline = (await sheet.getByTestId('statement-net').textContent())!
+    expect(headline).toContain(shown)
+    // The printed rows really add up to the last one, which is that figure.
+    const rows = await sheet.locator('[aria-labelledby="stmt-totals"] li').evaluateAll((all) => all.map((li) => ({ sign: li.children[1].textContent, label: li.children[0].textContent, minor: Math.round(Number(li.children[3].textContent!.replace(/[^\d.]/g, '')) * 100) })))
+    const last = rows.pop()!
+    expect(rows.reduce((sum, r) => sum + (r.sign === '−' ? -r.minor : r.minor), 0)).toBe(last.minor)
+    expect(`${last.label} ${headline.replace(/^[^£]*/, '')}`).toBe(headline)
   })
 }
 

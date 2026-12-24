@@ -41,7 +41,8 @@ for (const nn of [96, 125]) {
     expect(await writes.count()).toBeGreaterThan(0)
     for (const control of await writes.all()) await expect(control).toHaveAttribute('aria-disabled', 'true')
     if (nn === 125) {
-      for (const name of ['Settle up', 'Record a payment']) await expect(page.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
+      // Settle up opens a page that can be read with no signal (142 2.3)
+      await expect(page.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('aria-disabled', 'true')
       // A tap does nothing: no sheet opens.
       await page.getByRole('button', { name: 'Record a payment' }).click({ force: true })
       await expect(page.getByRole('dialog')).toHaveCount(0)

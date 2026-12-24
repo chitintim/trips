@@ -173,6 +173,14 @@ test('with no signal "I\'ve paid this" and "Record a payment" say so, and nothin
   await expect(record).toHaveAccessibleDescription(/Needs signal/)
   // said by each control where it is, and no loose line beside them: under "I've paid this" and on the "Record a payment" row
   await expect(sheet.getByText('Needs signal', { exact: true })).toHaveCount(2)
+  // A forced click does not wait for the sheet to stop moving, and while it slides in the tap can land on a neighbour.
+  let last = -1
+  await expect.poll(async () => {
+    const y = (await record.boundingBox())?.y ?? -1
+    const still = y === last
+    last = y
+    return still
+  }, { intervals: [250] }).toBe(true)
   await paid.click({ force: true })
   await record.click({ force: true })
   await expect(page.getByRole('region', { name: 'Did you pay?' })).toHaveCount(0)

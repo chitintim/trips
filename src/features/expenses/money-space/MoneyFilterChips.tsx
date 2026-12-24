@@ -40,7 +40,7 @@ export function MoneyFilterChips({ filters, onChange, currentUserId }: MoneyFilt
         <Icon name="down" size={20} className="ml-1 inline align-text-bottom" />
       </Chip>
       <Modal isOpen={picking} onClose={() => setPicking(false)} title="Category" size="sm">
-        <div className="-mx-4">
+        <div className="-mx-[16px]">
           <Row title="All categories" trailing={check(!filters.category)} chevron={false} onClick={() => pick(null)} />
           {ALL_CATEGORIES.map((c) => (
             <Row key={c} leading={<Icon name={categoryIcon(c)} />} title={categoryLabel(c)} trailing={check(filters.category === c)} chevron={false} onClick={() => pick(c)} />

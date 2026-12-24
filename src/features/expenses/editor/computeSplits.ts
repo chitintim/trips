@@ -8,6 +8,7 @@
  */
 import { toMinorUnits, fromMinorUnits, largestRemainderDistribute } from '../../../lib/money'
 import { parseDecimalInput } from '../../../lib/money/parseMoneyInput'
+import { storedDecimals } from '../../../lib/money/settleSupport'
 import { computeNightsWeights, nightsWeightsToWeightArray } from '../lib/nightsWeighting'
 import type { TimelineEvent } from '../../../types'
 import type { SplitEntry } from './wizardState'
@@ -62,7 +63,10 @@ export function hasUnreadableEntry(mode: 'custom' | 'percentage' | 'shares', ent
  */
 export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
   const { mode, amountMajor, currency, participantIds } = input
-  const totalMinor = toMinorUnits(amountMajor, currency)
+  // Shared out in the smallest step the database keeps, so that what the screen says is what is stored (a dinar has three places, a stored amount two).
+  const places = storedDecimals(currency)
+  const totalMinor = Math.round(amountMajor * 10 ** places)
+  const major = (minor: number) => minor / 10 ** places
 
   if (participantIds.length === 0) return []
 
@@ -70,7 +74,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, participantIds.map(() => 1))
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: fromMinorUnits(shares[i], currency),
+      amountMajor: major(shares[i]),
       percentage: null,
       shares: null,
     }))
@@ -84,7 +88,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, weights)
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: fromMinorUnits(shares[i], currency),
+      amountMajor: major(shares[i]),
       percentage: null,
       shares: weights[i],
     }))
@@ -100,7 +104,7 @@ export function computeSplits(input: ComputeSplitsInput): ComputedSplit[] {
     const shares = largestRemainderDistribute(totalMinor, percents)
     return participantIds.map((userId, i) => ({
       userId,
-      amountMajor: fromMinorUnits(shares[i], currency),
+      amountMajor: major(shares[i]),
       percentage: percents[i],
       shares: null,
     }))

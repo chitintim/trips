@@ -43,6 +43,10 @@ import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { computeBalances, findFreezeBlockingReceipts, partitionCarryovers } from '../lib/balances'
 import { buildSettleUpPeople, LEFT_TRIP_SUFFIX } from './settleUpPeople'
 import { useCarryoverCandidates } from './useCarryoverCandidates'
+import { settleUnavailable } from '../../../lib/money/settleSupport'
+import { useTripSecrets } from '../../../lib/queries/useTripSecrets'
+import { hasMoved, movedLines, useCarriedAway } from './carriedAway'
+import { focusOn, scrollBehaviour, useHoldFocus } from '../lib/focus'
 import {
   buildSettleAllList,
   canOfferSettleAll,
@@ -132,7 +136,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     const ring = ['outline-2', '-outline-offset-2', 'outline-[var(--action)]']
     const on = setTimeout(() => {
       if (!el) return
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
       el.classList.add(...ring)
       off = setTimeout(() => el.classList.remove(...ring), 2200)
     }, 150)
@@ -145,7 +149,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   useEffect(() => {
     if (!focusDuplicates || isLoading) return
-    const on = setTimeout(() => document.getElementById('duplicate-payments')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150)
+    const on = setTimeout(() => document.getElementById('duplicate-payments')?.scrollIntoView({ block: 'center', behavior: scrollBehaviour() }), 150)
     return () => clearTimeout(on)
   }, [focusDuplicates, isLoading])
 
@@ -159,6 +163,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const inputsSettled = useMoneyInputsSettled(trip.id)
   const pendingPayment = usePendingPayment(trip.id, user?.id)
 
+  const holdFocus = useHoldFocus()
   const [freezeStepOpen, setFreezeStepOpen] = useState(false)
   const [recordOpen, setRecordOpen] = useState(false)
   // The one message being written, if any: a reminder, a question to an organiser, or who pays whom.
@@ -197,12 +202,14 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   // Nobody is asked to pay while either end of a suggested payment has one recorded twice: both may be real, and the row would ask a second time.
   const doubledPeople = new Set(doubled.flatMap((g) => [g.from, g.to]))
   const isDoubled = (from: string, to: string) => doubledPeople.has(from) || doubledPeople.has(to)
+  const movedAway = useCarriedAway(trip.id)
+  const secrets = useTripSecrets(trip.id)
 
   // Freeze and Unfreeze (which leads to a refreeze) are also paused while a payment is flagged "hasn't arrived": a flagged
   // payment still counts as sent, so a refreeze would hide it (see disputedPayments). UI guard only; the freeze RPCs are unchanged.
   const disputedList = useMemo(() => disputedPayments(settlements), [settlements])
   const freezeBlockedByDisputes = disputedList.length > 0
-  const showFirstDisputed = () => document.getElementById(`settlement-${disputedList[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const showFirstDisputed = () => document.getElementById(`settlement-${disputedList[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: scrollBehaviour() })
 
   // Freeze/unfreeze: trip organiser, creator or site admin (one shared rule,
   // see useTripPermissions). The trips-row snapshot write is RLS-protected, so
@@ -217,6 +224,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const isFrozen = !!trip.settlement_snapshot
   // An archived trip is read-only: no paying or recording is offered (confirming a payment already marked as paid still is).
   const { archived, moneyLocked } = tripWriteState(trip)
+  // A currency the database cannot hold exactly: everything here can be read, nothing paid, frozen or carried over.
+  const settleOff = settleUnavailable(trip.base_currency)
 
   // Receipts with items nobody has claimed: counted as the payer's own share until shared (balances.ts), and the
   // server refuses to freeze over them (the share/assign function is live), so the freeze opens a dialog first.
@@ -436,6 +445,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         queryClient.refetchQueries({ queryKey: queryKeys.tripDetail(trip.id), exact: true }),
       ])
       setFreezeStepOpen(false)
+      // The button that opened the step is gone with the freeze: what replaced it is read out.
+      setTimeout(() => focusOn(document.querySelector<HTMLElement>('[data-focus="frozen"]')), 50)
       // The trip as read after the write says whose freeze stands: ours carries the time written into our snapshot.
       const stored = queryClient.getQueryData<Trip>(queryKeys.tripDetail(trip.id))
       const standing = stored?.settlement_snapshot as { created_at?: string } | null | undefined
@@ -597,7 +608,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
   /** The pay buttons for something I owe: a frozen payment row, or a suggestion not yet frozen. */
   const payPanel = (toUserId: string, amountMinor: number, currency: string, settlementId: string | null, canPay: boolean) => {
-    if (!user || archived) return null
+    if (!user || archived || settleOff) return null
     if (!payees) return payeesFailed ? <p className="text-meta text-[var(--text-muted)]">Their payment details couldn't be loaded.</p> : null
     return (
       <PayOptions
@@ -638,7 +649,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const toConfirm = currentSettlements.filter((s) => s.to_user_id === user?.id && s.status === 'marked_paid')
   const toPay = currentSettlements.filter((s) => s.status === 'suggested').sort((a, b) => Number(b.from_user_id === user?.id) - Number(a.from_user_id === user?.id))
   const history = currentSettlements.filter((s) => s.status !== 'suggested' && !toConfirm.includes(s))
-  const myRowToPay = !archived ? toPay.find((s) => s.from_user_id === user?.id && !isDoubled(s.from_user_id, s.to_user_id)) : undefined
+  const isHeld = (from: string, to: string) => isDoubled(from, to) || hasMoved(movedAway, from)
+  const myRowToPay = !archived && !settleOff ? toPay.find((s) => s.from_user_id === user?.id && !isHeld(s.from_user_id, s.to_user_id)) : undefined
 
   // What is still to be paid, whoever it is between: the listed payments when frozen, the suggested ones otherwise.
   const openPayments = isFrozen
@@ -663,7 +675,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       title: 'Who pays whom',
       text: whoPaysWhomMessage({
         trip: trip.name,
-        payments: openPayments.map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
+        // a payment the screen holds back is not put in a message either
+        payments: openPayments.filter((p) => !isHeld(p.from, p.to)).map((p) => ({ from: firstName(p.from), to: firstName(p.to), amount: formatMoney(p.amount, p.currency) })),
         day: today,
         link: settleLink,
       }),
@@ -691,19 +704,23 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const listed = openPayments.length
 
   // With no connection the button is there and says "Needs signal": nothing is queued.
-  const canSayPaid = !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isDoubled(t.from, t.to))
+  const canSayPaid = !settleOff && !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isHeld(t.from, t.to))
   const sayPaid = (t: (typeof suggested)[number]) => {
     if (!user) return
     askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer'))
-    // the question is at the top of the sheet, and the row just tapped may be far below it
-    setTimeout(() => document.querySelector('[aria-label="Did you pay?"]')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 50)
+    // the question is at the top of the sheet, and the row just tapped may be far below it: it takes the focus, which also has it read out
+    setTimeout(() => {
+      const question = document.querySelector<HTMLElement>('[aria-label="Did you pay?"]')
+      question?.scrollIntoView?.({ block: 'center', behavior: scrollBehaviour() })
+      focusOn(question)
+    }, 50)
   }
   const suggestedNowMinor = isFrozen ? undefined : (toUserId: string) => suggested.filter((t) => t.from === user?.id && t.to === toUserId).reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
 
   const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
-  const showFreeze = !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
+  const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : suggested.filter((t) => t.from === user?.id).map((t) => t.to)
-  const myPaymentHeld = !!user && (doubledPeople.has(user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
+  const myPaymentHeld = !!user && (doubledPeople.has(user.id) || hasMoved(movedAway, user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
   const primary = settleUpPrimary({
     toConfirm: toConfirm.length > 0,
     payQuestion: !archived && !!pendingPayment,
@@ -711,7 +728,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     canMarkPaid: !!myRowToPay,
     canSayPaid,
     // not while my own payment is held back: writing another one down is not the next thing to do
-    canRecord: !moneyLocked && !myPaymentHeld,
+    canRecord: !settleOff && !moneyLocked && !myPaymentHeld,
     canFreezeAfterTrip: showFreeze && canManageTrip && suggested.length > 0 && !freezeBlocked && !!trip.end_date && trip.end_date < todayLocal(),
   })
 
@@ -721,6 +738,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     viewerId: user?.id,
     canManageTrip,
     archived: !!archived,
+    settleOff: !!settleOff,
     moneyLocked: !!moneyLocked,
     nameById,
     avatarOf: (id) => (allParticipants.find((p) => p.user_id === id) ?? participants.find((p) => p.user_id === id))?.user,
@@ -731,6 +749,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
     disputeOn,
     mismatches: pendingMismatchByPair,
     isDoubled,
+    hasMoved: (debtorId) => hasMoved(movedAway, debtorId),
     behalfBusy: settleOnBehalf.isPending || settleAllRunning,
     onBehalf: handleOnBehalf,
     onMarkPaid: setMarkPaidTargetId,
@@ -775,10 +794,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   )
 
   return (
-    <div className="space-y-6">
+    <div ref={holdFocus} className="space-y-6">
       {position && (
         <div className="space-y-1">
-          <p className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
+          <p data-focus-next="" className={`break-words ${position.tone === 'waiting' ? 'text-heading' : 'text-title tabular-nums'} ${position.tone === 'owed' ? 'text-[var(--text-success)]' : 'text-[var(--text-primary)]'}`}>
             {statement.headline}
           </p>
           {statement.note && <p className="text-meta text-[var(--text-muted)]">{statement.note}</p>}
@@ -788,8 +807,15 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
               const line = countedOnceLine(g, trip.base_currency, user?.id, firstName)
               return line && <p key={g.key} className="text-meta text-[var(--text-warn)]">{line}</p>
             })}
+          {movedLines(movedAway, user?.id, firstName).map((line) => (
+            <p key={line} className="text-meta text-[var(--text-warn)]">
+              {line}
+            </p>
+          ))}
         </div>
       )}
+
+      {settleOff && <Banner tone="warn">{settleOff}</Banner>}
 
       {/* Directly under what you owe, before the suggested payments, so it is on the first screen. */}
       {primary === 'record' && (
@@ -954,7 +980,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
 
       <Card noPadding>
         {openPayments.length > 0 && <Row title="Copy who pays whom" onClick={copyWhoPaysWhom} aria-haspopup="dialog" />}
-        {!moneyLocked && primary !== 'record' && <Row write title="Record a payment" meta={online ? undefined : 'Needs signal'} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
+        {!moneyLocked && !settleOff && primary !== 'record' && <Row write title="Record a payment" meta={online ? undefined : 'Needs signal'} onClick={() => setRecordOpen(true)} aria-haspopup="dialog" />}
         {user && <Row title="My statement" onClick={() => setStatementOpen(true)} aria-haspopup="dialog" />}
         <Row
           title="My payment details"
@@ -978,7 +1004,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           aria-haspopup={archived ? undefined : 'dialog'}
         />
         {!moneyLocked && carryoverCandidates.length > 0 && (
-          <OtherTripsDisclosure candidates={carryoverCandidates} canFold={isTripOrganizer} folding={createCarryover.isPending} onFold={handleFoldInCarryover} />
+          <OtherTripsDisclosure candidates={carryoverCandidates} canFold={isTripOrganizer && !settleOff} folding={createCarryover.isPending} onFold={handleFoldInCarryover} />
         )}
         <Row title="Export CSV" onClick={handleExportCsv} chevron={false} />
       </Card>
@@ -994,7 +1020,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         />
       )}
 
-      {message && <ShareMessageSheet key={message.key} title={message.title} message={message.text} intro={message.intro} onClose={() => setMessage(null)} />}
+      {message && <ShareMessageSheet key={message.key} title={message.title} message={message.text} intro={message.intro} secrets={secrets} onClose={() => setMessage(null)} />}
 
       <PaymentDetailsSheet isOpen={paymentDetailsOpen} onClose={() => setPaymentDetailsOpen(false)} />
 

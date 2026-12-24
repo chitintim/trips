@@ -94,10 +94,12 @@ export function FrozenSection({
 }) {
   return (
     <div className="space-y-2">
-      <Banner title="Balances frozen">
-        {archived ? 'These are the payments listed when balances were frozen.' : 'Totals are locked. An organiser can unlock them, and everybody can see that they did.'}
-        {!canManageTrip && !archived && <span className="block text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>}
-      </Banner>
+      <div data-focus="frozen">
+        <Banner title="Balances frozen">
+          {archived ? 'These are the payments listed when balances were frozen.' : 'Totals are locked. An organiser can unlock them, and everybody can see that they did.'}
+          {!canManageTrip && !archived && <span className="block text-[var(--text-muted)]">{askOrganisers} to unfreeze</span>}
+        </Banner>
+      </div>
       {canManageTrip && !archived && <p className="text-meta text-[var(--text-muted)]">Before unfreezing: payments already made stay. New amounts may differ.</p>}
       {canManageTrip && (
         <div className="flex flex-wrap gap-2">

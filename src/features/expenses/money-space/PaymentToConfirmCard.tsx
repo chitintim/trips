@@ -65,13 +65,13 @@ export function PaymentToConfirmCard({ tripId, settlement, payerName, receiverNa
       {/* Side by side where they fit, so the list below starts higher. */}
       <div className="flex flex-wrap gap-2">
         {/* one-primary: the caller fills only the first card */}
-        <Button write variant={primary ? 'primary' : 'secondary'} className="flex-1 whitespace-nowrap" isLoading={updateStatus.isPending} onClick={confirm}>
+        <Button write variant={primary ? 'primary' : 'secondary'} className="max-w-full flex-1" isLoading={updateStatus.isPending} onClick={confirm}>
           Confirm received
         </Button>
         {canDispute && (
           <Button write
             variant="quiet"
-            className="flex-1 whitespace-nowrap"
+            className="max-w-full flex-1"
             isLoading={dispute.isPending}
             onClick={() => dispute.mutate(settlement.id, { onError: (err) => showToast({ type: 'error', message: "Couldn't save that", description: friendlyMessage(err) }) })}
           >

@@ -103,6 +103,9 @@ export function validateForm(draft: ExpenseWizardDraft, touched: { title: boolea
   if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage' || draft.splitMode === 'shares') && hasUnreadableEntry(draft.splitMode, draft.splitEntries, draft.participantIds, draft.currency)) {
     errors.split = draft.splitMode === 'custom' ? "One of the amounts in the split can't be read. Use digits and one decimal point." : "One of the numbers in the split can't be read. Use digits and one decimal point."
     hard.push(true)
+  } else if (draft.splitMode === 'custom' && draft.splitEntries.some((e) => draft.participantIds.includes(e.userId) && !!unsavableAmount(fromMinorUnits(minorIn(e.value, e.money, draft.currency) ?? 0, draft.currency), draft.currency))) {
+    errors.split = `${draft.currency} amounts can be saved with at most 2 decimal places.`
+    hard.push(true)
   } else if ((draft.splitMode === 'custom' || draft.splitMode === 'percentage') && amountMajor > 0) {
     const v = validateSplitSum(draft.splitMode, draft.splitEntries, draft.participantIds, amountMajor, draft.currency)
     if (!v.isValid) {

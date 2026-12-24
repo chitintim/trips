@@ -1,0 +1,105 @@
+/**
+ * Chains of 2 to 4 finished trips, with debts carried along them and paid, part paid, waiting, disputed or taken back at any step: nothing is offered
+ * twice, nothing is taken off twice, and what is offered plus what was settled is what was owed.
+ */
+import { describe, expect, it } from 'vitest'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
+import { carryoverCandidateMinor } from './carryoverDedupe'
+
+interface Trip { expenses: ExpenseWithDetails[]; settlements: Settlement[] }
+const ME = 'me'
+const SAM = 'sam'
+
+function random(seed: number) {
+  return () => {
+    seed = (seed * 48271) % 2147483647
+    return seed / 2147483647
+  }
+}
+
+const expense = (trip: number, n: number, payer: string, minor: number, currency: string): ExpenseWithDetails => {
+  const unit = currency === 'JPY' ? 1 : 100
+  return {
+    id: `e${trip}-${n}`, trip_id: `t${trip}`, paid_by: payer, amount: minor / unit, currency, fx_rate: null, ai_parsed: false, status: null, description: 'x',
+    line_items: [], claims: [], payment_date: '2026-01-01',
+    splits: [{ user_id: payer === ME ? SAM : ME, amount: minor / unit }],
+  } as unknown as ExpenseWithDetails
+}
+
+/** What one trip offers: the same function the screen uses. */
+const offered = (trips: Trip[], carried: SettlementCarryover[], i: number, currency: string) =>
+  carryoverCandidateMinor({
+    ...trips[i]!,
+    carriedIn: carried.filter((c) => c.trip_id === `t${i}`),
+    carriedOut: carried.filter((c) => c.source_trip_id === `t${i}`),
+    participantIds: [ME, SAM],
+    baseCurrency: currency,
+    currentUserId: ME,
+    otherUserId: SAM,
+  })
+
+function run(seed: number, currency: 'GBP' | 'JPY') {
+  const rand = random(seed)
+  const unit = currency === 'JPY' ? 1 : 100
+  const int = (n: number) => Math.floor(rand() * n)
+  const count = 2 + int(3)
+  const trips: Trip[] = Array.from({ length: count }, (_, i) => ({
+    expenses: Array.from({ length: i === 0 ? 1 + int(2) : int(3) }, (_, n) => expense(i, n, int(2) ? ME : SAM, 1 + int(20000), currency)),
+    settlements: [],
+  }))
+  // what Sam owes me, over everything, before any payment
+  const owed = trips.flatMap((t) => t.expenses).reduce((sum, e) => sum + Math.round(Number(e.amount) * unit) * (e.paid_by === ME ? 1 : -1), 0)
+  let settled = 0 // counted payments, positive = money that reached me
+  const carried: SettlementCarryover[] = []
+  const log: string[] = []
+  let clock = Date.parse('2026-02-01')
+
+  for (let step = 0; step < 12; step++) {
+    const i = int(count)
+    const here = offered(trips, carried, i, currency)
+    const action = int(4)
+    if (action === 0 && here !== 0) {
+      const to = (i + 1 + int(count - 1)) % count
+      // one carry per (source, direction), as the database has it
+      const from = here > 0 ? SAM : ME
+      if (carried.some((c) => c.source_trip_id === `t${i}` && c.from_user_id === from)) continue
+      carried.push({ id: `c${step}`, trip_id: `t${to}`, source_trip_id: `t${i}`, from_user_id: from, to_user_id: from === SAM ? ME : SAM, amount: Math.abs(here) / unit, currency } as SettlementCarryover)
+      log.push(`carry ${here} t${i}>t${to}`)
+      expect(offered(trips, carried, i, currency), `${seed}: offered again after being carried: ${log.join(', ')}`).toBe(0)
+    } else if (action === 1 && here !== 0) {
+      const part = int(2) ? Math.abs(here) : 1 + int(Math.abs(here))
+      const status = ['confirmed', 'marked_paid', 'disputed'][int(3)]!
+      clock += 3 * 86_400_000 // days apart: two equal payments are two payments
+      trips[i]!.settlements.push({
+        id: `s${step}`, trip_id: `t${i}`, from_user_id: here > 0 ? SAM : ME, to_user_id: here > 0 ? ME : SAM, amount: part / unit, currency,
+        status: status === 'disputed' ? 'marked_paid' : status, receipt_disputed_at: status === 'disputed' ? '2026-03-01' : null, created_at: new Date(clock).toISOString(),
+      } as unknown as Settlement)
+      settled += here > 0 ? part : -part
+      log.push(`${status} ${part} on t${i}`)
+      expect(offered(trips, carried, i, currency), `${seed}: ${log.join(', ')}`).toBe(here > 0 ? here - part : here + part)
+    } else if (action === 2) {
+      // taken back ("I haven't paid yet"): the row is a proposal again and counts for nothing
+      const row = trips[i]!.settlements.find((s) => s.status === 'marked_paid')
+      if (!row) continue
+      row.status = 'suggested'
+      settled -= (row.from_user_id === SAM ? 1 : -1) * Math.round(Number(row.amount) * unit)
+      log.push(`reversed on t${i}`)
+    }
+    const total = trips.reduce((sum, _, n) => sum + offered(trips, carried, n, currency), 0)
+    expect(total + settled, `${seed}: offered + settled is not what was owed: ${log.join(', ')}`).toBe(owed)
+  }
+}
+
+describe('debts carried between trips', () => {
+  it.each(['GBP', 'JPY'] as const)('%s: 3,000 chains', (currency) => {
+    for (let seed = 1; seed <= 3000; seed++) run(seed, currency)
+  })
+
+  it('a debt carried into a trip and paid there is offered from nowhere', () => {
+    const trips: Trip[] = [{ expenses: [expense(0, 0, SAM, 5000, 'GBP')], settlements: [] }, { expenses: [], settlements: [] }]
+    const carried = [{ id: 'c', trip_id: 't1', source_trip_id: 't0', from_user_id: ME, to_user_id: SAM, amount: 50, currency: 'GBP' }] as SettlementCarryover[]
+    trips[1]!.settlements.push({ id: 'p', trip_id: 't1', from_user_id: ME, to_user_id: SAM, amount: 50, currency: 'GBP', status: 'marked_paid', created_at: '2026-02-01T00:00:00Z' } as unknown as Settlement)
+    expect([offered(trips, carried, 0, 'GBP'), offered(trips, carried, 1, 'GBP')]).toEqual([0, 0])
+  })
+})

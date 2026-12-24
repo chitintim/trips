@@ -24,7 +24,9 @@ export function positionParagraphs(eq: MoneyEquation): string[] {
   const paidBack = minor(eq.sentConfirmed)
 
   const out: string[] = []
-  if (paid && share) out.push(`You paid ${money(paid)} and your part is ${money(share)}.`)
+  // An over-claimed or rounded receipt can leave the payer's part below nothing: said as that, never as "your part is -¥1".
+  if (share < 0) out.push(paid ? `You paid ${money(paid)}, and ${money(-share)} more than that is counted as claimed back.` : `${money(-share)} is counted to you from receipts claimed over their total.`)
+  else if (paid && share) out.push(`You paid ${money(paid)} and your part is ${money(share)}.`)
   else if (paid) out.push(`You paid ${money(paid)}.`)
   else if (share) out.push(`Your part is ${money(share)}.`)
   if (paidBackToYou) out.push(`${money(paidBackToYou)} has been paid back to you.`)

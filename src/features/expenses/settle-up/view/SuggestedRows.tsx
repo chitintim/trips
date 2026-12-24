@@ -3,7 +3,7 @@ import { Button, Row, UserAvatar } from '../../../../components/ui'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
 import { formatMoney } from '../../lib/formatMoney'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
-import type { PaymentContext } from './PaymentCard'
+import { MOVED_ROW, type PaymentContext } from './PaymentCard'
 import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 import { NeedsSignal } from './NeedsSignal'
@@ -27,7 +27,7 @@ const mineFirst = (suggested: Suggestion[], viewerId: string | undefined) =>
 
 export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind }: SuggestedRowsProps) {
   const ordered = mineFirst(suggested, c.viewerId)
-  const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from, t.to))
+  const firstToPay = ordered.find((t) => t.from === c.viewerId && !c.isDoubled(t.from, t.to) && !c.hasMoved(t.from))
   return (
     <>
       {ordered.map((t) => {
@@ -35,15 +35,18 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
         const toMe = t.to === c.viewerId
         const person = fromMe ? { id: t.to, name: t.toName } : { id: t.from, name: t.fromName }
         const words = paymentSentence(t.fromName, t.toName, fromMe, toMe, false)
-        const held = c.isDoubled(t.from, t.to)
+        const doubled = c.isDoubled(t.from, t.to)
+        const moved = c.hasMoved(t.from)
+        const held = doubled || moved
         return (
           <div key={`${t.from}:${t.to}`}>
             <Row leading={<UserAvatar avatarData={c.avatarOf(person.id)} size="sm" alt="" />} title={words.who} meta={words.does} trailing={formatMoney(t.amount, c.baseCurrency)} />
-            {held && (
+            {doubled && (
               <div className="px-4 pb-3">
                 <DoubledPayment />
               </div>
             )}
+            {moved && <p className="px-4 pb-3 text-meta text-[var(--text-warn)]">{MOVED_ROW}</p>}
             {fromMe && !held && (
               <div className="space-y-2 px-4 pb-3 empty:hidden">
                 {c.payPanel(t.to, toMinorUnits(t.amount, c.baseCurrency), c.baseCurrency, null, true)}

@@ -19,6 +19,8 @@ import { buildPayReturnDetails } from '../paymentPayloads'
 import { amountText } from './providers'
 import { RecordPaymentSheet } from '../RecordPaymentSheet'
 import { NeedsSignal } from '../view/NeedsSignal'
+import { settleUnavailable } from '../../../../lib/money/settleSupport'
+import { focusOn, useHoldFocus } from '../../lib/focus'
 
 export interface PayReturnPromptProps {
   tripId: string
@@ -38,7 +40,7 @@ export function PayReturnPrompt({ tripId, userId, onDone, primary = false, sugge
   const [changing, setChanging] = useState<PendingPayment | null>(null)
   return (
     <>
-      {pending && (
+      {pending && !settleUnavailable(pending.currency) && (
         <Question
           key={`${pending.clientId}:${pending.startedAt}`}
           pending={pending}
@@ -74,6 +76,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   const [warning, setWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
+  const holdFocus = useHoldFocus()
   const [duplicate, setDuplicate] = useState<{ existing: AskedDuplicate; confirmOver: boolean } | null>(null)
   const [checking, setChecking] = useState(false)
   const queryClient = useQueryClient()
@@ -89,8 +92,15 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
   if (stale) return null
 
   const money = formatMoneyMinor(amountMinor, currency)
-  const done = () => {
+  /** The question goes: the keyboard moves to the figure it changed (the sheet's, or the page's). */
+  const leave = () => {
+    const holdsFocus = !!document.activeElement?.closest('[aria-label="Did you pay?"]')
+    const scope = document.activeElement?.closest('[role="dialog"]') ?? document.querySelector('main')
     clearPayment()
+    if (holdsFocus || document.activeElement === document.body) setTimeout(() => focusOn(scope?.querySelector<HTMLElement>('[data-focus-next]')), 50)
+  }
+  const done = () => {
+    leave()
     showToast({ type: 'success', message: `Marked as paid — waiting for ${toName} to confirm.` })
     onDone?.()
   }
@@ -151,7 +161,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
     setChecking(false)
     if (!found) return setError(PAYMENT_CHECK_FAILED)
     if (!found.there) return setDuplicate({ ...duplicate, existing: { ...duplicate.existing, gone: true } })
-    clearPayment()
+    leave()
     showToast({ type: 'success', message: 'Nothing new was recorded' })
     onDone?.()
   }
@@ -168,7 +178,7 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
     yes(duplicate.confirmOver)
   }
   return (
-    <div role="region" aria-label="Did you pay?" className="space-y-2">
+    <div ref={holdFocus} role="region" aria-label="Did you pay?" tabIndex={-1} className="space-y-2">
       <Banner title={`Did you pay ${toName} ${money}?`}>
         <p className="text-meta text-[var(--text-secondary)]">Only say yes once the money has gone. {toName} is then asked to confirm it arrived.</p>
         {now !== null && now !== amountMinor && (
@@ -186,12 +196,12 @@ function Question({ pending, onDone, primary, now, onChange }: { pending: Pendin
             {error}
           </p>
         )}
-        {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={() => void sameOne()} onAnyway={duplicate.existing.gone ? recordIt : anyway} onNotNow={clearPayment} />}
+        {duplicate && <DuplicatePaymentQuestion existing={duplicate.existing} viewerId={pending.userId} receiverName={toName} busy={working} primary={primary} onSame={() => void sameOne()} onAnyway={duplicate.existing.gone ? recordIt : anyway} onNotNow={leave} />}
         <div className={duplicate ? 'hidden' : 'flex flex-wrap gap-2 pt-2'}>
           <Button write type="button" variant={primary ? 'primary' : 'secondary'} isLoading={working} disabled={working} onClick={() => yes(!!warning)}>
             {warning ? 'Record it anyway' : 'Yes, mark as paid'}
           </Button>
-          <Button type="button" variant="quiet" disabled={working} onClick={clearPayment}>
+          <Button type="button" variant="quiet" disabled={working} onClick={leave}>
             Not yet
           </Button>
           {onChange && !warning && (

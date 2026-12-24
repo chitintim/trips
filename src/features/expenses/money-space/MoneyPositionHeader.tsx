@@ -21,6 +21,8 @@ export interface MoneyPositionHeaderProps {
   /** Already-folded cross-trip carryovers for this trip (as fold target) -- folded into the SAME balance math settlements use, so this header agrees with Settle Up. */
   carryovers?: SettlementCarryover[]
   participants: ParticipantWithUser[]
+  /** Debts of this trip that were brought into another one, in words (see carriedAway.ts). */
+  moved?: string[]
   /** Active + removed participants, used only to NAME people who left but are still in the money. */
   allParticipants?: ParticipantWithUser[]
   currentUserId: string | undefined
@@ -85,6 +87,7 @@ function PositionCard({
   carryovers = [],
   participants,
   allParticipants = [],
+  moved = [],
   currentUserId,
   baseCurrency,
   frozen = false,
@@ -203,7 +206,7 @@ function PositionCard({
     <Card noPadding>
       <div className="space-y-2 px-4 py-3">
         <div>
-          <h2 className="break-words text-[var(--text-primary)]">
+          <h2 data-focus-next="" className="break-words text-[var(--text-primary)]">
             {square ? (
               <span className="block text-title">All square</span>
             ) : parts ? (
@@ -227,6 +230,11 @@ function PositionCard({
             </div>
           )}
           {view?.note && noteAddsSomething && <p className="text-meta text-[var(--text-secondary)]">{view.note}</p>}
+          {moved.map((line) => (
+            <p key={line} className="text-meta text-[var(--text-warn)]">
+              {line}
+            </p>
+          ))}
         </div>
 
         {missing > 0 && (
@@ -241,7 +249,7 @@ function PositionCard({
               Settle up
             </Button>
             {canRecord && (
-              <Button write variant="quiet" className="flex-1 whitespace-nowrap" onClick={onRecordPayment ?? onSettleUp}>
+              <Button write variant="quiet" className="max-w-full flex-1" onClick={onRecordPayment ?? onSettleUp}>
                 Record a payment
               </Button>
             )}
@@ -286,7 +294,12 @@ function PositionCard({
                     className={`flex items-baseline justify-between gap-3 ${row.strong ? 'border-t border-[var(--border-subtle)] pt-1 font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
                   >
                     <dt className="min-w-0">
-                      {row.sign && <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>}
+                      {row.sign && (
+                        <>
+                          <span className="inline-block w-4 text-[var(--text-muted)]" aria-hidden="true">{row.sign}</span>
+                          <span className="sr-only">{row.sign === '+' ? 'plus ' : 'minus '}</span>
+                        </>
+                      )}
                       {row.label}
                     </dt>
                     {row.amount && <dd className="shrink-0 tabular-nums">{row.amount}</dd>}
@@ -295,7 +308,7 @@ function PositionCard({
               </dl>
             )}
             {view.unclaimedNotice && view.unclaimedNotice.receipts.length > 1 && (
-              <div className="-mx-4">
+              <div className="-mx-[16px]">
                 {view.unclaimedNotice.receipts.map((r) => (
                   <Row key={r.key} title={r.label} meta={`${r.amount} not claimed`} to={r.claimCode ? `/claim/${r.claimCode}` : undefined} />
                 ))}
@@ -307,7 +320,7 @@ function PositionCard({
             {biggest.length > 0 && (
               <section>
                 <h3 className="pb-1 text-body font-semibold text-[var(--text-primary)]">The biggest parts</h3>
-                <div className="-mx-4">
+                <div className="-mx-[16px]">
                   {biggest.map(({ expense, minor }) => (
                     <Row
                       key={expense.id}
@@ -327,7 +340,7 @@ function PositionCard({
               <p className="pb-1 text-meta text-[var(--text-secondary)]">
                 This isn't who to pay.{toPayWords ? ` To settle up, ${toPayWords}.` : ' There is nothing left to pay.'}
               </p>
-              <div className="-mx-4">
+              <div className="-mx-[16px]">
                 {perPerson.map((row) => {
                   const person = byUserId.get(row.userId)
                   const personName = person?.user?.full_name || (person?.user ? 'Someone' : 'Former member')

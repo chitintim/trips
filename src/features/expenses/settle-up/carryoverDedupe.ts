@@ -4,6 +4,11 @@
  * isolation without a live/mocked client) so it's directly unit-testable.
  */
 import { toMinorUnits } from '../../../lib/money'
+import { countWaiting } from '../../../lib/money/position'
+import { computePairwiseBreakdown, mergeSettlementsWithUsableCarryovers } from '../money-space/moneyPosition'
+import { withMoneyParticipants } from '../lib/balances'
+import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
+import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { Tables } from '../../../types/database.types'
 
 export type CarryoverRow = Pick<Tables<'settlement_carryovers'>, 'from_user_id' | 'to_user_id' | 'amount' | 'currency'>
@@ -51,4 +56,31 @@ export function computeRemainingCarryoverMinor(
     }, 0)
 
   return pairwiseNetMinor - alreadyFoldedMinor
+}
+
+export interface SourcePair {
+  /** The source trip's own expenses and payments. */
+  expenses: ExpenseWithDetails[]
+  settlements: Settlement[]
+  /** Debts brought INTO the source trip from earlier ones: owed there, so a payment of one there is not money lent. */
+  carriedIn: SettlementCarryover[]
+  /** Debts already taken OUT of the source trip into another. */
+  carriedOut: CarryoverRow[]
+  participantIds: string[]
+  baseCurrency: string
+  currentUserId: string
+  otherUserId: string
+}
+
+/**
+ * What is still owed between two people on one trip and has not been carried anywhere else, in minor units (positive = the other owes me).
+ * Every debt is on exactly one trip: it leaves the trip it was carried out of and counts on the trip it was carried into.
+ */
+export function carryoverCandidateMinor(p: SourcePair): number {
+  const counted = countWaiting(p.settlements, p.baseCurrency)
+  const ids = withMoneyParticipants(p.participantIds, p.expenses, counted, p.baseCurrency, p.carriedIn)
+  const merged = mergeSettlementsWithUsableCarryovers(counted, p.carriedIn, p.baseCurrency, ids)
+  const row = computePairwiseBreakdown(p.expenses, merged, ids, p.currentUserId, p.baseCurrency).find((r) => r.userId === p.otherUserId)
+  // No row means the pair nets to nothing here, which must not skip the subtraction: money carried out and then repaid here is owed back.
+  return computeRemainingCarryoverMinor(row?.netMinor ?? 0, p.carriedOut, p.currentUserId, p.otherUserId)
 }

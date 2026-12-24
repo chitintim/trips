@@ -33,6 +33,7 @@
  *  - Marked-paid money in another currency is never counted: it is listed in
  *    `excludedForeign`.
  */
+import { settleUnavailable } from '../money/settleSupport'
 import { computeBalances, frozenDriftToleranceMinor, partitionCarryovers, splitOwedAmounts } from '../../features/expenses/lib/balances'
 import { computeMoneyPosition, type MoneyPositionKind } from '../../features/expenses/money-space/moneyPosition'
 import { withMoneyParticipants } from '../../features/expenses/lib/balances'
@@ -379,7 +380,8 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
   // Frozen: the pay to-dos are the suggested rows. If those to and from you no longer net to where you stand, the headline must not
   // contradict them (and never says "square").
   const suggestedNet = minorOf(suggestedOf(receivedPayments)) - minorOf(suggestedOf(sentPayments))
-  const stale = !!input.frozen && input.inputsSettled !== false && suggestedRows > 0 && Math.abs(suggestedNet - standsMinor) > Math.max(1, frozenDriftMinor)
+  // (A three-decimal currency's frozen rows were stored to two: their difference is not a change, and there is no settling up to redo.)
+  const stale = !!input.frozen && !settleUnavailable(baseCurrency) && input.inputsSettled !== false && suggestedRows > 0 && Math.abs(suggestedNet - standsMinor) > Math.max(1, frozenDriftMinor)
   if (stale) {
     if (headline.kind === 'settled') {
       headline = { kind: 'stale', amount: fromMinorUnits(Math.abs(suggestedNet), baseCurrency), text: STALE_BALANCES_NOTE, note: null }

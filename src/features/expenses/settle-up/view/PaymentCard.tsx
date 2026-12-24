@@ -5,7 +5,7 @@
 import { pendingDifference } from '../pendingDifference'
 import type { ReactNode } from 'react'
 import { Badge, Banner, Button, Row, UserAvatar } from '../../../../components/ui'
-import { deviceZone, formatInstantDay } from '../../../../lib/time'
+import { deviceZone, formatDateTime, formatInstantDay } from '../../../../lib/time'
 import { toMinorUnits } from '../../../../lib/money/minorUnits'
 import { isRecordedByHand } from '../../../../lib/queries/useRecordPayment'
 import type { Settlement } from '../../../../lib/queries/useSettlements'
@@ -22,6 +22,8 @@ import { paymentSentence } from './paymentSentence'
 import { DoubledPayment } from './DoubledPayment'
 
 /** Audit finding #8: the status badge used to render the raw database value. */
+export const MOVED_ROW = 'Some of this was moved to another trip. Pay that part there, and record only the rest here.'
+
 const STATUS_LABELS: Record<string, string> = { suggested: 'Suggested', marked_paid: 'Waiting to be confirmed', confirmed: 'Received' }
 
 export interface PaymentContext {
@@ -31,6 +33,8 @@ export interface PaymentContext {
   canManageTrip: boolean
   archived: boolean
   moneyLocked: boolean
+  /** The trip's currency cannot be stored exactly (see settleSupport): no paying. */
+  settleOff: boolean
   nameById: Record<string, string>
   avatarOf: (userId: string) => ParticipantWithUser['user'] | undefined
   onBehalfRecords: Map<string, OnBehalfRecord>
@@ -41,6 +45,8 @@ export interface PaymentContext {
   mismatches: Map<string, number>
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
   isDoubled: (from: string, to: string) => boolean
+  /** Their debt here was brought into another trip: nothing here asks them for money. */
+  hasMoved: (debtorId: string) => boolean
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -69,7 +75,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
-  const held = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
+  const doubled = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
+  const moved = s.status === 'suggested' && !c.archived && c.hasMoved(s.from_user_id)
+  const held = doubled || moved
 
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
@@ -119,7 +127,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         recordedByHand={isRecordedByHand(s)}
       />
       {isRecordedByHand(s) && s.status === 'confirmed' && !c.moneyLocked && (s.created_by === c.viewerId || c.canManageTrip) && (
-        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} />
+        <RemoveRecordedPaymentButton tripId={c.tripId} settlementId={s.id} receiverName={toName} which={`${amount} to ${toName}${s.created_at ? `, recorded ${formatDateTime(s.created_at, deviceZone())}` : ''}`} />
       )}
       {noticeLines.map((line) => (
         <p key={line} className="text-meta text-[var(--text-muted)]">
@@ -127,8 +135,9 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
-      {held && <DoubledPayment />}
-      {!held && !c.archived && fromMe && s.status === 'suggested' && (
+      {doubled && <DoubledPayment />}
+      {moved && <p className="text-meta text-[var(--text-warn)]">{MOVED_ROW}</p>}
+      {!held && !c.settleOff && !c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid
         </Button>
@@ -168,7 +177,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
           ) : (
             <>
               <span className="block">{words.does}</span>
-              <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm">
+              <Badge variant={s.status === 'confirmed' ? 'success' : 'warning'} size="sm" wrap>
                 {STATUS_LABELS[s.status] ?? s.status}
               </Badge>
             </>

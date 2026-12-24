@@ -165,7 +165,7 @@ export function SplitStep({
             </Chip>
           ))}
         </div>
-        <div className="-mx-4 mt-2">
+        <div className="-mx-[16px] mt-2">
           <Row title="Itemised" meta="List the items, then each person picks what they had." onClick={() => handleModeChange('itemized')} />
         </div>
       </div>

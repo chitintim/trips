@@ -2,10 +2,11 @@
  * "Freeze balances?": the one place "Fewest payments" is chosen. It lists the payments that will be frozen for the choice. The caller works the list out again from
  * fresh data when the button is pressed, and says `changed` when it is no longer this one.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner, Button, Card, Modal, OptionCard, Row } from '../../../../components/ui'
 import { FREEZE_LIST_CHANGED, freezeListKey } from './freezeList'
 import { formatMoney } from '../../lib/formatMoney'
+import { useHoldFocus } from '../../lib/focus'
 import type { computeRemainingSuggestions } from '../settleUpLogic'
 import { paymentSentence } from './paymentSentence'
 
@@ -27,15 +28,32 @@ export interface FreezeStepProps {
 export function FreezeStep({ onClose, listFor, currency, viewerId, nameOf, freezing, blocked, onFreeze }: FreezeStepProps) {
   const [fewest, setFewest] = useState(true)
   const [changed, setChanged] = useState(false)
+  const holdFocus = useHoldFocus()
   const list = listFor(fewest)
+  const group = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    group.current?.querySelectorAll<HTMLElement>('[role="radio"]').forEach((radio) => (radio.tabIndex = radio.getAttribute('aria-checked') === 'true' ? 0 : -1))
+  }, [fewest])
   const choose = (next: boolean) => {
     setFewest(next)
     setChanged(false)
   }
   return (
     <Modal isOpen onClose={freezing ? () => undefined : onClose} title="Freeze balances?" size="sm">
-      <div className="space-y-4">
-        <div role="radiogroup" aria-label="How people pay" className="space-y-2">
+      <div ref={holdFocus} className="space-y-4">
+        <div
+          ref={group}
+          role="radiogroup"
+          aria-label="How people pay"
+          className="space-y-2"
+          // one Tab stop, and the arrows move the choice, as a radio group does
+          onKeyDown={(e) => {
+            if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key) || freezing) return
+            e.preventDefault()
+            choose(!fewest)
+            group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[fewest ? 1 : 0]?.focus()
+          }}
+        >
           <OptionCard kind="one" title="Fewest payments" meta="Fewer transfers. Nobody's total changes." selected={fewest} onClick={() => choose(true)} disabled={freezing} />
           <OptionCard kind="one" title="Everyone pays back who paid for them" meta="More transfers, easier to follow." selected={!fewest} onClick={() => choose(false)} disabled={freezing} />
         </div>

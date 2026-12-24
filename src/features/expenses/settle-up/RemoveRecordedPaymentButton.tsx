@@ -7,14 +7,14 @@ import { REMOVE_PAYMENT_TITLE, removePaymentBody, removePaymentErrorMessage } fr
  * "Remove this payment" for a payment someone recorded by hand that has already been received (the payer's still-waiting ones go through DisputeActions).
  * The database decides who may: whoever recorded it within 24 hours, an organiser or an admin, and never while balances are frozen.
  */
-export function RemoveRecordedPaymentButton({ tripId, settlementId, receiverName }: { tripId: string; settlementId: string; receiverName: string }) {
+export function RemoveRecordedPaymentButton({ tripId, settlementId, receiverName, which }: { tripId: string; settlementId: string; receiverName: string; which?: string }) {
   const { showToast } = useToast()
   const remove = useRemoveRecordedPayment(tripId)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
     <div className="space-y-2">
-      <Button size="sm" variant="danger-quiet" onClick={() => { setError(null); setOpen(true) }}>
+      <Button size="sm" variant="danger-quiet" aria-label={which && `Remove this payment, ${which}`} onClick={() => { setError(null); setOpen(true) }}>
         Remove this payment
       </Button>
       {error && <p className="text-meta text-[var(--text-danger)]" role="alert">{error}</p>}

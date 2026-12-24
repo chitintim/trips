@@ -62,7 +62,8 @@ test('freezing with leftovers: the tap goes to the first receipt without a choic
   await sheet.getByRole('button', { name: 'Share it out, then freeze' }).click()
   await expect(sheet.getByRole('alert').filter({ hasText: 'Choose what happens to the rest of each receipt.' })).toBeVisible()
   await expect(sheet.getByRole('radio').first()).toBeFocused()
-  expect(mock.writesTo('rpc/share_receipt_leftovers')).toHaveLength(0)
+  // Only the previews were asked for: nothing was placed.
+  expect(mock.writesTo('rpc/share_receipt_leftovers').filter((w) => !(w.body as { p_preview?: boolean }).p_preview)).toHaveLength(0)
 })
 
 test('"Split it like last time" is a quiet button under the split line, and changes nothing until tapped', async ({ page, mock }) => {
@@ -76,6 +77,7 @@ test('"Split it like last time" is a quiet button under the split line, and chan
   const again = sheet.getByRole('button', { name: /^Split it like last time: you$/ })
   const split = sheet.getByRole('button', { name: /^Split equally between/ })
   await expect(again).toBeVisible()
+  console.log(await sheet.evaluate((d) => [...d.querySelectorAll('button')].filter((b) => /Split/.test(b.textContent ?? '')).map((b) => { const r = b.getBoundingClientRect(); return `${b.textContent}|${r.x},${r.y},${r.width},${r.height}` })))
   const [a, b] = [(await split.boundingBox())!, (await again.boundingBox())!]
   expect(b.y - (a.y + a.height)).toBeGreaterThanOrEqual(8)
   await again.click()

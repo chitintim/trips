@@ -51,7 +51,7 @@ async function saveItemsFirstTime(page: Page, mock: MockBackend) {
 
 test('claim, then Edit items: the first save goes through', async ({ page, mock }) => {
   await moneyThenClaim(page, mock)
-  await page.getByRole('button', { name: /increase|add one|\+/i }).first().click()
+  await page.getByRole('button', { name: /^One more / }).first().click()
   await page.getByRole('button', { name: /^Save/ }).click()
   await expect.poll(() => mock.writesTo('rpc/set_my_receipt_claims').length).toBe(1)
   await editItems(page)

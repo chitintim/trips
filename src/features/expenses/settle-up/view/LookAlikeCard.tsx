@@ -3,6 +3,8 @@
  * item 4, 141 M25). The answers are several writes, done in order; if one fails it is said and the card draws what is true now.
  */
 import { useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../../../../lib/queries/queryKeys'
 import { Badge, Button, ButtonStack, useToast } from '../../../../components/ui'
 import { useReceiverDisputeReceipt, useUpdateSettlementStatus } from '../../../../lib/queries/useSettlements'
 import { useTripActivityLog } from '../../../organizer/lib/activity'
@@ -31,6 +33,7 @@ export interface LookAlikeCardProps {
 
 export function LookAlikeCard({ tripId, group, payerName, receiverName, primary, canDispute, onSomeOfThem, anchor = false, id }: LookAlikeCardProps) {
   const { showToast } = useToast()
+  const queryClient = useQueryClient()
   const updateStatus = useUpdateSettlementStatus(tripId)
   const dispute = useReceiverDisputeReceipt(tripId)
   const logActivity = useTripActivityLog(tripId)
@@ -59,6 +62,8 @@ export function LookAlikeCard({ tripId, group, payerName, receiverName, primary,
         }
       }
     } finally {
+      // read again whatever happened, so that what somebody else did in between is what is drawn (Money reads its payments with the expenses)
+      await Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.settlements(tripId) }), queryClient.invalidateQueries({ queryKey: queryKeys.expenses(tripId) })])
       running.current = false
       setBusy(null)
     }

@@ -27,7 +27,7 @@ async function signInAs(page: Page, mock: MockBackend, id: string) {
 }
 
 const listedRow = (trip: string, [from, to, amount, status]: (string | number)[], n: number) => ({
-  id: `00000000-0000-4000-9000-0000000fc0${n}${from}`.replace(/[abcd]$/, String('abcd'.indexOf(String(from)))), trip_id: trip, from_user_id: WHO[from as Key], to_user_id: WHO[to as Key], amount,
+  id: `00000000-0000-4000-9000-00000000fc0${n}`, trip_id: trip, from_user_id: WHO[from as Key], to_user_id: WHO[to as Key], amount,
   currency: 'GBP', status, notes: null, payment_method: null, recorded_adhoc: false, receipt_disputed_at: null, last_retracted_at: null, settled_at: new Date().toISOString(),
   created_at: new Date(Date.now() - 86_400_000).toISOString(), created_by: ID.olive,
 })

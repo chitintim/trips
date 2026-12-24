@@ -177,7 +177,7 @@ export const getReceiptTool: ToolModule = readTool({
     if (status && status.unclaimedMinor > 0) {
       out.unclaimed = {
         amount: moneyExact(fromMinorUnits(status.unclaimedOwnMinor, cur), cur),
-        note: "Nobody has claimed this yet. Until it's shared it counts as the payer's own share.",
+        note: "Nobody has picked this yet. Until it's shared it counts as the payer's own share.",
       }
     }
     const leftoverPeople = e.claims.filter((c) => (c.leftover_amount ?? 0) > 0)

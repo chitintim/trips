@@ -58,7 +58,7 @@ async function remindersOn(ctx: ToolCtx): Promise<boolean> {
 export function reminderWords(subject: string, on: boolean, anyone = false): string {
   if (!on) return 'Reminder emails are switched off for this trip, so no email goes out.'
   if (anyone) return 'No reminder email until someone takes it.'
-  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's overdue.`
+  return `If it's still open, ${subject} a reminder email in the week before it's due and another once it's past its date.`
 }
 
 async function run(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {

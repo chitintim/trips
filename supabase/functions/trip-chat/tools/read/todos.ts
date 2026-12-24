@@ -22,7 +22,7 @@ const KIND_WORDS: Record<TodoKind, string> = {
   pay: 'Pay someone',
   confirm_payment: 'Confirm a payment you received',
   respond_payment: 'Reply about a payment',
-  claim: 'Say what you had on a receipt',
+  claim: 'Pick what you had on a receipt',
   travel: 'Add your travel details',
   waitlist_offer: 'A waitlist spot is open for you',
   org_decide: 'Decide a question (organiser)',

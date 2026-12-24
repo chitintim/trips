@@ -61,7 +61,7 @@ export interface RecordPaymentSheetProps {
 
 // one-primary: "Record it anyway" replaces the submit button, never beside it
 function blankForm(otherUserId = '', amountText = ''): RecordPaymentForm {
-  return { direction: 'i_paid', otherUserId, amountText, method: 'Bank transfer', customMethod: '', paidOn: todayLocal(), note: '' } // copy-ok
+  return { direction: 'i_paid', otherUserId, amountText, method: 'Bank transfer', customMethod: '', paidOn: todayLocal(), note: '' } // copy-ok: the name of a way to pay
 }
 
 /**
@@ -412,7 +412,7 @@ export function RecordPaymentSheet({ isOpen, onClose, tripId, baseCurrency, froz
               canPay
               viewerOrganises={organises}
               onStart={(method) => startPayment(started(method))}
-              onRemember={() => rememberPayment(started('Bank transfer'))} // copy-ok
+              onRemember={() => rememberPayment(started('Bank transfer'))} // copy-ok: the name of a way to pay
             />
           )}
           {/* before an amount is typed there are no pay buttons to say it, so it is said here */}

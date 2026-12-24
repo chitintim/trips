@@ -302,7 +302,7 @@ function unclaimedNotes(m: MoneyComputation, onlyPaidBy?: string): Array<Record<
     .map((r) => ({
       receipt: wrap(r.description),
       unclaimed: moneyExact(fromMinorUnits(r.unclaimedOwnMinor, r.currency), r.currency),
-      note: "Nobody has claimed this yet. Until it's shared it counts as the payer's own share.",
+      note: "Nobody has picked this yet. Until it's shared it counts as the payer's own share.",
     }))
 }
 

@@ -19,7 +19,7 @@ Deno.test('add_todo: for me is a tap, row has params/preview/basis', async () =>
   assertEquals(row.params, { title: 'Book the ferry', notes: null, mode: 'person', person_id: ME, before_trip: false, due_date: '2026-11-21', section_id: null })
   assertEquals(row.preview.who_label, 'You')
   assertEquals(row.preview.due_label, 'Sat 21 Nov')
-  assertEquals(row.preview.reminder_words, "If it's still open, you'll get a reminder email in the week before it's due and another once it's overdue.")
+  assertEquals(row.preview.reminder_words, "If it's still open, you'll get a reminder email in the week before it's due and another once it's past its date.")
   assertEquals(/\d/.test(String(row.preview.reminder_words)), false)
   assertEquals(row.basis.trip_frozen, false)
   assertEquals(h.emitted[0].requires, 'tap')

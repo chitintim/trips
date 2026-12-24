@@ -8,7 +8,7 @@ import { ARCHIVED_REFUSAL } from '../../trip-lifecycle/lib/tripWritable'
 
 export type PaymentDirection = 'i_paid' | 'they_paid'
 
-export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const // copy-ok
+export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'PayPal', 'Other'] as const // copy-ok: the name of a way to pay
 
 export interface RecordPaymentForm {
   direction: PaymentDirection

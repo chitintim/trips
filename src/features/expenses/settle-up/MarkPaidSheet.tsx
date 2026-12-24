@@ -16,7 +16,7 @@ export interface MarkPaidSheetProps {
 }
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: 'Bank transfer', label: 'Bank transfer' }, // copy-ok
+  { value: 'Bank transfer', label: 'Bank transfer' }, // copy-ok: the name of a way to pay
   { value: 'Cash', label: 'Cash' },
   { value: 'PayPal', label: 'PayPal' },
   { value: 'Other', label: 'Other' },
@@ -41,7 +41,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   const updateStatus = useUpdateSettlementStatus(tripId)
   const logTypedActivity = useTripActivityLog(tripId)
 
-  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok
+  const initial = useRef({ method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' }) // copy-ok: the name of a way to pay
   const [method, setMethod] = useState(initial.current.method)
   const [customMethod, setCustomMethod] = useState(initial.current.customMethod)
   const [date, setDate] = useState(initial.current.date)
@@ -58,7 +58,7 @@ export function MarkPaidSheet({ isOpen, onClose, settlement, tripId, toName }: M
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
       submitting.current = false
-      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' } // copy-ok
+      const seeded = { method: 'Bank transfer', customMethod: '', date: todayIso(), note: '' } // copy-ok: the name of a way to pay
       initial.current = seeded
       setMethod(seeded.method)
       setCustomMethod(seeded.customMethod)

@@ -30,7 +30,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   wise: { name: 'Wise', currencies: MULTI, amountInLink: false },
   payme: { name: 'PayMe', currencies: ['HKD'], amountInLink: false },
   fps: { name: 'FPS', currencies: ['HKD'], amountInLink: false },
-  uk_bank: { name: 'Bank transfer', currencies: ['GBP'], amountInLink: false }, // copy-ok
+  uk_bank: { name: 'Bank transfer', currencies: ['GBP'], amountInLink: false }, // copy-ok: the name of a way to pay
 }
 
 /** The exact amount as a plain number with the currency's own decimals: 5200 GBP to "52.00", 5200 JPY to "5200". No floating point. */

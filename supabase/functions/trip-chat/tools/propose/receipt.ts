@@ -127,7 +127,7 @@ async function runClaim(raw: unknown, ctx: ToolCtx): Promise<ToolResult> {
     const li = e.line_items.find((x) => x.id === want.line_item_id)
     if (!li) return refuse('One of those lines is not on this receipt. Use the line ids from get_receipt, and ask which item they mean if it is not clear.')
     const name = lineName(li)
-    if (li.shared_by_all) return refuse(`"${name}" is shared by everyone, so it is not claimed by hand.`)
+    if (li.shared_by_all) return refuse(`"${name}" is shared by everyone, so nobody picks it by hand.`)
     const rows = (e.claims as Claim[]).filter((c) => c.line_item_id === li.id)
     const mine = rows.find((c) => c.user_id === ctx.userId)
     const current = mine ? Math.max(0, ownQty(mine)) : 0

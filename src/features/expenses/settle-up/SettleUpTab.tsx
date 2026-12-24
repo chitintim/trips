@@ -617,7 +617,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
         canPay={canPay}
         viewerOrganises={canManageTrip}
         onStart={(method) => startPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, method))}
-        onRemember={() => rememberPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, 'Bank transfer'))} // copy-ok
+        onRemember={() => rememberPayment(paymentOf(user.id, toUserId, amountMinor, currency, settlementId, 'Bank transfer'))} // copy-ok: the name of a way to pay
       />
     )
   }
@@ -749,7 +749,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const canSayPaid = !settleOff && !isFrozen && !archived && !!user && mySuggested.some((t) => t.from === user.id && !isDoubled(t.from, t.to))
   const sayPaid = (t: (typeof suggested)[number]) => {
     if (!user) return
-    askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer')) // copy-ok
+    askAboutPayment(paymentOf(user.id, t.to, toMinorUnits(t.amount, trip.base_currency), trip.base_currency, null, 'Bank transfer')) // copy-ok: the name of a way to pay
     // the question is at the top of the sheet, and the row just tapped may be far below it: it takes the focus, which also has it read out
     setTimeout(() => {
       const question = document.querySelector<HTMLElement>('[aria-label="Did you pay?"]')

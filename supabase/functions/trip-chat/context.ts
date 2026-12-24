@@ -184,7 +184,7 @@ export function withHistoryBreakpoint(history: AnthropicMessage[]): AnthropicMes
 const KIND_WORDS: Record<string, string> = {
   add_todo: 'add a to-do', tick_todo: 'update a to-do', set_travel: 'save travel', add_plan_item: 'add to the plan', answer: 'record an answer', add_expense: 'add an expense',
   suggest_option: 'suggest an option', create_question: 'create a question', add_option: 'add an option',
-  claim_items: 'say what you had on a receipt', not_there: 'say you were not there', rsvp: 'reply to "Are you coming?"', record_payment: 'record a payment', edit_todo: 'change a to-do',
+  claim_items: 'pick what you had on a receipt', not_there: 'say you were not there', rsvp: 'reply to "Are you coming?"', record_payment: 'record a payment', edit_todo: 'change a to-do',
 }
 const STATUS_WORDS: Record<string, string> = {
   done: 'was confirmed and done', failed: 'was confirmed but did not go through', dismissed: 'was dismissed', expired: 'expired unanswered',

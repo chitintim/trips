@@ -33,11 +33,11 @@ test('dates not decided: no date, no countdown and no "set off" on Today, Plan, 
 })
 
 // 142 section 6.1 row 12: the heading and the organiser's to-do rows are the badge's number, on the screens where readers saw two.
-for (const nn of [152, 163, 255, 258, 260]) {
+// 163 (sign-in ended) now goes to the sign-in page when nothing is typed, so it has no badge to read.
+for (const nn of [152, 255, 258, 260]) {
   test(`one number on screen ${nn}: "Your to-dos" and the organiser's rows make the badge`, async ({ page, mock }) => {
     const screen = SCREENS.find((s) => s.nn === nn)!
     await openScreen(page, mock, screen)
-    await page.goto(`/${D.japow}`)
     const tab = page.locator('nav, aside').getByRole('button', { name: /^Today/ }).filter({ visible: true }).first()
     await expect(tab).toHaveAttribute('aria-label', /, \d+ to-dos?/)
     const badge = Number((await tab.getAttribute('aria-label'))!.match(/, (\d+) to-dos?/)![1])

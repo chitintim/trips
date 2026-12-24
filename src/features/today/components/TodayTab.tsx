@@ -293,7 +293,8 @@ export function TodayTab({ trip, effectiveStage, isOrganizer, onNavigate, onOpen
             <Button fullWidth variant={addOutlined ? 'secondary' : 'primary'} leftIcon={<Icon name="receipt" size={20} />} onClick={onQuickCapture}>
               Add expense
             </Button>
-            {!online && <p className="text-center text-meta text-[var(--text-muted)]">No signal: it is kept on this phone until you add it.</p>}
+            {/* Behind an open sheet this is not said a second time (142 section 5.1). */}
+            {!online && <p data-page-banner="" className="text-center text-meta text-[var(--text-muted)]">No signal: it is kept on this phone until you add it.</p>}
           </div>
         )}
         {!readOnly && <KeptExpensesRow trip={trip} />}

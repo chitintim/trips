@@ -61,7 +61,7 @@ export function historyWindowStart(total: number): number {
 
 export async function loadTripAndRoster(client: SupabaseClient, tripId: string, userId: string): Promise<{ trip: ChatTrip; roster: RosterPerson[]; viewer: ChatViewer }> {
   const [tripRes, rosterRes, userRes, adminRes] = await Promise.all([
-    client.from('trips').select('id, name, location, start_date, end_date, status, base_currency, created_by, confirmation_enabled, confirmation_deadline, capacity_limit, settlement_snapshot, time_zone').eq('id', tripId).single(),
+    client.from('trips').select('id, name, location, start_date, end_date, status, base_currency, created_by, confirmation_enabled, confirmation_deadline, capacity_limit, settlement_snapshot, time_zone, chase_settings').eq('id', tripId).single(),
     client.from('trip_participants').select('user_id, role, active, confirmation_status, conditional_type, conditional_date, waitlist_offer_expires_at, user:user_id(full_name, first_name, deleted_at)').eq('trip_id', tripId),
     client.from('users').select('full_name').eq('id', userId).maybeSingle(),
     // not the role column: after the later lockdown a person cannot select it (review 115 section 2)

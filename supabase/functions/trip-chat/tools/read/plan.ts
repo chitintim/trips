@@ -9,6 +9,7 @@ import { S, bookingStatusWords, dateArg, dateWords, eventCategoryWords, failed, 
 import { wrap } from './questions.ts'
 import { dateNote } from '../../../_shared/tripWindow.ts'
 import { boundedResult, offsetOf } from './budget.ts'
+import { datesUndecided } from '../../prompt.ts'
 
 const MAX_EVENTS = 80
 
@@ -83,7 +84,7 @@ export const getPlanTool: ToolModule = readTool({
     // Bookings (cancel-by deadlines, references) come first and are never starved by a long timeline.
     return {
       content: boundedResult(
-        { trip_dates: `${dateWords(data.trip.start_date)} to ${dateWords(data.trip.end_date)}`, event_count: events.length, booking_count: bookings.length },
+        { trip_dates: datesUndecided(ctx.trip) ? 'not decided yet' : `${dateWords(data.trip.start_date)} to ${dateWords(data.trip.end_date)}`, event_count: events.length, booking_count: bookings.length },
         [
           { key: 'bookings', rows: bookings, truncatedKey: 'bookings_truncated', noun: 'bookings', rest: 'ask again with date_from and date_to', share: 0.67 },
           ...(unscheduledRows.length > 0 ? [{ key: 'not_scheduled', rows: unscheduledRows, truncatedKey: 'not_scheduled_truncated', noun: 'unscheduled items', share: 0.2 }] : []),

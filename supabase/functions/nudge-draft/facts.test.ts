@@ -15,6 +15,7 @@ const st = (over: Partial<Settlement>): Settlement => ({ trip_id: TRIP, from_use
 function reader(over: Partial<NudgeReader> = {}): NudgeReader {
   return {
     held: () => Promise.resolve(false),
+    secrets: () => Promise.resolve([]),
     participant: (_t, u) => Promise.resolve(u === ANA ? { active: true, confirmation_status: 'pending' } : u === 'gone' ? { active: false, confirmation_status: null } : null),
     settlement: () => Promise.resolve(st({})),
     expense: () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Dinner', amount: 80, currency: 'EUR', status: 'unallocated' }),
@@ -121,3 +122,13 @@ Deno.test('a private title is not sent to the model: a question or a receipt abo
   }
 })
 
+
+Deno.test('a title holding a booking reference of the trip is not sent to the model; nor when the references cannot be read', async () => {
+  const section = () => Promise.resolve({ trip_id: TRIP, title: 'Is Blue Heron the right one?', status: 'in_progress', vote_deadline: null })
+  const expense = () => Promise.resolve({ trip_id: TRIP, participant_ids: null, description: 'Blue Heron dinner', amount: 80, currency: 'EUR', status: 'unallocated' })
+  for (const saved of [['Blue Heron'], null]) {
+    const r = reader({ section, expense, secrets: () => Promise.resolve(saved) })
+    for (const type of ['unvoted_poll', 'unclaimed_items'] as const) assertEquals((await ask(type, r)).detail, 'They have something left on their list.')
+  }
+  assertEquals((await ask('unvoted_poll', reader({ section }))).detail, 'Question "Is Blue Heron the right one?" needs their answer.')
+})

@@ -25,6 +25,8 @@ export interface NudgeReader {
   /** Votes, passes and picks the person already made on this section (0 = none). */
   answersBy(sectionId: string, userId: string): Promise<number>
   booking(id: string): Promise<{ trip_id: string } | null>
+  /** The trip's booking references, only to compare with: a title holding one is not sent to the model. null when they cannot be read. */
+  secrets(tripId: string): Promise<Array<string | null> | null>
   /** True when the person owes only because of money not yet confirmed (`heldPayers`), or when that cannot be read: they are not chased to pay. */
   held(tripId: string, userId: string): Promise<boolean>
 }
@@ -46,6 +48,12 @@ export async function verifyNudge(
   const { tripId, targetUserId, blockerType, entityId } = p
   const person = await reader.participant(tripId, targetUserId)
   if (!person || !person.active) throw new ValidationError("That person isn't on this trip.")
+
+  /** True for a title that is about a personal detail or holds a booking reference; also when they cannot be read. */
+  const isPrivate = async (title: string) => {
+    const saved = await reader.secrets(tripId)
+    return saved === null || isPrivateTitle(title, saved)
+  }
 
   switch (blockerType) {
     case 'pending_rsvp': {
@@ -73,7 +81,7 @@ export async function verifyNudge(
       const e = await reader.expense(entityId)
       const eligible = e && (e.participant_ids == null || e.participant_ids.includes(targetUserId))
       if (!e || e.trip_id !== tripId || !eligible || !['unallocated', 'pending_allocation'].includes(e.status ?? '')) throw new ValidationError(NOT_WAITING)
-      if (isPrivateTitle(e.description)) return { detail: PRIVATE }
+      if (await isPrivate(e.description)) return { detail: PRIVATE }
       return { detail: `Receipt "${e.description}" (${e.currency} ${e.amount}) has items awaiting their claim.` }
     }
     case 'unvoted_poll': {
@@ -81,7 +89,7 @@ export async function verifyNudge(
       const s = await reader.section(entityId)
       if (!s || s.trip_id !== tripId || s.status === 'completed') throw new ValidationError(NOT_WAITING)
       if ((await reader.answersBy(entityId, targetUserId)) > 0) throw new ValidationError(NOT_WAITING)
-      if (isPrivateTitle(s.title)) return { detail: PRIVATE }
+      if (await isPrivate(s.title)) return { detail: PRIVATE }
       return { detail: `Question "${s.title}" needs their answer${s.vote_deadline ? ` before ${s.vote_deadline}` : ''}.` }
     }
     case 'unbooked_won_poll': {
@@ -138,6 +146,11 @@ export function supabaseNudgeReader(db: any): NudgeReader {
     async held(tripId, userId) {
       const data = await fetchSnapshotData(db, tripId)
       return !data || snapshotHeld(data).has(userId)
+    },
+    // Booking references only: the codes kept under "Good to have" are never read by the server (auto-chase/privateThings.test.ts).
+    async secrets(tripId) {
+      const { data, error } = await db.from('bookings').select('confirmation_ref').eq('trip_id', tripId)
+      return error ? null : ((data ?? []) as Array<{ confirmation_ref: string | null }>).map((b) => b.confirmation_ref)
     },
     async booking(id) {
       const { data } = await db.from('bookings').select('trip_id').eq('id', id).maybeSingle()

@@ -41,6 +41,19 @@ export const STATIC_SYSTEM = systemText(true)
 /** With the newer actions switched off (TRIP_CHAT_MORE_ACTIONS): the prompt as it was before them. */
 export const STATIC_SYSTEM_WITHOUT_MORE = systemText(false)
 
+/** The trip's dates, or that there are none yet (the stored ones are then a placeholder and are not given to the model). */
+function dateLines(trip: ChatTrip): string {
+  if (datesUndecided(trip)) return '- Dates: not decided yet. Do not state or guess a date, a countdown or a weekday for this trip.'
+  const [from, to] = [trip.start_date.slice(0, 10), trip.end_date.slice(0, 10)]
+  return `- Dates: ${formatDay(from, { year: true })} to ${formatDay(to, { year: true })} (${from} to ${to})
+- People often travel from ${formatDay(addDays(from, -7))} to ${formatDay(addDays(to, 7))}`
+}
+
+export function datesUndecided(trip: Pick<ChatTrip, 'chase_settings'>): boolean {
+  const settings = trip.chase_settings
+  return !!settings && typeof settings === 'object' && !Array.isArray(settings) && (settings as Record<string, unknown>).dates_pending === true
+}
+
 export function tripBlock(trip: ChatTrip, roster: RosterPerson[], stage: string, now: Date = new Date()): string {
   const tracking = trip.confirmation_enabled === true
   const reply = replyWordsFor(
@@ -64,8 +77,7 @@ export function tripBlock(trip: ChatTrip, roster: RosterPerson[], stage: string,
   return `THIS TRIP
 - Name: ${trip.name.replace(/[<>\n]/g, ' ')}
 - Place: ${(trip.location ?? 'not set').replace(/[<>\n]/g, ' ')}
-- Dates: ${formatDay(trip.start_date.slice(0, 10), { year: true })} to ${formatDay(trip.end_date.slice(0, 10), { year: true })} (${trip.start_date.slice(0, 10)} to ${trip.end_date.slice(0, 10)})
-- People often travel from ${formatDay(addDays(trip.start_date.slice(0, 10), -7))} to ${formatDay(addDays(trip.end_date.slice(0, 10), 7))}
+${dateLines(trip)}
 - Stage: ${stage}
 - Currency for balances: ${trip.base_currency || 'GBP'}${placesLine}
 

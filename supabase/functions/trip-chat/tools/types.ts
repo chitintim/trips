@@ -58,6 +58,8 @@ export interface ChatTrip {
   time_zone?: string | null
   capacity_limit?: number | null
   settlement_snapshot: Json | null
+  /** `dates_pending` in here: the stored dates are a placeholder while the group is still choosing. */
+  chase_settings?: Json | null
   hide_votes_until_close?: boolean | null
 }
 

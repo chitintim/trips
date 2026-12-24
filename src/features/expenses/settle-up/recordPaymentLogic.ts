@@ -27,12 +27,19 @@ export type RecordPaymentCheck =
   | { ok: true; amountMajor: number; amountMinor: number; method: string | null; note: string | null }
   | { ok: false; field: 'person' | 'amount' | 'date' | 'method'; reason: string; /** A blank amount: stay quiet until the person types. */ quiet: boolean }
 
+/** A third decimal cannot be stored (143 item 9): said, for the currencies that have three, and null otherwise. */
+export function thirdDecimalRefusal(value: number, currency: string): string | null {
+  return Math.abs(value * 100 - Math.round(value * 100)) > 1e-6 ? `${currency} amounts can be saved with at most 2 decimal places.` : null
+}
+
 /** The most a hand-recorded payment can be dated ahead of today (the database allows one day for time zones). */
 export function validateRecordPayment(form: RecordPaymentForm, currency: string, today: string): RecordPaymentCheck {
   if (!form.otherUserId) return { ok: false, field: 'person', reason: form.direction === 'i_paid' ? 'Choose who you paid.' : 'Choose who paid you.', quiet: true }
   const parsed = parseMoneyInput(form.amountText, currency)
   if (!parsed.ok) return { ok: false, field: 'amount', reason: parsed.reason, quiet: parsed.empty }
   if (parsed.minor <= 0) return { ok: false, field: 'amount', reason: 'Enter an amount above zero.', quiet: false }
+  const third = thirdDecimalRefusal(parsed.value, currency)
+  if (third) return { ok: false, field: 'amount', reason: third, quiet: false }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.paidOn)) return { ok: false, field: 'date', reason: 'Choose the day it was paid.', quiet: false }
   if (form.paidOn > today) return { ok: false, field: 'date', reason: "That day hasn't happened yet.", quiet: false }
   const method = form.method === 'Other' ? form.customMethod.trim() : form.method

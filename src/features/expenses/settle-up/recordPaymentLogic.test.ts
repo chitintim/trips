@@ -27,7 +27,9 @@ describe('validateRecordPayment', () => {
   })
   it('uses the zero-decimal and three-decimal currencies exactly', () => {
     expect(validateRecordPayment(form({ amountText: '5000' }), 'JPY', TODAY)).toMatchObject({ ok: true, amountMinor: 5000 })
-    expect(validateRecordPayment(form({ amountText: '1.234' }), 'KWD', TODAY)).toMatchObject({ ok: true, amountMinor: 1234 })
+    // 143 item 9: the money columns hold two decimal places, so a third is refused in a currency that has three too
+    expect(validateRecordPayment(form({ amountText: '1.234' }), 'KWD', TODAY)).toMatchObject({ ok: false, field: 'amount', reason: 'KWD amounts can be saved with at most 2 decimal places.' })
+    expect(validateRecordPayment(form({ amountText: '1.230' }), 'KWD', TODAY)).toMatchObject({ ok: true, amountMinor: 1230 })
     expect(validateRecordPayment(form({ amountText: '5.5' }), 'JPY', TODAY)).toMatchObject({ ok: false, field: 'amount' })
   })
   it('stays quiet about a blank field but says what is wrong with a typed one', () => {

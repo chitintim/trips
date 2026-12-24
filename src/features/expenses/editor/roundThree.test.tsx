@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** The third round's behaviour of the expense form, on the real component. */
-import { todayLocal } from '../../../lib/localDate'
+import { expenseDay } from '../../../lib/expenseDay'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -95,8 +95,6 @@ const submitForm = async () => {
 }
 
 const splitAmong = (ids: string[], split_type: string) => ids.map((user_id) => ({ user_id, split_type, amount: 189 / ids.length, percentage: null, shares: null }))
-// The form's day is the device's, not UTC's.
-const today = () => todayLocal()
 
 describe('the currency you are in', () => {
   const underWay = { ...trip, start_date: '2020-01-01', end_date: '2099-01-01' }
@@ -177,7 +175,8 @@ describe('who was in it', () => {
 
 describe('the answer was lost: a repeated create is compared, never taken for the new one', () => {
   const stored = (over: Record<string, unknown> = {}) =>
-    saved({ id: 'kept', description: 'Ramen', amount: 4800, currency: 'GBP', payment_date: today(), category: 'food', participant_ids: ['u1', 'u2', 'u3'], splits: splitOf(4800), ...over })
+    saved({ id: 'kept', description: 'Ramen', amount: 4800, currency: 'GBP', payment_date: expenseDay(trip), // the trip's day, not the phone's (143 item 11)
+      category: 'food', participant_ids: ['u1', 'u2', 'u3'], splits: splitOf(4800), ...over })
   const splitOf = (total: number) => ['u1', 'u2', 'u3'].map((user_id) => ({ user_id, split_type: 'equal', amount: total / 3, percentage: null, shares: null }))
   const send = async (amount: string) => {
     renderWithProviders(

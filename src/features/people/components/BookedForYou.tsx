@@ -4,6 +4,7 @@ import { useSettlementCarryovers } from '../../../lib/queries/useSettlements'
 import { useSettleRows } from '../lib/useSettleRows'
 import { formatMoneyMinor } from '../../expenses/lib/formatMoney'
 import { bookedForLine } from '../lib/droppingOut'
+import { heldAsk, paymentWaitingFor } from '../../expenses/lib/heldWords'
 import { evaluateRemovalGuard } from '../lib/removalGuard'
 import { BOOKED_COSTS_STAND } from '../lib/rsvpTerms'
 
@@ -40,7 +41,8 @@ export function BookedForYou({ tripId, userId, activeUserIds, baseCurrency, froz
   return (
     <div className="space-y-2" data-testid="booked-for-you">
       {booked && <p>{booked}</p>}
-      {owes > 0 && (
+      {owes > 0 && guard.held && <p>{`${paymentWaitingFor('you')}. ${heldAsk(expensesData?.settlements ?? [], userId)}`}</p>}
+      {owes > 0 && !guard.held && (
         <p>
           At the moment you owe {formatMoneyMinor(owes, baseCurrency)}
           {to.length === 1 ? ` to ${to[0].toName}` : to.length > 1 ? ` to ${to.length} people` : ''}.

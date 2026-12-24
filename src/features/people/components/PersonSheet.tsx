@@ -334,7 +334,7 @@ function PersonActions({
   })
   const blockRemoval = guard.blocked
   // Everything this person still pays or is still due, as Settle up lists it.
-  const theirs = (rows ?? []).flatMap((r) => (r.from === participant.user_id ? [{ name: r.toName, minor: r.minor }] : r.to === participant.user_id ? [{ name: r.fromName, minor: r.minor }] : []))
+  const theirs = (rows ?? []).flatMap((r) => (r.from === participant.user_id ? [{ name: r.toName, minor: r.minor }] : r.to === participant.user_id && !r.held ? [{ name: r.fromName, minor: r.minor }] : []))
   const whyNot = removalReason({
     isSoleOrganizer,
     guard: rows === null && guard.hasBalance ? { ...guard, loading: true } : guard,

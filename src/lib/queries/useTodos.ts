@@ -214,7 +214,10 @@ export function shownWaitingOn(snapshot: TripSnapshot, now: Date = new Date()): 
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
   const byItem = all.byItem.flatMap((item) => {
     const userIds = item.userIds.filter((userId) => byUser.get(userId)?.some((t) => t.id === item.todoIds[userId]))
-    return userIds.length > 0 ? [{ ...item, userIds }] : []
+    if (userIds.length === 0) return []
+    // A count beside a list is a count of that list: whoever is held back is neither named nor counted.
+    const total = item.done === undefined ? {} : { total: item.done + userIds.length }
+    return [{ ...item, userIds, ...total }]
   })
   return { byPerson, byItem, byUser, totalPeople: byPerson.length, totalTodos: byPerson.reduce((n, p) => n + p.count, 0) }
 }

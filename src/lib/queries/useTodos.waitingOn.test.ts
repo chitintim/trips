@@ -41,4 +41,11 @@ describe('who is counted on the organiser’s board (review 141, 5.4)', () => {
     // the engine's own list, which the emails read, is unchanged
     expect(computeWaitingOn(snapshot, now).byItem.find((i) => i.kind === 'task')?.userIds).toHaveLength(4)
   })
+
+  it('counts beside a list what the list shows: held people are in neither (round 2 ruling)', () => {
+    const task = shown.byItem.find((i) => i.kind === 'task')!
+    expect([task.done, task.total]).toEqual([0, task.userIds.length])
+    const answer = shown.byItem.find((i) => i.kind === 'answer')!
+    expect(answer.total).toBe(answer.done! + answer.userIds.length)
+  })
 })

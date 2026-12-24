@@ -1,4 +1,5 @@
 import { toMinorUnits, toMinorExact, fromMinorUnits } from '../../../lib/money'
+import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import type { Transaction } from '../../../lib/debtMinimization'
 import type { Settlement } from '../../../lib/queries/useSettlements'
 import { withinDuplicateWindow } from './settleUpLogic'
@@ -74,9 +75,9 @@ export function paymentsChangedSince(settlements: Settlement[], known: string[])
   return settlements.some((s) => s.status !== 'suggested' && s.status !== 'confirmed' && !set.has(s.id))
 }
 
-export const FREEZE_BLOCKED_BY_DUPLICATES = 'Two payments look the same. Sort that out first, then freeze.'
+export const freezeBlockedByLookAlikes = (count: number) => `${lookAlikeLead(count)} look the same. Sort that out first, then freeze.`
 /** Unfreezing is paused too: after an unfreeze nobody could freeze again until the twins are sorted out. */
-export const UNFREEZE_BLOCKED_BY_DUPLICATES = 'Two payments look the same. Sort that out first, then you can unfreeze.'
+export const unfreezeBlockedByLookAlikes = (count: number) => `${lookAlikeLead(count)} look the same. Sort that out first, then you can unfreeze.`
 
 export function canRemoveAsDuplicate(target: Settlement, all: Settlement[], baseCurrency: string): boolean {
   return findProvingDuplicate(target, all, baseCurrency) !== null

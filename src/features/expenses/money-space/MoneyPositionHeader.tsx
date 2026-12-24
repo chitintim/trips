@@ -17,6 +17,7 @@ import { buildMoneyPositionView, visiblePairRows } from './moneyPositionView'
 import { computeMoneyPosition, computePairwiseLedger, mergeSettlementsWithUsableCarryovers } from './moneyPosition'
 import type { PairwiseLedgerEntry } from './moneyPosition'
 import { countWaiting, findDuplicatePayments } from '../../../lib/money/position'
+import { largestGroup, lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import type { ExpenseWithDetails } from '../../../lib/queries/useExpenses'
 import type { Settlement, SettlementCarryover } from '../../../lib/queries/useSettlements'
 import type { ParticipantWithUser } from '../../../lib/queries/useTrip'
@@ -64,7 +65,7 @@ function ledgerDateLabel(date: string): string {
 }
 
 /** Said under a person's lines when a second look-alike payment was left out of them. */
-const COUNTED_ONCE = 'Two payments here look the same, so only one is in the sum.'
+const countedOnce = (count: number) => `${lookAlikeLead(count)} here look the same, so only one is in the sum.`
 
 /** What a line that is not an expense IS, said to the reader (141 section 2.4). `rowNet`: what the pair's row comes to. */
 function ledgerEntryLabel(entry: PairwiseLedgerEntry, name: string, carryovers: SettlementCarryover[], tripNames: Readonly<Record<string, string>>, rowNet: number): string {
@@ -385,11 +386,13 @@ function PositionCard({
                     const theyOweMe = row.netMinor > 0
                     const isOpen = expandedPersonId === row.userId
                     const ledger = isOpen ? computePairwiseLedger(expenses, settlementsWithCarryovers, currentUserId, row.userId, baseCurrency) : []
-                    const twice =
-                      isOpen &&
-                      findDuplicatePayments(settlements, baseCurrency).some(
-                        (g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid') && [g.from, g.to].includes(row.userId) && [g.from, g.to].includes(currentUserId ?? '')
-                      )
+                    const twice = isOpen
+                      ? largestGroup(
+                          findDuplicatePayments(settlements, baseCurrency).filter(
+                            (g) => g.currency === baseCurrency && g.rows.some((r) => r.status === 'marked_paid') && [g.from, g.to].includes(row.userId) && [g.from, g.to].includes(currentUserId ?? '')
+                          )
+                        )
+                      : 0
                     return (
                       <div key={row.userId} className="row-line">
                         <Row
@@ -414,7 +417,7 @@ function PositionCard({
                                 }
                               />
                             </p>
-                            {twice && <p className="text-meta text-[var(--text-muted)]">{COUNTED_ONCE}</p>}
+                            {twice > 0 && <p className="text-meta text-[var(--text-muted)]">{countedOnce(twice)}</p>}
                           </div>
                         )}
                       </div>

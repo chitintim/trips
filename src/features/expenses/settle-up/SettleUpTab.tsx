@@ -39,7 +39,8 @@ import {
   unresolvedDuplicateGroups,
 } from './settleUpLogic'
 import { DuplicatePaymentsNotice } from './DuplicatePaymentsNotice'
-import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, FREEZE_BLOCKED_BY_DUPLICATES } from './settlementFreeze'
+import { largestGroup } from '../../../lib/money/lookAlikeLead'
+import { buildFreezeSuggestions, knownPaidIds, partitionStaleSuggested, PREVIOUS_FREEZE_LABEL, freezeBlockedByLookAlikes } from './settlementFreeze'
 import { displayNames } from '../claims/claimNames'
 import { freezeRequestMessage, reminderMessage, whoPaysWhomMessage } from './messages'
 import { whyThisPerson } from './whyThisPerson'
@@ -205,10 +206,10 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   const duplicatePayments = useMemo(() => findDuplicatePayments(settlements, trip.base_currency), [settlements, trip.base_currency])
   // Freeze is blocked (here and in the server function) while a payment recorded twice is unresolved.
   const doubled = useMemo(() => unresolvedDuplicateGroups(settlements, trip.base_currency), [settlements, trip.base_currency])
-  const freezeBlockedByDuplicates = doubled.length > 0
+  const freezeBlockedByDuplicates = largestGroup(doubled)
   // Nobody is asked to pay while either end of a suggested payment has one recorded twice: both may be real, and the row would ask a second time.
   const doubledPeople = new Set(doubled.flatMap((g) => [g.from, g.to]))
-  const isDoubled = (from: string, to: string) => doubledPeople.has(from) || doubledPeople.has(to)
+  const isDoubled = (from: string, to: string) => largestGroup(doubled.filter((g) => [from, to].includes(g.from) || [from, to].includes(g.to)))
   const secrets = useTripSecrets(trip.id)
 
   // Freeze and Unfreeze (which leads to a refreeze) are also paused while a payment is flagged "hasn't arrived": a flagged
@@ -318,7 +319,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       // Re-read first so the list acted on is the live one, not a stale screen.
       const fresh = await fetchSettlements(trip.id)
       queryClient.setQueryData(queryKeys.settlements(trip.id), fresh)
-      if (unresolvedDuplicateGroups(fresh, trip.base_currency).length > 0) throw new Error(FREEZE_BLOCKED_BY_DUPLICATES)
+      const twins = largestGroup(unresolvedDuplicateGroups(fresh, trip.base_currency))
+      if (twins) throw new Error(freezeBlockedByLookAlikes(twins))
       for (const s of fresh.filter((r) => r.status === 'suggested' || r.status === 'marked_paid')) {
         try {
           await recordOnBehalf(s, 'confirmed', true)
@@ -418,7 +420,8 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       const freshTrip = queryClient.getQueryData<Trip>(queryKeys.tripDetail(trip.id))
       // Frozen already: nothing is written, and the effect below says whose list this is (saying it here as well said it twice).
       if (freshTrip?.settlement_snapshot) return
-      if (unresolvedDuplicateGroups(freshSettlements, trip.base_currency).length > 0) throw new Error(FREEZE_BLOCKED_BY_DUPLICATES)
+      const twins = largestGroup(unresolvedDuplicateGroups(freshSettlements, trip.base_currency))
+      if (twins) throw new Error(freezeBlockedByLookAlikes(twins))
       if (disputedPayments(freshSettlements).length > 0) throw new Error(DISPUTED_PAYMENT_PAUSE)
 
       const expensesNow = queryClient.getQueryData<{ expenses: ExpenseWithDetails[] }>(queryKeys.expenses(trip.id))?.expenses ?? expenses
@@ -759,7 +762,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
   }
   const suggestedNowMinor = isFrozen ? undefined : (toUserId: string) => suggested.filter((t) => t.from === user?.id && t.to === toUserId).reduce((sum, t) => sum + toMinorUnits(t.amount, trip.base_currency), 0)
 
-  const freezeBlocked = freezeBlockedByDuplicates || freezeBlockedByDisputes || freezeBlockedByMissingRates
+  const freezeBlocked = freezeBlockedByDuplicates > 0 || freezeBlockedByDisputes || freezeBlockedByMissingRates
   const showFreeze = !settleOff && !isFrozen && !archived && (suggested.length > 0 || freezeBlocked)
   const iPay = isFrozen ? toPay.filter((s) => s.from_user_id === user?.id).map((s) => s.to_user_id) : offered.filter((t) => t.from === user?.id).map((t) => t.to)
   const myPaymentHeld = !!user && (doubledPeople.has(user.id) || (iPay.length > 0 && iPay.every((to) => isDoubled(user.id, to))))
@@ -851,7 +854,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
       disabled={suggested.length === 0}
       reasons={[
         freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : null,
-        canManageTrip && freezeBlockedByDuplicates ? FREEZE_BLOCKED_BY_DUPLICATES : null,
+        canManageTrip && freezeBlockedByDuplicates ? freezeBlockedByLookAlikes(freezeBlockedByDuplicates) : null,
       ]}
       blockedByDisputes={canManageTrip && freezeBlockedByDisputes}
       onShowDisputed={showFirstDisputed}
@@ -1110,7 +1113,7 @@ export function SettleUpTab({ trip, initialConfirmId, focusDuplicates }: SettleU
           viewerId={user?.id}
           nameOf={shortNameOf}
           freezing={isFreezing}
-          blocked={freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : freezeBlockedByDuplicates ? FREEZE_BLOCKED_BY_DUPLICATES : freezeBlockedByDisputes ? DISPUTED_PAYMENT_PAUSE : null}
+          blocked={freezeBlockedByMissingRates ? missingRatesMessage(missingRateCount) : freezeBlockedByDuplicates ? freezeBlockedByLookAlikes(freezeBlockedByDuplicates) : freezeBlockedByDisputes ? DISPUTED_PAYMENT_PAUSE : null}
           onFreeze={handleFreeze}
         />
       )}

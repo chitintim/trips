@@ -50,7 +50,8 @@ export interface PaymentContext {
   holdReminder: (fromId: string) => { line: string | null } | null
   firstName: (userId: string) => string
   /** A suggested payment between these two is held back: one of them has a payment that looks recorded twice. */
-  isDoubled: (from: string, to: string) => boolean
+  /** How many look-alike payments touch either person; 0 when none. */
+  isDoubled: (from: string, to: string) => number
   behalfBusy: boolean
   onBehalf: (s: Settlement, action: OnBehalfAction) => void
   onMarkPaid: (settlementId: string) => void
@@ -79,7 +80,8 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
   )
   const noticeLines = paymentNoticeLines(s, c.noticeInfo.get(s.id), { viewerId: c.viewerId, canManageTrip: c.canManageTrip }, toName, day)
 
-  const held = s.status === 'suggested' && !c.archived && c.isDoubled(s.from_user_id, s.to_user_id)
+  const twins = s.status === 'suggested' && !c.archived ? c.isDoubled(s.from_user_id, s.to_user_id) : 0
+  const held = twins > 0
 
   // Bug #14: a bare status told nobody whose turn it was. One caption per status and viewer.
   let caption: string | null = null
@@ -141,7 +143,7 @@ export function PaymentCard({ s, context: c, variant = 'row', filled }: { s: Set
         </p>
       ))}
       {difference && <Banner tone={difference.partOnly ? 'neutral' : 'warn'}>{difference.text}</Banner>}
-      {held && <DoubledPayment />}
+      {held && <DoubledPayment count={twins} />}
       {!held && !c.settleOff && !c.archived && fromMe && s.status === 'suggested' && (
         <Button write fullWidth variant={filled ? 'primary' : 'secondary'} onClick={() => c.onMarkPaid(s.id)}>
           Mark paid

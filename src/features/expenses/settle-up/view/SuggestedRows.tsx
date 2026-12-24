@@ -47,7 +47,8 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
         const toMe = t.to === c.viewerId
         const person = fromMe ? { id: t.to, name: t.toName } : { id: t.from, name: t.fromName }
         const words = paymentSentence(t.fromName, t.toName, fromMe, toMe, false)
-        const held = c.isDoubled(t.from, t.to)
+        const twins = c.isDoubled(t.from, t.to)
+        const held = twins > 0
         return (
           <div key={`${t.from}:${t.to}`}>
             <StickyPayee stick={fromMe && !held}>
@@ -55,7 +56,7 @@ export function SuggestedRows({ suggested, context: c, onPaid, filled, onRemind 
             </StickyPayee>
             {held && (
               <div className="px-4 pb-3">
-                <DoubledPayment />
+                <DoubledPayment count={twins} />
               </div>
             )}
             {fromMe && !held && (

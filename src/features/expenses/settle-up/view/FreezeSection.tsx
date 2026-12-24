@@ -1,7 +1,7 @@
 /** Freezing: the organiser's button (and why it can't be used right now), and what the screen says while balances are frozen. */
 import { Banner, Button, Card, Note } from '../../../../components/ui'
 import { DISPUTED_PAYMENT_PAUSE } from '../paymentDispute'
-import { UNFREEZE_BLOCKED_BY_DUPLICATES } from '../settlementFreeze'
+import { unfreezeBlockedByLookAlikes } from '../settlementFreeze'
 import { whoFreezesLine } from '../messages'
 
 /** The last of the reasons there are, said by the button itself (142 2.3). */
@@ -83,7 +83,8 @@ export function FrozenSection({
   organiserNames: ReadonlyArray<string>
   onUnfreeze: () => void
   unfreezing: boolean
-  blockedByDuplicates: boolean
+  /** The size of the look-alike group in the way; 0 when none. */
+  blockedByDuplicates: number
   blockedByDisputes: boolean
   onShowDisputed: () => void
   /** Opens "Mark everything as settled"; null when it is not offered. */
@@ -91,7 +92,7 @@ export function FrozenSection({
 }) {
   const names = organiserNames.filter(Boolean)
   const ask = names.length === 0 ? 'an organiser' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
-  const twice = blockedByDuplicates ? { text: UNFREEZE_BLOCKED_BY_DUPLICATES } : null
+  const twice = blockedByDuplicates ? { text: unfreezeBlockedByLookAlikes(blockedByDuplicates) } : null
   return (
     <div className="space-y-2">
       <div data-focus="frozen">

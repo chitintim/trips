@@ -181,6 +181,8 @@ export interface MoneyEquation {
   overpaid: number
   /** Payments involving you that look recorded twice (same pair, amount, currency; see findDuplicatePayments). */
   hasDuplicatePayments: boolean
+  /** How many are in the largest of those groups. */
+  lookAlikeCount: number
   /** The two sides of `position`. */
   remainingToPay: number
   remainingToReceive: number
@@ -414,6 +416,7 @@ export function explainMoneyPosition(input: ExplainMoneyInput): MoneyEquation {
     receivedSuggested,
     overpaid,
     hasDuplicatePayments,
+    lookAlikeCount: Math.max(0, ...lookAlikes.map((g) => g.rows.length)),
     remainingToPay,
     remainingToReceive,
     headline,

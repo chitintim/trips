@@ -4,6 +4,7 @@
  * headline never says "You owe" for money already marked paid and the
  * arithmetic is visible. Pure; no maths beyond arranging the engine's figures.
  */
+import { lookAlikeLead } from '../../../lib/money/lookAlikeLead'
 import { formatMoney } from '../../../lib/money/format'
 import { toMinorUnits } from '../../../lib/money/minorUnits'
 import { positionSums, shareNoteWords, type SumRow } from '../../../lib/money/positionWords'
@@ -46,7 +47,7 @@ export interface MoneyPositionView {
   square: boolean
 }
 
-export const DUPLICATE_PAYMENTS_HINT = 'Two payments look the same'
+export const duplicatePaymentsHint = (count: number) => `${lookAlikeLead(count)} look the same`
 export function unclaimedNoticeText(amount: string): string {
   return `Nobody has picked ${amount} of what you paid for. It counts as yours until somebody does.`
 }
@@ -109,7 +110,7 @@ export function buildMoneyPositionView(eq: MoneyEquation): MoneyPositionView {
     footnote: suggested,
     foreignNote,
     // the why line says a waiting look-alike pair itself (141, 1.3 rule 5)
-    settleHint: eq.hasDuplicatePayments && eq.words.lookAlikes.length === 0 ? DUPLICATE_PAYMENTS_HINT : null,
+    settleHint: eq.hasDuplicatePayments && eq.words.lookAlikes.length === 0 ? duplicatePaymentsHint(eq.lookAlikeCount) : null,
     settleHintLink: SETTLE_UP_LINK,
     unclaimedNotice,
     square,
